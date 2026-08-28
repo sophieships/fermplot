@@ -76,11 +76,38 @@ network performance from the database execution time.
 
 PostgreSQL 16 does not support PostgreSQL 17's `EXPLAIN ... SERIALIZE`. For a rough
 output-conversion boundary, stream a representative read through `COPY` and discard
-the client output:
+the client output. Keep connection secrets out of process arguments by creating these
+two local, untracked files outside the checkout (replace every `<...>` value):
+
+```ini
+# ~/.pg_service.conf
+[fermplot_perf]
+host=<database-host>
+port=<database-port>
+dbname=<database-name>
+user=<database-role>
+passfile=/absolute/path/to/fermplot-perf.pgpass
+```
+
+```text
+# /absolute/path/to/fermplot-perf.pgpass
+<database-host>:<database-port>:<database-name>:<database-role>:<password>
+```
+
+Restrict the password file before connecting (`chmod 600
+/absolute/path/to/fermplot-perf.pgpass`). The service file contains no password, but
+it is local operator configuration and must also remain untracked. Invoke `psql`
+through the non-secret service name; enter private identifiers only in the unsaved
+here-document and do not retain them in shell history or evidence:
 
 ```bash
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
-  -c "COPY (SELECT ... FROM ... WHERE ...) TO STDOUT" >/dev/null
+time PGSERVICE=fermplot_perf psql -X -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
+COPY (
+  SELECT ... FROM ...
+  WHERE workspace_id = '<private-workspace-uuid>'
+    AND run_id = '<private-run-uuid>'
+) TO STDOUT;
+SQL
 ```
 
 Time the command externally and compare it with the database plan. This measures

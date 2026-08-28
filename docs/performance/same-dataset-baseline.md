@@ -116,10 +116,96 @@ The isolated workload generated 45,748,752 WAL bytes and grew the database by
 samples, and uploads. These are allocation deltas for one run, not logical payload
 sizes and not a production write-rate forecast.
 
+## Reproducibility appendix
+
+The repository retains no historical shell transcript, literal COPY/EXPLAIN SQL, raw
+`curl` output, timing logs, or JSON reports. Thus exact commands and raw values cannot
+be independently verified; these sanitized shapes are a repeat procedure.
+
+From `backend/`, start one process with `PERFORMANCE_TIMING_ENABLED=true uv run uvicorn
+app.main:app --port 8000` and its guarded database environment. Supply the non-secret
+origin and private workspace/run identifiers interactively; never save the identifiers.
+
+```bash
+PERF_API_ORIGIN='http://127.0.0.1:8000'
+PERF_DEV_PERSONA='company-scientist'
+read -r -p 'Workspace UUID: ' PERF_WORKSPACE_ID
+read -r -p 'Dense run UUID: ' PERF_DENSE_RUN_ID
+read -r -p 'JSON array of 12 run UUIDs: ' PERF_RUN_IDS_JSON
+
+for posture in first repeat; do
+  curl -sS -o /dev/null -w "$posture %{time_total}\n" \
+    -H "X-Dev-Persona: $PERF_DEV_PERSONA" -H "X-Workspace-ID: $PERF_WORKSPACE_ID" "$PERF_API_ORIGIN/api/runs/$PERF_DENSE_RUN_ID/data?max_points=10000"
+done
+for posture in first repeat; do
+  printf '{"run_ids":%s,"alignment":"relative","max_points_per_series":10000}\n' \
+    "$PERF_RUN_IDS_JSON" | curl -sS -o /dev/null -w "$posture %{time_total}\n" \
+    -H 'Content-Type: application/json' -H "X-Dev-Persona: $PERF_DEV_PERSONA" -H "X-Workspace-ID: $PERF_WORKSPACE_ID" \
+    --data-binary @- "$PERF_API_ORIGIN/api/runs/compare"
+done
+for posture in first repeat; do
+  curl -sS -o /dev/null -w "$posture %{time_total}\n" \
+    -H "X-Dev-Persona: $PERF_DEV_PERSONA" -H "X-Workspace-ID: $PERF_WORKSPACE_ID" "$PERF_API_ORIGIN/api/runs?limit=50&offset=0"
+done
+```
+
+Run COPY through the `fermplot_perf` libpq service from `database-baseline.md`:
+
+```bash
+time PGSERVICE=fermplot_perf psql -X -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
+COPY (SELECT ... FROM ... WHERE ...) TO STDOUT;
+SQL
+```
+
+Run each of the four endpoint-equivalent SELECT shapes twice in the same session:
+
+```bash
+PGSERVICE=fermplot_perf psql -X -v ON_ERROR_STOP=1 <<'SQL'
+EXPLAIN (ANALYZE, BUFFERS, WAL, SETTINGS, FORMAT JSON) SELECT ...;
+EXPLAIN (ANALYZE, BUFFERS, WAL, SETTINGS, FORMAT JSON) SELECT ...; -- same SELECT
+SQL
+```
+
+The unavailable SELECT text is a retained limitation; do not invent it. For isolated
+ingestion, load entries 1–11, then let the resumable loader select entry 12 under the
+delta harness. Supply guarded test DSNs plus `PERF_WORKSPACE` and `PERF_ACTOR`:
+
+```bash
+cd backend
+read -r -p 'Workspace selector: ' PERF_WORKSPACE
+read -r -p 'Operator label: ' PERF_ACTOR
+TEST_DATABASE_URL='<guarded disposable test URL>' \
+TEST_MIGRATION_DATABASE_URL='<same guarded disposable test URL>' \
+uv run python -m app.db.test_database run -- uv run python -m app.db.load_demo_corpus \
+  --manifest sample-data/v3/company_history_preview/manifest.jsonl --workspace "$PERF_WORKSPACE" \
+  --actor "$PERF_ACTOR" --limit 11 --progress-every 0
+TEST_DATABASE_URL='<guarded disposable test URL>' \
+TEST_MIGRATION_DATABASE_URL='<same guarded disposable test URL>' \
+uv run python -m scripts.performance.database_delta -- \
+  uv run python -m app.db.load_demo_corpus --manifest sample-data/v3/company_history_preview/manifest.jsonl \
+  --workspace "$PERF_WORKSPACE" --actor "$PERF_ACTOR" --limit 12 --progress-every 0
+```
+
+Table provenance is field-level: storage uses `database.size_bytes` and each matching
+`relations[]` object's `row_count`, `heap_bytes`, `index_bytes`, `toast_bytes`, and
+`total_bytes`; bytes/row is `total_bytes / row_count`. API columns use
+`endpoint_phases.<phase>.duration_ms`, `framework_encoding_residual_ms`,
+`response_bytes`, `asgi_body_send_ms`, `total_asgi_ms`, and `curl` `time_total` × 1000,
+matched by route and request order. COPY uses external `time` elapsed output. Plan rows
+use JSON `Execution Time`, root-plan shared hit/read blocks, actual rows, and node
+types/relation/index names. Ingestion rows use `rows_parsed`, `rows_normalized`,
+`rows_validated`, or `rows_curated` plus `elapsed_seconds` and
+`process_rss_high_water_bytes` under `step_details.<phase>`; the delta paragraph
+uses `wal_bytes`, `database_growth_bytes`, and `relation_growth_bytes`. The budget
+table is a declared threshold table, not another measurement output.
+
 ## Provisional regression budgets
 
-These budgets bound regressions on this exact preview workload. They are not final
-product SLOs; follow-on bounded-read and background-worker work should lower them.
+The API budgets govern immediate-repeat requests in the already-populated, previously
+scanned local posture described above. They do not govern the first request in a new
+application process, cold PostgreSQL cache, proxy/network behavior, beta, or production,
+and they are not product SLOs. Thus the dense-run residual budget applies to the
+36.35 ms repeat observation, not the recorded 131.75 ms first-process observation.
 
 | Workload | DB | Python | Validation / residual | Bytes / ASGI send | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
