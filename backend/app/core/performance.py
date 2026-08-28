@@ -128,14 +128,44 @@ class PhaseTimer:
         self.finish()
 
 
+class _NoOpPhase:
+    """Shared immutable phase used while instrumentation is disabled."""
+
+    __slots__ = ()
+
+    def annotate(self, **_metrics: object) -> None:
+        """Ignore annotations without validating or retaining them."""
+
+    def finish(self) -> None:
+        """Leave the disabled phase inert."""
+
+    def __enter__(self) -> Self:
+        """Return the shared disabled phase."""
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Leave the disabled phase inert when its context exits."""
+
+
+_NO_OP_PHASE = _NoOpPhase()
+
+
 def performance_timing_enabled() -> bool:
     """Return whether request performance logging is explicitly enabled."""
     return os.getenv(PERFORMANCE_TIMING_ENV, "").strip().lower() in _TRUE_VALUES
 
 
-def performance_phase(name: str) -> PhaseTimer:
+def performance_phase(name: str) -> PhaseTimer | _NoOpPhase:
     """Create a named timer bound to the current request, if any."""
-    return PhaseTimer(name=name, tracker=_tracker.get())
+    tracker = _tracker.get()
+    if tracker is None:
+        return _NO_OP_PHASE
+    return PhaseTimer(name=name, tracker=tracker)
 
 
 class PerformanceTimingMiddleware:

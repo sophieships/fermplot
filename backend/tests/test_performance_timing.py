@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -13,6 +17,8 @@ from fastapi.testclient import TestClient
 
 from app.core.performance import (
     PerformanceTimingMiddleware,
+    PerformanceTracker,
+    _tracker,
     performance_phase,
     process_memory_bytes,
 )
@@ -42,6 +48,63 @@ def test_performance_timing_is_disabled_by_default(monkeypatch, caplog):
 
     assert response.status_code == 200
     assert not [record for record in caplog.records if hasattr(record, "performance")]
+
+
+@pytest.mark.parametrize(
+    ("configured_value", "expected_count"),
+    [(None, "0"), ("false", "0"), ("true", "1")],
+)
+def test_application_installs_timing_middleware_only_when_enabled(
+    configured_value,
+    expected_count,
+):
+    environment = dict(os.environ)
+    if configured_value is None:
+        environment.pop("PERFORMANCE_TIMING_ENABLED", None)
+    else:
+        environment["PERFORMANCE_TIMING_ENABLED"] = configured_value
+    command = (
+        "from app.core.performance import PerformanceTimingMiddleware; "
+        "from app.main import app; "
+        "print(sum(item.cls is PerformanceTimingMiddleware for item in app.user_middleware))"
+    )
+
+    completed = subprocess.run(
+        [sys.executable, "-c", command],
+        cwd=Path(__file__).resolve().parents[1],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == expected_count
+
+
+def test_performance_phase_is_shared_and_inert_when_disabled(monkeypatch):
+    tracker_context = MagicMock()
+    tracker_context.get.return_value = None
+    enablement = MagicMock(side_effect=AssertionError("disabled phases must not parse the flag"))
+    clock = MagicMock(side_effect=AssertionError("disabled phases must not read the clock"))
+    monkeypatch.setattr("app.core.performance._tracker", tracker_context)
+    monkeypatch.setattr("app.core.performance.performance_timing_enabled", enablement)
+    monkeypatch.setattr("app.core.performance.time.perf_counter", clock)
+
+    phase = performance_phase("db_fetch")
+    tracker_context.get.assert_called_once_with()
+    tracker_context.get.reset_mock()
+    with phase as entered:
+        entered.annotate(run_id="private", valid=False)
+    phase.finish()
+    another_phase = performance_phase("another_phase")
+
+    assert entered is phase
+    assert phase is another_phase
+    assert not hasattr(phase, "metrics")
+    tracker_context.get.assert_called_once_with()
+    enablement.assert_not_called()
+    clock.assert_not_called()
 
 
 def test_performance_timing_uses_route_templates_and_sanitized_numeric_phases(
@@ -101,8 +164,11 @@ def test_process_memory_treats_macos_getrusage_as_bytes(monkeypatch):
 
 
 def test_performance_phase_rejects_private_string_annotations(monkeypatch):
-    monkeypatch.setenv("PERFORMANCE_TIMING_ENABLED", "true")
-    timer = performance_phase("db_fetch")
+    token = _tracker.set(PerformanceTracker())
+    try:
+        timer = performance_phase("db_fetch")
 
-    with pytest.raises(TypeError):
-        timer.annotate(run_id="private")
+        with pytest.raises(TypeError):
+            timer.annotate(run_id="private")
+    finally:
+        _tracker.reset(token)

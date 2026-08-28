@@ -143,10 +143,11 @@ actual network transfer.
 Timing logs never include raw URLs, query strings, workspace/run/object IDs,
 filenames, request or response bodies, measurement values, statement text, or bound
 values. The route is the registered template, such as `/api/runs/{run_id}/data`.
-Ingestion job step details always retain elapsed seconds and numeric row counters; they
-also include Linux current RSS from `/proc/self/statm` when available and process RSS
-high-water from `getrusage`. The latter reports bytes on macOS and KiB on Linux, and
-the instrumentation normalizes both to bytes while recording the source convention.
+Ingestion job step details always retain elapsed seconds and numeric row counters. When
+`PERFORMANCE_TIMING_ENABLED=true`, they also include Linux current RSS from
+`/proc/self/statm` when available and process RSS high-water from `getrusage`. The
+latter reports bytes on macOS and KiB on Linux, and the instrumentation normalizes both
+to bytes while recording the source convention.
 
 Capture write amplification around one isolated workload with explicit guarded test
 DSNs. The harness refuses development/product database names, replaces ambient runtime

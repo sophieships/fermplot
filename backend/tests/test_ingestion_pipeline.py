@@ -686,30 +686,51 @@ class TestStepCurate:
 
 
 class TestStepDetails:
-    def test_step_details_accumulate(self):
-        """Each step should add its entry to step_details without overwriting."""
+    def test_record_step_omits_memory_when_timing_is_disabled(self, monkeypatch):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-        ds = _make_data_source()
+        memory = MagicMock(side_effect=AssertionError("disabled ingestion must not sample RSS"))
+        monkeypatch.setenv("PERFORMANCE_TIMING_ENABLED", "false")
+        monkeypatch.setattr("app.services.ingestion_pipeline.process_memory_bytes", memory)
+        monkeypatch.setattr("app.services.ingestion_pipeline.time.monotonic", lambda: 12.5)
 
-        df = pd.DataFrame({"Time (h)": [0.0], "A": [1.0]})
-        file_path = _write_csv(df)
+        pipeline._record_step(job, "parse", 10.0, {"rows_parsed": 3})
 
-        pipeline._step_intake(job, file_path, ds)
-        pipeline._step_parse(job, file_path, str(uuid4()))
-
-        assert "intake" in job.step_details
-        assert "parse" in job.step_details
-        # Both steps should have elapsed_seconds
-        assert "elapsed_seconds" in job.step_details["intake"]
-        assert "elapsed_seconds" in job.step_details["parse"]
-        assert "process_rss_bytes" in job.step_details["parse"]
-        assert job.step_details["parse"]["process_rss_high_water_bytes"] > 0
-        assert job.step_details["parse"]["process_rss_high_water_source"] in {
-            "getrusage_bytes",
-            "getrusage_kib",
+        assert job.step_details == {
+            "parse": {"rows_parsed": 3, "elapsed_seconds": 2.5},
         }
+        memory.assert_not_called()
+
+    def test_record_step_includes_memory_when_timing_is_enabled(self, monkeypatch):
+        db = MagicMock()
+        pipeline = IngestionPipeline(db)
+        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+        memory = MagicMock(
+            return_value={
+                "process_rss_bytes": 1024,
+                "process_rss_source": "proc_self_statm_pages",
+                "process_rss_high_water_bytes": 2048,
+                "process_rss_high_water_source": "getrusage_kib",
+            }
+        )
+        monkeypatch.setenv("PERFORMANCE_TIMING_ENABLED", "true")
+        monkeypatch.setattr("app.services.ingestion_pipeline.process_memory_bytes", memory)
+        monkeypatch.setattr("app.services.ingestion_pipeline.time.monotonic", lambda: 12.5)
+
+        pipeline._record_step(job, "parse", 10.0, {"rows_parsed": 3})
+
+        assert job.step_details == {
+            "parse": {
+                "rows_parsed": 3,
+                "elapsed_seconds": 2.5,
+                "process_rss_bytes": 1024,
+                "process_rss_source": "proc_self_statm_pages",
+                "process_rss_high_water_bytes": 2048,
+                "process_rss_high_water_source": "getrusage_kib",
+            }
+        }
+        memory.assert_called_once_with()
 
 
 class TestFailStep:
