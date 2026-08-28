@@ -17,6 +17,7 @@ from sqlalchemy import inspect as sqlalchemy_inspect
 from sqlalchemy.dialects import postgresql
 from starlette.requests import Request
 
+from app.core import performance
 from app.core.auth import (
     AuthMode,
     require_auth,
@@ -1680,14 +1681,21 @@ class TestRunEndpointsWithMocks:
             self._unresolved_mapping_query([(RUN_A_ID, 17)]),
         ]
 
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(run_ids=[RUN_A_ID]),
-            actor="test",
-            db=mock_db,
-        )
+        tracker = performance.PerformanceTracker()
+        token = performance._tracker.set(tracker)
+        try:
+            result = compare_runs(
+                request=make_mock_request(),
+                comparison=RunComparisonRequest(run_ids=[RUN_A_ID]),
+                actor="test",
+                db=mock_db,
+            )
+        finally:
+            performance._tracker.reset(token)
 
         assert result.series == []
+        assert len(result.warnings) == 1
+        assert tracker.as_dict()["response_model_validation"]["warning_count"] == 1
         assert [warning.code for warning in result.warnings] == ["no_curated_measurements"]
         warning = result.warnings[0]
         assert warning.detail["run_id"] == RUN_A_ID

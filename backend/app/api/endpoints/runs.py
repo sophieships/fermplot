@@ -1875,7 +1875,6 @@ def compare_runs(
         input_row_count=len(rows),
         output_series_count=len(series),
         output_point_count=sum(series_item.point_count for series_item in series),
-        warning_count=len(warnings),
     )
     transformation.finish()
 
@@ -1904,8 +1903,8 @@ def compare_runs(
             )
         )
 
-    with performance_phase("response_model_validation"):
-        return RunComparisonResponse.model_validate(
+    with performance_phase("response_model_validation") as phase:
+        response = RunComparisonResponse.model_validate(
             {
                 "request": comparison,
                 "alignment": RunComparisonAlignment(
@@ -1938,6 +1937,8 @@ def compare_runs(
                 "warnings": warnings,
             }
         )
+        phase.annotate(warning_count=len(response.warnings))
+        return response
 
 
 @router.get(
