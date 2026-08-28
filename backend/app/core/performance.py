@@ -182,11 +182,12 @@ class PerformanceTimingMiddleware:
 
         started = time.perf_counter()
         response_started_at: float | None = None
-        status_code = 500
+        status_code: int | None = None
         response_bytes = 0
         body_send_seconds = 0.0
         tracker = PerformanceTracker()
         token = _tracker.set(tracker)
+        application_failed = False
 
         async def timed_send(message: Message) -> None:
             nonlocal response_started_at, status_code, response_bytes, body_send_seconds
@@ -204,30 +205,49 @@ class PerformanceTimingMiddleware:
 
         try:
             await self.app(scope, receive, timed_send)
+        except BaseException:
+            application_failed = True
+            raise
         finally:
             completed = time.perf_counter()
             _tracker.reset(token)
-            response_boundary = response_started_at or completed
-            time_to_response_start_ms = (response_boundary - started) * 1000
+            response_started = response_started_at is not None
+            time_to_response_start_ms = (
+                (response_started_at - started) * 1000
+                if response_started_at is not None
+                else None
+            )
             report = {
                 "event": "http_performance",
                 "method": scope.get("method", ""),
                 "route": _route_template(scope),
+                "response_started": response_started,
                 "status_code": status_code,
-                "response_bytes": response_bytes,
-                "time_to_response_start_ms": round(time_to_response_start_ms, 3),
-                "asgi_body_send_ms": round(body_send_seconds * 1000, 3),
+                "response_bytes": response_bytes if response_started else None,
+                "time_to_response_start_ms": (
+                    round(time_to_response_start_ms, 3)
+                    if time_to_response_start_ms is not None
+                    else None
+                ),
+                "asgi_body_send_ms": (
+                    round(body_send_seconds * 1000, 3) if response_started else None
+                ),
                 "total_asgi_ms": round((completed - started) * 1000, 3),
-                "framework_encoding_residual_ms": round(
-                    max(0.0, time_to_response_start_ms - tracker.measured_ms),
-                    3,
+                "framework_encoding_residual_ms": (
+                    round(max(0.0, time_to_response_start_ms - tracker.measured_ms), 3)
+                    if time_to_response_start_ms is not None
+                    else None
                 ),
                 "endpoint_phases": tracker.as_dict(),
             }
-            logger.info(
-                json.dumps(report, separators=(",", ":"), sort_keys=True),
-                extra={"performance": report},
-            )
+            try:
+                logger.info(
+                    json.dumps(report, separators=(",", ":"), sort_keys=True),
+                    extra={"performance": report},
+                )
+            except BaseException:
+                if not application_failed:
+                    raise
 
 
 def _route_template(scope: Scope) -> str:

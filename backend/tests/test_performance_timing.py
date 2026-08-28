@@ -121,6 +121,7 @@ def test_performance_timing_uses_route_templates_and_sanitized_numeric_phases(
     assert json.loads(record.message) == report
     assert response.status_code == 200
     assert report["route"] == "/things/{thing_id}"
+    assert report["response_started"] is True
     assert report["status_code"] == 200
     assert report["response_bytes"] == len(response.content)
     assert report["time_to_response_start_ms"] >= 0
@@ -130,6 +131,83 @@ def test_performance_timing_uses_route_templates_and_sanitized_numeric_phases(
     assert report["endpoint_phases"]["db_fetch"]["row_count"] == 2
     assert "private-id" not in str(report)
     assert "secret" not in str(report)
+
+
+async def test_zero_origin_response_start_remains_observed(monkeypatch):
+    monkeypatch.setenv("PERFORMANCE_TIMING_ENABLED", "true")
+    clock = MagicMock(side_effect=[-0.001, 0.0, 0.001, 0.002, 0.003])
+    log = MagicMock()
+    monkeypatch.setattr("app.core.performance.time.perf_counter", clock)
+    monkeypatch.setattr("app.core.performance.logger.info", log)
+
+    async def app(_scope, _receive, send):
+        await send({"type": "http.response.start", "status": 200})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    async def receive():
+        return {"type": "http.request"}
+
+    async def send(_message):
+        pass
+
+    await PerformanceTimingMiddleware(app)(
+        {"type": "http", "method": "GET"}, receive, send
+    )
+
+    report = log.call_args.kwargs["extra"]["performance"]
+    assert clock.call_count == 5
+    assert report["response_started"] is True
+    assert report["time_to_response_start_ms"] == 1.0
+
+
+def test_performance_timing_marks_pre_response_exception_unobserved(monkeypatch, caplog):
+    monkeypatch.setenv("PERFORMANCE_TIMING_ENABLED", "true")
+    app = FastAPI()
+    app.add_middleware(PerformanceTimingMiddleware)
+
+    @app.get("/fail")
+    def fail():
+        with performance_phase("completed_phase"):
+            pass
+        raise RuntimeError("private application failure")
+
+    with caplog.at_level(logging.INFO, logger="app.core.performance"):
+        response = TestClient(app, raise_server_exceptions=False).get(
+            "/fail?token=secret"
+        )
+
+    record = next(record for record in caplog.records if hasattr(record, "performance"))
+    report = record.performance
+    assert response.status_code == 500
+    assert report["route"] == "/fail"
+    assert report["response_started"] is False
+    assert report["status_code"] is None
+    assert report["response_bytes"] is None
+    assert report["time_to_response_start_ms"] is None
+    assert report["asgi_body_send_ms"] is None
+    assert report["framework_encoding_residual_ms"] is None
+    assert report["total_asgi_ms"] >= 0
+    assert report["endpoint_phases"]["completed_phase"]["calls"] == 1
+    assert "private application failure" not in str(report)
+    assert "secret" not in str(report)
+
+
+def test_performance_logging_does_not_mask_application_exception(monkeypatch):
+    monkeypatch.setenv("PERFORMANCE_TIMING_ENABLED", "true")
+    app = FastAPI()
+    app.add_middleware(PerformanceTimingMiddleware)
+
+    @app.get("/fail")
+    def fail():
+        raise RuntimeError("application failure")
+
+    monkeypatch.setattr(
+        "app.core.performance.logger.info",
+        MagicMock(side_effect=ValueError("logging failure")),
+    )
+
+    with pytest.raises(RuntimeError, match="application failure"):
+        TestClient(app).get("/fail")
 
 
 def test_process_memory_converts_linux_pages_and_getrusage_kib(monkeypatch, tmp_path):
