@@ -120,3 +120,18 @@ Ingestion job step details always retain elapsed seconds and numeric row counter
 also include Linux current RSS from `/proc/self/statm` when available and process RSS
 high-water from `getrusage`. The latter reports bytes on macOS and KiB on Linux, and
 the instrumentation normalizes both to bytes while recording the source convention.
+
+Capture write amplification around one isolated workload with explicit guarded test
+DSNs. The harness refuses development/product database names, replaces ambient runtime
+DSNs in the child, and omits the command, target, and LSNs from its JSON report:
+
+```bash
+cd backend
+TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test' \
+TEST_MIGRATION_DATABASE_URL="$TEST_DATABASE_URL" \
+uv run python -m scripts.performance.database_delta -- <one bounded command>
+```
+
+It reports WAL bytes, whole-database growth, and changed relation allocations. Run it
+against one pre-migrated disposable database; the child command's own output is not
+redacted by the harness and remains the operator's responsibility.

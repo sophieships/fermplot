@@ -17,6 +17,8 @@ This directory is intentionally small.
 - `performance/run-discovery-explain.md` - Measured query plans for run discovery at 1,000 runs.
 - `performance/database-baseline.md` - Read-only database cost baseline, optional query
   profiling, and representative plan workflow.
+- `performance/same-dataset-baseline.md` - Reproducible 12-run storage, API,
+  ingestion, plan, connection, and provisional budget evidence.
 - `contracts/metric-identity.md` - Locked metric identity, qualifier, versioning, and normalization decisions.
 - `contracts/measurement-rw.md` - Locked measurement read/write, quality, curation, and comparison read-surface decisions.
 - `contracts/run-data.md` - Run time-series response contract for sparse per-variable series.

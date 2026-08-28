@@ -1,0 +1,167 @@
+# Same-Dataset Performance Baseline
+
+This record closes issue #603 with one bounded, reproducible corpus. It does not
+combine the beta row-count comment with a separately generated storage estimate and
+does not extrapolate these local observations to beta or production.
+
+## Dataset and environment
+
+Measurements were captured on 2026-08-28 from a freshly migrated disposable
+`fermplot_test` database containing only deterministic development identities, the
+global metric catalog, and the checked-in 12-run Fictional Company History preview.
+The corpus fingerprint was
+`c4c9b4324123bde496813a43abb4676f3d46d2dbeb6cb628aa304893c10a3cb2`, generator
+revision `v3-corpus-2`, with 12 runs, 12 sources/uploads, and 74,661 rows in each
+measurement layer. The load reported zero failures.
+
+The host was an Apple M2 Max with 32 GiB RAM on macOS 26.6.1, Python 3.13.7. The
+database was PostgreSQL 16.14 in the existing Alpine Docker container, with 128 MB
+`shared_buffers`, 4 MB `work_mem`, 4 GB `effective_cache_size`, and server maximum
+100 connections. The local container retained its default `random_page_cost=4`; the
+production-shaped Compose configuration uses 1.1, so planner choices must be checked
+again there.
+
+The exact-count report was captured with:
+
+```bash
+DATABASE_URL='<guarded disposable URL>' make db-performance-baseline \
+  BASELINE_ARGS='--exact-measurement-counts --statement-limit 20 --statement-timeout-ms 30000 --api-processes 1 --worker-processes 1 --pool-size 10 --pool-max-overflow 20'
+```
+
+## Storage attribution
+
+The database occupied 185,334,807 bytes. Retained CSV sources occupied 762,232 bytes,
+or 63,519.33 bytes per run/source. Measurement allocation was 172,924,928 bytes,
+14,410,410.67 bytes per run on average.
+
+| Layer | Rows | Heap bytes | Index bytes | TOAST bytes | Total bytes | Bytes/row |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Raw | 74,661 | 11,870,208 | 19,259,392 | 8,192 | 31,170,560 | 417.49 |
+| Normalized | 74,661 | 18,579,456 | 11,042,816 | 8,192 | 29,663,232 | 397.31 |
+| Curated | 74,661 | 33,726,464 | 78,315,520 | 8,192 | 112,091,136 | 1,501.33 |
+
+Curated indexes were the dominant single allocation: 78.3 MB, 69.9% of curated
+storage and 45.3% of all three measurement layers. That observation is attribution,
+not a recommendation to remove an index; the JSON command report carries each index's
+size and observed scan counters for workload-specific review.
+
+## API timing
+
+One uvicorn process used the opt-in timing middleware. Requests came from `curl` on
+the same host, so client totals include loopback transfer but no production proxy or
+real network. Response bytes are ASGI body bytes. The selected dense run had 14,135
+points across 23 series; the comparison returned all 74,661 points across 246 series.
+The run list returned all 12 run summaries.
+
+| Workload | Posture | DB fetch | Python transform | Model validation | Residual | Bytes | ASGI send | Total ASGI / client |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dense run data | first request in process | 512.01 ms | 108.03 ms | 1.18 ms | 131.75 ms | 217,236 | 0.27 ms | 757.95 / 758.56 ms |
+| Dense run data | immediate repeat | 473.11 ms | 103.56 ms | 1.14 ms | 36.35 ms | 217,236 | 0.24 ms | 619.95 / 616.48 ms |
+| 12-run comparison | first request | 3,130.75 ms | 1,307.74 ms | 2.67 ms | 232.85 ms | 7,050,263 | 0.65 ms | 4,688.82 / 4,693.03 ms |
+| 12-run comparison | immediate repeat | 3,124.36 ms | 1,304.20 ms | 2.67 ms | 221.61 ms | 7,050,263 | 0.46 ms | 4,667.00 / 4,670.20 ms |
+| 12-run list | first profiled call | 12.23 ms | 0.18 ms | 0.01 ms | 6.35 ms | 8,016 | 0.19 ms | 19.71 / 19.84 ms |
+| 12-run list | immediate repeat | 4.69 ms | 0.17 ms | 0.01 ms | 5.15 ms | 8,016 | 0.16 ms | 10.77 / 11.41 ms |
+
+The database had already been populated and scanned before the app process started.
+Therefore “first” means the first request in that application process, not a cold
+PostgreSQL page cache. The residual includes dependencies, uninstrumented endpoint
+work, FastAPI's response pass, and JSON encoding; it is not pure encoding time. ASGI
+send time measures the application/server boundary, not client transfer.
+
+PostgreSQL 16 `COPY (SELECT ...) TO STDOUT` with a discarded local client sink took
+0.13 s for the dense selection and 0.42 s for the 12-run selection. These are rough
+server/output-boundary checks, not HTTP JSON or network measurements.
+
+## Representative plans
+
+No statistics reset was requested. `pg_stat_database.stats_reset` was null on the
+fresh database and `pg_stat_statements` was unavailable. Every plan used
+`EXPLAIN (ANALYZE, BUFFERS, WAL, SETTINGS, FORMAT JSON)` and was immediately repeated.
+The first plan execution still followed corpus load and exact-count scans, so it is not
+claimed as cold-cache evidence.
+
+| Query shape | First / repeat execution | Repeat root buffers | Plan evidence |
+| --- | ---: | ---: | --- |
+| Dense run data, 14,135 rows | 71.21 / 37.55 ms | 4,590 hit, 293 read | bitmap scan via `idx_measurements_run_time`, hash join, sort |
+| 12-run comparison, 74,661 rows | 360.96 / 355.33 ms | 46,666 hit, 2,748 read | run index-only scan, measurement scan/hash join, incremental sort |
+| 12-run list, 12 rows | 0.04 / 0.03 ms | 4 hit, 0 read | `idx_runs_workspace_created_id` index scan |
+| Latest-job raw read, 8,935 rows | 3.61 / 1.75 ms | 197 hit, 0 read | bitmap scan via `idx_raw_job_id` |
+
+The application DB phase is much longer than the corresponding server execution plan
+because it also includes driver transfer and SQLAlchemy ORM hydration. The comparison
+then spends another 1.30 s grouping and constructing 74,661 Python point objects. This
+is evidence for bounded/revisioned reads, not evidence for an unmeasured new index.
+
+## Isolated ingestion
+
+The first 11 preview runs were loaded, then the guarded database-delta harness wrapped
+the resumable load of the twelfth run. That run retained a 90,798-byte source and wrote
+8,935 raw, normalized, and curated rows.
+
+| Phase | Rows | Elapsed | Process RSS high-water |
+| --- | ---: | ---: | ---: |
+| Parse | 8,935 | 0.9750 s | 166.95 MiB |
+| Normalize | 8,935 | 2.8561 s | 192.91 MiB |
+| Validate | 8,935 | 0.2387 s | 192.91 MiB |
+| Curate | 8,935 | 2.3734 s | 271.62 MiB |
+
+Measured pipeline phases totalled 6.4432 s (1,386 rows/s); the resumable loader took
+about 9 s end to end (about 993 rows/s). macOS reports `ru_maxrss` in bytes; the stored
+step records identify that convention. Linux records current RSS from
+`/proc/self/statm` and converts `getrusage` KiB high-water to bytes.
+
+The isolated workload generated 45,748,752 WAL bytes and grew the database by
+15,228,928 bytes. Changed allocations were 7,905,280 curated, 3,686,400 raw,
+3,571,712 normalized, 40,960 assay results, and 8,192 bytes each for ingestion jobs,
+samples, and uploads. These are allocation deltas for one run, not logical payload
+sizes and not a production write-rate forecast.
+
+## Provisional regression budgets
+
+These budgets bound regressions on this exact preview workload. They are not final
+product SLOs; follow-on bounded-read and background-worker work should lower them.
+
+| Workload | DB | Python | Validation / residual | Bytes / ASGI send | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dense run data | <= 550 ms | <= 150 ms | <= 10 / 100 ms | <= 250 KiB / 5 ms | <= 800 ms |
+| 12-run comparison | <= 3.5 s | <= 1.5 s | <= 25 / 300 ms | <= 7.5 MiB / 10 ms | <= 5.0 s |
+| 12-run list | <= 15 ms | <= 2 ms | <= 2 / 10 ms | <= 10 KiB / 5 ms | <= 25 ms |
+
+For one preview ingestion of at least 8,000 rows per layer: measured phase total must
+stay at or below 7 s, end-to-end time at or below 10 s, throughput at or above 900
+rows/s, process RSS high-water at or below 320 MiB, database growth at or below 17
+MiB/run, and WAL at or below 50 MiB/run. Retained source bytes are budgeted separately
+at 128 KiB/run for this preview family.
+
+## Connections and decision triggers
+
+With the profiling app running, the report observed two connections: one active
+baseline connection and one idle application connection. The current one-process API
+configuration has a theoretical SQLAlchemy ceiling of 30 connections (`pool_size=10`,
+`max_overflow=20`). Adding one worker process with the same defaults raises the planned
+ceiling to 60, leaving 40 of the server's 100 connections. Preserve at least 25
+connections for PostgreSQL/system/operator reserve.
+
+- Evaluate PgBouncer when the projected app ceiling exceeds 75, or sustained observed
+  use breaches that reserve. Do not infer the need from process count alone.
+- Evaluate TimescaleDB only after the bounded, representative read/write benchmark
+  still identifies a time-series storage/query bottleneck that PostgreSQL cannot meet.
+- Evaluate Redis only for a measured need not solved by database aggregates or
+  revision-keyed immutable HTTP payloads.
+
+## Constraints carried into follow-on work
+
+- Key and rebuild chart tiers by `data_revision`; coalesce rebuilds.
+- Bump a run revision once per bulk job, not per measurement row. A comparison revision
+  composes the revisions of every included run.
+- Prefer immutable `?rev=...` payload URLs after revisioning exists.
+- Define deterministic downsampling ties (earliest timestamp), NULL behavior, and NaN
+  behavior in the contract.
+- A database worker queue needs leases, crash recovery, retry limits, dead-lettering,
+  and optional `LISTEN/NOTIFY` wakeups.
+- Replay idempotency needs job-tagged writes plus delete-by-job-ID, or an equivalent
+  upsert mechanism.
+- A future `202` upload response requires polling/SSE and a frontend contract migration.
+
+This issue intentionally does not add queues, revisioning, downsampling, Redis,
+TimescaleDB, or PgBouncer. It measures the boundaries those decisions must satisfy.
