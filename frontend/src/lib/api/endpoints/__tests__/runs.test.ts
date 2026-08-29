@@ -87,6 +87,50 @@ const runDataResponse = {
   downsample_method: null,
 };
 
+const runDetailResponse = {
+  id: runAId,
+  name: 'Run A',
+  status: 'completed',
+  data_revision: '7',
+  created_at: '2026-08-01T00:00:00Z',
+  updated_at: '2026-08-02T00:00:00Z',
+};
+
+describe('runsAPI.getConditional', () => {
+  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+
+  beforeEach(() => mockFetch.mockReset());
+
+  it('sends the prior ETag and accepts an empty 304 response', async () => {
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: '"r7"' } }));
+
+    const result = await runsAPI.getConditional(runAId, '"r7"');
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      `http://localhost:3100/api/runs/${runAId}`,
+      expect.objectContaining({ headers: expect.any(Headers) })
+    );
+    const request = mockFetch.mock.calls[0][1] as RequestInit;
+    expect(new Headers(request.headers).get('If-None-Match')).toBe('"r7"');
+    expect(result).toEqual({ notModified: true, etag: '"r7"' });
+  });
+
+  it('validates a changed response and retains its ETag', async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify(runDetailResponse), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ETag: '"r8"' },
+      })
+    );
+
+    const result = await runsAPI.getConditional(runAId, '"r7"');
+
+    expect(result.notModified).toBe(false);
+    if (!result.notModified) expect(result.data.data_revision).toBe('7');
+    expect(result.etag).toBe('"r8"');
+  });
+});
+
 describe('runsAPI.getData', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
 

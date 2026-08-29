@@ -43,6 +43,7 @@ const curationAction = {
   reversed_by_action_id: null,
   created_at: '2026-05-10T00:00:00Z',
   updated_at: '2026-05-10T00:00:00Z',
+  run_data_revisions: [{ run_id: runId, data_revision: '7' }],
 };
 
 describe('CurationPanel reversal UX', () => {
@@ -87,7 +88,7 @@ describe('CurationPanel reversal UX', () => {
     expect(curationAPI.reverseAction).toHaveBeenCalledWith(curationAction.id, {
       reason: 'Entered on wrong row',
     });
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
 
   it('shows stale-data banner after mutation succeeds but reload fails', async () => {

@@ -234,6 +234,19 @@ describe('APIClient', () => {
   });
 
   describe('HTTP methods', () => {
+    it('returns a conditional 304 without trying to parse a body', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(null, { status: 304, headers: { ETag: '"revision-7"' } })
+      );
+
+      await expect(
+        client.getConditional('/runs/run-a', {
+          headers: { 'If-None-Match': '"revision-7"' },
+          schema: z.object({ id: z.string() }),
+        })
+      ).resolves.toEqual({ notModified: true, etag: '"revision-7"' });
+    });
+
     it('should make GET request', async () => {
       mockFetch.mockResolvedValueOnce(
         new Response(JSON.stringify({ data: 'test' }), {

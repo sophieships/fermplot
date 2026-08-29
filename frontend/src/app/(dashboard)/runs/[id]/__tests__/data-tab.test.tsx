@@ -373,6 +373,27 @@ describe('DataTab controls', () => {
     expect(screen.getByRole('button', { name: 'Reset zoom' })).toBeInTheDocument();
   });
 
+  it('aborts an obsolete bounded read when the reader resets the window', async () => {
+    state.search = 'preset=process';
+    let boundedSignal: AbortSignal | undefined;
+    vi.mocked(runsAPI.getData).mockImplementation((_runId, params, config) => {
+      if (params?.start_hours !== undefined) {
+        boundedSignal = config?.signal ?? undefined;
+        return new Promise(() => undefined) as never;
+      }
+      return Promise.resolve(runData()) as never;
+    });
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom Acidity (pH)' }));
+    await waitFor(() => expect(boundedSignal).toBeDefined());
+    await userEvent.click(screen.getByRole('button', { name: 'Reset zoom' }));
+
+    await waitFor(() => expect(boundedSignal?.aborted).toBe(true));
+    expect(screen.getAllByTestId('metric-panel')).toHaveLength(5);
+  });
+
   it('writes the preset to the URL and drops any hand-picked metrics', async () => {
     renderTab();
     await screen.findAllByTestId('metric-panel');

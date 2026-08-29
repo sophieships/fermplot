@@ -454,7 +454,10 @@ describe('AssaysTab', () => {
       ],
     } as never);
     vi.mocked(samplesAPI.create).mockResolvedValue({ id: 's-new' } as never);
-    vi.mocked(assayResultsAPI.create).mockResolvedValue({ id: 'r-new' } as never);
+    vi.mocked(assayResultsAPI.create).mockResolvedValue({
+      id: 'r-new',
+      data_revision: '11',
+    } as never);
     const onAssaysChanged = vi.fn();
 
     render(<AssaysTab runId={RUN_ID} onAssaysChanged={onAssaysChanged} />);
@@ -467,7 +470,7 @@ describe('AssaysTab', () => {
     await userEvent.type(screen.getByLabelText('Unit'), 'g/L');
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
-    await waitFor(() => expect(onAssaysChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onAssaysChanged).toHaveBeenCalledWith('11'));
     // Initial load + reload after save.
     expect(vi.mocked(assayResultsAPI.listAllRun).mock.calls.length).toBeGreaterThanOrEqual(2);
   });

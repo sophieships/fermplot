@@ -91,7 +91,10 @@ describe('AssayEntryForm', () => {
     vi.clearAllMocks();
     vi.mocked(metricsAPI.list).mockResolvedValue(metricsResponse as never);
     vi.mocked(samplesAPI.create).mockResolvedValue({ id: SAMPLE_ID } as never);
-    vi.mocked(assayResultsAPI.create).mockResolvedValue({ id: 'r1' } as never);
+    vi.mocked(assayResultsAPI.create).mockResolvedValue({
+      id: 'r1',
+      data_revision: '9',
+    } as never);
   });
 
   it('renders only offline, active analytes from the metrics registry', async () => {
@@ -124,7 +127,7 @@ describe('AssayEntryForm', () => {
       value_numeric: 4.2,
       quality: 'good',
     });
-    expect(onCreated).toHaveBeenCalledTimes(1);
+    expect(onCreated).toHaveBeenCalledWith('9');
   });
 
   it('reuses an existing sample with the same code instead of creating one', async () => {

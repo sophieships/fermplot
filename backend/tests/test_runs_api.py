@@ -1080,7 +1080,12 @@ class TestRunEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         with pytest.raises(HTTPException) as exc:
-            get_run(request=make_mock_request(), run_id=str(uuid4()), db=mock_db)
+            get_run(
+                request=make_mock_request(),
+                run_id=str(uuid4()),
+                response=Response(),
+                db=mock_db,
+            )
 
         assert exc.value.status_code == 404
 
@@ -1094,10 +1099,29 @@ class TestRunEndpointsWithMocks:
         mock_query.filter.return_value.first.return_value = mock_run
         mock_db.query.return_value = mock_query
 
-        result = get_run(request=make_mock_request(), run_id=str(mock_run.id), db=mock_db)
+        wire_response = Response()
+        result = get_run(
+            request=make_mock_request(),
+            run_id=str(mock_run.id),
+            response=wire_response,
+            db=mock_db,
+        )
 
         assert result.id == str(mock_run.id)
         assert result.run_metadata["source"] == "test"
+        assert wire_response.headers["cache-control"] == "private, no-cache"
+        assert wire_response.headers["etag"].startswith('"')
+
+        not_modified = get_run(
+            request=make_mock_request(),
+            run_id=str(mock_run.id),
+            response=Response(),
+            if_none_match=wire_response.headers["etag"],
+            db=mock_db,
+        )
+        assert isinstance(not_modified, Response)
+        assert not_modified.status_code == 304
+        assert not_modified.headers["etag"] == wire_response.headers["etag"]
 
     def test_get_run_data_aggregates_variables(self):
         """Should return aggregated time series data."""
@@ -2489,6 +2513,7 @@ def _read_run(db, actor, run_id):
     return handler(
         request=SimpleNamespace(),
         run_id=str(run_id),
+        response=Response(),
         actor=actor,
         db=db,
     )
