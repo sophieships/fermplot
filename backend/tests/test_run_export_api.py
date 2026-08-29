@@ -65,6 +65,7 @@ def _run():
         name="Fed-batch #7",
         description=None,
         status="completed",
+        data_revision=0,
         timezone="UTC",
         run_start_ts_utc=NOW,
         run_end_ts_utc=None,
