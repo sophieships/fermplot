@@ -3,8 +3,9 @@
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import (
@@ -23,17 +24,14 @@ from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import DataSource, IngestionJob, Measurement, Run, UploadedFile
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
+    IngestionAcceptedResponse,
     IngestionJobDetail,
     IngestionJobListItem,
     IngestionJobListResponse,
     IngestionJobSummary,
-    IngestionMutationResponse,
     RunIngestionHistoryResponse,
 )
-from app.services.audit_context import AuditContext
-from app.services.ingestion_pipeline import IngestionPipeline
-from app.services.run_data_revisions import bump_run_data_revisions
-from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from app.workers.ingestion import enqueue_reprocess_job
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -235,7 +233,8 @@ def get_ingestion_job(
 
 @router.post(
     "/ingestions/{data_source_id}/reprocess",
-    response_model=IngestionMutationResponse,
+    response_model=IngestionAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -266,69 +265,50 @@ def reprocess_data_source(
     if run is None:
         raise workspace_not_found("Run not found")
 
-    ctx = AuditContext.from_request(request, actor)
+    active_job = (
+        db.query(IngestionJob)
+        .filter(
+            IngestionJob.data_source_id == data_source.id,
+            IngestionJob.status.in_(("pending", "running")),
+        )
+        .order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc())
+        .first()
+    )
+    if active_job is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "ingestion_already_active",
+                "data_source_id": data_source_id,
+                "job_id": str(active_job.id),
+                "message": "This data source already has active ingestion work",
+            },
+        )
     try:
         job = enqueue_reprocess_job(
             db,
             data_source_id=data_source_id,
-            actor=ctx.actor_name,
+            actor=actor.display_name or str(actor.id),
             workspace_id=workspace_id,
         )
         db.commit()
-        IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
-            job,
-            actor=ctx.actor_name,
-            ctx=ctx,
-            persist_failure=True,
-        )
-        data_revision = run.data_revision
-        if job.status == "completed":
-            (revision,) = bump_run_data_revisions(
-                db,
-                workspace_id=workspace_id,
-                run_ids=[data_source.run_id],
-            )
-            data_revision = revision.data_revision
-        response_payload = IngestionMutationResponse(
+        response_payload = IngestionAcceptedResponse(
             id=str(job.id),
             data_source_id=str(job.data_source_id),
             run_id=str(data_source.run_id),
-            data_revision=data_revision,
             status=job.status,
-            actor=job.actor,
             current_step=job.current_step,
-            step_details=job.step_details or {},
-            error_message=job.error_message,
-            error_detail=job.error_detail,
-            job_attempt=getattr(job, "job_attempt", 0) or 0,
-            last_error_at=getattr(job, "last_error_at", None),
-            last_error_type=getattr(job, "last_error_type", None),
-            last_error_message=getattr(job, "last_error_message", None),
-            started_at=job.started_at,
             completed_at=job.completed_at,
             created_at=job.created_at,
-            updated_at=job.updated_at,
         )
-        db.commit()
-    except ValueError as exc:
+    except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
-            status_code=400,
+            status_code=status.HTTP_409_CONFLICT,
             detail={
-                "code": "source_file_unresolved",
+                "code": "ingestion_already_active",
                 "data_source_id": data_source_id,
-                "message": str(exc),
-            },
-        ) from exc
-    except FileNotFoundError as exc:
-        db.commit()
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "code": "source_file_missing",
-                "data_source_id": data_source_id,
-                "message": "Retained source file is missing",
-                "file_path": str(exc),
+                "message": "This data source already has active ingestion work",
             },
         ) from exc
     except Exception as exc:

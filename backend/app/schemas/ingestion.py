@@ -47,6 +47,12 @@ class IngestionMutationResponse(IngestionJobDetail):
     data_revision: DataRevision
 
 
+class IngestionAcceptedResponse(IngestionJobSummary):
+    """Durable queue identity returned by an asynchronous ingestion mutation."""
+
+    run_id: str
+
+
 class IngestionJobListItem(IngestionJobSummary):
     """Ingestion job with its run identity; filename is null when no uploaded file remains."""
 

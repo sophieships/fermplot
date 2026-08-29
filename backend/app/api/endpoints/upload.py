@@ -37,11 +37,19 @@ from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import AuditAction, DataSource, Run, TargetType, UploadedFile
+from app.models.domain import (
+    AuditAction,
+    DataSource,
+    IngestionJob,
+    Run,
+    TargetType,
+    UploadedFile,
+)
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import (
     AmbiguousResolution,
+    FileUploadAcceptedResponse,
     FileUploadResponse,
     ResolutionStatus,
 )
@@ -50,17 +58,13 @@ from app.services.audit import (
     resolve_audit_actor_name,
     warn_if_audit_not_staged,
 )
-from app.services.assay_csv import AssayCSVError, summarize_assay_csv
 from app.services.audit_context import AuditContext
-from app.services.ingestion_pipeline import AssayRowResolutionError, IngestionPipeline
-from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.upload_storage import (
     build_durable_upload_path,
     resolve_upload_path as resolve_stored_upload_path,
     resolve_upload_storage_dir,
 )
 from app.workers.ingestion import (
-    IngestionWorker,
     enqueue_assay_ingestion_job,
     enqueue_ingestion_job,
     enqueue_reprocess_job,
@@ -263,7 +267,7 @@ def _resolve_effective_timezone(
 
 
 def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatus:
-    """Build response resolution status without reparsing the uploaded file."""
+    """Build response resolution status from stored parse metadata."""
     raw_status = pre_result.get("metadata", {}).get("resolution_status")
     if isinstance(raw_status, dict):
         return _build_resolution_status(raw_status)
@@ -281,12 +285,7 @@ def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatu
                 if record.get("column_name")
             )
         )
-
-    processor = CSVProcessor(
-        db=db,
-        require_db=True,
-        allow_metric_creation=False,
-    )
+    processor = CSVProcessor(db=db, require_db=True, allow_metric_creation=False)
     resolved_status: dict[str, list[str] | dict[str, dict[str, list[str] | str]]] = {
         "resolved": [],
         "auto_created": [],
@@ -294,25 +293,19 @@ def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatu
         "fallback": [],
         "unresolved": [],
     }
-
     for column_name in columns:
-        resolved_name, status, candidates = processor._resolve_variable(column_name)
-        if status == "resolved":
-            resolved_status["resolved"].append(column_name)
-        elif status == "auto_created":
-            resolved_status["auto_created"].append(column_name)
-        elif status == "ambiguous" and candidates:
+        resolved_name, resolution, candidates = processor._resolve_variable(column_name)
+        if resolution in {"resolved", "auto_created", "fallback", "unresolved"}:
+            values = resolved_status[resolution]
+            if isinstance(values, list):
+                values.append(column_name)
+        elif resolution == "ambiguous" and candidates:
             ambiguous = resolved_status["ambiguous"]
             if isinstance(ambiguous, dict):
                 ambiguous[column_name] = {
                     "selected": resolved_name,
                     "candidates": candidates,
                 }
-        elif status == "fallback":
-            resolved_status["fallback"].append(column_name)
-        elif status == "unresolved":
-            resolved_status["unresolved"].append(column_name)
-
     return _build_resolution_status(resolved_status)
 
 
@@ -330,7 +323,7 @@ def _create_run_and_datasource(
     db_run = Run(
         workspace_id=workspace_id,
         name=run_name,
-        status="completed",
+        status="draft",
         timezone=effective_timezone,
         run_metadata={"source_file": safe_name},
     )
@@ -374,38 +367,6 @@ def _attach_to_existing_run(
     db.add(db_data_source)
     db.flush()
     return db_data_source
-
-
-def _build_upload_metadata(
-    pre_result: dict,
-    effective_timezone: str,
-    resolution_status: ResolutionStatus,
-) -> dict:
-    """Build upload metadata needed to rebuild future duplicate responses."""
-    upload_metadata = dict(pre_result["metadata"])
-    upload_metadata["timezone"] = effective_timezone
-    upload_metadata["time_ranges"] = _build_time_ranges(pre_result)
-    upload_metadata["resolution_status"] = resolution_status.model_dump(mode="python")
-    return upload_metadata
-
-
-def _build_assay_upload_metadata(
-    summary: dict,
-    effective_timezone: str,
-) -> dict:
-    """Build upload metadata for an assay file without time-series resolution."""
-    return {
-        "file_kind": "assay",
-        "timezone": effective_timezone,
-        "total_rows": summary["total_rows"],
-        "original_columns": summary["original_columns"],
-        "time_ranges": {},
-        "resolution_status": ResolutionStatus().model_dump(mode="python"),
-        "assay_summary": {
-            "sample_count": summary["sample_count"],
-            "result_count": summary["result_count"],
-        },
-    }
 
 
 def _is_duplicate_checksum_integrity_error(exc: IntegrityError) -> bool:
@@ -453,6 +414,40 @@ def _build_duplicate_upload_response(
     response.status_code = status.HTTP_200_OK
     db.commit()
     return payload
+
+
+def _active_ingestion_job(db: Session, data_source_id: uuid.UUID) -> IngestionJob | None:
+    """Return the durable active generation for one source, if it has one."""
+    return (
+        db.query(IngestionJob)
+        .filter(
+            IngestionJob.data_source_id == data_source_id,
+            IngestionJob.status.in_(("pending", "running")),
+        )
+        .order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc())
+        .first()
+    )
+
+
+def _accepted_upload_response(
+    *,
+    data_source: DataSource,
+    run: Run,
+    uploaded_file: UploadedFile | None,
+    job: IngestionJob,
+    fallback_filename: str,
+    is_duplicate: bool = False,
+) -> FileUploadAcceptedResponse:
+    """Build the truthful resource identity for queued or running work."""
+    return FileUploadAcceptedResponse(
+        file_id=str(uploaded_file.id) if uploaded_file and uploaded_file.id else None,
+        data_source_id=str(data_source.id),
+        run_id=str(run.id),
+        filename=uploaded_file.filename if uploaded_file else fallback_filename,
+        status=str(getattr(job, "status")),
+        job_id=str(getattr(job, "id")),
+        is_duplicate=is_duplicate,
+    )
 
 
 def _get_uploaded_file_for_data_source(
@@ -591,8 +586,8 @@ def get_upload_limits(
 
 @router.post(
     "/upload",
-    response_model=FileUploadResponse,
-    status_code=status.HTTP_201_CREATED,
+    response_model=FileUploadAcceptedResponse | FileUploadResponse,
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(UPLOAD_LIMIT)
@@ -689,6 +684,18 @@ def upload_file(
             )
 
         if existing_duplicate is not None and not force_reprocess:
+            active_job = _active_ingestion_job(db, existing_duplicate.id)
+            if active_job is not None:
+                existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
+                db.commit()
+                return _accepted_upload_response(
+                    data_source=existing_duplicate,
+                    run=existing_run,
+                    uploaded_file=existing_file,
+                    job=active_job,
+                    fallback_filename=safe_name,
+                    is_duplicate=True,
+                )
             return _build_duplicate_upload_response(
                 response=response,
                 db=db,
@@ -714,101 +721,44 @@ def upload_file(
                 checksum,
                 actor,
             )
+            active_job = _active_ingestion_job(db, existing_duplicate.id)
             try:
-                job = enqueue_reprocess_job(
-                    db,
-                    data_source_id=str(existing_duplicate.id),
-                    actor=actor_name,
-                    workspace_id=workspace_id,
-                )
+                if active_job is not None:
+                    job = active_job
+                else:
+                    job = enqueue_reprocess_job(
+                        db,
+                        data_source_id=str(existing_duplicate.id),
+                        actor=actor_name,
+                        workspace_id=workspace_id,
+                    )
+                response.status_code = status.HTTP_202_ACCEPTED
                 db.commit()
-                IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
-                    job,
-                    actor=actor_name,
-                    ctx=ctx,
-                    persist_failure=True,
-                )
-            except ValueError as exc:
-                raise HTTPException(
-                    status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    f"Cannot reprocess existing data source: {exc}",
-                ) from exc
-            except FileNotFoundError as exc:
-                db.commit()
-                raise HTTPException(
-                    status.HTTP_404_NOT_FOUND,
-                    {
-                        "code": "source_file_missing",
-                        "data_source_id": str(existing_duplicate.id),
-                        "message": "Cannot reprocess missing source file",
-                        "file_path": str(exc),
-                    },
-                ) from exc
             except IntegrityError as exc:
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT,
-                    "Cannot reprocess existing data source due to an integrity conflict",
-                ) from exc
-            except Exception as exc:
-                logger.exception(
-                    "Unexpected error reprocessing data source %s",
-                    existing_duplicate.id,
-                )
-                raise HTTPException(
-                    500,
-                    "Unexpected ingestion pipeline error",
-                ) from exc
-
-            data_revision = existing_run.data_revision
-            if job.status == "completed":
-                (revision,) = bump_run_data_revisions(
-                    db,
-                    workspace_id=workspace_id,
-                    run_ids=[existing_run.id],
-                )
-                data_revision = revision.data_revision
-            response_payload = _build_upload_response(
+                db.rollback()
+                active_job = _active_ingestion_job(db, existing_duplicate.id)
+                if active_job is None:
+                    raise HTTPException(
+                        status.HTTP_409_CONFLICT,
+                        "Cannot queue reprocessing due to an integrity conflict",
+                    ) from exc
+                job = active_job
+                response.status_code = status.HTTP_202_ACCEPTED
+            return _accepted_upload_response(
                 data_source=existing_duplicate,
                 run=existing_run,
                 uploaded_file=existing_file,
-                db=db,
+                job=job,
                 fallback_filename=safe_name,
-                data_revision=data_revision,
-                job_id=str(job.id),
-            )
-            db.commit()
-            return response_payload
-
-        # Pre-validate CSV before creating DB records or publishing the final path.
-        if file_kind == "assay":
-            pre_result = None
-            try:
-                assay_summary = summarize_assay_csv(str(temp_file_path))
-            except AssayCSVError as exc:
-                raise HTTPException(400, f"Failed to process assay CSV: {exc}") from exc
-            upload_metadata = _build_assay_upload_metadata(assay_summary, effective_timezone)
-        else:
-            processor = CSVProcessor(db=None, require_db=False)
-            pre_result = processor.parse_to_raw(str(temp_file_path))
-            if not pre_result["success"]:
-                raise HTTPException(
-                    400,
-                    f"Failed to process CSV: {pre_result.get('error')}",
-                )
-
-            resolution_status = _resolve_resolution_status(pre_result, db)
-            upload_metadata = _build_upload_metadata(
-                pre_result,
-                effective_timezone,
-                resolution_status,
+                is_duplicate=True,
             )
 
         db_file = UploadedFile(
             workspace_id=workspace_id,
             filename=safe_name,
             file_size=temp_file_path.stat().st_size,
-            status="completed",
-            upload_metadata=upload_metadata,
+            status="pending",
+            upload_metadata={"file_kind": file_kind, "timezone": effective_timezone},
         )
         db.add(db_file)
         db.flush()
@@ -895,24 +845,12 @@ def upload_file(
                 actor=actor_name,
                 workspace_id=workspace_id,
             )
-            db.commit()
-            IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
-                job,
-                actor=actor_name,
-                ctx=ctx,
-                persist_failure=True,
-            )
-        except AssayRowResolutionError as exc:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                str(exc),
-            ) from exc
         except Exception as exc:
             logger.exception(
-                "Ingestion pipeline failed for data source %s",
+                "Ingestion queue creation failed for data source %s",
                 db_data_source.id,
             )
-            raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc
+            raise HTTPException(500, f"Ingestion queue creation failed: {exc}") from exc
 
         if existing_run is None:
             run_audit_written = log_event(
@@ -969,31 +907,22 @@ def upload_file(
                 "data_source_id": str(db_data_source.id),
             },
         )
-        data_revision = db_run.data_revision
-        if job.status == "completed":
-            (revision,) = bump_run_data_revisions(
-                db,
-                workspace_id=workspace_id,
-                run_ids=[db_run.id],
-            )
-            data_revision = revision.data_revision
-        response_payload = _build_upload_response(
+        response_payload = _accepted_upload_response(
             data_source=db_data_source,
             run=db_run,
             uploaded_file=db_file,
-            db=db,
             fallback_filename=safe_name,
-            data_revision=data_revision,
-            pre_result=pre_result,
-            job_id=str(job.id),
+            job=job,
         )
         db.commit()
         return response_payload
     except HTTPException:
         db.rollback()
+        _cleanup_upload_file(stored_file_path)
         raise
     except Exception as exc:
         db.rollback()
+        _cleanup_upload_file(stored_file_path)
         logger.exception("Upload failed for %s", safe_name)
         logger.exception("Upload failed for file %s", file.filename)
         raise HTTPException(500, "Upload failed") from exc

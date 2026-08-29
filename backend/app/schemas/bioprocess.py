@@ -44,6 +44,18 @@ class FileUploadResponse(BaseModel):
     is_duplicate: bool = False
 
 
+class FileUploadAcceptedResponse(BaseModel):
+    """Durable identity returned while an uploaded file awaits ingestion."""
+
+    file_id: Optional[str] = None
+    data_source_id: str
+    run_id: str
+    filename: str
+    status: str
+    job_id: str
+    is_duplicate: bool = False
+
+
 class TimeSeriesData(BaseModel):
     """Time series data for a single variable."""
 
