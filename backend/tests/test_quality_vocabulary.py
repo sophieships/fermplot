@@ -262,8 +262,8 @@ def test_quality_constraints_accept_valid_values(guarded_database):
     engine = sa.create_engine(database_url)
 
     with engine.begin() as conn:
-        deps = _seed_measurement_dependencies(conn)
         for quality in ("good", "suspect", "bad"):
+            deps = _seed_measurement_dependencies(conn)
             norm_id = _insert_normalized_measurement(
                 conn,
                 deps,
@@ -295,11 +295,12 @@ def test_quality_constraints_reject_invalid_values(guarded_database):
 
     with engine.begin() as conn:
         deps = _seed_measurement_dependencies(conn)
+        invalid_norm_deps = _seed_measurement_dependencies(conn)
         normalized_measurement_id = _insert_normalized_measurement(conn, deps, "good")
 
     with pytest.raises(IntegrityError):
         with engine.begin() as conn:
-            _insert_normalized_measurement(conn, deps, "questionable")
+            _insert_normalized_measurement(conn, invalid_norm_deps, "questionable")
 
     with pytest.raises(IntegrityError):
         with engine.begin() as conn:
@@ -314,9 +315,14 @@ def test_validation_flags_constraints_accept_null_and_empty_array(guarded_databa
     engine = sa.create_engine(database_url)
 
     with engine.begin() as conn:
-        deps = _seed_measurement_dependencies(conn)
-        empty_flags_id = _insert_normalized_measurement(conn, deps, "good", [])
-        null_flags_id = _insert_normalized_measurement(conn, deps, "good", None)
+        empty_flags_deps = _seed_measurement_dependencies(conn)
+        null_flags_deps = _seed_measurement_dependencies(conn)
+        empty_flags_id = _insert_normalized_measurement(
+            conn, empty_flags_deps, "good", []
+        )
+        null_flags_id = _insert_normalized_measurement(
+            conn, null_flags_deps, "good", None
+        )
 
     with engine.connect() as conn:
         empty_flags = conn.execute(

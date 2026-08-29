@@ -92,7 +92,8 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
                 .first()
             )
             assert job is not None
-            assert job.status == "failed"
+            assert job.status == "dead_letter"
+            assert job.failure_kind == "permanent"
             assert job.error_detail["code"] == "no_columns_matched_metric_catalog"
             assert job.error_detail["rows_normalized"] == 0
             assert job.error_detail["metric_catalog_size"] == 0

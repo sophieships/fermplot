@@ -10,10 +10,11 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import insert
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.models.domain import AuditAction, AuditLog, TargetType
+from app.models.domain import AuditAction, AuditIdempotencyKey, AuditLog, TargetType
 from app.services.audit_context import (
     AuditContext,
     is_audit_strict,
@@ -110,6 +111,20 @@ def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
     """Stage an audit insert through the same trigger-backed path as production."""
     execute = getattr(db, "execute", None)
     if callable(execute):
+        idempotency_key = values.get("idempotency_key")
+        if idempotency_key is not None:
+            reservation = (
+                postgresql_insert(AuditIdempotencyKey)
+                .values(idempotency_key=idempotency_key)
+                .on_conflict_do_nothing(
+                    index_elements=[AuditIdempotencyKey.idempotency_key]
+                )
+                .returning(AuditIdempotencyKey.idempotency_key)
+            )
+            result = execute(reservation)
+            scalar_one_or_none = getattr(result, "scalar_one_or_none", None)
+            if callable(scalar_one_or_none) and scalar_one_or_none() is None:
+                return True
         execute(insert(AuditLog).values(**values))
         return True
 
@@ -160,6 +175,7 @@ def log_event(
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
     workspace_id: UUID | None = None,
+    idempotency_key: str | None = None,
 ) -> bool:
     """Write an audit log row, raising on failure when strict mode is enabled.
 
@@ -187,6 +203,7 @@ def log_event(
             "ip_address": ctx.ip_address,
             "user_agent": ctx.user_agent,
             "workspace_id": workspace_id,
+            "idempotency_key": idempotency_key,
         }
     except Exception:
         logger.error(

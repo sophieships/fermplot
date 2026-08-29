@@ -626,7 +626,8 @@ def test_claim_and_retry_reuse_the_queued_workspace_snapshot(
             worker = IngestionWorker(db, pipeline_cls=_RetryPipeline)
             with pytest.raises(RuntimeError, match="transient retry probe"):
                 worker.run_once()
-            assert job.status == "failed"
+            assert job.status == "pending"
+            assert job.failure_kind == "transient"
             assert job.job_attempt == 1
             assert _RetryPipeline.calls[0]["workspace_id"] == str(
                 DEVELOPMENT_SANDBOX_ID

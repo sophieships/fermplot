@@ -42,6 +42,8 @@ def create_sample(
     source_type: str | None = None,
     phase_label: str | None = None,
     data_source_id: UUID | str | None = None,
+    ingestion_job_id: UUID | str | None = None,
+    audit_idempotency_key: str | None = None,
     metadata: dict[str, Any] | None = None,
     operation: str = "create_run_sample",
 ) -> Sample:
@@ -49,6 +51,7 @@ def create_sample(
     sample = Sample(
         run_id=run_id,
         data_source_id=data_source_id,
+        ingestion_job_id=ingestion_job_id,
         sample_code=sample_code,
         sample_name=sample_name,
         sample_time_hours=sample_time_hours,
@@ -75,6 +78,7 @@ def create_sample(
             "time_source": sample.time_source,
         },
         workspace_id=workspace_id,
+        idempotency_key=audit_idempotency_key,
     )
     warn_if_audit_not_staged(
         audit_written,
@@ -105,6 +109,8 @@ def create_assay_result(
     quality: str = "good",
     result_metadata: dict[str, Any] | None = None,
     data_source_id: UUID | str | None = None,
+    ingestion_job_id: UUID | str | None = None,
+    audit_idempotency_key: str | None = None,
     operation: str = "create_assay_result",
 ) -> AssayResult:
     """Build, flush, and audit one offline assay result without committing."""
@@ -112,6 +118,7 @@ def create_assay_result(
         sample_id=sample.id,
         run_id=sample.run_id,
         data_source_id=data_source_id,
+        ingestion_job_id=ingestion_job_id,
         measurement_type_id=metric.id,
         measurement_type_version=measurement_type_version or metric.current_version,
         unit_id=unit.id if unit is not None else None,
@@ -140,6 +147,7 @@ def create_assay_result(
             "unit_id": str(unit.id) if unit is not None else None,
         },
         workspace_id=workspace_id,
+        idempotency_key=audit_idempotency_key,
     )
     warn_if_audit_not_staged(
         audit_written,

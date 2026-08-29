@@ -912,6 +912,16 @@ class Measurement(Base):
             postgresql_include=["workspace_id"],
         ),
         Index("idx_measurements_normalized_measurement_id", "normalized_measurement_id"),
+        Index("idx_measurements_ingestion_job_id", "ingestion_job_id"),
+        Index(
+            "uq_measurements_generation_normalized",
+            "ingestion_job_id",
+            "normalized_measurement_id",
+            unique=True,
+            postgresql_where=text(
+                "ingestion_job_id IS NOT NULL AND normalized_measurement_id IS NOT NULL"
+            ),
+        ),
         Index("idx_measurements_metadata_gin", "metadata", postgresql_using="gin"),
         Index("idx_measurements_run_time", "run_id", text("time_hours DESC")),
         Index("idx_measurements_ts_utc", "ts_utc"),
@@ -962,6 +972,11 @@ class Measurement(Base):
     normalized_measurement_id = Column(
         UUID(as_uuid=True),
         ForeignKey("measurements_normalized.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    ingestion_job_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("ingestion_jobs.id", ondelete="SET NULL"),
         nullable=True,
     )
 
@@ -1364,12 +1379,16 @@ class AuditLog(Base):
         ip_address: Client IP address.
         user_agent: Client user agent string.
         workspace_id: Nullable workspace owner; null identifies a global event.
+        idempotency_key: Deterministic identity for a replayable worker event.
         hash_version: Hash algorithm version; the chain trigger always writes 2.
         row_hash: SHA-256 hash of the row payload, computed in Postgres.
         prev_hash: Previous row's row_hash carried forward to link the chain.
     """
 
     __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index("idx_audit_logs_idempotency_key", "idempotency_key"),
+    )
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     event_time = Column(
@@ -1391,6 +1410,7 @@ class AuditLog(Base):
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=True,
     )
+    idempotency_key = Column(String(160), nullable=True)
     hash_version = Column(
         SmallInteger,
         nullable=False,
@@ -1398,6 +1418,28 @@ class AuditLog(Base):
     )
     row_hash = Column(String(64), nullable=False)
     prev_hash = Column(String(64), nullable=True)
+
+
+class AuditIdempotencyKey(Base):
+    """Global reservation for one replayable logical audit event.
+
+    PostgreSQL cannot enforce a key-only unique index across the time partitions
+    of ``audit_logs``. This non-partitioned append-only registry reserves the
+    deterministic key in the same transaction as the corresponding audit row.
+
+    Attributes:
+        idempotency_key: Deterministic logical event identity.
+        created_at: Database timestamp at which the key was first reserved.
+    """
+
+    __tablename__ = "audit_idempotency_keys"
+
+    idempotency_key = Column(String(160), primary_key=True)
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
 
 
 class Experiment(Base):
@@ -1746,12 +1788,20 @@ class IngestionJob(Base):
     Attributes:
         id: Primary key UUID.
         data_source_id: Reference to the data source being ingested.
-        status: Job status (pending, running, completed, failed, superseded).
+        status: Job status (pending, running, completed, failed, superseded, dead_letter).
         current_step: Current pipeline step (intake, parse, normalize, validate, curate).
         step_details: Per-step status, timing, and row counts.
         error_message: Human-readable error summary on failure.
         error_detail: Structured error detail on failure.
         job_attempt: Number of worker claims attempted for this job.
+        lease_owner: Identity of the worker holding the committed lease.
+        claimed_at: Time the current attempt was claimed.
+        lease_expires_at: Time after which another worker may recover the job.
+        heartbeat_at: Most recent independently committed lease renewal.
+        available_at: Earliest time the job may be claimed.
+        max_attempts: Automatic attempt ceiling before dead-lettering.
+        terminal_failure: Whether automatic claims are permanently disabled.
+        failure_kind: Permanent, transient, expired-lease, or exhausted category.
         last_error_at: Most recent worker failure timestamp.
         last_error_type: Exception class name from the latest failure.
         last_error_message: Human-readable latest failure message.
@@ -1764,9 +1814,19 @@ class IngestionJob(Base):
 
     __tablename__ = "ingestion_jobs"
     __table_args__ = (
-        Index("idx_ingestion_jobs_claim", "status", "created_at"),
+        CheckConstraint(
+            "job_attempt >= 0 AND max_attempts > 0",
+            name="chk_ingestion_jobs_attempts_nonnegative",
+        ),
+        Index("idx_ingestion_jobs_claim", "status", "available_at", "created_at"),
         Index("idx_ingestion_jobs_ds", "data_source_id"),
         Index("idx_ingestion_jobs_status", "status"),
+        Index(
+            "uq_ingestion_jobs_active_source",
+            "data_source_id",
+            unique=True,
+            postgresql_where=text("status IN ('pending', 'running')"),
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -1781,6 +1841,18 @@ class IngestionJob(Base):
     error_message = Column(Text, nullable=True)
     error_detail = Column(JSONB, nullable=True)
     job_attempt = Column(Integer, nullable=False, server_default="0")
+    lease_owner = Column(String(255), nullable=True)
+    claimed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    lease_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    heartbeat_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    available_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    max_attempts = Column(Integer, nullable=False, server_default="5")
+    terminal_failure = Column(Boolean, nullable=False, server_default="false")
+    failure_kind = Column(String(30), nullable=True)
     last_error_at = Column(TIMESTAMP(timezone=True), nullable=True)
     last_error_type = Column(String(100), nullable=True)
     last_error_message = Column(Text, nullable=True)
@@ -1882,6 +1954,13 @@ class MeasurementRaw(Base):
         Index("idx_raw_data_source_id", "data_source_id"),
         Index("idx_raw_ds_col_time", "data_source_id", "column_name", "time_hours"),
         Index("idx_raw_ds_col_row", "data_source_id", "column_name", "row_index"),
+        Index(
+            "uq_measurements_raw_generation_row",
+            "job_id",
+            "row_index",
+            "column_name",
+            unique=True,
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -1958,6 +2037,12 @@ class MeasurementNormalized(Base):
         Index("idx_norm_data_source_id", "data_source_id"),
         Index("idx_norm_raw_id", "raw_measurement_id"),
         Index("idx_norm_type_time", "measurement_type_id", "time_hours"),
+        Index(
+            "uq_measurements_normalized_generation_raw",
+            "job_id",
+            "raw_measurement_id",
+            unique=True,
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -2043,6 +2128,7 @@ class Sample(Base):
         run_event_id: Optional event anchor associated with this sample.
         phase_label: Optional phase name until ProcessPhase lands.
         sample_metadata: JSONB for method/source-specific sample details.
+        ingestion_job_id: Direct ingestion generation lineage for replay cleanup.
         created_at: Record creation timestamp.
         updated_at: Record last-modified timestamp.
     """
@@ -2052,12 +2138,25 @@ class Sample(Base):
         UniqueConstraint("run_id", "sample_code", name="uq_samples_run_code"),
         Index("idx_samples_run_time", "run_id", "sample_time_hours"),
         Index("idx_samples_data_source_id", "data_source_id"),
+        Index("idx_samples_ingestion_job_id", "ingestion_job_id"),
+        Index(
+            "uq_samples_generation_code",
+            "ingestion_job_id",
+            "sample_code",
+            unique=True,
+            postgresql_where=text("ingestion_job_id IS NOT NULL"),
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
     data_source_id = Column(
         UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="SET NULL"), nullable=True
+    )
+    ingestion_job_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("ingestion_jobs.id", ondelete="SET NULL"),
+        nullable=True,
     )
     sample_code = Column(String(100), nullable=False)
     sample_name = Column(String(255), nullable=True)
@@ -2113,6 +2212,7 @@ class AssayResult(Base):
         quality: Locked quality indicator (`good`, `suspect`, `bad`).
         validation_flags: Validation results for the reported value.
         result_metadata: JSONB for assay-specific metadata.
+        ingestion_job_id: Direct ingestion generation lineage for replay cleanup.
         created_at: Record creation timestamp.
         updated_at: Record last-modified timestamp.
     """
@@ -2130,6 +2230,15 @@ class AssayResult(Base):
         Index("idx_assay_results_sample_id", "sample_id"),
         Index("idx_assay_results_run_type", "run_id", "measurement_type_id"),
         Index("idx_assay_results_measurement_id", "measurement_id"),
+        Index("idx_assay_results_ingestion_job_id", "ingestion_job_id"),
+        Index(
+            "uq_assay_results_generation_identity",
+            "ingestion_job_id",
+            "sample_id",
+            "measurement_type_id",
+            unique=True,
+            postgresql_where=text("ingestion_job_id IS NOT NULL"),
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -2139,6 +2248,11 @@ class AssayResult(Base):
     run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
     data_source_id = Column(
         UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="SET NULL"), nullable=True
+    )
+    ingestion_job_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("ingestion_jobs.id", ondelete="SET NULL"),
+        nullable=True,
     )
     measurement_type_id = Column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
