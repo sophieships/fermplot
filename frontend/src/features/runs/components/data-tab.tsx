@@ -1,7 +1,8 @@
 'use client';
 
-import { IconChartLine } from '@tabler/icons-react';
-import { useCallback, useMemo, useState } from 'react';
+import { IconChartLine, IconRefresh } from '@tabler/icons-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ChartWindow } from '@/components/charts/chart-window';
 import { runEventMarkers } from '@/components/charts/run-event-markers';
 import { EmptyState } from '@/components/empty-state';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
@@ -26,6 +27,7 @@ import {
   MAX_PLOTTED_METRICS,
   presetForSelection,
 } from '@/features/runs/lib/metric-presets';
+import type { RunDataSelection } from '@/features/runs/lib/run-data-query';
 import {
   assayPointsByMetric,
   formatHourRange,
@@ -59,7 +61,13 @@ interface DataTabProps {
  */
 export function DataTab({ runId, dataRevision, events, runStartTsUtc }: DataTabProps) {
   const theme = useChartTheme();
-  const { data, overlay, loading, error, reload } = useRunData(runId, dataRevision);
+  const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
+  const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
+  const { data, availableVariables, overlay, loading, refreshing, error, reload } = useRunData(
+    runId,
+    dataRevision,
+    selection
+  );
   const catalog = useMetricsCatalog();
   const phases = useRunPhases(runId);
   const plot = useRunPlotParams(runId);
@@ -67,8 +75,12 @@ export function DataTab({ runId, dataRevision, events, runStartTsUtc }: DataTabP
   const [tableSlot, setTableSlot] = useState<number | null>(null);
 
   const metrics = useMemo(
-    () => plottableMetrics(data?.variables ?? [], catalog.data),
-    [data, catalog.data]
+    () =>
+      plottableMetrics(
+        availableVariables.length > 0 ? availableVariables : (data?.variables ?? []),
+        catalog.data
+      ),
+    [availableVariables, data, catalog.data]
   );
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
 
@@ -90,6 +102,33 @@ export function DataTab({ runId, dataRevision, events, runStartTsUtc }: DataTabP
     () => requestedCodes.slice(0, MAX_PLOTTED_METRICS),
     [requestedCodes]
   );
+
+  // Once the initial all-metric read has discovered this run's metric universe, every
+  // subsequent representation names only what the reader selected.
+  useEffect(() => {
+    const nextMetrics =
+      selectedCodes.length > 0
+        ? ([selectedCodes[0], ...selectedCodes.slice(1)] as [string, ...string[]])
+        : undefined;
+    setSelection((current) => {
+      const currentKey = current.metrics?.join('\u0000') ?? '';
+      const nextKey = nextMetrics?.join('\u0000') ?? '';
+      return currentKey === nextKey ? current : { ...current, metrics: nextMetrics };
+    });
+  }, [selectedCodes]);
+
+  // A wheel gesture can emit dozens of linked-panel events. The last one wins after a
+  // short quiet period, and changing the TanStack key aborts an obsolete in-flight read.
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setSelection((current) => ({
+        ...current,
+        start_hours: visibleWindow?.[0],
+        end_hours: visibleWindow?.[1],
+      }));
+    }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [visibleWindow]);
   /** How many metrics the cap dropped. Never silently: the grid footnote says so. */
   const cappedOut = requestedCodes.length - selectedCodes.length;
 
@@ -127,7 +166,10 @@ export function DataTab({ runId, dataRevision, events, runStartTsUtc }: DataTabP
 
   // Memoised because it reaches the panels: a fresh tuple on every render would rebuild
   // every ECharts option under the cursor.
-  const domain = useMemo(() => (data ? sharedXDomain(data) : null), [data]);
+  const domain = useMemo(
+    () => visibleWindow ?? (data ? sharedXDomain(data) : null),
+    [data, visibleWindow]
+  );
 
   const panels: MetricPanelSpec[] = useMemo(() => {
     if (!data) return [];
@@ -185,7 +227,7 @@ export function DataTab({ runId, dataRevision, events, runStartTsUtc }: DataTabP
   );
 
   if (loading) return <DataTabSkeleton />;
-  if (error) {
+  if (error && !data) {
     return (
       <div className="flex flex-col items-center justify-center py-8 text-center">
         <p className="text-destructive mb-4">{error}</p>
@@ -220,6 +262,18 @@ export function DataTab({ runId, dataRevision, events, runStartTsUtc }: DataTabP
   return (
     <FeatureErrorBoundary featureName="Chart">
       <div className="min-w-0 space-y-3">
+        {error && data && (
+          <Alert variant="error" className="px-3 py-2">
+            <AlertDescription className="flex items-center gap-2">
+              <span>
+                The requested chart window could not be refreshed. The last data is still shown.
+              </span>
+              <Button variant="outline" size="sm" className="ml-auto" onClick={reload}>
+                Retry
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
         {overlayIsIncomplete(overlay) && (
           <Alert variant="warning" className="px-3 py-2">
             <AlertDescription className="block">
@@ -255,6 +309,23 @@ export function DataTab({ runId, dataRevision, events, runStartTsUtc }: DataTabP
           onLayoutModeChange={plot.setLayoutMode}
         />
 
+        {(refreshing || visibleWindow) && (
+          <div className="flex min-h-7 items-center gap-2 text-xs text-muted-foreground">
+            {refreshing && (
+              <output className="inline-flex items-center gap-1.5" aria-live="polite">
+                <IconRefresh aria-hidden="true" className="size-3.5 animate-spin" />
+                Updating the visible window…
+              </output>
+            )}
+            <span className="flex-1" />
+            {visibleWindow && (
+              <Button variant="ghost" size="sm" onClick={() => setVisibleWindow(null)}>
+                Reset zoom
+              </Button>
+            )}
+          </div>
+        )}
+
         {exportError && <output className="block text-sm text-destructive">{exportError}</output>}
 
         {panels.length === 0 ? (
@@ -278,6 +349,7 @@ export function DataTab({ runId, dataRevision, events, runStartTsUtc }: DataTabP
             events={events}
             runStartTsUtc={runStartTsUtc}
             slotColor={slotColor}
+            onZoomChange={setVisibleWindow}
           />
         ) : (
           <MetricPanelGrid
@@ -291,6 +363,7 @@ export function DataTab({ runId, dataRevision, events, runStartTsUtc }: DataTabP
             slotColor={slotColor}
             onExportPanel={(slot) => void exportPanel(slot)}
             onViewAsTable={setTableSlot}
+            onZoomChange={setVisibleWindow}
           />
         )}
 

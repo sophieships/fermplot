@@ -7,7 +7,7 @@ import { runsAPI } from '@/lib/api/endpoints/runs';
 import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/endpoints/samples';
 import { logError } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -24,6 +24,8 @@ export interface RunOverlayState {
 
 export interface UseRunDataResult {
   data: RunDataResponse | null;
+  /** Metric identities discovered by the initial unbounded read. */
+  availableVariables: readonly RunDataVariable[];
   overlay: RunOverlayState;
   loading: boolean;
   refreshing: boolean;
@@ -59,7 +61,11 @@ export function useRunData(
   params: Omit<RunDataSelection, 'rev'> = {}
 ): UseRunDataResult {
   const { scopeKey } = useCurrentUser();
-  const selection: RunDataSelection = { ...params, rev: dataRevision };
+  const selection: RunDataSelection = {
+    max_points: 1000,
+    ...params,
+    rev: dataRevision,
+  };
   const query = useQuery({
     queryKey: runDataQueryKey(scopeKey, runId, selection),
     queryFn: async ({ signal }) => {
@@ -76,7 +82,22 @@ export function useRunData(
   });
 
   const [overlay, setOverlay] = useState<RunOverlayState>(NO_OVERLAY);
+  const [availableState, setAvailableState] = useState<{
+    runId: string;
+    variables: readonly RunDataVariable[];
+  }>({ runId, variables: [] });
   const overlayGeneration = useRef(0);
+
+  useEffect(() => {
+    if (
+      query.data &&
+      selection.metrics === undefined &&
+      selection.start_hours === undefined &&
+      selection.end_hours === undefined
+    ) {
+      setAvailableState({ runId, variables: query.data.variables });
+    }
+  }, [query.data, runId, selection.end_hours, selection.metrics, selection.start_hours]);
 
   const loadOverlay = useCallback(async () => {
     const generation = ++overlayGeneration.current;
@@ -133,6 +154,7 @@ export function useRunData(
 
   return {
     data: query.data ?? null,
+    availableVariables: availableState.runId === runId ? availableState.variables : [],
     overlay,
     loading: query.isPending,
     refreshing: query.isFetching && !query.isPending,

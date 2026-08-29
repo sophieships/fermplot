@@ -17,6 +17,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
     chart,
     footnote,
     groupId,
+    onZoomChange,
   }: {
     chart: {
       metricName: string;
@@ -30,6 +31,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
     };
     footnote: string;
     groupId: string;
+    onZoomChange?: (window: [number, number] | null) => void;
   }) => (
     <section
       data-testid="metric-panel"
@@ -44,6 +46,9 @@ vi.mock('@/components/charts/metric-panel', () => ({
       data-assays={chart.assayPoints.length}
     >
       {footnote}
+      <button type="button" onClick={() => onZoomChange?.([2, 8])}>
+        Zoom {chart.metricName}
+      </button>
     </section>
   ),
 }));
@@ -338,6 +343,36 @@ describe('DataTab panel footnotes', () => {
 });
 
 describe('DataTab controls', () => {
+  it('debounces a bounded selected-metric read and keeps the last chart visible', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockImplementation((_runId, params) => {
+      if (params?.start_hours !== undefined) return new Promise(() => undefined) as never;
+      return Promise.resolve(runData()) as never;
+    });
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Zoom Acidity (pH)' }));
+
+    await waitFor(() =>
+      expect(runsAPI.getData).toHaveBeenCalledWith(
+        RUN_ID,
+        expect.objectContaining({
+          rev: '0',
+          metrics: ['ph', 'do', 'temperature', 'agitation', 'vessel_weight'],
+          max_points: 1000,
+          start_hours: 2,
+          end_hours: 8,
+        }),
+        expect.objectContaining({ signal: expect.anything() })
+      )
+    );
+    expect(screen.getAllByTestId('metric-panel')).toHaveLength(5);
+    expect(screen.getByText('Updating the visible window…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset zoom' })).toBeInTheDocument();
+  });
+
   it('writes the preset to the URL and drops any hand-picked metrics', async () => {
     renderTab();
     await screen.findAllByTestId('metric-panel');

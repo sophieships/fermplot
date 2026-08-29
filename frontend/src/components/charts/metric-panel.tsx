@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useChartTheme } from '@/lib/chart-theme';
 import { formatUnitSymbol } from '@/lib/units';
+import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
@@ -56,6 +57,8 @@ export interface MetricPanelProps {
   footnote: React.ReactNode;
   /** Elapsed hours under the cursor, or null when it leaves. */
   onCursorChange?: (hours: number | null) => void;
+  /** Inclusive elapsed-hours window after an interactive zoom, or null at full extent. */
+  onZoomChange?: (window: ChartWindow | null) => void;
   onExportPng?: () => void;
   onViewAsTable?: () => void;
   /**
@@ -95,6 +98,7 @@ export function MetricPanel({
   groupId,
   footnote,
   onCursorChange,
+  onZoomChange,
   onExportPng,
   onViewAsTable,
   onExportCsv,
@@ -150,6 +154,10 @@ export function MetricPanel({
   // long enough to be seen.
   const cursorRef = useRef(onCursorChange);
   cursorRef.current = onCursorChange;
+  const zoomRef = useRef(onZoomChange);
+  zoomRef.current = onZoomChange;
+  const domainRef = useRef(chart.xDomain);
+  domainRef.current = chart.xDomain;
   const events = useMemo(
     () => ({
       updateAxisPointer: (event: UpdateAxisPointerEvent) => {
@@ -160,6 +168,8 @@ export function MetricPanel({
         cursorRef.current?.(x ? Number(x.value) : null);
       },
       globalout: () => cursorRef.current?.(null),
+      datazoom: (event: DataZoomEvent) =>
+        zoomRef.current?.(dataZoomWindow(event, domainRef.current)),
     }),
     []
   );
