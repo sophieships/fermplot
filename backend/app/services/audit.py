@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import insert
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -38,6 +39,7 @@ AUDIT_EXPORT_FIELDS = (
     "ip_address",
     "user_agent",
     "workspace_id",
+    "idempotency_key",
     "hash_version",
     "row_hash",
     "prev_hash",
@@ -100,6 +102,7 @@ def audit_log_export_payload(log: AuditLog) -> dict[str, Any]:
         "ip_address": log.ip_address,
         "user_agent": log.user_agent,
         "workspace_id": str(log.workspace_id) if log.workspace_id else None,
+        "idempotency_key": log.idempotency_key,
         "hash_version": log.hash_version,
         "row_hash": log.row_hash,
         "prev_hash": log.prev_hash,
@@ -110,7 +113,15 @@ def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
     """Stage an audit insert through the same trigger-backed path as production."""
     execute = getattr(db, "execute", None)
     if callable(execute):
-        execute(insert(AuditLog).values(**values))
+        if values.get("idempotency_key") is None:
+            statement = insert(AuditLog).values(**values)
+        else:
+            statement = (
+                postgresql_insert(AuditLog)
+                .values(**values)
+                .on_conflict_do_nothing(index_elements=[AuditLog.idempotency_key])
+            )
+        execute(statement)
         return True
 
     logger.warning(
@@ -160,6 +171,7 @@ def log_event(
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
     workspace_id: UUID | None = None,
+    idempotency_key: str | None = None,
 ) -> bool:
     """Write an audit log row, raising on failure when strict mode is enabled.
 
@@ -187,6 +199,7 @@ def log_event(
             "ip_address": ctx.ip_address,
             "user_agent": ctx.user_agent,
             "workspace_id": workspace_id,
+            "idempotency_key": idempotency_key,
         }
     except Exception:
         logger.error(
