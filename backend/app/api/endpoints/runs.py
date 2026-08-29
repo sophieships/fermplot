@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import (
     BigInteger,
@@ -129,6 +129,9 @@ from app.services.run_export import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+RUN_DATA_PRIVATE_VARY = "Authorization, Cookie, X-Workspace-ID"
+RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
+RUN_DATA_REVALIDATE_CACHE_CONTROL = "private, no-store"
 # PostgreSQL sorts NaN as a value, while summary numerics require real-number semantics.
 SUMMARY_USABLE_NUMERIC_VALUE = and_(
     Measurement.value_numeric.isnot(None),
@@ -2005,6 +2008,7 @@ def archive_run(
 def get_run_data(
     request: Request,
     run_id: str,
+    response: Response,
     max_points: int = Query(1000, ge=10, le=10000),
     quality: str | None = Query(None, description="Comma-separated quality values."),
     metrics: Annotated[
@@ -2028,7 +2032,14 @@ def get_run_data(
         try:
             requested_revision = parse_data_revision_wire(rev)
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=422,
+                detail=str(exc),
+                headers={
+                    "Cache-Control": RUN_DATA_REVALIDATE_CACHE_CONTROL,
+                    "Vary": RUN_DATA_PRIVATE_VARY,
+                },
+            ) from exc
         if requested_revision != run.data_revision:
             raise HTTPException(
                 status_code=409,
@@ -2036,7 +2047,16 @@ def get_run_data(
                     "code": "run_data_revision_mismatch",
                     "current_data_revision": str(run.data_revision),
                 },
+                headers={
+                    "Cache-Control": RUN_DATA_REVALIDATE_CACHE_CONTROL,
+                    "Vary": RUN_DATA_PRIVATE_VARY,
+                },
             )
+
+    response.headers["Cache-Control"] = (
+        RUN_DATA_IMMUTABLE_CACHE_CONTROL if rev is not None else RUN_DATA_REVALIDATE_CACHE_CONTROL
+    )
+    response.headers["Vary"] = RUN_DATA_PRIVATE_VARY
 
     try:
         allowed_qualities = parse_quality_filter(quality)

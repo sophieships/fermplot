@@ -10,7 +10,7 @@ from typing import get_args
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 from datetime import datetime, timezone
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -1157,11 +1157,14 @@ class TestRunEndpointsWithMocks:
 
         mock_db.query.side_effect = [run_query, measurement_query]
 
+        wire_response = Response()
         result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
+            response=wire_response,
             max_points=1000,
             quality=None,
+            rev="0",
             actor="test",
             db=mock_db,
         )
@@ -1176,6 +1179,8 @@ class TestRunEndpointsWithMocks:
         assert variables["temperature"].original_point_count == 1
         assert result.downsampled is False
         assert result.downsample_method is None
+        assert wire_response.headers["cache-control"] == "private, max-age=31536000, immutable"
+        assert wire_response.headers["vary"] == "Authorization, Cookie, X-Workspace-ID"
 
     def test_get_run_data_downsamples_variables_with_unified_time(self):
         """Should downsample per-variable data to match truncated unified_time."""
@@ -1204,9 +1209,11 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
+        wire_response = Response()
         result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
+            response=wire_response,
             max_points=10,
             quality=None,
             actor="test",
@@ -1252,9 +1259,11 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(dense_rows + sparse_rows)
         mock_db.query.side_effect = [run_query, measurement_query]
 
+        wire_response = Response()
         result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
+            response=wire_response,
             max_points=100,
             quality=None,
             actor="test",
@@ -1310,9 +1319,11 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(filtered_measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
+        wire_response = Response()
         result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
+            response=wire_response,
             max_points=1000,
             quality="good",
             actor="test",
@@ -1321,6 +1332,8 @@ class TestRunEndpointsWithMocks:
 
         assert result.unified_time == [0.0]
         assert result.variables[0].values == [0.8]
+        assert wire_response.headers["cache-control"] == "private, no-store"
+        assert wire_response.headers["vary"] == "Authorization, Cookie, X-Workspace-ID"
 
     def test_get_run_data_rejects_a_stale_revision_before_measurement_selection(
         self,
@@ -1341,6 +1354,7 @@ class TestRunEndpointsWithMocks:
             get_run_data(
                 request=make_mock_request(),
                 run_id=str(mock_run.id),
+                response=Response(),
                 max_points=1000,
                 quality=None,
                 rev="7",
@@ -1352,6 +1366,10 @@ class TestRunEndpointsWithMocks:
         assert exc.value.detail == {
             "code": "run_data_revision_mismatch",
             "current_data_revision": "8",
+        }
+        assert exc.value.headers == {
+            "Cache-Control": "private, no-store",
+            "Vary": "Authorization, Cookie, X-Workspace-ID",
         }
         selector.assert_not_called()
 
@@ -1398,6 +1416,7 @@ class TestRunEndpointsWithMocks:
                 get_run_data(
                     request=make_mock_request(),
                     run_id=RUN_A_ID,
+                    response=Response(),
                     max_points=10,
                     quality=None,
                     actor="test",
