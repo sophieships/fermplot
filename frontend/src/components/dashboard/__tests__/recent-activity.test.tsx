@@ -13,6 +13,7 @@ function run(id: string, name: string, createdAt: string): RunSummary {
     id,
     name,
     status: RunStatus.COMPLETED,
+    data_revision: '0',
     created_at: createdAt,
     program: null,
     site: null,

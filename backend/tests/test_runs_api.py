@@ -39,11 +39,14 @@ from app.schemas.runs import (
     RunDataVariable,
     RunDetail,
     RunEventCreate,
+    ProcessPhaseCreate,
+    ProcessPhaseUpdate,
     RunSummary,
     RunUpdate,
 )
 from app.api.endpoints.runs import archive_run, get_run, update_run
 from app.services.downsample import downsample_series
+from app.services.run_data_revisions import RunDataRevision
 from app.services.retained_measurements import (
     RetainedMeasurementResult,
     RetainedMeasurementRow,
@@ -164,6 +167,7 @@ class TestRunSchemas:
             id=str(run_id),
             name="Test Run",
             status="completed",
+            data_revision=0,
             timezone="UTC",
             created_at=now,
         )
@@ -181,6 +185,7 @@ class TestRunSchemas:
             experiment_id=str(exp_id),
             description="A test run",
             status="running",
+            data_revision=0,
             timezone="America/New_York",
             run_start_ts_utc=now,
             metadata={"key": "value"},
@@ -273,6 +278,7 @@ class TestRunSchemas:
         response = RunDataResponse(
             run_id=str(run_id),
             run_name="Test Run",
+            data_revision=0,
             unified_time=[0.0, 1.0, 2.0],
             variables=[
                 RunDataVariable(
@@ -299,6 +305,7 @@ class TestRunSchemas:
         response = RunDataResponse(
             run_id=str(uuid4()),
             run_name="Test Run",
+            data_revision=0,
             unified_time=[0.0, 2.0],
             variables=[
                 RunDataVariable(
@@ -347,6 +354,7 @@ class TestRunSchemas:
             RunDataResponse(
                 run_id=str(uuid4()),
                 run_name="Test Run",
+                data_revision=0,
                 unified_time=[0.0, 2.0],
                 variables=[
                     RunDataVariable(
@@ -389,6 +397,7 @@ class TestRunSchemas:
             RunDataResponse(
                 run_id=str(uuid4()),
                 run_name="Test Run",
+                data_revision=0,
                 unified_time=[0.0, 1.0],
                 variables=[
                     RunDataVariable(
@@ -408,6 +417,7 @@ class TestRunSchemas:
                 RunDataResponse(
                     run_id=str(uuid4()),
                     run_name="Test Run",
+                    data_revision=0,
                     unified_time=unified_time,
                     variables=[],
                 )
@@ -471,6 +481,7 @@ class TestRunSchemas:
                 id=RUN_A_ID,
                 name="Run A",
                 status="completed",
+                data_revision=0,
                 created_at=datetime.now(timezone.utc),
                 seed=seed,
             )
@@ -491,6 +502,7 @@ class TestRunSchemas:
                 id=RUN_A_ID,
                 name="Run A",
                 status="completed",
+                data_revision=0,
                 created_at=datetime.now(timezone.utc),
                 **{field: value},
             )
@@ -761,6 +773,7 @@ class TestRunEndpointsWithMocks:
         run.id = overrides.get("id", uuid4())
         run.name = overrides.get("name", "Test Run")
         run.status = overrides.get("status", "completed")
+        run.data_revision = overrides.get("data_revision", 0)
         run.description = overrides.get("description", "Run description")
         run.timezone = overrides.get("timezone", "UTC")
         run.run_start_ts_utc = overrides.get("run_start_ts_utc", datetime.now(timezone.utc))
@@ -1397,8 +1410,8 @@ class TestRunEndpointsWithMocks:
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
-        run_a = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_b = self._create_mock_run(id=RUN_B_ID, name="Run B")
+        run_a = self._create_mock_run(id=RUN_A_ID, name="Run A", data_revision=7)
+        run_b = self._create_mock_run(id=RUN_B_ID, name="Run B", data_revision=11)
 
         run_query = MagicMock()
         run_query.filter.return_value.all.return_value = [run_b, run_a]
@@ -1474,6 +1487,11 @@ class TestRunEndpointsWithMocks:
         )
 
         assert [run.id for run in result.runs] == [RUN_A_ID, RUN_B_ID]
+        assert result.model_dump(mode="json")["input_revisions"] == [
+            {"run_id": RUN_A_ID, "data_revision": "7"},
+            {"run_id": RUN_B_ID, "data_revision": "11"},
+        ]
+        assert [run.data_revision for run in result.runs] == [7, 11]
         assert result.alignment.mode == "relative"
         assert result.alignment.x_field == "time_hours"
         assert result.alignment.interpolation == "none"
@@ -2138,6 +2156,125 @@ class TestRunEndpointsWithMocks:
         assert result.total == 2
         assert [e.event_type for e in result.events] == ["inoculation", "feed_start"]
 
+    def test_event_and_phase_mutations_return_exact_revisions(self, monkeypatch):
+        """Plot annotations bump after audit, while an identical phase PUT does not."""
+        from app.api.endpoints import runs as runs_endpoint
+
+        run = SimpleNamespace(id=uuid4(), workspace_id=uuid4(), data_revision=4)
+        now = datetime.now(timezone.utc)
+
+        class MutationDB:
+            def __init__(self):
+                self.added = []
+                self.commits = 0
+
+            def add(self, value):
+                self.added.append(value)
+
+            def flush(self):
+                for value in self.added:
+                    if value.id is None:
+                        value.id = uuid4()
+                    if value.created_at is None:
+                        value.created_at = now
+                    if getattr(value, "updated_at", None) is None:
+                        value.updated_at = now
+
+            def commit(self):
+                self.commits += 1
+
+        db = MutationDB()
+        bump_calls = []
+
+        def fake_bump(db, *, workspace_id, run_ids):
+            ids = list(run_ids)
+            bump_calls.append((workspace_id, ids))
+            run.data_revision += 1
+            return (
+                RunDataRevision(
+                    run_id=ids[0],
+                    data_revision=run.data_revision,
+                ),
+            )
+
+        monkeypatch.setattr(runs_endpoint, "_get_scoped_run_or_404", lambda *args: run)
+        monkeypatch.setattr(runs_endpoint, "_validate_phase_event", lambda *args: None)
+        monkeypatch.setattr(runs_endpoint, "log_event", lambda *args, **kwargs: True)
+        monkeypatch.setattr(runs_endpoint, "bump_run_data_revisions", fake_bump)
+
+        event = inspect.unwrap(runs_endpoint.create_run_event)(
+            request=make_mock_request(),
+            run_id=str(run.id),
+            event=RunEventCreate(event_type="feed_start"),
+            actor=Principal(
+                id=uuid4(),
+                display_name="tester",
+                principal_type="service",
+                roles=["admin"],
+            ),
+            db=db,
+        )
+        phase = inspect.unwrap(runs_endpoint.create_run_phase)(
+            request=make_mock_request(),
+            run_id=run.id,
+            phase=ProcessPhaseCreate(
+                phase_type="feed",
+                start_time_hours=0,
+                end_time_hours=1,
+                description="same",
+            ),
+            actor=Principal(
+                id=uuid4(),
+                display_name="tester",
+                principal_type="service",
+                roles=["admin"],
+            ),
+            db=db,
+        )
+
+        stored_phase = db.added[-1]
+        monkeypatch.setattr(
+            runs_endpoint,
+            "_get_process_phase_or_404",
+            lambda *args: stored_phase,
+        )
+        identical = inspect.unwrap(runs_endpoint.update_run_phase)(
+            request=make_mock_request(),
+            run_id=run.id,
+            phase_id=stored_phase.id,
+            phase_update=ProcessPhaseUpdate(description="same"),
+            actor=Principal(
+                id=uuid4(),
+                display_name="tester",
+                principal_type="service",
+                roles=["admin"],
+            ),
+            db=db,
+        )
+        changed = inspect.unwrap(runs_endpoint.update_run_phase)(
+            request=make_mock_request(),
+            run_id=run.id,
+            phase_id=stored_phase.id,
+            phase_update=ProcessPhaseUpdate(description="changed"),
+            actor=Principal(
+                id=uuid4(),
+                display_name="tester",
+                principal_type="service",
+                roles=["admin"],
+            ),
+            db=db,
+        )
+
+        assert event.model_dump(mode="json")["data_revision"] == "5"
+        assert phase.model_dump(mode="json")["data_revision"] == "6"
+        assert identical.model_dump(mode="json")["data_revision"] == "6"
+        assert changed.model_dump(mode="json")["data_revision"] == "7"
+        assert bump_calls == [
+            (run.workspace_id, [run.id]),
+            (run.workspace_id, [run.id]),
+            (run.workspace_id, [run.id]),
+        ]
+
 
 RUN_MUTATION_PATH = "/api/runs/{run_id}"
 
@@ -2220,6 +2357,7 @@ def _stored_run(**overrides):
         "name": "Fed-batch 12",
         "description": "Original description",
         "status": "completed",
+        "data_revision": 0,
         "timezone": "UTC",
         "run_start_ts_utc": now,
         "run_end_ts_utc": None,

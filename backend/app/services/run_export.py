@@ -488,6 +488,7 @@ def _run_payload(run: Run) -> dict[str, Any]:
         name=run.name,
         description=run.description,
         status=run.status,
+        data_revision=run.data_revision,
         timezone=run.timezone,
         run_start_ts_utc=run.run_start_ts_utc,
         run_end_ts_utc=run.run_end_ts_utc,

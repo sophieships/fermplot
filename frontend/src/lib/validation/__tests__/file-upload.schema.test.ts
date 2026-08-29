@@ -32,6 +32,7 @@ describe('File Upload Schemas', () => {
       file_id: VALID_UUID,
       data_source_id: VALID_UUID,
       run_id: VALID_UUID,
+      data_revision: '0',
       filename: 'test.csv',
       status: 'completed',
       rows_processed: 100,

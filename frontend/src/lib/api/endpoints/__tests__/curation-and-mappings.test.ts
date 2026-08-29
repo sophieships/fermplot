@@ -34,6 +34,7 @@ const actionResponse = {
   reversed_by_action_id: null,
   created_at: '2026-05-10T00:00:00Z',
   updated_at: '2026-05-10T00:00:00Z',
+  run_data_revisions: [{ run_id: runId, data_revision: '1' }],
 };
 
 const mappingResponse = {
@@ -109,6 +110,7 @@ describe('curation and metric mapping API clients', () => {
       })
     );
     expect(result.action_type).toBe('mark_suspect');
+    expect(result.run_data_revisions).toEqual([{ run_id: runId, data_revision: '1' }]);
   });
 
   it('rejects invalid edit-value requests before sending', async () => {

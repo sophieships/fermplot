@@ -109,6 +109,7 @@ def _run(**overrides):
         "name": "Fed-batch #7",
         "description": "pilot",
         "status": "completed",
+        "data_revision": 0,
         "timezone": "UTC",
         "run_start_ts_utc": NOW,
         "run_end_ts_utc": NOW + timedelta(hours=48),

@@ -27,9 +27,11 @@ from app.schemas.auth import Principal
 from app.schemas.samples import (
     AssayResultCreateRequest,
     AssayResultListResponse,
+    AssayResultMutationResponse,
     AssayResultRead,
     SampleCreateRequest,
     SampleListResponse,
+    SampleMutationResponse,
     SampleRead,
 )
 from app.services.audit_context import AuditContext
@@ -37,6 +39,7 @@ from app.services.sample_writes import (
     create_assay_result as create_assay_result_record,
     create_sample as create_sample_record,
 )
+from app.services.run_data_revisions import bump_run_data_revisions
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -234,7 +237,7 @@ def list_run_samples(
 
 @router.post(
     "/runs/{run_id}/samples",
-    response_model=SampleRead,
+    response_model=SampleMutationResponse,
     status_code=201,
     dependencies=[Depends(require_workspace_technician)],
 )
@@ -268,6 +271,15 @@ def create_run_sample(
             metadata=payload.metadata,
             operation="create_run_sample",
         )
+        (revision,) = bump_run_data_revisions(
+            db,
+            workspace_id=run.workspace_id,
+            run_ids=[run.id],
+        )
+        response = SampleMutationResponse(
+            **_sample_read(sample).model_dump(by_alias=True),
+            data_revision=revision.data_revision,
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -279,7 +291,7 @@ def create_run_sample(
         db.rollback()
         raise
 
-    return _sample_read(sample)
+    return response
 
 
 @router.get(
@@ -392,7 +404,7 @@ def list_sample_assay_results(
 
 @router.post(
     "/samples/{sample_id}/assay-results",
-    response_model=AssayResultRead,
+    response_model=AssayResultMutationResponse,
     status_code=201,
     dependencies=[Depends(require_workspace_technician)],
 )
@@ -434,9 +446,18 @@ def create_assay_result(
             result_metadata=result_metadata or None,
             operation="create_assay_result",
         )
+        (revision,) = bump_run_data_revisions(
+            db,
+            workspace_id=run.workspace_id,
+            run_ids=[run.id],
+        )
+        response = AssayResultMutationResponse(
+            **_assay_result_read(result, metric, unit).model_dump(by_alias=True),
+            data_revision=revision.data_revision,
+        )
         db.commit()
     except Exception:
         db.rollback()
         raise
 
-    return _assay_result_read(result, metric, unit)
+    return response

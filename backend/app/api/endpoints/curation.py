@@ -22,6 +22,7 @@ from app.schemas.auth import Principal
 from app.schemas.curation import (
     CurationActionListResponse,
     CurationActionResponse,
+    CurationMutationResponse,
     DataSourceColumnMetricRemapRequest,
     DeviationNoteRequest,
     EditValueRequest,
@@ -32,6 +33,7 @@ from app.schemas.curation import (
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation_errors import CurationError, RemapMetricError
+from app.services.run_data_revisions import bump_run_data_revisions
 
 router = APIRouter()
 
@@ -70,9 +72,28 @@ def _action_response(action: CurationAction) -> CurationActionResponse:
     )
 
 
+def _mutation_response(db: Session, action: CurationAction) -> CurationMutationResponse:
+    """Pair a correction with only the runs whose scientific state changed."""
+    metadata = action.audit_target_metadata or {}
+    raw_run_ids = metadata.get("changed_run_ids")
+    if raw_run_ids is None:
+        # Remap actions reprocess one source and already carry its authoritative run IDs.
+        raw_run_ids = metadata.get("run_ids", [])
+    run_ids = [UUID(str(run_id)) for run_id in raw_run_ids]
+    revisions = bump_run_data_revisions(
+        db,
+        workspace_id=action.workspace_id,
+        run_ids=run_ids,
+    )
+    return CurationMutationResponse(
+        **_action_response(action).model_dump(),
+        run_data_revisions=list(revisions),
+    )
+
+
 @router.post(
     "/curation/measurements/mark-invalid",
-    response_model=CurationActionResponse,
+    response_model=CurationMutationResponse,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -91,16 +112,17 @@ def mark_measurements_invalid(
             reason=payload.reason,
             selection_query=payload.selection_query,
         )
+        response = _mutation_response(db, action)
         db.commit()
     except CurationError:
         db.rollback()
         raise
-    return _action_response(action)
+    return response
 
 
 @router.post(
     "/curation/measurements/mark-suspect",
-    response_model=CurationActionResponse,
+    response_model=CurationMutationResponse,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -119,16 +141,17 @@ def mark_measurements_suspect(
             reason=payload.reason,
             selection_query=payload.selection_query,
         )
+        response = _mutation_response(db, action)
         db.commit()
     except CurationError:
         db.rollback()
         raise
-    return _action_response(action)
+    return response
 
 
 @router.post(
     "/curation/measurements/restore-quality",
-    response_model=CurationActionResponse,
+    response_model=CurationMutationResponse,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -147,11 +170,12 @@ def restore_measurement_quality(
             reason=payload.reason,
             selection_query=payload.selection_query,
         )
+        response = _mutation_response(db, action)
         db.commit()
     except CurationError:
         db.rollback()
         raise
-    return _action_response(action)
+    return response
 
 
 @router.post(
@@ -185,7 +209,7 @@ def add_deviation_note(
 
 @router.post(
     "/curation/measurements/{measurement_id}/edit-value",
-    response_model=CurationActionResponse,
+    response_model=CurationMutationResponse,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -207,16 +231,17 @@ def edit_measurement_value(
             value_text=payload.value_text,
             value_json=payload.value_json,
         )
+        response = _mutation_response(db, action)
         db.commit()
     except CurationError:
         db.rollback()
         raise
-    return _action_response(action)
+    return response
 
 
 @router.post(
     "/curation/metric-mappings/{mapping_id}/remap",
-    response_model=CurationActionResponse,
+    response_model=CurationMutationResponse,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -240,6 +265,7 @@ def remap_metric_mapping(
             clear_unit=payload.clear_unit,
             confirm_mapping=payload.confirm_mapping,
         )
+        response = _mutation_response(db, action)
         db.commit()
     except RemapMetricError:
         db.commit()
@@ -247,12 +273,12 @@ def remap_metric_mapping(
     except CurationError:
         db.rollback()
         raise
-    return _action_response(action)
+    return response
 
 
 @router.post(
     "/curation/data-sources/{data_source_id}/columns/remap-metric",
-    response_model=CurationActionResponse,
+    response_model=CurationMutationResponse,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -277,6 +303,7 @@ def remap_data_source_column_metric(
             clear_unit=payload.clear_unit,
             confirm_mapping=payload.confirm_mapping,
         )
+        response = _mutation_response(db, action)
         db.commit()
     except RemapMetricError:
         db.commit()
@@ -284,12 +311,12 @@ def remap_data_source_column_metric(
     except CurationError:
         db.rollback()
         raise
-    return _action_response(action)
+    return response
 
 
 @router.post(
     "/curation/actions/{action_id}/reverse",
-    response_model=CurationActionResponse,
+    response_model=CurationMutationResponse,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -308,6 +335,7 @@ def reverse_curation_action(
             ctx=ctx,
             reason=payload.reason,
         )
+        response = _mutation_response(db, action)
         db.commit()
     except RemapMetricError:
         db.commit()
@@ -315,7 +343,7 @@ def reverse_curation_action(
     except CurationError:
         db.rollback()
         raise
-    return _action_response(action)
+    return response
 
 
 @router.get(

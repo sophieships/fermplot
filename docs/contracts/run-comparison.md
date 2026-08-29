@@ -116,3 +116,39 @@ It is a diagnostic about the data a run holds, not a compatibility conflict betw
 runs, so it is **not** part of the `compatibility_mode: strict` rejection set and is
 computed after the strict gate. Clients must treat the warning list as open-ended
 and render an unknown code without failing.
+
+## Amendment — 2026-08-29: ordered input revisions
+
+Every successful comparison response exposes top-level `input_revisions` as a
+transparent ordered list of objects shaped as follows:
+
+```json
+{
+  "run_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "data_revision": "2"
+}
+```
+
+The list follows validated `request.run_ids` order and is never sorted.
+Workspace-enforced requests reject duplicate run IDs before a comparison
+identity exists. Dormant legacy-disabled requests retain their existing
+order-preserving deduplication, removing only later occurrences. Each revision
+is the canonical decimal string defined by the run-data contract. The value for
+a run is read from the same already-required workspace-scoped `Run` query used
+to authorize and build the comparison, with no child scan or separate freshness
+query. It must equal `data_revision` on that run's emitted summary in the same
+response.
+
+The comparison input identity is exactly the accepted ordered sequence of
+`(run_id, data_revision)` pairs. Repeating a request with the same accepted
+ordered pairs produces the same identity. Changing any input revision changes
+the identity, and changing run order changes the identity even when the same
+runs and revisions are present. There is no separate opaque hash competing with
+this sequence.
+
+Workspace visibility is resolved for the entire validated run selection before
+`input_revisions` is emitted. An unknown, inactive, archived, quarantined, or
+non-member workspace, or a hidden or mixed-workspace run selection, produces the
+existing generic `404`; the response reveals neither a partial pair list nor a
+hidden run's revision. The workspace-status terms do not describe run status,
+and this amendment introduces no run-status filter.

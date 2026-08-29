@@ -97,7 +97,7 @@ describe('samplesAPI / assayResultsAPI', () => {
   });
 
   it('posts a sample create payload to the run samples route', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(sampleRead));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ...sampleRead, data_revision: '1' }));
 
     await samplesAPI.create(RUN_ID, { sample_code: 'S-001', sample_time_hours: 24 });
 
@@ -114,7 +114,7 @@ describe('samplesAPI / assayResultsAPI', () => {
   });
 
   it('posts an assay-result create payload to the sample route', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(assayResultRead));
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ...assayResultRead, data_revision: '2' }));
 
     await assayResultsAPI.create(SAMPLE_ID, {
       measurement_type_code: 'glucose',

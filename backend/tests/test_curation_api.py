@@ -16,6 +16,7 @@ from app.main import app
 from app.models.domain import CurationAction, Run
 from app.schemas.auth import Principal
 from app.services.curation_errors import CurationNotFoundError
+from app.services.run_data_revisions import RunDataRevision
 
 
 def _principal() -> Principal:
@@ -42,6 +43,8 @@ def _request(method: str = "GET", path: str = "/api/runs/run-1/curation-actions"
 
 
 def _action(**overrides):
+    workspace_id = uuid4()
+    run_id = uuid4()
     values = {
         "id": uuid4(),
         "action_type": "mark_invalid",
@@ -53,7 +56,11 @@ def _action(**overrides):
         "selection_query": None,
         "before_state": {"measurements": []},
         "after_state": {"measurements": []},
-        "audit_target_metadata": {"measurement_count": 1},
+        "audit_target_metadata": {
+            "measurement_count": 1,
+            "changed_run_ids": [str(run_id)],
+        },
+        "workspace_id": workspace_id,
         "reversed_action_id": None,
         "reversed_by_action_id": None,
         "created_at": datetime.now(timezone.utc),
@@ -129,6 +136,21 @@ def curation_client(monkeypatch):
         "app.api.endpoints.curation.CorrectionService",
         FakeCorrectionService,
     )
+    revision_calls = []
+
+    def fake_bump(db, *, workspace_id, run_ids):
+        ids = list(run_ids)
+        revision_calls.append((workspace_id, ids))
+        return tuple(
+            RunDataRevision(run_id=run_id, data_revision=index)
+            for index, run_id in enumerate(ids, start=1)
+        )
+
+    monkeypatch.setattr(
+        "app.api.endpoints.curation.bump_run_data_revisions",
+        fake_bump,
+    )
+    db.revision_calls = revision_calls
     with TestClient(app) as client:
         yield client, db
     app.dependency_overrides.clear()
@@ -153,6 +175,7 @@ def test_mark_invalid_endpoint_calls_correction_service(curation_client):
     assert body["action_type"] == "mark_invalid"
     assert body["status"] == "applied"
     assert body["affected_count"] == 1
+    assert body["run_data_revisions"][0]["data_revision"] == "1"
     service = FakeCorrectionService.instances[0]
     call_name, measurement_ids, kwargs = service.calls[0]
     assert call_name == "mark_invalid"
@@ -162,6 +185,7 @@ def test_mark_invalid_endpoint_calls_correction_service(curation_client):
     assert kwargs["reason"] == "Probe fouling"
     assert kwargs["selection_query"] == {"run_id": "run-1"}
     db.commit.assert_called_once()
+    assert len(db.revision_calls) == 1
 
 
 def test_edit_value_endpoint_requires_exactly_one_value(curation_client):

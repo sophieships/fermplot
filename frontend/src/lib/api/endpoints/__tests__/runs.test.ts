@@ -28,17 +28,23 @@ const comparisonResponse = {
     sparse: true,
     interpolation: 'none',
   },
+  input_revisions: [
+    { run_id: runAId, data_revision: '7' },
+    { run_id: runBId, data_revision: '11' },
+  ],
   runs: [
     {
       id: runAId,
       name: 'Run A',
       status: 'completed',
+      data_revision: '7',
       created_at: '2026-05-01T00:00:00Z',
     },
     {
       id: runBId,
       name: 'Run B',
       status: 'completed',
+      data_revision: '11',
       created_at: '2026-05-02T00:00:00Z',
     },
   ],
@@ -74,6 +80,7 @@ const comparisonResponse = {
 const runDataResponse = {
   run_id: runAId,
   run_name: 'Run A',
+  data_revision: '7',
   unified_time: [],
   variables: [],
   downsampled: false,
@@ -187,6 +194,7 @@ describe('runsAPI.update', () => {
     name: 'Renamed run',
     description: 'A description',
     status: 'completed',
+    data_revision: '7',
     created_at: '2026-08-01T00:00:00Z',
     updated_at: '2026-08-02T00:00:00Z',
   };
@@ -309,6 +317,7 @@ describe('runsAPI.get', () => {
           id: runAId,
           name: 'Run A',
           status,
+          data_revision: '7',
           created_at: '2026-08-01T00:00:00Z',
           updated_at: '2026-08-01T00:00:00Z',
         }),
@@ -328,6 +337,7 @@ describe('runsAPI.get', () => {
           id: runAId,
           name: 'Run A',
           status: 'completed',
+          data_revision: '7',
           created_at: '2026-08-01T00:00:00Z',
           updated_at: '2026-08-01T00:00:00Z',
           metadata: { site: 'Singapore MSAT', scale_l: 2.0 },

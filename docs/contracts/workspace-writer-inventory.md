@@ -144,3 +144,66 @@ These writes are **not** recorded in the audit chain. `TargetType` has no `user`
 or `workspace_membership` member and `audit_logs_target_type_check` constrains the
 column, so auditing them needs a schema change. That is a gap worth closing, not
 a decision that they should go unrecorded.
+
+## Run data revision writer duties amendment (2026-08-29)
+
+The run-data contract adds one duty for writers of persisted plot and comparison
+inputs: the outer transaction owner increments `runs.data_revision` once per
+distinct run whose scientific state actually changed, after the scientific
+writes and audit attempts and immediately before the scientific commit. A strict
+audit failure aborts the transaction. An audit drop allowed by the established
+non-strict nested-savepoint policy does not suppress the increment when the
+scientific state commits.
+The increment uses the authoritative affected run IDs derived through the
+existing workspace-scoped selection or parent lineage. A request body never
+chooses an owner. Hidden or mixed-workspace run IDs fail with the existing
+generic `404` before either scientific writes or revisions reveal partial
+information.
+
+### HTTP transaction owners
+
+| Transaction owner | Revision duty |
+| --- | --- |
+| `app/api/endpoints/upload.py` — `POST /api/upload` | After successful time-series or assay pipeline work and the audit attempt, increment the one affected run before the final scientific commit. Normal upload and forced duplicate reprocess each increment once. A duplicate short-circuit returns the current unchanged revision; queue/job-only commits and failed processing do not increment. |
+| `app/api/endpoints/ingestion.py` — `POST /api/ingestions/{data_source_id}/reprocess` | After worker success, increment the source-derived run once before the endpoint success commit. A separately committed failed job record does not increment. |
+| `app/api/endpoints/curation.py` — quality mark-invalid, mark-suspect, and restore-quality requests | Increment each distinct run with at least one measurement whose persisted quality actually changed, once per action. Selection size and duplicate same-run rows do not add increments. |
+| `app/api/endpoints/curation.py` — edit-value request | Increment the measurement's run once when the persisted value changes; an identical value does not increment. |
+| `app/api/endpoints/curation.py` — curation-action reversal | Increment each distinct run with plot-visible state actually restored, once after the complete reversal. A reversal that changes only ledger state does not increment. |
+| `app/api/endpoints/curation.py` — metric-remap requests and reversal of a remap | Increment the source/run once only after mapping, reprocessing, and correction all succeed. Failed ledger records may commit without an increment, and the internal reprocess does not increment again. |
+| `app/api/endpoints/samples.py` — `POST /api/runs/{run_id}/samples` | After the manual sample write and audit attempt, increment the run once before commit. |
+| `app/api/endpoints/samples.py` — `POST /api/samples/{sample_id}/assay-results` | After the assay-result and optional curated measurement writes plus the audit attempt, increment the sample-derived run once before commit. |
+| `app/api/endpoints/runs.py` — event create | After the plotted event write and audit attempt, increment the run once before commit. |
+| `app/api/endpoints/runs.py` — phase create and phase update | Increment the run once for a created phase or a phase update whose persisted plot-visible fields changed. An identical `PUT` does not increment. |
+
+Services that use nested savepoints may return the distinct affected run IDs,
+but they may neither commit nor hide an increment inside a failed branch. The
+endpoint owning the outer scientific transaction is the only owner above.
+
+### Operator transaction owners
+
+| Transaction owner | Revision duty |
+| --- | --- |
+| `app/db/corpus/loader.py` — per-entry load transaction | For each newly loaded run/entry, increment once after pipeline ingestion, timestamp projection, events/phases, and samples/assays are staged and before the per-entry commit. Adopting or reconciling an already completed entry does not increment. |
+| `app/db/backfill_corpus_timestamps.py` — per-run corpus timestamp repair or rebase | Increment each changed run once immediately before its commit. A dry run or run with no persisted temporal change does not increment. |
+| `app/db/reprocess_uploads.py` — per-source empty-upload recovery | After successful reprocessing and any corpus restamp, increment the source-derived run once before commit. Dry, failed, or unchanged sources do not increment. |
+| `scripts/backfill_runs.py` — per-run/file legacy assignment | The logical run/file assignment, all measurement batches, and one run increment share one atomic commit. Inner per-100-row commits are forbidden; failure of a later batch rolls back the assignment and increment together. |
+| `scripts/backfill_temporal_boundaries.py` — aggregate backfill transaction | Collect the distinct runs whose persisted temporal boundaries changed and increment each once immediately before the existing aggregate commit. Dry-run rollback and unchanged runs do not increment. |
+
+### Primitives and excluded transactions
+
+`app/services/ingestion_pipeline.py`, `app/workers/ingestion.py`, sample and
+assay write services, correction and remap services, shared temporal-boundary
+and corpus-timestamp functions, and row/batch/bulk insertion primitives never
+increment independently. They return or preserve enough run identity and
+changed-state information for the owners above. No measurement, sample,
+assay-result, pipeline-step, or retry loop owns a revision increment.
+
+The following transactions do not increment because they do not commit a
+contract-defined plot input: run rename, description, status, restore, or
+archive; metric-mapping confirmation or edit without reprocessing; deviation
+notes; audit or curation ledger writes alone; queue/job state; raw or normalized
+staging alone; analysis or derived-output recomputation; global metric, unit,
+role, identity, or settings changes; and test-fixture setup. Demo reset deletes
+the run and therefore has no surviving counter to increment. Initial fixtures
+and ordinary run creation rely on the database default of zero rather than
+simulating a scientific mutation.

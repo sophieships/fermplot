@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.models.domain import IngestionJob
+from app.models.domain import IngestionJob, Run
 from app.services import ingestion_pipeline
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import AssayRowResolutionError, IngestionPipeline
@@ -415,6 +415,7 @@ def test_assay_upload_creates_linked_samples_and_results(
     assert payload["run_id"] == run_id
     assert payload["is_duplicate"] is False
     assert payload["rows_processed"] == 3
+    assert payload["data_revision"] == "1"
 
     headers = {"X-Api-Key": api_key}
     samples = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()
@@ -462,6 +463,7 @@ def test_assay_upload_creates_linked_samples_and_results(
     sample_ids = [s["id"] for s in samples["samples"]]
     result_ids = [r["id"] for r in results["assay_results"]]
     with SessionLocal() as db:
+        assert db.get(Run, run_id).data_revision == 1
         sample_audits = (
             db.query(AuditLog)
             .filter(AuditLog.target_type == "sample", AuditLog.target_id.in_(sample_ids))
@@ -515,4 +517,5 @@ def test_assay_upload_partial_failure_is_atomic(
         )
         assert job is not None
         assert job.status == "failed"
+        assert db.get(Run, run_id).data_revision == 0
         assert "unknown analyte" in (job.error_message or "")

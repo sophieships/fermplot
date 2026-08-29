@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_va
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.timezone import validate_iana_timezone
+from app.services.run_data_revisions import DataRevision, RunDataRevision
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
 RunComparisonCompatibilityMode = Literal["warn", "strict"]
@@ -67,6 +68,7 @@ class RunSummary(BaseModel):
     id: str
     name: str
     status: str
+    data_revision: DataRevision
     timezone: Optional[str] = None
     run_start_ts_utc: Optional[datetime] = None
     run_end_ts_utc: Optional[datetime] = None
@@ -98,6 +100,7 @@ class RunDetail(BaseModel):
     name: str
     description: Optional[str] = None
     status: str
+    data_revision: DataRevision
     timezone: Optional[str] = None
     run_start_ts_utc: Optional[datetime] = None
     run_end_ts_utc: Optional[datetime] = None
@@ -392,6 +395,7 @@ class RunDataResponse(BaseModel):
 
     run_id: str
     run_name: str
+    data_revision: DataRevision
     unified_time: list[float]
     variables: list[RunDataVariable]
     metadata: Optional[dict[str, Any]] = None
@@ -512,6 +516,7 @@ class RunComparisonResponse(BaseModel):
     """Backend-backed comparison payload using persisted sparse measurements."""
 
     request: RunComparisonRequest
+    input_revisions: list[RunDataRevision]
     alignment: RunComparisonAlignment
     runs: list[RunSummary]
     metrics: list[RunComparisonMetric]
@@ -530,6 +535,12 @@ class RunEventSummary(BaseModel):
     description: Optional[str] = None
     created_at: datetime
     created_by: Optional[str] = None
+
+
+class RunEventMutationResponse(RunEventSummary):
+    """New event paired with the run's resulting data revision."""
+
+    data_revision: DataRevision
 
 
 class RunEventCreate(BaseModel):
@@ -578,6 +589,12 @@ class ProcessPhaseRead(BaseModel):
     updated_at: datetime
 
     model_config = {"populate_by_name": True}
+
+
+class ProcessPhaseMutationResponse(ProcessPhaseRead):
+    """Phase mutation paired with the run's resulting data revision."""
+
+    data_revision: DataRevision
 
 
 class ProcessPhaseCreate(BaseModel):

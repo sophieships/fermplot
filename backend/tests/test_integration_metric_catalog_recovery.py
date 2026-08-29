@@ -103,6 +103,7 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
             run = db.get(Run, UUID(payload["run_id"]))
             # A run with nothing curated is not a completed run.
             assert run.status == "draft"
+            assert run.data_revision == 0
             assert run.run_start_ts_utc is None
             assert db.query(Measurement).filter(Measurement.run_id == run.id).count() == 0
 
@@ -182,6 +183,7 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
 
             run = db.get(Run, UUID(payload["run_id"]))
             assert run.status == "completed"
+            assert run.data_revision == 1
             assert run.run_start_ts_utc is not None
             assert run.run_end_ts_utc is not None
             assert db.query(Measurement).filter(Measurement.run_id == run.id).count() > 0
@@ -216,6 +218,7 @@ def test_seeded_catalog_keeps_uploads_completed(requires_postgres, client, monke
     with SessionLocal() as db:
         run = db.get(Run, UUID(payload["run_id"]))
         assert run.status == "completed"
+        assert run.data_revision == 1
         assert db.query(Measurement).filter(Measurement.run_id == run.id).count() > 0
         source = db.get(DataSource, UUID(payload["data_source_id"]))
         assert source is not None

@@ -58,6 +58,7 @@ function run(id: string, name: string): RunSummary {
     id,
     name,
     status: RunStatus.COMPLETED,
+    data_revision: '0',
     timezone: null,
     run_start_ts_utc: null,
     run_end_ts_utc: null,

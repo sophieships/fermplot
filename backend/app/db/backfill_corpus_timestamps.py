@@ -55,6 +55,7 @@ from app.db.corpus.timestamps import (
     measurement_span_hours,
 )
 from app.models.domain import CorpusLoad, ProcessPhase, Run, RunEvent, Workspace
+from app.services.run_data_revisions import bump_run_data_revisions
 
 logger = logging.getLogger(__name__)
 
@@ -533,6 +534,11 @@ def backfill_workspace_corpus_timestamps(
         if dry_run:
             db.rollback()
         elif outcome.changed:
+            bump_run_data_revisions(
+                db,
+                workspace_id=workspace.id,
+                run_ids=[run.id],
+            )
             db.commit()
         else:
             db.rollback()

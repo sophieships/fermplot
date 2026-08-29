@@ -5,6 +5,8 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from app.services.run_data_revisions import DataRevision
+
 
 class AmbiguousResolution(BaseModel):
     """Ambiguous metric resolution with selected and candidate codes."""
@@ -29,6 +31,7 @@ class FileUploadResponse(BaseModel):
     file_id: Optional[str] = None
     data_source_id: str
     run_id: str
+    data_revision: DataRevision
     filename: str
     status: str
     rows_processed: int

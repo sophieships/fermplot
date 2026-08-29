@@ -13,6 +13,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 
 from app.db.test_database import reset_test_database
 from app.db.workspace_readiness import REQUIRED_REVISION, assert_workspace_schema_ready
@@ -150,8 +151,21 @@ def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_databa
     try:
         baseline = _alembic(target, "upgrade", FROZEN_BASELINE_REVISION)
         assert baseline.returncode == 0, baseline.stderr
-        with engine.connect() as connection:
+        with engine.begin() as connection:
             baseline_rows = _structural_rows(connection)
+            workspace_id = connection.execute(
+                text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
+            ).scalar_one()
+            existing_run_id = connection.execute(
+                text(
+                    """
+                    INSERT INTO runs (workspace_id, name)
+                    VALUES (:workspace_id, 'Pre-revision run')
+                    RETURNING id
+                    """
+                ),
+                {"workspace_id": workspace_id},
+            ).scalar_one()
         assert all(baseline_rows.values())
 
         head = _alembic(target, "upgrade", "head")
@@ -161,9 +175,81 @@ def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_databa
         with engine.connect() as connection:
             assert_workspace_schema_ready(connection)
             head_rows = _structural_rows(connection)
+            column = connection.execute(
+                text(
+                    """
+                    SELECT data_type, is_nullable, column_default
+                    FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                      AND table_name = 'runs'
+                      AND column_name = 'data_revision'
+                    """
+                )
+            ).one()
+            existing_revision = connection.execute(
+                text("SELECT data_revision FROM runs WHERE id = :run_id"),
+                {"run_id": existing_run_id},
+            ).scalar_one()
+            check_definition = connection.execute(
+                text(
+                    """
+                    SELECT pg_get_constraintdef(oid)
+                    FROM pg_constraint
+                    WHERE conname = 'chk_runs_data_revision_nonnegative'
+                      AND conrelid = 'public.runs'::regclass
+                    """
+                )
+            ).scalar_one()
         for table, rows in baseline_rows.items():
             lost = rows - head_rows[table]
             assert not lost, f"{table} lost structural rows: {lost}"
+
+        assert tuple(column) == ("bigint", "NO", "0")
+        assert existing_revision == 0
+        assert "data_revision >= 0" in check_definition
+
+        with engine.begin() as connection:
+            new_revision = connection.execute(
+                text(
+                    """
+                    INSERT INTO runs (workspace_id, name)
+                    VALUES (:workspace_id, 'Post-revision run')
+                    RETURNING data_revision
+                    """
+                ),
+                {"workspace_id": workspace_id},
+            ).scalar_one()
+        assert new_revision == 0
+
+        with pytest.raises(IntegrityError) as null_error:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO runs (workspace_id, name, data_revision)
+                        VALUES (:workspace_id, 'Null revision run', NULL)
+                        """
+                    ),
+                    {"workspace_id": workspace_id},
+                )
+        assert null_error.value.orig.sqlstate == "23502"
+
+        with pytest.raises(IntegrityError) as negative_error:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO runs (workspace_id, name, data_revision)
+                        VALUES (:workspace_id, 'Negative revision run', -1)
+                        """
+                    ),
+                    {"workspace_id": workspace_id},
+                )
+        assert negative_error.value.orig.sqlstate == "23514"
+        assert (
+            negative_error.value.orig.diag.constraint_name
+            == "chk_runs_data_revision_nonnegative"
+        )
     finally:
         engine.dispose()
 

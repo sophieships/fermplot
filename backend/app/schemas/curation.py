@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.services.run_data_revisions import RunDataRevision
+
 CurationActionType = Literal[
     "mark_invalid",
     "mark_suspect",
@@ -127,3 +129,9 @@ class CurationActionListResponse(BaseModel):
     total: int = Field(ge=0)
     actions: list[CurationActionResponse]
     has_more: bool
+
+
+class CurationMutationResponse(CurationActionResponse):
+    """Correction result paired with each changed run's new revision."""
+
+    run_data_revisions: list[RunDataRevision]

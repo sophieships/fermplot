@@ -209,3 +209,81 @@ which the comparison contract's existing final aligned-time ordering applies.
 The reduction source order is therefore the pre-alignment persisted-time order;
 comparison request ordering, compatibility, metadata, legacy-identity, and
 warning contracts are otherwise unchanged.
+
+## Run data revision amendment (2026-08-29)
+
+Every run has one authoritative scientific-freshness counter,
+`runs.data_revision`. It is a non-null PostgreSQL `BIGINT` with a permanent
+default of zero and a nonnegative check. Existing runs and newly created empty
+runs start at zero; the first successfully committed plot-visible mutation
+makes the value one. A mutation increments the counter with atomic database
+addition. The counter is monotonic, is never reset on a surviving run, and never
+wraps: an increment past PostgreSQL's signed `BIGINT` maximum fails the whole
+mutation.
+
+The JSON and query-wire representation is a canonical decimal string matching
+`^(0|[1-9][0-9]{0,18})$` and whose numeric value is at most
+`9223372036854775807`. A JSON number, sign, leading zero, exponent, fraction, or
+out-of-range decimal is invalid. Clients must validate and preserve the string;
+in particular, JavaScript must never coerce it to `number`.
+
+### Scientific identity and invalidation scope
+
+The counter covers persisted inputs that can change a run plot or a comparison:
+
+- curated measurement values, quality, and metric identity;
+- samples and assay results used as plot overlays;
+- plotted run events and process phases; and
+- persisted temporal boundaries used for plot or comparison alignment.
+
+One successfully committed logical mutation increments once per distinct
+affected run, regardless of its measurement, sample, assay-result, event,
+phase, file, or batch count. This rule covers normal ingestion, assay ingestion,
+forced or explicit reprocessing, curation corrections and reversal, metric
+remap and remap reversal with reprocessing, manual sample and assay-result
+writes, event and phase writes, corpus load and timestamp repair, empty-upload
+recovery, legacy run backfill, and temporal-boundary backfill. A compound
+remap/reprocess is one logical mutation and increments once, not once for each
+internal phase. The dated writer-inventory amendment assigns the transaction
+owner for each flow; lower-level services and bulk primitives do not increment
+independently.
+
+The increment is staged in the same transaction as the scientific writes.
+Rollback or failure therefore leaves the prior revision, including when a
+separate transaction records failed queue, job, or ledger state. A request that
+changes no persisted plot-visible state does not increment. Ledger-only actions,
+identical-value updates, retries that reconcile already-completed work, and
+dry-run or no-op operator passes likewise leave the revision unchanged.
+
+For an audit-bearing mutation, the owner attempts the audit write after the
+scientific writes and before the revision increment. A strict audit failure
+aborts the transaction, including its scientific writes and revision. When the
+established non-strict policy allows an audit write to be dropped inside its
+nested savepoint, that drop does not suppress the revision increment if the
+scientific state commits.
+
+Invalidation is deliberately coarse: changing one metric invalidates all chart
+data for the run. `data_revision` identifies the run's scientific and plot
+inputs, not every descriptive byte that happens to share a response. It excludes
+run name, description, status, and archive metadata; queue and job state;
+raw/normalized staging without a curated or overlay-visible change; mapping
+confirmation or edits without reprocessing; deviation notes and audit or
+curation ledger rows alone; analysis and derived output; global metric, unit,
+role, and settings catalogs; and deletion of a run. A deleted run has no
+surviving counter to increment or reset. Because global metric-catalog identity
+is outside this counter, any future cache that depends on catalog changes needs
+a separate freshness dependency.
+
+### Response exposure
+
+Run summary, detail, and data responses expose `data_revision` from the
+workspace-scoped `Run` already required by the request; revision exposure does
+not add a child scan or a second run query. A plot-changing mutation response
+uses the exact revision returned by the atomic increment statement and never a
+post-commit reread. Multi-run mutation responses expose the returned
+`(run_id, data_revision)` values in canonical UUID order. No response may claim
+a new revision for a no-op or ledger-only action.
+
+This amendment defines freshness identity only. Cache headers, stale-revision
+request validation, frontend query keys, zoom fetches, cross-tab broadcast, and
+cache invalidation behavior remain separate work.

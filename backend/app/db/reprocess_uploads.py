@@ -51,6 +51,7 @@ from app.models.domain import (
     Workspace,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.run_data_revisions import bump_run_data_revisions
 
 logger = logging.getLogger(__name__)
 
@@ -301,6 +302,12 @@ def reprocess_workspace_uploads(
                 "rows_curated", 0
             ))
             restamp = _restamp_corpus_run(db, run_id, corpus_start)
+            if job.status == "completed":
+                bump_run_data_revisions(
+                    db,
+                    workspace_id=workspace_id,
+                    run_ids=[run_id],
+                )
             db.commit()
         except Exception as exc:  # noqa: BLE001 - one bad source must not stop the sweep
             db.rollback()

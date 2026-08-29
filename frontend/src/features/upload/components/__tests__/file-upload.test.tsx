@@ -23,6 +23,7 @@ const uploadResponse = {
   file_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
   data_source_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
   run_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+  data_revision: '1',
   filename: 'data.csv',
   status: 'processed',
   rows_processed: 3,

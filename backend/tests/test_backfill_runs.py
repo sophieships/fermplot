@@ -7,7 +7,7 @@ from uuid import uuid4
 from unittest.mock import MagicMock
 
 from app.models.domain import DataSource, Run, UploadedFile
-from scripts.backfill_runs import create_run_for_file, update_measurements_for_run
+from scripts.backfill_runs import backfill_file, create_run_for_file, update_measurements_for_run
 
 
 def test_create_run_sets_source_metadata():
@@ -84,3 +84,31 @@ def test_update_measurements_uses_batch_ids():
     assert updated == 2
     assert any("WHERE id = ANY" in sql for sql in executed)
     assert not any("UPDATE measurements" in sql and "LIMIT" in sql for sql in executed)
+    session.commit.assert_not_called()
+
+
+def test_backfill_file_commits_assignment_and_one_revision_together(monkeypatch):
+    """One file/run remains a single transaction even when measurement work is batched."""
+    session = MagicMock()
+    workspace_id = uuid4()
+    run = Run(id=uuid4(), workspace_id=workspace_id, name="legacy")
+    uploaded = UploadedFile(id=uuid4(), workspace_id=workspace_id, filename="legacy.csv")
+    bump_calls = []
+    monkeypatch.setattr(
+        "scripts.backfill_runs.create_run_for_file",
+        lambda *args, **kwargs: (run, MagicMock()),
+    )
+    monkeypatch.setattr(
+        "scripts.backfill_runs.update_measurements_for_run",
+        lambda *args, **kwargs: 250,
+    )
+    monkeypatch.setattr(
+        "scripts.backfill_runs.bump_run_data_revisions",
+        lambda db, *, workspace_id, run_ids: bump_calls.append(
+            (workspace_id, list(run_ids))
+        ),
+    )
+
+    assert backfill_file(session, uploaded, workspace_id) == 250
+    assert bump_calls == [(workspace_id, [run.id])]
+    session.commit.assert_called_once_with()

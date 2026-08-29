@@ -53,6 +53,7 @@ from app.services.audit import (
 from app.services.assay_csv import AssayCSVError, summarize_assay_csv
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import AssayRowResolutionError, IngestionPipeline
+from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.upload_storage import (
     build_durable_upload_path,
     resolve_upload_path as resolve_stored_upload_path,
@@ -435,6 +436,7 @@ def _build_duplicate_upload_response(
         uploaded_file=existing_file,
         db=db,
         fallback_filename=fallback_filename,
+        data_revision=run.data_revision,
         is_duplicate=True,
     )
 
@@ -515,6 +517,7 @@ def _build_upload_response(
     uploaded_file: UploadedFile | None,
     db: Session,
     fallback_filename: str,
+    data_revision: int,
     pre_result: dict | None = None,
     job_id: str | None = None,
     is_duplicate: bool = False,
@@ -545,6 +548,7 @@ def _build_upload_response(
         file_id=str(uploaded_file.id) if uploaded_file and uploaded_file.id else None,
         data_source_id=str(data_source.id),
         run_id=str(run.id),
+        data_revision=data_revision,
         filename=uploaded_file.filename if uploaded_file else fallback_filename,
         status=uploaded_file.status if uploaded_file else "completed",
         rows_processed=rows_processed,
@@ -755,12 +759,21 @@ def upload_file(
                     "Unexpected ingestion pipeline error",
                 ) from exc
 
+            data_revision = existing_run.data_revision
+            if job.status == "completed":
+                (revision,) = bump_run_data_revisions(
+                    db,
+                    workspace_id=workspace_id,
+                    run_ids=[existing_run.id],
+                )
+                data_revision = revision.data_revision
             response_payload = _build_upload_response(
                 data_source=existing_duplicate,
                 run=existing_run,
                 uploaded_file=existing_file,
                 db=db,
                 fallback_filename=safe_name,
+                data_revision=data_revision,
                 job_id=str(job.id),
             )
             db.commit()
@@ -901,16 +914,6 @@ def upload_file(
             )
             raise HTTPException(500, f"Ingestion pipeline failed: {exc}") from exc
 
-        response_payload = _build_upload_response(
-            data_source=db_data_source,
-            run=db_run,
-            uploaded_file=db_file,
-            db=db,
-            fallback_filename=safe_name,
-            pre_result=pre_result,
-            job_id=str(job.id),
-        )
-
         if existing_run is None:
             run_audit_written = log_event(
                 db,
@@ -965,6 +968,24 @@ def upload_file(
                 "run_id": str(db_run.id),
                 "data_source_id": str(db_data_source.id),
             },
+        )
+        data_revision = db_run.data_revision
+        if job.status == "completed":
+            (revision,) = bump_run_data_revisions(
+                db,
+                workspace_id=workspace_id,
+                run_ids=[db_run.id],
+            )
+            data_revision = revision.data_revision
+        response_payload = _build_upload_response(
+            data_source=db_data_source,
+            run=db_run,
+            uploaded_file=db_file,
+            db=db,
+            fallback_filename=safe_name,
+            data_revision=data_revision,
+            pre_result=pre_result,
+            job_id=str(job.id),
         )
         db.commit()
         return response_payload

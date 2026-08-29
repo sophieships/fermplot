@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DataRevisionSchema } from './common.schema';
 
 // Ingestion path selector: continuous time-series CSV vs one-row-per-analyte assay CSV.
 export const FileKindSchema = z.enum(['timeseries', 'assay']);
@@ -32,6 +33,7 @@ export const FileUploadResponseSchema = z.object({
   file_id: z.string().nullable().optional(),
   data_source_id: z.string(),
   run_id: z.string(),
+  data_revision: DataRevisionSchema,
   filename: z.string(),
   status: z.string(),
   rows_processed: z.number().int().nonnegative(),

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   AssayResultCreateRequestSchema,
+  AssayResultMutationResponseSchema,
   AssayResultReadSchema,
   SampleCreateRequestSchema,
+  SampleMutationResponseSchema,
   SampleReadSchema,
 } from '../samples.schema';
 
@@ -67,6 +69,16 @@ describe('samples schema round-trip', () => {
     expect(parsed.metric_code).toBe('glucose');
     expect(parsed.unit_symbol).toBe('g/L');
     expect(parsed.quality).toBe('good');
+  });
+
+  it('parses mutation-only revision wrappers', () => {
+    expect(
+      SampleMutationResponseSchema.parse({ ...sampleRead, data_revision: '8' }).data_revision
+    ).toBe('8');
+    expect(
+      AssayResultMutationResponseSchema.parse({ ...assayResultRead, data_revision: '9' })
+        .data_revision
+    ).toBe('9');
   });
 
   it('rejects an assay result with an unknown quality value', () => {

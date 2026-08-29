@@ -13,6 +13,7 @@ const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const baseRunData = {
   run_id: 'run-1',
   run_name: 'Run 1',
+  data_revision: '4',
   unified_time: [0, 1, 2],
   variables: [
     {
@@ -40,11 +41,16 @@ const baseComparisonResponse = {
     sparse: true,
     interpolation: 'none',
   },
+  input_revisions: [
+    { run_id: runAId, data_revision: '7' },
+    { run_id: runBId, data_revision: '11' },
+  ],
   runs: [
     {
       id: runAId,
       name: 'Run A',
       status: 'completed',
+      data_revision: '7',
       timezone: 'UTC',
       run_start_ts_utc: '2026-05-01T00:00:00Z',
       run_end_ts_utc: '2026-05-03T00:00:00Z',
@@ -55,6 +61,7 @@ const baseComparisonResponse = {
       id: runBId,
       name: 'Run B',
       status: 'completed',
+      data_revision: '11',
       timezone: 'UTC',
       run_start_ts_utc: '2026-05-02T00:00:00Z',
       run_end_ts_utc: '2026-05-04T00:00:00Z',
@@ -341,6 +348,25 @@ describe('RunComparisonResponseSchema', () => {
     expect(() => RunComparisonResponseSchema.parse(baseComparisonResponse)).not.toThrow();
   });
 
+  it('requires input revisions to match request order and each run summary', () => {
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        input_revisions: [...baseComparisonResponse.input_revisions].reverse(),
+      })
+    ).toThrow(/input_revisions must match request order and run revisions/);
+
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        input_revisions: [
+          { ...baseComparisonResponse.input_revisions[0], data_revision: '8' },
+          baseComparisonResponse.input_revisions[1],
+        ],
+      })
+    ).toThrow(/input_revisions must match request order and run revisions/);
+  });
+
   it('accepts null optional request filters echoed by the backend', () => {
     expect(() =>
       RunComparisonResponseSchema.parse({
@@ -502,6 +528,7 @@ describe('RunDetailSchema', () => {
     id: 'run-a',
     name: 'Run A',
     status: 'completed',
+    data_revision: '9',
     timezone: 'UTC',
     run_start_ts_utc: '2026-05-01T00:00:00Z',
     run_end_ts_utc: '2026-05-03T00:00:00Z',

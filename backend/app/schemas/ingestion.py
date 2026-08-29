@@ -5,6 +5,8 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
+from app.services.run_data_revisions import DataRevision
+
 
 class IngestionJobSummary(BaseModel):
     """Brief ingestion job info for list views."""
@@ -36,6 +38,13 @@ class IngestionJobDetail(BaseModel):
     completed_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
+
+
+class IngestionMutationResponse(IngestionJobDetail):
+    """Successful reprocess job paired with its run revision."""
+
+    run_id: str
+    data_revision: DataRevision
 
 
 class IngestionJobListItem(IngestionJobSummary):

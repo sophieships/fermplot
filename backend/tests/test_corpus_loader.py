@@ -209,6 +209,7 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
 
         assert retried.created == 1
         assert db.query(Run).count() == 1
+        assert db.query(Run).one().data_revision == 1
         assert len(list((tmp_path / "retained").glob("*/.fermplot-source.json"))) == 1
         db.refresh(item)
         assert item.status == "completed"
@@ -242,6 +243,7 @@ def test_failure_after_commit_resumes_without_duplicate(requires_postgres, tmp_p
             )
 
         assert db.query(Run).count() == 1
+        assert db.query(Run).one().data_revision == 1
         assert db.query(CorpusLoadItem).one().status == "completed"
 
         retried = load_corpus(
@@ -327,6 +329,7 @@ def test_second_corpus_adopts_matching_stable_key(
         }
         run = db.query(Run).one()
         assert run.run_metadata["corpus_name"] == first_name
+        assert run.data_revision == 1
     finally:
         db.close()
         engine.dispose()

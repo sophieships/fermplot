@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.models.domain import Run
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
+from app.services.run_data_revisions import bump_run_data_revisions
 from scripts.workspace_cli import resolve_workspace
 
 logging.basicConfig(
@@ -126,11 +127,14 @@ def main() -> None:
 
         updated = 0
         failed = 0
+        updated_run_ids = []
         for index, run in enumerate(runs, start=1):
             logger.info("Processing run %s/%s: %s", index, len(runs), run.id)
             try:
                 if backfill_run_temporal_boundaries(session, run, dry_run=args.dry_run):
                     updated += 1
+                    if not args.dry_run:
+                        updated_run_ids.append(run.id)
             except Exception:
                 logger.exception("Failed to backfill run %s", run.id)
                 failed += 1
@@ -143,6 +147,11 @@ def main() -> None:
             )
             session.rollback()
         else:
+            bump_run_data_revisions(
+                session,
+                workspace_id=workspace.id,
+                run_ids=updated_run_ids,
+            )
             session.commit()
             logger.info(
                 "BACKFILL COMPLETE: updated %s runs, %s failed",

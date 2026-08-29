@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { RunStatus } from '../../features/runs/types';
+import { DataRevisionSchema, RunDataRevisionSchema } from './common.schema';
 
 export const MAX_COMPARISON_RUNS = 12;
 
@@ -41,6 +42,7 @@ export const RunSummarySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   status: z.nativeEnum(RunStatus),
+  data_revision: DataRevisionSchema,
   timezone: z.string().min(1).nullable().optional(),
   run_start_ts_utc: z.string().nullable().optional(),
   run_end_ts_utc: z.string().nullable().optional(),
@@ -97,6 +99,7 @@ export const RunDetailSchema = z
     name: z.string().min(1),
     description: z.string().min(1).nullable().optional(),
     status: z.nativeEnum(RunStatus),
+    data_revision: DataRevisionSchema,
     timezone: z.string().min(1).nullable().optional(),
     run_start_ts_utc: z.string().nullable().optional(),
     run_end_ts_utc: z.string().nullable().optional(),
@@ -372,6 +375,7 @@ export const RunComparisonResponseSchema = z
       max_points_per_series: z.number().int().min(10).max(10000),
       compatibility_mode: RunComparisonCompatibilityModeSchema.optional().default('warn'),
     }),
+    input_revisions: z.array(RunDataRevisionSchema),
     alignment: RunComparisonAlignmentSchema,
     runs: z.array(RunSummarySchema),
     metrics: z.array(RunComparisonMetricSchema),
@@ -389,6 +393,27 @@ export const RunComparisonResponseSchema = z
     }
 
     const runIds = new Set(comparison.runs.map((run) => run.id));
+    const expectedInputRevisions = comparison.request.run_ids.map((runId) => {
+      const run = comparison.runs.find((candidate) => candidate.id === runId);
+      return run === undefined ? null : { run_id: run.id, data_revision: run.data_revision };
+    });
+    const inputRevisionsMatch =
+      comparison.input_revisions.length === expectedInputRevisions.length &&
+      expectedInputRevisions.every((expected, index) => {
+        const actual = comparison.input_revisions[index];
+        return (
+          expected !== null &&
+          actual?.run_id === expected.run_id &&
+          actual.data_revision === expected.data_revision
+        );
+      });
+    if (!inputRevisionsMatch) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['input_revisions'],
+        message: 'input_revisions must match request order and run revisions',
+      });
+    }
     comparison.series.forEach((series, idx) => {
       if (!runIds.has(series.run_id)) {
         ctx.addIssue({
@@ -477,6 +502,7 @@ export const RunDataResponseSchema = z
   .object({
     run_id: z.string().min(1),
     run_name: z.string().min(1),
+    data_revision: DataRevisionSchema,
     unified_time: z.array(z.number()),
     variables: z.array(RunDataVariableSchema),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),

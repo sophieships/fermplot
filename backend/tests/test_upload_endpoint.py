@@ -20,6 +20,20 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
 from app.services.ingestion_pipeline import AssayRowResolutionError
+from app.services.run_data_revisions import RunDataRevision
+
+
+@pytest.fixture(autouse=True)
+def _revision_bump(monkeypatch):
+    calls = []
+
+    def fake_bump(db, *, workspace_id, run_ids):
+        ids = list(run_ids)
+        calls.append((workspace_id, ids))
+        return (RunDataRevision(run_id=ids[0], data_revision=len(calls)),)
+
+    monkeypatch.setattr(upload_endpoint, "bump_run_data_revisions", fake_bump)
+    return calls
 
 
 class _FakeQuery:
@@ -387,7 +401,8 @@ def test_upload_success_persists_durable_file_and_stores_path(monkeypatch, tmp_p
         def run(self, **kwargs):
             assert Path(kwargs["file_path"]).exists()
             assert kwargs["actor"] == "test-actor"
-            return SimpleNamespace(id=uuid4())
+            kwargs["job"].status = "completed"
+            return kwargs["job"]
 
     monkeypatch.setattr(upload_endpoint, "IngestionPipeline", _FakePipeline)
 
@@ -532,12 +547,14 @@ def test_upload_resolves_concurrent_duplicate_integrity_error(monkeypatch, tmp_p
         name="Race Run",
         status="completed",
         timezone=None,
+        data_revision=0,
     )
     refreshed_run = Run(
         id=existing_data_source.run_id,
         name="Race Run",
         status="completed",
         timezone=None,
+        data_revision=0,
     )
     run_calls = {"count": 0}
     duplicate_calls = {"count": 0}
@@ -858,6 +875,7 @@ def test_upload_assay_kind_routes_to_assay_ingestion(monkeypatch, tmp_path):
             self.db = db
 
         def run_job(self, job, **kwargs):
+            job.status = "completed"
             return job
 
     monkeypatch.setattr(upload_endpoint, "IngestionWorker", _FakeWorker)

@@ -96,6 +96,7 @@ def test_reprocess_restamps_a_corpus_run(requires_postgres, client, monkeypatch)
         # The rerun derives boundaries from curated rows that carry no absolute
         # time, so without the restamp the run would sit at the upload time.
         assert run.run_start_ts_utc == CORPUS_START
+        assert run.data_revision == 1
         measurements = _curated(db, run.id)
         assert measurements
         assert [m for m in measurements if m.ts_utc is None] == []
@@ -131,6 +132,7 @@ def test_reprocess_leaves_a_non_corpus_run_relative(requires_postgres, client, m
         assert [m for m in measurements if m.ts_utc is not None] == []
         assert run.run_start_ts_utc is not None
         assert run.run_start_ts_utc != CORPUS_START
+        assert run.data_revision == 1
 
 
 @pytest.mark.integration
@@ -150,4 +152,5 @@ def test_dry_run_reports_the_restamp_without_writing(requires_postgres, client, 
     with SessionLocal() as db:
         run = db.get(Run, UUID(payload["run_id"]))
         assert run.run_start_ts_utc == CORPUS_START
+        assert run.data_revision == 0
         assert _curated(db, run.id) == []

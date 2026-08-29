@@ -283,6 +283,7 @@ def test_dry_run_reports_the_repair_without_writing(requires_postgres):
         db.expire_all()
         assert db.query(Measurement).filter(Measurement.ts_utc.isnot(None)).count() == 0
         assert _phases(db, run)["feed"].end_time_hours == FEED_START_H
+        assert db.get(Run, run.id).data_revision == 0
     finally:
         db.close()
 
@@ -299,6 +300,7 @@ def test_backfill_anchors_every_timestamp_to_the_run_start(requires_postgres):
 
         assert result.measurements == 4
         db.expire_all()
+        assert db.get(Run, run.id).data_revision == 1
         measurements = db.query(Measurement).filter(Measurement.run_id == run.id).all()
         for measurement in measurements:
             assert measurement.ts_utc == RUN_START + timedelta(hours=measurement.time_hours)
@@ -331,7 +333,7 @@ def test_second_sweep_writes_nothing(requires_postgres):
     db = _session()
     try:
         workspace = _workspace(db)
-        _stale_corpus_run(db, workspace)
+        run = _stale_corpus_run(db, workspace)
         backfill_workspace_corpus_timestamps(db, workspace_slug=workspace.slug)
 
         repeat = backfill_workspace_corpus_timestamps(db, workspace_slug=workspace.slug)
@@ -341,6 +343,8 @@ def test_second_sweep_writes_nothing(requires_postgres):
         assert repeat.measurements == 0
         assert repeat.events == 0
         assert repeat.phases == 0
+        db.expire_all()
+        assert db.get(Run, run.id).data_revision == 1
     finally:
         db.close()
 

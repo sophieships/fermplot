@@ -60,9 +60,10 @@ def test_all_ingestion_routes_include_require_auth_dependency():
 
 def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
     data_source_id = str(uuid4())
+    run = Run(id=uuid4(), name="Missing source", data_revision=0)
     data_source = DataSource(
         id=uuid4(),
-        run_id=uuid4(),
+        run_id=run.id,
         source_type="csv_upload",
         source_name="missing.csv",
     )
@@ -75,6 +76,8 @@ def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
         def get(self, model, identifier):
             if model is DataSource and identifier == data_source_id:
                 return data_source
+            if model is Run and identifier == run.id:
+                return run
             if model is IngestionJob:
                 for obj in self.added:
                     if isinstance(obj, IngestionJob) and obj.id == identifier:

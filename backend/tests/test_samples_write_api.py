@@ -7,12 +7,30 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
+import pytest
 
 from app.core.auth import require_auth
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import AssayResult, MeasurementType, Run, Sample, Unit
 from app.schemas.auth import Principal
+from app.services.run_data_revisions import RunDataRevision
+
+
+@pytest.fixture(autouse=True)
+def _revision_bump(monkeypatch):
+    calls = []
+
+    def fake_bump(db, *, workspace_id, run_ids):
+        ids = list(run_ids)
+        calls.append((workspace_id, ids))
+        return (RunDataRevision(run_id=ids[0], data_revision=len(calls)),)
+
+    monkeypatch.setattr(
+        "app.api.endpoints.samples.bump_run_data_revisions",
+        fake_bump,
+    )
+    return calls
 
 
 def _principal() -> Principal:
@@ -100,7 +118,7 @@ def _client(db):
     return TestClient(app)
 
 
-def test_create_run_sample_persists_and_audits():
+def test_create_run_sample_persists_and_audits(_revision_bump):
     """Creating a sample should return the row and stage a sample audit event."""
     run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeWriteDB(run=run)
@@ -125,6 +143,8 @@ def test_create_run_sample_persists_and_audits():
     assert body["time_source"] == "manual"
     assert body["phase_label"] == "feed"
     assert body["metadata"] == {"vessel": "A1"}
+    assert body["data_revision"] == "1"
+    assert _revision_bump == [(run.workspace_id, [run.id])]
     assert db.committed is True
     assert db.audit_target_types == ["sample"]
     assert isinstance(db.added[0], Sample)

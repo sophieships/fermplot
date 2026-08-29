@@ -287,6 +287,7 @@ def test_model_summary_treats_malformed_discovery_values_as_missing():
             workspace_id=uuid4(),
             name="Malformed metadata",
             status="completed",
+            data_revision=0,
             created_at=datetime.now(timezone.utc),
             run_metadata={
                 "program": "",

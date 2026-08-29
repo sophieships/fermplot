@@ -147,6 +147,39 @@ def test_duplicate_measurement_ids_are_deduped_in_the_ledger(monkeypatch):
     assert action.audit_target_metadata["file_ids"] == [str(file_id)]
 
 
+def test_quality_action_records_only_runs_with_changed_rows(monkeypatch):
+    """The transaction owner must not infer revision targets from selection size."""
+    workspace_id = uuid4()
+    unchanged_run_id = uuid4()
+    changed_run_id = uuid4()
+    unchanged = _measurement(
+        workspace_id=workspace_id,
+        run_id=unchanged_run_id,
+        quality="bad",
+    )
+    changed = _measurement(
+        workspace_id=workspace_id,
+        run_id=changed_run_id,
+        quality="good",
+    )
+    db = FakeSession([unchanged, changed])
+    monkeypatch.setattr(
+        "app.services.correction_service.log_event",
+        lambda *args, **kwargs: True,
+    )
+
+    action = CorrectionService(db).mark_invalid(
+        [unchanged.id, changed.id],
+        ctx=_ctx(),
+        reason="Mixed no-op and changed rows",
+    )
+
+    assert action.audit_target_metadata["run_ids"] == sorted(
+        [str(unchanged_run_id), str(changed_run_id)]
+    )
+    assert action.audit_target_metadata["changed_run_ids"] == [str(changed_run_id)]
+
+
 def test_dormant_curation_inherits_measurement_workspace(monkeypatch):
     """Dormant authorization should not replace a target's persisted owner."""
     workspace_id = uuid4()

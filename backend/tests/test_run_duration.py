@@ -94,6 +94,7 @@ class TestRunSummaryDuration:
         run.id = uuid4()
         run.name = "Fed-batch 12"
         run.status = "completed"
+        run.data_revision = 0
         run.timezone = "UTC"
         run.experiment_id = None
         run.created_at = datetime(2026, 8, 1, tzinfo=timezone.utc)
