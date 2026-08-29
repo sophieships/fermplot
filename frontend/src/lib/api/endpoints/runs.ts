@@ -98,6 +98,12 @@ export interface RunsSummaryParams {
 export interface RunDataParams {
   max_points?: number;
   quality?: string;
+  /** Exact public metric identifiers, serialized as repeated `metrics` keys. */
+  metrics?: readonly [string, ...string[]];
+  /** Inclusive lower bound on persisted run-relative hours. */
+  start_hours?: number;
+  /** Inclusive upper bound on persisted run-relative hours. */
+  end_hours?: number;
 }
 
 export const runsAPI = {

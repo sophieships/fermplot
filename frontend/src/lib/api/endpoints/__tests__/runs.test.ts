@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
-import { runsAPI } from '../runs';
+import { type RunDataParams, runsAPI } from '../runs';
 
 global.fetch = vi.fn();
 
@@ -70,6 +70,60 @@ const comparisonResponse = {
   missing_series: [],
   warnings: [],
 };
+
+const runDataResponse = {
+  run_id: runAId,
+  run_name: 'Run A',
+  unified_time: [],
+  variables: [],
+  downsampled: false,
+  downsample_method: null,
+};
+
+describe('runsAPI.getData', () => {
+  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValue(
+      new Response(JSON.stringify(runDataResponse), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+  });
+
+  it('serializes metric selectors as repeated keys with both inclusive bounds', async () => {
+    await runsAPI.getData(runAId, {
+      max_points: 250,
+      quality: 'good,suspect',
+      metrics: ['pH', 'DO percent'],
+      start_hours: 1.5,
+      end_hours: 24,
+    });
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      `http://localhost:3100/api/runs/${runAId}/data?max_points=250&quality=good%2Csuspect&metrics=pH&metrics=DO+percent&start_hours=1.5&end_hours=24`,
+      expect.any(Object)
+    );
+  });
+
+  it('keeps the existing no-params caller URL unchanged', async () => {
+    await runsAPI.getData(runAId);
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      `http://localhost:3100/api/runs/${runAId}/data`,
+      expect.any(Object)
+    );
+  });
+
+  it('makes an explicitly empty metric selection unrepresentable', () => {
+    // @ts-expect-error Empty metrics would serialize as omission and accidentally select all.
+    const emptyMetrics: RunDataParams = { metrics: [] };
+
+    expect(emptyMetrics.metrics).toEqual([]);
+  });
+});
 
 describe('runsAPI.compare', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;

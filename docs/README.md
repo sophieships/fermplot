@@ -19,6 +19,8 @@ This directory is intentionally small.
   profiling, and representative plan workflow.
 - `performance/same-dataset-baseline.md` - Reproducible 12-run storage, API,
   ingestion, plan, connection, and provisional budget evidence.
+- `performance/bounded-run-data.md` - Same-corpus bounded run-data and comparison
+  timings, retained-row query plans, and plot-tier gate evidence.
 - `contracts/metric-identity.md` - Locked metric identity, qualifier, versioning, and normalization decisions.
 - `contracts/measurement-rw.md` - Locked measurement read/write, quality, curation, and comparison read-surface decisions.
 - `contracts/run-data.md` - Run time-series response contract for sparse per-variable series.
