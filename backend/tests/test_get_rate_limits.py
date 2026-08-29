@@ -258,9 +258,17 @@ def _setup_runs(monkeypatch: pytest.MonkeyPatch, _tmp_path: Path) -> FakeDB:
         lambda *_args, **_kwargs: RetainedMeasurementResult(
             rows=tuple(
                 RetainedMeasurementRow(
-                    measurement=measurement,
-                    measurement_type=metric,
+                    measurement_id=measurement.id,
+                    run_id=str(measurement.run_id),
                     variable_name=metric.code,
+                    variable_display_name=(
+                        measurement.measurement_metadata["variable_display_name"]
+                    ),
+                    unit=measurement.measurement_metadata["unit_symbol"],
+                    time_hours=measurement.time_hours,
+                    ts_utc=measurement.ts_utc,
+                    value_numeric=measurement.value_numeric,
+                    quality=measurement.quality,
                     original_point_count=len(measurement_rows),
                 )
                 for measurement, metric in measurement_rows

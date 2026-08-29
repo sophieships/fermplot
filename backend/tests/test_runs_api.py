@@ -25,6 +25,7 @@ from app.core.auth import (
     get_auth_mode,
     _verify_api_key,
 )
+from app.core.measurement_identity import measurement_metric_identity
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import AuditAction, Measurement, Run
@@ -712,11 +713,20 @@ class TestRunEndpointsWithMocks:
                 )
                 for position in kept_positions:
                     measurement, metric = rows[int(position)]
+                    identity = measurement_metric_identity((measurement, metric))
                     retained_rows.append(
                         RetainedMeasurementRow(
-                            measurement=measurement,
-                            measurement_type=metric,
+                            measurement_id=getattr(measurement, "id", None),
+                            run_id=key[0],
                             variable_name=key[1],
+                            variable_display_name=(
+                                identity.variable_display_name or key[1]
+                            ),
+                            unit=identity.unit,
+                            time_hours=measurement.time_hours,
+                            ts_utc=getattr(measurement, "ts_utc", None),
+                            value_numeric=measurement.value_numeric,
+                            quality=getattr(measurement, "quality", None),
                             original_point_count=original_count,
                         )
                     )
