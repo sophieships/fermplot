@@ -23,6 +23,7 @@ import {
 } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { Quality } from '@/lib/validation/common.schema';
+import type { DataRevision } from '@/lib/validation/common.schema';
 import { AssayEntryForm } from './assay-entry-form';
 
 const TABLE_PAGE_SIZE = 100;
@@ -41,7 +42,7 @@ const SECONDARY_COLUMN = 'hidden md:table-cell';
 
 interface AssaysTabProps {
   runId: string;
-  onAssaysChanged: () => void;
+  onAssaysChanged: (dataRevision: DataRevision) => void;
 }
 
 type SortKey = 'sample' | 'time' | 'analyte' | 'value' | 'quality' | 'created';
@@ -156,8 +157,8 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
     };
   }, [load]);
 
-  const handleCreated = useCallback(async () => {
-    if (await load()) onAssaysChanged();
+  const handleCreated = useCallback(async (dataRevision: DataRevision) => {
+    if (await load()) onAssaysChanged(dataRevision);
   }, [load, onAssaysChanged]);
 
   const rows = useMemo<AssayRow[]>(() => {

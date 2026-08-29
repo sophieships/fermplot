@@ -2,6 +2,7 @@
 
 import logging
 import math
+import hashlib
 from dataclasses import dataclass
 from itertools import chain
 from datetime import datetime, timedelta, timezone
@@ -9,7 +10,7 @@ from collections.abc import Iterable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import (
     BigInteger,
@@ -132,6 +133,7 @@ router = APIRouter()
 RUN_DATA_PRIVATE_VARY = "Authorization, Cookie, X-Workspace-ID"
 RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
 RUN_DATA_REVALIDATE_CACHE_CONTROL = "private, no-store"
+RUN_DETAIL_CACHE_CONTROL = "private, no-cache"
 # PostgreSQL sorts NaN as a value, while summary numerics require real-number semantics.
 SUMMARY_USABLE_NUMERIC_VALUE = and_(
     Measurement.value_numeric.isnot(None),
@@ -1874,11 +1876,25 @@ def compare_runs(
 def get_run(
     request: Request,
     run_id: str,
+    response: Response,
+    if_none_match: Annotated[str | None, Header()] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Get detailed information about a specific run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
+
+    identity = f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}".encode()
+    etag = f'"{hashlib.sha256(identity).hexdigest()}"'
+    cache_headers = {
+        "Cache-Control": RUN_DETAIL_CACHE_CONTROL,
+        "Vary": RUN_DATA_PRIVATE_VARY,
+        "ETag": etag,
+    }
+    if if_none_match == etag:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=cache_headers)
+    for name, value in cache_headers.items():
+        response.headers[name] = value
 
     return _run_detail(run)
 

@@ -32,6 +32,10 @@ export interface BlobDownload {
   filename: string | null;
 }
 
+export type ConditionalGetResult<T> =
+  | { notModified: true; etag: string | null }
+  | { notModified: false; data: T; etag: string | null };
+
 /**
  * The filename a `Content-Disposition` header names, or null.
  *
@@ -213,7 +217,7 @@ class APIClient {
         interceptedConfig
       );
 
-      if (!interceptedResponse.ok) {
+      if (!interceptedResponse.ok && interceptedResponse.status !== 304) {
         const contentType = interceptedResponse.headers.get('content-type');
         const body = contentType?.includes('application/json')
           ? await interceptedResponse.json()
@@ -412,6 +416,34 @@ class APIClient {
 
   get<T = unknown>(endpoint: string, config?: RequestConfig): Promise<T> {
     return this.request<T>(endpoint, { ...config, method: 'GET' });
+  }
+
+  /** GET JSON while preserving a server-side 304 as a typed no-change result. */
+  async getConditional<T = unknown>(
+    endpoint: string,
+    config: RequestConfig = {}
+  ): Promise<ConditionalGetResult<T>> {
+    const { schema, ...rest } = config;
+    return this.send<ConditionalGetResult<T>>(
+      endpoint,
+      { ...rest, method: 'GET' },
+      async (response) => {
+        const etag = response.headers.get('etag');
+        if (response.status === 304) return { notModified: true, etag };
+        const contentType = response.headers.get('content-type');
+        const data: unknown = contentType?.includes('application/json')
+          ? await response.json()
+          : await response.text();
+        if (schema) {
+          try {
+            return { notModified: false, data: schema.parse(data) as T, etag };
+          } catch (error) {
+            throw new ValidationError('Response validation failed', error);
+          }
+        }
+        return { notModified: false, data: data as T, etag };
+      }
+    );
   }
 
   post<T = unknown>(endpoint: string, body?: unknown, config?: RequestConfig): Promise<T> {

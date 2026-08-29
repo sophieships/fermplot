@@ -49,6 +49,8 @@ interface DataTabProps {
   events?: readonly RunEventSummary[];
   /** The run's wall-clock start, which is what places an event on elapsed time. */
   runStartTsUtc?: string | null;
+  /** Install a newer revision reported by a stale addressed read. */
+  onDataRevisionObserved?: (dataRevision: DataRevision) => void;
 }
 
 /**
@@ -59,20 +61,32 @@ interface DataTabProps {
  * Here each metric gets its own axis and its own unit, the x domain is shared so the row
  * reads across, and the cursor and the zoom are linked so it reads as one figure.
  */
-export function DataTab({ runId, dataRevision, events, runStartTsUtc }: DataTabProps) {
+export function DataTab({
+  runId,
+  dataRevision,
+  events,
+  runStartTsUtc,
+  onDataRevisionObserved,
+}: DataTabProps) {
   const theme = useChartTheme();
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
   const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
   const { data, availableVariables, overlay, loading, refreshing, error, reload } = useRunData(
     runId,
     dataRevision,
-    selection
+    selection,
+    onDataRevisionObserved
   );
   const catalog = useMetricsCatalog();
   const phases = useRunPhases(runId);
   const plot = useRunPlotParams(runId);
   const [exportError, setExportError] = useState<string | null>(null);
   const [tableSlot, setTableSlot] = useState<number | null>(null);
+
+  useEffect(() => {
+    setSelection({});
+    setVisibleWindow(null);
+  }, [runId]);
 
   const metrics = useMemo(
     () =>

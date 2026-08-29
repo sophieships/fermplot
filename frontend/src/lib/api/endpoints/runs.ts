@@ -159,6 +159,16 @@ export const runsAPI = {
       schema: RunDetailSchema,
     }),
 
+  getConditional: (runId: string, etag?: string, config: RequestConfig = {}) => {
+    const headers = new Headers(config.headers);
+    if (etag) headers.set('If-None-Match', etag);
+    return apiClient.getConditional<RunDetail>(`/runs/${encodeURIComponent(runId)}`, {
+      ...config,
+      headers,
+      schema: RunDetailSchema,
+    });
+  },
+
   getData: (runId: string, params?: RunDataParams, config: RequestConfig = {}) =>
     apiClient.get<RunDataResponse>(`/runs/${encodeURIComponent(runId)}/data`, {
       ...config,
