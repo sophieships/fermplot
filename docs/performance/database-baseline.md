@@ -56,23 +56,62 @@ enable or disable operation to product migrations.
 ## Representative plans
 
 Run plans only on a disposable or explicitly approved database that contains the same
-dataset as the storage report. Use literal identifiers solely in the local `psql`
-session; redact them from saved evidence. Capture both a first execution and a warmed
-execution, label their order, and retain the statistics-reset context:
+dataset as the storage report. Do not retype the statement: compile it. The operator
+helper renders the four representative reads from the same code the request path builds
+them with, so the statement being explained is the statement the product issues, and a
+later regression check has something to compare against. It opens no connection and
+needs no `DATABASE_URL`:
 
-```sql
-EXPLAIN (ANALYZE, BUFFERS, WAL, SETTINGS, FORMAT JSON)
-SELECT ...
-FROM ...
-WHERE workspace_id = '<workspace>' AND run_id = '<run>';
+```bash
+make -s db-compile-statements                                     # all four shapes
+make -s db-compile-statements COMPILE_ARGS='--shape dense-run'    # one of them
 ```
 
-Use the real SQL shape for dense run data, a 12-run comparison, a runs summary/list,
-and ingestion-related reads. `ANALYZE` executes the statement; keep representative
-write plans inside a rollback-only transaction or use the isolated ingestion
-benchmark. Report planning and execution time, returned rows, loops, shared/temp
-blocks, WAL, and the relevant relation/index names. Do not infer HTTP serialization or
-network performance from the database execution time.
+The shapes are `dense-run` (`GET /api/runs/{run_id}/data`), `comparison`
+(`POST /api/runs/compare`), `run-list` (`GET /api/runs`), and `raw-job-read` (the
+ingestion normalize step's read of one job's raw rows). Pass `-s`, or `make` echoes its
+own recipe line into the output.
+
+That listing is the form to paste into evidence. It names the request each statement
+serves and the functions that build it, lists the bind parameter names, and renders
+every bound value as a placeholder, so it carries no workspace identifier, no run
+identifier, and no bound number.
+
+`--script explain` turns one shape into a runnable psql script instead. Private
+identifiers are `\prompt`ed for, so they are typed at the keyboard and never reach the
+file, the shell history, or saved evidence; the remaining binds are the request knobs
+the statement was compiled for, and the script sets them, because a plan captured with
+different ones is not the plan being recorded. The script captures a first execution and
+an immediate repeat in one session:
+
+```bash
+make -s db-compile-statements \
+  COMPILE_ARGS='--shape dense-run --script explain --max-points 1000' \
+  > /tmp/fermplot-dense-run.sql
+PGSERVICE=fermplot_perf psql -X -v ON_ERROR_STOP=1 -f /tmp/fermplot-dense-run.sql
+rm /tmp/fermplot-dense-run.sql
+```
+
+The comparison shape takes its run count from `--run-count` and prompts once per run, in
+the order the prompts appear; the run list takes `--limit`, `--offset`, `--sort` and
+`--order`:
+
+```bash
+make -s db-compile-statements \
+  COMPILE_ARGS='--shape comparison --script explain --run-count 12' \
+  > /tmp/fermplot-comparison.sql
+make -s db-compile-statements \
+  COMPILE_ARGS='--shape run-list --script explain --limit 50 --offset 0' \
+  > /tmp/fermplot-run-list.sql
+```
+
+The script is operator input, not evidence: record the plans and the listing, never the
+script. `ANALYZE` executes the statement; keep representative write plans inside a
+rollback-only transaction or use the isolated ingestion benchmark. Report planning and
+execution time, returned rows, loops, shared/temp blocks, WAL, and the relevant
+relation/index names, label the order of the two executions, and retain the
+statistics-reset context. Do not infer HTTP serialization or network performance from
+the database execution time.
 
 PostgreSQL 16 does not support PostgreSQL 17's `EXPLAIN ... SERIALIZE`. For a rough
 output-conversion boundary, stream a representative read through `COPY` and discard
@@ -97,18 +136,22 @@ passfile=/absolute/path/to/fermplot-perf.pgpass
 Restrict the password file before connecting (`chmod 600
 /absolute/path/to/fermplot-perf.pgpass`). The service file contains no password, but
 it is local operator configuration and must also remain untracked. Invoke `psql`
-through the non-secret service name; enter private identifiers only in the unsaved
-here-document and do not retain them in shell history or evidence:
+through the non-secret service name and enter private identifiers only at the script's
+prompts, so they are never retained in shell history or evidence:
 
 ```bash
-time PGSERVICE=fermplot_perf psql -X -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
-COPY (
-  SELECT ... FROM ...
-  WHERE workspace_id = '<private-workspace-uuid>'
-    AND run_id = '<private-run-uuid>'
-) TO STDOUT;
-SQL
+make -s db-compile-statements \
+  COMPILE_ARGS='--shape dense-run --script copy --max-points 1000' \
+  > /tmp/fermplot-dense-copy.sql
+time PGSERVICE=fermplot_perf psql -X -v ON_ERROR_STOP=1 \
+  -f /tmp/fermplot-dense-copy.sql >/dev/null
+rm /tmp/fermplot-dense-copy.sql
 ```
+
+`--script copy` wraps the same compiled selection in `COPY (...) TO STDOUT`, so the
+streamed rows are the rows the endpoint would have returned. The prompts still read from
+the terminal with output redirected, though the prompt text goes to the sink with
+everything else; type the identifiers in the order the script lists them.
 
 Time the command externally and compare it with the database plan. This measures
 PostgreSQL output conversion plus the server/application-client boundary; it is not a
