@@ -95,3 +95,117 @@ carries.
 cd backend && uv run pytest tests/test_downsample.py tests/test_runs_api.py
 cd frontend && bun run test:run src/lib/validation/__tests__/runs.schema.test.ts
 ```
+
+## Bounded-query and deterministic-extrema amendment (2026-08-28)
+
+This amendment supersedes the original summary statement that per-variable and
+time-window filtering are unsupported, and the original enforcement-table claim
+that frontend `RunDataParams` advertises only `max_points` and `quality`.
+Everything else above remains in force except where the more exact selection
+rules below replace an earlier description of equal-count bucketing.
+
+### Additive filters and validation
+
+- `GET /api/runs/{run_id}/data` additionally accepts repeated `metrics` query
+  keys and optional `start_hours` and `end_hours`. Omitting `metrics` selects all
+  metrics; omitting either bound leaves that side of the time range unbounded.
+  Omitting all three preserves the existing response shape and filter domain,
+  with scientifically equivalent retained stored points under the deterministic
+  rules below.
+- Each `metrics` occurrence is URL-decoded and then trimmed. Any blank
+  occurrence makes the whole request malformed and returns `422`, including a
+  blank mixed with nonblank values. Nonblank selectors are exact,
+  case-sensitive public metric identifiers. Identical trimmed selectors are
+  deduplicated in first-occurrence order. An unknown nonblank selector is valid,
+  not a validation error; it simply matches no series. Known and unknown
+  selectors may be mixed, and the known matches are still returned.
+  First-occurrence order governs selector normalization only; it does not
+  reorder `variables`, which retain the endpoint's existing deterministic
+  public-variable ordering.
+- A supplied time bound must parse as a finite number. Malformed values, NaN,
+  positive infinity, and negative infinity return `422`. Bounds are inclusive:
+  `start_hours <= time_hours <= end_hours`, so equal bounds and duplicate points
+  on either boundary are valid. `start_hours > end_hours` returns `422`.
+- Existing `max_points` and `quality` defaults and validation remain unchanged.
+  Metric, quality, and time-window filters apply before counting or reduction.
+
+### Exact sparse reduction
+
+Reduction is independent for each run and public variable. It preserves only
+real stored sparse measurements: it never interpolates, averages, resamples, or
+creates a synthetic point. NULL and PostgreSQL NaN numeric values are excluded
+before the plottable-point count, endpoint selection, bucketing, and extrema
+selection. A selected run-detail variable with no plottable rows after all
+filters is omitted.
+
+For one filtered plottable series, sort source rows by
+`time_hours ASC, measurement_id ASC`; duplicate timestamps are distinct stored
+points and are not collapsed. Let `N` be the resulting row count and `M` the
+per-series point budget:
+
+1. If `N <= M`, emit all `N` rows in source order.
+2. Otherwise pin source indices `0` and `N - 1` and exclude those rows from
+   bucketing. Set `B = floor((M - 2) / 2)` and let the interior length be
+   `L = N - 2`.
+3. For each zero-based bucket `b` where `0 <= b < B`, its interior ranks begin
+   at `floor(b * L / B)`, inclusive, and end at
+   `floor((b + 1) * L / B)`, exclusive. Select the minimum and maximum numeric
+   value in that bucket. Equal minima or equal maxima select the earliest row in
+   source order.
+4. Union the pinned and selected measurement IDs, then emit every selected row
+   exactly once in source order. If a bucket's minimum and maximum are the same
+   measurement, it is emitted once.
+
+The first and last plottable points therefore always survive reduction. An odd
+`M` intentionally has no one-point bucket: the result may contain at most
+`M - 1` points. PostgreSQL `ntile()` is not an equivalent boundary rule and must
+not replace this floor arithmetic unless identical selected IDs are proven for
+every series shape.
+
+`original_point_count` is the filtered plottable `N`, before reduction.
+Per-variable `downsampled`, response-level `downsampled`, and
+`downsample_method` retain their existing meanings: a variable is downsampled
+when `N > M`, the response is downsampled when any returned variable is, and the
+method is `"minmax"` exactly for a downsampled response and `null` otherwise.
+
+[`fixtures/run-data-bounded-selection.json`](fixtures/run-data-bounded-selection.json)
+is the canonical input/expected-ID oracle for these rules. PostgreSQL retained-
+ID tests and any non-SQL algorithm conformance tests must consume its insertion-
+ordered rows and expected IDs directly; a separate test-only expected-ID table
+is not permitted. The fixture covers floor boundaries, odd-budget underfill,
+equal extrema, reverse-inserted duplicate timestamps, NULL/NaN exclusion, and
+post-filter counts.
+
+### Pre-hydration query boundary
+
+The run-detail path and the comparison measurement path use one shared retained-
+measurement selection seam. Before any `Measurement` ORM entity is hydrated,
+PostgreSQL must apply resolved-workspace ownership, run, public metric identity,
+quality, applicable time-window, and comparison phase predicates; exclude NULL
+and NaN numeric values; compute the per-run/per-variable counts, exact buckets,
+and deterministic extrema; and select the retained `Measurement.id` values.
+Metric identity keeps the current joined `MeasurementType` semantics and legacy
+metadata fallback rather than silently discarding legacy rows.
+
+The application may hydrate only retained measurement entities plus aggregate,
+count, warning, and metadata rows whose transferred cardinality is bounded by
+the requested runs and public series. PostgreSQL may scan filtered rows to
+compute these results, but database-to-application transfer and ORM construction
+must not grow with the full matching measurement set. This boundary applies
+literally to both endpoints: no compatibility shim, alternate backend path,
+feature gate, retry, or SQL-failure fallback may fetch all matching
+`Measurement` entities and reduce them in Python. A bounded-query failure fails
+the request explicitly.
+
+Run detail with no remaining plottable variables returns `variables: []`,
+`unified_time: []`, `downsampled: false`, and `downsample_method: null`.
+Comparison keeps its existing `missing_series` representation and its existing
+per-series flags and warning behavior for requested **or discovered** run/metric
+pairs with no remaining points. Its phase predicates apply before retained-ID
+selection. Comparison buckets and retained IDs are computed from persisted
+`Measurement.time_hours` and `Measurement.id` before event-anchor
+transformation. Event-anchor alignment is applied only to retained rows, after
+which the comparison contract's existing final aligned-time ordering applies.
+The reduction source order is therefore the pre-alignment persisted-time order;
+comparison request ordering, compatibility, metadata, legacy-identity, and
+warning contracts are otherwise unchanged.
