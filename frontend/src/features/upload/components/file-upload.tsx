@@ -1,17 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { apiClient } from '@/lib/api';
+import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import {
   type FileKind,
+  type FileUploadAcceptedResponse,
+  type FileUploadOutcome,
+  FileUploadOutcomeSchema,
   type FileUploadResponse,
-  FileUploadResponseSchema,
 } from '@/lib/validation/file-upload.schema';
+import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
 
 /**
  * The file picker's id.
@@ -44,7 +47,13 @@ const COMMON_TIMEZONES = [
 
 interface FileUploadProps {
   onUploadComplete?: (success: boolean, fileName?: string) => void;
+  onUploadQueued?: (fileName: string) => void;
+  scopeKey?: string;
 }
+
+const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'dead_letter', 'superseded']);
+const INITIAL_POLL_DELAY_MS = 1000;
+const MAX_POLL_DELAY_MS = 5000;
 
 // A time range is a plain array on the wire, not a pair — see file-upload.schema.ts for
 // why. A malformed one should cost this row of the summary, not blank the success panel
@@ -56,27 +65,105 @@ function formatTimeRange(range: number[]): string {
   return `${range[0].toFixed(1)}h - ${range[1].toFixed(1)}h`;
 }
 
-export default function FileUpload({ onUploadComplete }: FileUploadProps): React.ReactElement {
-  const router = useRouter();
+export default function FileUpload({
+  onUploadComplete,
+  onUploadQueued,
+  scopeKey = 'unscoped',
+}: FileUploadProps): React.ReactElement {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
+  const [acceptedUpload, setAcceptedUpload] = useState<FileUploadAcceptedResponse | null>(null);
+  const [jobDetail, setJobDetail] = useState<IngestionJobDetail | null>(null);
+  const [isRetrying, setIsRetrying] = useState(false);
   const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
   const [timezoneStatus, setTimezoneStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [fileKind, setFileKind] = useState<FileKind>('timeseries');
-  const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const acceptedScope = useRef(scopeKey);
+  const onUploadCompleteRef = useRef(onUploadComplete);
+  const onUploadQueuedRef = useRef(onUploadQueued);
+  onUploadCompleteRef.current = onUploadComplete;
+  onUploadQueuedRef.current = onUploadQueued;
 
-  // The success panel offers a "View run" link, so the user can leave inside the
-  // redirect delay. A surviving timer would then yank them back off wherever they went.
-  useEffect(
-    () => () => {
-      if (redirectTimer.current) clearTimeout(redirectTimer.current);
-    },
-    []
-  );
+  useEffect(() => {
+    if (acceptedUpload && acceptedScope.current !== scopeKey) {
+      setAcceptedUpload(null);
+      setJobDetail(null);
+      setBackendResponse(null);
+      setUploadMessage(null);
+    }
+  }, [acceptedUpload, scopeKey]);
+
+  useEffect(() => {
+    if (!acceptedUpload || acceptedScope.current !== scopeKey) return;
+
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let delay = INITIAL_POLL_DELAY_MS;
+    let requestInFlight = false;
+    let stopped = false;
+
+    const schedule = () => {
+      if (stopped || controller.signal.aborted) return;
+      timer = setTimeout(() => void poll(), delay);
+    };
+
+    const poll = async () => {
+      if (requestInFlight || stopped || controller.signal.aborted) return;
+      requestInFlight = true;
+      try {
+        const job = await ingestionsAPI.get(acceptedUpload.job_id, {
+          signal: controller.signal,
+        });
+        if (stopped) return;
+        setJobDetail(job);
+        if (TERMINAL_JOB_STATUSES.has(job.status)) {
+          stopped = true;
+          if ((job.status === 'completed' || job.status === 'superseded') && job.result) {
+            setBackendResponse({
+              ...job.result,
+              data_source_id: job.data_source_id,
+              status: job.status,
+              job_id: job.id,
+              is_duplicate: acceptedUpload.is_duplicate,
+            });
+            setUploadMessage(null);
+            onUploadCompleteRef.current?.(true, job.result.filename);
+          } else {
+            onUploadCompleteRef.current?.(false, acceptedUpload.filename);
+          }
+          return;
+        }
+        delay = Math.min(delay * 2, MAX_POLL_DELAY_MS);
+      } catch (error: unknown) {
+        if (controller.signal.aborted) return;
+        logError(error, { operation: 'pollIngestionJob', jobId: acceptedUpload.job_id });
+        delay = Math.min(delay * 2, MAX_POLL_DELAY_MS);
+      } finally {
+        requestInFlight = false;
+      }
+      schedule();
+    };
+
+    const refreshNow = () => {
+      if (timer) clearTimeout(timer);
+      void poll();
+    };
+
+    timer = setTimeout(() => void poll(), delay);
+    window.addEventListener('focus', refreshNow);
+    window.addEventListener('online', refreshNow);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      controller.abort();
+      window.removeEventListener('focus', refreshNow);
+      window.removeEventListener('online', refreshNow);
+    };
+  }, [acceptedUpload, scopeKey]);
 
   // Fetch default timezone from server settings
   useEffect(() => {
@@ -145,29 +232,25 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
     setUploadProgress(0);
     setUploadMessage(null);
     setBackendResponse(null);
-    // A redirect armed by an earlier upload would fire mid-flight and navigate away
-    // from this one's outcome — its error message included.
-    if (redirectTimer.current) {
-      clearTimeout(redirectTimer.current);
-      redirectTimer.current = null;
-    }
+    setAcceptedUpload(null);
+    setJobDetail(null);
 
     try {
-      const data = await apiClient.upload<FileUploadResponse>('/upload', formData, {
-        schema: FileUploadResponseSchema,
+      const data = await apiClient.upload<FileUploadOutcome>('/upload', formData, {
+        schema: FileUploadOutcomeSchema,
       });
-      setBackendResponse(data);
-      setUploadMessage(
-        data.is_duplicate
-          ? `${data.filename} was recognized as a duplicate of existing data in run ${data.run_id}. No new rows were added.`
-          : `Successfully uploaded ${data.filename} - ${data.rows_processed} rows processed, ${data.columns_detected.length} columns detected`
-      );
       setSelectedFiles([]);
-      onUploadComplete?.(true, data.filename);
-
-      redirectTimer.current = setTimeout(() => {
-        router.push(`/runs/${data.run_id}`);
-      }, 2000);
+      if ('data_revision' in data) {
+        setBackendResponse(data);
+        setUploadMessage(null);
+        onUploadCompleteRef.current?.(true, data.filename);
+      } else {
+        acceptedScope.current = scopeKey;
+        setAcceptedUpload(data);
+        setJobDetail(null);
+        setUploadMessage(null);
+        onUploadQueuedRef.current?.(data.filename);
+      }
     } catch (error: unknown) {
       logError(error, { operation: 'uploadFile', fileName: file.name });
       setUploadMessage(`Failed to upload ${file.name}: ${getApiErrorMessage(error)}`);
@@ -175,6 +258,34 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
     } finally {
       setIsUploading(false);
       setUploadProgress(100);
+    }
+  }
+
+  async function retryJob(): Promise<void> {
+    if (!acceptedUpload || !jobDetail?.retry_allowed) return;
+    setIsRetrying(true);
+    try {
+      const retried = await ingestionsAPI.retry(acceptedUpload.job_id);
+      setJobDetail((current) =>
+        current
+          ? {
+              ...current,
+              status: retried.status,
+              current_step: retried.current_step,
+              failure_kind: null,
+              error_code: null,
+              safe_error_message: null,
+              retry_allowed: false,
+              completed_at: null,
+            }
+          : current
+      );
+      setAcceptedUpload((current) => (current ? { ...current, status: retried.status } : current));
+    } catch (error: unknown) {
+      logError(error, { operation: 'retryIngestionJob', jobId: acceptedUpload.job_id });
+      setUploadMessage(`Retry could not be queued: ${getApiErrorMessage(error)}`);
+    } finally {
+      setIsRetrying(false);
     }
   }
 
@@ -199,6 +310,9 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
   }
 
   const isSuccess = backendResponse !== null;
+  const isTerminalFailure =
+    jobDetail?.status === 'failed' || jobDetail?.status === 'dead_letter';
+  const isProcessing = acceptedUpload !== null && !backendResponse && !isTerminalFailure;
   const dropZoneClasses = isDragOver
     ? 'border-primary bg-primary/10'
     : 'border-muted-foreground/30 hover:border-muted-foreground/50 bg-background';
@@ -369,12 +483,64 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
         </div>
       )}
 
+      {isProcessing && acceptedUpload && (
+        <Alert variant="info" className="mt-4 p-4">
+          <AlertTitle className="mb-2">
+            {jobDetail?.status === 'running' ? 'Processing upload' : 'Upload queued'}
+          </AlertTitle>
+          <AlertDescription className="block">
+            <p>
+              {acceptedUpload.filename} is safely stored. You can leave this page; its durable
+              progress remains in Recent uploads and the Data Library.
+            </p>
+            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-info/15">
+              <div className="h-full w-1/3 animate-pulse rounded-full bg-info" />
+            </div>
+            <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+              <dt className="text-current/75">State</dt>
+              <dd className="font-medium capitalize">{jobDetail?.status ?? acceptedUpload.status}</dd>
+              <dt className="text-current/75">Current step</dt>
+              <dd>{jobDetail?.current_step?.replaceAll('_', ' ') ?? 'Waiting for a worker'}</dd>
+              <dt className="text-current/75">Job</dt>
+              <dd className="truncate font-mono">{acceptedUpload.job_id}</dd>
+            </dl>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {isTerminalFailure && acceptedUpload && jobDetail && (
+        <Alert variant="error" className="mt-4 p-4">
+          <AlertTitle className="mb-2">Ingestion could not be completed</AlertTitle>
+          <AlertDescription className="block">
+            <p>
+              {jobDetail.safe_error_message ??
+                'The upload is still stored, but its data could not be processed.'}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              {jobDetail.retry_allowed && (
+                <button
+                  type="button"
+                  onClick={() => void retryJob()}
+                  disabled={isRetrying}
+                  className="rounded-md border border-current/35 px-3 py-1.5 text-sm font-medium hover:bg-error/10 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isRetrying ? 'Queuing retry…' : 'Retry ingestion'}
+                </button>
+              )}
+              <Link href="/data-library" className="font-medium underline underline-offset-4">
+                Open Data Library
+              </Link>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+
       {backendResponse && (
         <Alert variant="success" className="mt-4 p-4">
           <AlertTitle className="mb-2">
             {backendResponse.is_duplicate
               ? 'Duplicate upload recognized'
-              : 'Upload Analysis Complete'}
+              : 'Ingestion complete'}
           </AlertTitle>
           <AlertDescription className="block text-xs">
             {backendResponse.is_duplicate ? (
@@ -417,8 +583,7 @@ export default function FileUpload({ onUploadComplete }: FileUploadProps): React
             <div className="mt-3">
               <Link href={`/runs/${backendResponse.run_id}`} className="font-medium underline">
                 View run
-              </Link>{' '}
-              &mdash; opening it automatically in a moment...
+              </Link>
             </div>
             {backendResponse.resolution_status && (
               <ResolutionStatusDisplay status={backendResponse.resolution_status} />

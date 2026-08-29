@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -87,19 +86,12 @@ function RecentUploads({ refreshKey }: { refreshKey: number }): React.ReactEleme
 }
 
 export default function UploadView() {
-  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
-  // Bumped on every completed upload so the recent list refetches without a page reload.
-  const [completedUploads, setCompletedUploads] = useState(0);
+  const { scopeKey } = useCurrentUser();
+  // Bumped when queue state or a terminal outcome changes so this durable list stays live.
+  const [uploadChanges, setUploadChanges] = useState(0);
 
-  function handleUploadComplete(success: boolean, fileName?: string): void {
-    setCompletedUploads((count) => count + 1);
-    if (!success) {
-      setUploadStatus(fileName ? `Upload failed for ${fileName}.` : 'Upload failed.');
-      return;
-    }
-    if (fileName) {
-      setUploadStatus(`Successfully uploaded ${fileName}.`);
-    }
+  function refreshRecentUploads(): void {
+    setUploadChanges((count) => count + 1);
   }
 
   return (
@@ -123,12 +115,11 @@ export default function UploadView() {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-4">
-          <FileUpload onUploadComplete={handleUploadComplete} />
-          {uploadStatus && (
-            <Alert variant={uploadStatus.includes('Successfully') ? 'success' : 'error'}>
-              <AlertDescription className="block text-center">{uploadStatus}</AlertDescription>
-            </Alert>
-          )}
+          <FileUpload
+            scopeKey={scopeKey}
+            onUploadQueued={refreshRecentUploads}
+            onUploadComplete={refreshRecentUploads}
+          />
         </div>
 
         <Card>
@@ -139,7 +130,7 @@ export default function UploadView() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <RecentUploads refreshKey={completedUploads} />
+            <RecentUploads refreshKey={uploadChanges} />
             <Button asChild variant="outline" size="sm">
               <Link href="/data-library">See all data sources</Link>
             </Button>

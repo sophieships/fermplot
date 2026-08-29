@@ -1,4 +1,8 @@
 import {
+  type IngestionAcceptedResponse,
+  IngestionAcceptedResponseSchema,
+  type IngestionJobDetail,
+  IngestionJobDetailSchema,
   type IngestionJobListResponse,
   IngestionJobListResponseSchema,
 } from '@/lib/validation/ingestion.schema';
@@ -19,5 +23,15 @@ export const ingestionsAPI = {
       ...config,
       params: params ? { ...params } : undefined,
       schema: IngestionJobListResponseSchema,
+    }),
+  get: (jobId: string, config: RequestConfig = {}) =>
+    apiClient.get<IngestionJobDetail>(`/ingestions/${jobId}`, {
+      ...config,
+      schema: IngestionJobDetailSchema,
+    }),
+  retry: (jobId: string, config: RequestConfig = {}) =>
+    apiClient.post<IngestionAcceptedResponse>(`/ingestions/${jobId}/retry`, undefined, {
+      ...config,
+      schema: IngestionAcceptedResponseSchema,
     }),
 };
