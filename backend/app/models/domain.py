@@ -1746,12 +1746,20 @@ class IngestionJob(Base):
     Attributes:
         id: Primary key UUID.
         data_source_id: Reference to the data source being ingested.
-        status: Job status (pending, running, completed, failed, superseded).
+        status: Job status (pending, running, completed, failed, superseded, dead_letter).
         current_step: Current pipeline step (intake, parse, normalize, validate, curate).
         step_details: Per-step status, timing, and row counts.
         error_message: Human-readable error summary on failure.
         error_detail: Structured error detail on failure.
         job_attempt: Number of worker claims attempted for this job.
+        lease_owner: Identity of the worker holding the committed lease.
+        claimed_at: Time the current attempt was claimed.
+        lease_expires_at: Time after which another worker may recover the job.
+        heartbeat_at: Most recent independently committed lease renewal.
+        available_at: Earliest time the job may be claimed.
+        max_attempts: Automatic attempt ceiling before dead-lettering.
+        terminal_failure: Whether automatic claims are permanently disabled.
+        failure_kind: Permanent, transient, expired-lease, or exhausted category.
         last_error_at: Most recent worker failure timestamp.
         last_error_type: Exception class name from the latest failure.
         last_error_message: Human-readable latest failure message.
@@ -1764,9 +1772,19 @@ class IngestionJob(Base):
 
     __tablename__ = "ingestion_jobs"
     __table_args__ = (
-        Index("idx_ingestion_jobs_claim", "status", "created_at"),
+        CheckConstraint(
+            "job_attempt >= 0 AND max_attempts > 0",
+            name="chk_ingestion_jobs_attempts_nonnegative",
+        ),
+        Index("idx_ingestion_jobs_claim", "status", "available_at", "created_at"),
         Index("idx_ingestion_jobs_ds", "data_source_id"),
         Index("idx_ingestion_jobs_status", "status"),
+        Index(
+            "uq_ingestion_jobs_active_source",
+            "data_source_id",
+            unique=True,
+            postgresql_where=text("status IN ('pending', 'running')"),
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -1781,6 +1799,18 @@ class IngestionJob(Base):
     error_message = Column(Text, nullable=True)
     error_detail = Column(JSONB, nullable=True)
     job_attempt = Column(Integer, nullable=False, server_default="0")
+    lease_owner = Column(String(255), nullable=True)
+    claimed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    lease_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    heartbeat_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    available_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    max_attempts = Column(Integer, nullable=False, server_default="5")
+    terminal_failure = Column(Boolean, nullable=False, server_default="false")
+    failure_kind = Column(String(30), nullable=True)
     last_error_at = Column(TIMESTAMP(timezone=True), nullable=True)
     last_error_type = Column(String(100), nullable=True)
     last_error_message = Column(Text, nullable=True)
