@@ -36,8 +36,6 @@ interface RunTabsProps {
   onTabChange: (tab: RunTab) => void;
   /** The run's events; the Data tab draws them as markers on every panel. */
   events?: readonly RunEventSummary[];
-  /** Bumped when a curation or assay write changed what the Data tab would plot. */
-  dataRefreshKey: number;
   onRunDataChanged: () => void;
 }
 
@@ -60,14 +58,7 @@ function TabCount({ value }: { value: number | undefined }) {
  * plotting. The counts are what pays for that: the strip answers "how many" without being
  * opened.
  */
-export function RunTabs({
-  run,
-  activeTab,
-  onTabChange,
-  events,
-  dataRefreshKey,
-  onRunDataChanged,
-}: RunTabsProps) {
+export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged }: RunTabsProps) {
   const counts = useRunTabCounts(run.id);
 
   return (
@@ -115,7 +106,7 @@ export function RunTabs({
       <TabsContent value="data" className="mt-4 min-w-0">
         <DataTab
           runId={run.id}
-          refreshKey={dataRefreshKey}
+          dataRevision={run.data_revision}
           events={events}
           runStartTsUtc={run.run_start_ts_utc}
         />

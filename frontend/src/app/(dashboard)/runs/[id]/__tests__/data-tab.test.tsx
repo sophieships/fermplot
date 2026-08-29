@@ -38,7 +38,9 @@ vi.mock('@/components/charts/metric-panel', () => ({
       data-group={groupId}
       data-x-mode={chart.xMode}
       data-x-domain={chart.xDomain.join('-')}
-      data-band={chart.productionBand ? `${chart.productionBand.from}-${chart.productionBand.to}` : ''}
+      data-band={
+        chart.productionBand ? `${chart.productionBand.from}-${chart.productionBand.to}` : ''
+      }
       data-assays={chart.assayPoints.length}
     >
       {footnote}
@@ -75,12 +77,48 @@ const RUN_ID = 'run-1';
 
 /** A process run: five Process-preset metrics, one offline assay, one calculated. */
 const variables = [
-  { variable_name: 'ph', variable_display_name: 'Acidity (pH)', unit: null, times: [0, 6, 12], values: [7.1, 7, 6.9] },
-  { variable_name: 'do', variable_display_name: 'Dissolved Oxygen', unit: '%', times: [0, 6, 12], values: [95, 60, 41] },
-  { variable_name: 'temperature', variable_display_name: 'Temperature', unit: 'C', times: [0, 6, 12], values: [37, 37, 37] },
-  { variable_name: 'agitation', variable_display_name: 'Agitation Rate', unit: 'RPM', times: [0, 6, 12], values: [95, 95, 135] },
-  { variable_name: 'vessel_weight', variable_display_name: 'Vessel Weight', unit: 'kg', times: [0, 6, 12], values: [1.7, 1.8, 1.9] },
-  { variable_name: 'od_600', variable_display_name: 'Optical Density (600nm)', unit: null, times: [0, 12], values: [0.4, 8.2] },
+  {
+    variable_name: 'ph',
+    variable_display_name: 'Acidity (pH)',
+    unit: null,
+    times: [0, 6, 12],
+    values: [7.1, 7, 6.9],
+  },
+  {
+    variable_name: 'do',
+    variable_display_name: 'Dissolved Oxygen',
+    unit: '%',
+    times: [0, 6, 12],
+    values: [95, 60, 41],
+  },
+  {
+    variable_name: 'temperature',
+    variable_display_name: 'Temperature',
+    unit: 'C',
+    times: [0, 6, 12],
+    values: [37, 37, 37],
+  },
+  {
+    variable_name: 'agitation',
+    variable_display_name: 'Agitation Rate',
+    unit: 'RPM',
+    times: [0, 6, 12],
+    values: [95, 95, 135],
+  },
+  {
+    variable_name: 'vessel_weight',
+    variable_display_name: 'Vessel Weight',
+    unit: 'kg',
+    times: [0, 6, 12],
+    values: [1.7, 1.8, 1.9],
+  },
+  {
+    variable_name: 'od_600',
+    variable_display_name: 'Optical Density (600nm)',
+    unit: null,
+    times: [0, 12],
+    values: [0.4, 8.2],
+  },
 ];
 
 const catalog = [
@@ -88,8 +126,16 @@ const catalog = [
   { code: 'do', display_name: 'Dissolved Oxygen', measurement_category: 'process_variable' },
   { code: 'temperature', display_name: 'Temperature', measurement_category: 'process_variable' },
   { code: 'agitation', display_name: 'Agitation Rate', measurement_category: 'process_variable' },
-  { code: 'vessel_weight', display_name: 'Vessel Weight', measurement_category: 'process_variable' },
-  { code: 'od_600', display_name: 'Optical Density (600nm)', measurement_category: 'offline_assay' },
+  {
+    code: 'vessel_weight',
+    display_name: 'Vessel Weight',
+    measurement_category: 'process_variable',
+  },
+  {
+    code: 'od_600',
+    display_name: 'Optical Density (600nm)',
+    measurement_category: 'offline_assay',
+  },
 ];
 
 const sample = { id: 'sample-1', sample_code: 'S-1', sample_time_hours: 6 };
@@ -148,7 +194,7 @@ function renderTab(props: Partial<Parameters<typeof DataTab>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <DataTab runId={RUN_ID} refreshKey={0} {...props} />
+      <DataTab runId={RUN_ID} dataRevision="0" {...props} />
     </QueryClientProvider>
   );
 }
@@ -178,7 +224,10 @@ beforeEach(() => {
     ],
     total: 2,
   } as never);
-  vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: catalog, total: catalog.length } as never);
+  vi.mocked(metricsAPI.list).mockResolvedValue({
+    metrics: catalog,
+    total: catalog.length,
+  } as never);
   vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
     items: [sample],
     total: 1,
@@ -215,7 +264,9 @@ describe('DataTab default view', () => {
     renderTab();
 
     const groups = new Set(
-      (await screen.findAllByTestId('metric-panel')).map((panel) => panel.getAttribute('data-group'))
+      (await screen.findAllByTestId('metric-panel')).map((panel) =>
+        panel.getAttribute('data-group')
+      )
     );
 
     expect(groups.size).toBe(1);
@@ -534,8 +585,10 @@ describe('DataTab assay overlay reads', () => {
 
     const view = renderTab();
     view.rerender(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <DataTab runId={RUN_ID} refreshKey={1} />
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <DataTab runId={RUN_ID} dataRevision="1" />
       </QueryClientProvider>
     );
 

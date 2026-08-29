@@ -37,11 +37,12 @@ import {
 } from '@/features/runs/lib/run-panel-data';
 import { useChartTheme } from '@/lib/chart-theme';
 import { isChunkLoadError, logError } from '@/lib/error-utils';
+import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunEventSummary } from '@/lib/validation/runs.schema';
 
 interface DataTabProps {
   runId: string;
-  refreshKey: number;
+  dataRevision: DataRevision;
   /** The run's events; every panel draws them as rules on the shared time axis. */
   events?: readonly RunEventSummary[];
   /** The run's wall-clock start, which is what places an event on elapsed time. */
@@ -56,9 +57,9 @@ interface DataTabProps {
  * Here each metric gets its own axis and its own unit, the x domain is shared so the row
  * reads across, and the cursor and the zoom are linked so it reads as one figure.
  */
-export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabProps) {
+export function DataTab({ runId, dataRevision, events, runStartTsUtc }: DataTabProps) {
   const theme = useChartTheme();
-  const { data, overlay, loading, error, reload } = useRunData(runId, refreshKey);
+  const { data, overlay, loading, error, reload } = useRunData(runId, dataRevision);
   const catalog = useMetricsCatalog();
   const phases = useRunPhases(runId);
   const plot = useRunPlotParams(runId);
@@ -321,8 +322,8 @@ export function DataTab({ runId, refreshKey, events, runStartTsUtc }: DataTabPro
                 Plotting the first{' '}
                 <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span> metrics;{' '}
                 <span className="font-mono tabular-nums">{cappedOut}</span>{' '}
-                {cappedOut === 1 ? 'is' : 'are'} not plotted — remove a chip and use Add metric
-                to swap one in.
+                {cappedOut === 1 ? 'is' : 'are'} not plotted — remove a chip and use Add metric to
+                swap one in.
               </span>
             )}
           </p>
