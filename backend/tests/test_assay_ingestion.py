@@ -410,12 +410,21 @@ def test_assay_upload_creates_linked_samples_and_results(
     )
 
     response = _post_assay_upload(client, api_key, "assay.csv", csv_content, run_id)
-    assert response.status_code == 201, response.text
+    assert response.status_code == 202, response.text
     payload = response.json()
     assert payload["run_id"] == run_id
     assert payload["is_duplicate"] is False
-    assert payload["rows_processed"] == 3
-    assert payload["data_revision"] == "1"
+
+    with SessionLocal() as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+
+    detail = client.get(
+        f"/api/ingestions/{payload['job_id']}",
+        headers={"X-Api-Key": api_key},
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["result"]["rows_processed"] == 3
+    assert detail.json()["result"]["data_revision"] == "1"
 
     headers = {"X-Api-Key": api_key}
     samples = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()
@@ -502,8 +511,21 @@ def test_assay_upload_partial_failure_is_atomic(
     )
 
     response = _post_assay_upload(client, api_key, "assay-atomic.csv", csv_content, run_id)
-    assert response.status_code == 422, response.text
-    assert "unknown analyte" in response.json()["detail"]
+    assert response.status_code == 202, response.text
+    payload = response.json()
+    with SessionLocal() as db:
+        with pytest.raises(AssayRowResolutionError, match="unknown analyte"):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+    detail = client.get(
+        f"/api/ingestions/{payload['job_id']}",
+        headers={"X-Api-Key": api_key},
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["status"] == "dead_letter"
+    assert detail.json()["safe_error_message"] == (
+        "Ingestion could not be completed. Retry later or contact an administrator."
+    )
 
     with SessionLocal() as db:
         assert db.query(Sample).filter(Sample.run_id == run_id).count() == 0

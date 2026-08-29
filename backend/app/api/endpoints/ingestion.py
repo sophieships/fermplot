@@ -114,7 +114,7 @@ def _job_detail(
         actor=job.actor,
         current_step=job.current_step,
         step_details=_public_step_details(job),
-        failure_kind=job.failure_kind,
+        failure_kind=getattr(job, "failure_kind", None),
         error_code=_error_code(job),
         safe_error_message=_safe_error_message(job),
         retry_allowed=_retry_allowed(job, principal),

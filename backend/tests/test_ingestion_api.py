@@ -6,15 +6,17 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import HTTPException
 from fastapi.params import Depends as DependsParam
 from fastapi.routing import APIRoute
 
 from app.api.endpoints.ingestion import (
+    _retry_allowed,
+    _safe_error_message,
     get_ingestion_job,
     list_ingestions,
     list_run_ingestions,
     reprocess_data_source,
+    retry_ingestion_job,
     router,
 )
 from app.core.auth import require_auth
@@ -44,6 +46,7 @@ def test_ingestion_handlers_do_not_declare_require_auth_directly():
     _assert_signature_does_not_require_auth(list_run_ingestions)
     _assert_signature_does_not_require_auth(get_ingestion_job)
     _assert_signature_does_not_require_auth(reprocess_data_source)
+    _assert_signature_does_not_require_auth(retry_ingestion_job)
 
 
 def test_all_ingestion_routes_include_require_auth_dependency():
@@ -52,13 +55,14 @@ def test_all_ingestion_routes_include_require_auth_dependency():
         _get_route("/runs/{run_id}/ingestions", "GET"),
         _get_route("/ingestions/{job_id}", "GET"),
         _get_route("/ingestions/{data_source_id}/reprocess", "POST"),
+        _get_route("/ingestions/{job_id}/retry", "POST"),
     ]
 
     for route in routes:
         assert any(dep.call is require_auth for dep in route.dependant.dependencies)
 
 
-def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
+def test_reprocess_commits_queue_state_without_opening_source_file():
     data_source_id = str(uuid4())
     run = Run(id=uuid4(), name="Missing source", data_revision=0)
     data_source = DataSource(
@@ -67,6 +71,16 @@ def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
         source_type="csv_upload",
         source_name="missing.csv",
     )
+
+    class _Query:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def order_by(self, *args, **kwargs):
+            return self
+
+        def first(self):
+            return None
 
     class _FakeDB:
         committed = False
@@ -87,10 +101,15 @@ def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
         def add(self, obj):
             self.added.append(obj)
 
+        def query(self, model):
+            return _Query()
+
         def flush(self):
             for obj in self.added:
                 if getattr(obj, "id", None) is None:
                     obj.id = uuid4()
+                if getattr(obj, "created_at", None) is None:
+                    obj.created_at = datetime.now(timezone.utc)
 
         def commit(self):
             self.committed = True
@@ -98,42 +117,57 @@ def test_reprocess_missing_source_file_returns_structured_404(monkeypatch):
         def rollback(self):
             self.rolled_back = True
 
-    class _MissingSourcePipeline:
-        def __init__(self, db):
-            self.db = db
-
-        def reprocess(self, **kwargs):
-            raise FileNotFoundError("/uploads/source/missing.csv")
-
-    monkeypatch.setattr(
-        "app.api.endpoints.ingestion.IngestionPipeline",
-        _MissingSourcePipeline,
-    )
     db = _FakeDB()
 
     handler = inspect.unwrap(reprocess_data_source)
-    with pytest.raises(HTTPException) as caught:
-        handler(
-            request=SimpleNamespace(),
-            data_source_id=data_source_id,
-            actor=Principal(
-                id=uuid4(),
-                display_name="test-actor",
-                principal_type="service",
-                roles=["admin"],
-            ),
-            db=db,
-        )
+    response = handler(
+        request=SimpleNamespace(),
+        data_source_id=data_source_id,
+        actor=Principal(
+            id=uuid4(),
+            display_name="test-actor",
+            principal_type="service",
+            roles=["admin"],
+        ),
+        db=db,
+    )
 
-    assert caught.value.status_code == 404
-    assert caught.value.detail == {
-        "code": "source_file_missing",
-        "data_source_id": data_source_id,
-        "message": "Retained source file is missing",
-        "file_path": "/uploads/source/missing.csv",
-    }
+    assert response.status == "pending"
+    assert response.run_id == str(run.id)
     assert db.committed is True
-    assert db.rolled_back is True
+    assert db.rolled_back is False
+    job = next(obj for obj in db.added if isinstance(obj, IngestionJob))
+    assert job.step_details["worker"]["kind"] == "reprocess"
+
+
+def test_terminal_failure_exposes_safe_cause_and_authorized_retry():
+    workspace_id = uuid4()
+    principal = Principal(
+        id=uuid4(),
+        display_name="technician",
+        principal_type="service",
+        roles=["technician"],
+        active_workspace=WorkspaceAccess(
+            id=workspace_id,
+            slug="lab",
+            name="Lab",
+            role="technician",
+        ),
+    )
+    job = IngestionJob(
+        id=uuid4(),
+        data_source_id=uuid4(),
+        status="dead_letter",
+        failure_kind="exhausted",
+        error_message="psycopg details that must remain private",
+        error_detail={"code": "source_file_missing", "file_path": "/private/source.csv"},
+    )
+
+    assert _safe_error_message(job) == "The retained source file is unavailable."
+    assert _retry_allowed(job, principal) is True
+
+    job.failure_kind = "permanent"
+    assert _retry_allowed(job, principal) is False
 
 
 BASE_TIME = datetime(2026, 8, 16, 12, 0, tzinfo=timezone.utc)

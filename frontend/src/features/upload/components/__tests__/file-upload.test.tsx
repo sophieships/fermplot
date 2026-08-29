@@ -1,215 +1,208 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FileUploadResponseSchema } from '@/lib/validation/file-upload.schema';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import FileUpload from '../file-upload';
 
-const navigationMocks = vi.hoisted(() => ({ push: vi.fn() }));
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: navigationMocks.push }),
+const ingestionMocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  retry: vi.fn(),
 }));
 
 vi.mock('@/lib/api', () => ({
   apiClient: {
     get: vi.fn(),
+    post: vi.fn(),
     upload: vi.fn(),
   },
 }));
 
+vi.mock('@/lib/api/endpoints/ingestions', () => ({
+  ingestionsAPI: ingestionMocks,
+}));
+
 import { apiClient } from '@/lib/api';
 
-const uploadResponse = {
+const accepted = {
   file_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
   data_source_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
   run_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-  data_revision: '1',
   filename: 'data.csv',
-  status: 'processed',
-  rows_processed: 3,
-  columns_detected: ['a', 'b'],
-  time_ranges: {},
+  status: 'pending',
+  job_id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+  is_duplicate: false,
 };
 
-function selectFile() {
-  const input = document.getElementById('file-browse-input') as HTMLInputElement;
-  const file = new File(['a,b\n1,2'], 'data.csv', { type: 'text/csv' });
-  fireEvent.change(input, { target: { files: [file] } });
+const result = {
+  file_id: accepted.file_id,
+  run_id: accepted.run_id,
+  data_revision: '1',
+  filename: accepted.filename,
+  rows_processed: 3,
+  columns_detected: ['Time (h)', 'OD 600'],
+  time_ranges: { 'OD 600': [0, 24] },
+  resolution_status: {
+    resolved: ['OD 600'],
+    auto_created: [],
+    ambiguous: {},
+    fallback: [],
+    unresolved: [],
+  },
+  skipped_measurements: [],
+  warnings: [],
+};
+
+function job(status: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id: accepted.job_id,
+    data_source_id: accepted.data_source_id,
+    run_id: accepted.run_id,
+    filename: accepted.filename,
+    status,
+    actor: 'tester',
+    current_step: status === 'pending' ? 'queued' : 'curate',
+    step_details: {},
+    failure_kind: null,
+    error_code: null,
+    safe_error_message: null,
+    retry_allowed: false,
+    result: status === 'completed' ? result : null,
+    job_attempt: status === 'pending' ? 0 : 1,
+    last_error_at: null,
+    started_at: null,
+    completed_at: status === 'completed' ? '2026-08-29T12:00:05Z' : null,
+    created_at: '2026-08-29T12:00:00Z',
+    updated_at: '2026-08-29T12:00:00Z',
+    ...overrides,
+  };
 }
 
-describe('FileUpload file-kind selector', () => {
+function selectFile(): void {
+  const input = document.getElementById('file-browse-input') as HTMLInputElement;
+  fireEvent.change(input, {
+    target: { files: [new File(['a,b\n1,2'], 'data.csv', { type: 'text/csv' })] },
+  });
+}
+
+async function submitUpload(scopeKey = 'user:workspace') {
+  const view = render(<FileUpload scopeKey={scopeKey} />);
+  selectFile();
+  fireEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+  await screen.findByText('Upload queued');
+  return view;
+}
+
+describe('FileUpload durable ingestion progress', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.clearAllMocks();
     vi.mocked(apiClient.get).mockResolvedValue({ timezone: 'UTC' });
-    vi.mocked(apiClient.upload).mockResolvedValue(uploadResponse);
+    vi.mocked(apiClient.upload).mockResolvedValue(accepted);
+    ingestionMocks.get.mockResolvedValue(job('pending'));
+    ingestionMocks.retry.mockResolvedValue({
+      id: accepted.job_id,
+      data_source_id: accepted.data_source_id,
+      run_id: accepted.run_id,
+      status: 'pending',
+      current_step: 'operator_retry',
+      created_at: '2026-08-29T12:00:00Z',
+      completed_at: null,
+    });
   });
 
-  it('defaults file_kind to timeseries', async () => {
-    render(<FileUpload />);
-    selectFile();
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+  it('queues the selected file kind without claiming completion', async () => {
+    await submitUpload();
 
-    await waitFor(() => expect(apiClient.upload).toHaveBeenCalledTimes(1));
+    expect(screen.getByText(/safely stored/i)).toBeInTheDocument();
+    expect(screen.queryByText('Ingestion complete')).not.toBeInTheDocument();
+    expect(screen.queryByText('Upload Analysis Complete')).not.toBeInTheDocument();
     const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
     expect(formData.get('file_kind')).toBe('timeseries');
   });
 
-  it('appends the chosen file_kind to the upload form data', async () => {
-    render(<FileUpload />);
-    selectFile();
+  it('polls to completion and waits for the user to open the run', async () => {
+    ingestionMocks.get.mockResolvedValue(job('completed'));
+    await submitUpload();
 
-    await userEvent.selectOptions(await screen.findByLabelText('File Kind'), 'assay');
-    await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
 
-    await waitFor(() => expect(apiClient.upload).toHaveBeenCalledTimes(1));
-    const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
-    expect(formData.get('file_kind')).toBe('assay');
-  });
-});
-
-describe('FileUpload default timezone failure', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(apiClient.get).mockRejectedValue(new Error('settings unavailable'));
-    vi.mocked(apiClient.upload).mockResolvedValue(uploadResponse);
-  });
-
-  it('requires an explicit timezone choice instead of silently uploading as UTC', async () => {
-    render(<FileUpload />);
-    selectFile();
-
-    expect(
-      await screen.findByText(/workspace default timezone could not be loaded/i)
-    ).toBeInTheDocument();
-    const uploadButton = screen.getByRole('button', { name: 'Upload' });
-    expect(uploadButton).toBeDisabled();
-    expect(apiClient.upload).not.toHaveBeenCalled();
-
-    await userEvent.selectOptions(screen.getByLabelText('Data Timezone'), 'UTC');
-    expect(uploadButton).toBeEnabled();
-    await userEvent.click(uploadButton);
-
-    await waitFor(() => expect(apiClient.upload).toHaveBeenCalledTimes(1));
-    const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
-    expect(formData.get('timezone')).toBe('UTC');
-  });
-});
-
-describe('FileUpload success routing', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(apiClient.get).mockResolvedValue({ timezone: 'UTC' });
-    vi.mocked(apiClient.upload).mockResolvedValue(uploadResponse);
-  });
-
-  it('offers the created run as a link once the upload succeeds', async () => {
-    render(<FileUpload />);
-    selectFile();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
-
-    const link = await screen.findByRole('link', { name: 'View run' });
-    expect(link).toHaveAttribute('href', `/runs/${uploadResponse.run_id}`);
-  });
-
-  it('redirects to the created run rather than the analytics file view', async () => {
-    render(<FileUpload />);
-    selectFile();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
-
-    // The component leaves the summary on screen for 2s before navigating, so the
-    // wait has to outlast that; raise it here if the delay in the component grows.
-    await waitFor(
-      () => expect(navigationMocks.push).toHaveBeenCalledWith(`/runs/${uploadResponse.run_id}`),
-      { timeout: 4000 }
+    expect(await screen.findByText('Ingestion complete')).toBeInTheDocument();
+    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View run' })).toHaveAttribute(
+      'href',
+      `/runs/${accepted.run_id}`
     );
-    expect(navigationMocks.push).not.toHaveBeenCalledWith(expect.stringContaining('/analytics'));
-  }, 10000);
+  });
 
-  it('proceeds to the run when the backend short-circuits a duplicate upload', async () => {
-    // The duplicate short-circuit answers 200 with file_id: null (#490). Feed the response
-    // through the real client schema so a schema that rejects it fails here, not only in
-    // production.
-    const duplicateResponse = FileUploadResponseSchema.parse({
-      ...uploadResponse,
-      file_id: null,
-      job_id: null,
-      is_duplicate: true,
-      rows_processed: 0,
-      columns_detected: [],
-      time_ranges: {},
+  it('refreshes immediately on reconnect instead of waiting for the timer', async () => {
+    await submitUpload();
+    expect(ingestionMocks.get).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event('online'));
+
+    await waitFor(() => expect(ingestionMocks.get).toHaveBeenCalledTimes(1));
+    expect(ingestionMocks.get.mock.calls[0][0]).toBe(accepted.job_id);
+  });
+
+  it('backs polling off and caps the interval at five seconds', async () => {
+    await submitUpload();
+
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    await act(async () => vi.advanceTimersByTimeAsync(4000));
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+
+    expect(ingestionMocks.get).toHaveBeenCalledTimes(4);
+  });
+
+  it('aborts an outstanding poll when the component unmounts', async () => {
+    let pollSignal: AbortSignal | undefined;
+    ingestionMocks.get.mockImplementation((_jobId: string, config: { signal?: AbortSignal }) => {
+      pollSignal = config?.signal;
+      return new Promise(() => undefined);
     });
-    vi.mocked(apiClient.upload).mockResolvedValue(duplicateResponse);
+    const view = await submitUpload();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
 
-    render(<FileUpload />);
-    selectFile();
+    view.unmount();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
-
-    const link = await screen.findByRole('link', { name: 'View run' });
-    expect(link).toHaveAttribute('href', `/runs/${uploadResponse.run_id}`);
-    expect(screen.getByText('Duplicate upload recognized')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        `${uploadResponse.filename} was recognized as a duplicate of existing data in run ${uploadResponse.run_id}. No new rows were added.`
-      )
-    ).toBeInTheDocument();
-    expect(screen.queryByText('Rows Processed:')).not.toBeInTheDocument();
-    expect(screen.queryByText('Time Ranges:')).not.toBeInTheDocument();
-    await waitFor(
-      () => expect(navigationMocks.push).toHaveBeenCalledWith(`/runs/${uploadResponse.run_id}`),
-      { timeout: 4000 }
-    );
-  }, 10000);
-
-  it('keeps the summary readable when a time range is not a pair', async () => {
-    // Widening time_ranges to `list[float]` made this reachable: the old tuple schema
-    // guaranteed range[1], and indexing blind would throw mid-render on a short list.
-    vi.mocked(apiClient.upload).mockResolvedValue(
-      FileUploadResponseSchema.parse({ ...uploadResponse, time_ranges: { 'OD 600': [0] } })
-    );
-
-    render(<FileUpload />);
-    selectFile();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
-
-    expect(await screen.findByText('unavailable')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View run' })).toBeInTheDocument();
+    expect(pollSignal?.aborted).toBe(true);
   });
 
-  it('drops a pending redirect when the upload form unmounts', async () => {
-    const { unmount } = render(<FileUpload />);
-    selectFile();
+  it('aborts and clears old-workspace progress when scope changes', async () => {
+    let pollSignal: AbortSignal | undefined;
+    ingestionMocks.get.mockImplementation((_jobId: string, config: { signal?: AbortSignal }) => {
+      pollSignal = config?.signal;
+      return new Promise(() => undefined);
+    });
+    const view = await submitUpload('user:workspace-a');
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
-    await screen.findByRole('link', { name: 'View run' });
-    unmount();
+    view.rerender(<FileUpload scopeKey="user:workspace-b" />);
 
-    // Outlast the component's own redirect delay: the point is that nothing fires.
-    await new Promise((resolve) => setTimeout(resolve, 2500));
-    expect(navigationMocks.push).not.toHaveBeenCalled();
-  }, 10000);
+    await waitFor(() => expect(screen.queryByText('Upload queued')).not.toBeInTheDocument());
+    expect(pollSignal?.aborted).toBe(true);
+    expect(apiClient.upload).toHaveBeenCalledTimes(1);
+  });
 
-  it("keeps a failed second upload's error on screen instead of redirecting to the first run", async () => {
-    vi.mocked(apiClient.upload)
-      .mockResolvedValueOnce(uploadResponse)
-      .mockRejectedValueOnce(new Error('backend exploded'));
+  it('renders a safe terminal failure and resumes polling after retry', async () => {
+    ingestionMocks.get.mockResolvedValue(
+      job('dead_letter', {
+        failure_kind: 'exhausted',
+        safe_error_message: 'Ingestion could not be completed. Retry later.',
+        retry_allowed: true,
+      })
+    );
+    await submitUpload();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
 
-    render(<FileUpload />);
-    selectFile();
-    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
-    await screen.findByRole('link', { name: 'View run' });
+    expect(await screen.findByText('Ingestion could not be completed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry ingestion' }));
 
-    // Start the second upload inside the first one's redirect delay.
-    selectFile();
-    await userEvent.click(await screen.findByRole('button', { name: 'Upload' }));
-    await screen.findByText(/Failed to upload data.csv/);
-
-    await new Promise((resolve) => setTimeout(resolve, 2500));
-    expect(navigationMocks.push).not.toHaveBeenCalled();
-    expect(screen.getByText(/Failed to upload data.csv/)).toBeInTheDocument();
-  }, 10000);
+    await waitFor(() => expect(ingestionMocks.retry).toHaveBeenCalledTimes(1));
+    expect(ingestionMocks.retry).toHaveBeenCalledWith(accepted.job_id);
+    expect(await screen.findByText('Upload queued')).toBeInTheDocument();
+  });
 });

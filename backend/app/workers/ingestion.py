@@ -740,9 +740,9 @@ class IngestionWorker:
                 f"Left {len(unresolved)} columns unresolved for mapping review"
             )
         rows_processed = int(
-            curate.get("rows_curated")
-            or assay.get("rows_parsed")
+            assay.get("rows_parsed")
             or parse.get("total_rows")
+            or curate.get("rows_curated")
             or 0
         )
         filename = uploaded_file.filename if uploaded_file is not None else data_source.source_name

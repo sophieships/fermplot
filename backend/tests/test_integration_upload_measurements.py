@@ -10,6 +10,8 @@ from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
+from app.services.ingestion_pipeline import IngestionPipeline
+from app.workers.ingestion import IngestionWorker
 
 
 def _post_upload(
@@ -50,6 +52,29 @@ def _create_run(name: str, timezone: str | None = "UTC") -> str:
         return str(run.id)
 
 
+def _run_next_ingestion(
+    *, pipeline_cls: type[IngestionPipeline] = IngestionPipeline
+) -> IngestionJob:
+    """Run exactly one committed queue item through the separate worker boundary."""
+    with SessionLocal() as db:
+        result = IngestionWorker(
+            db,
+            pipeline_cls=pipeline_cls,
+            heartbeat_session_factory=None,
+        ).run_once()
+        assert isinstance(result, IngestionJob)
+        return result
+
+
+def _job_detail(client, api_key: str, job_id: str) -> dict:
+    response = client.get(
+        f"/api/ingestions/{job_id}",
+        headers={"X-Api-Key": api_key},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def _set_api_key(monkeypatch, api_key: str) -> None:
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
     monkeypatch.setenv("API_KEY_HASH", api_key_hash)
@@ -70,16 +95,26 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
 """
 
     response = _post_upload(client, api_key, "test.csv", csv_content)
-    assert response.status_code == 201, response.text
+    assert response.status_code == 202, response.text
     payload = response.json()
     file_id = payload["file_id"]
 
     assert payload["is_duplicate"] is False
     assert payload["data_source_id"]
     assert payload["run_id"]
-    assert payload["data_revision"] == "1"
+    assert payload["status"] == "pending"
 
     from app.models.domain import Measurement
+
+    with SessionLocal() as db:
+        assert db.query(Measurement).filter(Measurement.file_id == file_id).count() == 0
+        assert db.get(Run, payload["run_id"]).data_revision == 0
+
+    _run_next_ingestion()
+    detail = _job_detail(client, api_key, payload["job_id"])
+    assert detail["status"] == "completed"
+    assert detail["result"]["data_revision"] == "1"
+    assert detail["result"]["rows_processed"] == 2
 
     with SessionLocal() as db:
         rows = db.query(Measurement).filter(Measurement.file_id == file_id).all()
@@ -103,7 +138,7 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
 
 
 @pytest.mark.integration
-def test_upload_validation_failure_cleans_up_temp_file(
+def test_upload_does_not_parse_in_request_and_worker_failure_preserves_file(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     api_key = "test-validation-key"
@@ -112,7 +147,7 @@ def test_upload_validation_failure_cleans_up_temp_file(
     tmp_path.mkdir(exist_ok=True)
 
     def fail_parse(self, file_path: str):
-        return {"success": False, "error": "invalid csv"}
+        raise AssertionError("request handler parsed the upload")
 
     monkeypatch.setattr(upload_endpoint.CSVProcessor, "parse_to_raw", fail_parse)
 
@@ -122,20 +157,17 @@ def test_upload_validation_failure_cleans_up_temp_file(
 
     response = _post_upload(client, api_key, "validation-failure.csv", csv_content)
 
-    assert response.status_code == 400, response.text
-    assert response.json()["detail"] == "Failed to process CSV: invalid csv"
-    assert list(tmp_path.iterdir()) == []
+    assert response.status_code == 202, response.text
+    payload = response.json()
+    assert payload["status"] == "pending"
+    stored_files = list(tmp_path.rglob("validation-failure.csv"))
+    assert len(stored_files) == 1
 
     with SessionLocal() as db:
-        assert (
-            db.query(UploadedFile).filter(UploadedFile.filename == "validation-failure.csv").count()
-            == 0
-        )
-        assert db.query(Run).filter(Run.name == "validation-failure").count() == 0
-        assert (
-            db.query(DataSource).filter(DataSource.source_name == "validation-failure.csv").count()
-            == 0
-        )
+        uploaded_file = db.get(UploadedFile, payload["file_id"])
+        assert uploaded_file.status == "processing"
+        assert db.get(Run, payload["run_id"]).status == "draft"
+        assert db.get(IngestionJob, payload["job_id"]).status == "pending"
 
 
 @pytest.mark.integration
@@ -158,7 +190,8 @@ def test_upload_pipeline_failure_preserves_durable_file(
     ):
         raise RuntimeError("pipeline exploded")
 
-    monkeypatch.setattr(upload_endpoint.IngestionPipeline, "run", fail_pipeline)
+    class FailingPipeline(IngestionPipeline):
+        run = fail_pipeline
 
     csv_content = """Time (h),Glucose (g/L)
 0,13.0
@@ -166,8 +199,9 @@ def test_upload_pipeline_failure_preserves_durable_file(
 
     response = _post_upload(client, api_key, "pipeline-failure.csv", csv_content)
 
-    assert response.status_code == 500, response.text
-    assert response.json()["detail"] == "Ingestion pipeline failed: pipeline exploded"
+    assert response.status_code == 202, response.text
+    with pytest.raises(RuntimeError, match="pipeline exploded"):
+        _run_next_ingestion(pipeline_cls=FailingPipeline)
     stored_files = list(tmp_path.rglob("pipeline-failure.csv"))
     assert len(stored_files) == 1
     assert stored_files[0].read_text() == csv_content
@@ -218,11 +252,12 @@ def test_upload_with_valid_run_id_attaches_to_existing_run(
         run_id=run_id,
     )
 
-    assert response.status_code == 201, response.text
+    assert response.status_code == 202, response.text
     payload = response.json()
     assert payload["run_id"] == run_id
     assert payload["is_duplicate"] is False
-    assert payload["data_revision"] == "1"
+    _run_next_ingestion()
+    assert _job_detail(client, api_key, payload["job_id"])["result"]["data_revision"] == "1"
 
     with SessionLocal() as db:
         run = db.query(Run).filter(Run.id == run_id).first()
@@ -271,8 +306,8 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
     first = _post_upload(client, api_key, "duplicate.csv", csv_content, run_id=run_id)
     second = _post_upload(client, api_key, "duplicate.csv", csv_content, run_id=run_id)
 
-    assert first.status_code == 201, first.text
-    assert second.status_code == 200, second.text
+    assert first.status_code == 202, first.text
+    assert second.status_code == 202, second.text
 
     first_payload = first.json()
     second_payload = second.json()
@@ -281,8 +316,11 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
     assert second_payload["run_id"] == run_id
     assert second_payload["data_source_id"] == first_payload["data_source_id"]
     assert second_payload["file_id"] == first_payload["file_id"]
-    assert first_payload["data_revision"] == "1"
-    assert second_payload["data_revision"] == "1"
+    assert second_payload["job_id"] == first_payload["job_id"]
+
+    _run_next_ingestion()
+    detail = _job_detail(client, api_key, first_payload["job_id"])
+    assert detail["result"]["data_revision"] == "1"
 
     with SessionLocal() as db:
         assert db.query(DataSource).filter(DataSource.run_id == run_id).count() == 1
@@ -435,6 +473,11 @@ def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
 """
 
     first = _post_upload(client, api_key, "reprocess.csv", csv_content, run_id=run_id)
+    assert first.status_code == 202, first.text
+    first_payload = first.json()
+    _run_next_ingestion()
+    assert _job_detail(client, api_key, first_payload["job_id"])["result"]["data_revision"] == "1"
+
     second = _post_upload(
         client,
         api_key,
@@ -444,18 +487,16 @@ def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
         force_reprocess=True,
     )
 
-    assert first.status_code == 201, first.text
-    assert second.status_code == 201, second.text
+    assert second.status_code == 202, second.text
 
-    first_payload = first.json()
     second_payload = second.json()
 
-    assert second_payload["is_duplicate"] is False
+    assert second_payload["is_duplicate"] is True
     assert second_payload["run_id"] == run_id
     assert second_payload["data_source_id"] == first_payload["data_source_id"]
     assert second_payload["file_id"] == first_payload["file_id"]
-    assert first_payload["data_revision"] == "1"
-    assert second_payload["data_revision"] == "2"
+    _run_next_ingestion()
+    assert _job_detail(client, api_key, second_payload["job_id"])["result"]["data_revision"] == "2"
 
     with SessionLocal() as db:
         assert db.query(DataSource).filter(DataSource.run_id == run_id).count() == 1
@@ -489,8 +530,8 @@ def test_duplicate_checksum_in_different_runs_creates_new_data_source(
     first = _post_upload(client, api_key, "shared.csv", csv_content, run_id=run_one_id)
     second = _post_upload(client, api_key, "shared.csv", csv_content, run_id=run_two_id)
 
-    assert first.status_code == 201, first.text
-    assert second.status_code == 201, second.text
+    assert first.status_code == 202, first.text
+    assert second.status_code == 202, second.text
 
     first_payload = first.json()
     second_payload = second.json()
@@ -498,6 +539,9 @@ def test_duplicate_checksum_in_different_runs_creates_new_data_source(
     assert first_payload["data_source_id"] != second_payload["data_source_id"]
     assert first_payload["run_id"] == run_one_id
     assert second_payload["run_id"] == run_two_id
+
+    _run_next_ingestion()
+    _run_next_ingestion()
 
     with SessionLocal() as db:
         first_ds = (
@@ -539,8 +583,8 @@ def test_upload_multiple_files_to_existing_run_create_separate_data_sources(
         run_id=run_id,
     )
 
-    assert first.status_code == 201, first.text
-    assert second.status_code == 201, second.text
+    assert first.status_code == 202, first.text
+    assert second.status_code == 202, second.text
 
     first_payload = first.json()
     second_payload = second.json()
@@ -548,6 +592,9 @@ def test_upload_multiple_files_to_existing_run_create_separate_data_sources(
     assert first_payload["run_id"] == run_id
     assert second_payload["run_id"] == run_id
     assert first_payload["data_source_id"] != second_payload["data_source_id"]
+
+    _run_next_ingestion()
+    _run_next_ingestion()
 
     with SessionLocal() as db:
         assert db.query(DataSource).filter(DataSource.run_id == run_id).count() == 2
