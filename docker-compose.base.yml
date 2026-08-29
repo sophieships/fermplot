@@ -45,6 +45,30 @@ services:
       retries: 3
       start_period: 40s
 
+  worker:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend/Dockerfile
+    image: fermplot-backend:${IMAGE_TAG:-0.0.0}
+    container_name: fermplot-worker
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - fermplot_network
+    environment:
+      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
+      - UPLOAD_STORAGE_DIR=/app/storage/uploads
+      - POOL_SIZE=${WORKER_DB_POOL_SIZE:-2}
+      - POOL_MAX_OVERFLOW=${WORKER_DB_POOL_MAX_OVERFLOW:-1}
+      - POOL_TIMEOUT=${WORKER_DB_POOL_TIMEOUT:-30}
+      - INGESTION_WORKER_POLL_SECONDS=${INGESTION_WORKER_POLL_SECONDS:-5}
+      - INGESTION_WORKER_LEASE_SECONDS=${INGESTION_WORKER_LEASE_SECONDS:-60}
+    volumes:
+      - fermplot_uploads:/app/storage/uploads
+    entrypoint: []
+    command: ["python", "-m", "app.workers"]
+
   frontend:
     build:
       context: ./frontend

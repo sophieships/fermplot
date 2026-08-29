@@ -20,6 +20,7 @@ on:
       - 'docker/backend/**'
       - 'frontend/**'
       - 'docker/frontend/**'
+      - 'docker-compose*.yml'
       - 'scripts/**'
       - '.env.publish.example'
       - 'Makefile'
@@ -132,6 +133,10 @@ jobs:
       # would silently run the unit lane in integration mode.
       - name: Run unit tests
         run: uv run pytest tests -m "not integration"
+
+      - name: Validate production worker compose
+        working-directory: .
+        run: python3 scripts/check-worker-compose.py
 
       - name: Export integration database environment
         run: |

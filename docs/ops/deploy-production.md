@@ -232,6 +232,15 @@ so a flattened copy starts an nginx container with no config.
 
 Re-run this after every merge that changes a compose file or the nginx template.
 
+The production stack runs one API process and one ingestion worker from the same
+backend image. The worker waits for the API health check, so the entrypoint has
+already applied migrations and readiness checks before it begins claiming jobs.
+Both services mount the same durable uploads directory. Their default connection
+ceilings are 10 for the API and 3 for the worker, leaving 87 of PostgreSQL's 100
+connections unused (67 after the 20-connection operator and maintenance reserve).
+`python3 scripts/check-worker-compose.py` renders the production overlays and
+enforces the shared image, storage mount, worker command, and connection budget.
+
 ### 3. `.env.prod`
 
 Created on the box, once, mode 600. It is never committed and never leaves the box.

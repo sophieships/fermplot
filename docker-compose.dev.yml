@@ -36,6 +36,22 @@ services:
     # process, including OOM exits that can be reported with status code 0.
     restart: unless-stopped
 
+  worker:
+    image: fermplot-backend:dev
+    build:
+      target: development
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - fermplot_uploads:/app/storage/uploads
+    environment:
+      - ENV=development
+      - WORKSPACE_ENFORCEMENT_ENABLED=true
+      - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
+    restart: unless-stopped
+
   frontend:
     image: fermplot-frontend:dev
     build:
