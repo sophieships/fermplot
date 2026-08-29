@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from itertools import chain
 from datetime import datetime, timedelta, timezone
 from collections.abc import Iterable
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -18,6 +19,7 @@ from sqlalchemy import (
     and_,
     case,
     cast,
+    false,
     func,
     literal,
     not_,
@@ -2086,6 +2088,12 @@ def get_run_data(
     run_id: str,
     max_points: int = Query(1000, ge=10, le=10000),
     quality: str | None = Query(None, description="Comma-separated quality values."),
+    metrics: Annotated[
+        list[str] | None,
+        Query(description="Repeat for each exact public metric identifier."),
+    ] = None,
+    start_hours: Annotated[float | None, Query()] = None,
+    end_hours: Annotated[float | None, Query()] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
@@ -2098,9 +2106,39 @@ def get_run_data(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    selected_metrics: list[str] | None = None
+    if metrics is not None:
+        selected_metrics = []
+        seen_metrics: set[str] = set()
+        for raw_metric in metrics:
+            metric = raw_metric.strip()
+            if not metric:
+                raise HTTPException(status_code=422, detail="metrics entries must not be blank")
+            if metric not in seen_metrics:
+                selected_metrics.append(metric)
+                seen_metrics.add(metric)
+
+    for name, bound in (("start_hours", start_hours), ("end_hours", end_hours)):
+        if bound is not None and not math.isfinite(bound):
+            raise HTTPException(status_code=422, detail=f"{name} must be finite")
+    if start_hours is not None and end_hours is not None and start_hours > end_hours:
+        raise HTTPException(
+            status_code=422,
+            detail="start_hours must be less than or equal to end_hours",
+        )
+
     filters = [Measurement.run_id == run_id]
     if allowed_qualities is not None:
         filters.append(Measurement.quality.in_(allowed_qualities))
+    if selected_metrics is not None:
+        bindable_metrics = [metric for metric in selected_metrics if "\x00" not in metric]
+        filters.append(
+            metric_code_expression().in_(bindable_metrics) if bindable_metrics else false()
+        )
+    if start_hours is not None:
+        filters.append(Measurement.time_hours >= start_hours)
+    if end_hours is not None:
+        filters.append(Measurement.time_hours <= end_hours)
 
     with performance_phase("db_fetch") as phase:
         rows = (
@@ -2114,6 +2152,7 @@ def get_run_data(
             .order_by(
                 metric_code_expression(),
                 Measurement.time_hours,
+                Measurement.id,
             )
             .all()
         )
@@ -2164,6 +2203,8 @@ def get_run_data(
             v["values"],
             max_points,
         )
+        if not kept_times:
+            continue
         time_set.update(kept_times)
         variables.append(
             RunDataVariable(
