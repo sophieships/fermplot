@@ -7,6 +7,7 @@ const BASE_SUMMARY = {
   id: 'run-1',
   name: 'BPR-2024-001',
   status: 'completed' as const,
+  data_revision: '0',
   timezone: 'UTC',
   run_start_ts_utc: '2024-01-15T08:00:00Z',
   run_end_ts_utc: '2024-01-22T20:30:00Z',
