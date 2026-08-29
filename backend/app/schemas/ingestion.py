@@ -5,6 +5,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
+from app.schemas.bioprocess import ResolutionStatus
 from app.services.run_data_revisions import DataRevision
 
 
@@ -24,20 +25,38 @@ class IngestionJobDetail(BaseModel):
 
     id: str
     data_source_id: str
+    run_id: str
+    filename: Optional[str] = None
     status: str
     actor: str | None = None
     current_step: Optional[str] = None
     step_details: dict[str, Any] = Field(default_factory=dict)
-    error_message: Optional[str] = None
-    error_detail: Optional[dict[str, Any]] = None
+    failure_kind: Optional[str] = None
+    error_code: Optional[str] = None
+    safe_error_message: Optional[str] = None
+    retry_allowed: bool = False
+    result: Optional["IngestionResult"] = None
     job_attempt: int = 0
     last_error_at: Optional[datetime] = None
-    last_error_type: Optional[str] = None
-    last_error_message: Optional[str] = None
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
+
+
+class IngestionResult(BaseModel):
+    """Terminal scientific result published atomically by the ingestion worker."""
+
+    file_id: Optional[str] = None
+    run_id: str
+    data_revision: DataRevision
+    filename: str
+    rows_processed: int = Field(..., ge=0)
+    columns_detected: list[str] = Field(default_factory=list)
+    time_ranges: dict[str, list[float]] = Field(default_factory=dict)
+    resolution_status: ResolutionStatus = Field(default_factory=ResolutionStatus)
+    skipped_measurements: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class IngestionMutationResponse(IngestionJobDetail):

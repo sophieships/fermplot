@@ -64,6 +64,7 @@
   "GET /api/upload/limits": "authenticated",
   "GET /api/ingestions": "workspace_viewer",
   "GET /api/ingestions/{job_id}": "workspace_viewer",
+  "POST /api/ingestions/{job_id}/retry": "workspace_technician",
   "GET /api/runs/{run_id}/ingestions": "workspace_viewer",
   "POST /api/ingestions/{data_source_id}/reprocess": "workspace_technician",
   "GET /api/data-sources/{data_source_id}/metric-mappings": "workspace_viewer",

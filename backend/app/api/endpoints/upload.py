@@ -757,7 +757,7 @@ def upload_file(
             workspace_id=workspace_id,
             filename=safe_name,
             file_size=temp_file_path.stat().st_size,
-            status="pending",
+            status="processing",
             upload_metadata={"file_kind": file_kind, "timezone": effective_timezone},
         )
         db.add(db_file)
