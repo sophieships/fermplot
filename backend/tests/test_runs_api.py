@@ -47,6 +47,7 @@ from app.schemas.runs import (
 from app.api.endpoints.runs import archive_run, get_run, update_run
 from app.services.downsample import downsample_series
 from app.services.run_data_revisions import RunDataRevision
+from app.services.run_data_revisions import parse_data_revision_wire
 from app.services.retained_measurements import (
     RetainedMeasurementResult,
     RetainedMeasurementRow,
@@ -1320,6 +1321,54 @@ class TestRunEndpointsWithMocks:
 
         assert result.unified_time == [0.0]
         assert result.variables[0].values == [0.8]
+
+    def test_get_run_data_rejects_a_stale_revision_before_measurement_selection(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """An old revision URL must never receive rows from the current revision."""
+        from app.api.endpoints.runs import get_run_data
+
+        mock_db = MagicMock()
+        mock_run = self._create_mock_run(data_revision=8)
+        run_query = MagicMock()
+        run_query.filter.return_value.first.return_value = mock_run
+        mock_db.query.return_value = run_query
+        selector = MagicMock()
+        monkeypatch.setattr("app.api.endpoints.runs.select_retained_measurements", selector)
+
+        with pytest.raises(HTTPException) as exc:
+            get_run_data(
+                request=make_mock_request(),
+                run_id=str(mock_run.id),
+                max_points=1000,
+                quality=None,
+                rev="7",
+                actor="test",
+                db=mock_db,
+            )
+
+        assert exc.value.status_code == 409
+        assert exc.value.detail == {
+            "code": "run_data_revision_mismatch",
+            "current_data_revision": "8",
+        }
+        selector.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "value",
+        ["", "+1", "-1", "01", "1.0", "1e2", "9223372036854775808"],
+    )
+    def test_revision_wire_parser_rejects_noncanonical_or_out_of_range_values(self, value):
+        with pytest.raises(ValueError):
+            parse_data_revision_wire(value)
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("0", 0), ("7", 7), ("9223372036854775807", 9223372036854775807)],
+    )
+    def test_revision_wire_parser_accepts_canonical_values(self, value, expected):
+        assert parse_data_revision_wire(value) == expected
 
     @pytest.mark.parametrize("endpoint", ["detail", "comparison"])
     def test_shared_selector_failure_never_runs_a_legacy_measurement_read(

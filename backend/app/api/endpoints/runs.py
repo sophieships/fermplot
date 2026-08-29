@@ -114,7 +114,11 @@ from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.retained_measurements import select_retained_measurements
-from app.services.run_data_revisions import RunDataRevision, bump_run_data_revisions
+from app.services.run_data_revisions import (
+    RunDataRevision,
+    bump_run_data_revisions,
+    parse_data_revision_wire,
+)
 from app.services.run_export import (
     BUNDLE_COMPONENTS,
     DEFAULT_COMPONENTS,
@@ -2009,12 +2013,30 @@ def get_run_data(
     ] = None,
     start_hours: Annotated[float | None, Query()] = None,
     end_hours: Annotated[float | None, Query()] = None,
+    rev: Annotated[
+        str | None,
+        Query(description="Exact canonical run data revision expected by this read."),
+    ] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Get time-series data for a run."""
     with performance_phase("db_fetch"):
         run = _get_scoped_run_or_404(db, run_id, actor)
+
+    if rev is not None:
+        try:
+            requested_revision = parse_data_revision_wire(rev)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if requested_revision != run.data_revision:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "run_data_revision_mismatch",
+                    "current_data_revision": str(run.data_revision),
+                },
+            )
 
     try:
         allowed_qualities = parse_quality_filter(quality)

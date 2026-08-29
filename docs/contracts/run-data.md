@@ -287,3 +287,26 @@ a new revision for a no-op or ledger-only action.
 This amendment defines freshness identity only. Cache headers, stale-revision
 request validation, frontend query keys, zoom fetches, cross-tab broadcast, and
 cache invalidation behavior remain separate work.
+
+## Revision-addressed cache amendment (2026-08-29)
+
+`GET /api/runs/{run_id}/data` accepts an optional `rev` query value in the same
+canonical decimal wire form as `data_revision`. When it is present, the server
+compares it with the workspace-scoped run revision before selecting any
+measurements. An invalid wire value returns `422`. A valid value that is no
+longer current returns `409` with detail code `run_data_revision_mismatch` and
+the current canonical `current_data_revision`; it never returns current rows
+under the old revision URL.
+
+An exact revision response is authenticated, workspace-private content and may
+be cached only in the user's private cache with a one-year freshness lifetime
+and `immutable`. Unaddressed responses and revision-mismatch responses are
+`private, no-store`. No run-data response is eligible for shared proxy caching.
+
+Frontend run-data cache identity includes workspace, run, exact revision,
+selected metric codes, quality, inclusive time bounds, and per-series point
+budget. A mutation installs the revision returned by its own transaction before
+invalidating older keys. Same-origin tabs broadcast revision advances, and
+focus/reconnect revalidates the small run-detail record so an external writer
+cannot leave a tab permanently stale. Window reads keep the last successful
+chart visible, debounce zoom changes, and abort superseded requests.
