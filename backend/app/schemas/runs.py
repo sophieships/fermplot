@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_va
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.timezone import validate_iana_timezone
+from app.services.run_data_revisions import DataRevision
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
 RunComparisonCompatibilityMode = Literal["warn", "strict"]
@@ -532,6 +533,12 @@ class RunEventSummary(BaseModel):
     created_by: Optional[str] = None
 
 
+class RunEventMutationResponse(RunEventSummary):
+    """New event paired with the run's resulting data revision."""
+
+    data_revision: DataRevision
+
+
 class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
@@ -578,6 +585,12 @@ class ProcessPhaseRead(BaseModel):
     updated_at: datetime
 
     model_config = {"populate_by_name": True}
+
+
+class ProcessPhaseMutationResponse(ProcessPhaseRead):
+    """Phase mutation paired with the run's resulting data revision."""
+
+    data_revision: DataRevision
 
 
 class ProcessPhaseCreate(BaseModel):

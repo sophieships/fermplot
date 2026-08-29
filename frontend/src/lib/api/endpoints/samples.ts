@@ -3,16 +3,18 @@ import {
   AssayResultCreateRequestSchema,
   type AssayResultListResponse,
   AssayResultListResponseSchema,
+  type AssayResultMutationResponse,
+  AssayResultMutationResponseSchema,
   type AssayResultRead,
-  AssayResultReadSchema,
   type ParsedAssayResultCreateRequest,
   type ParsedSampleCreateRequest,
   type SampleCreateRequest,
   SampleCreateRequestSchema,
   type SampleListResponse,
   SampleListResponseSchema,
+  type SampleMutationResponse,
+  SampleMutationResponseSchema,
   type SampleRead,
-  SampleReadSchema,
 } from '@/lib/validation/samples.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
@@ -127,8 +129,8 @@ export const samplesAPI = {
     } catch (error) {
       throw new ValidationError('Request validation failed', error);
     }
-    return apiClient.post<SampleRead>(`/runs/${encodeURIComponent(runId)}/samples`, body, {
-      schema: SampleReadSchema,
+    return apiClient.post<SampleMutationResponse>(`/runs/${encodeURIComponent(runId)}/samples`, body, {
+      schema: SampleMutationResponseSchema,
     });
   },
 };
@@ -164,10 +166,10 @@ export const assayResultsAPI = {
     } catch (error) {
       throw new ValidationError('Request validation failed', error);
     }
-    return apiClient.post<AssayResultRead>(
+    return apiClient.post<AssayResultMutationResponse>(
       `/samples/${encodeURIComponent(sampleId)}/assay-results`,
       body,
-      { schema: AssayResultReadSchema }
+      { schema: AssayResultMutationResponseSchema }
     );
   },
 };

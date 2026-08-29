@@ -2,9 +2,23 @@ import { z } from 'zod';
 
 // Primitive schemas for reuse
 export const UuidSchema = z.string().uuid();
+const POSTGRES_BIGINT_MAX_DECIMAL = '9223372036854775807';
+export const DataRevisionSchema = z
+  .string()
+  .regex(/^(0|[1-9][0-9]*)$/)
+  .refine(
+    (value) =>
+      value.length < POSTGRES_BIGINT_MAX_DECIMAL.length ||
+      (value.length === POSTGRES_BIGINT_MAX_DECIMAL.length &&
+        value <= POSTGRES_BIGINT_MAX_DECIMAL),
+    {
+    message: 'data_revision exceeds PostgreSQL BIGINT',
+    }
+  );
 // Require timezone offset to prevent silent failures from mixed timezone/naive datetimes
 export const DatetimeSchema = z.string().datetime({ offset: true });
 
 export const QualitySchema = z.enum(['good', 'suspect', 'bad']);
 
 export type Quality = z.infer<typeof QualitySchema>;
+export type DataRevision = z.infer<typeof DataRevisionSchema>;

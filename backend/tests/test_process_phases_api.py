@@ -13,6 +13,7 @@ from app.models.domain import ProcessPhase, Run, RunEvent
 from app.schemas.auth import Principal
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
+from app.services.run_data_revisions import RunDataRevision
 
 
 def _principal() -> Principal:
@@ -105,7 +106,15 @@ class FakePhaseDB:
 
 
 def _run():
-    return SimpleNamespace(id=uuid4(), workspace_id=uuid4(), name="Run A")
+    return SimpleNamespace(id=uuid4(), workspace_id=uuid4(), name="Run A", data_revision=0)
+
+
+def _fake_bump(run):
+    def bump(db, *, workspace_id, run_ids):
+        run.data_revision += 1
+        return (RunDataRevision(run_id=list(run_ids)[0], data_revision=run.data_revision),)
+
+    return bump
 
 
 def _event(run_id, event_type="induction", event_ts_utc=None):
@@ -125,6 +134,7 @@ def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
     db = FakePhaseDB(run, events=[start_event])
     audit_calls = []
     monkeypatch.setattr(runs, "log_event", lambda *args, **kwargs: audit_calls.append(kwargs))
+    monkeypatch.setattr(runs, "bump_run_data_revisions", _fake_bump(run))
 
     result = runs.create_run_phase(
         request=_request(f"/api/runs/{run.id}/phases"),
@@ -144,6 +154,7 @@ def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
     assert result.start_event_id == start_event.id
     assert result.start_time_hours == 12.0
     assert result.phase_metadata == {"feed": "glucose"}
+    assert result.model_dump(mode="json")["data_revision"] == "1"
     assert db.committed is True
     assert audit_calls[0]["target_type"] == "process_phase"
 
@@ -227,6 +238,7 @@ def test_update_run_phase_audits_description_and_metadata(monkeypatch):
     db = FakePhaseDB(run, phases=[phase])
     audit_calls = []
     monkeypatch.setattr(runs, "log_event", lambda *args, **kwargs: audit_calls.append(kwargs))
+    monkeypatch.setattr(runs, "bump_run_data_revisions", _fake_bump(run))
 
     result = runs.update_run_phase(
         request=_request(f"/api/runs/{run.id}/phases/{phase.id}"),
@@ -242,6 +254,7 @@ def test_update_run_phase_audits_description_and_metadata(monkeypatch):
 
     assert result.description == "new note"
     assert result.phase_metadata == {"operator": "b"}
+    assert result.model_dump(mode="json")["data_revision"] == "1"
     assert audit_calls[0]["before"]["description"] == "old note"
     assert audit_calls[0]["after"]["description"] == "new note"
     assert audit_calls[0]["before"]["metadata"] == {"operator": "a"}

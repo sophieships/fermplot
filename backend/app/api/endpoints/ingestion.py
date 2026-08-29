@@ -27,10 +27,12 @@ from app.schemas.ingestion import (
     IngestionJobListItem,
     IngestionJobListResponse,
     IngestionJobSummary,
+    IngestionMutationResponse,
     RunIngestionHistoryResponse,
 )
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.run_data_revisions import bump_run_data_revisions
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 
 logger = logging.getLogger(__name__)
@@ -233,7 +235,7 @@ def get_ingestion_job(
 
 @router.post(
     "/ingestions/{data_source_id}/reprocess",
-    response_model=IngestionJobDetail,
+    response_model=IngestionMutationResponse,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -260,6 +262,9 @@ def reprocess_data_source(
     if data_source is None:
         raise workspace_not_found(f"DataSource {data_source_id} not found")
     workspace_id = getattr(data_source, "workspace_id", LEGACY_QUARANTINE_ID)
+    run = db.get(Run, data_source.run_id)
+    if run is None:
+        raise workspace_not_found("Run not found")
 
     ctx = AuditContext.from_request(request, actor)
     try:
@@ -275,6 +280,34 @@ def reprocess_data_source(
             actor=ctx.actor_name,
             ctx=ctx,
             persist_failure=True,
+        )
+        data_revision = run.data_revision
+        if job.status == "completed":
+            (revision,) = bump_run_data_revisions(
+                db,
+                workspace_id=workspace_id,
+                run_ids=[data_source.run_id],
+            )
+            data_revision = revision.data_revision
+        response_payload = IngestionMutationResponse(
+            id=str(job.id),
+            data_source_id=str(job.data_source_id),
+            run_id=str(data_source.run_id),
+            data_revision=data_revision,
+            status=job.status,
+            actor=job.actor,
+            current_step=job.current_step,
+            step_details=job.step_details or {},
+            error_message=job.error_message,
+            error_detail=job.error_detail,
+            job_attempt=getattr(job, "job_attempt", 0) or 0,
+            last_error_at=getattr(job, "last_error_at", None),
+            last_error_type=getattr(job, "last_error_type", None),
+            last_error_message=getattr(job, "last_error_message", None),
+            started_at=job.started_at,
+            completed_at=job.completed_at,
+            created_at=job.created_at,
+            updated_at=job.updated_at,
         )
         db.commit()
     except ValueError as exc:
@@ -303,21 +336,4 @@ def reprocess_data_source(
         logger.error("Reprocessing failed for %s: %s", data_source_id, exc, exc_info=True)
         raise HTTPException(500, f"Reprocessing failed: {exc}") from exc
 
-    return IngestionJobDetail(
-        id=str(job.id),
-        data_source_id=str(job.data_source_id),
-        status=job.status,
-        actor=job.actor,
-        current_step=job.current_step,
-        step_details=job.step_details or {},
-        error_message=job.error_message,
-        error_detail=job.error_detail,
-        job_attempt=getattr(job, "job_attempt", 0) or 0,
-        last_error_at=getattr(job, "last_error_at", None),
-        last_error_type=getattr(job, "last_error_type", None),
-        last_error_message=getattr(job, "last_error_message", None),
-        started_at=job.started_at,
-        completed_at=job.completed_at,
-        created_at=job.created_at,
-        updated_at=job.updated_at,
-    )
+    return response_payload

@@ -3,6 +3,8 @@ import {
   type CurationActionListResponse,
   CurationActionListResponseSchema,
   CurationActionSchema,
+  type CurationMutationResponse,
+  CurationMutationResponseSchema,
   type DeviationNoteRequest,
   DeviationNoteRequestSchema,
   type EditValueRequest,
@@ -33,24 +35,24 @@ export const curationAPI = {
     ),
 
   markInvalid: (data: MeasurementSelectionRequest) =>
-    apiClient.post<CurationAction>(
+    apiClient.post<CurationMutationResponse>(
       '/curation/measurements/mark-invalid',
       parseRequest(MeasurementSelectionRequestSchema, data),
-      { schema: CurationActionSchema }
+      { schema: CurationMutationResponseSchema }
     ),
 
   markSuspect: (data: MeasurementSelectionRequest) =>
-    apiClient.post<CurationAction>(
+    apiClient.post<CurationMutationResponse>(
       '/curation/measurements/mark-suspect',
       parseRequest(MeasurementSelectionRequestSchema, data),
-      { schema: CurationActionSchema }
+      { schema: CurationMutationResponseSchema }
     ),
 
   restoreQuality: (data: MeasurementSelectionRequest) =>
-    apiClient.post<CurationAction>(
+    apiClient.post<CurationMutationResponse>(
       '/curation/measurements/restore-quality',
       parseRequest(MeasurementSelectionRequestSchema, data),
-      { schema: CurationActionSchema }
+      { schema: CurationMutationResponseSchema }
     ),
 
   addDeviationNote: (data: DeviationNoteRequest) =>
@@ -61,16 +63,16 @@ export const curationAPI = {
     ),
 
   editValue: (measurementId: string, data: EditValueRequest) =>
-    apiClient.post<CurationAction>(
+    apiClient.post<CurationMutationResponse>(
       `/curation/measurements/${encodeURIComponent(measurementId)}/edit-value`,
       parseRequest(EditValueRequestSchema, data),
-      { schema: CurationActionSchema }
+      { schema: CurationMutationResponseSchema }
     ),
 
   reverseAction: (actionId: string, data: ReverseActionRequest) =>
-    apiClient.post<CurationAction>(
+    apiClient.post<CurationMutationResponse>(
       `/curation/actions/${encodeURIComponent(actionId)}/reverse`,
       parseRequest(ReverseActionRequestSchema, data),
-      { schema: CurationActionSchema }
+      { schema: CurationMutationResponseSchema }
     ),
 };

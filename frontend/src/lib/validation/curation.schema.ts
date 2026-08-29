@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { UuidSchema } from './common.schema';
+import { DataRevisionSchema, UuidSchema } from './common.schema';
+
+export const RunDataRevisionSchema = z.object({
+  run_id: UuidSchema,
+  data_revision: DataRevisionSchema,
+});
 
 export const CurationActionTypeSchema = z.enum([
   'mark_invalid',
@@ -39,6 +44,10 @@ export const CurationActionListResponseSchema = z.object({
   has_more: z.boolean(),
 });
 
+export const CurationMutationResponseSchema = CurationActionSchema.extend({
+  run_data_revisions: z.array(RunDataRevisionSchema),
+});
+
 export const MeasurementSelectionRequestSchema = z.object({
   measurement_ids: z.array(UuidSchema).min(1),
   reason: z.string().trim().min(1),
@@ -70,6 +79,7 @@ export const ReverseActionRequestSchema = z.object({
 });
 
 export type CurationAction = z.infer<typeof CurationActionSchema>;
+export type CurationMutationResponse = z.infer<typeof CurationMutationResponseSchema>;
 export type CurationActionListResponse = z.infer<typeof CurationActionListResponseSchema>;
 export type MeasurementSelectionRequest = z.infer<typeof MeasurementSelectionRequestSchema>;
 export type DeviationNoteRequest = z.infer<typeof DeviationNoteRequestSchema>;

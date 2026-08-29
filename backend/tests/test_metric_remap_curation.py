@@ -23,6 +23,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService, RemapMetricError
+from app.services.run_data_revisions import RunDataRevision
 from app.workers.ingestion import IngestionWorker
 
 
@@ -252,6 +253,8 @@ def _principal() -> Principal:
 
 
 def _action(**overrides):
+    workspace_id = uuid4()
+    run_id = uuid4()
     values = {
         "id": uuid4(),
         "action_type": "remap_metric",
@@ -263,7 +266,11 @@ def _action(**overrides):
         "selection_query": {"metric_mapping_id": str(uuid4())},
         "before_state": {"mapping": {}},
         "after_state": {"mapping": {}, "reprocess_job": {"status": "completed"}},
-        "audit_target_metadata": {"mapping_id": str(uuid4())},
+        "audit_target_metadata": {
+            "mapping_id": str(uuid4()),
+            "run_ids": [str(run_id)],
+        },
+        "workspace_id": workspace_id,
         "reversed_action_id": None,
         "reversed_by_action_id": None,
         "created_at": None,
@@ -298,6 +305,13 @@ def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch):
     app.dependency_overrides[require_auth] = _principal
     app.dependency_overrides[get_db] = lambda: db
     monkeypatch.setattr(curation, "CorrectionService", FakeCorrectionService)
+    monkeypatch.setattr(
+        curation,
+        "bump_run_data_revisions",
+        lambda db, *, workspace_id, run_ids: tuple(
+            RunDataRevision(run_id=run_id, data_revision=1) for run_id in run_ids
+        ),
+    )
     mapping_id = uuid4()
     try:
         with TestClient(app) as client:
@@ -315,6 +329,7 @@ def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch):
     assert response.status_code == 200
     body = response.json()
     assert body["action_type"] == "remap_metric"
+    assert body["run_data_revisions"][0]["data_revision"] == "1"
     service = FakeCorrectionService.instances[0]
     call_name, call_mapping_id, kwargs = service.calls[0]
     assert call_name == "remap_metric"

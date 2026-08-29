@@ -28,6 +28,7 @@ from sqlalchemy import create_engine, func, or_, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models.domain import DataSource, Measurement, Run, UploadedFile
+from app.services.run_data_revisions import bump_run_data_revisions
 from scripts.workspace_cli import resolve_workspace
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -191,11 +192,30 @@ def update_measurements_for_run(
             """),
             {"run_id": run_id, "workspace_id": workspace_id, "ids": ids},
         )
-        session.commit()
         updated += len(ids)
         if updated < count:
             logger.info(f"    Updated {min(updated, count)}/{count} measurements...")
 
+    return count
+
+
+def backfill_file(session: Session, uploaded_file: UploadedFile, workspace_id) -> int:
+    """Atomically assign one legacy file and publish one resulting run revision."""
+    run, _ = create_run_for_file(session, uploaded_file, workspace_id)
+    if run is None:
+        return 0
+    count = update_measurements_for_run(
+        session,
+        uploaded_file.id,
+        run.id,
+        workspace_id,
+    )
+    bump_run_data_revisions(
+        session,
+        workspace_id=workspace_id,
+        run_ids=[run.id],
+    )
+    session.commit()
     return count
 
 
@@ -285,23 +305,19 @@ def main():
                 f"{uploaded_file.filename} (id={uploaded_file.id})"
             )
 
-            run, data_source = create_run_for_file(
-                session,
-                uploaded_file,
-                workspace.id,
-                dry_run=args.dry_run,
-            )
-
-            if not args.dry_run and run:
-                count = update_measurements_for_run(
+            if not args.dry_run:
+                total_measurements_updated += backfill_file(
                     session,
-                    uploaded_file.id,
-                    run.id,
+                    uploaded_file,
                     workspace.id,
-                    dry_run=args.dry_run,
                 )
-                total_measurements_updated += count
-            elif args.dry_run:
+            else:
+                create_run_for_file(
+                    session,
+                    uploaded_file,
+                    workspace.id,
+                    dry_run=True,
+                )
                 count = update_measurements_for_run(
                     session,
                     uploaded_file.id,

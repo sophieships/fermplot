@@ -189,6 +189,13 @@ class CorrectionService:
                 measurements=[measurement],
                 before_state=before_state,
                 after_state=after_state,
+                audit_metadata_extra={
+                    "changed_run_ids": self._changed_run_ids(
+                        [measurement],
+                        before,
+                        after,
+                    )
+                },
                 workspace_id=self._workspace_id,
                 log_event_fn=log_event,
             )
@@ -339,6 +346,13 @@ class CorrectionService:
                 before_state=before_state,
                 after_state=after_state,
                 reversed_action_id=action.id,
+                audit_metadata_extra={
+                    "changed_run_ids": self._changed_run_ids(
+                        measurements,
+                        before,
+                        after,
+                    )
+                },
                 workspace_id=self._workspace_id,
                 log_event_fn=log_event,
             )
@@ -376,6 +390,13 @@ class CorrectionService:
                 before_state=before_state,
                 after_state=after_state,
                 selection_query=selection_query,
+                audit_metadata_extra={
+                    "changed_run_ids": self._changed_run_ids(
+                        measurements,
+                        before,
+                        after,
+                    )
+                },
                 workspace_id=self._workspace_id,
                 log_event_fn=log_event,
             )
@@ -387,6 +408,26 @@ class CorrectionService:
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", str(mapping_id))
         return mapping
+
+    def _changed_run_ids(
+        self,
+        measurements: list[Measurement],
+        before: list[MeasurementSnapshot],
+        after: list[MeasurementSnapshot],
+    ) -> list[str]:
+        """Return runs whose authoritative persisted measurement state changed."""
+        return sorted(
+            {
+                str(measurement.run_id)
+                for measurement, previous, current in zip(
+                    measurements,
+                    before,
+                    after,
+                    strict=True,
+                )
+                if previous != current and measurement.run_id is not None
+            }
+        )
 
     def _load_mapping_for_column(
         self,

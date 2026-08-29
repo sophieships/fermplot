@@ -48,6 +48,7 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.metric_resolver import MetricResolver
+from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.upload_storage import (
     build_durable_upload_path,
     resolve_upload_path,
@@ -539,6 +540,12 @@ def _load_or_resume_entry(
         item.completed_at = datetime.now(timezone.utc)
         if fault_hook is not None:
             fault_hook("before_entry_commit", key)
+        if disposition == "created":
+            bump_run_data_revisions(
+                db,
+                workspace_id=workspace.id,
+                run_ids=[run.id],
+            )
         db.commit()
         if disposition == "created":
             summary.created += 1

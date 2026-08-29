@@ -77,6 +77,7 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
     assert payload["is_duplicate"] is False
     assert payload["data_source_id"]
     assert payload["run_id"]
+    assert payload["data_revision"] == "1"
 
     from app.models.domain import Measurement
 
@@ -98,6 +99,7 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
         assert str(data_source.run_id) == payload["run_id"]
         assert str(data_source.id) == payload["data_source_id"]
         assert uploaded_file.file_path == f"{data_source.id}/test.csv"
+        assert db.get(Run, data_source.run_id).data_revision == 1
 
 
 @pytest.mark.integration
@@ -183,7 +185,9 @@ def test_upload_pipeline_failure_preserves_durable_file(
         job = db.query(IngestionJob).filter(IngestionJob.data_source_id == data_source.id).one()
 
         assert uploaded_file.id == data_source.uploaded_file_id
-        assert db.get(Run, data_source.run_id).name == "pipeline-failure"
+        failed_run = db.get(Run, data_source.run_id)
+        assert failed_run.name == "pipeline-failure"
+        assert failed_run.data_revision == 0
         assert job.status == "failed"
         assert job.job_attempt == 1
         assert job.last_error_type == "RuntimeError"
@@ -217,6 +221,7 @@ def test_upload_with_valid_run_id_attaches_to_existing_run(
     payload = response.json()
     assert payload["run_id"] == run_id
     assert payload["is_duplicate"] is False
+    assert payload["data_revision"] == "1"
 
     with SessionLocal() as db:
         run = db.query(Run).filter(Run.id == run_id).first()
@@ -275,9 +280,12 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
     assert second_payload["run_id"] == run_id
     assert second_payload["data_source_id"] == first_payload["data_source_id"]
     assert second_payload["file_id"] == first_payload["file_id"]
+    assert first_payload["data_revision"] == "1"
+    assert second_payload["data_revision"] == "1"
 
     with SessionLocal() as db:
         assert db.query(DataSource).filter(DataSource.run_id == run_id).count() == 1
+        assert db.get(Run, run_id).data_revision == 1
         assert (
             db.query(IngestionJob)
             .filter(IngestionJob.data_source_id == first_payload["data_source_id"])
@@ -445,6 +453,8 @@ def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
     assert second_payload["run_id"] == run_id
     assert second_payload["data_source_id"] == first_payload["data_source_id"]
     assert second_payload["file_id"] == first_payload["file_id"]
+    assert first_payload["data_revision"] == "1"
+    assert second_payload["data_revision"] == "2"
 
     with SessionLocal() as db:
         assert db.query(DataSource).filter(DataSource.run_id == run_id).count() == 1
@@ -456,6 +466,7 @@ def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
         assert len(jobs) == 2
         statuses = sorted(job.status for job in jobs)
         assert statuses == ["completed", "superseded"]
+        assert db.get(Run, run_id).data_revision == 2
 
 
 @pytest.mark.integration

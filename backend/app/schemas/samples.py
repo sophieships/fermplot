@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.services.run_data_revisions import DataRevision
+
 QualityValue = Literal["good", "suspect", "bad"]
 
 
@@ -30,6 +32,12 @@ class SampleRead(BaseModel):
     sample_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     created_at: datetime
     updated_at: datetime
+
+
+class SampleMutationResponse(SampleRead):
+    """New sample paired with the run's resulting data revision."""
+
+    data_revision: DataRevision
 
 
 class SampleCreateRequest(BaseModel):
@@ -95,6 +103,12 @@ class AssayResultRead(BaseModel):
     result_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     created_at: datetime
     updated_at: datetime
+
+
+class AssayResultMutationResponse(AssayResultRead):
+    """New assay result paired with the run's resulting data revision."""
+
+    data_revision: DataRevision
 
 
 class AssayResultCreateRequest(BaseModel):

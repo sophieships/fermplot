@@ -79,6 +79,7 @@ from app.schemas.runs import (
     RunDataVariable,
     RunDetail,
     RunEventCreate,
+    RunEventMutationResponse,
     RunEventsResponse,
     RunFacetBucket,
     RunFacetField,
@@ -100,6 +101,7 @@ from app.schemas.runs import (
     RunUpdate,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
+    ProcessPhaseMutationResponse,
     ProcessPhaseRead,
     ProcessPhaseUpdate,
 )
@@ -112,6 +114,7 @@ from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.retained_measurements import select_retained_measurements
+from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_export import (
     BUNDLE_COMPONENTS,
     DEFAULT_COMPONENTS,
@@ -2195,7 +2198,7 @@ def get_run_events(
 
 @router.post(
     "/runs/{run_id}/events",
-    response_model=RunEventSummary,
+    response_model=RunEventMutationResponse,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -2237,9 +2240,12 @@ def create_run_event(
         },
         workspace_id=run.workspace_id,
     )
-    db.commit()
-
-    return RunEventSummary(
+    (revision,) = bump_run_data_revisions(
+        db,
+        workspace_id=run.workspace_id,
+        run_ids=[run.id],
+    )
+    response = RunEventMutationResponse(
         id=str(db_event.id),
         event_type=db_event.event_type,
         event_ts_utc=db_event.event_ts_utc,
@@ -2247,7 +2253,10 @@ def create_run_event(
         description=db_event.description,
         created_at=db_event.created_at,
         created_by=db_event.created_by,
+        data_revision=revision.data_revision,
     )
+    db.commit()
+    return response
 
 
 @router.get(
@@ -2287,7 +2296,7 @@ def list_run_phases(
 
 @router.post(
     "/runs/{run_id}/phases",
-    response_model=ProcessPhaseRead,
+    response_model=ProcessPhaseMutationResponse,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -2328,14 +2337,22 @@ def create_run_phase(
         after=_phase_audit_payload(db_phase),
         workspace_id=run.workspace_id,
     )
+    (revision,) = bump_run_data_revisions(
+        db,
+        workspace_id=run.workspace_id,
+        run_ids=[run.id],
+    )
+    response = ProcessPhaseMutationResponse(
+        **_process_phase_read(db_phase).model_dump(by_alias=True),
+        data_revision=revision.data_revision,
+    )
     db.commit()
-
-    return _process_phase_read(db_phase)
+    return response
 
 
 @router.put(
     "/runs/{run_id}/phases/{phase_id}",
-    response_model=ProcessPhaseRead,
+    response_model=ProcessPhaseMutationResponse,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -2376,6 +2393,7 @@ def update_run_phase(
 
     db.flush()
     ctx = AuditContext.from_request(request, actor)
+    after = _phase_audit_payload(phase)
     log_event(
         db,
         ctx=ctx,
@@ -2383,9 +2401,20 @@ def update_run_phase(
         target_type=TargetType.PROCESS_PHASE,
         target_id=str(phase.id),
         before=before,
-        after=_phase_audit_payload(phase),
+        after=after,
         workspace_id=run.workspace_id,
     )
+    data_revision = run.data_revision
+    if before != after:
+        (revision,) = bump_run_data_revisions(
+            db,
+            workspace_id=run.workspace_id,
+            run_ids=[run.id],
+        )
+        data_revision = revision.data_revision
+    response = ProcessPhaseMutationResponse(
+        **_process_phase_read(phase).model_dump(by_alias=True),
+        data_revision=data_revision,
+    )
     db.commit()
-
-    return _process_phase_read(phase)
+    return response

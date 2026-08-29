@@ -4,13 +4,19 @@ from collections.abc import Iterable
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.models.domain import Run
 
 _POSTGRES_BIGINT_MAX = 2**63 - 1
+
+DataRevision = Annotated[
+    int,
+    Field(strict=True, ge=0, le=_POSTGRES_BIGINT_MAX),
+    PlainSerializer(str, return_type=str, when_used="json"),
+]
 
 
 class RunDataRevision(BaseModel):
@@ -19,14 +25,7 @@ class RunDataRevision(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     run_id: UUID
-    data_revision: Annotated[
-        int,
-        Field(strict=True, ge=0, le=_POSTGRES_BIGINT_MAX),
-    ]
-
-    @field_serializer("data_revision", when_used="json")
-    def _serialize_data_revision(self, value: int) -> str:
-        return str(value)
+    data_revision: DataRevision
 
 
 def bump_run_data_revisions(
