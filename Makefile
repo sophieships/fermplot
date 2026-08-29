@@ -1,4 +1,4 @@
-.PHONY: help acceptance ci ci-changed ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-performance-baseline db-backup publish-images
+.PHONY: help acceptance ci ci-changed ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-performance-baseline db-compile-statements db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
@@ -24,6 +24,8 @@ help:
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-performance-baseline  Redacted read-only storage/query/connection report"
+	@echo "  make db-compile-statements Print the four baseline query shapes as placeholder SQL"
+	@echo "                             COMPILE_ARGS='--shape dense-run --script explain' emits a psql script"
 	@echo "  make db-backup             Back up DATABASE_URL without changing it"
 	@echo "Release targets:"
 	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
@@ -154,6 +156,12 @@ db-inventory:
 BASELINE_ARGS ?=
 db-performance-baseline:
 	cd backend && uv run python -m app.db.operator_database performance-baseline $(BASELINE_ARGS)
+
+# Compiles the endpoint statements the performance records plan; it never connects,
+# so no DATABASE_URL is needed and no identifier or bound value can reach the output.
+COMPILE_ARGS ?=
+db-compile-statements:
+	cd backend && uv run python -m scripts.performance.compile_statements $(COMPILE_ARGS)
 
 db-backup:
 	cd backend && uv run python -m app.db.operator_database backup

@@ -339,3 +339,68 @@ The total-ASGI movement in these rows is DB-phase variance on a single-sample ha
 query), not an effect of this change. No latency conclusion is drawn from it, and the
 `bounded-run-data.md` finding that the default comparison exceeds the 3.5-second DB
 component budget still stands, unchanged, as issue #609's evidence.
+
+## 2026-08-29 amendment: the plan statements now compile from the code (#615)
+
+This section appends to, and does not rewrite, everything above. No historical value in
+this file changed; no budget threshold changed; nothing was re-measured for it.
+
+### The helper
+
+`make db-compile-statements`, which runs
+`backend/scripts/performance/compile_statements.py`, prints the representative read
+statements this record plans. Each is compiled from the same code the request path
+builds it with, against the PostgreSQL dialect with `literal_binds=False`, so every
+bound value stays a placeholder. It opens no connection and needs no `DATABASE_URL`,
+and its listing carries no workspace identifier, no run identifier, and no bound
+number — the redaction posture this record already requires.
+
+| Shape | Request | Built by |
+| --- | --- | --- |
+| `dense-run` | `GET /api/runs/{run_id}/data` | `_domain_filters` and `_run_data_statement`, `backend/app/services/retained_measurements.py` |
+| `comparison` | `POST /api/runs/compare` | the same two, at the request's run-id arity |
+| `run-list` | `GET /api/runs` | `_run_summary_columns`, `_apply_run_discovery_filters` and `_run_sort_criteria`, `backend/app/api/endpoints/runs.py` |
+| `raw-job-read` | the ingestion normalize step | `job_raw_measurements_query`, `backend/app/services/ingestion_pipeline.py` |
+
+`--script explain` and `--script copy` emit the runnable psql form of one shape, which
+prompts for the private identifiers and never writes them anywhere. The commands are in
+`database-baseline.md`; for the shapes below they replace the two `SELECT ...` blocks in
+the reproducibility appendix above.
+
+### Which of the four plan rows this makes reproducible
+
+| Plan row above | Shape | Status |
+| --- | --- | --- |
+| 12-run list, 12 rows | `run-list` | Reproducible. The statement is the one this record planned. |
+| Latest-job raw read, 8,935 rows | `raw-job-read` | Reproducible. The statement is the one this record planned. |
+| Dense run data, 14,135 rows | `dense-run` | Historical only. |
+| 12-run comparison, 74,661 rows | `comparison` | Historical only. |
+
+These measurements were captured from #611, before #612 and #613 replaced the run-data
+read. The shape those two rows planned — one unbounded selection of every filtered
+`measurements`/`measurement_types` row, ordered by run, metric code and `time_hours`,
+hydrated in full — **no longer exists anywhere in the repository**. It is not
+reconstructed here, and the appendix's instruction not to invent it still stands. The
+two rows remain historical context; the plans for the statement that replaced it are
+recorded in `bounded-run-data.md` for #612 and again for #613.
+
+The same holds for the two `COPY (SELECT ...) TO STDOUT` timings, 0.13 s and 0.42 s:
+they streamed that same unbounded selection. `--script copy` re-runs the boundary check
+against today's bounded selection, so the procedure is reproducible even though those
+two numbers are not a comparison baseline.
+
+Nothing else in this record depends on the removed shape. The storage attribution, the
+`--exact-measurement-counts` report, the API timing procedure, the isolated ingestion
+harness, the connection observations, and every budget threshold are unchanged.
+
+### Exercised
+
+On 2026-08-29 the full recipe was run end to end against a freshly migrated, guarded,
+disposable test database on port 5532 holding only the deterministic development
+identities, the global metric catalog, and the same checked-in 12-run Fictional Company
+History preview (fingerprint
+`c4c9b4324123bde496813a43abb4676f3d46d2dbeb6cb628aa304893c10a3cb2`, generator revision
+`v3-corpus-2`), after one `ANALYZE`. All four `--script explain` scripts and the
+`dense-run --script copy` script ran to completion with the identifiers supplied only at
+the prompt. No timings are recorded from that exercise: this amendment changes what can
+be re-run, not what was measured.
