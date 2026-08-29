@@ -1,0 +1,82 @@
+"""Run the durable ingestion queue worker."""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import threading
+
+from app.db.database import SessionLocal, engine
+from app.workers.ingestion import DEFAULT_LEASE_SECONDS, IngestionWorker
+
+logger = logging.getLogger(__name__)
+
+
+def _positive_float(name: str, default: float) -> float:
+    """Read a positive floating-point worker setting."""
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be a number") from exc
+    if value <= 0:
+        raise RuntimeError(f"{name} must be greater than zero")
+    return value
+
+
+def _positive_int(name: str, default: int) -> int:
+    """Read a positive integer worker setting."""
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer") from exc
+    if value <= 0:
+        raise RuntimeError(f"{name} must be greater than zero")
+    return value
+
+
+def main() -> int:
+    """Process ingestion jobs until SIGTERM or SIGINT requests shutdown."""
+    logging.basicConfig(
+        level=os.getenv("LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    stopping = threading.Event()
+
+    def request_stop(signum: int, _frame: object) -> None:
+        logger.info("Signal %s received; stopping after the current ingestion", signum)
+        stopping.set()
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+
+    poll_seconds = _positive_float("INGESTION_WORKER_POLL_SECONDS", 5.0)
+    lease_seconds = _positive_int("INGESTION_WORKER_LEASE_SECONDS", DEFAULT_LEASE_SECONDS)
+    db = SessionLocal()
+    try:
+        worker = IngestionWorker(
+            db,
+            lease_seconds=lease_seconds,
+            heartbeat_session_factory=SessionLocal,
+        )
+        logger.info("Ingestion worker started")
+        worker.run_until_stopped(
+            stopping.is_set,
+            poll_seconds=poll_seconds,
+            actor="ingestion-worker",
+        )
+        logger.info("Ingestion worker stopped")
+    finally:
+        db.close()
+        engine.dispose()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

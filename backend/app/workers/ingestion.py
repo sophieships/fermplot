@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal
@@ -503,13 +505,45 @@ class IngestionWorker:
         job = self.claim_next()
         if job is None:
             return None
-        return self.run_job(
-            job,
-            actor=actor,
-            ctx=ctx,
-            persist_failure=True,
-            commit_lifecycle=True,
+        with self._lease_heartbeat(job.id):
+            return self.run_job(
+                job,
+                actor=actor,
+                ctx=ctx,
+                persist_failure=True,
+                commit_lifecycle=True,
+            )
+
+    @contextmanager
+    def _lease_heartbeat(self, job_id: UUID):
+        """Renew a claimed lease while its scientific transaction is running."""
+        if self._heartbeat_session_factory is None:
+            yield
+            return
+
+        stopped = threading.Event()
+        interval = max(1.0, self._lease_seconds / 3)
+
+        def renew() -> None:
+            while not stopped.wait(interval):
+                try:
+                    if not self.heartbeat(job_id):
+                        logger.error("Ingestion worker lost lease for job %s", job_id)
+                        return
+                except Exception:
+                    logger.exception("Ingestion heartbeat failed for job %s", job_id)
+
+        heartbeat_thread = threading.Thread(
+            target=renew,
+            name=f"ingestion-heartbeat-{job_id}",
+            daemon=True,
         )
+        heartbeat_thread.start()
+        try:
+            yield
+        finally:
+            stopped.set()
+            heartbeat_thread.join(timeout=interval + 1)
 
     def run_until_stopped(
         self,
