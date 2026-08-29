@@ -1387,12 +1387,7 @@ class AuditLog(Base):
 
     __tablename__ = "audit_logs"
     __table_args__ = (
-        Index(
-            "uq_audit_logs_idempotency_key",
-            "idempotency_key",
-            unique=True,
-            postgresql_where=text("idempotency_key IS NOT NULL"),
-        ),
+        Index("idx_audit_logs_idempotency_key", "idempotency_key"),
     )
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
@@ -1423,6 +1418,28 @@ class AuditLog(Base):
     )
     row_hash = Column(String(64), nullable=False)
     prev_hash = Column(String(64), nullable=True)
+
+
+class AuditIdempotencyKey(Base):
+    """Global reservation for one replayable logical audit event.
+
+    PostgreSQL cannot enforce a key-only unique index across the time partitions
+    of ``audit_logs``. This non-partitioned append-only registry reserves the
+    deterministic key in the same transaction as the corresponding audit row.
+
+    Attributes:
+        idempotency_key: Deterministic logical event identity.
+        created_at: Database timestamp at which the key was first reserved.
+    """
+
+    __tablename__ = "audit_idempotency_keys"
+
+    idempotency_key = Column(String(160), primary_key=True)
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
 
 
 class Experiment(Base):

@@ -188,7 +188,8 @@ def test_upload_pipeline_failure_preserves_durable_file(
         failed_run = db.get(Run, data_source.run_id)
         assert failed_run.name == "pipeline-failure"
         assert failed_run.data_revision == 0
-        assert job.status == "failed"
+        assert job.status == "pending"
+        assert job.failure_kind == "transient"
         assert job.job_attempt == 1
         assert job.last_error_type == "RuntimeError"
         assert job.last_error_message == "pipeline exploded"

@@ -115,7 +115,10 @@ def _finish_enqueue(db: Session, job: IngestionJob) -> IngestionJob:
     db.add(job)
     db.flush()
     execute = getattr(db, "execute", None)
-    if callable(execute):
+    get_bind = getattr(db, "get_bind", None)
+    bind = get_bind() if callable(get_bind) else None
+    dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
+    if callable(execute) and dialect_name == "postgresql":
         execute(
             text("SELECT pg_notify(:channel, :payload)"),
             {"channel": INGESTION_NOTIFY_CHANNEL, "payload": str(job.id)},
@@ -398,7 +401,7 @@ class IngestionWorker:
         if job is None:
             return None
         self._record_claim(job, now=now)
-        self._db.commit()
+        self._commit()
         return job
 
     def _record_claim(self, job: IngestionJob, *, now: datetime | None = None) -> None:
@@ -465,7 +468,7 @@ class IngestionWorker:
             else:
                 self._schedule_retry(job, message, failure_kind="expired_lease", now=now)
         if expired:
-            self._db.commit()
+            self._commit()
         return len(expired)
 
     def operator_retry(self, job_id: UUID) -> IngestionJob:
@@ -487,7 +490,7 @@ class IngestionWorker:
         job.error_detail = None
         job.completed_at = None
         self._clear_lease(job)
-        self._db.commit()
+        self._commit()
         return job
 
     def run_once(
@@ -500,7 +503,13 @@ class IngestionWorker:
         job = self.claim_next()
         if job is None:
             return None
-        return self.run_job(job, actor=actor, ctx=ctx)
+        return self.run_job(
+            job,
+            actor=actor,
+            ctx=ctx,
+            persist_failure=True,
+            commit_lifecycle=True,
+        )
 
     def run_until_stopped(
         self,
@@ -527,11 +536,9 @@ class IngestionWorker:
         actor: str | None = None,
         ctx: AuditContext | None = None,
         persist_failure: bool = False,
+        commit_lifecycle: bool = False,
     ) -> IngestionJob | CurationAction:
-        """Execute a claimed job through the ingestion pipeline."""
-        # Kept for compatibility with callers that previously opted into the
-        # rollback-and-persist path; durable failure handling is now mandatory.
-        _ = persist_failure
+        """Execute a job, committing lifecycle state only for queue-owned attempts."""
         if job.status == "completed":
             return job
         if job.status == "running" and job.lease_owner != self._worker_id:
@@ -544,7 +551,10 @@ class IngestionWorker:
             )
         if job.status != "running":
             self._record_claim(job)
-            self._db.commit()
+            if commit_lifecycle:
+                self._commit()
+            else:
+                self._db.flush()
         attempt = job.job_attempt or 0
         worker_actor = actor or job.actor or "ingestion-worker"
         pipeline_actor = job.actor or worker_actor
@@ -599,14 +609,26 @@ class IngestionWorker:
             else:
                 raise CurationValidationError(f"Unsupported ingestion job kind {payload.kind!r}")
         except Exception as exc:
-            self._record_persistent_failure(job, exc, attempt=attempt)
+            if commit_lifecycle or persist_failure:
+                self._record_persistent_failure(job, exc, attempt=attempt)
+            elif not isinstance(exc, SQLAlchemyError):
+                self._record_failure(job, exc)
             raise
         if job.status == "failed":
             failure = CurationValidationError(job.error_message or "Ingestion failed")
             self._record_failure(job, failure)
         self._clear_lease(job)
-        self._db.commit()
+        if commit_lifecycle:
+            self._commit()
+        else:
+            self._db.flush()
         return result
+
+    def _commit(self) -> None:
+        """Commit when backed by a real session; lightweight doubles may only flush."""
+        commit = getattr(self._db, "commit", None)
+        if callable(commit):
+            commit()
 
     def _validate_job_workspace(
         self,
@@ -792,8 +814,15 @@ class IngestionWorker:
         attempt: int,
     ) -> None:
         job_id = job.id
-        self._db.rollback()
-        persistent_job = self._db.get(IngestionJob, job_id)
+        rollback = getattr(self._db, "rollback", None)
+        get = getattr(self._db, "get", None)
+        if not callable(rollback) or not callable(get):
+            self._record_failure(job, exc)
+            return
+        rollback()
+        persistent_job = get(IngestionJob, job_id)
+        if persistent_job is None and not callable(getattr(self._db, "commit", None)):
+            persistent_job = job
         if persistent_job is None:
             logger.error(
                 "Cannot persist failure for ingestion job %s after rollback; row missing",
@@ -802,4 +831,4 @@ class IngestionWorker:
             return
         persistent_job.job_attempt = attempt
         self._record_failure(persistent_job, exc)
-        self._db.commit()
+        self._commit()

@@ -570,6 +570,7 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
     engine = create_engine(guarded_database.migration_database_url)
     ids = _seed_workspace_graph(engine)
     normalized_id = uuid4()
+    second_raw_id = uuid4()
     initially_unlinked_measurement_id = uuid4()
     initially_unmapped_normalized_id = uuid4()
     derived_id = uuid4()
@@ -577,6 +578,18 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
     assay_id = uuid4()
     run_metric_id = uuid4()
     with engine.begin() as connection:
+        _insert(
+            connection,
+            """
+            INSERT INTO measurements_raw (
+                id, job_id, data_source_id, row_index, column_name
+            )
+            VALUES (:id, :job_id, :source_id, 1, 'value-a')
+            """,
+            id=second_raw_id,
+            job_id=ids["job_a"],
+            source_id=ids["source_a"],
+        )
         _insert(
             connection,
             """
@@ -590,7 +603,7 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
             )
             """,
             id=normalized_id,
-            raw_id=ids["raw_a"],
+            raw_id=second_raw_id,
             job_id=ids["job_a"],
             source_id=ids["source_a"],
             measurement_type_id=ids["measurement_type"],
@@ -984,6 +997,7 @@ def test_ingestion_rows_preserve_source_lineage(guarded_database):
     """
     normalized_a = uuid4()
     normalized_b = uuid4()
+    unused_raw_a = (uuid4(), uuid4())
     with engine.begin() as connection:
         connection.execute(
             text(normalized_statement),
@@ -996,6 +1010,23 @@ def test_ingestion_rows_preserve_source_lineage(guarded_database):
                 "mapping_id": ids["mapping_a"],
             },
         )
+        for row_index, raw_id in enumerate(unused_raw_a, start=1):
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO measurements_raw (
+                        id, job_id, data_source_id, row_index, column_name
+                    )
+                    VALUES (:id, :job_id, :source_id, :row_index, 'value-a')
+                    """
+                ),
+                {
+                    "id": raw_id,
+                    "job_id": ids["job_a"],
+                    "source_id": ids["source_a"],
+                    "row_index": row_index,
+                },
+            )
         connection.execute(
             text(normalized_statement),
             {
@@ -1022,13 +1053,13 @@ def test_ingestion_rows_preserve_source_lineage(guarded_database):
             ids["mapping_a"],
         ),
         (
-            ids["raw_a"],
-            ids["job_a"],
-            ids["source_b"],
-            ids["mapping_b"],
-        ),
-        (
-            ids["raw_a"],
+                unused_raw_a[0],
+                ids["job_a"],
+                ids["source_b"],
+                ids["mapping_b"],
+            ),
+            (
+                unused_raw_a[1],
             ids["job_a"],
             ids["source_a"],
             ids["mapping_b"],

@@ -93,18 +93,27 @@ def upgrade() -> None:
     op.add_column(
         "audit_logs", sa.Column("idempotency_key", sa.String(160), nullable=True)
     )
+    op.create_table(
+        "audit_idempotency_keys",
+        sa.Column("idempotency_key", sa.String(160), primary_key=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(timezone=True),
+            nullable=False,
+            server_default=sa.text("CURRENT_TIMESTAMP"),
+        ),
+    )
     op.create_index(
-        "uq_audit_logs_idempotency_key",
+        "idx_audit_logs_idempotency_key",
         "audit_logs",
         ["idempotency_key"],
-        unique=True,
-        postgresql_where=sa.text("idempotency_key IS NOT NULL"),
     )
 
 
 def downgrade() -> None:
     """Remove generation lineage from a disposable database."""
-    op.drop_index("uq_audit_logs_idempotency_key", table_name="audit_logs")
+    op.drop_index("idx_audit_logs_idempotency_key", table_name="audit_logs")
+    op.drop_table("audit_idempotency_keys")
     op.drop_column("audit_logs", "idempotency_key")
     for index, table in (
         ("uq_assay_results_generation_identity", "assay_results"),

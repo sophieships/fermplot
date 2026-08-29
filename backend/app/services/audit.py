@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.models.domain import AuditAction, AuditLog, TargetType
+from app.models.domain import AuditAction, AuditIdempotencyKey, AuditLog, TargetType
 from app.services.audit_context import (
     AuditContext,
     is_audit_strict,
@@ -39,7 +39,6 @@ AUDIT_EXPORT_FIELDS = (
     "ip_address",
     "user_agent",
     "workspace_id",
-    "idempotency_key",
     "hash_version",
     "row_hash",
     "prev_hash",
@@ -102,7 +101,6 @@ def audit_log_export_payload(log: AuditLog) -> dict[str, Any]:
         "ip_address": log.ip_address,
         "user_agent": log.user_agent,
         "workspace_id": str(log.workspace_id) if log.workspace_id else None,
-        "idempotency_key": log.idempotency_key,
         "hash_version": log.hash_version,
         "row_hash": log.row_hash,
         "prev_hash": log.prev_hash,
@@ -113,15 +111,21 @@ def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
     """Stage an audit insert through the same trigger-backed path as production."""
     execute = getattr(db, "execute", None)
     if callable(execute):
-        if values.get("idempotency_key") is None:
-            statement = insert(AuditLog).values(**values)
-        else:
-            statement = (
-                postgresql_insert(AuditLog)
-                .values(**values)
-                .on_conflict_do_nothing(index_elements=[AuditLog.idempotency_key])
+        idempotency_key = values.get("idempotency_key")
+        if idempotency_key is not None:
+            reservation = (
+                postgresql_insert(AuditIdempotencyKey)
+                .values(idempotency_key=idempotency_key)
+                .on_conflict_do_nothing(
+                    index_elements=[AuditIdempotencyKey.idempotency_key]
+                )
+                .returning(AuditIdempotencyKey.idempotency_key)
             )
-        execute(statement)
+            result = execute(reservation)
+            scalar_one_or_none = getattr(result, "scalar_one_or_none", None)
+            if callable(scalar_one_or_none) and scalar_one_or_none() is None:
+                return True
+        execute(insert(AuditLog).values(**values))
         return True
 
     logger.warning(

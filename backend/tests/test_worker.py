@@ -1,6 +1,6 @@
 """Tests for ingestion worker queue execution."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -33,12 +33,28 @@ class _FakeQuery:
     def first(self):
         return next((job for job in self.jobs if job.status == "pending"), None)
 
+    def all(self):
+        return [job for job in self.jobs if job.status == "running"]
+
+    def update(self, values, *, synchronize_session=False):
+        updated = 0
+        for job in self.jobs:
+            if job.status != "running":
+                continue
+            for key, value in values.items():
+                setattr(job, key, value)
+            updated += 1
+        return updated
+
 
 class _FakeDB:
     def __init__(self):
         self.jobs = []
         self.query_obj = _FakeQuery(self.jobs)
         self.flushed = 0
+        self.commits = 0
+        self.rollbacks = 0
+        self.closed = False
 
     def add(self, obj):
         if isinstance(obj, IngestionJob):
@@ -53,10 +69,30 @@ class _FakeDB:
                 job.created_at = datetime.now(timezone.utc)
             if job.updated_at is None:
                 job.updated_at = datetime.now(timezone.utc)
+            if job.available_at is None:
+                job.available_at = datetime.now(timezone.utc)
+            if job.max_attempts is None:
+                job.max_attempts = 5
+            if job.terminal_failure is None:
+                job.terminal_failure = False
 
     def query(self, model):
         assert model is IngestionJob
         return self.query_obj
+
+    def get(self, model, identifier):
+        if model is IngestionJob:
+            return next((job for job in self.jobs if job.id == identifier), None)
+        return None
+
+    def commit(self):
+        self.commits += 1
+
+    def rollback(self):
+        self.rollbacks += 1
+
+    def close(self):
+        self.closed = True
 
 
 class _RecordingPipeline:
@@ -111,6 +147,7 @@ def test_worker_claims_and_runs_queued_ingestion_job():
     assert result is job
     assert job.status == "completed"
     assert job.job_attempt == 1
+    assert db.commits == 2
     assert db.query_obj.skip_locked is True
     assert _RecordingPipeline.calls[0][0] == "run"
     assert _RecordingPipeline.calls[0][1]["job"] is job
@@ -172,7 +209,10 @@ def test_worker_records_structured_failure_detail():
     with pytest.raises(RuntimeError, match="pipeline boom"):
         IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once(actor="worker")
 
-    assert job.status == "failed"
+    assert job.status == "pending"
+    assert job.failure_kind == "transient"
+    assert job.terminal_failure is False
+    assert job.available_at > job.last_error_at
     assert job.job_attempt == 1
     assert job.last_error_type == "RuntimeError"
     assert job.error_detail == {
@@ -193,7 +233,9 @@ def test_worker_records_payload_parse_failure_detail():
     with pytest.raises(CurationValidationError, match="unsupported worker kind"):
         IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job)
 
-    assert job.status == "failed"
+    assert job.status == "dead_letter"
+    assert job.failure_kind == "permanent"
+    assert job.terminal_failure is True
     assert job.job_attempt == 1
     assert job.last_error_type == "CurationValidationError"
     assert job.error_detail == {
@@ -218,6 +260,7 @@ def test_direct_job_execution_records_attempt():
     assert result is job
     assert job.status == "completed"
     assert job.job_attempt == 1
+    assert db.commits == 0
     assert _RecordingPipeline.calls[0][0] == "reprocess"
 
 
@@ -246,3 +289,89 @@ def test_completed_job_retry_is_idempotent():
 
     assert result is job
     assert _RecordingPipeline.calls == []
+
+
+def test_second_worker_cannot_claim_an_active_lease():
+    db = _FakeDB()
+    enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    first = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-a")
+    second = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-b")
+
+    claimed = first.claim_next()
+
+    assert claimed is not None
+    assert claimed.status == "running"
+    assert claimed.lease_owner == "worker-a"
+    assert second.claim_next() is None
+
+
+def test_live_worker_heartbeats_through_an_independent_session():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    worker = IngestionWorker(
+        db,
+        pipeline_cls=_RecordingPipeline,
+        worker_id="worker-a",
+        lease_seconds=30,
+        heartbeat_session_factory=lambda: db,
+        now=lambda: now,
+    )
+    worker.claim_next()
+    initial_commits = db.commits
+
+    assert worker.heartbeat(job.id) is True
+    assert job.heartbeat_at == now
+    assert job.lease_expires_at == now + timedelta(seconds=30)
+    assert db.commits == initial_commits + 1
+    assert db.closed is True
+
+
+def test_expired_lease_is_requeued_with_backoff():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    job.status = "running"
+    job.job_attempt = 1
+    job.max_attempts = 5
+    job.lease_owner = "dead-worker"
+    job.lease_expires_at = now - timedelta(seconds=1)
+
+    reaped = IngestionWorker(db, now=lambda: now).reap_expired_leases()
+
+    assert reaped == 1
+    assert job.status == "pending"
+    assert job.failure_kind == "expired_lease"
+    assert job.available_at == now + timedelta(seconds=1)
+    assert job.lease_owner is None
+
+
+def test_exhausted_lease_is_dead_lettered():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    job.status = "running"
+    job.job_attempt = job.max_attempts = 3
+    job.lease_expires_at = now - timedelta(seconds=1)
+
+    IngestionWorker(db, now=lambda: now).reap_expired_leases()
+
+    assert job.status == "dead_letter"
+    assert job.failure_kind == "exhausted"
+    assert job.terminal_failure is True
+
+
+def test_operator_retry_resets_the_same_generation():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    job.status = "dead_letter"
+    job.job_attempt = 5
+    job.terminal_failure = True
+    original_id = job.id
+
+    retried = IngestionWorker(db).operator_retry(job.id)
+
+    assert retried.id == original_id
+    assert retried.status == "pending"
+    assert retried.job_attempt == 0
+    assert retried.terminal_failure is False

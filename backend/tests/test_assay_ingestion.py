@@ -516,6 +516,7 @@ def test_assay_upload_partial_failure_is_atomic(
             .first()
         )
         assert job is not None
-        assert job.status == "failed"
+        assert job.status == "dead_letter"
+        assert job.failure_kind == "permanent"
         assert db.get(Run, run_id).data_revision == 0
         assert "unknown analyte" in (job.error_message or "")

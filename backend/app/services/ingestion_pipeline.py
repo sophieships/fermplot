@@ -142,8 +142,8 @@ class IngestionPipeline:
         )
 
         try:
-            self._reset_generation(job)
             self._step_intake(job, file_path, data_source)
+            self._reset_generation(job)
             self._step_parse(job, file_path, data_source_id)
             self._step_normalize(job, data_source_id, timezone)
             self._step_validate(job)
@@ -224,8 +224,8 @@ class IngestionPipeline:
         )
 
         try:
-            self._reset_generation(job)
             self._step_intake(job, file_path, data_source)
+            self._reset_generation(job)
             self._step_assay_ingest(
                 job,
                 file_path,
@@ -1358,8 +1358,8 @@ class IngestionPipeline:
         )
 
         try:
-            self._reset_generation(job)
             self._step_intake(job, file_path, data_source)
+            self._reset_generation(job)
 
             # Delete unconfirmed metric mappings (preserve confirmed ones)
             self._db.query(MetricMapping).filter(
