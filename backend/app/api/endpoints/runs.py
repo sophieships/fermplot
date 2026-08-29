@@ -41,7 +41,6 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.measurement_identity import (
-    measurement_metric_identity,
     metric_code_expression,
     metric_filter,
 )
@@ -1550,14 +1549,12 @@ def compare_runs(
             metric_bases.setdefault(metadata.variable_name, set()).update(metadata.bases)
 
     for row in selection.rows:
-        measurement = row.measurement
-        run_id = str(measurement.run_id)
-        identity = measurement_metric_identity((measurement, row.measurement_type))
         variable_name = row.variable_name
-        display_name = identity.variable_display_name
-        key = (run_id, variable_name)
+        key = (row.run_id, variable_name)
         grouped_rows.setdefault(key, []).append(row)
-        metric_display_names.setdefault(variable_name, display_name or variable_name)
+        metric_display_names.setdefault(
+            variable_name, row.variable_display_name or variable_name
+        )
 
     for run_id, count in sorted(
         metadata_incomplete_counts.items(),
@@ -1694,23 +1691,20 @@ def compare_runs(
         ),
     ):
         first_row = variable_rows[0]
-        first_identity = measurement_metric_identity(
-            (first_row.measurement, first_row.measurement_type)
-        )
         original_point_count = first_row.original_point_count
         downsampled = original_point_count > comparison.max_points_per_series
         points = [
             {
                 "time_hours": (
-                    (measurement.ts_utc - anchor_by_run[run_id]).total_seconds() / 3600
-                    if run_id in anchor_by_run and measurement.ts_utc is not None
-                    else measurement.time_hours
+                    (row.ts_utc - anchor_by_run[run_id]).total_seconds() / 3600
+                    if run_id in anchor_by_run and row.ts_utc is not None
+                    else row.time_hours
                 ),
-                "ts_utc": measurement.ts_utc,
-                "value": measurement.value_numeric,
-                "quality": measurement.quality,
+                "ts_utc": row.ts_utc,
+                "value": row.value_numeric,
+                "quality": row.quality,
             }
-            for measurement in (row.measurement for row in variable_rows)
+            for row in variable_rows
         ]
         points.sort(key=lambda point: point["time_hours"])
 
@@ -1718,8 +1712,8 @@ def compare_runs(
             RunComparisonSeries(
                 run_id=run_id,
                 variable_name=variable_name,
-                variable_display_name=first_identity.variable_display_name or variable_name,
-                unit=first_identity.unit,
+                variable_display_name=first_row.variable_display_name or variable_name,
+                unit=first_row.unit,
                 points=points,
                 point_count=len(variable_rows),
                 original_point_count=original_point_count,
@@ -1742,7 +1736,7 @@ def compare_runs(
             )
 
         if comparison.alignment == "absolute" and any(
-            row.measurement.ts_utc is None for row in variable_rows
+            row.ts_utc is None for row in variable_rows
         ):
             warnings.append(
                 _comparison_warning(
@@ -1756,7 +1750,7 @@ def compare_runs(
         if (
             comparison.event_anchor
             and run_id in anchor_by_run
-            and any(row.measurement.ts_utc is None for row in variable_rows)
+            and any(row.ts_utc is None for row in variable_rows)
         ):
             warnings.append(
                 _comparison_warning(
@@ -2062,23 +2056,19 @@ def get_run_data(
             )
 
     for row in selection.rows:
-        measurement = row.measurement
-        identity = measurement_metric_identity((measurement, row.measurement_type))
         var_name = row.variable_name
-        display_name = identity.variable_display_name
-        unit = identity.unit
 
         if var_name not in variables_dict:
             variables_dict[var_name] = {
                 "variable_name": var_name,
-                "variable_display_name": display_name or var_name,
-                "unit": unit,
+                "variable_display_name": row.variable_display_name or var_name,
+                "unit": row.unit,
                 "times": [],
                 "values": [],
                 "original_point_count": row.original_point_count,
             }
-        variables_dict[var_name]["times"].append(measurement.time_hours)
-        variables_dict[var_name]["values"].append(measurement.value_numeric)
+        variables_dict[var_name]["times"].append(row.time_hours)
+        variables_dict[var_name]["values"].append(row.value_numeric)
 
     variables: list[RunDataVariable] = []
     time_set: set[float] = set()

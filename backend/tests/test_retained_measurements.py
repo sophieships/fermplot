@@ -125,7 +125,7 @@ def test_postgresql_selector_matches_every_canonical_fixture_case(
                     end_hours=filters["end_hours"],
                 )
                 expected = case["expected"]
-                assert [str(row.measurement.id) for row in result.rows] == expected[
+                assert [str(row.measurement_id) for row in result.rows] == expected[
                     "retained_ids"
                 ], case["name"]
                 assert result.hydrated_measurement_count == expected["returned_point_count"]
@@ -196,7 +196,7 @@ def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
             finally:
                 event.remove(engine, "before_cursor_execute", observe_sql)
 
-        assert [row.measurement.id for row in result.rows] == endpoint_ids
+        assert [row.measurement_id for row in result.rows] == endpoint_ids
         assert result.series_metadata[0].plottable_count == 5
         assert result.hydrated_measurement_count == 2
         assert result.hydrated_measurement_count <= max_points
@@ -222,7 +222,7 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A 50k series transfers 100 entities while its sparse neighbor stays whole."""
+    """A 50k series transfers 100 projected rows and zero entities beside a whole neighbor."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
@@ -302,11 +302,13 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
             assert metadata[dense_code].plottable_count == 50_000
             assert metadata[sparse_code].plottable_count == 25
             assert result.hydrated_measurement_count == 125
-            assert len(loaded_measurements) == 125
+            # The selection transfers projected columns, so no persisted entity —
+            # and none of its JSONB metadata — crosses the driver boundary.
+            assert loaded_measurements == []
             hydrated = [
                 obj for obj in db.identity_map.values() if isinstance(obj, Measurement)
             ]
-            assert len(hydrated) == 125
+            assert hydrated == []
     finally:
         if listener_attached:
             event.remove(Measurement, "load", observe_load)
@@ -356,7 +358,7 @@ def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
 
     def observe_selector(*args, **kwargs):
         result = production_selector(*args, **kwargs)
-        observed_ids.append([str(row.measurement.id) for row in result.rows])
+        observed_ids.append([str(row.measurement_id) for row in result.rows])
         return result
 
     monkeypatch.setattr(runs_endpoint, "select_retained_measurements", observe_selector)
@@ -445,7 +447,7 @@ def test_comparison_phase_filters_before_selection_and_sql_exposes_the_predicate
                 phase_type="production",
             )
 
-        assert [row.measurement.id for row in result.rows] == ids[5:15]
+        assert [row.measurement_id for row in result.rows] == ids[5:15]
         assert result.series_metadata[0].plottable_count == 10
         retained_sql = next(sql for sql in statements if "WITH plot_measurements AS" in sql)
         plot_domain = retained_sql.split("ordered_plot_measurements AS", maxsplit=1)[0]
@@ -527,7 +529,7 @@ def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
 
     def observe_selector(*args, **kwargs):
         result = production_selector(*args, **kwargs)
-        observed_ids.extend(str(row.measurement.id) for row in result.rows)
+        observed_ids.extend(str(row.measurement_id) for row in result.rows)
         return result
 
     monkeypatch.setattr(runs_endpoint, "select_retained_measurements", observe_selector)
@@ -669,7 +671,7 @@ def test_legacy_metadata_only_metric_is_selected_by_the_shared_query(
     finally:
         engine.dispose()
 
-    assert [row.measurement.id for row in result.rows] == [measurement_id]
+    assert [row.measurement_id for row in result.rows] == [measurement_id]
     assert result.rows[0].variable_name == "bounded_legacy_metric"
     assert result.series_metadata[0].legacy_identity_count == 1
     assert result.series_metadata[0].plottable_count == 1

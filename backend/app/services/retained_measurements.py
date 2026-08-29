@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Sequence
 from uuid import UUID
 
@@ -18,11 +19,23 @@ from app.schemas.auth import Principal
 
 @dataclass(frozen=True)
 class RetainedMeasurementRow:
-    """One retained ORM entity and its pre-alignment series facts."""
+    """One retained measurement's projected columns and its pre-alignment series facts.
 
-    measurement: Measurement
-    measurement_type: MeasurementType | None
+    Only the columns both read paths actually publish are transferred. No
+    ``Measurement`` or ``MeasurementType`` entity is constructed, so the bytes
+    crossing the driver boundary are proportional to the response rather than to
+    the persisted row (including its JSONB ``measurement_metadata``).
+    """
+
+    measurement_id: UUID
+    run_id: str
     variable_name: str
+    variable_display_name: str
+    unit: str | None
+    time_hours: float
+    ts_utc: datetime | None
+    value_numeric: float
+    quality: str | None
     original_point_count: int
 
 
@@ -51,7 +64,7 @@ class RetainedMeasurementResult:
 
     @property
     def hydrated_measurement_count(self) -> int:
-        """Report the exact number of Measurement entities crossing into Python."""
+        """Report the exact number of measurement rows crossing into Python."""
         return len(self.rows)
 
 
@@ -135,6 +148,24 @@ def _domain_filters(
     return filters
 
 
+def _display_name_expression(variable_name):
+    """Public display name, matching `measurement_metric_identity`'s precedence.
+
+    `nullif` reproduces Python's truthiness fallback: an empty stored display name
+    or metric name falls through exactly as `"" or next` does in the ORM path.
+    """
+    return func.coalesce(
+        func.nullif(Measurement.measurement_metadata["variable_display_name"].astext, ""),
+        func.nullif(MeasurementType.name, ""),
+        variable_name,
+    )
+
+
+def _unit_expression():
+    """Unit symbol, read from measurement metadata exactly as the ORM path does."""
+    return Measurement.measurement_metadata["unit_symbol"].astext
+
+
 def _metadata_statement(filters):
     variable_name = metric_code_expression()
     usable_numeric = and_(
@@ -146,7 +177,7 @@ def _metadata_statement(filters):
         Measurement.time_hours.isnot(None),
         usable_numeric,
     )
-    unit = Measurement.measurement_metadata["unit_symbol"].astext
+    unit = _unit_expression()
     return (
         select(
             Measurement.run_id.label("run_id"),
@@ -288,11 +319,18 @@ def _retained_statement(filters, max_points: int):
 
     return (
         select(
-            Measurement,
-            MeasurementType,
+            retained.c.measurement_id,
+            retained.c.run_id,
             retained.c.variable_name,
+            _display_name_expression(retained.c.variable_name).label("variable_display_name"),
+            _unit_expression().label("unit"),
+            retained.c.time_hours,
+            Measurement.ts_utc,
+            Measurement.value_numeric,
+            Measurement.quality,
             retained.c.original_point_count,
         )
+        .select_from(Measurement)
         .join(retained, retained.c.measurement_id == Measurement.id)
         .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
         .order_by(
@@ -316,7 +354,7 @@ def select_retained_measurements(
     end_hours: float | None = None,
     phase_type: str | None = None,
 ) -> RetainedMeasurementResult:
-    """Select exact extrema IDs in PostgreSQL, then hydrate only retained entities."""
+    """Select exact extrema IDs in PostgreSQL, then transfer only retained columns."""
     if max_points < 2:
         raise ValueError("max_points must be at least 2")
 
@@ -354,14 +392,18 @@ def select_retained_measurements(
 
     rows = tuple(
         RetainedMeasurementRow(
-            measurement=measurement,
-            measurement_type=measurement_type,
-            variable_name=variable_name,
-            original_point_count=int(original_point_count),
+            measurement_id=row.measurement_id,
+            run_id=str(row.run_id),
+            variable_name=row.variable_name,
+            variable_display_name=row.variable_display_name,
+            unit=row.unit,
+            time_hours=row.time_hours,
+            ts_utc=row.ts_utc,
+            value_numeric=row.value_numeric,
+            quality=row.quality,
+            original_point_count=int(row.original_point_count),
         )
-        for measurement, measurement_type, variable_name, original_point_count in db.execute(
-            _retained_statement(filters, max_points)
-        ).all()
+        for row in db.execute(_retained_statement(filters, max_points))
     )
     return RetainedMeasurementResult(
         rows=rows,
