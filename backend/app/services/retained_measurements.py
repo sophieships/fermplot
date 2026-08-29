@@ -1,0 +1,370 @@
+"""Bounded PostgreSQL selection for plot-ready measurement series."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Sequence
+from uuid import UUID
+
+from sqlalchemy import Float, and_, cast, false, func, literal, or_, select, union_all
+from sqlalchemy.orm import Session
+
+from app.core.auth import workspace_enforcement_enabled
+from app.core.authorization import active_workspace
+from app.core.measurement_identity import metric_code_expression, metric_filter
+from app.models.domain import Measurement, MeasurementType, ProcessPhase
+from app.schemas.auth import Principal
+
+
+@dataclass(frozen=True)
+class RetainedMeasurementRow:
+    """One retained ORM entity and its pre-alignment series facts."""
+
+    measurement: Measurement
+    measurement_type: MeasurementType | None
+    variable_name: str
+    original_point_count: int
+
+
+@dataclass(frozen=True)
+class RetainedSeriesMetadata:
+    """Bounded aggregate metadata for one run/public-variable pair."""
+
+    run_id: str
+    variable_name: str
+    units: tuple[str, ...]
+    methods: tuple[str, ...]
+    bases: tuple[str, ...]
+    legacy_identity_count: int
+    missing_time_count: int
+    non_numeric_count: int
+    plottable_count: int
+
+
+@dataclass(frozen=True)
+class RetainedMeasurementResult:
+    """Rows and aggregates transferred by the shared bounded query seam."""
+
+    rows: tuple[RetainedMeasurementRow, ...]
+    series_metadata: tuple[RetainedSeriesMetadata, ...]
+    metadata_incomplete_counts: dict[str, int]
+
+    @property
+    def hydrated_measurement_count(self) -> int:
+        """Report the exact number of Measurement entities crossing into Python."""
+        return len(self.rows)
+
+
+def _phase_predicate(phase_type: str):
+    relative_match = or_(
+        and_(
+            ProcessPhase.start_time_hours.is_(None),
+            ProcessPhase.end_time_hours.is_(None),
+        ),
+        and_(
+            Measurement.time_hours.isnot(None),
+            or_(
+                ProcessPhase.start_time_hours.is_(None),
+                Measurement.time_hours >= ProcessPhase.start_time_hours,
+            ),
+            or_(
+                ProcessPhase.end_time_hours.is_(None),
+                Measurement.time_hours <= ProcessPhase.end_time_hours,
+            ),
+        ),
+    )
+    absolute_match = or_(
+        and_(
+            ProcessPhase.start_ts_utc.is_(None),
+            ProcessPhase.end_ts_utc.is_(None),
+        ),
+        and_(
+            Measurement.ts_utc.isnot(None),
+            or_(
+                ProcessPhase.start_ts_utc.is_(None),
+                Measurement.ts_utc >= ProcessPhase.start_ts_utc,
+            ),
+            or_(
+                ProcessPhase.end_ts_utc.is_(None),
+                Measurement.ts_utc <= ProcessPhase.end_ts_utc,
+            ),
+        ),
+    )
+    return select(literal(1)).where(
+        ProcessPhase.run_id == Measurement.run_id,
+        ProcessPhase.phase_type == phase_type,
+        relative_match,
+        absolute_match,
+    ).exists()
+
+
+def _domain_filters(
+    db: Session,
+    actor: Principal,
+    *,
+    run_ids: Sequence[str | UUID],
+    metric_codes: Sequence[str] | None,
+    qualities: Sequence[str] | None,
+    start_hours: float | None,
+    end_hours: float | None,
+    phase_type: str | None,
+):
+    filters = [Measurement.run_id.in_(run_ids)]
+    if workspace_enforcement_enabled():
+        filters.append(Measurement.workspace_id == active_workspace(actor).id)
+    if qualities is not None:
+        filters.append(Measurement.quality.in_(qualities))
+    if metric_codes is not None:
+        bindable_codes = [code for code in metric_codes if "\x00" not in code]
+        if bindable_codes:
+            type_ids = {
+                row.id
+                for row in db.execute(
+                    select(MeasurementType.id).where(MeasurementType.code.in_(bindable_codes))
+                )
+            }
+            filters.append(metric_filter(bindable_codes, type_ids))
+        else:
+            filters.append(false())
+    if start_hours is not None:
+        filters.append(Measurement.time_hours >= start_hours)
+    if end_hours is not None:
+        filters.append(Measurement.time_hours <= end_hours)
+    if phase_type is not None:
+        filters.append(_phase_predicate(phase_type))
+    return filters
+
+
+def _metadata_statement(filters):
+    variable_name = metric_code_expression()
+    usable_numeric = and_(
+        Measurement.value_numeric.isnot(None),
+        Measurement.value_numeric != cast(literal("NaN"), Float),
+    )
+    plottable = and_(
+        variable_name.isnot(None),
+        Measurement.time_hours.isnot(None),
+        usable_numeric,
+    )
+    unit = Measurement.measurement_metadata["unit_symbol"].astext
+    return (
+        select(
+            Measurement.run_id.label("run_id"),
+            variable_name.label("variable_name"),
+            func.array_agg(func.distinct(unit))
+            .filter(plottable, unit.isnot(None))
+            .label("units"),
+            func.array_agg(func.distinct(MeasurementType.method))
+            .filter(plottable, MeasurementType.method.isnot(None))
+            .label("methods"),
+            func.array_agg(func.distinct(MeasurementType.basis))
+            .filter(plottable, MeasurementType.basis.isnot(None))
+            .label("bases"),
+            func.count()
+            .filter(variable_name.is_(None))
+            .label("metadata_incomplete_count"),
+            func.count()
+            .filter(variable_name.isnot(None), MeasurementType.code.is_(None))
+            .label("legacy_identity_count"),
+            func.count()
+            .filter(variable_name.isnot(None), Measurement.time_hours.is_(None))
+            .label("missing_time_count"),
+            func.count()
+            .filter(
+                variable_name.isnot(None),
+                Measurement.time_hours.isnot(None),
+                or_(Measurement.value_numeric.is_(None), ~usable_numeric),
+            )
+            .label("non_numeric_count"),
+            func.count().filter(plottable).label("plottable_count"),
+        )
+        .select_from(Measurement)
+        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+        .where(*filters)
+        .group_by(Measurement.run_id, variable_name)
+        .order_by(Measurement.run_id, variable_name)
+    )
+
+
+def _retained_statement(filters, max_points: int):
+    variable_name = metric_code_expression()
+    plottable = (
+        select(
+            Measurement.id.label("measurement_id"),
+            Measurement.run_id.label("run_id"),
+            variable_name.label("variable_name"),
+            Measurement.time_hours.label("time_hours"),
+            Measurement.value_numeric.label("value_numeric"),
+        )
+        .select_from(Measurement)
+        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+        .where(
+            *filters,
+            variable_name.isnot(None),
+            Measurement.time_hours.isnot(None),
+            Measurement.value_numeric.isnot(None),
+            Measurement.value_numeric != cast(literal("NaN"), Float),
+        )
+        .cte("plot_measurements")
+    )
+    series_partition = (plottable.c.run_id, plottable.c.variable_name)
+    ordered = select(
+        plottable,
+        func.row_number()
+        .over(
+            partition_by=series_partition,
+            order_by=(plottable.c.time_hours, plottable.c.measurement_id),
+        )
+        .label("source_rank"),
+        func.count().over(partition_by=series_partition).label("original_point_count"),
+    ).cte("ordered_plot_measurements")
+
+    bucket_count = (max_points - 2) // 2
+    point_columns = (
+        "measurement_id",
+        "run_id",
+        "variable_name",
+        "time_hours",
+        "original_point_count",
+    )
+    retained_branches = [
+        select(*(ordered.c[name] for name in point_columns)).where(
+            ordered.c.original_point_count <= max_points
+        ),
+        select(*(ordered.c[name] for name in point_columns)).where(
+            ordered.c.original_point_count > max_points,
+            or_(
+                ordered.c.source_rank == 1,
+                ordered.c.source_rank == ordered.c.original_point_count,
+            ),
+        ),
+    ]
+    if bucket_count:
+        interior_count = ordered.c.original_point_count - 2
+        bucket = (
+            (
+                (ordered.c.source_rank - 1) * bucket_count
+                + interior_count
+                - 1
+            )
+            // interior_count
+            - 1
+        ).label("bucket")
+        bucketed = (
+            select(ordered, bucket)
+            .where(
+                ordered.c.original_point_count > max_points,
+                ordered.c.source_rank > 1,
+                ordered.c.source_rank < ordered.c.original_point_count,
+            )
+            .cte("bucketed_plot_measurements")
+        )
+        bucket_partition = (
+            bucketed.c.run_id,
+            bucketed.c.variable_name,
+            bucketed.c.bucket,
+        )
+        ranked = select(
+            bucketed,
+            func.row_number()
+            .over(
+                partition_by=bucket_partition,
+                order_by=(bucketed.c.value_numeric, bucketed.c.source_rank),
+            )
+            .label("min_rank"),
+            func.row_number()
+            .over(
+                partition_by=bucket_partition,
+                order_by=(bucketed.c.value_numeric.desc(), bucketed.c.source_rank),
+            )
+            .label("max_rank"),
+        ).cte("ranked_plot_measurements")
+        retained_branches.append(
+            select(*(ranked.c[name] for name in point_columns)).where(
+                or_(ranked.c.min_rank == 1, ranked.c.max_rank == 1)
+            )
+        )
+    retained = union_all(*retained_branches).cte("retained_plot_measurements")
+
+    return (
+        select(
+            Measurement,
+            MeasurementType,
+            retained.c.variable_name,
+            retained.c.original_point_count,
+        )
+        .join(retained, retained.c.measurement_id == Measurement.id)
+        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+        .order_by(
+            retained.c.run_id,
+            retained.c.variable_name,
+            retained.c.time_hours,
+            retained.c.measurement_id,
+        )
+    )
+
+
+def select_retained_measurements(
+    db: Session,
+    actor: Principal,
+    *,
+    run_ids: Sequence[str | UUID],
+    max_points: int,
+    metric_codes: Sequence[str] | None = None,
+    qualities: Sequence[str] | None = None,
+    start_hours: float | None = None,
+    end_hours: float | None = None,
+    phase_type: str | None = None,
+) -> RetainedMeasurementResult:
+    """Select exact extrema IDs in PostgreSQL, then hydrate only retained entities."""
+    if max_points < 2:
+        raise ValueError("max_points must be at least 2")
+
+    filters = _domain_filters(
+        db,
+        actor,
+        run_ids=run_ids,
+        metric_codes=metric_codes,
+        qualities=qualities,
+        start_hours=start_hours,
+        end_hours=end_hours,
+        phase_type=phase_type,
+    )
+    metadata_rows = db.execute(_metadata_statement(filters)).all()
+    series_metadata: list[RetainedSeriesMetadata] = []
+    metadata_incomplete_counts: dict[str, int] = {}
+    for row in metadata_rows:
+        run_id = str(row.run_id)
+        if row.variable_name is None:
+            metadata_incomplete_counts[run_id] = int(row.metadata_incomplete_count)
+            continue
+        series_metadata.append(
+            RetainedSeriesMetadata(
+                run_id=run_id,
+                variable_name=row.variable_name,
+                units=tuple(sorted(row.units or ())),
+                methods=tuple(sorted(row.methods or ())),
+                bases=tuple(sorted(row.bases or ())),
+                legacy_identity_count=int(row.legacy_identity_count),
+                missing_time_count=int(row.missing_time_count),
+                non_numeric_count=int(row.non_numeric_count),
+                plottable_count=int(row.plottable_count),
+            )
+        )
+
+    rows = tuple(
+        RetainedMeasurementRow(
+            measurement=measurement,
+            measurement_type=measurement_type,
+            variable_name=variable_name,
+            original_point_count=int(original_point_count),
+        )
+        for measurement, measurement_type, variable_name, original_point_count in db.execute(
+            _retained_statement(filters, max_points)
+        ).all()
+    )
+    return RetainedMeasurementResult(
+        rows=rows,
+        series_metadata=tuple(series_metadata),
+        metadata_incomplete_counts=metadata_incomplete_counts,
+    )

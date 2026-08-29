@@ -19,7 +19,6 @@ from sqlalchemy import (
     and_,
     case,
     cast,
-    false,
     func,
     literal,
     not_,
@@ -45,8 +44,6 @@ from app.core.measurement_identity import (
     measurement_metric_identity,
     metric_code_expression,
     metric_filter,
-    resolve_metric_type_ids,
-    split_measurement_type_row,
 )
 from app.core.performance import performance_phase
 from app.core.quality import parse_quality_filter
@@ -114,8 +111,8 @@ from app.services.audit_snapshots import (
 )
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
-from app.services.downsample import downsample_series
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
+from app.services.retained_measurements import select_retained_measurements
 from app.services.run_export import (
     BUNDLE_COMPONENTS,
     DEFAULT_COMPONENTS,
@@ -673,31 +670,6 @@ def _facet_value(field: str, value: str) -> str | float | int:
     return value
 
 
-def _downsample_rows(rows: list, max_points: int) -> tuple[list, bool, int]:
-    """Reduce a comparison series with the shared extrema-preserving downsampler.
-
-    Returns:
-        Tuple of (rows, downsampled, original_point_count).
-    """
-    # The helper works on (time, value) pairs, so row positions stand in for
-    # times: comparison rows are already sorted and the mapping is exact.
-    positions = [float(index) for index in range(len(rows))]
-    values = [split_measurement_type_row(row)[0].value_numeric for row in rows]
-    kept_positions, _, original_count = downsample_series(positions, values, max_points)
-    kept = [rows[int(position)] for position in kept_positions]
-    return kept, len(kept) < original_count, original_count
-
-
-def _row_variable_metadata(row) -> tuple[str | None, str | None, str | None]:
-    """Return variable identity from joined metric type with metadata fallback."""
-    identity = measurement_metric_identity(row)
-    return (
-        identity.variable_name,
-        identity.variable_display_name,
-        identity.unit,
-    )
-
-
 def _comparison_warning(
     code: AnalysisWarningCode,
     message: str,
@@ -763,38 +735,6 @@ def _no_curated_measurement_warnings(
         )
         for run_id in empty_run_ids
     ]
-
-
-def _measurement_in_phase(measurement: Measurement, phases: list[ProcessPhase]) -> bool:
-    if not phases:
-        return False
-    for phase in phases:
-        if not _value_in_phase_interval(
-            measurement.time_hours,
-            phase.start_time_hours,
-            phase.end_time_hours,
-        ):
-            continue
-        if not _value_in_phase_interval(
-            measurement.ts_utc,
-            phase.start_ts_utc,
-            phase.end_ts_utc,
-        ):
-            continue
-        return True
-    return False
-
-
-def _value_in_phase_interval(value, start, end) -> bool:
-    if start is None and end is None:
-        return True
-    if value is None:
-        return False
-    if start is not None and value < start:
-        return False
-    if end is not None and value > end:
-        return False
-    return True
 
 
 def _process_phase_read(phase: ProcessPhase) -> ProcessPhaseRead:
@@ -1570,31 +1510,17 @@ def compare_runs(
                     )
                 )
 
-    filters = [Measurement.run_id.in_(comparison.run_ids)]
-    if comparison.quality is not None:
-        filters.append(Measurement.quality.in_(comparison.quality))
-    if comparison.metrics is not None:
-        with performance_phase("db_fetch"):
-            type_ids = resolve_metric_type_ids(db, comparison.metrics)
-        filters.append(metric_filter(comparison.metrics, type_ids.values()))
-
     with performance_phase("db_fetch") as phase:
-        rows = (
-            scope_workspace_query(
-                db.query(Measurement, MeasurementType),
-                Measurement.workspace_id,
-                actor,
-            )
-            .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-            .filter(*filters)
-            .order_by(
-                Measurement.run_id,
-                metric_code_expression(),
-                Measurement.time_hours,
-            )
-            .all()
+        selection = select_retained_measurements(
+            db,
+            actor,
+            run_ids=comparison.run_ids,
+            max_points=comparison.max_points_per_series,
+            metric_codes=comparison.metrics,
+            qualities=comparison.quality,
+            phase_type=comparison.phase_filter,
         )
-        phase.annotate(measurement_row_count=len(rows))
+        phase.annotate(measurement_row_count=selection.hydrated_measurement_count)
 
     transformation = performance_phase("python_transform")
     grouped_rows: dict[tuple[str, str], list] = {}
@@ -1602,52 +1528,36 @@ def compare_runs(
     metric_units: dict[str, set[str]] = {}
     metric_run_ids: dict[str, set[str]] = {}
     run_index = {run_id: index for index, run_id in enumerate(comparison.run_ids)}
-    metadata_incomplete_counts: dict[str, int] = {}
+    metadata_incomplete_counts = selection.metadata_incomplete_counts
     legacy_metric_identity_counts: dict[tuple[str, str], int] = {}
     missing_time_counts: dict[tuple[str, str], int] = {}
     non_numeric_counts: dict[tuple[str, str], int] = {}
     metric_methods: dict[str, set[str]] = {}
     metric_bases: dict[str, set[str]] = {}
 
-    for row in rows:
-        measurement, metric = split_measurement_type_row(row)
-        run_id = str(measurement.run_id)
-        if comparison.phase_filter and not _measurement_in_phase(
-            measurement,
-            phases_by_run.get(run_id, []),
-        ):
-            continue
-        identity = measurement_metric_identity(row)
-        variable_name = identity.variable_name
-        display_name = identity.variable_display_name
-        unit = identity.unit
-        if variable_name is None or display_name is None:
-            metadata_incomplete_counts[run_id] = metadata_incomplete_counts.get(run_id, 0) + 1
-            continue
-        if identity.used_metadata_fallback:
-            key = (run_id, variable_name)
-            legacy_metric_identity_counts[key] = legacy_metric_identity_counts.get(key, 0) + 1
-        if measurement.time_hours is None:
-            key = (run_id, variable_name)
-            missing_time_counts[key] = missing_time_counts.get(key, 0) + 1
-            continue
-        if measurement.value_numeric is None:
-            key = (run_id, variable_name)
-            non_numeric_counts[key] = non_numeric_counts.get(key, 0) + 1
-            continue
+    for metadata in selection.series_metadata:
+        key = (metadata.run_id, metadata.variable_name)
+        if metadata.legacy_identity_count:
+            legacy_metric_identity_counts[key] = metadata.legacy_identity_count
+        if metadata.missing_time_count:
+            missing_time_counts[key] = metadata.missing_time_count
+        if metadata.non_numeric_count:
+            non_numeric_counts[key] = metadata.non_numeric_count
+        if metadata.plottable_count:
+            metric_run_ids.setdefault(metadata.variable_name, set()).add(metadata.run_id)
+            metric_units.setdefault(metadata.variable_name, set()).update(metadata.units)
+            metric_methods.setdefault(metadata.variable_name, set()).update(metadata.methods)
+            metric_bases.setdefault(metadata.variable_name, set()).update(metadata.bases)
 
+    for row in selection.rows:
+        measurement = row.measurement
+        run_id = str(measurement.run_id)
+        identity = measurement_metric_identity((measurement, row.measurement_type))
+        variable_name = row.variable_name
+        display_name = identity.variable_display_name
         key = (run_id, variable_name)
         grouped_rows.setdefault(key, []).append(row)
-        metric_display_names.setdefault(variable_name, display_name)
-        metric_run_ids.setdefault(variable_name, set()).add(run_id)
-        if unit is not None:
-            metric_units.setdefault(variable_name, set()).add(unit)
-        method = getattr(metric, "method", None)
-        if isinstance(method, str) and method:
-            metric_methods.setdefault(variable_name, set()).add(method)
-        basis = getattr(metric, "basis", None)
-        if isinstance(basis, str) and basis:
-            metric_bases.setdefault(variable_name, set()).add(basis)
+        metric_display_names.setdefault(variable_name, display_name or variable_name)
 
     for run_id, count in sorted(
         metadata_incomplete_counts.items(),
@@ -1783,15 +1693,12 @@ def compare_runs(
             item[0][1],
         ),
     ):
-        variable_rows = sorted(
-            variable_rows,
-            key=lambda row: split_measurement_type_row(row)[0].time_hours,
+        first_row = variable_rows[0]
+        first_identity = measurement_metric_identity(
+            (first_row.measurement, first_row.measurement_type)
         )
-        sampled_rows, downsampled, original_point_count = _downsample_rows(
-            variable_rows,
-            comparison.max_points_per_series,
-        )
-        _, display_name, unit = _row_variable_metadata(sampled_rows[0])
+        original_point_count = first_row.original_point_count
+        downsampled = original_point_count > comparison.max_points_per_series
         points = [
             {
                 "time_hours": (
@@ -1803,7 +1710,7 @@ def compare_runs(
                 "value": measurement.value_numeric,
                 "quality": measurement.quality,
             }
-            for measurement, _ in (split_measurement_type_row(row) for row in sampled_rows)
+            for measurement in (row.measurement for row in variable_rows)
         ]
         points.sort(key=lambda point: point["time_hours"])
 
@@ -1811,10 +1718,10 @@ def compare_runs(
             RunComparisonSeries(
                 run_id=run_id,
                 variable_name=variable_name,
-                variable_display_name=display_name or variable_name,
-                unit=unit,
+                variable_display_name=first_identity.variable_display_name or variable_name,
+                unit=first_identity.unit,
                 points=points,
-                point_count=len(sampled_rows),
+                point_count=len(variable_rows),
                 original_point_count=original_point_count,
                 downsampled=downsampled,
             )
@@ -1826,16 +1733,16 @@ def compare_runs(
                     AnalysisWarningCode.SERIES_DOWNSAMPLED,
                     f"Series '{variable_name}' for run '{run_id}' was "
                     f"downsampled from {original_point_count} to "
-                    f"{len(sampled_rows)} points.",
+                    f"{len(variable_rows)} points.",
                     run_id=run_id,
                     variable_name=variable_name,
-                    point_count=len(sampled_rows),
+                    point_count=len(variable_rows),
                     original_point_count=original_point_count,
                 )
             )
 
         if comparison.alignment == "absolute" and any(
-            split_measurement_type_row(row)[0].ts_utc is None for row in sampled_rows
+            row.measurement.ts_utc is None for row in variable_rows
         ):
             warnings.append(
                 _comparison_warning(
@@ -1849,7 +1756,7 @@ def compare_runs(
         if (
             comparison.event_anchor
             and run_id in anchor_by_run
-            and any(split_measurement_type_row(row)[0].ts_utc is None for row in sampled_rows)
+            and any(row.measurement.ts_utc is None for row in variable_rows)
         ):
             warnings.append(
                 _comparison_warning(
@@ -1874,7 +1781,7 @@ def compare_runs(
         if (run_id, variable_name) not in grouped_rows
     ]
     transformation.annotate(
-        input_row_count=len(rows),
+        input_row_count=selection.hydrated_measurement_count,
         output_series_count=len(series),
         output_point_count=sum(series_item.point_count for series_item in series),
     )
@@ -2127,60 +2034,39 @@ def get_run_data(
             detail="start_hours must be less than or equal to end_hours",
         )
 
-    filters = [Measurement.run_id == run_id]
-    if allowed_qualities is not None:
-        filters.append(Measurement.quality.in_(allowed_qualities))
-    if selected_metrics is not None:
-        bindable_metrics = [metric for metric in selected_metrics if "\x00" not in metric]
-        filters.append(
-            metric_code_expression().in_(bindable_metrics) if bindable_metrics else false()
-        )
-    if start_hours is not None:
-        filters.append(Measurement.time_hours >= start_hours)
-    if end_hours is not None:
-        filters.append(Measurement.time_hours <= end_hours)
-
     with performance_phase("db_fetch") as phase:
-        rows = (
-            scope_workspace_query(
-                db.query(Measurement, MeasurementType),
-                Measurement.workspace_id,
-                actor,
-            )
-            .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-            .filter(*filters)
-            .order_by(
-                metric_code_expression(),
-                Measurement.time_hours,
-                Measurement.id,
-            )
-            .all()
+        selection = select_retained_measurements(
+            db,
+            actor,
+            run_ids=[run_id],
+            max_points=max_points,
+            metric_codes=selected_metrics,
+            qualities=allowed_qualities,
+            start_hours=start_hours,
+            end_hours=end_hours,
         )
-        phase.annotate(row_count=len(rows))
+        phase.annotate(row_count=selection.hydrated_measurement_count)
 
     transformation = performance_phase("python_transform")
     variables_dict: dict = {}
 
-    for row in rows:
-        measurement, _ = split_measurement_type_row(row)
-        if measurement.time_hours is None or measurement.value_numeric is None:
-            continue
-
-        identity = measurement_metric_identity(row)
-        if identity.used_metadata_fallback:
+    for metadata in selection.series_metadata:
+        if metadata.legacy_identity_count:
             logger.warning(
                 "Using legacy metadata metric identity for run data measurement",
                 extra={
                     "run_id": run_id,
-                    "measurement_id": str(getattr(measurement, "id", "")),
-                    "variable_name": identity.variable_name,
+                    "row_count": metadata.legacy_identity_count,
+                    "variable_name": metadata.variable_name,
                 },
             )
-        var_name = identity.variable_name
+
+    for row in selection.rows:
+        measurement = row.measurement
+        identity = measurement_metric_identity((measurement, row.measurement_type))
+        var_name = row.variable_name
         display_name = identity.variable_display_name
         unit = identity.unit
-        if not var_name:
-            continue
 
         if var_name not in variables_dict:
             variables_dict[var_name] = {
@@ -2189,32 +2075,24 @@ def get_run_data(
                 "unit": unit,
                 "times": [],
                 "values": [],
+                "original_point_count": row.original_point_count,
             }
         variables_dict[var_name]["times"].append(measurement.time_hours)
         variables_dict[var_name]["values"].append(measurement.value_numeric)
 
-    # Each variable is decimated on its own axis: a sparsely sampled variable
-    # must not lose points just because another variable on the run is dense.
     variables: list[RunDataVariable] = []
     time_set: set[float] = set()
     for v in variables_dict.values():
-        kept_times, kept_values, original_count = downsample_series(
-            v["times"],
-            v["values"],
-            max_points,
-        )
-        if not kept_times:
-            continue
-        time_set.update(kept_times)
+        time_set.update(v["times"])
         variables.append(
             RunDataVariable(
                 variable_name=v["variable_name"],
                 variable_display_name=v["variable_display_name"],
                 unit=v["unit"],
-                times=kept_times,
-                values=kept_values,
-                original_point_count=original_count,
-                downsampled=original_count > len(kept_times),
+                times=v["times"],
+                values=v["values"],
+                original_point_count=v["original_point_count"],
+                downsampled=v["original_point_count"] > max_points,
             )
         )
 
@@ -2223,7 +2101,7 @@ def get_run_data(
 
     downsampled = any(variable.downsampled for variable in variables)
     transformation.annotate(
-        input_row_count=len(rows),
+        input_row_count=selection.hydrated_measurement_count,
         output_series_count=len(variables),
         output_point_count=sum(len(variable.times) for variable in variables),
     )

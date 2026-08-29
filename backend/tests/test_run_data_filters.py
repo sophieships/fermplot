@@ -199,7 +199,10 @@ def test_run_data_window_validation_and_inclusive_boundaries(
     assert equal_alpha["times"] == [2.0, 2.0]
     assert equal_alpha["values"] == [12.0, 13.0]
     assert equal_alpha["original_point_count"] == 2
-    assert _variables(closed.json())[seeded["alpha"]]["times"] == [1.0, 2.0, 2.0, 3.0]
+    closed_alpha = _variables(closed.json())[seeded["alpha"]]
+    assert closed_alpha["times"] == [1.0, 2.0, 2.0, 3.0]
+    assert closed_alpha["original_point_count"] == 4
+    assert closed_alpha["downsampled"] is False
     assert reversed_bounds.status_code == 422
     for response in invalid_bounds.values():
         assert response.status_code == 422

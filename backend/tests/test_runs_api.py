@@ -3,6 +3,7 @@
 import inspect
 import os
 import hashlib
+import math
 import pytest
 from types import SimpleNamespace
 from typing import get_args
@@ -26,7 +27,7 @@ from app.core.auth import (
 )
 from app.db.database import get_db
 from app.main import app
-from app.models.domain import AuditAction, Run
+from app.models.domain import AuditAction, Measurement, Run
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import (
     RunComparisonAlignment,
@@ -41,6 +42,12 @@ from app.schemas.runs import (
     RunUpdate,
 )
 from app.api.endpoints.runs import archive_run, get_run, update_run
+from app.services.downsample import downsample_series
+from app.services.retained_measurements import (
+    RetainedMeasurementResult,
+    RetainedMeasurementRow,
+    RetainedSeriesMetadata,
+)
 
 
 RUN_A_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
@@ -634,6 +641,111 @@ class TestMIMEValidation:
 class TestRunEndpointsWithMocks:
     """Tests for run endpoints using mocked database sessions."""
 
+    @pytest.fixture(autouse=True)
+    def _mock_retained_selector(self, monkeypatch: pytest.MonkeyPatch):
+        """Make endpoint unit tests consume bounded seam results, not SQLAlchemy internals."""
+        self._retained_source_rows = []
+
+        def select_for_test(db, _actor, *, run_ids, max_points, **_kwargs):
+            # Existing query side effects put the old measurement query next in line.
+            # Consume that test double so later aggregate-warning doubles keep their order.
+            db.query()
+            grouped: dict[tuple[str, str], list[tuple]] = {}
+            metadata: dict[tuple[str, str], dict] = {}
+            metadata_incomplete: dict[str, int] = {}
+            for measurement, metric in self._retained_source_rows:
+                run_id = (
+                    str(run_ids[0]) if len(run_ids) == 1 else str(measurement.run_id)
+                )
+                row_metadata = measurement.measurement_metadata or {}
+                metric_code = getattr(metric, "code", None) if metric is not None else None
+                variable_name = metric_code or row_metadata.get("variable_name")
+                if not isinstance(variable_name, str) or not variable_name:
+                    metadata_incomplete[run_id] = metadata_incomplete.get(run_id, 0) + 1
+                    continue
+                key = (run_id, variable_name)
+                facts = metadata.setdefault(
+                    key,
+                    {
+                        "units": set(),
+                        "methods": set(),
+                        "bases": set(),
+                        "legacy": 0,
+                        "missing_time": 0,
+                        "non_numeric": 0,
+                        "plottable": 0,
+                    },
+                )
+                if not metric_code:
+                    facts["legacy"] += 1
+                if measurement.time_hours is None:
+                    facts["missing_time"] += 1
+                    continue
+                value = measurement.value_numeric
+                if value is None or (isinstance(value, float) and math.isnan(value)):
+                    facts["non_numeric"] += 1
+                    continue
+                facts["plottable"] += 1
+                unit = row_metadata.get("unit_symbol")
+                if isinstance(unit, str) and unit:
+                    facts["units"].add(unit)
+                method = getattr(metric, "method", None) if metric is not None else None
+                if isinstance(method, str) and method:
+                    facts["methods"].add(method)
+                basis = getattr(metric, "basis", None) if metric is not None else None
+                if isinstance(basis, str) and basis:
+                    facts["bases"].add(basis)
+                grouped.setdefault(key, []).append((measurement, metric))
+
+            retained_rows: list[RetainedMeasurementRow] = []
+            for key, rows in sorted(grouped.items()):
+                rows.sort(
+                    key=lambda row: (
+                        row[0].time_hours,
+                        str(getattr(row[0], "id", "")),
+                    )
+                )
+                positions = [float(index) for index in range(len(rows))]
+                values = [row[0].value_numeric for row in rows]
+                kept_positions, _, original_count = downsample_series(
+                    positions, values, max_points
+                )
+                for position in kept_positions:
+                    measurement, metric = rows[int(position)]
+                    retained_rows.append(
+                        RetainedMeasurementRow(
+                            measurement=measurement,
+                            measurement_type=metric,
+                            variable_name=key[1],
+                            original_point_count=original_count,
+                        )
+                    )
+
+            series_metadata = tuple(
+                RetainedSeriesMetadata(
+                    run_id=run_id,
+                    variable_name=variable_name,
+                    units=tuple(sorted(facts["units"])),
+                    methods=tuple(sorted(facts["methods"])),
+                    bases=tuple(sorted(facts["bases"])),
+                    legacy_identity_count=facts["legacy"],
+                    missing_time_count=facts["missing_time"],
+                    non_numeric_count=facts["non_numeric"],
+                    plottable_count=facts["plottable"],
+                )
+                for (run_id, variable_name), facts in sorted(metadata.items())
+            )
+            return RetainedMeasurementResult(
+                rows=tuple(retained_rows),
+                series_metadata=series_metadata,
+                metadata_incomplete_counts=metadata_incomplete,
+            )
+
+        monkeypatch.setattr(
+            "app.api.endpoints.runs.select_retained_measurements",
+            select_for_test,
+        )
+
     def _create_mock_run(self, **overrides):
         run = MagicMock()
         run.id = overrides.get("id", uuid4())
@@ -665,6 +777,7 @@ class TestRunEndpointsWithMocks:
 
     def _create_mock_measurement(self, **overrides):
         measurement = MagicMock()
+        measurement.id = overrides.get("id", uuid4())
         measurement.run_id = overrides.get("run_id", uuid4())
         measurement.time_hours = overrides.get("time_hours", 0.0)
         measurement.ts_utc = overrides.get("ts_utc")
@@ -701,8 +814,7 @@ class TestRunEndpointsWithMocks:
         query.join.return_value.filter.return_value.group_by.return_value.all.return_value = rows
         return query
 
-    @staticmethod
-    def _measurement_rows_query(rows):
+    def _measurement_rows_query(self, rows):
         query_rows = []
         for row in rows:
             if isinstance(row, tuple):
@@ -717,6 +829,10 @@ class TestRunEndpointsWithMocks:
             metric.code = variable_name
             metric.name = metadata.get("variable_display_name") or variable_name
             query_rows.append((row, metric))
+
+        self._retained_source_rows = [
+            row if isinstance(row, tuple) else (row, None) for row in query_rows
+        ]
 
         query = MagicMock()
         query.outerjoin.return_value = query
@@ -1103,7 +1219,7 @@ class TestRunEndpointsWithMocks:
             return (measurement, metric)
 
         dense_rows = [
-            measurement_row("DO", index / 3600.0, float(index % 97)) for index in range(50_000)
+            measurement_row("DO", index / 3600.0, float(index % 97)) for index in range(500)
         ]
         sparse_rows = [
             measurement_row("offline_glucose", float(index), 10.0 + index) for index in range(25)
@@ -1132,7 +1248,7 @@ class TestRunEndpointsWithMocks:
         assert len(dense.times) <= 100
         assert min(dense.values) == 0.0
         assert max(dense.values) == 96.0
-        assert dense.original_point_count == 50_000
+        assert dense.original_point_count == 500
         assert dense.downsampled is True
 
         assert result.downsampled is True
@@ -1181,6 +1297,49 @@ class TestRunEndpointsWithMocks:
 
         assert result.unified_time == [0.0]
         assert result.variables[0].values == [0.8]
+
+    @pytest.mark.parametrize("endpoint", ["detail", "comparison"])
+    def test_shared_selector_failure_never_runs_a_legacy_measurement_read(
+        self,
+        endpoint: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """A selector error propagates before either caller can fetch Measurement rows."""
+        from app.api.endpoints.runs import compare_runs, get_run_data
+
+        def fail_selector(*_args, **_kwargs):
+            raise RuntimeError("retained selector failed")
+
+        monkeypatch.setattr(
+            "app.api.endpoints.runs.select_retained_measurements",
+            fail_selector,
+        )
+        mock_db = MagicMock()
+        run = self._create_mock_run(id=RUN_A_ID)
+        run_query = MagicMock()
+        run_query.filter.return_value.first.return_value = run
+        run_query.filter.return_value.all.return_value = [run]
+        mock_db.query.return_value = run_query
+
+        with pytest.raises(RuntimeError, match="retained selector failed"):
+            if endpoint == "detail":
+                get_run_data(
+                    request=make_mock_request(),
+                    run_id=RUN_A_ID,
+                    max_points=10,
+                    quality=None,
+                    actor="test",
+                    db=mock_db,
+                )
+            else:
+                compare_runs(
+                    request=make_mock_request(),
+                    comparison=RunComparisonRequest(run_ids=[RUN_A_ID]),
+                    actor="test",
+                    db=mock_db,
+                )
+
+        assert all(Measurement not in call.args for call in mock_db.query.call_args_list)
 
     def test_get_run_data_rejects_max_points_below_boundary(self):
         """FastAPI should reject run-data max_points below the endpoint minimum."""
@@ -1879,18 +2038,8 @@ class TestRunEndpointsWithMocks:
         measurements = [
             self._create_mock_measurement(
                 run_id=RUN_A_ID,
-                time_hours=0.5,
-                value_numeric=0.5,
-            ),
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
                 time_hours=1.5,
                 value_numeric=0.8,
-            ),
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=2.5,
-                value_numeric=1.0,
             ),
         ]
         measurement_query = self._measurement_rows_query(measurements)

@@ -1,0 +1,675 @@
+"""PostgreSQL contract coverage for bounded retained-measurement selection."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import Mock
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event, insert, text
+from sqlalchemy.orm import Session
+
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.main import app
+from app.models.domain import Measurement, MeasurementType, ProcessPhase, Run
+from app.schemas.auth import Principal, WorkspaceAccess
+from app.services.retained_measurements import select_retained_measurements
+
+
+CONTRACT_FIXTURE = (
+    Path(__file__).resolve().parents[2]
+    / "docs/contracts/fixtures/run-data-bounded-selection.json"
+)
+
+
+def _fixture_cases() -> list[dict]:
+    return json.loads(CONTRACT_FIXTURE.read_text())["cases"]
+
+
+def _actor(workspace_id: UUID = DEVELOPMENT_SANDBOX_ID) -> Principal:
+    return Principal(
+        id=uuid4(),
+        display_name="bounded-query-test",
+        principal_type="service",
+        roles=["viewer"],
+        active_workspace=WorkspaceAccess(
+            id=workspace_id,
+            slug="bounded-query-test",
+            name="Bounded Query Test",
+            role="viewer",
+        ),
+    )
+
+
+def _measurement(
+    *,
+    row: list,
+    run: Run,
+    metric: MeasurementType | None,
+    metadata_code: str | None = None,
+    ts_utc: datetime | None = None,
+) -> Measurement:
+    measurement_id, time_hours, value, quality = row
+    return Measurement(
+        id=UUID(measurement_id),
+        workspace_id=run.workspace_id,
+        run_id=run.id,
+        measurement_type_id=metric.id if metric is not None else None,
+        measurement_type_version=1 if metric is not None else None,
+        measurement_metadata=(
+            {
+                "variable_name": metadata_code,
+                "variable_display_name": f"Display {metadata_code}",
+                "unit_symbol": "AU",
+            }
+            if metadata_code is not None
+            else {"unit_symbol": "AU"}
+        ),
+        time_hours=time_hours,
+        ts_utc=ts_utc,
+        quality=quality,
+        value_numeric=float("nan") if value == "NaN" else value,
+        value_text="missing" if value is None else None,
+    )
+
+
+@pytest.mark.integration
+def test_postgresql_selector_matches_every_canonical_fixture_case(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """SQL returns the fixture's exact IDs/counts, including reverse UUID insertion."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            seeded: list[tuple[dict, Run, MeasurementType]] = []
+            for index, case in enumerate(_fixture_cases()):
+                metric = MeasurementType(
+                    id=uuid4(),
+                    code=f"bounded_fixture_{index}",
+                    name=case["name"],
+                    current_version=1,
+                )
+                run = Run(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    name=case["name"],
+                    status="completed",
+                )
+                db.add_all([metric, run])
+                db.flush()
+                db.add_all(
+                    _measurement(row=row, run=run, metric=metric) for row in case["rows"]
+                )
+                seeded.append((case, run, metric))
+            db.commit()
+
+            for case, run, metric in seeded:
+                filters = case["filters"]
+                result = select_retained_measurements(
+                    db,
+                    _actor(),
+                    run_ids=[run.id],
+                    max_points=case["max_points"],
+                    metric_codes=[metric.code],
+                    qualities=filters["quality"],
+                    start_hours=filters["start_hours"],
+                    end_hours=filters["end_hours"],
+                )
+                expected = case["expected"]
+                assert [str(row.measurement.id) for row in result.rows] == expected[
+                    "retained_ids"
+                ], case["name"]
+                assert result.hydrated_measurement_count == expected["returned_point_count"]
+                assert len(result.series_metadata) == 1
+                assert result.series_metadata[0].plottable_count == expected[
+                    "original_point_count"
+                ]
+                assert (
+                    result.series_metadata[0].plottable_count > case["max_points"]
+                ) is expected["downsampled"]
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("max_points", [2, 3])
+def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+    max_points: int,
+):
+    """M=2/3 over N=5 retains exact endpoints without an interior SQL branch."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    statements: list[str] = []
+
+    def observe_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(), code=f"bounded_endpoint_cap_{max_points}", name="Cap", current_version=1
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name=f"Endpoint cap {max_points}",
+                status="completed",
+            )
+            endpoint_ids = [
+                UUID("00000000-0000-0000-0000-000000000101"),
+                UUID("00000000-0000-0000-0000-000000000105"),
+            ]
+            rows = [
+                [str(endpoint_ids[0]), 0.0, 10.0, "good"],
+                ["00000000-0000-0000-0000-000000000102", 1.0, -100.0, "good"],
+                ["00000000-0000-0000-0000-000000000103", 2.0, 999.0, "good"],
+                ["00000000-0000-0000-0000-000000000104", 3.0, -999.0, "good"],
+                [str(endpoint_ids[1]), 4.0, 20.0, "good"],
+            ]
+            db.add_all([metric, run])
+            db.flush()
+            db.add_all(_measurement(row=row, run=run, metric=metric) for row in rows)
+            db.commit()
+
+            event.listen(engine, "before_cursor_execute", observe_sql)
+            try:
+                result = select_retained_measurements(
+                    db,
+                    _actor(),
+                    run_ids=[run.id],
+                    metric_codes=[metric.code],
+                    max_points=max_points,
+                )
+            finally:
+                event.remove(engine, "before_cursor_execute", observe_sql)
+
+        assert [row.measurement.id for row in result.rows] == endpoint_ids
+        assert result.series_metadata[0].plottable_count == 5
+        assert result.hydrated_measurement_count == 2
+        assert result.hydrated_measurement_count <= max_points
+        retained_sql = next(sql for sql in statements if "WITH plot_measurements AS" in sql)
+        assert "bucketed_plot_measurements" not in retained_sql
+        assert "ranked_plot_measurements" not in retained_sql
+    finally:
+        engine.dispose()
+
+
+def test_selector_rejects_max_points_below_two_before_query():
+    """The shared service boundary rejects an impossible cap without SQL."""
+    db = Mock(spec=Session)
+
+    with pytest.raises(ValueError, match="max_points must be at least 2"):
+        select_retained_measurements(db, _actor(), run_ids=[], max_points=1)
+
+    db.execute.assert_not_called()
+
+
+@pytest.mark.integration
+def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A 50k series transfers 100 entities while its sparse neighbor stays whole."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    loaded_measurements: list[UUID] = []
+    listener_attached = False
+
+    def observe_load(target: Measurement, _context) -> None:
+        loaded_measurements.append(target.id)
+
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            dense = MeasurementType(
+                id=uuid4(), code="bounded_dense_probe", name="Dense", current_version=1
+            )
+            sparse = MeasurementType(
+                id=uuid4(), code="bounded_sparse_assay", name="Sparse", current_version=1
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Bounded hydration probe",
+                status="completed",
+            )
+            db.add_all([dense, sparse, run])
+            db.flush()
+            common = {
+                "workspace_id": DEVELOPMENT_SANDBOX_ID,
+                "run_id": run.id,
+                "measurement_type_version": 1,
+                "quality": "good",
+            }
+            db.execute(
+                insert(Measurement),
+                [
+                    {
+                        **common,
+                        "id": uuid4(),
+                        "measurement_type_id": dense.id,
+                        "time_hours": index / 3600.0,
+                        "value_numeric": float(index % 997),
+                    }
+                    for index in range(50_000)
+                ]
+                + [
+                    {
+                        **common,
+                        "id": uuid4(),
+                        "measurement_type_id": sparse.id,
+                        "time_hours": float(index),
+                        "value_numeric": float(index),
+                    }
+                    for index in range(25)
+                ],
+            )
+            db.commit()
+            run_id = run.id
+            dense_code = dense.code
+            sparse_code = sparse.code
+
+        event.listen(Measurement, "load", observe_load)
+        listener_attached = True
+        with Session(engine) as db:
+            result = select_retained_measurements(
+                db,
+                _actor(),
+                run_ids=[run_id],
+                max_points=100,
+            )
+            by_metric: dict[str, list] = {}
+            for row in result.rows:
+                by_metric.setdefault(row.variable_name, []).append(row)
+            metadata = {item.variable_name: item for item in result.series_metadata}
+
+            assert len(by_metric[dense_code]) == 100
+            assert len(by_metric[sparse_code]) == 25
+            assert metadata[dense_code].plottable_count == 50_000
+            assert metadata[sparse_code].plottable_count == 25
+            assert result.hydrated_measurement_count == 125
+            assert len(loaded_measurements) == 125
+            hydrated = [
+                obj for obj in db.identity_map.values() if isinstance(obj, Measurement)
+            ]
+            assert len(hydrated) == 125
+    finally:
+        if listener_attached:
+            event.remove(Measurement, "load", observe_load)
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Run detail and comparison call the same selector and retain identical IDs."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    case = next(
+        case
+        for case in _fixture_cases()
+        if case["name"] == "equal_extrema_choose_earliest"
+    )
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(), code="bounded_shared_caller", name="Shared caller", current_version=1
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Shared retained selector",
+                status="completed",
+            )
+            db.add_all([metric, run])
+            db.flush()
+            db.add_all(_measurement(row=row, run=run, metric=metric) for row in case["rows"])
+            db.commit()
+            run_id = str(run.id)
+            metric_code = metric.code
+    finally:
+        engine.dispose()
+
+    from app.api.endpoints import runs as runs_endpoint
+
+    observed_ids: list[list[str]] = []
+    production_selector = runs_endpoint.select_retained_measurements
+
+    def observe_selector(*args, **kwargs):
+        result = production_selector(*args, **kwargs)
+        observed_ids.append([str(row.measurement.id) for row in result.rows])
+        return result
+
+    monkeypatch.setattr(runs_endpoint, "select_retained_measurements", observe_selector)
+    with TestClient(app) as client:
+        detail = client.get(
+            f"/api/runs/{run_id}/data",
+            params={"metrics": metric_code, "max_points": 10},
+        )
+        comparison = client.post(
+            "/api/runs/compare",
+            json={
+                "run_ids": [run_id],
+                "metrics": [metric_code],
+                "max_points_per_series": 10,
+            },
+        )
+
+    assert detail.status_code == comparison.status_code == 200
+    assert observed_ids == [case["expected"]["retained_ids"]] * 2
+    assert detail.json()["variables"][0]["original_point_count"] == 12
+    assert comparison.json()["series"][0]["original_point_count"] == 12
+
+
+@pytest.mark.integration
+def test_comparison_phase_filters_before_selection_and_sql_exposes_the_predicate(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The phase EXISTS predicate limits N before buckets, and is present in executed SQL."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    statements: list[str] = []
+    listener_attached = False
+
+    def observe_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(), code="bounded_phase_metric", name="Phase metric", current_version=1
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Phase before selection",
+                status="completed",
+            )
+            db.add_all([metric, run])
+            db.flush()
+            ids = [uuid4() for _ in range(20)]
+            db.add_all(
+                Measurement(
+                    id=measurement_id,
+                    workspace_id=run.workspace_id,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    time_hours=float(index),
+                    quality="good",
+                    value_numeric=float(index),
+                )
+                for index, measurement_id in enumerate(ids)
+            )
+            db.add(
+                ProcessPhase(
+                    id=uuid4(),
+                    run_id=run.id,
+                    phase_type="production",
+                    start_time_hours=5.0,
+                    end_time_hours=14.0,
+                )
+            )
+            db.commit()
+
+            event.listen(engine, "before_cursor_execute", observe_sql)
+            listener_attached = True
+            result = select_retained_measurements(
+                db,
+                _actor(),
+                run_ids=[run.id],
+                metric_codes=[metric.code],
+                max_points=10,
+                phase_type="production",
+            )
+
+        assert [row.measurement.id for row in result.rows] == ids[5:15]
+        assert result.series_metadata[0].plottable_count == 10
+        retained_sql = next(sql for sql in statements if "WITH plot_measurements AS" in sql)
+        plot_domain = retained_sql.split("ordered_plot_measurements AS", maxsplit=1)[0]
+        assert "measurements.workspace_id" in plot_domain
+        assert "measurements.run_id IN" in plot_domain
+        assert "process_phases.phase_type" in plot_domain
+        assert "EXISTS (SELECT" in plot_domain
+        assert "measurements.value_numeric" in plot_domain
+    finally:
+        if listener_attached:
+            event.remove(engine, "before_cursor_execute", observe_sql)
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Persisted time determines fixture IDs before reversed timestamps reorder output."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    case = next(
+        case
+        for case in _fixture_cases()
+        if case["name"] == "equal_extrema_choose_earliest"
+    )
+    engine = create_engine(guarded_database.database_url)
+    anchor = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    values_by_id = {row[0]: row[2] for row in case["rows"]}
+    aligned_by_id: dict[str, float] = {}
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(), code="bounded_event_order", name="Event order", current_version=1
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Persisted versus aligned order",
+                status="completed",
+            )
+            db.add_all([metric, run])
+            db.flush()
+            for row in case["rows"]:
+                aligned_hour = 100.0 - row[1]
+                aligned_by_id[row[0]] = aligned_hour
+                db.add(
+                    _measurement(
+                        row=row,
+                        run=run,
+                        metric=metric,
+                        ts_utc=anchor + timedelta(hours=aligned_hour),
+                    )
+                )
+            from app.models.domain import RunEvent
+
+            db.add(
+                RunEvent(
+                    id=uuid4(),
+                    run_id=run.id,
+                    event_type="inoculation",
+                    event_ts_utc=anchor,
+                    time_source="manual",
+                )
+            )
+            db.commit()
+            run_id = str(run.id)
+            metric_code = metric.code
+    finally:
+        engine.dispose()
+
+    from app.api.endpoints import runs as runs_endpoint
+
+    observed_ids: list[str] = []
+    production_selector = runs_endpoint.select_retained_measurements
+
+    def observe_selector(*args, **kwargs):
+        result = production_selector(*args, **kwargs)
+        observed_ids.extend(str(row.measurement.id) for row in result.rows)
+        return result
+
+    monkeypatch.setattr(runs_endpoint, "select_retained_measurements", observe_selector)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/runs/compare",
+            json={
+                "run_ids": [run_id],
+                "metrics": [metric_code],
+                "max_points_per_series": 10,
+                "event_anchor": "inoculation",
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    points = response.json()["series"][0]["points"]
+    retained_ids = case["expected"]["retained_ids"]
+    assert observed_ids == retained_ids
+    expected_in_aligned_order = sorted(retained_ids, key=aligned_by_id.__getitem__)
+    assert [point["time_hours"] for point in points] == [
+        aligned_by_id[measurement_id] for measurement_id in expected_in_aligned_order
+    ]
+    assert [point["value"] for point in points] == [
+        values_by_id[measurement_id] for measurement_id in expected_in_aligned_order
+    ]
+
+
+@pytest.mark.integration
+def test_omitted_metrics_preserves_discovered_missing_series(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A discovered metric on one run remains missing_series on the other run."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(), code="bounded_discovered", name="Discovered", current_version=1
+            )
+            runs = [
+                Run(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    name=f"Discovered {index}",
+                    status="completed",
+                )
+                for index in range(2)
+            ]
+            db.add_all([metric, *runs])
+            db.flush()
+            db.add(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=runs[0].id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    time_hours=0.0,
+                    quality="good",
+                    value_numeric=1.0,
+                )
+            )
+            db.commit()
+            run_ids = [str(run.id) for run in runs]
+            metric_code = metric.code
+    finally:
+        engine.dispose()
+
+    with TestClient(app) as client:
+        response = client.post("/api/runs/compare", json={"run_ids": run_ids})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["missing_series"] == [
+        {
+            "run_id": run_ids[1],
+                "variable_name": metric_code,
+            "reason": "no_numeric_measurements",
+        }
+    ]
+
+
+@pytest.mark.integration
+def test_legacy_metadata_only_metric_is_selected_by_the_shared_query(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The selector retains nullable-type legacy rows through metadata identity."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            db.execute(
+                text(
+                    "ALTER TABLE measurements "
+                    "ALTER COLUMN measurement_type_id DROP NOT NULL"
+                )
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Legacy retained identity",
+                status="completed",
+            )
+            db.add(run)
+            db.flush()
+            measurement_id = uuid4()
+            db.add(
+                Measurement(
+                    id=measurement_id,
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=run.id,
+                    measurement_type_id=None,
+                    measurement_type_version=None,
+                    measurement_metadata={
+                        "variable_name": "bounded_legacy_metric",
+                        "variable_display_name": "Bounded Legacy Metric",
+                        "unit_symbol": "AU",
+                    },
+                    time_hours=0.0,
+                    quality="good",
+                    value_numeric=7.0,
+                )
+            )
+            db.commit()
+
+            result = select_retained_measurements(
+                db,
+                _actor(),
+                run_ids=[run.id],
+                metric_codes=["bounded_legacy_metric"],
+                max_points=10,
+            )
+    finally:
+        engine.dispose()
+
+    assert [row.measurement.id for row in result.rows] == [measurement_id]
+    assert result.rows[0].variable_name == "bounded_legacy_metric"
+    assert result.series_metadata[0].legacy_identity_count == 1
+    assert result.series_metadata[0].plottable_count == 1

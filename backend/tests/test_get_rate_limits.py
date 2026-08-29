@@ -31,6 +31,11 @@ from app.models.domain import (
 )
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
+from app.services.retained_measurements import (
+    RetainedMeasurementResult,
+    RetainedMeasurementRow,
+    RetainedSeriesMetadata,
+)
 
 CURATION_RUN_ID = uuid4()
 # Run path ids must parse as UUIDs: the runs endpoints now reject a malformed id
@@ -193,8 +198,12 @@ def _build_runs_db() -> FakeDB:
     measurements = [
         (
             SimpleNamespace(
+                id=uuid4(),
+                run_id=run_id,
                 time_hours=0.0,
+                ts_utc=None,
                 value_numeric=0.8,
+                quality="good",
                 measurement_metadata={
                     "variable_name": "legacy_od600",
                     "variable_display_name": "OD600",
@@ -205,8 +214,12 @@ def _build_runs_db() -> FakeDB:
         ),
         (
             SimpleNamespace(
+                id=uuid4(),
+                run_id=run_id,
                 time_hours=1.0,
+                ts_utc=None,
                 value_numeric=1.2,
+                quality="good",
                 measurement_metadata={
                     "variable_name": "legacy_od600",
                     "variable_display_name": "OD600",
@@ -234,6 +247,41 @@ def _build_runs_db() -> FakeDB:
             RunEvent: FakeQuery(items=events),
         }
     )
+
+
+def _setup_runs(monkeypatch: pytest.MonkeyPatch, _tmp_path: Path) -> FakeDB:
+    db = _build_runs_db()
+    measurement_rows = db._query_map[(Measurement, MeasurementType)].all()
+    monkeypatch.setattr(
+        runs,
+        "select_retained_measurements",
+        lambda *_args, **_kwargs: RetainedMeasurementResult(
+            rows=tuple(
+                RetainedMeasurementRow(
+                    measurement=measurement,
+                    measurement_type=metric,
+                    variable_name=metric.code,
+                    original_point_count=len(measurement_rows),
+                )
+                for measurement, metric in measurement_rows
+            ),
+            series_metadata=(
+                RetainedSeriesMetadata(
+                    run_id=str(RATE_LIMIT_RUN_ID),
+                    variable_name="od600",
+                    units=("AU",),
+                    methods=(),
+                    bases=(),
+                    legacy_identity_count=0,
+                    missing_time_count=0,
+                    non_numeric_count=0,
+                    plottable_count=len(measurement_rows),
+                ),
+            ),
+            metadata_incomplete_counts={},
+        ),
+    )
+    return db
 
 
 def _build_metrics_db() -> FakeDB:
@@ -372,7 +420,7 @@ def _setup_docs_assets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 SETUPS = {
     "data": lambda monkeypatch, tmp_path: _build_data_db(),
-    "runs": lambda monkeypatch, tmp_path: _build_runs_db(),
+    "runs": _setup_runs,
     "metrics": lambda monkeypatch, tmp_path: _build_metrics_db(),
     "settings": lambda monkeypatch, tmp_path: _build_settings_db(),
     "ingestion": lambda monkeypatch, tmp_path: _build_ingestion_db(),
