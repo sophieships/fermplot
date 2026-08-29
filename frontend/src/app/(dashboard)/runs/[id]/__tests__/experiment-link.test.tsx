@@ -42,6 +42,7 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     id: runId,
     name: 'Run A',
     status: RunStatus.COMPLETED,
+    data_revision: '0',
     created_at: '2026-08-17T00:00:00Z',
     updated_at: '2026-08-17T00:00:00Z',
     run_metadata: {},

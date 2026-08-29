@@ -167,6 +167,7 @@ class TestRunSchemas:
             id=str(run_id),
             name="Test Run",
             status="completed",
+            data_revision=0,
             timezone="UTC",
             created_at=now,
         )
@@ -184,6 +185,7 @@ class TestRunSchemas:
             experiment_id=str(exp_id),
             description="A test run",
             status="running",
+            data_revision=0,
             timezone="America/New_York",
             run_start_ts_utc=now,
             metadata={"key": "value"},
@@ -276,6 +278,7 @@ class TestRunSchemas:
         response = RunDataResponse(
             run_id=str(run_id),
             run_name="Test Run",
+            data_revision=0,
             unified_time=[0.0, 1.0, 2.0],
             variables=[
                 RunDataVariable(
@@ -302,6 +305,7 @@ class TestRunSchemas:
         response = RunDataResponse(
             run_id=str(uuid4()),
             run_name="Test Run",
+            data_revision=0,
             unified_time=[0.0, 2.0],
             variables=[
                 RunDataVariable(
@@ -350,6 +354,7 @@ class TestRunSchemas:
             RunDataResponse(
                 run_id=str(uuid4()),
                 run_name="Test Run",
+                data_revision=0,
                 unified_time=[0.0, 2.0],
                 variables=[
                     RunDataVariable(
@@ -392,6 +397,7 @@ class TestRunSchemas:
             RunDataResponse(
                 run_id=str(uuid4()),
                 run_name="Test Run",
+                data_revision=0,
                 unified_time=[0.0, 1.0],
                 variables=[
                     RunDataVariable(
@@ -411,6 +417,7 @@ class TestRunSchemas:
                 RunDataResponse(
                     run_id=str(uuid4()),
                     run_name="Test Run",
+                    data_revision=0,
                     unified_time=unified_time,
                     variables=[],
                 )
@@ -474,6 +481,7 @@ class TestRunSchemas:
                 id=RUN_A_ID,
                 name="Run A",
                 status="completed",
+                data_revision=0,
                 created_at=datetime.now(timezone.utc),
                 seed=seed,
             )
@@ -494,6 +502,7 @@ class TestRunSchemas:
                 id=RUN_A_ID,
                 name="Run A",
                 status="completed",
+                data_revision=0,
                 created_at=datetime.now(timezone.utc),
                 **{field: value},
             )
@@ -764,6 +773,7 @@ class TestRunEndpointsWithMocks:
         run.id = overrides.get("id", uuid4())
         run.name = overrides.get("name", "Test Run")
         run.status = overrides.get("status", "completed")
+        run.data_revision = overrides.get("data_revision", 0)
         run.description = overrides.get("description", "Run description")
         run.timezone = overrides.get("timezone", "UTC")
         run.run_start_ts_utc = overrides.get("run_start_ts_utc", datetime.now(timezone.utc))
@@ -1400,8 +1410,8 @@ class TestRunEndpointsWithMocks:
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
-        run_a = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_b = self._create_mock_run(id=RUN_B_ID, name="Run B")
+        run_a = self._create_mock_run(id=RUN_A_ID, name="Run A", data_revision=7)
+        run_b = self._create_mock_run(id=RUN_B_ID, name="Run B", data_revision=11)
 
         run_query = MagicMock()
         run_query.filter.return_value.all.return_value = [run_b, run_a]
@@ -1477,6 +1487,11 @@ class TestRunEndpointsWithMocks:
         )
 
         assert [run.id for run in result.runs] == [RUN_A_ID, RUN_B_ID]
+        assert result.model_dump(mode="json")["input_revisions"] == [
+            {"run_id": RUN_A_ID, "data_revision": "7"},
+            {"run_id": RUN_B_ID, "data_revision": "11"},
+        ]
+        assert [run.data_revision for run in result.runs] == [7, 11]
         assert result.alignment.mode == "relative"
         assert result.alignment.x_field == "time_hours"
         assert result.alignment.interpolation == "none"
@@ -2342,6 +2357,7 @@ def _stored_run(**overrides):
         "name": "Fed-batch 12",
         "description": "Original description",
         "status": "completed",
+        "data_revision": 0,
         "timezone": "UTC",
         "run_start_ts_utc": now,
         "run_end_ts_utc": None,

@@ -9,12 +9,15 @@ export const DataRevisionSchema = z
   .refine(
     (value) =>
       value.length < POSTGRES_BIGINT_MAX_DECIMAL.length ||
-      (value.length === POSTGRES_BIGINT_MAX_DECIMAL.length &&
-        value <= POSTGRES_BIGINT_MAX_DECIMAL),
+      (value.length === POSTGRES_BIGINT_MAX_DECIMAL.length && value <= POSTGRES_BIGINT_MAX_DECIMAL),
     {
-    message: 'data_revision exceeds PostgreSQL BIGINT',
+      message: 'data_revision exceeds PostgreSQL BIGINT',
     }
   );
+export const RunDataRevisionSchema = z.object({
+  run_id: UuidSchema,
+  data_revision: DataRevisionSchema,
+});
 // Require timezone offset to prevent silent failures from mixed timezone/naive datetimes
 export const DatetimeSchema = z.string().datetime({ offset: true });
 

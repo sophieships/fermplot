@@ -17,6 +17,7 @@ function layoutFor(data: RunDataResponse) {
 
 const runData: RunDataResponse = {
   run_id: 'run-1',
+  data_revision: '0',
   run_name: 'Run 1',
   unified_time: [0, 1, 2],
   variables: [

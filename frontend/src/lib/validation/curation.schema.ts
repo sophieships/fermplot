@@ -1,10 +1,7 @@
 import { z } from 'zod';
-import { DataRevisionSchema, UuidSchema } from './common.schema';
+import { RunDataRevisionSchema, UuidSchema } from './common.schema';
 
-export const RunDataRevisionSchema = z.object({
-  run_id: UuidSchema,
-  data_revision: DataRevisionSchema,
-});
+export { RunDataRevisionSchema } from './common.schema';
 
 export const CurationActionTypeSchema = z.enum([
   'mark_invalid',

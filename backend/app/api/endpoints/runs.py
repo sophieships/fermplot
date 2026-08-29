@@ -114,7 +114,7 @@ from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.retained_measurements import select_retained_measurements
-from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_data_revisions import RunDataRevision, bump_run_data_revisions
 from app.services.run_export import (
     BUNDLE_COMPONENTS,
     DEFAULT_COMPONENTS,
@@ -464,6 +464,7 @@ def _run_summary_columns():
         Run.id.label("id"),
         Run.name.label("name"),
         Run.status.label("status"),
+        Run.data_revision.label("data_revision"),
         Run.timezone.label("timezone"),
         Run.run_start_ts_utc.label("run_start_ts_utc"),
         Run.run_end_ts_utc.label("run_end_ts_utc"),
@@ -533,6 +534,7 @@ def _run_summary_from_row(row) -> RunSummary:
         id=str(row.id),
         name=row.name,
         status=row.status,
+        data_revision=row.data_revision,
         timezone=row.timezone,
         run_start_ts_utc=row.run_start_ts_utc,
         run_end_ts_utc=row.run_end_ts_utc,
@@ -560,6 +562,7 @@ def _run_summary_from_model(run: Run) -> RunSummary:
         id=str(run.id),
         name=run.name,
         status=run.status,
+        data_revision=run.data_revision,
         timezone=run.timezone,
         run_start_ts_utc=run.run_start_ts_utc,
         run_end_ts_utc=run.run_end_ts_utc,
@@ -841,6 +844,7 @@ def _run_detail(run: Run) -> RunDetail:
         name=run.name,
         description=run.description,
         status=run.status,
+        data_revision=run.data_revision,
         timezone=run.timezone,
         run_start_ts_utc=run.run_start_ts_utc,
         run_end_ts_utc=run.run_end_ts_utc,
@@ -1814,6 +1818,13 @@ def compare_runs(
     with performance_phase("response_model_validation") as phase:
         response = RunComparisonResponse(
             request=comparison,
+            input_revisions=[
+                RunDataRevision(
+                    run_id=run.id,
+                    data_revision=run.data_revision,
+                )
+                for run in (runs_by_id[run_id] for run_id in comparison.run_ids)
+            ],
             alignment=RunComparisonAlignment(
                 mode=comparison.alignment,
                 x_field=(
@@ -2106,6 +2117,7 @@ def get_run_data(
         return RunDataResponse(
             run_id=str(run.id),
             run_name=run.name,
+            data_revision=run.data_revision,
             unified_time=unified_time,
             variables=variables,
             metadata=run.run_metadata,
