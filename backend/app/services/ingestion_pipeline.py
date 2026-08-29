@@ -1,5 +1,6 @@
 """Staged ingestion pipeline: raw -> normalized -> curated."""
 
+import hashlib
 import logging
 import os
 import time
@@ -14,6 +15,7 @@ from app.core.csv_processor import CSVProcessor
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
+    AssayResult,
     AuditAction,
     DataSource,
     IngestionJob,
@@ -140,6 +142,7 @@ class IngestionPipeline:
         )
 
         try:
+            self._reset_generation(job)
             self._step_intake(job, file_path, data_source)
             self._step_parse(job, file_path, data_source_id)
             self._step_normalize(job, data_source_id, timezone)
@@ -221,6 +224,7 @@ class IngestionPipeline:
         )
 
         try:
+            self._reset_generation(job)
             self._step_intake(job, file_path, data_source)
             self._step_assay_ingest(
                 job,
@@ -275,6 +279,7 @@ class IngestionPipeline:
                 before=before_snapshot,
                 after=self._job_audit_snapshot(job),
                 workspace_id=data_source.workspace_id,
+                idempotency_key=self._worker_event_key(job, "superseded"),
             )
             return job
         logger.info(
@@ -328,6 +333,7 @@ class IngestionPipeline:
             before=before_snapshot,
             after=running_snapshot,
             workspace_id=workspace_id,
+            idempotency_key=self._worker_event_key(job, "started"),
         )
         return job, running_snapshot
 
@@ -399,6 +405,7 @@ class IngestionPipeline:
             before=running_snapshot,
             after=self._job_audit_snapshot(job),
             workspace_id=self._job_workspace_id(job),
+            idempotency_key=self._worker_event_key(job, "completed"),
         )
 
     def _empty_ingestion_failure(
@@ -548,6 +555,7 @@ class IngestionPipeline:
                 before=running_snapshot,
                 after=self._job_audit_snapshot(job),
                 workspace_id=self._job_workspace_id(job),
+                idempotency_key=self._worker_event_key(job, "failed"),
             )
         except Exception:
             logger.error(
@@ -558,6 +566,40 @@ class IngestionPipeline:
             )
             if _is_strict():
                 raise
+
+    @staticmethod
+    def _worker_event_key(job: IngestionJob, event: str) -> str:
+        """Return the deterministic identity for one logical attempt event."""
+        prefix = f"{job.id}:{job.job_attempt or 0}:"
+        key = f"{prefix}{event}"
+        if len(key) <= 160:
+            return key
+        return f"{prefix}{hashlib.sha256(event.encode('utf-8')).hexdigest()}"
+
+    def _reset_generation(self, job: IngestionJob) -> None:
+        """Remove only artifacts owned by this incomplete generation."""
+        self._db.query(AssayResult).filter(
+            AssayResult.ingestion_job_id == job.id
+        ).delete(synchronize_session=False)
+        self._db.query(Sample).filter(Sample.ingestion_job_id == job.id).delete(
+            synchronize_session=False
+        )
+        self._db.query(Measurement).filter(
+            Measurement.ingestion_job_id == job.id
+        ).delete(synchronize_session=False)
+        self._db.query(MeasurementNormalized).filter(
+            MeasurementNormalized.job_id == job.id
+        ).delete(synchronize_session=False)
+        self._db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id).delete(
+            synchronize_session=False
+        )
+        details = job.step_details if isinstance(job.step_details, dict) else {}
+        job.step_details = {
+            key: value
+            for key, value in details.items()
+            if key in {"worker", "workspace_id"}
+        }
+        self._db.flush()
 
     # ------------------------------------------------------------------
     # Pipeline steps
@@ -1077,6 +1119,7 @@ class IngestionPipeline:
                         "unit_symbol": unit_symbol,
                     },
                     normalized_measurement_id=norm.id,
+                    ingestion_job_id=job.id,
                 )
             )
 
@@ -1162,6 +1205,10 @@ class IngestionPipeline:
                     source_type="csv_upload",
                     phase_label=sample_metadata.phase_label,
                     data_source_id=data_source_id,
+                    ingestion_job_id=job.id,
+                    audit_idempotency_key=self._worker_event_key(
+                        job, f"sample:{row.sample_code}"
+                    ),
                     operation="assay_ingest_sample",
                 )
                 samples_by_code[row.sample_code] = sample
@@ -1183,6 +1230,11 @@ class IngestionPipeline:
                 quality=row.quality,
                 result_metadata=result_metadata,
                 data_source_id=data_source_id,
+                ingestion_job_id=job.id,
+                audit_idempotency_key=self._worker_event_key(
+                    job,
+                    f"assay:{row.sample_code}:{row.analyte}",
+                ),
                 operation="assay_ingest_result",
             )
             result_count += 1
@@ -1263,9 +1315,10 @@ class IngestionPipeline:
         """Re-run the full pipeline for a data source, preserving confirmed mappings.
 
         Creates a new IngestionJob, verifies the retained source file is readable,
-        then deletes existing raw, normalized, and curated measurement rows for this
-        data source before rerunning all pipeline steps. Confirmed MetricMappings
-        are preserved; unconfirmed ones are deleted for re-resolution.
+        and builds a complete replacement generation while the prior canonical rows
+        remain visible. The prior raw, normalized, and curated rows are replaced only
+        after every new step succeeds in the same transaction. Confirmed
+        MetricMappings are preserved; unconfirmed ones are re-resolved.
 
         Args:
             data_source_id: UUID of the DataSource to reprocess.
@@ -1305,40 +1358,14 @@ class IngestionPipeline:
         )
 
         try:
+            self._reset_generation(job)
             self._step_intake(job, file_path, data_source)
-
-            # Delete existing curated Measurements linked via normalized_measurement_id
-            norm_ids = [
-                r[0]
-                for r in self._db.query(MeasurementNormalized.id)
-                .filter(MeasurementNormalized.data_source_id == data_source_id)
-                .all()
-            ]
-            if norm_ids:
-                self._db.query(Measurement).filter(
-                    Measurement.normalized_measurement_id.in_(norm_ids)
-                ).delete(synchronize_session="fetch")
-
-            # Delete existing normalized and raw rows
-            self._db.query(MeasurementNormalized).filter(
-                MeasurementNormalized.data_source_id == data_source_id
-            ).delete(synchronize_session="fetch")
-
-            self._db.query(MeasurementRaw).filter(
-                MeasurementRaw.data_source_id == data_source_id
-            ).delete(synchronize_session="fetch")
 
             # Delete unconfirmed metric mappings (preserve confirmed ones)
             self._db.query(MetricMapping).filter(
                 MetricMapping.data_source_id == data_source_id,
                 MetricMapping.is_confirmed.is_(False),
             ).delete(synchronize_session="fetch")
-
-            # Mark previous jobs as superseded after the retained file is readable.
-            self._db.query(IngestionJob).filter(
-                IngestionJob.data_source_id == data_source_id,
-                IngestionJob.id != job.id,
-            ).update({"status": "superseded", "error_message": None})
 
             self._db.flush()
 
@@ -1352,6 +1379,7 @@ class IngestionPipeline:
                 data_source_id,
                 resolved_workspace_id,
             )
+            self._replace_canonical_generation(job, data_source)
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             job.status = "failed"
@@ -1365,6 +1393,65 @@ class IngestionPipeline:
             raise
 
         return job
+
+    def _replace_canonical_generation(
+        self,
+        job: IngestionJob,
+        data_source: DataSource,
+    ) -> None:
+        """Replace older source generations only after the new one is complete."""
+        previous_job_ids = [
+            row[0]
+            for row in self._db.query(IngestionJob.id)
+            .filter(
+                IngestionJob.data_source_id == data_source.id,
+                IngestionJob.id != job.id,
+            )
+            .all()
+        ]
+        previous_norm_ids = [
+            row[0]
+            for row in self._db.query(MeasurementNormalized.id)
+            .filter(
+                MeasurementNormalized.data_source_id == data_source.id,
+                MeasurementNormalized.job_id != job.id,
+            )
+            .all()
+        ]
+        if previous_job_ids:
+            self._db.query(Measurement).filter(
+                Measurement.ingestion_job_id.in_(previous_job_ids)
+            ).delete(synchronize_session=False)
+        if previous_norm_ids:
+            self._db.query(Measurement).filter(
+                Measurement.normalized_measurement_id.in_(previous_norm_ids)
+            ).delete(synchronize_session=False)
+        self._db.query(MeasurementNormalized).filter(
+            MeasurementNormalized.data_source_id == data_source.id,
+            MeasurementNormalized.job_id != job.id,
+        ).delete(synchronize_session=False)
+        self._db.query(MeasurementRaw).filter(
+            MeasurementRaw.data_source_id == data_source.id,
+            MeasurementRaw.job_id != job.id,
+        ).delete(synchronize_session=False)
+        self._db.query(IngestionJob).filter(
+            IngestionJob.data_source_id == data_source.id,
+            IngestionJob.id != job.id,
+        ).update(
+            {
+                "status": "superseded",
+                "error_message": None,
+                "terminal_failure": False,
+                "lease_owner": None,
+                "lease_expires_at": None,
+                "heartbeat_at": None,
+            },
+            synchronize_session=False,
+        )
+        run = self._db.get(Run, data_source.run_id)
+        if run is not None:
+            refresh_run_temporal_boundaries(self._db, run, log=logger)
+        self._db.flush()
 
     def _find_completed_job(self, data_source: DataSource) -> IngestionJob | None:
         """Return existing completed job if checksum matches."""
