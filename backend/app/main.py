@@ -36,12 +36,16 @@ from app.api.endpoints import (
     users,
 )
 from app.core.auth import workspace_enforcement_enabled
+from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
 from app.core.origins import allowed_origins
 from app.core.mail import email_backend
 from app.core.passwords import warm_password_hasher
 from app.core.rate_limit import limiter
 from app.db.database import get_db
-from app.middleware import AuditContextMiddleware, TrustedOriginMiddleware
+from app.middleware import (
+    AuditContextMiddleware,
+    TrustedOriginMiddleware,
+)
 from app.services.curation_errors import (
     CurationConflictError,
     CurationError,
@@ -188,6 +192,8 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
 app.add_exception_handler(RequestValidationError, _validation_error_handler)
 app.add_exception_handler(CurationError, _curation_error_handler)
+if performance_timing_enabled():
+    app.add_middleware(PerformanceTimingMiddleware)
 app.add_middleware(AuditContextMiddleware)
 # Added before CORS so CORS stays outermost: a preflight OPTIONS is answered by
 # CORSMiddleware and never reaches this check, and a refused POST still carries

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.csv_processor import CSVProcessor
+from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
     AuditAction,
@@ -1378,7 +1379,12 @@ class IngestionPipeline:
     ) -> None:
         """Record step timing and details in the job."""
         elapsed = time.monotonic() - t0
-        step_info = {**details, "elapsed_seconds": round(elapsed, 4)}
+        step_info = {
+            **details,
+            "elapsed_seconds": round(elapsed, 4),
+        }
+        if performance_timing_enabled():
+            step_info.update(process_memory_bytes())
         if job.step_details is None:
             job.step_details = {}
         # SQLAlchemy JSONB mutation detection
