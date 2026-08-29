@@ -3,6 +3,8 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from sqlalchemy import BigInteger, CheckConstraint
+
 from app.models.domain import (
     AuditLog,
     AssayResult,
@@ -68,6 +70,21 @@ class TestRunModel:
         assert run.status == "completed"
         assert run.timezone == "America/New_York"
         assert run.run_metadata["source_file"] == "test.csv"
+
+    def test_data_revision_schema_contract(self):
+        """The model preserves the database-owned monotonic counter contract."""
+        column = Run.__table__.c.data_revision
+        constraint = next(
+            item
+            for item in Run.__table__.constraints
+            if isinstance(item, CheckConstraint)
+            and item.name == "chk_runs_data_revision_nonnegative"
+        )
+
+        assert isinstance(column.type, BigInteger)
+        assert column.nullable is False
+        assert str(column.server_default.arg) == "0"
+        assert str(constraint.sqltext) == "data_revision >= 0"
 
 
 class TestRunEventModel:

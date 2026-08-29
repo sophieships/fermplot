@@ -1467,6 +1467,7 @@ class Run(Base):
         run_start_ts_utc: Run start timestamp in UTC.
         run_end_ts_utc: Run end timestamp in UTC.
         run_metadata: JSONB for flexible metadata.
+        data_revision: Monotonic freshness identity for persisted scientific plot inputs.
         created_at: Timestamp of creation.
         updated_at: Timestamp of last modification.
     """
@@ -1474,6 +1475,10 @@ class Run(Base):
     __tablename__ = "runs"
     __table_args__ = (
         UniqueConstraint("id", "workspace_id", name="uq_runs_id_workspace"),
+        CheckConstraint(
+            "data_revision >= 0",
+            name="chk_runs_data_revision_nonnegative",
+        ),
         Index(
             "idx_runs_workspace_created_id",
             "workspace_id",
@@ -1541,6 +1546,7 @@ class Run(Base):
     run_start_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     run_end_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     run_metadata = Column("metadata", JSONB, nullable=True)
+    data_revision = Column(BigInteger, nullable=False, server_default=text("0"))
     created_at = Column(
         "created_at",
         TIMESTAMP(timezone=True),
