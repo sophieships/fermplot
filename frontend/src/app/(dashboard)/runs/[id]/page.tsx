@@ -26,8 +26,7 @@ function RunDetailContent() {
   const { principal } = useCurrentUser();
   const workspaceRole = principal?.active_workspace?.role;
 
-  const { run, loading, notFound, error, reload, setRun, dataRefreshKey, refreshData } =
-    useRunDetail(runId);
+  const { run, loading, notFound, error, reload, setRun, refreshData } = useRunDetail(runId);
   // Read on every tab now, not only Data: the same list is both the markers the panels
   // draw and the count the tab strip prints, and a count that only appears once the tab
   // has been opened is not a count.
@@ -86,7 +85,6 @@ function RunDetailContent() {
         activeTab={activeTab}
         onTabChange={selectTab}
         events={chartEvents}
-        dataRefreshKey={dataRefreshKey}
         onRunDataChanged={refreshData}
       />
     </PageContainer>

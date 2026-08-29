@@ -22,6 +22,7 @@ import {
 } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { Quality } from '@/lib/validation/common.schema';
+import type { DataRevision } from '@/lib/validation/common.schema';
 import type { MetricListItem } from '@/lib/validation/metrics.schema';
 
 const QUALITY_OPTIONS: Quality[] = ['good', 'suspect', 'bad'];
@@ -30,7 +31,7 @@ const METRICS_PAGE_LIMIT = 200;
 interface AssayEntryFormProps {
   runId: string;
   existingSamples: SampleRead[];
-  onCreated: () => void | Promise<void>;
+  onCreated: (dataRevision: DataRevision) => void | Promise<void>;
 }
 
 export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntryFormProps) {
@@ -141,10 +142,10 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
       setSubmitting(true);
       setError(null);
       const sampleId = await resolveSampleId();
-      await assayResultsAPI.create(sampleId, payload);
+      const created = await assayResultsAPI.create(sampleId, payload);
       resetValueFields();
       setMessage('Assay result saved.');
-      await onCreated();
+      await onCreated(created.data_revision);
     } catch (err) {
       logError(err, { runId, operation: 'submitAssay' });
       setError(getApiErrorMessage(err));

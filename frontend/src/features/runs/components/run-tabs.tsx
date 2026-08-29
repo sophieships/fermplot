@@ -11,6 +11,7 @@ import { OverviewTab } from '@/features/runs/components/overview-tab';
 import { useRunTabCounts } from '@/features/runs/hooks/use-run-tab-counts';
 import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
 import type { RunDetail, RunEventSummary } from '@/lib/validation/runs.schema';
+import type { DataRevision } from '@/lib/validation/common.schema';
 
 /**
  * Underline tabs, per Direction C: the rail is `--border`, the rest `--muted-foreground`,
@@ -36,9 +37,7 @@ interface RunTabsProps {
   onTabChange: (tab: RunTab) => void;
   /** The run's events; the Data tab draws them as markers on every panel. */
   events?: readonly RunEventSummary[];
-  /** Bumped when a curation or assay write changed what the Data tab would plot. */
-  dataRefreshKey: number;
-  onRunDataChanged: () => void;
+  onRunDataChanged: (dataRevision?: DataRevision) => void;
 }
 
 /**
@@ -60,14 +59,7 @@ function TabCount({ value }: { value: number | undefined }) {
  * plotting. The counts are what pays for that: the strip answers "how many" without being
  * opened.
  */
-export function RunTabs({
-  run,
-  activeTab,
-  onTabChange,
-  events,
-  dataRefreshKey,
-  onRunDataChanged,
-}: RunTabsProps) {
+export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged }: RunTabsProps) {
   const counts = useRunTabCounts(run.id);
 
   return (
@@ -115,9 +107,10 @@ export function RunTabs({
       <TabsContent value="data" className="mt-4 min-w-0">
         <DataTab
           runId={run.id}
-          refreshKey={dataRefreshKey}
+          dataRevision={run.data_revision}
           events={events}
           runStartTsUtc={run.run_start_ts_utc}
+          onDataRevisionObserved={onRunDataChanged}
         />
       </TabsContent>
       <TabsContent value="analysis" className="mt-4 min-w-0">

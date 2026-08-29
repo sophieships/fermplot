@@ -17,6 +17,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
     chart,
     footnote,
     groupId,
+    onZoomChange,
   }: {
     chart: {
       metricName: string;
@@ -30,6 +31,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
     };
     footnote: string;
     groupId: string;
+    onZoomChange?: (window: [number, number] | null) => void;
   }) => (
     <section
       data-testid="metric-panel"
@@ -38,10 +40,15 @@ vi.mock('@/components/charts/metric-panel', () => ({
       data-group={groupId}
       data-x-mode={chart.xMode}
       data-x-domain={chart.xDomain.join('-')}
-      data-band={chart.productionBand ? `${chart.productionBand.from}-${chart.productionBand.to}` : ''}
+      data-band={
+        chart.productionBand ? `${chart.productionBand.from}-${chart.productionBand.to}` : ''
+      }
       data-assays={chart.assayPoints.length}
     >
       {footnote}
+      <button type="button" onClick={() => onZoomChange?.([2, 8])}>
+        Zoom {chart.metricName}
+      </button>
     </section>
   ),
 }));
@@ -75,12 +82,48 @@ const RUN_ID = 'run-1';
 
 /** A process run: five Process-preset metrics, one offline assay, one calculated. */
 const variables = [
-  { variable_name: 'ph', variable_display_name: 'Acidity (pH)', unit: null, times: [0, 6, 12], values: [7.1, 7, 6.9] },
-  { variable_name: 'do', variable_display_name: 'Dissolved Oxygen', unit: '%', times: [0, 6, 12], values: [95, 60, 41] },
-  { variable_name: 'temperature', variable_display_name: 'Temperature', unit: 'C', times: [0, 6, 12], values: [37, 37, 37] },
-  { variable_name: 'agitation', variable_display_name: 'Agitation Rate', unit: 'RPM', times: [0, 6, 12], values: [95, 95, 135] },
-  { variable_name: 'vessel_weight', variable_display_name: 'Vessel Weight', unit: 'kg', times: [0, 6, 12], values: [1.7, 1.8, 1.9] },
-  { variable_name: 'od_600', variable_display_name: 'Optical Density (600nm)', unit: null, times: [0, 12], values: [0.4, 8.2] },
+  {
+    variable_name: 'ph',
+    variable_display_name: 'Acidity (pH)',
+    unit: null,
+    times: [0, 6, 12],
+    values: [7.1, 7, 6.9],
+  },
+  {
+    variable_name: 'do',
+    variable_display_name: 'Dissolved Oxygen',
+    unit: '%',
+    times: [0, 6, 12],
+    values: [95, 60, 41],
+  },
+  {
+    variable_name: 'temperature',
+    variable_display_name: 'Temperature',
+    unit: 'C',
+    times: [0, 6, 12],
+    values: [37, 37, 37],
+  },
+  {
+    variable_name: 'agitation',
+    variable_display_name: 'Agitation Rate',
+    unit: 'RPM',
+    times: [0, 6, 12],
+    values: [95, 95, 135],
+  },
+  {
+    variable_name: 'vessel_weight',
+    variable_display_name: 'Vessel Weight',
+    unit: 'kg',
+    times: [0, 6, 12],
+    values: [1.7, 1.8, 1.9],
+  },
+  {
+    variable_name: 'od_600',
+    variable_display_name: 'Optical Density (600nm)',
+    unit: null,
+    times: [0, 12],
+    values: [0.4, 8.2],
+  },
 ];
 
 const catalog = [
@@ -88,8 +131,16 @@ const catalog = [
   { code: 'do', display_name: 'Dissolved Oxygen', measurement_category: 'process_variable' },
   { code: 'temperature', display_name: 'Temperature', measurement_category: 'process_variable' },
   { code: 'agitation', display_name: 'Agitation Rate', measurement_category: 'process_variable' },
-  { code: 'vessel_weight', display_name: 'Vessel Weight', measurement_category: 'process_variable' },
-  { code: 'od_600', display_name: 'Optical Density (600nm)', measurement_category: 'offline_assay' },
+  {
+    code: 'vessel_weight',
+    display_name: 'Vessel Weight',
+    measurement_category: 'process_variable',
+  },
+  {
+    code: 'od_600',
+    display_name: 'Optical Density (600nm)',
+    measurement_category: 'offline_assay',
+  },
 ];
 
 const sample = { id: 'sample-1', sample_code: 'S-1', sample_time_hours: 6 };
@@ -148,7 +199,7 @@ function renderTab(props: Partial<Parameters<typeof DataTab>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <DataTab runId={RUN_ID} refreshKey={0} {...props} />
+      <DataTab runId={RUN_ID} dataRevision="0" {...props} />
     </QueryClientProvider>
   );
 }
@@ -178,7 +229,10 @@ beforeEach(() => {
     ],
     total: 2,
   } as never);
-  vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: catalog, total: catalog.length } as never);
+  vi.mocked(metricsAPI.list).mockResolvedValue({
+    metrics: catalog,
+    total: catalog.length,
+  } as never);
   vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
     items: [sample],
     total: 1,
@@ -215,7 +269,9 @@ describe('DataTab default view', () => {
     renderTab();
 
     const groups = new Set(
-      (await screen.findAllByTestId('metric-panel')).map((panel) => panel.getAttribute('data-group'))
+      (await screen.findAllByTestId('metric-panel')).map((panel) =>
+        panel.getAttribute('data-group')
+      )
     );
 
     expect(groups.size).toBe(1);
@@ -287,6 +343,57 @@ describe('DataTab panel footnotes', () => {
 });
 
 describe('DataTab controls', () => {
+  it('debounces a bounded selected-metric read and keeps the last chart visible', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockImplementation((_runId, params) => {
+      if (params?.start_hours !== undefined) return new Promise(() => undefined) as never;
+      return Promise.resolve(runData()) as never;
+    });
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Zoom Acidity (pH)' }));
+
+    await waitFor(() =>
+      expect(runsAPI.getData).toHaveBeenCalledWith(
+        RUN_ID,
+        expect.objectContaining({
+          rev: '0',
+          metrics: ['ph', 'do', 'temperature', 'agitation', 'vessel_weight'],
+          max_points: 1000,
+          start_hours: 2,
+          end_hours: 8,
+        }),
+        expect.objectContaining({ signal: expect.anything() })
+      )
+    );
+    expect(screen.getAllByTestId('metric-panel')).toHaveLength(5);
+    expect(screen.getByText('Updating the visible window…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset zoom' })).toBeInTheDocument();
+  });
+
+  it('aborts an obsolete bounded read when the reader resets the window', async () => {
+    state.search = 'preset=process';
+    let boundedSignal: AbortSignal | undefined;
+    vi.mocked(runsAPI.getData).mockImplementation((_runId, params, config) => {
+      if (params?.start_hours !== undefined) {
+        boundedSignal = config?.signal ?? undefined;
+        return new Promise(() => undefined) as never;
+      }
+      return Promise.resolve(runData()) as never;
+    });
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom Acidity (pH)' }));
+    await waitFor(() => expect(boundedSignal).toBeDefined());
+    await userEvent.click(screen.getByRole('button', { name: 'Reset zoom' }));
+
+    await waitFor(() => expect(boundedSignal?.aborted).toBe(true));
+    expect(screen.getAllByTestId('metric-panel')).toHaveLength(5);
+  });
+
   it('writes the preset to the URL and drops any hand-picked metrics', async () => {
     renderTab();
     await screen.findAllByTestId('metric-panel');
@@ -534,8 +641,10 @@ describe('DataTab assay overlay reads', () => {
 
     const view = renderTab();
     view.rerender(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <DataTab runId={RUN_ID} refreshKey={1} />
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <DataTab runId={RUN_ID} dataRevision="1" />
       </QueryClientProvider>
     );
 

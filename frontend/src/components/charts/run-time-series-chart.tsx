@@ -17,6 +17,7 @@ import { useChartTheme } from '@/lib/chart-theme';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
 import { RUN_CHART_HEIGHT_CLASS } from './run-chart-height';
 import { drawnAxes } from './run-time-series-layout';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
@@ -55,6 +56,7 @@ interface RunTimeSeriesChartProps {
   events?: readonly RunEventSummary[];
   /** The run's wall-clock start; without it an event cannot be placed on elapsed time. */
   runStartTsUtc?: string | null;
+  onZoomChange?: (window: ChartWindow | null) => void;
 }
 
 export function RunTimeSeriesChart({
@@ -64,10 +66,22 @@ export function RunTimeSeriesChart({
   samples,
   events,
   runStartTsUtc,
+  onZoomChange,
 }: RunTimeSeriesChartProps) {
   const theme = useChartTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
+  const zoomRef = useRef(onZoomChange);
+  zoomRef.current = onZoomChange;
+  const domain: ChartWindow = [
+    data.unified_time[0] ?? 0,
+    data.unified_time[data.unified_time.length - 1] ?? 0,
+  ];
+  const domainRef = useRef(domain);
+  domainRef.current = domain;
+  const eventsRef = useRef({
+    datazoom: (event: DataZoomEvent) => zoomRef.current?.(dataZoomWindow(event, domainRef.current)),
+  });
 
   // A width the option spends costs the user their zoom: echarts-for-react
   // deep-compares the option and calls setOption with notMerge, which snaps
@@ -129,6 +143,7 @@ export function RunTimeSeriesChart({
             echarts={echarts}
             option={option}
             notMerge={true}
+            onEvents={eventsRef.current}
             style={{ height: '100%', width: '100%' }}
           />
         </div>

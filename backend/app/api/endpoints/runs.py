@@ -2,6 +2,7 @@
 
 import logging
 import math
+import hashlib
 from dataclasses import dataclass
 from itertools import chain
 from datetime import datetime, timedelta, timezone
@@ -9,7 +10,7 @@ from collections.abc import Iterable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import (
     BigInteger,
@@ -114,7 +115,11 @@ from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.retained_measurements import select_retained_measurements
-from app.services.run_data_revisions import RunDataRevision, bump_run_data_revisions
+from app.services.run_data_revisions import (
+    RunDataRevision,
+    bump_run_data_revisions,
+    parse_data_revision_wire,
+)
 from app.services.run_export import (
     BUNDLE_COMPONENTS,
     DEFAULT_COMPONENTS,
@@ -125,6 +130,10 @@ from app.services.run_export import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+RUN_DATA_PRIVATE_VARY = "Authorization, Cookie, X-Workspace-ID"
+RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
+RUN_DATA_REVALIDATE_CACHE_CONTROL = "private, no-store"
+RUN_DETAIL_CACHE_CONTROL = "private, no-cache"
 # PostgreSQL sorts NaN as a value, while summary numerics require real-number semantics.
 SUMMARY_USABLE_NUMERIC_VALUE = and_(
     Measurement.value_numeric.isnot(None),
@@ -1867,11 +1876,25 @@ def compare_runs(
 def get_run(
     request: Request,
     run_id: str,
+    response: Response,
+    if_none_match: Annotated[str | None, Header()] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Get detailed information about a specific run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
+
+    identity = f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}".encode()
+    etag = f'"{hashlib.sha256(identity).hexdigest()}"'
+    cache_headers = {
+        "Cache-Control": RUN_DETAIL_CACHE_CONTROL,
+        "Vary": RUN_DATA_PRIVATE_VARY,
+        "ETag": etag,
+    }
+    if if_none_match == etag:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=cache_headers)
+    for name, value in cache_headers.items():
+        response.headers[name] = value
 
     return _run_detail(run)
 
@@ -2001,6 +2024,7 @@ def archive_run(
 def get_run_data(
     request: Request,
     run_id: str,
+    response: Response,
     max_points: int = Query(1000, ge=10, le=10000),
     quality: str | None = Query(None, description="Comma-separated quality values."),
     metrics: Annotated[
@@ -2009,12 +2033,46 @@ def get_run_data(
     ] = None,
     start_hours: Annotated[float | None, Query()] = None,
     end_hours: Annotated[float | None, Query()] = None,
+    rev: Annotated[
+        str | None,
+        Query(description="Exact canonical run data revision expected by this read."),
+    ] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
     """Get time-series data for a run."""
     with performance_phase("db_fetch"):
         run = _get_scoped_run_or_404(db, run_id, actor)
+
+    if rev is not None:
+        try:
+            requested_revision = parse_data_revision_wire(rev)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=str(exc),
+                headers={
+                    "Cache-Control": RUN_DATA_REVALIDATE_CACHE_CONTROL,
+                    "Vary": RUN_DATA_PRIVATE_VARY,
+                },
+            ) from exc
+        if requested_revision != run.data_revision:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "run_data_revision_mismatch",
+                    "current_data_revision": str(run.data_revision),
+                },
+                headers={
+                    "Cache-Control": RUN_DATA_REVALIDATE_CACHE_CONTROL,
+                    "Vary": RUN_DATA_PRIVATE_VARY,
+                },
+            )
+
+    response.headers["Cache-Control"] = (
+        RUN_DATA_IMMUTABLE_CACHE_CONTROL if rev is not None else RUN_DATA_REVALIDATE_CACHE_CONTROL
+    )
+    response.headers["Vary"] = RUN_DATA_PRIVATE_VARY
 
     try:
         allowed_qualities = parse_quality_filter(quality)

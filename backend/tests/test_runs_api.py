@@ -10,7 +10,7 @@ from typing import get_args
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 from datetime import datetime, timezone
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -47,6 +47,7 @@ from app.schemas.runs import (
 from app.api.endpoints.runs import archive_run, get_run, update_run
 from app.services.downsample import downsample_series
 from app.services.run_data_revisions import RunDataRevision
+from app.services.run_data_revisions import parse_data_revision_wire
 from app.services.retained_measurements import (
     RetainedMeasurementResult,
     RetainedMeasurementRow,
@@ -1079,7 +1080,12 @@ class TestRunEndpointsWithMocks:
         mock_db.query.return_value = mock_query
 
         with pytest.raises(HTTPException) as exc:
-            get_run(request=make_mock_request(), run_id=str(uuid4()), db=mock_db)
+            get_run(
+                request=make_mock_request(),
+                run_id=str(uuid4()),
+                response=Response(),
+                db=mock_db,
+            )
 
         assert exc.value.status_code == 404
 
@@ -1093,10 +1099,29 @@ class TestRunEndpointsWithMocks:
         mock_query.filter.return_value.first.return_value = mock_run
         mock_db.query.return_value = mock_query
 
-        result = get_run(request=make_mock_request(), run_id=str(mock_run.id), db=mock_db)
+        wire_response = Response()
+        result = get_run(
+            request=make_mock_request(),
+            run_id=str(mock_run.id),
+            response=wire_response,
+            db=mock_db,
+        )
 
         assert result.id == str(mock_run.id)
         assert result.run_metadata["source"] == "test"
+        assert wire_response.headers["cache-control"] == "private, no-cache"
+        assert wire_response.headers["etag"].startswith('"')
+
+        not_modified = get_run(
+            request=make_mock_request(),
+            run_id=str(mock_run.id),
+            response=Response(),
+            if_none_match=wire_response.headers["etag"],
+            db=mock_db,
+        )
+        assert isinstance(not_modified, Response)
+        assert not_modified.status_code == 304
+        assert not_modified.headers["etag"] == wire_response.headers["etag"]
 
     def test_get_run_data_aggregates_variables(self):
         """Should return aggregated time series data."""
@@ -1156,11 +1181,14 @@ class TestRunEndpointsWithMocks:
 
         mock_db.query.side_effect = [run_query, measurement_query]
 
+        wire_response = Response()
         result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
+            response=wire_response,
             max_points=1000,
             quality=None,
+            rev="0",
             actor="test",
             db=mock_db,
         )
@@ -1175,6 +1203,8 @@ class TestRunEndpointsWithMocks:
         assert variables["temperature"].original_point_count == 1
         assert result.downsampled is False
         assert result.downsample_method is None
+        assert wire_response.headers["cache-control"] == "private, max-age=31536000, immutable"
+        assert wire_response.headers["vary"] == "Authorization, Cookie, X-Workspace-ID"
 
     def test_get_run_data_downsamples_variables_with_unified_time(self):
         """Should downsample per-variable data to match truncated unified_time."""
@@ -1203,9 +1233,11 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
+        wire_response = Response()
         result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
+            response=wire_response,
             max_points=10,
             quality=None,
             actor="test",
@@ -1251,9 +1283,11 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(dense_rows + sparse_rows)
         mock_db.query.side_effect = [run_query, measurement_query]
 
+        wire_response = Response()
         result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
+            response=wire_response,
             max_points=100,
             quality=None,
             actor="test",
@@ -1309,9 +1343,11 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query(filtered_measurements)
         mock_db.query.side_effect = [run_query, measurement_query]
 
+        wire_response = Response()
         result = get_run_data(
             request=make_mock_request(),
             run_id=str(mock_run.id),
+            response=wire_response,
             max_points=1000,
             quality="good",
             actor="test",
@@ -1320,6 +1356,61 @@ class TestRunEndpointsWithMocks:
 
         assert result.unified_time == [0.0]
         assert result.variables[0].values == [0.8]
+        assert wire_response.headers["cache-control"] == "private, no-store"
+        assert wire_response.headers["vary"] == "Authorization, Cookie, X-Workspace-ID"
+
+    def test_get_run_data_rejects_a_stale_revision_before_measurement_selection(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """An old revision URL must never receive rows from the current revision."""
+        from app.api.endpoints.runs import get_run_data
+
+        mock_db = MagicMock()
+        mock_run = self._create_mock_run(data_revision=8)
+        run_query = MagicMock()
+        run_query.filter.return_value.first.return_value = mock_run
+        mock_db.query.return_value = run_query
+        selector = MagicMock()
+        monkeypatch.setattr("app.api.endpoints.runs.select_retained_measurements", selector)
+
+        with pytest.raises(HTTPException) as exc:
+            get_run_data(
+                request=make_mock_request(),
+                run_id=str(mock_run.id),
+                response=Response(),
+                max_points=1000,
+                quality=None,
+                rev="7",
+                actor="test",
+                db=mock_db,
+            )
+
+        assert exc.value.status_code == 409
+        assert exc.value.detail == {
+            "code": "run_data_revision_mismatch",
+            "current_data_revision": "8",
+        }
+        assert exc.value.headers == {
+            "Cache-Control": "private, no-store",
+            "Vary": "Authorization, Cookie, X-Workspace-ID",
+        }
+        selector.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "value",
+        ["", "+1", "-1", "01", "1.0", "1e2", "9223372036854775808"],
+    )
+    def test_revision_wire_parser_rejects_noncanonical_or_out_of_range_values(self, value):
+        with pytest.raises(ValueError):
+            parse_data_revision_wire(value)
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("0", 0), ("7", 7), ("9223372036854775807", 9223372036854775807)],
+    )
+    def test_revision_wire_parser_accepts_canonical_values(self, value, expected):
+        assert parse_data_revision_wire(value) == expected
 
     @pytest.mark.parametrize("endpoint", ["detail", "comparison"])
     def test_shared_selector_failure_never_runs_a_legacy_measurement_read(
@@ -1349,6 +1440,7 @@ class TestRunEndpointsWithMocks:
                 get_run_data(
                     request=make_mock_request(),
                     run_id=RUN_A_ID,
+                    response=Response(),
                     max_points=10,
                     quality=None,
                     actor="test",
@@ -2421,6 +2513,7 @@ def _read_run(db, actor, run_id):
     return handler(
         request=SimpleNamespace(),
         run_id=str(run_id),
+        response=Response(),
         actor=actor,
         db=db,
     )

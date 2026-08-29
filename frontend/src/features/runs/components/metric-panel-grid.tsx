@@ -2,6 +2,7 @@
 
 import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
+import type { ChartWindow } from '@/components/charts/chart-window';
 import { MetricPanel } from '@/components/charts/metric-panel';
 import type {
   MetricPanelAssayPoint,
@@ -10,10 +11,7 @@ import type {
 } from '@/components/charts/metric-panel-option';
 import type { RunEventMarker } from '@/components/charts/run-event-markers';
 import { Button } from '@/components/ui/button';
-import {
-  MetricHoverCard,
-  type MetricHoverRow,
-} from '@/features/runs/components/metric-hover-card';
+import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import { valueAtHours } from '@/features/runs/lib/run-panel-data';
 
@@ -40,6 +38,7 @@ interface MetricPanelGridProps {
   onExportPanel: (slot: number) => void;
   /** Absent while the table sheet has nothing to show; the menu item disables itself. */
   onViewAsTable?: (slot: number) => void;
+  onZoomChange?: (window: ChartWindow | null) => void;
 }
 
 /** The hover card's own width, and the margin it keeps from the grid's edges. */
@@ -62,8 +61,7 @@ const HOVER_CARD_OFFSET_PX = 12;
  * draws three in. The numbers are the widths at which three and two panels stay at or
  * above the design's 313px plot, not the widths of the page.
  */
-export const PANEL_GRID_CLASS =
-  'grid gap-4 grid-cols-1 @[700px]:grid-cols-2 @[1080px]:grid-cols-3';
+export const PANEL_GRID_CLASS = 'grid gap-4 grid-cols-1 @[700px]:grid-cols-2 @[1080px]:grid-cols-3';
 
 /**
  * The panel grid, and the one cursor that runs across all of it.
@@ -83,6 +81,7 @@ export function MetricPanelGrid({
   slotColor,
   onExportPanel,
   onViewAsTable,
+  onZoomChange,
 }: MetricPanelGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
@@ -159,9 +158,7 @@ export function MetricPanelGrid({
           // An offline metric has no curve; its nearest recorded value is an assay point,
           // and that one does carry a quality flag.
           const assay =
-            panel.points.length === 0
-              ? nearestAssay(panel.assayPoints, cursorHours)
-              : undefined;
+            panel.points.length === 0 ? nearestAssay(panel.assayPoints, cursorHours) : undefined;
           return {
             code: panel.code,
             name: panel.name,
@@ -174,6 +171,7 @@ export function MetricPanelGrid({
 
   return (
     <div className="@container">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: pointer tracking positions a decorative hover card; every chart remains keyboard-readable by name. */}
       <div
         ref={containerRef}
         className="relative"
@@ -189,18 +187,13 @@ export function MetricPanelGrid({
             <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
             <span>
               <b className="font-medium">
-                {failedCount} of {panels.length}{' '}
-                {panels.length === 1 ? 'panel' : 'panels'} failed to draw.
+                {failedCount} of {panels.length} {panels.length === 1 ? 'panel' : 'panels'} failed
+                to draw.
               </b>{' '}
               The rest are current.
             </span>
             <span className="flex-1" />
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-error"
-              onClick={retryFailed}
-            >
+            <Button variant="ghost" size="sm" className="text-error" onClick={retryFailed}>
               <IconRefresh aria-hidden="true" />
               Retry {failedCount === 1 ? 'failed panel' : 'failed panels'}
             </Button>
@@ -224,6 +217,7 @@ export function MetricPanelGrid({
                 footnote={panel.footnote}
                 chart={charts[slot]}
                 onCursorChange={setCursorHours}
+                onZoomChange={onZoomChange}
                 onExportPng={() => onExportPanel(slot)}
                 onViewAsTable={onViewAsTable && (() => onViewAsTable(slot))}
               />

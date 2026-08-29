@@ -1,3 +1,4 @@
+import type { DataRevision } from '@/lib/validation/common.schema';
 import {
   type ParsedRunComparisonRequest,
   type ProcessPhaseListResponse,
@@ -96,6 +97,8 @@ export interface RunsSummaryParams {
 }
 
 export interface RunDataParams {
+  /** Exact canonical scientific revision expected by this read. */
+  rev?: DataRevision;
   max_points?: number;
   quality?: string;
   /** Exact public metric identifiers, serialized as repeated `metrics` keys. */
@@ -155,6 +158,16 @@ export const runsAPI = {
       ...config,
       schema: RunDetailSchema,
     }),
+
+  getConditional: (runId: string, etag?: string, config: RequestConfig = {}) => {
+    const headers = new Headers(config.headers);
+    if (etag) headers.set('If-None-Match', etag);
+    return apiClient.getConditional<RunDetail>(`/runs/${encodeURIComponent(runId)}`, {
+      ...config,
+      headers,
+      schema: RunDetailSchema,
+    });
+  },
 
   getData: (runId: string, params?: RunDataParams, config: RequestConfig = {}) =>
     apiClient.get<RunDataResponse>(`/runs/${encodeURIComponent(runId)}/data`, {

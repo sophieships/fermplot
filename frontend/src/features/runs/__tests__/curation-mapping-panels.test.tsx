@@ -106,6 +106,7 @@ const curationAction = {
   reversed_by_action_id: null,
   created_at: '2026-05-10T00:00:00Z',
   updated_at: '2026-05-10T00:00:00Z',
+  run_data_revisions: [{ run_id: runId, data_revision: '7' }],
 };
 
 async function selectCurationAction(action: string) {
@@ -162,7 +163,7 @@ describe('CurationPanel', () => {
       measurement_ids: [measurementId],
       reason: 'Review point',
     });
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
 
   it.each([
@@ -184,7 +185,7 @@ describe('CurationPanel', () => {
       measurement_ids: [measurementId],
       reason: 'Review point',
     });
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
 
   it('routes deviation notes with note text and optional reason', async () => {
@@ -205,7 +206,8 @@ describe('CurationPanel', () => {
       note: 'Fed-batch deviation observed',
       reason: 'Deviation review',
     });
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText('Curation action applied.')).toBeInTheDocument());
+    expect(onRunDataChanged).not.toHaveBeenCalled();
   });
 
   it('reverses an applied curation action from history', async () => {
@@ -228,7 +230,7 @@ describe('CurationPanel', () => {
     expect(curationAPI.reverseAction).toHaveBeenCalledWith(curationAction.id, {
       reason: 'Entered on wrong row',
     });
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
 
   it('keeps value edits behind an explicit confirmation dialog', async () => {
@@ -248,7 +250,7 @@ describe('CurationPanel', () => {
       reason: 'Calibration correction',
       value_numeric: 42.5,
     });
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
 
   it('rejects empty numeric value edits before calling the API', async () => {

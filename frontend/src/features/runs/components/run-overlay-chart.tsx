@@ -1,13 +1,18 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import type { ChartWindow } from '@/components/charts/chart-window';
 import { RUN_CHART_HEIGHT_CLASS } from '@/components/charts/run-chart-height';
 import { Skeleton } from '@/components/ui/skeleton';
 import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import { overlayAxisGroup } from '@/features/runs/lib/run-panel-data';
 import { formatUnitSymbol } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse, RunDataVariable, RunEventSummary } from '@/lib/validation/runs.schema';
+import type {
+  RunDataResponse,
+  RunDataVariable,
+  RunEventSummary,
+} from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 
 // ECharts is 219 kB of the /runs/[id] first load; Overlay is the exception mode, so its
@@ -26,6 +31,7 @@ interface RunOverlayChartProps {
   events?: readonly RunEventSummary[];
   runStartTsUtc?: string | null;
   slotColor: (slot: number) => string;
+  onZoomChange?: (window: ChartWindow | null) => void;
 }
 
 /** Left, then right. A third scale in the gutter is what the panel grid replaced. */
@@ -48,6 +54,7 @@ export function RunOverlayChart({
   events,
   runStartTsUtc,
   slotColor,
+  onZoomChange,
 }: RunOverlayChartProps) {
   const { axes, leftBehind } = overlayAxisGroup(variables);
   // Every selected variable stays in `data.variables`, in chip order, because that index
@@ -83,7 +90,9 @@ export function RunOverlayChart({
               style={{ backgroundColor: slotColor(variables.indexOf(group[0])) }}
             />
             {group
-              .map((variable) => metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null))
+              .map((variable) =>
+                metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null)
+              )
               .join(', ')}
             {group[0]?.unit && (
               <span className="font-mono text-muted-foreground">
@@ -101,6 +110,7 @@ export function RunOverlayChart({
         samples={samples}
         events={events}
         runStartTsUtc={runStartTsUtc}
+        onZoomChange={onZoomChange}
       />
       <p className="mt-1.5 text-xs text-muted-foreground">
         Overlay plots one axis group — two y-axes maximum.

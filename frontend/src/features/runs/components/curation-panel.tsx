@@ -33,13 +33,24 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { curationAPI } from '@/lib/api/endpoints/curation';
-import type { CurationAction } from '@/lib/validation/curation.schema';
+import type { DataRevision } from '@/lib/validation/common.schema';
+import type {
+  CurationAction,
+  CurationMutationResponse,
+} from '@/lib/validation/curation.schema';
 
 type CurationMode = 'mark_invalid' | 'mark_suspect' | 'restore_quality' | 'add_deviation_note';
 
 interface CurationPanelProps {
   runId: string;
-  onRunDataChanged: () => void;
+  onRunDataChanged: (dataRevision?: DataRevision) => void;
+}
+
+function mutationRevision(
+  response: CurationMutationResponse,
+  runId: string
+): DataRevision | undefined {
+  return response.run_data_revisions?.find((entry) => entry.run_id === runId)?.data_revision;
 }
 
 function splitMeasurementIds(value: string): string[] {
@@ -181,14 +192,14 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   }, [load]);
 
   const finishMutation = useCallback(
-    async (successMessage: string) => {
+    async (successMessage: string, dataRevision?: DataRevision) => {
       setMessage(successMessage);
       setMeasurementIds('');
       setReason('');
       setNote('');
       try {
         await load();
-        onRunDataChanged();
+        if (dataRevision) onRunDataChanged(dataRevision);
       } catch {
         setError('Data may be stale; please refresh.');
       }
@@ -211,12 +222,13 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       setSubmitting(true);
       setError(null);
       const payload = { measurement_ids: ids, reason: reason.trim() };
+      let result: CurationMutationResponse | null = null;
       if (mode === 'mark_invalid') {
-        await curationAPI.markInvalid(payload);
+        result = await curationAPI.markInvalid(payload);
       } else if (mode === 'mark_suspect') {
-        await curationAPI.markSuspect(payload);
+        result = await curationAPI.markSuspect(payload);
       } else if (mode === 'restore_quality') {
-        await curationAPI.restoreQuality(payload);
+        result = await curationAPI.restoreQuality(payload);
       } else {
         await curationAPI.addDeviationNote({
           measurement_ids: ids,
@@ -224,7 +236,10 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
           note: note.trim(),
         });
       }
-      await finishMutation('Curation action applied.');
+      await finishMutation(
+        'Curation action applied.',
+        result ? mutationRevision(result, runId) : undefined
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Curation action failed');
     } finally {
@@ -248,7 +263,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     try {
       setSubmitting(true);
       setError(null);
-      await curationAPI.editValue(editMeasurementId.trim(), {
+      const result = await curationAPI.editValue(editMeasurementId.trim(), {
         reason: editReason.trim(),
         value_numeric: numericValue,
       });
@@ -256,7 +271,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       setEditMeasurementId('');
       setEditReason('');
       setEditValue('');
-      await finishMutation('Value edit applied.');
+      await finishMutation('Value edit applied.', mutationRevision(result, runId));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Value edit failed');
     } finally {
@@ -268,8 +283,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     try {
       setSubmitting(true);
       setError(null);
-      await curationAPI.reverseAction(actionId, { reason });
-      await finishMutation('Curation action reversed.');
+      const result = await curationAPI.reverseAction(actionId, { reason });
+      await finishMutation('Curation action reversed.', mutationRevision(result, runId));
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Reverse failed');
