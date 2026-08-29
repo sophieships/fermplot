@@ -5,11 +5,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Literal
-from uuid import UUID
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Literal
+from uuid import UUID, uuid4
 
+from sqlalchemy import or_
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm import sessionmaker
 
 from app.core.auth import workspace_enforcement_enabled
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
@@ -22,9 +25,12 @@ from app.services.curation_errors import (
     CurationNotFoundError,
     CurationValidationError,
 )
-from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.ingestion_pipeline import AssayRowResolutionError, IngestionPipeline
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_LEASE_SECONDS = 60
+MAX_BACKOFF_SECONDS = 300
 
 WorkerJobKind = Literal["ingest", "reprocess", "remap_metric", "reverse_remap", "assay"]
 
@@ -313,15 +319,34 @@ class IngestionWorker:
         db: Session,
         *,
         pipeline_cls: type[IngestionPipeline] = IngestionPipeline,
+        worker_id: str | None = None,
+        lease_seconds: int = DEFAULT_LEASE_SECONDS,
+        heartbeat_session_factory: Callable[[], Session] | None = None,
+        now: Callable[[], datetime] | None = None,
     ):
         self._db = db
         self._pipeline_cls = pipeline_cls
+        self._worker_id = worker_id or f"ingestion-worker:{uuid4()}"
+        self._lease_seconds = lease_seconds
+        self._now = now or (lambda: datetime.now(timezone.utc))
+        if heartbeat_session_factory is not None:
+            self._heartbeat_session_factory = heartbeat_session_factory
+        elif hasattr(db, "get_bind"):
+            self._heartbeat_session_factory = sessionmaker(bind=db.get_bind())
+        else:
+            self._heartbeat_session_factory = None
 
     def claim_next(self) -> IngestionJob | None:
-        """Claim the oldest pending job using SKIP LOCKED where supported."""
+        """Commit a lease for the oldest eligible job and return it."""
+        now = self._now()
         query = (
             self._db.query(IngestionJob)
-            .filter(IngestionJob.status == "pending")
+            .filter(
+                IngestionJob.status == "pending",
+                IngestionJob.terminal_failure.is_(False),
+                IngestionJob.available_at <= now,
+                IngestionJob.job_attempt < IngestionJob.max_attempts,
+            )
             .order_by(IngestionJob.created_at.asc(), IngestionJob.id.asc())
         )
         if hasattr(query, "with_for_update"):
@@ -329,17 +354,98 @@ class IngestionWorker:
         job = query.first()
         if job is None:
             return None
-        self._record_claim(job)
+        self._record_claim(job, now=now)
+        self._db.commit()
         return job
 
-    def _record_claim(self, job: IngestionJob) -> None:
-        """Record a worker claim/attempt before executing a pending job."""
+    def _record_claim(self, job: IngestionJob, *, now: datetime | None = None) -> None:
+        """Record an owner-scoped worker lease and attempt."""
+        claimed_at = now or self._now()
         job.job_attempt = (job.job_attempt or 0) + 1
+        job.status = "running"
         job.current_step = "claimed"
+        job.lease_owner = self._worker_id
+        job.claimed_at = claimed_at
+        job.heartbeat_at = claimed_at
+        job.lease_expires_at = claimed_at + timedelta(seconds=self._lease_seconds)
+        job.terminal_failure = False
+        job.failure_kind = None
+        job.completed_at = None
         job.last_error_at = None
         job.last_error_type = None
         job.last_error_message = None
         self._db.flush()
+
+    def heartbeat(self, job_id: UUID) -> bool:
+        """Renew this worker's lease in an independently committed session."""
+        if self._heartbeat_session_factory is None:
+            raise RuntimeError("A separate heartbeat session is unavailable")
+        now = self._now()
+        heartbeat_db = self._heartbeat_session_factory()
+        try:
+            updated = (
+                heartbeat_db.query(IngestionJob)
+                .filter(
+                    IngestionJob.id == job_id,
+                    IngestionJob.status == "running",
+                    IngestionJob.lease_owner == self._worker_id,
+                )
+                .update(
+                    {
+                        "heartbeat_at": now,
+                        "lease_expires_at": now
+                        + timedelta(seconds=self._lease_seconds),
+                    },
+                    synchronize_session=False,
+                )
+            )
+            heartbeat_db.commit()
+            return updated == 1
+        finally:
+            heartbeat_db.close()
+
+    def reap_expired_leases(self) -> int:
+        """Return expired attempts to the queue or dead-letter exhausted jobs."""
+        now = self._now()
+        query = self._db.query(IngestionJob).filter(
+            IngestionJob.status == "running",
+            IngestionJob.lease_expires_at.is_not(None),
+            IngestionJob.lease_expires_at <= now,
+        )
+        if hasattr(query, "with_for_update"):
+            query = query.with_for_update(skip_locked=True)
+        expired = query.all()
+        for job in expired:
+            message = f"Lease held by {job.lease_owner or 'unknown worker'} expired"
+            if (job.job_attempt or 0) >= (job.max_attempts or 5):
+                self._dead_letter(job, message, failure_kind="exhausted", now=now)
+            else:
+                self._schedule_retry(job, message, failure_kind="expired_lease", now=now)
+        if expired:
+            self._db.commit()
+        return len(expired)
+
+    def operator_retry(self, job_id: UUID) -> IngestionJob:
+        """Reset one terminal generation for an explicit operator retry."""
+        job = self._db.get(IngestionJob, job_id)
+        if job is None:
+            raise CurationNotFoundError("IngestionJob", str(job_id))
+        if job.status not in {"failed", "dead_letter"}:
+            raise CurationConflictError(
+                f"Ingestion job {job.id} is not in a terminal failure state"
+            )
+        job.status = "pending"
+        job.current_step = "operator_retry"
+        job.job_attempt = 0
+        job.available_at = self._now()
+        job.terminal_failure = False
+        job.failure_kind = None
+        job.error_message = None
+        job.error_detail = None
+        job.completed_at = None
+        self._clear_lease(job)
+        self._db.commit()
+        return job
 
     def run_once(
         self,
@@ -362,19 +468,26 @@ class IngestionWorker:
         persist_failure: bool = False,
     ) -> IngestionJob | CurationAction:
         """Execute a claimed job through the ingestion pipeline."""
+        # Kept for compatibility with callers that previously opted into the
+        # rollback-and-persist path; durable failure handling is now mandatory.
+        _ = persist_failure
         if job.status == "completed":
             return job
-        if job.status == "running":
-            raise CurationConflictError(f"Ingestion job {job.id} is already running")
-        if job.status not in {"pending", "failed"}:
+        if job.status == "running" and job.lease_owner != self._worker_id:
+            raise CurationConflictError(
+                f"Ingestion job {job.id} is leased by another worker"
+            )
+        if job.status not in {"pending", "failed", "running"}:
             raise CurationValidationError(
                 f"Ingestion job {job.id} cannot run from status {job.status!r}"
             )
-        if job.status == "failed" or job.current_step != "claimed":
+        if job.status != "running":
             self._record_claim(job)
+            self._db.commit()
         attempt = job.job_attempt or 0
         worker_actor = actor or job.actor or "ingestion-worker"
         pipeline_actor = job.actor or worker_actor
+        result: IngestionJob | CurationAction = job
         try:
             payload = _worker_payload(job)
             self._validate_job_workspace(job, payload)
@@ -419,18 +532,20 @@ class IngestionWorker:
                     workspace_id=payload.workspace_id,
                 )
             elif payload.kind == "remap_metric":
-                return self._run_remap_metric(job, payload, ctx)
+                result = self._run_remap_metric(job, payload, ctx)
             elif payload.kind == "reverse_remap":
-                return self._run_reverse_remap(job, payload, ctx)
+                result = self._run_reverse_remap(job, payload, ctx)
             else:
                 raise CurationValidationError(f"Unsupported ingestion job kind {payload.kind!r}")
         except Exception as exc:
-            if persist_failure:
-                self._record_persistent_failure(job, exc, attempt=attempt)
-            else:
-                self._record_failure(job, exc)
+            self._record_persistent_failure(job, exc, attempt=attempt)
             raise
-        return job
+        if job.status == "failed":
+            failure = CurationValidationError(job.error_message or "Ingestion failed")
+            self._record_failure(job, failure)
+        self._clear_lease(job)
+        self._db.commit()
+        return result
 
     def _validate_job_workspace(
         self,
@@ -534,10 +649,9 @@ class IngestionWorker:
         self._db.flush()
 
     def _record_failure(self, job: IngestionJob, exc: Exception) -> None:
-        now = datetime.now(timezone.utc)
+        now = self._now()
         existing_detail = job.error_detail if isinstance(job.error_detail, dict) else None
         failure_detail = worker_failure_snapshot(job, exc)
-        job.status = "failed"
         job.last_error_at = now
         job.last_error_type = type(exc).__name__
         job.last_error_message = str(exc)
@@ -546,8 +660,68 @@ class IngestionWorker:
             job.error_detail = {**existing_detail, "worker_failure": failure_detail}
         else:
             job.error_detail = failure_detail
-        job.completed_at = now
+        if self._is_permanent_failure(exc):
+            self._dead_letter(job, str(exc), failure_kind="permanent", now=now)
+        elif (job.job_attempt or 0) >= (job.max_attempts or 5):
+            self._dead_letter(job, str(exc), failure_kind="exhausted", now=now)
+        else:
+            self._schedule_retry(job, str(exc), failure_kind="transient", now=now)
+
+    def _is_permanent_failure(self, exc: Exception) -> bool:
+        """Classify deterministic input and payload errors as non-retryable."""
+        return isinstance(
+            exc,
+            (
+                AssayRowResolutionError,
+                CurationNotFoundError,
+                CurationValidationError,
+                FileNotFoundError,
+                ValueError,
+            ),
+        ) and not isinstance(exc, SQLAlchemyError)
+
+    def _schedule_retry(
+        self,
+        job: IngestionJob,
+        message: str,
+        *,
+        failure_kind: str,
+        now: datetime,
+    ) -> None:
+        """Return a transiently failed attempt to pending with bounded backoff."""
+        delay_seconds = min(2 ** max((job.job_attempt or 1) - 1, 0), MAX_BACKOFF_SECONDS)
+        job.status = "pending"
+        job.failure_kind = failure_kind
+        job.terminal_failure = False
+        job.available_at = now + timedelta(seconds=delay_seconds)
+        job.error_message = message
+        job.completed_at = None
+        self._clear_lease(job)
         self._db.flush()
+
+    def _dead_letter(
+        self,
+        job: IngestionJob,
+        message: str,
+        *,
+        failure_kind: str,
+        now: datetime,
+    ) -> None:
+        """Move a permanent or exhausted generation out of automatic claims."""
+        job.status = "dead_letter"
+        job.failure_kind = failure_kind
+        job.terminal_failure = True
+        job.error_message = message
+        job.completed_at = now
+        self._clear_lease(job)
+        self._db.flush()
+
+    @staticmethod
+    def _clear_lease(job: IngestionJob) -> None:
+        """Clear ownership fields whenever an attempt stops running."""
+        job.lease_owner = None
+        job.lease_expires_at = None
+        job.heartbeat_at = None
 
     def _record_persistent_failure(
         self,
