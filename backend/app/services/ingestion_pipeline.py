@@ -7,7 +7,7 @@ from datetime import datetime, timezone as tz
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.csv_processor import CSVProcessor
@@ -50,6 +50,17 @@ EMPTY_NORMALIZATION_CODE = "no_columns_matched_metric_catalog"
 # Marks a run this pipeline demoted out of `completed`, so a later rerun that does
 # curate data can put it back rather than leaving a permanent draft behind.
 RUN_INGESTION_INCOMPLETE_KEY = "ingestion_incomplete"
+
+
+def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRaw]:
+    """Every raw row one ingestion job parsed, read back by the normalize step.
+
+    Module level, not a method, so an operator can compile the exact statement the
+    pipeline issues without a session or a job row
+    (`scripts/performance/compile_statements.py`, the `raw-job-read` shape whose plan
+    `docs/performance/same-dataset-baseline.md` records).
+    """
+    return db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id)
 
 
 class AssayRowResolutionError(ValueError):
@@ -757,9 +768,7 @@ class IngestionPipeline:
         job.current_step = step
         self._db.flush()
 
-        raw_rows: list[MeasurementRaw] = (
-            self._db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id).all()
-        )
+        raw_rows: list[MeasurementRaw] = job_raw_measurements_query(self._db, job.id).all()
 
         resolver = MetricResolver(self._db)
         processor = CSVProcessor(
