@@ -1,10 +1,105 @@
 """Unit tests for the extrema-preserving series downsampler."""
 
+import json
 import math
+from pathlib import Path
+from uuid import UUID
 
 import pytest
 
 from app.services.downsample import downsample_series
+
+
+_BOUNDED_SELECTION_FIXTURE = (
+    Path(__file__).resolve().parents[2]
+    / "docs"
+    / "contracts"
+    / "fixtures"
+    / "run-data-bounded-selection.json"
+)
+with _BOUNDED_SELECTION_FIXTURE.open(encoding="utf-8") as fixture_file:
+    _fixture = json.load(fixture_file)
+_FIXTURE_ROW_FIELDS = _fixture["row_fields"]
+_BOUNDED_SELECTION_CASES = _fixture["cases"]
+
+
+class _MeasurementTime(float):
+    """Float timestamp that keeps the source measurement ID observable."""
+
+    measurement_id: str
+
+    def __new__(cls, value: float, measurement_id: str):
+        instance = super().__new__(cls, value)
+        instance.measurement_id = measurement_id
+        return instance
+
+
+def _filtered_fixture_rows(case):
+    rows = [dict(zip(_FIXTURE_ROW_FIELDS, row, strict=True)) for row in case["rows"]]
+    filters = case["filters"]
+    filtered = []
+    for row in rows:
+        if filters["quality"] is not None and row["quality"] not in filters["quality"]:
+            continue
+        if filters["start_hours"] is not None and row["time_hours"] < filters["start_hours"]:
+            continue
+        if filters["end_hours"] is not None and row["time_hours"] > filters["end_hours"]:
+            continue
+        filtered.append(row)
+    return sorted(
+        filtered,
+        key=lambda row: (row["time_hours"], UUID(row["measurement_id"])),
+    )
+
+
+def _fixture_value(value):
+    return float("nan") if value == "NaN" else value
+
+
+@pytest.mark.parametrize(
+    "case",
+    _BOUNDED_SELECTION_CASES,
+    ids=[case["name"] for case in _BOUNDED_SELECTION_CASES],
+)
+def test_bounded_selection_contract_fixture_matches_downsample_series(case):
+    """Every canonical fixture case retains its exact expected measurement IDs."""
+    rows = _filtered_fixture_rows(case)
+    times = [
+        _MeasurementTime(row["time_hours"], row["measurement_id"])
+        for row in rows
+    ]
+    values = [_fixture_value(row["value_numeric"]) for row in rows]
+
+    kept_times, _, original_count = downsample_series(times, values, case["max_points"])
+
+    retained_ids = [time.measurement_id for time in kept_times]
+    expected = case["expected"]
+    assert retained_ids == expected["retained_ids"]
+    assert original_count == expected["original_point_count"]
+    assert len(retained_ids) == expected["returned_point_count"]
+    assert (original_count > case["max_points"]) is expected["downsampled"]
+    if "retained_source_indices" in expected:
+        ordered_ids = expected["ordered_plottable_ids"]
+        assert [ordered_ids.index(measurement_id) for measurement_id in retained_ids] == expected[
+            "retained_source_indices"
+        ]
+
+    if case["name"] == "duplicate_timestamp_reverse_insertion_uuid_order":
+        duplicate_times = {
+            row[1]
+            for row in case["rows"]
+            if sum(candidate[1] == row[1] for candidate in case["rows"]) > 1
+        }
+        assert len(duplicate_times) == 1
+        inserted_duplicate_ids = [
+            row[0]
+            for row in case["rows"]
+            if row[1] in duplicate_times
+        ]
+        assert inserted_duplicate_ids == sorted(inserted_duplicate_ids, key=UUID, reverse=True)
+
+    if any(row[2] == "NaN" for row in case["rows"]):
+        assert any(math.isnan(value) for value in values if isinstance(value, float))
 
 
 def test_under_cap_series_is_returned_unchanged():
