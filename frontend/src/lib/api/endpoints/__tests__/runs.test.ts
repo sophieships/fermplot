@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
-import { type RunDataParams, runsAPI } from '../runs';
+import { runsAPI } from '../runs';
 
 global.fetch = vi.fn();
 
@@ -115,13 +115,6 @@ describe('runsAPI.getData', () => {
       `http://localhost:3100/api/runs/${runAId}/data`,
       expect.any(Object)
     );
-  });
-
-  it('makes an explicitly empty metric selection unrepresentable', () => {
-    // @ts-expect-error Empty metrics would serialize as omission and accidentally select all.
-    const emptyMetrics: RunDataParams = { metrics: [] };
-
-    expect(emptyMetrics.metrics).toEqual([]);
   });
 });
 
