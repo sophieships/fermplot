@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import or_
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
@@ -31,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_LEASE_SECONDS = 60
 MAX_BACKOFF_SECONDS = 300
+INGESTION_NOTIFY_CHANNEL = "fermplot_ingestion_jobs"
 
 WorkerJobKind = Literal["ingest", "reprocess", "remap_metric", "reverse_remap", "assay"]
 
@@ -108,6 +110,19 @@ def _set_worker_payload(job: IngestionJob, payload: WorkerJobPayload) -> None:
     job.step_details = details
 
 
+def _finish_enqueue(db: Session, job: IngestionJob) -> IngestionJob:
+    """Flush a queued row and publish a transaction-scoped wake-up hint."""
+    db.add(job)
+    db.flush()
+    execute = getattr(db, "execute", None)
+    if callable(execute):
+        execute(
+            text("SELECT pg_notify(:channel, :payload)"),
+            {"channel": INGESTION_NOTIFY_CHANNEL, "payload": str(job.id)},
+        )
+    return job
+
+
 def _job_workspace_id(
     db: Session,
     data_source_id: str | UUID,
@@ -163,9 +178,7 @@ def enqueue_ingestion_job(
             workspace_id=_job_workspace_id(db, data_source_id, workspace_id),
         ),
     )
-    db.add(job)
-    db.flush()
-    return job
+    return _finish_enqueue(db, job)
 
 
 def enqueue_assay_ingestion_job(
@@ -196,9 +209,7 @@ def enqueue_assay_ingestion_job(
             workspace_id=_job_workspace_id(db, data_source_id, workspace_id),
         ),
     )
-    db.add(job)
-    db.flush()
-    return job
+    return _finish_enqueue(db, job)
 
 
 def enqueue_reprocess_job(
@@ -223,9 +234,7 @@ def enqueue_reprocess_job(
             workspace_id=_job_workspace_id(db, data_source_id, workspace_id),
         ),
     )
-    db.add(job)
-    db.flush()
-    return job
+    return _finish_enqueue(db, job)
 
 
 def enqueue_remap_metric_job(
@@ -269,9 +278,7 @@ def enqueue_remap_metric_job(
             ),
         ),
     )
-    db.add(job)
-    db.flush()
-    return job
+    return _finish_enqueue(db, job)
 
 
 def enqueue_reverse_remap_job(
@@ -306,9 +313,45 @@ def enqueue_reverse_remap_job(
             ),
         ),
     )
-    db.add(job)
-    db.flush()
-    return job
+    return _finish_enqueue(db, job)
+
+
+class IngestionQueueWakeup:
+    """Wait for PostgreSQL notifications while retaining polling correctness."""
+
+    def __init__(self, db: Session, *, poll_seconds: float = 5.0):
+        self._db = db
+        self._poll_seconds = poll_seconds
+
+    def wait(self) -> bool:
+        """Return true for a hint, false when the periodic poll timer expires."""
+        bind = getattr(self._db, "get_bind", lambda: None)()
+        raw_connection = None
+        try:
+            if bind is None or not hasattr(bind, "raw_connection"):
+                time.sleep(self._poll_seconds)
+                return False
+            raw_connection = bind.raw_connection()
+            driver_connection = getattr(
+                raw_connection, "driver_connection", raw_connection
+            )
+            driver_connection.autocommit = True
+            driver_connection.execute(f"LISTEN {INGESTION_NOTIFY_CHANNEL}")
+            notifications = driver_connection.notifies(
+                timeout=self._poll_seconds,
+                stop_after=1,
+            )
+            return next(notifications, None) is not None
+        except (AttributeError, OSError, SQLAlchemyError):
+            logger.warning(
+                "Ingestion LISTEN failed; falling back to periodic polling",
+                exc_info=True,
+            )
+            time.sleep(self._poll_seconds)
+            return False
+        finally:
+            if raw_connection is not None:
+                raw_connection.close()
 
 
 class IngestionWorker:
@@ -458,6 +501,24 @@ class IngestionWorker:
         if job is None:
             return None
         return self.run_job(job, actor=actor, ctx=ctx)
+
+    def run_until_stopped(
+        self,
+        should_stop: Callable[[], bool],
+        *,
+        poll_seconds: float = 5.0,
+        actor: str | None = None,
+    ) -> None:
+        """Process jobs until stopped, using notifications only to shorten polls."""
+        wakeup = IngestionQueueWakeup(self._db, poll_seconds=poll_seconds)
+        while not should_stop():
+            try:
+                self.reap_expired_leases()
+                if self.run_once(actor=actor) is None:
+                    wakeup.wait()
+            except Exception:
+                self._db.rollback()
+                logger.exception("Ingestion worker attempt failed")
 
     def run_job(
         self,
