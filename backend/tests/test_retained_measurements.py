@@ -200,7 +200,7 @@ def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
         assert result.series_metadata[0].plottable_count == 5
         assert result.hydrated_measurement_count == 2
         assert result.hydrated_measurement_count <= max_points
-        retained_sql = next(sql for sql in statements if "WITH plot_measurements AS" in sql)
+        retained_sql = next(sql for sql in statements if "plot_measurements AS" in sql)
         assert "bucketed_plot_measurements" not in retained_sql
         assert "ranked_plot_measurements" not in retained_sql
     finally:
@@ -449,7 +449,7 @@ def test_comparison_phase_filters_before_selection_and_sql_exposes_the_predicate
 
         assert [row.measurement_id for row in result.rows] == ids[5:15]
         assert result.series_metadata[0].plottable_count == 10
-        retained_sql = next(sql for sql in statements if "WITH plot_measurements AS" in sql)
+        retained_sql = next(sql for sql in statements if "plot_measurements AS" in sql)
         plot_domain = retained_sql.split("ordered_plot_measurements AS", maxsplit=1)[0]
         assert "measurements.workspace_id" in plot_domain
         assert "measurements.run_id IN" in plot_domain

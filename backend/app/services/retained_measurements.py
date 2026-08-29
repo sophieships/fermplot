@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Sequence
 from uuid import UUID
 
-from sqlalchemy import Float, and_, cast, false, func, literal, or_, select, union_all
+from sqlalchemy import (
+    BigInteger,
+    Float,
+    Integer,
+    Text,
+    and_,
+    cast,
+    false,
+    func,
+    literal,
+    literal_column,
+    null,
+    or_,
+    select,
+    union_all,
+)
+from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID as PostgresUUID, aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.core.auth import workspace_enforcement_enabled
@@ -166,75 +183,93 @@ def _unit_expression():
     return Measurement.measurement_metadata["unit_symbol"].astext
 
 
-def _metadata_statement(filters):
+def _filtered_statement(filters):
+    """Project the filtered domain once, carrying what both later passes read.
+
+    Both the per-series aggregates and the retained-row windows are computed from
+    this one relation, so PostgreSQL scans (and metric-joins) the filtered set a
+    single time instead of once per statement. It stays deliberately narrow:
+    ts_utc, quality, display name, and unit are re-read from the retained rows'
+    own heap tuples afterwards, which keeps this CTE's tuplestore — and the window
+    sorts fed from it — proportional to the columns the reduction actually needs.
+    """
     variable_name = metric_code_expression()
-    usable_numeric = and_(
-        Measurement.value_numeric.isnot(None),
-        Measurement.value_numeric != cast(literal("NaN"), Float),
-    )
-    plottable = and_(
-        variable_name.isnot(None),
-        Measurement.time_hours.isnot(None),
-        usable_numeric,
-    )
-    unit = _unit_expression()
     return (
-        select(
-            Measurement.run_id.label("run_id"),
-            variable_name.label("variable_name"),
-            func.array_agg(func.distinct(unit))
-            .filter(plottable, unit.isnot(None))
-            .label("units"),
-            func.array_agg(func.distinct(MeasurementType.method))
-            .filter(plottable, MeasurementType.method.isnot(None))
-            .label("methods"),
-            func.array_agg(func.distinct(MeasurementType.basis))
-            .filter(plottable, MeasurementType.basis.isnot(None))
-            .label("bases"),
-            func.count()
-            .filter(variable_name.is_(None))
-            .label("metadata_incomplete_count"),
-            func.count()
-            .filter(variable_name.isnot(None), MeasurementType.code.is_(None))
-            .label("legacy_identity_count"),
-            func.count()
-            .filter(variable_name.isnot(None), Measurement.time_hours.is_(None))
-            .label("missing_time_count"),
-            func.count()
-            .filter(
-                variable_name.isnot(None),
-                Measurement.time_hours.isnot(None),
-                or_(Measurement.value_numeric.is_(None), ~usable_numeric),
-            )
-            .label("non_numeric_count"),
-            func.count().filter(plottable).label("plottable_count"),
-        )
-        .select_from(Measurement)
-        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-        .where(*filters)
-        .group_by(Measurement.run_id, variable_name)
-        .order_by(Measurement.run_id, variable_name)
-    )
-
-
-def _retained_statement(filters, max_points: int):
-    variable_name = metric_code_expression()
-    plottable = (
         select(
             Measurement.id.label("measurement_id"),
             Measurement.run_id.label("run_id"),
             variable_name.label("variable_name"),
+            _unit_expression().label("unit"),
+            MeasurementType.method.label("method"),
+            MeasurementType.basis.label("basis"),
+            MeasurementType.code.isnot(None).label("has_metric_code"),
             Measurement.time_hours.label("time_hours"),
             Measurement.value_numeric.label("value_numeric"),
         )
         .select_from(Measurement)
         .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+        .where(*filters)
+    )
+
+
+def _series_metadata_statement(filtered):
+    """Bounded per-run/per-variable aggregates over the shared filtered relation."""
+    usable_numeric = and_(
+        filtered.c.value_numeric.isnot(None),
+        filtered.c.value_numeric != cast(literal("NaN"), Float),
+    )
+    plottable = and_(
+        filtered.c.variable_name.isnot(None),
+        filtered.c.time_hours.isnot(None),
+        usable_numeric,
+    )
+    return select(
+        filtered.c.run_id.label("run_id"),
+        filtered.c.variable_name.label("variable_name"),
+        func.array_agg(func.distinct(filtered.c.unit))
+        .filter(plottable, filtered.c.unit.isnot(None))
+        .label("units"),
+        func.array_agg(func.distinct(filtered.c.method))
+        .filter(plottable, filtered.c.method.isnot(None))
+        .label("methods"),
+        func.array_agg(func.distinct(filtered.c.basis))
+        .filter(plottable, filtered.c.basis.isnot(None))
+        .label("bases"),
+        func.count()
+        .filter(filtered.c.variable_name.is_(None))
+        .label("metadata_incomplete_count"),
+        func.count()
+        .filter(filtered.c.variable_name.isnot(None), filtered.c.has_metric_code.is_(False))
+        .label("legacy_identity_count"),
+        func.count()
+        .filter(filtered.c.variable_name.isnot(None), filtered.c.time_hours.is_(None))
+        .label("missing_time_count"),
+        func.count()
+        .filter(
+            filtered.c.variable_name.isnot(None),
+            filtered.c.time_hours.isnot(None),
+            or_(filtered.c.value_numeric.is_(None), ~usable_numeric),
+        )
+        .label("non_numeric_count"),
+        func.count().filter(plottable).label("plottable_count"),
+    ).group_by(filtered.c.run_id, filtered.c.variable_name)
+
+
+def _retained_cte(filtered, max_points: int):
+    """Select the exact retained measurement IDs from the shared filtered relation."""
+    plottable = (
+        select(
+            filtered.c.measurement_id,
+            filtered.c.run_id,
+            filtered.c.variable_name,
+            filtered.c.time_hours,
+            filtered.c.value_numeric,
+        )
         .where(
-            *filters,
-            variable_name.isnot(None),
-            Measurement.time_hours.isnot(None),
-            Measurement.value_numeric.isnot(None),
-            Measurement.value_numeric != cast(literal("NaN"), Float),
+            filtered.c.variable_name.isnot(None),
+            filtered.c.time_hours.isnot(None),
+            filtered.c.value_numeric.isnot(None),
+            filtered.c.value_numeric != cast(literal("NaN"), Float),
         )
         .cte("plot_measurements")
     )
@@ -315,30 +350,84 @@ def _retained_statement(filters, max_points: int):
                 or_(ranked.c.min_rank == 1, ranked.c.max_rank == 1)
             )
         )
-    retained = union_all(*retained_branches).cte("retained_plot_measurements")
+    return union_all(*retained_branches).cte("retained_plot_measurements")
 
-    return (
+
+#: Discriminates the single aggregate row from the retained rows in one result set.
+METADATA_RESULT_KIND = 0
+ROW_RESULT_KIND = 1
+
+
+def _run_data_statement(filters, max_points: int):
+    """One statement returning the retained rows and the bounded series aggregates.
+
+    Both halves read the same `filtered_measurements` CTE. PostgreSQL materializes
+    a CTE referenced more than once, so the filtered set is scanned once for the
+    whole request rather than once per statement. The aggregates ride along as a
+    single JSON row so the retained rows carry one null column instead of eight.
+    """
+    filtered = _filtered_statement(filters).cte("filtered_measurements")
+    metadata = _series_metadata_statement(filtered).cte("series_metadata")
+    retained = _retained_cte(filtered, max_points)
+
+    metadata_payload = cast(
         select(
+            func.json_agg(
+                aggregate_order_by(
+                    literal_column("series_metadata"),
+                    metadata.c.run_id,
+                    metadata.c.variable_name,
+                )
+            )
+        )
+        .select_from(metadata)
+        .scalar_subquery(),
+        Text,
+    )
+
+    metadata_branch = select(
+        literal(METADATA_RESULT_KIND, Integer).label("result_kind"),
+        cast(null(), PostgresUUID(as_uuid=True)).label("measurement_id"),
+        cast(null(), PostgresUUID(as_uuid=True)).label("run_id"),
+        cast(null(), Text).label("variable_name"),
+        cast(null(), Text).label("variable_display_name"),
+        cast(null(), Text).label("unit"),
+        cast(null(), Float).label("time_hours"),
+        cast(null(), TIMESTAMP(timezone=True)).label("ts_utc"),
+        cast(null(), Float).label("value_numeric"),
+        cast(null(), Text).label("quality"),
+        cast(null(), BigInteger).label("original_point_count"),
+        metadata_payload.label("series_metadata"),
+    )
+
+    row_branch = (
+        select(
+            literal(ROW_RESULT_KIND, Integer),
             retained.c.measurement_id,
             retained.c.run_id,
             retained.c.variable_name,
-            _display_name_expression(retained.c.variable_name).label("variable_display_name"),
-            _unit_expression().label("unit"),
+            _display_name_expression(retained.c.variable_name),
+            _unit_expression(),
             retained.c.time_hours,
             Measurement.ts_utc,
             Measurement.value_numeric,
             Measurement.quality,
             retained.c.original_point_count,
+            cast(null(), Text),
         )
         .select_from(Measurement)
         .join(retained, retained.c.measurement_id == Measurement.id)
         .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-        .order_by(
-            retained.c.run_id,
-            retained.c.variable_name,
-            retained.c.time_hours,
-            retained.c.measurement_id,
-        )
+    )
+
+    combined = union_all(metadata_branch, row_branch).subquery("run_data_rows")
+    # The aggregate row has no run_id, so NULLS LAST puts it after every retained
+    # row; retained rows keep the contract's source order within each series.
+    return select(combined).order_by(
+        combined.c.run_id.nullslast(),
+        combined.c.variable_name,
+        combined.c.time_hours,
+        combined.c.measurement_id,
     )
 
 
@@ -368,45 +457,47 @@ def select_retained_measurements(
         end_hours=end_hours,
         phase_type=phase_type,
     )
-    metadata_rows = db.execute(_metadata_statement(filters)).all()
+    rows: list[RetainedMeasurementRow] = []
     series_metadata: list[RetainedSeriesMetadata] = []
     metadata_incomplete_counts: dict[str, int] = {}
-    for row in metadata_rows:
-        run_id = str(row.run_id)
-        if row.variable_name is None:
-            metadata_incomplete_counts[run_id] = int(row.metadata_incomplete_count)
-            continue
-        series_metadata.append(
-            RetainedSeriesMetadata(
-                run_id=run_id,
-                variable_name=row.variable_name,
-                units=tuple(sorted(row.units or ())),
-                methods=tuple(sorted(row.methods or ())),
-                bases=tuple(sorted(row.bases or ())),
-                legacy_identity_count=int(row.legacy_identity_count),
-                missing_time_count=int(row.missing_time_count),
-                non_numeric_count=int(row.non_numeric_count),
-                plottable_count=int(row.plottable_count),
+    for row in db.execute(_run_data_statement(filters, max_points)):
+        if row.result_kind == ROW_RESULT_KIND:
+            rows.append(
+                RetainedMeasurementRow(
+                    measurement_id=row.measurement_id,
+                    run_id=str(row.run_id),
+                    variable_name=row.variable_name,
+                    variable_display_name=row.variable_display_name,
+                    unit=row.unit,
+                    time_hours=row.time_hours,
+                    ts_utc=row.ts_utc,
+                    value_numeric=row.value_numeric,
+                    quality=row.quality,
+                    original_point_count=int(row.original_point_count),
+                )
             )
-        )
+            continue
+        for series in json.loads(row.series_metadata or "[]"):
+            run_id = str(series["run_id"])
+            if series["variable_name"] is None:
+                metadata_incomplete_counts[run_id] = int(series["metadata_incomplete_count"])
+                continue
+            series_metadata.append(
+                RetainedSeriesMetadata(
+                    run_id=run_id,
+                    variable_name=series["variable_name"],
+                    units=tuple(sorted(series["units"] or ())),
+                    methods=tuple(sorted(series["methods"] or ())),
+                    bases=tuple(sorted(series["bases"] or ())),
+                    legacy_identity_count=int(series["legacy_identity_count"]),
+                    missing_time_count=int(series["missing_time_count"]),
+                    non_numeric_count=int(series["non_numeric_count"]),
+                    plottable_count=int(series["plottable_count"]),
+                )
+            )
 
-    rows = tuple(
-        RetainedMeasurementRow(
-            measurement_id=row.measurement_id,
-            run_id=str(row.run_id),
-            variable_name=row.variable_name,
-            variable_display_name=row.variable_display_name,
-            unit=row.unit,
-            time_hours=row.time_hours,
-            ts_utc=row.ts_utc,
-            value_numeric=row.value_numeric,
-            quality=row.quality,
-            original_point_count=int(row.original_point_count),
-        )
-        for row in db.execute(_retained_statement(filters, max_points))
-    )
     return RetainedMeasurementResult(
-        rows=rows,
+        rows=tuple(rows),
         series_metadata=tuple(series_metadata),
         metadata_incomplete_counts=metadata_incomplete_counts,
     )
