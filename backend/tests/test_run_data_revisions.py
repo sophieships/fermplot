@@ -1,5 +1,7 @@
 """Focused contract tests for atomic run data revision bumps."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID, uuid4
@@ -254,5 +256,32 @@ def test_caller_rollback_discards_returned_bump(guarded_database):
             db.rollback()
 
         assert _stored_revisions(engine, [run_id]) == {run_id: 10}
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_concurrent_same_run_bumps_cannot_lose_an_increment(guarded_database):
+    engine = create_engine(guarded_database.migration_database_url)
+    try:
+        workspace_id, [run_id] = _seed_runs(engine, [0])
+        ready = Barrier(2)
+
+        def bump_and_commit() -> int:
+            with Session(engine) as db:
+                ready.wait(timeout=5)
+                [revision] = bump_run_data_revisions(
+                    db,
+                    workspace_id=workspace_id,
+                    run_ids=[run_id],
+                )
+                db.commit()
+                return revision.data_revision
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            revisions = sorted(executor.map(lambda _index: bump_and_commit(), range(2)))
+
+        assert revisions == [1, 2]
+        assert _stored_revisions(engine, [run_id]) == {run_id: 2}
     finally:
         engine.dispose()
