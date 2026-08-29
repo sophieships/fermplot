@@ -1,4 +1,4 @@
-"""Coverage for measurement-row metric filtering and type-id resolution."""
+"""Coverage for measurement-row metric filtering."""
 
 from uuid import UUID, uuid4
 
@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
-from app.core.measurement_identity import metric_filter, resolve_metric_type_ids
+from app.core.measurement_identity import metric_filter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -38,31 +38,6 @@ def test_metric_filter_with_no_resolved_ids_only_matches_legacy_rows():
 
     assert "measurements.measurement_type_id IS NULL" in sql
     assert "measurements.metadata ->> 'variable_name'" in sql
-
-
-@pytest.mark.integration
-def test_resolve_metric_type_ids_returns_only_known_codes(guarded_database):
-    engine = create_engine(guarded_database.database_url)
-    known = {
-        "identity_known_one": uuid4(),
-        "identity_known_two": uuid4(),
-    }
-    try:
-        with Session(engine) as db:
-            db.add_all(
-                MeasurementType(id=type_id, code=code, name=code, current_version=1)
-                for code, type_id in known.items()
-            )
-            db.commit()
-
-            resolved = resolve_metric_type_ids(
-                db,
-                [*known, "identity_unknown"],
-            )
-    finally:
-        engine.dispose()
-
-    assert resolved == known
 
 
 def _seed_metric_filter_rows(db: Session) -> tuple[dict[str, UUID], UUID]:
@@ -135,12 +110,14 @@ def test_metric_filter_matches_the_same_rows_as_the_joined_code(
     try:
         with Session(engine) as db:
             row_ids, run_id = _seed_metric_filter_rows(db)
-            type_ids = resolve_metric_type_ids(db, codes)
+            type_ids = db.scalars(
+                select(MeasurementType.id).where(MeasurementType.code.in_(codes))
+            ).all()
             actual = set(
                 db.scalars(
                     select(Measurement.id).where(
                         Measurement.run_id == run_id,
-                        metric_filter(codes, type_ids.values()),
+                        metric_filter(codes, type_ids),
                     )
                 ).all()
             )

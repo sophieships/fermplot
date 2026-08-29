@@ -4,8 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, func, or_
 
 from app.models.domain import Measurement, MeasurementType
 
@@ -64,14 +63,6 @@ def metric_code_expression():
         MeasurementType.code,
         Measurement.measurement_metadata["variable_name"].astext,
     )
-
-
-def resolve_metric_type_ids(db: Session, metric_codes: list[str]) -> dict[str, UUID]:
-    """Resolve the known metric codes to ids in one catalog query."""
-    statement = select(MeasurementType.id, MeasurementType.code).where(
-        MeasurementType.code.in_(metric_codes)
-    )
-    return {row.code: row.id for row in db.execute(statement)}
 
 
 def metric_filter(metric_codes: list[str], measurement_type_ids: Iterable[UUID]):
