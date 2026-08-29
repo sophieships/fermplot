@@ -949,14 +949,14 @@ def list_runs(
                 summary.duration_hours = measured.get(summary.id)
         phase.annotate(output_run_count=len(summaries))
 
+    # Construction validates, so this phase times the response the product builds.
+    # FastAPI's own `response_model` pass runs after the endpoint, in the residual.
     with performance_phase("response_model_validation"):
-        return RunListResponse.model_validate(
-            {
-                "runs": summaries,
-                "total": total,
-                "limit": limit,
-                "offset": offset,
-            }
+        return RunListResponse(
+            runs=summaries,
+            total=total,
+            limit=limit,
+            offset=offset,
         )
 
 
@@ -1812,39 +1812,39 @@ def compare_runs(
             )
         )
 
+    # Construction validates, so this phase times the response the product builds.
+    # FastAPI's own `response_model` pass runs after the endpoint, in the residual.
     with performance_phase("response_model_validation") as phase:
-        response = RunComparisonResponse.model_validate(
-            {
-                "request": comparison,
-                "alignment": RunComparisonAlignment(
-                    mode=comparison.alignment,
-                    x_field=(
-                        "ts_utc" if comparison.alignment == "absolute" else "time_hours"
-                    ),
+        response = RunComparisonResponse(
+            request=comparison,
+            alignment=RunComparisonAlignment(
+                mode=comparison.alignment,
+                x_field=(
+                    "ts_utc" if comparison.alignment == "absolute" else "time_hours"
                 ),
-                "runs": [
-                    _run_summary_from_model(run)
-                    for run in (runs_by_id[run_id] for run_id in comparison.run_ids)
-                ],
-                "metrics": [
-                    RunComparisonMetric(
-                        variable_name=variable_name,
-                        variable_display_name=metric_display_names.get(
-                            variable_name,
-                            variable_name,
-                        ),
-                        units=sorted(metric_units.get(variable_name, set())),
-                        run_ids=sorted(
-                            metric_run_ids.get(variable_name, set()),
-                            key=lambda run_id: run_index.get(run_id, len(run_index)),
-                        ),
-                    )
-                    for variable_name in sorted(metric_display_names)
-                ],
-                "series": series,
-                "missing_series": missing_series,
-                "warnings": warnings,
-            }
+            ),
+            runs=[
+                _run_summary_from_model(run)
+                for run in (runs_by_id[run_id] for run_id in comparison.run_ids)
+            ],
+            metrics=[
+                RunComparisonMetric(
+                    variable_name=variable_name,
+                    variable_display_name=metric_display_names.get(
+                        variable_name,
+                        variable_name,
+                    ),
+                    units=sorted(metric_units.get(variable_name, set())),
+                    run_ids=sorted(
+                        metric_run_ids.get(variable_name, set()),
+                        key=lambda run_id: run_index.get(run_id, len(run_index)),
+                    ),
+                )
+                for variable_name in sorted(metric_display_names)
+            ],
+            series=series,
+            missing_series=missing_series,
+            warnings=warnings,
         )
         phase.annotate(warning_count=len(response.warnings))
         return response
@@ -2107,17 +2107,17 @@ def get_run_data(
     )
     transformation.finish()
 
+    # Construction validates, so this phase times the response the product builds.
+    # FastAPI's own `response_model` pass runs after the endpoint, in the residual.
     with performance_phase("response_model_validation"):
-        return RunDataResponse.model_validate(
-            {
-                "run_id": str(run.id),
-                "run_name": run.name,
-                "unified_time": unified_time,
-                "variables": variables,
-                "metadata": run.run_metadata,
-                "downsampled": downsampled,
-                "downsample_method": "minmax" if downsampled else None,
-            }
+        return RunDataResponse(
+            run_id=str(run.id),
+            run_name=run.name,
+            unified_time=unified_time,
+            variables=variables,
+            metadata=run.run_metadata,
+            downsampled=downsampled,
+            downsample_method="minmax" if downsampled else None,
         )
 
 
