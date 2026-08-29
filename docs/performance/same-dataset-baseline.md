@@ -251,3 +251,91 @@ connections for PostgreSQL/system/operator reserve.
 
 This issue intentionally does not add queues, revisioning, downsampling, Redis,
 TimescaleDB, or PgBouncer. It measures the boundaries those decisions must satisfy.
+
+## 2026-08-29 amendment: the validation column is response construction (#614)
+
+This section amends, and does not rewrite, everything above. No historical value in
+this file changed; no budget threshold changed.
+
+### What the phase now means
+
+Issue #603's instrumentation (PR #611) exposed a `response_model_validation` phase by
+rewriting the run-list, comparison, and run-data endpoints from direct model
+construction to `Model.model_validate({...})`. Issue #614 restored direct construction
+in all three. The phase keeps its name, and from this date it is to be read as
+**response construction**: it times the endpoint building its response model, and
+Pydantic validating that model as it is constructed.
+
+FastAPI's own `response_model` pass runs after the endpoint returns, so it has never
+been inside this column. It sits in `framework_encoding_residual_ms` together with
+dependency resolution, uninstrumented endpoint work, and JSON encoding — the same
+placement `bounded-run-data.md` records as "FastAPI's second response-model pass".
+
+Therefore, in the "API timing" table above, read "Model validation" as response
+construction; in the "Provisional regression budgets" table, read the
+"Validation / residual" column as "response construction / residual". The thresholds
+themselves are unchanged and still govern immediate-repeat requests in the local
+posture described above.
+
+### Matched re-measurement
+
+Captured 2026-08-29 on the same host family as the #604 record (Apple M2 Max, 32 GiB,
+macOS 26.6.1, Python 3.13.7, PostgreSQL 16.14 in the Compose container on port 5532),
+against a freshly migrated, guarded, disposable test database seeded with the
+deterministic development identities, the global metric catalog, and the same
+checked-in 12-run Fictional Company History preview — corpus fingerprint
+`c4c9b4324123bde496813a43abb4676f3d46d2dbeb6cb628aa304893c10a3cb2`, generator
+revision `v3-corpus-2`, 12 runs, 74,661 curated measurements, zero load failures.
+
+Both states used the `bounded-run-data.md` reproduction posture: one uvicorn process
+per state, `PERFORMANCE_TIMING_ENABLED=true`, `PGOPTIONS='-c random_page_cost=1.1'`,
+loopback `curl`, and the **product default** caps (no `max_points`, no
+`max_points_per_series`). The pre-change state was run from `origin/main` at the merge
+of #612 in a separate detached worktree and process. Identifiers were supplied from
+the local database and are not recorded here. Each process answered one unmatched
+readiness probe before the measured requests, so "first" is the first request of that
+shape, not the process's very first byte.
+
+| State | Workload | Posture | DB fetch | Python transform | Response construction | Residual | Bytes | ASGI send | Total ASGI / client |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before | Dense run, default M | first | 595.58 ms | 19.28 ms | 0.88 ms | 118.62 ms | 163,336 | 0.21 ms | 739.74 / 735.87 ms |
+| Before | Dense run, default M | repeat | 514.52 ms | 19.11 ms | 0.87 ms | 25.41 ms | 163,336 | 0.21 ms | 564.47 / 561.17 ms |
+| Before | 12-run comparison, default M | first | 3,635.26 ms | 269.88 ms | 2.51 ms | 188.29 ms | 6,444,942 | 0.78 ms | 4,116.27 / 4,111.14 ms |
+| Before | 12-run comparison, default M | repeat | 3,301.92 ms | 264.08 ms | 2.41 ms | 182.34 ms | 6,444,942 | 0.32 ms | 3,774.62 / 3,766.39 ms |
+| Before | 12-run list | first | 12.05 ms | 0.17 ms | 0.01 ms | 4.93 ms | 8,016 | 0.17 ms | 17.96 / 17.89 ms |
+| Before | 12-run list | repeat | 3.94 ms | 0.16 ms | 0.01 ms | 4.86 ms | 8,016 | 0.14 ms | 10.16 / 9.72 ms |
+| After | Dense run, default M | first | 568.88 ms | 20.14 ms | 0.89 ms | 136.01 ms | 163,336 | 0.28 ms | 728.73 / 727.40 ms |
+| After | Dense run, default M | repeat | 582.76 ms | 19.25 ms | 0.92 ms | 25.46 ms | 163,336 | 0.26 ms | 630.95 / 629.61 ms |
+| After | 12-run comparison, default M | first | 4,012.66 ms | 269.93 ms | 2.44 ms | 190.84 ms | 6,444,942 | 0.57 ms | 4,502.78 / 4,491.74 ms |
+| After | 12-run comparison, default M | repeat | 4,207.65 ms | 267.77 ms | 2.40 ms | 182.57 ms | 6,444,942 | 0.59 ms | 4,678.45 / 4,675.29 ms |
+| After | 12-run list | first | 11.92 ms | 0.18 ms | 0.01 ms | 6.19 ms | 8,016 | 0.19 ms | 19.16 / 19.09 ms |
+| After | 12-run list | repeat | 3.87 ms | 0.16 ms | 0.01 ms | 4.91 ms | 8,016 | 0.13 ms | 9.69 / 9.67 ms |
+
+Output points and response bytes are identical in every matched row, so the change is
+wire-compatible. Cells below are `before -> after (after - before)`.
+
+| Shape / posture | Response construction | Residual | Total ASGI |
+| --- | ---: | ---: | ---: |
+| Dense, default M, first | 0.88 -> 0.89 (+0.01) | 118.62 -> 136.01 (+17.40) | 739.74 -> 728.73 (-11.02) |
+| Dense, default M, repeat | 0.87 -> 0.92 (+0.05) | 25.41 -> 25.46 (+0.05) | 564.47 -> 630.95 (+66.48) |
+| Comparison, default M, first | 2.51 -> 2.44 (-0.07) | 188.29 -> 190.84 (+2.54) | 4,116.27 -> 4,502.78 (+386.51) |
+| Comparison, default M, repeat | 2.41 -> 2.40 (-0.01) | 182.34 -> 182.57 (+0.23) | 3,774.62 -> 4,678.45 (+903.83) |
+| 12-run list, first | 0.01 -> 0.01 (-0.00) | 4.93 -> 6.19 (+1.25) | 17.96 -> 19.16 (+1.20) |
+| 12-run list, repeat | 0.01 -> 0.01 (-0.00) | 4.86 -> 4.91 (+0.05) | 10.16 -> 9.69 (-0.47) |
+
+### Interpretation
+
+The construction phase and the residual are unchanged within this harness's noise, at
+most 0.05 ms on the phase and 2.6 ms on the residual for the two shapes whose repeat
+posture is comparable. `Model(**fields)` and `Model.model_validate(mapping)` each run
+one Pydantic validation, and FastAPI's `response_model` pass runs either way, so the
+#614 premise that #611 introduced a second product-visible validation is not supported
+by this measurement. The change is structural: the endpoints again build their
+responses the way they did before instrumentation, and the phase name now describes
+what is actually timed.
+
+The total-ASGI movement in these rows is DB-phase variance on a single-sample harness
+(the comparison DB phase moved 3.30–4.21 s across four observations of an unchanged
+query), not an effect of this change. No latency conclusion is drawn from it, and the
+`bounded-run-data.md` finding that the default comparison exceeds the 3.5-second DB
+component budget still stands, unchanged, as issue #609's evidence.
