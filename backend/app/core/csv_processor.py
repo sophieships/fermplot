@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import math
 import re
 from collections import defaultdict
 from typing import Any, Optional
@@ -14,6 +15,91 @@ from app.models.domain import MeasurementType
 from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)
+
+NON_FINITE_ERROR_CODE = "non_finite_value"
+
+
+class NonFiniteValueError(ValueError):
+    """Raised when a measurement value or relative time parses to a non-finite float.
+
+    Unparseable text is skipped and counted, because a stray label in a numeric
+    column is a common and harmless export artifact. ``inf`` is different: it
+    parses "successfully" as a number, so skipping it would hide a corrupt export
+    behind a series that still looks complete. The file is rejected instead, and
+    the offending row and column travel with the error so the ingestion job can
+    name them.
+    """
+
+    code = NON_FINITE_ERROR_CODE
+
+    def __init__(
+        self,
+        *,
+        row_number: int,
+        row_index: int,
+        column_name: str,
+        field: str,
+        raw: str,
+    ) -> None:
+        self.row_number = row_number
+        self.row_index = row_index
+        self.column_name = column_name
+        self.field = field
+        self.raw = raw
+        super().__init__(
+            f"Row {row_number}, column {column_name!r}: "
+            f"{field} must be a finite number, got {raw!r}"
+        )
+
+    @property
+    def context(self) -> dict[str, Any]:
+        """Row and column detail for the ingestion job's structured error record."""
+        return {
+            "row": self.row_number,
+            "row_index": self.row_index,
+            "column": self.column_name,
+            "field": self.field,
+        }
+
+
+def _parse_finite(
+    cell: Any,
+    *,
+    row_index: int,
+    column_name: str,
+    field: str,
+) -> Optional[float]:
+    """Parse one cell into a finite float.
+
+    Args:
+        cell: Raw cell as pandas produced it.
+        row_index: Zero-based data-row position, as stored on
+            ``measurements_raw.row_index``.
+        column_name: Source CSV column header, for the error message.
+        field: Field name to name in the error message (``value`` or ``time_hours``).
+
+    Returns:
+        The parsed float, or None when the cell is not numeric at all and the
+        caller should count it as skipped.
+
+    Raises:
+        NonFiniteValueError: If the cell parses to infinity or NaN.
+    """
+    try:
+        value = float(cell)
+    except (ValueError, TypeError):
+        return None
+    if not math.isfinite(value):
+        raise NonFiniteValueError(
+            # One-based so the number matches how a spreadsheet counts data rows;
+            # the zero-based index travels separately in the error context.
+            row_number=row_index + 1,
+            row_index=row_index,
+            column_name=column_name,
+            field=field,
+            raw=str(cell),
+        )
+    return value
 
 
 def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
@@ -106,19 +192,27 @@ class CSVProcessor:
                     # Use iloc to handle duplicate column labels in the CSV
                     subset = df.iloc[:, [time_col_idx, var_col_idx]].dropna()
 
-                    for _, row in subset.iterrows():
+                    for row_idx, row in subset.iterrows():
                         time_cell = row.iloc[0]
                         val_cell = row.iloc[1]
-                        try:
-                            var_val = float(val_cell)
-                        except (ValueError, TypeError):
+                        var_val = _parse_finite(
+                            val_cell,
+                            row_index=int(row_idx),
+                            column_name=str(var_col_name),
+                            field="value",
+                        )
+                        if var_val is None:
                             skipped_non_numeric += 1
                             continue
 
                         if kind == "hours":
-                            try:
-                                time_hours = float(time_cell)
-                            except (ValueError, TypeError):
+                            time_hours = _parse_finite(
+                                time_cell,
+                                row_index=int(row_idx),
+                                column_name=str(df.columns[time_col_idx]),
+                                field="time_hours",
+                            )
+                            if time_hours is None:
                                 skipped_time_parsing += 1
                                 continue
                             unified_time_points.add(time_hours)
@@ -196,6 +290,23 @@ class CSVProcessor:
                 "resolution_status": resolution_status,
             }
 
+        except NonFiniteValueError as e:
+            logger.error(f"CSV processing rejected a non-finite cell: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "error_code": e.code,
+                "error_context": e.context,
+                "measurements": [],
+                "metadata": {},
+                "resolution_status": {
+                    "resolved": [],
+                    "auto_created": [],
+                    "ambiguous": {},
+                    "fallback": [],
+                },
+            }
+
         except (ValueError, pd.errors.ParserError, KeyError) as e:
             logger.error(f"CSV processing failed: {e}", exc_info=True)
             return {
@@ -219,6 +330,9 @@ class CSVProcessor:
             Each raw record contains: column_name, value_raw, value_numeric,
             time_raw, time_hours, ts_utc, unit_raw, row_index. Metadata includes
             per-column variable summaries with time ranges derived from valid rows.
+            A failed parse returns 'success' False with 'error'; a non-finite value
+            or relative time additionally carries 'error_code' and 'error_context'
+            naming the offending row and column.
         """
         try:
             df = pd.read_csv(file_path, encoding="utf-8-sig")
@@ -254,9 +368,13 @@ class CSVProcessor:
                     for row_idx, row in subset.iterrows():
                         time_cell = row.iloc[0]
                         val_cell = row.iloc[1]
-                        try:
-                            value_numeric = float(val_cell)
-                        except (ValueError, TypeError):
+                        value_numeric = _parse_finite(
+                            val_cell,
+                            row_index=int(row_idx),
+                            column_name=str(var_col_name),
+                            field="value",
+                        )
+                        if value_numeric is None:
                             skipped_non_numeric += 1
                             continue
 
@@ -269,9 +387,13 @@ class CSVProcessor:
                         }
 
                         if kind == "hours":
-                            try:
-                                time_hours = float(time_cell)
-                            except (ValueError, TypeError):
+                            time_hours = _parse_finite(
+                                time_cell,
+                                row_index=int(row_idx),
+                                column_name=str(df.columns[time_col_idx]),
+                                field="time_hours",
+                            )
+                            if time_hours is None:
                                 skipped_time_parsing += 1
                                 continue
                             record["time_raw"] = str(time_cell)
@@ -321,6 +443,17 @@ class CSVProcessor:
                 "success": True,
                 "raw_records": raw_records,
                 "metadata": metadata,
+            }
+
+        except NonFiniteValueError as e:
+            logger.error(f"CSV raw parsing rejected a non-finite cell: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "error_code": e.code,
+                "error_context": e.context,
+                "raw_records": [],
+                "metadata": {},
             }
 
         except (ValueError, pd.errors.ParserError, KeyError) as e:

@@ -765,7 +765,13 @@ class IngestionPipeline:
         result = processor.parse_to_raw(file_path)
 
         if not result["success"]:
-            self._fail_step(job, step, result.get("error", "Parse failed"))
+            self._fail_step(
+                job,
+                step,
+                result.get("error", "Parse failed"),
+                code=result.get("error_code"),
+                context=result.get("error_context"),
+            )
             raise ValueError(f"CSV parse failed: {result.get('error')}")
 
         raw_records = result["raw_records"]

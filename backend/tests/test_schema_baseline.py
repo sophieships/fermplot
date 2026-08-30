@@ -272,3 +272,128 @@ def test_unknown_revision_is_refused_with_the_history_rule(guarded_database):
         assert "append-only" in completed.stderr
     finally:
         engine.dispose()
+
+
+# Tables the infinity constraints cover.
+INFINITY_CONSTRAINED_TABLES = ("measurements", "measurements_normalized", "measurements_raw")
+
+
+def _insert_probe_measurement(connection, workspace_id, type_id, *, time_hours, value):
+    """Insert one curated measurement, with time and value as float8 literals.
+
+    Literals rather than bound parameters: the point of the probe is the exact text
+    PostgreSQL parses, including the spellings a driver would not send.
+    """
+    return connection.execute(
+        text(
+            f"""
+            INSERT INTO measurements
+                (workspace_id, measurement_type_id, time_hours, value_numeric)
+            VALUES
+                (:workspace_id, :type_id, '{time_hours}'::float8, '{value}'::float8)
+            RETURNING id
+            """
+        ),
+        {"workspace_id": workspace_id, "type_id": type_id},
+    ).scalar_one()
+
+
+@pytest.mark.integration
+def test_infinite_measurements_are_deleted_then_forbidden(guarded_database):
+    """The revision must clear legacy infinities and block new ones (#649).
+
+    An infinity cannot be serialized to JSON, so one stored row made the run's data
+    endpoint fail on every request. The revision has to repair databases that already
+    hold such a row, not merely stop the next one.
+
+    NaN is checked here too, in the opposite direction: it stays storable, because
+    ``docs/contracts/fixtures/run-data-bounded-selection.json`` locks it as a stored
+    "no reading" marker the selectors drop before counting.
+    """
+    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_finite")
+    reset_test_database(target)
+    engine = create_engine(target.migration_database_url)
+    try:
+        baseline = _alembic(target, "upgrade", FROZEN_BASELINE_REVISION)
+        assert baseline.returncode == 0, baseline.stderr
+
+        with engine.begin() as connection:
+            workspace_id = connection.execute(
+                text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
+            ).scalar_one()
+            type_id = connection.execute(
+                text(
+                    """
+                    INSERT INTO measurement_types (code, name)
+                    VALUES ('infinity_probe', 'Infinity probe')
+                    RETURNING id
+                    """
+                )
+            ).scalar_one()
+            probes = {
+                name: _insert_probe_measurement(
+                    connection,
+                    workspace_id,
+                    type_id,
+                    time_hours=time_hours,
+                    value=value,
+                )
+                for name, time_hours, value in (
+                    ("good", "1.5", "42.0"),
+                    ("nan_value", "4.0", "NaN"),
+                    ("infinite_value", "2.0", "Infinity"),
+                    ("negative_infinite_value", "3.0", "-Infinity"),
+                    ("infinite_time", "Infinity", "7.0"),
+                )
+            }
+
+        head = _alembic(target, "upgrade", "head")
+        assert head.returncode == 0, head.stderr
+        assert "Deleted 3 infinite row(s) from measurements" in head.stderr
+
+        with engine.connect() as connection:
+            surviving = set(
+                connection.execute(
+                    text("SELECT id FROM measurements WHERE measurement_type_id = :type_id"),
+                    {"type_id": type_id},
+                ).scalars()
+            )
+            constrained = set(
+                connection.execute(
+                    text(
+                        """
+                        SELECT conrelid::regclass::text
+                        FROM pg_constraint
+                        WHERE contype = 'c' AND conname LIKE 'chk\\_%\\_not\\_infinite'
+                        """
+                    )
+                ).scalars()
+            )
+        assert surviving == {probes["good"], probes["nan_value"]}
+        assert constrained == set(INFINITY_CONSTRAINED_TABLES)
+
+        for label, time_hours, value, constraint in (
+            ("value", "5.0", "Infinity", "chk_measurements_value_numeric_not_infinite"),
+            ("negative value", "5.0", "-Infinity", "chk_measurements_value_numeric_not_infinite"),
+            ("time", "Infinity", "5.0", "chk_measurements_time_hours_not_infinite"),
+        ):
+            with pytest.raises(IntegrityError) as rejected:
+                with engine.begin() as connection:
+                    _insert_probe_measurement(
+                        connection,
+                        workspace_id,
+                        type_id,
+                        time_hours=time_hours,
+                        value=value,
+                    )
+            assert rejected.value.orig.sqlstate == "23514", label
+            assert rejected.value.orig.diag.constraint_name == constraint, label
+
+        # The comparisons reject both infinities without catching NaN, which the
+        # run-data selection contract still expects to find stored.
+        with engine.begin() as connection:
+            _insert_probe_measurement(
+                connection, workspace_id, type_id, time_hours="6.0", value="NaN"
+            )
+    finally:
+        engine.dispose()

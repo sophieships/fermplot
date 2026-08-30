@@ -1,6 +1,7 @@
 """FastAPI application entrypoint configuring routers and CORS."""
 
 import logging
+import math
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -124,7 +125,13 @@ def _redacted_input(value: object, *, whole_body: bool) -> object:
     can contain anything, so it goes entirely; a string one level down is an
     ordinary field value and is kept, because that is what makes a 422
     actionable.
+
+    A non-finite float becomes its text form. JSON has no literal for infinity
+    or NaN, so echoing the number itself would fail serialization and turn the
+    422 into a 500 -- the same failure the finiteness rules exist to stop (#649).
     """
+    if isinstance(value, float) and not math.isfinite(value):
+        return repr(value)
     if isinstance(value, dict):
         return {
             key: (

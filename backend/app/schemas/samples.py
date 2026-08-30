@@ -1,7 +1,7 @@
 """Schemas for sample and offline assay read/write APIs."""
 
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -9,6 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.services.run_data_revisions import DataRevision
 
 QualityValue = Literal["good", "suspect", "bad"]
+# Manual entry is a write path into the same columns ingestion fills, and the database
+# now refuses non-finite measurement numbers outright; rejecting them here turns a
+# constraint violation into a 422 that names the field (#649).
+FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
 class SampleRead(BaseModel):
@@ -49,7 +53,7 @@ class SampleCreateRequest(BaseModel):
 
     sample_code: str = Field(..., min_length=1)
     sample_name: Optional[str] = None
-    sample_time_hours: Optional[float] = None
+    sample_time_hours: Optional[FiniteFloat] = None
     sample_ts_utc: Optional[datetime] = None
     sample_ts_raw: Optional[str] = None
     timezone: Optional[str] = None
@@ -124,12 +128,12 @@ class AssayResultCreateRequest(BaseModel):
     measurement_type_version: Optional[int] = Field(default=None, ge=1)
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = Field(default=None, min_length=1)
-    value_numeric: Optional[float] = None
+    value_numeric: Optional[FiniteFloat] = None
     value_text: Optional[str] = None
     value_json: Optional[dict[str, Any] | list[Any]] = None
     method: Optional[str] = None
     preparation: Optional[str] = None
-    dilution_factor: Optional[float] = Field(default=None, gt=0)
+    dilution_factor: Optional[Annotated[float, Field(gt=0, allow_inf_nan=False)]] = None
     quality: QualityValue = "good"
     note: Optional[str] = Field(default=None, min_length=1)
     metadata: Optional[dict[str, Any]] = None
