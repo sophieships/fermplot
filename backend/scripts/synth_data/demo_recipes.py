@@ -114,24 +114,36 @@ _EVENTS = [
 ]
 
 
-def build_sandbox_manifest(output_path: Path = SANDBOX_MANIFEST) -> list[SyntheticRunManifest]:
-    """Adapt the exact eight curated fixtures into one canonical manifest."""
+def build_sandbox_manifest(
+    output_path: Path = SANDBOX_MANIFEST,
+    *,
+    fixtures: tuple[SandboxFixture, ...] = SANDBOX_FIXTURES,
+    corpus_name: str = SANDBOX_CORPUS_NAME,
+    sample_data_dir: Path = SAMPLE_DATA_DIR,
+) -> list[SyntheticRunManifest]:
+    """Adapt curated fixtures into one canonical manifest.
+
+    The defaults produce the checked-in eight-run sandbox. Tests pass a subset
+    (see ``tests/test_demo_data.py``) to build a small deterministic corpus with
+    the same adapter, so the ordinary lifecycle test and the production-sized
+    scale scenario share one manifest recipe rather than two.
+    """
     manifests: list[SyntheticRunManifest] = []
     placeholder = "0" * 64
     parser = CSVProcessor(require_db=False)
-    for index, fixture in enumerate(SANDBOX_FIXTURES, start=1):
-        csv_path = SAMPLE_DATA_DIR / fixture.csv_path
-        truth_path = SAMPLE_DATA_DIR / fixture.truth_path if fixture.truth_path else None
+    for index, fixture in enumerate(fixtures, start=1):
+        csv_path = sample_data_dir / fixture.csv_path
+        truth_path = sample_data_dir / fixture.truth_path if fixture.truth_path else None
         parsed = parser.parse_to_raw(str(csv_path))
         if not parsed.get("success"):
             raise RuntimeError(f"could not inventory {fixture.csv_path}: {parsed.get('error')}")
         manifest = SyntheticRunManifest(
-            corpus_name=SANDBOX_CORPUS_NAME,
+            corpus_name=corpus_name,
             corpus_run_key=f"sandbox:{index:04d}",
             corpus_fingerprint=placeholder,
             entry_fingerprint=placeholder,
-            expected_run_count=len(SANDBOX_FIXTURES),
-            campaign=SANDBOX_CORPUS_NAME,
+            expected_run_count=len(fixtures),
+            campaign=corpus_name,
             generator_revision=SANDBOX_GENERATOR_REVISION,
             run_name=fixture.run_name,
             seed=fixture.seed,

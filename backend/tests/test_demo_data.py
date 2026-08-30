@@ -36,7 +36,13 @@ from scripts.synth_data.demo_data import (
     require_demo_environment,
     require_demo_target,
 )
-from scripts.synth_data.demo_recipes import SANDBOX_MANIFEST, build_sandbox_manifest
+from scripts.synth_data.demo_recipes import (
+    SAMPLE_DATA_DIR,
+    SANDBOX_FIXTURES,
+    SANDBOX_MANIFEST,
+    build_sandbox_manifest,
+)
+from scripts.synth_data.load_corpus import load_corpus, read_manifest
 from scripts.synth_data.demo_reset import (
     _workspace_orphan_directories,
     reset_workspace,
@@ -250,121 +256,229 @@ def test_reset_waits_for_active_workspace_corpus_lock(requires_postgres):
         engine.dispose()
 
 
+MINI_SANDBOX_FIXTURES = (
+    # One clean run and one pathology so the small corpus still carries multiple
+    # metrics, raw/normalized/curated rows, phases, events, retained files, and
+    # an anomaly. Chosen from the checked-in adapter list so the mini corpus can
+    # never drift from what the sandbox profile itself loads.
+    SANDBOX_FIXTURES[1],
+    SANDBOX_FIXTURES[2],
+)
+MINI_SANDBOX_CORPUS_NAME = "development_sandbox_mini"
+
+
+def _mini_sandbox_manifest(tmp_path):
+    """Build a two-run sandbox corpus under ``tmp_path`` with the real adapter."""
+    corpus_dir = tmp_path / "mini-sandbox"
+    for fixture in MINI_SANDBOX_FIXTURES:
+        for relative in (fixture.csv_path, fixture.truth_path):
+            if relative is None:
+                continue
+            target = corpus_dir / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((SAMPLE_DATA_DIR / relative).read_bytes())
+    manifest_path = corpus_dir / "manifest.jsonl"
+    build_sandbox_manifest(
+        manifest_path,
+        fixtures=MINI_SANDBOX_FIXTURES,
+        corpus_name=MINI_SANDBOX_CORPUS_NAME,
+        sample_data_dir=corpus_dir,
+    )
+    return manifest_path
+
+
+def _expected_reset_counts(manifest_path):
+    entries = read_manifest(manifest_path)
+    measurements = sum(entry["expected_measurement_count"] for entry in entries)
+    return {
+        "runs": len(entries),
+        "ingestion_jobs": len(entries),
+        "run_events": sum(len(entry["events"]) for entry in entries),
+        "process_phases": sum(len(entry["phases"]) for entry in entries),
+        "measurements_raw": measurements,
+        "measurements_normalized": measurements,
+        "measurements": measurements,
+    }
+
+
+def _assert_reset_bootstrap_cycle(db, *, workspace, load, expected_counts, retained_root):
+    """Prove one confirmed reset/bootstrap cycle keeps identity and audit rows.
+
+    Shared by the ordinary two-run lifecycle test and the production-sized
+    scale scenario so the two can never assert different contracts; ``load``
+    performs one corpus load into ``workspace`` and returns its summary.
+    """
+    run_count = expected_counts["runs"]
+    role = db.query(Role).filter(Role.name == "scientist").one()
+    user = User(
+        email=f"{workspace.slug}@example.test",
+        display_name=workspace.name,
+    )
+    db.add(user)
+    db.flush()
+    membership = WorkspaceMembership(
+        workspace_id=workspace.id,
+        role_id=role.id,
+        user_id=user.id,
+    )
+    db.add(membership)
+    log_event(
+        db,
+        ctx=AuditContext.test(),
+        action=AuditAction.CREATE,
+        target_type=TargetType.RUN,
+        target_id=f"{workspace.slug}-sentinel",
+        workspace_id=workspace.id,
+    )
+    db.commit()
+    identity_ids = (workspace.id, role.id, user.id, membership.id)
+
+    first = load()
+    assert first is not None
+    assert first.created == run_count
+    assert first.failed == 0
+    assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == run_count
+    assert (
+        db.query(DataSource).filter(DataSource.workspace_id == workspace.id).count() == run_count
+    )
+    audit_count_before_reset = (
+        db.query(AuditLog).filter(AuditLog.workspace_id == workspace.id).count()
+    )
+
+    dry_run = reset_workspace(
+        db,
+        workspace=workspace,
+        confirmation=None,
+        dry_run=True,
+        storage_root=retained_root,
+    )
+    for name, count in expected_counts.items():
+        assert dry_run.counts[name] == count, name
+    assert dry_run.counts["metric_mappings"] > 0
+    assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == run_count
+    with pytest.raises(ValueError, match=f"RESET {workspace.slug}"):
+        reset_workspace(
+            db,
+            workspace=workspace,
+            confirmation="RESET wrong-workspace",
+            storage_root=retained_root,
+        )
+
+    inventory = reset_workspace(
+        db,
+        workspace=workspace,
+        confirmation=f"RESET {workspace.slug}",
+        storage_root=retained_root,
+    )
+
+    assert inventory.counts["runs"] == run_count
+    assert inventory.counts["corpus_loads"] == 1
+    assert inventory.removed_directories == run_count
+    assert inventory.cleanup_errors == []
+    assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == 0
+    assert db.query(CorpusLoad).filter(CorpusLoad.workspace_id == workspace.id).count() == 0
+    assert db.get(Workspace, identity_ids[0]) is not None
+    assert db.get(Role, identity_ids[1]) is not None
+    assert db.get(User, identity_ids[2]) is not None
+    assert db.get(WorkspaceMembership, identity_ids[3]) is not None
+    assert inventory.audit_count == audit_count_before_reset
+    assert (
+        db.query(AuditLog).filter(AuditLog.workspace_id == workspace.id).count()
+        == audit_count_before_reset
+    )
+
+    second = load()
+    assert second is not None
+    assert second.created == run_count
+    assert second.failed == 0
+    assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == run_count
+    assert (
+        db.query(DataSource).filter(DataSource.workspace_id == workspace.id).count() == run_count
+    )
+    assert len(list(retained_root.glob("*/.fermplot-source.json"))) == run_count
+
+
 @pytest.mark.integration
 def test_sandbox_reset_bootstrap_cycle_preserves_identity_and_audit(
     requires_postgres,
     tmp_path,
 ):
-    """Confirmed reset is reproducible and leaves access/audit identity intact."""
+    """Confirmed reset is reproducible and leaves access/audit identity intact.
+
+    Runs against the deterministic two-run mini sandbox so the lifecycle
+    contract stays in the per-change integration gate; the production-sized
+    eight-run scenario is ``test_sandbox_scale_reset_bootstrap_cycle`` under
+    ``make ci-scale``.
+    """
+    manifest_path = _mini_sandbox_manifest(tmp_path)
+    expected_counts = _expected_reset_counts(manifest_path)
+    assert expected_counts["runs"] == 2
+    assert {fixture.anomaly_profile for fixture in MINI_SANDBOX_FIXTURES} == {
+        "normal",
+        "pathology",
+    }
     engine = create_engine(os.environ["DATABASE_URL"])
-    session_factory = sessionmaker(bind=engine)
-    db = session_factory()
+    db = sessionmaker(bind=engine)()
     try:
         seed_metrics(db)
-        workspace = Workspace(
-            slug="sandbox-cycle",
-            name="Sandbox Cycle",
-            status="active",
-        )
+        workspace = Workspace(slug="sandbox-cycle", name="Sandbox Cycle", status="active")
         db.add(workspace)
         db.commit()
-        role = db.query(Role).filter(Role.name == "scientist").one()
-        user = User(
-            email="sandbox-cycle@example.test",
-            display_name="Sandbox Cycle",
-        )
-        db.add(user)
-        db.flush()
-        membership = WorkspaceMembership(
-            workspace_id=workspace.id,
-            role_id=role.id,
-            user_id=user.id,
-        )
-        db.add(membership)
-        log_event(
-            db,
-            ctx=AuditContext.test(),
-            action=AuditAction.CREATE,
-            target_type=TargetType.RUN,
-            target_id="sandbox-cycle-sentinel",
-            workspace_id=workspace.id,
-        )
-        db.commit()
-        identity_ids = (workspace.id, role.id, user.id, membership.id)
-
-        first = bootstrap_profile(
-            db,
-            profile="sandbox",
-            workspace=workspace,
-            actor="acceptance-test",
-            storage_root=tmp_path / "retained",
-        )
-        assert first is not None
-        assert first.created == 8
-        assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == 8
-        assert db.query(DataSource).filter(DataSource.workspace_id == workspace.id).count() == 8
-        audit_count_before_reset = (
-            db.query(AuditLog).filter(AuditLog.workspace_id == workspace.id).count()
-        )
-
-        dry_run = reset_workspace(
+        _assert_reset_bootstrap_cycle(
             db,
             workspace=workspace,
-            confirmation=None,
-            dry_run=True,
-            storage_root=tmp_path / "retained",
-        )
-        assert dry_run.counts["runs"] == 8
-        assert dry_run.counts["ingestion_jobs"] == 8
-        assert dry_run.counts["run_events"] == 32
-        assert dry_run.counts["process_phases"] == 24
-        assert dry_run.counts["measurements_raw"] == 52667
-        assert dry_run.counts["measurements_normalized"] == 52667
-        assert dry_run.counts["measurements"] == 52667
-        assert dry_run.counts["metric_mappings"] > 0
-        assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == 8
-        with pytest.raises(ValueError, match="RESET sandbox-cycle"):
-            reset_workspace(
+            load=lambda: load_corpus(
                 db,
+                manifest_path,
                 workspace=workspace,
-                confirmation="RESET wrong-workspace",
+                actor="acceptance-test",
                 storage_root=tmp_path / "retained",
-            )
+            ),
+            expected_counts=expected_counts,
+            retained_root=tmp_path / "retained",
+        )
+    finally:
+        db.close()
+        engine.dispose()
 
-        inventory = reset_workspace(
+
+@pytest.mark.integration
+@pytest.mark.scale
+def test_sandbox_scale_reset_bootstrap_cycle_preserves_identity_and_audit(
+    requires_postgres,
+    tmp_path,
+):
+    """The shipped eight-run sandbox profile survives a full reset/bootstrap cycle.
+
+    Volume, not semantics, is under test here: the checked-in profile loads
+    52,667 measurements into each layer, and this is the only case that proves
+    the production-sized inventory, reset, retained-file cleanup, and repeat
+    load at that size. The lifecycle assertions are the same helper the mini
+    test runs on every change.
+    """
+    expected_counts = _expected_reset_counts(SANDBOX_MANIFEST)
+    assert expected_counts["runs"] == 8
+    assert expected_counts["measurements"] == 52667
+    engine = create_engine(os.environ["DATABASE_URL"])
+    db = sessionmaker(bind=engine)()
+    try:
+        seed_metrics(db)
+        workspace = Workspace(slug="sandbox-scale", name="Sandbox Scale", status="active")
+        db.add(workspace)
+        db.commit()
+        _assert_reset_bootstrap_cycle(
             db,
             workspace=workspace,
-            confirmation=f"RESET {workspace.slug}",
-            storage_root=tmp_path / "retained",
+            load=lambda: bootstrap_profile(
+                db,
+                profile="sandbox",
+                workspace=workspace,
+                actor="acceptance-test",
+                storage_root=tmp_path / "retained",
+            ),
+            expected_counts=expected_counts,
+            retained_root=tmp_path / "retained",
         )
-
-        assert inventory.counts["runs"] == 8
-        assert inventory.counts["corpus_loads"] == 1
-        assert inventory.removed_directories == 8
-        assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == 0
-        assert db.query(CorpusLoad).filter(CorpusLoad.workspace_id == workspace.id).count() == 0
-        assert db.get(Workspace, identity_ids[0]) is not None
-        assert db.get(Role, identity_ids[1]) is not None
-        assert db.get(User, identity_ids[2]) is not None
-        assert db.get(WorkspaceMembership, identity_ids[3]) is not None
-        assert inventory.audit_count == audit_count_before_reset
-        assert (
-            db.query(AuditLog).filter(AuditLog.workspace_id == workspace.id).count()
-            == audit_count_before_reset
-        )
-
-        second = bootstrap_profile(
-            db,
-            profile="sandbox",
-            workspace=workspace,
-            actor="acceptance-test",
-            storage_root=tmp_path / "retained",
-        )
-        assert second is not None
-        assert second.created == 8
-        assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == 8
-        assert db.query(DataSource).filter(DataSource.workspace_id == workspace.id).count() == 8
-        assert len(list((tmp_path / "retained").glob("*/.fermplot-source.json"))) == 8
     finally:
         db.close()
         engine.dispose()
