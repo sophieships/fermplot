@@ -152,3 +152,32 @@ non-member workspace, or a hidden or mixed-workspace run selection, produces the
 existing generic `404`; the response reveals neither a partial pair list nor a
 hidden run's revision. The workspace-status terms do not describe run status,
 and this amendment introduces no run-status filter.
+
+## Amendment — 2026-08-30: single coordinate frame per aligned series
+
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
+implementation tracked by `#638`. This section states a requirement that upcoming
+work must satisfy, **not** current behavior. The Contract Summary above still
+describes what ships today: an event-anchored request retains points that lack
+`ts_utc` by falling back to persisted run-relative `time_hours` and emitting
+`missing_absolute_timestamps`. That per-point fallback is what this amendment
+removes, and it removes it only when `#638` lands.
+
+- An aligned series has exactly one coordinate frame. Every point in it is
+  expressed in the same frame — anchor-relative, run-relative, or absolute — and
+  the series states which frame that is.
+- Per-point fallback across frames is forbidden. A point that cannot be expressed
+  in the series' frame is not silently re-expressed in another frame and plotted
+  on the same axis; two frames never share one axis under one series identity.
+  This is the comparison-side application of the series-identity rule in
+  `docs/contracts/metric-identity.md`, where the coordinate frame is part of the
+  series key.
+- A run or series that cannot be transformed to the requested anchor is
+  **excluded** from the aligned result, with a structured, machine-readable
+  reason identifying the run, the series, and why the transform was impossible —
+  a missing anchor, or points with no persisted absolute timestamp. Exclusion
+  with a stated reason replaces silent retention in a different frame.
+- The reason is carried in the existing `missing_series` and `AnalysisWarning`
+  vocabulary of this contract rather than a new parallel channel. Warning codes
+  remain closed contract values; clients continue to treat the warning list as
+  open-ended and render an unknown code without failing.

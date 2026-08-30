@@ -3,6 +3,7 @@ import { type RenderResult, render, screen, waitFor } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/features/runs/types';
 import { APIError } from '@/lib/api/errors';
+import type { RequestConfig } from '@/lib/api/types';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import RunDetailPage from '../page';
@@ -25,7 +26,16 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { get: state.get, getEvents: state.getEvents },
+  runsAPI: {
+    get: state.get,
+    // The run-detail hook reads conditionally; delegate to the `get` stub these tests drive.
+    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
+      notModified: false as const,
+      data: await state.get(id, config),
+      etag: undefined,
+    })),
+    getEvents: state.getEvents,
+  },
 }));
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { get: state.getExperiment },

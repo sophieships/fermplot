@@ -1,0 +1,77 @@
+# Source Interpretation Contract
+
+**Status:** Locked on 2026-08-30
+**Related contracts:** `docs/contracts/run-data.md`,
+`docs/contracts/run-comparison.md`, `docs/contracts/metric-identity.md`
+
+This contract governs how an uploaded source file's own coordinates — its clock
+and its time origin — become the canonical scientific coordinates that every
+downstream read, plot, reduction, and comparison uses. It sits upstream of the
+run-data and comparison contracts: those define what is returned for a given
+`time_hours` or `ts_utc`, this one defines what those values mean.
+
+The sections below record decisions taken on 2026-08-30 that adopt the
+2026-08-29 external audit's recommended semantics. They are **requirements that
+upcoming work must satisfy, not descriptions of the system as it stands today**;
+each names the issue that tracks its implementation. Until that issue closes, no
+other document may cite these sections as evidence of delivered behavior.
+
+## Timestamp interpretation
+
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
+implementation tracked by `#632`. The current parsers read a naïve source
+timestamp as if it were UTC and ignore the upload's declared timezone.
+
+- A naïve source timestamp is localized in the upload's validated IANA timezone
+  and then converted to UTC. That validated zone, not the server's zone and not
+  an implicit UTC, is the interpretation authority for every naïve value in the
+  file.
+- An offset-aware source timestamp preserves the instant it already names. Its
+  offset is honored as written; the upload timezone does not re-localize it.
+- A local time that does not exist in the upload timezone — the skipped hour of
+  a DST spring-forward transition — is rejected. It is not silently shifted
+  forward, backward, or coerced to UTC.
+- A local time that is ambiguous in the upload timezone — the repeated hour of a
+  DST fall-back transition — is rejected unless the source itself supplies an
+  offset that disambiguates it. Neither the earlier nor the later instant may be
+  chosen by default.
+- The accepted timestamp formats are an explicit, enumerated contract rather
+  than whatever the underlying date library happens to parse. A string that is
+  locale-ambiguous under that enumeration — a bare numeric date that could be
+  read day-first or month-first — is rejected rather than resolved by a guess.
+- A rejection under any rule above is a deterministic input failure with a
+  specific, user-facing cause naming the offending value and rule. It is not a
+  quality flag on an accepted row.
+- The timezone provenance persisted with the run and its measurements reflects
+  the zone actually used for the conversion. A stored zone that disagrees with
+  the interpretation applied is a defect, not a cosmetic mismatch.
+
+## Run time origin
+
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
+implementation tracked by `#633`. Today `time_hours` is computed against the
+minimum timestamp of the file being processed, and a relative-only run takes its
+start date from when the upload happened.
+
+- For timestamp-derived data, canonical relative time is
+  `(ts_utc - run_origin_ts_utc) / 3600`, evaluated against one explicit run
+  origin recorded on the run.
+- The run origin is never a file-local minimum. A second file, a partial
+  re-upload, or a reprocess of a subset must not move the origin, and two files
+  belonging to one run must not each be anchored to their own first row.
+- The run origin is versioned and auditable: the run records which origin is in
+  force, where it came from, and when it was established.
+- Upload time, ingestion time, job creation time, and any other pipeline clock
+  are never an experiment-time anchor. They may be recorded as operational
+  metadata and must not be written into a scientific start, end, or origin
+  field.
+- A run whose source supplies only relative time and no physical anchor keeps
+  `NULL` persisted start and end boundaries. Such a run is relative-only until a
+  physical anchor is supplied; the absence is represented, not filled in.
+- Changing a run's origin is an atomic, audited rebase: the new origin and every
+  derived relative time it affects are rewritten in one transaction, recorded in
+  the audit chain, and accompanied by **exactly one** `runs.data_revision`
+  increment for that run, under the transaction-owner rules of
+  `docs/contracts/workspace-writer-inventory.md`. A rebase that partially
+  applies, or that increments the revision once per file or per batch, violates
+  this contract.

@@ -206,3 +206,38 @@ role, identity, or settings changes; and test-fixture setup. Demo reset deletes
 the run and therefore has no surviving counter to increment. Initial fixtures
 and ordinary run creation rely on the database default of zero rather than
 simulating a scientific mutation.
+
+## Revision-increment exclusion correction (2026-08-30)
+
+The "Primitives and excluded transactions" paragraph of the 2026-08-29
+amendment lists `app/workers/ingestion.py` among the sources that "never
+increment independently", and closes with "No measurement, sample,
+assay-result, pipeline-step, or retry loop owns a revision increment". That
+contradicts the "HTTP transaction owners" table in the same amendment, whose
+first row names `app/workers/ingestion.py` as the owner of the ingestion
+increment.
+
+**The table row is correct and this correction supersedes the file-level
+exclusion.** `backend/app/workers/ingestion.py` **is** a revision-increment
+owner. `_publish_terminal_result` (defined at `ingestion.py:671`) calls
+`bump_run_data_revisions` at `ingestion.py:684`, reached from
+`ingestion.py:662-663` after the pipeline's raw, normalized, and curated writes
+and before the single `self._commit()` at `ingestion.py:666`, so the increment
+commits atomically with the scientific rows, the completed job, and its terminal
+result — exactly the duty the table assigns it.
+
+The exclusion paragraph's remaining members are unchanged and stay in force.
+`app/services/ingestion_pipeline.py` contains no call to
+`bump_run_data_revisions`; nor do the sample and assay write services, the
+correction and remap services, the shared temporal-boundary and
+corpus-timestamp functions, or the row/batch/bulk insertion primitives. They
+return or preserve run identity and changed-state information for the owners
+above.
+
+Read the "retry loop" sentence at the granularity the rest of the amendment
+uses — the transaction, not the file. Within the worker, only the terminal
+publication path owns an increment. The claim, lease-renewal, retry, backoff,
+reap, and dead-letter transactions do not: they commit queue and lifecycle state
+only, which the amendment already excludes as a contract-defined plot input. A
+retry that reconciles work already completed returns the current unchanged
+revision.

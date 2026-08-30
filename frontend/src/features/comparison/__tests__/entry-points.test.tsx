@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RequestConfig } from '@/lib/api/types';
 
 const mockPush = vi.fn();
 const mockReplace = vi.fn();
@@ -15,11 +16,20 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'run-42' }),
 }));
 
+// Hoisted so the `vi.mock` factory below, which runs before this module's body, can see it.
+const mockRunsGet = vi.hoisted(() => vi.fn());
+
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     list: vi.fn(),
     facets: vi.fn(),
-    get: vi.fn(),
+    get: mockRunsGet,
+    // The run-detail hook reads conditionally; delegate to the `get` stub these tests drive.
+    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
+      notModified: false as const,
+      data: await mockRunsGet(id, config),
+      etag: undefined,
+    })),
     getData: vi.fn(),
     getEvents: vi.fn(),
   },

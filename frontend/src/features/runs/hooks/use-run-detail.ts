@@ -84,17 +84,9 @@ export function useRunDetail(runId: string): UseRunDetailResult {
         setNotFound(false);
         setFailureRunId(null);
         const priorEtag = etagRef.current?.runId === runId ? etagRef.current.value : undefined;
-        // A few embedded consumers still provide the pre-conditional `runsAPI` surface.
-        // The shipped client always has `getConditional`; the fallback keeps those
-        // consumers functional while still using cancellation and schema validation.
-        const result =
-          typeof runsAPI.getConditional === 'function'
-            ? await runsAPI.getConditional(runId, priorEtag, { signal: controller.signal })
-            : {
-                notModified: false as const,
-                data: await runsAPI.get(runId, { signal: controller.signal }),
-                etag: undefined,
-              };
+        const result = await runsAPI.getConditional(runId, priorEtag, {
+          signal: controller.signal,
+        });
         if (controller.signal.aborted || result.notModified) return;
         if (result.etag) etagRef.current = { runId, value: result.etag };
         const previous = runRef.current;
