@@ -405,3 +405,71 @@ def test_create_assay_result_422_when_no_unit_selector():
         app.dependency_overrides.clear()
 
     assert response.status_code == 422
+
+
+# JSON literals a real client can send that decode to a non-finite float: `1e999` is
+# valid JSON syntax that overflows, and Python's decoder also accepts the `NaN` and
+# `Infinity` extensions. httpx refuses to encode `float("inf")`, so these are sent as
+# raw request bodies.
+_JSON_HEADERS = {"content-type": "application/json"}
+
+
+def test_create_run_sample_422_for_non_finite_time():
+    """Manual entry must not be a way to put an infinity on the run timeline (#649)."""
+    run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
+    db = FakeWriteDB(run=run)
+    try:
+        with _client(db) as client:
+            response = client.post(
+                f"/api/runs/{run.id}/samples",
+                content='{"sample_code": "S-1", "sample_time_hours": 1e999}',
+                headers=_JSON_HEADERS,
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+    # The 422 echoes the rejected input, and JSON cannot carry an infinity: without a
+    # text form here the error response itself would fail to serialize.
+    assert response.json()["detail"][0]["input"] == "inf"
+
+
+@pytest.mark.parametrize("bad", ["1e999", "-1e999", "NaN", "Infinity"])
+def test_create_assay_result_422_for_non_finite_value(bad):
+    """A manual assay value must satisfy the same finiteness rule as an ingested one."""
+    _, sample, metric, unit = _assay_fixture()
+    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
+    try:
+        with _client(db) as client:
+            response = client.post(
+                f"/api/samples/{sample.id}/assay-results",
+                content=(
+                    '{"measurement_type_code": "glucose", "unit_symbol": "g/L", '
+                    f'"value_numeric": {bad}}}'
+                ),
+                headers=_JSON_HEADERS,
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+
+
+def test_create_assay_result_422_for_infinite_dilution():
+    """`gt=0` passes infinity, so the dilution factor needs its own finiteness rule."""
+    _, sample, metric, unit = _assay_fixture()
+    db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
+    try:
+        with _client(db) as client:
+            response = client.post(
+                f"/api/samples/{sample.id}/assay-results",
+                content=(
+                    '{"measurement_type_code": "glucose", "unit_symbol": "g/L", '
+                    '"value_numeric": 1.0, "dilution_factor": 1e999}'
+                ),
+                headers=_JSON_HEADERS,
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422

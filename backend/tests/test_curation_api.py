@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from starlette.requests import Request
 
 from app.api.endpoints.curation import list_run_curation_actions
@@ -15,6 +16,7 @@ from app.db.database import get_db
 from app.main import app
 from app.models.domain import CurationAction, Run
 from app.schemas.auth import Principal
+from app.schemas.curation import EditValueRequest
 from app.services.curation_errors import CurationNotFoundError
 from app.services.run_data_revisions import RunDataRevision
 
@@ -309,3 +311,10 @@ def test_list_run_curation_actions_returns_action_summaries():
     assert result.actions[0].affected_count == 1
     assert result.has_more is False
     assert len(db.action_query.filters) == 2
+
+
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
+def test_edit_value_request_rejects_non_finite_value(bad):
+    """A curated value edit writes into the same column ingestion fills (#649)."""
+    with pytest.raises(ValidationError, match="finite"):
+        EditValueRequest(reason="calibration drift", value_numeric=bad)

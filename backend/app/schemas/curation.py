@@ -1,7 +1,7 @@
 """Pydantic schemas for curation correction APIs."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
@@ -51,7 +51,9 @@ class EditValueRequest(BaseModel):
     """Request body for editing one curated measurement value."""
 
     reason: str = Field(..., min_length=1)
-    value_numeric: float | None = None
+    # A curated value edit writes straight into measurements.value_numeric, which the
+    # database now requires to be finite; rejecting it here names the field (#649).
+    value_numeric: Annotated[float, Field(allow_inf_nan=False)] | None = None
     value_text: str | None = None
     value_json: dict[str, Any] | list[Any] | None = None
 

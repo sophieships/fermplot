@@ -42,6 +42,7 @@ from app.schemas.runs import (
     ProcessPhaseCreate,
     ProcessPhaseUpdate,
     RunSummary,
+    RunSummarySparkline,
     RunUpdate,
 )
 from app.api.endpoints.runs import archive_run, get_run, update_run
@@ -391,6 +392,51 @@ class TestRunSchemas:
                 values=[0.5, 0.1],
                 original_point_count=2,
             )
+
+    @pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
+    def test_run_data_variable_rejects_non_finite_values(self, bad):
+        """A non-finite value must fail here, not in the JSON encoder (#649).
+
+        Starlette serializes with `allow_nan=False`, so an infinity that reaches the
+        encoder is a bare 500 from deep inside the response cycle.
+        """
+        with pytest.raises(ValidationError, match="finite"):
+            RunDataVariable(
+                variable_name="OD600",
+                variable_display_name="OD600",
+                times=[0.0, 1.0],
+                values=[0.1, bad],
+                original_point_count=2,
+            )
+
+    @pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
+    def test_run_data_variable_rejects_non_finite_times(self, bad):
+        """A non-finite timestamp is as unserializable as a non-finite value."""
+        with pytest.raises(ValidationError, match="finite"):
+            RunDataVariable(
+                variable_name="OD600",
+                variable_display_name="OD600",
+                times=[0.0, bad],
+                values=[0.1, 0.5],
+                original_point_count=2,
+            )
+
+    def test_run_data_response_rejects_non_finite_unified_time(self):
+        """The shared time grid carries the same restriction as the variables."""
+        with pytest.raises(ValidationError, match="finite"):
+            RunDataResponse(
+                run_id=str(uuid4()),
+                run_name="Test Run",
+                data_revision=0,
+                unified_time=[0.0, float("inf")],
+                variables=[],
+            )
+
+    @pytest.mark.parametrize("bad", [float("inf"), float("nan")])
+    def test_run_summary_sparkline_rejects_non_finite_points(self, bad):
+        """Sparkline points are serialized too, so they carry the same rule."""
+        with pytest.raises(ValidationError, match="finite"):
+            RunSummarySparkline(times=[0.0, 1.0], values=[0.1, bad], original_point_count=2)
 
     def test_run_data_response_rejects_variable_times_outside_unified_time(self):
         """Variable timestamps should be a subset of the run timeline."""

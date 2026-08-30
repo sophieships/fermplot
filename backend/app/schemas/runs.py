@@ -41,6 +41,11 @@ RunPatchStatus = Literal["draft", "running", "completed"]
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
 DiscoveryText = Annotated[str, Field(min_length=1)]
+# Series numbers that have to survive JSON encoding. Starlette serializes responses with
+# `allow_nan=False`, so an infinity that reaches the encoder raises long after the
+# handler succeeded -- a 500 with no route context. Rejecting it in the response model
+# turns that into a loud validation error naming the field (#649).
+FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 # The columns `GET /runs` will order by. An allowlist rather than a free-form column
 # name: the value reaches SQL, and three of these are JSON metadata expressions rather
 # than columns at all, so there is no generic mapping to fall back on. A name outside
@@ -188,8 +193,8 @@ class RunSummaryQuality(BaseModel):
 class RunSummarySparkline(BaseModel):
     """One run's headline-metric trend, decimated for a 40x16 mark."""
 
-    times: list[float]
-    values: list[float]
+    times: list[FiniteFloat]
+    values: list[FiniteFloat]
     # What the series held before decimation, so the mark can say it is a summary.
     original_point_count: int = Field(ge=0)
 
@@ -366,8 +371,8 @@ class RunDataVariable(BaseModel):
     variable_name: str
     variable_display_name: str
     unit: Optional[str] = None
-    times: list[float]
-    values: list[Optional[float]]
+    times: list[FiniteFloat]
+    values: list[Optional[FiniteFloat]]
     original_point_count: int
     downsampled: bool = False
 
@@ -396,7 +401,7 @@ class RunDataResponse(BaseModel):
     run_id: str
     run_name: str
     data_revision: DataRevision
-    unified_time: list[float]
+    unified_time: list[FiniteFloat]
     variables: list[RunDataVariable]
     metadata: Optional[dict[str, Any]] = None
     downsampled: bool = False
