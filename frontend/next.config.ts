@@ -1,6 +1,11 @@
 import type { NextConfig } from 'next';
 
 const isDev = process.env.NODE_ENV === 'development';
+// The local gate (scripts/ci_gate.py) runs `bun run lint` and `bun run typecheck` as
+// their own lane and only starts the build once that lane passed, so it sets
+// CI_STATIC_CHECKED=1 to skip Next's repeat of the same analysis. Nothing else sets
+// it: a bare `next build` (hosted CI, the Docker image, a developer shell) keeps both.
+const staticChecked = process.env.CI_STATIC_CHECKED === '1';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
@@ -8,7 +13,10 @@ const nextConfig: NextConfig = {
   images: isDev ? { unoptimized: true } : undefined,
   // Run ESLint in builds except possibly in dev/local CI overrides
   eslint: {
-    ignoreDuringBuilds: isDev,
+    ignoreDuringBuilds: isDev || staticChecked,
+  },
+  typescript: {
+    ignoreBuildErrors: staticChecked,
   },
   // Enable compression
   compress: true,

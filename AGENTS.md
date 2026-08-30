@@ -8,15 +8,24 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
 
 ## Gates (run these, not raw sub-commands)
 
-- `make ci` — the whole gate, identical to `.github/workflows/ci.yml`: backend unit +
-  ruff + model-docstring validation, frontend lint/typecheck/test/build, Sphinx docs,
-  then the Postgres integration lane and the dependency audit. Needs the compose
-  database (`docker compose -f docker-compose.dev.yml up -d db`, port 5532) and
-  the network; `make ci-fast` is the no-services subset. A green `make ci` is the
-  merge evidence when the hosted run cannot be bought (spending limit).
+- `make ci` — the whole gate, the same lanes as `.github/workflows/ci.yml`: backend
+  unit + ruff + model-docstring validation, frontend static/test/build, Sphinx docs,
+  the Postgres integration lane and the dependency audit. `scripts/ci_gate.py` runs
+  them as a dependency graph (one dependency sync per ecosystem, cheap checks first,
+  independent lanes concurrent within a CPU budget, grouped logs, per-lane timings in
+  `.ci-timings/`), warm ≈ 1 minute on a 12-core host. Needs the compose database
+  (`docker compose -f docker-compose.dev.yml up -d db`, port 5532) and the network;
+  `make ci-fast` is the no-services subset, `make ci-serial` the same lanes one after
+  another. A green `make ci` is the merge evidence when the hosted run cannot be
+  bought (spending limit).
 - `make ci-changed BASE_REF=origin/main` — the branch-aware gate shared with hosted
   path classification. Unknown paths and empty or unresolvable diffs run everything.
   `make ci` remains the unconditional release/merge gate.
+- `make ci-scale` — the production-sized data-volume scenarios (`@pytest.mark.scale`,
+  excluded from `ci`/`ci-integration`). Run it before a release and after any change to
+  the ingestion, corpus-loading, reset, or measurement-lineage paths. A scale-marked
+  test exists only beside a small deterministic test of the same contract; nothing is
+  moved there merely for being slow. `make ci-benchmark RUNS=5` times the full gate.
 - Keep PRs draft while iterating: batch changes behind local `make ci-changed`, run
   `make ci` once before the final push, then mark the PR ready. Hosted CI starts on
   `ready_for_review` and reruns after later pushes to a ready PR; avoid using repeated
