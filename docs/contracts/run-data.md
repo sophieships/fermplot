@@ -310,3 +310,58 @@ invalidating older keys. Same-origin tabs broadcast revision advances, and
 focus/reconnect revalidates the small run-detail record so an external writer
 cannot leave a tab permanently stale. Window reads keep the last successful
 chart visible, debounce zoom changes, and abort superseded requests.
+
+## Quality display defaults amendment (2026-08-30)
+
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
+implementation tracked by `#636`, with the per-point quality exposure it depends
+on tracked by the existing `#584`. This section states requirements that upcoming
+work must satisfy, **not** behavior the system delivers today: default plots
+currently include `quality = 'bad'` measurements, and the run-data path strips
+quality before rendering. Nothing may cite this section as evidence of delivered
+behavior until those issues close.
+
+The `good` / `suspect` / `bad` vocabulary of
+`docs/contracts/measurement-rw.md` is unchanged; this fixes which of those
+values a default scientific read shows.
+
+- A default plot read and a default reduction read **exclude** `bad`. Excluding
+  it is the default, not an option the caller must remember to pass.
+- `suspect` is included in a default read only where it is visibly
+  distinguishable from `good` in the rendered result. A surface that cannot
+  distinguish it excludes it rather than showing it as ordinary data.
+- Quality filtering happens **before** downsampling. The exact sparse reduction
+  above — the plottable count `N`, the pinned endpoints, the bucket boundaries,
+  and the selected extrema — is computed over the quality-filtered rows only. A
+  `bad` outlier must not be able to win a bucket's minimum or maximum and then be
+  dropped, and it must not be counted in `original_point_count`.
+- A diagnostic view that deliberately includes `bad` is explicit: the caller asks
+  for it, the rendered result is labeled as including excluded-quality data, and
+  it carries a **distinct cache identity** from the default read. Under the
+  revision-addressed cache amendment below, the requested quality set is already
+  part of frontend cache identity; a diagnostic read may never be served from, or
+  populate, a default read's cache entry.
+
+## Immutable response field ownership amendment (2026-08-30)
+
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
+implementation tracked by `#641`. This section states a requirement that upcoming
+work must satisfy, **not** current behavior: the `?rev=N` body today carries
+`run_name` and `run_metadata`, both of which can change with no revision
+increment, while the response is served as immutable for a year.
+
+- Every field of a response addressed by, and cached under, a revision counter
+  must name the counter that owns it. A field with no owning counter has no place
+  in such a body.
+- `data_revision` owns exactly the scientific and plot inputs enumerated in the
+  run-data revision amendment above. It explicitly does **not** own `run_name` or
+  descriptive `run_metadata`, which the same amendment already excludes from the
+  counter's invalidation scope.
+- Therefore `run_name` and descriptive `run_metadata` may not appear in a body
+  served as immutable under `data_revision`. They are read from the
+  short-lived, unaddressed run-detail record, which focus and reconnect already
+  revalidate, so a rename cannot be pinned for a year behind an immutable
+  revision URL.
+- This is a general rule, not a two-field patch: any future field added to a
+  revision-addressed response must either be owned by that revision counter or
+  be moved out of the immutable body.

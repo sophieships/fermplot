@@ -99,3 +99,77 @@ workspace ingestion path does not introduce a private `MeasurementType` family.
 - No immutable metric-family/version graph in v1
 - No second unit conversion framework in parallel with `Unit`
 - No automatic backfill that rewrites existing metric codes without a targeted migration plan
+
+## Unit resolution amendment (2026-08-30)
+
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
+implementation tracked by `#634` and `#637`. This section states requirements
+that upcoming work must satisfy, **not** behavior the system delivers today: an
+unrecognized unit symbol currently falls back to the metric's default unit and
+the row stays `quality = 'good'`, and assay units are neither dimension-checked
+nor normalized. Until those issues close, nothing may cite this section as
+evidence of delivered behavior.
+
+It extends "Unit normalization" above. The existing decisions stay in force: one
+extended `Unit` model, no parallel conversion framework, offset-aware transforms,
+and no seeded `mmHg` <-> `%DO` conversion.
+
+### Tri-state resolution
+
+Unit resolution for an incoming value produces exactly one of three outcomes,
+and the outcome is persisted, not inferred later:
+
+- **ABSENT** — the source supplied no unit at all. The metric's default unit may
+  be adopted, but only under a documented policy, and the adoption is recorded as
+  an explicit assumption on the row rather than presented as a source-supplied
+  unit.
+- **RESOLVED** — the supplied symbol matched an entry in the controlled alias
+  table. Matching is case-sensitive: `mS` and `ms` are different symbols, and
+  case folding may not be used to widen a match.
+- **EXPLICIT_UNRESOLVED** — the source supplied a unit symbol and no alias
+  matched it. Such a value **never** inherits the metric default and **never**
+  enters a canonical plot row. It is retained for review with its original symbol
+  intact; it is not silently normalized, and it is not represented as a good
+  measurement in a default unit.
+
+An unresolved symbol is a resolution failure, not a quality nuance. Marking such
+a row `suspect` while still plotting it in the default unit does not satisfy this
+contract.
+
+### Dimensional validation and scope
+
+- Dimensional compatibility is validated **before** any conversion is attempted.
+  A conversion between incompatible dimensions is refused; it is never performed
+  and then flagged.
+- One unit-resolution service governs every write path that carries a unit:
+  time-series ingestion, assay-result CSV ingestion, and manual sample and
+  assay-result writes. A second, path-local unit interpretation is forbidden, as
+  a second conversion framework already is.
+- Every converted row persists the original value, the original unit symbol as
+  supplied, and the identity and version of the conversion rule applied, so a
+  later correction to a rule can be located and reprocessed.
+
+## Scientific series identity amendment (2026-08-30)
+
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
+implementation tracked by `#635`. This section states requirements that upcoming
+work must satisfy, **not** current behavior: retained series are today
+partitioned by `(run, metric)` alone, so rows recorded in different units
+collapse into a single reduced curve.
+
+This amendment extends metric identity to **series** identity. Metric identity
+answers "which quantity is this"; series identity answers "which single plottable
+sequence does this point belong to".
+
+- The minimum series key is run + metric identity + canonical unit + coordinate
+  frame. Two points that differ in any of those four components belong to
+  different series, however they are labeled.
+- One public metric may legitimately return **more than one** series for a run.
+  Returning several series is the correct outcome for mixed-unit or mixed-frame
+  data; collapsing them into one is not.
+- Merging two streams into one series requires a named, versioned merge policy
+  recorded with the result. There is no implicit merge, and "same metric code" is
+  not itself a merge policy.
+- Reduction never crosses a series identity. Bucketing, extrema selection, and
+  every other step of the reduction defined in `docs/contracts/run-data.md` apply
+  within one series key and never span two.
