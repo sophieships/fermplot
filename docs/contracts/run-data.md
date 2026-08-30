@@ -338,7 +338,7 @@ values a default scientific read shows.
 - A diagnostic view that deliberately includes `bad` is explicit: the caller asks
   for it, the rendered result is labeled as including excluded-quality data, and
   it carries a **distinct cache identity** from the default read. Under the
-  revision-addressed cache amendment below, the requested quality set is already
+  revision-addressed cache amendment above, the requested quality set is already
   part of frontend cache identity; a diagnostic read may never be served from, or
   populate, a default read's cache entry.
 
