@@ -30,6 +30,7 @@ from app.models.domain import (
     Run,
     UploadedFile,
 )
+from app.workers.ingestion import IngestionWorker
 
 QA_SAMPLES = Path(__file__).resolve().parents[1] / "sample-data" / "v2" / "qa"
 QUARANTINE_SLUG = "legacy-quarantine"
@@ -48,8 +49,19 @@ def _upload(client, filename: str) -> dict:
         files={"file": (filename, io.BytesIO(content), "text/csv")},
         headers={"X-Api-Key": API_KEY},
     )
-    assert response.status_code == 201, response.text
-    return response.json()
+    assert response.status_code == 202, response.text
+    accepted = response.json()
+    with SessionLocal() as db:
+        worker = IngestionWorker(db, heartbeat_session_factory=None)
+        assert worker.run_once() is not None
+    detail_response = client.get(
+        f"/api/ingestions/{accepted['job_id']}",
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert detail_response.status_code == 200, detail_response.text
+    detail = detail_response.json()
+    result = detail["result"] or {}
+    return {**accepted, **result, "status": detail["status"], "job": detail}
 
 
 def _empty_the_metric_catalog() -> None:
@@ -74,12 +86,13 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
         _upload(client, "run_1002_do_probe_spike.csv"),
     ]
 
-    # 1. The upload API says the ingestion produced nothing, and says why.
+    # 1. The job endpoint says the worker produced nothing, and says why safely.
     for payload in payloads:
-        assert payload["rows_processed"] > 0
-        assert payload["status"] == "failed"
-        assert any("metric catalog is empty" in warning for warning in payload["warnings"]), (
-            payload["warnings"]
+        assert payload["job"]["step_details"]["parse"]["total_rows"] > 0
+        assert payload["status"] == "dead_letter"
+        assert payload["job"]["error_code"] == "no_columns_matched_metric_catalog"
+        assert payload["job"]["safe_error_message"] == (
+            "No uploaded columns matched the metric catalog."
         )
 
     run_ids = [payload["run_id"] for payload in payloads]

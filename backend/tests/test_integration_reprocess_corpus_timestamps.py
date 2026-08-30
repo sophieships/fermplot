@@ -26,6 +26,7 @@ from app.db.database import SessionLocal
 from app.db.reprocess_uploads import reprocess_workspace_uploads
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import Measurement, Run
+from app.workers.ingestion import IngestionWorker
 
 QA_SAMPLES = Path(__file__).resolve().parents[1] / "sample-data" / "v2" / "qa"
 QUARANTINE_SLUG = "legacy-quarantine"
@@ -57,9 +58,16 @@ def _empty_corpus_data_source(client, monkeypatch, *, corpus: bool) -> dict:
         files={"file": (SAMPLE_FILE, io.BytesIO(content), "text/csv")},
         headers={"X-Api-Key": API_KEY},
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 202, response.text
     payload = response.json()
-    assert payload["status"] == "failed"
+    with SessionLocal() as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+    detail = client.get(
+        f"/api/ingestions/{payload['job_id']}",
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["status"] == "dead_letter"
 
     with SessionLocal() as db:
         run = db.get(Run, UUID(payload["run_id"]))

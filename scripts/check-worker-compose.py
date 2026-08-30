@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Validate the rendered production API and ingestion-worker deployment."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SERVER_CONNECTIONS = 100
+RESERVED_CONNECTIONS = 20
+
+
+def _render_compose() -> dict[str, object]:
+    command = [
+        "docker",
+        "compose",
+        "--env-file",
+        ".env.prod.example",
+        "-f",
+        "docker-compose.base.yml",
+        "-f",
+        "docker-compose.prod.yml",
+        "config",
+        "--no-env-resolution",
+        "--format",
+        "json",
+    ]
+    completed = subprocess.run(
+        command,
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(completed.stdout)
+
+
+def _environment(service: dict[str, object]) -> dict[str, str]:
+    environment = service.get("environment")
+    if not isinstance(environment, dict):
+        raise AssertionError("service environment must render as an object")
+    return {str(key): str(value) for key, value in environment.items()}
+
+
+def _mount_source(service: dict[str, object], target: str) -> str:
+    volumes = service.get("volumes")
+    if not isinstance(volumes, list):
+        raise AssertionError(f"service has no volumes for {target}")
+    for volume in volumes:
+        if isinstance(volume, dict) and volume.get("target") == target:
+            return str(volume.get("source"))
+    raise AssertionError(f"service does not mount {target}")
+
+
+def main() -> int:
+    """Render compose and fail when the worker or connection budget drifts."""
+    config = _render_compose()
+    services = config.get("services")
+    if not isinstance(services, dict):
+        raise AssertionError("rendered compose has no services")
+    backend = services["backend"]
+    worker = services["worker"]
+    if not isinstance(backend, dict) or not isinstance(worker, dict):
+        raise AssertionError("backend and worker services must be objects")
+
+    assert worker.get("image") == backend.get("image")
+    assert worker.get("command") == ["python", "-m", "app.workers"]
+    assert worker.get("restart") == "unless-stopped"
+    assert worker.get("depends_on", {}).get("backend", {}).get("condition") == (
+        "service_healthy"
+    )
+    uploads = "/app/storage/uploads"
+    assert _mount_source(worker, uploads) == _mount_source(backend, uploads)
+
+    api_env = _environment(backend)
+    worker_env = _environment(worker)
+    api_ceiling = int(api_env["POOL_SIZE"]) + int(api_env["POOL_MAX_OVERFLOW"])
+    worker_ceiling = int(worker_env["POOL_SIZE"]) + int(
+        worker_env["POOL_MAX_OVERFLOW"]
+    )
+    projected = api_ceiling + worker_ceiling
+    available = SERVER_CONNECTIONS - RESERVED_CONNECTIONS
+    assert projected <= available, (
+        f"API + worker project {projected} connections but only {available} are "
+        "available after the operator reserve"
+    )
+    print(
+        "Production compose worker verified: "
+        f"API={api_ceiling}, worker={worker_ceiling}, projected={projected}, "
+        f"server headroom={SERVER_CONNECTIONS - projected}."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

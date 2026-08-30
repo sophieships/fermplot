@@ -341,6 +341,7 @@ def _build_ingestion_db() -> FakeDB:
     now = datetime.now(timezone.utc)
     run_id = "run-1"
     data_source = SimpleNamespace(id=uuid4(), run_id=run_id)
+    run = SimpleNamespace(id=run_id)
     job = SimpleNamespace(
         id=uuid4(),
         data_source_id=data_source.id,
@@ -359,6 +360,9 @@ def _build_ingestion_db() -> FakeDB:
         query_map={
             DataSource: FakeQuery(items=[data_source]),
             IngestionJob: FakeQuery(items=[job]),
+            (IngestionJob, DataSource, Run, UploadedFile): FakeQuery(
+                result=(job, data_source, run, None)
+            ),
         },
         get_map={
             (IngestionJob, "job-1"): job,

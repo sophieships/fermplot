@@ -46,6 +46,23 @@ export const FileUploadResponseSchema = z.object({
   is_duplicate: z.boolean().default(false),
 });
 
+export const FileUploadAcceptedResponseSchema = z.object({
+  file_id: z.string().nullable().optional(),
+  data_source_id: z.string(),
+  run_id: z.string(),
+  filename: z.string(),
+  status: z.string(),
+  job_id: z.string(),
+  is_duplicate: z.boolean().default(false),
+});
+
+export const FileUploadOutcomeSchema = z.union([
+  FileUploadResponseSchema,
+  FileUploadAcceptedResponseSchema,
+]);
+
 export type FileUploadResponse = z.infer<typeof FileUploadResponseSchema>;
+export type FileUploadAcceptedResponse = z.infer<typeof FileUploadAcceptedResponseSchema>;
+export type FileUploadOutcome = z.infer<typeof FileUploadOutcomeSchema>;
 export type ResolutionStatus = z.infer<typeof ResolutionStatusSchema>;
 export type AmbiguousResolution = z.infer<typeof AmbiguousResolutionSchema>;

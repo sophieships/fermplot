@@ -1,4 +1,4 @@
-.PHONY: help acceptance ci ci-changed ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-frontend ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-performance-baseline db-compile-statements db-backup publish-images
+.PHONY: help acceptance ci ci-changed ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-performance-baseline db-compile-statements db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
@@ -10,6 +10,7 @@ help:
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
 	@echo "  make ci-backend-docstyle   Run backend ruff checks"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
+	@echo "  make ci-compose            Validate the production API/worker service and DB budget"
 	@echo "  make ci-frontend           Run frontend build-arg guard, lint/typecheck/tests/build"
 	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
@@ -39,7 +40,7 @@ help:
 # integration lane last: backend/tests/conftest.py decides at import time whether
 # a session is an integration session by looking for TEST_DATABASE_URL, so the
 # unit lane must never see it (see ci-backend-unit).
-ci: ci-backend ci-frontend ci-docs ci-integration ci-security
+ci: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-security
 
 BASE_REF ?= origin/main
 ci-changed:
@@ -52,7 +53,7 @@ ci-changed:
 
 # What `ci` was before the integration and security lanes joined it: everything
 # that runs without a database or the network.
-ci-fast: ci-backend ci-frontend ci-docs
+ci-fast: ci-backend ci-compose ci-frontend ci-docs
 
 acceptance:
 	@echo "Requires Bun plus explicit TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL."
@@ -75,6 +76,9 @@ ci-backend-docstyle:
 ci-backend-docs-validate:
 	cd backend && uv sync --locked --no-dev
 	cd backend && UV_NO_SYNC=1 uv run python -c "import inspect, sys; from app.models import domain, base; errors=[]; min_len=50; [errors.append(f'{name}: Missing docstring') if not (doc := obj.__doc__) else errors.append(f'{name}: Docstring too short ({len(doc.strip())} chars, min {min_len})') if len(doc.strip()) < min_len else None for module in [domain, base] for name, obj in inspect.getmembers(module) if inspect.isclass(obj) and hasattr(obj, '__tablename__')]; print('\\n'.join(errors) if errors else 'All models have adequate docstrings'); sys.exit(1 if errors else 0)"
+
+ci-compose:
+	python3 scripts/check-worker-compose.py
 
 # Build through Node, not `bun run build`, to match docker/frontend/Dockerfile.
 ci-frontend:

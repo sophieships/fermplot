@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal
@@ -17,7 +19,14 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.auth import workspace_enforcement_enabled
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import CurationAction, DataSource, IngestionJob, MetricMapping
+from app.models.domain import (
+    CurationAction,
+    DataSource,
+    IngestionJob,
+    MetricMapping,
+    Run,
+    UploadedFile,
+)
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import worker_failure_snapshot
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
@@ -27,6 +36,7 @@ from app.services.curation_errors import (
     CurationValidationError,
 )
 from app.services.ingestion_pipeline import AssayRowResolutionError, IngestionPipeline
+from app.services.run_data_revisions import bump_run_data_revisions
 
 logger = logging.getLogger(__name__)
 
@@ -503,13 +513,45 @@ class IngestionWorker:
         job = self.claim_next()
         if job is None:
             return None
-        return self.run_job(
-            job,
-            actor=actor,
-            ctx=ctx,
-            persist_failure=True,
-            commit_lifecycle=True,
+        with self._lease_heartbeat(job.id):
+            return self.run_job(
+                job,
+                actor=actor,
+                ctx=ctx,
+                persist_failure=True,
+                commit_lifecycle=True,
+            )
+
+    @contextmanager
+    def _lease_heartbeat(self, job_id: UUID):
+        """Renew a claimed lease while its scientific transaction is running."""
+        if self._heartbeat_session_factory is None:
+            yield
+            return
+
+        stopped = threading.Event()
+        interval = max(1.0, self._lease_seconds / 3)
+
+        def renew() -> None:
+            while not stopped.wait(interval):
+                try:
+                    if not self.heartbeat(job_id):
+                        logger.error("Ingestion worker lost lease for job %s", job_id)
+                        return
+                except Exception:
+                    logger.exception("Ingestion heartbeat failed for job %s", job_id)
+
+        heartbeat_thread = threading.Thread(
+            target=renew,
+            name=f"ingestion-heartbeat-{job_id}",
+            daemon=True,
         )
+        heartbeat_thread.start()
+        try:
+            yield
+        finally:
+            stopped.set()
+            heartbeat_thread.join(timeout=interval + 1)
 
     def run_until_stopped(
         self,
@@ -617,12 +659,119 @@ class IngestionWorker:
         if job.status == "failed":
             failure = CurationValidationError(job.error_message or "Ingestion failed")
             self._record_failure(job, failure)
+        if commit_lifecycle and job.status == "completed":
+            self._publish_terminal_result(job)
         self._clear_lease(job)
         if commit_lifecycle:
             self._commit()
         else:
             self._db.flush()
         return result
+
+    def _publish_terminal_result(self, job: IngestionJob) -> None:
+        """Publish result metadata and the run revision in the science transaction."""
+        get = getattr(self._db, "get", None)
+        if not callable(get):
+            return
+        data_source = get(DataSource, job.data_source_id)
+        if data_source is None:
+            return
+        run = get(Run, data_source.run_id)
+        if run is None or data_source.workspace_id is None:
+            raise CurationValidationError(
+                f"Ingestion job {job.id} cannot resolve its owned run"
+            )
+        revisions = bump_run_data_revisions(
+            self._db,
+            workspace_id=data_source.workspace_id,
+            run_ids=[run.id],
+        )
+        data_revision = revisions[0].data_revision
+        uploaded_file = (
+            get(UploadedFile, data_source.uploaded_file_id)
+            if data_source.uploaded_file_id is not None
+            else None
+        )
+        details = dict(job.step_details or {})
+        parse = details.get("parse") if isinstance(details.get("parse"), dict) else {}
+        normalize = (
+            details.get("normalize")
+            if isinstance(details.get("normalize"), dict)
+            else {}
+        )
+        curate = details.get("curate") if isinstance(details.get("curate"), dict) else {}
+        assay = (
+            details.get("assay_ingest")
+            if isinstance(details.get("assay_ingest"), dict)
+            else {}
+        )
+        existing_metadata = (
+            dict(uploaded_file.upload_metadata or {}) if uploaded_file is not None else {}
+        )
+        variables = parse.get("variables")
+        if not isinstance(variables, list):
+            variables = []
+        time_ranges = {
+            str(variable["column_name"]): list(variable["time_range"])
+            for variable in variables
+            if isinstance(variable, dict)
+            and variable.get("column_name")
+            and isinstance(variable.get("time_range"), list)
+        }
+        columns = parse.get("original_columns") or assay.get("original_columns")
+        if not isinstance(columns, list):
+            columns = existing_metadata.get("original_columns", [])
+        resolution_status = normalize.get("resolution_status")
+        if not isinstance(resolution_status, dict):
+            resolution_status = existing_metadata.get("resolution_status") or {
+                "resolved": [],
+                "auto_created": [],
+                "ambiguous": {},
+                "fallback": [],
+                "unresolved": [],
+            }
+        unresolved = list(resolution_status.get("unresolved") or [])
+        fallback = list(resolution_status.get("fallback") or [])
+        warnings: list[str] = []
+        if fallback:
+            warnings.append(f"Used fallback naming for {len(fallback)} columns")
+        if unresolved:
+            warnings.append(
+                f"Left {len(unresolved)} columns unresolved for mapping review"
+            )
+        rows_processed = int(
+            assay.get("rows_parsed")
+            or parse.get("total_rows")
+            or curate.get("rows_curated")
+            or 0
+        )
+        filename = uploaded_file.filename if uploaded_file is not None else data_source.source_name
+        result = {
+            "file_id": str(uploaded_file.id) if uploaded_file is not None else None,
+            "run_id": str(run.id),
+            "data_revision": data_revision,
+            "filename": filename,
+            "rows_processed": rows_processed,
+            "columns_detected": [str(column) for column in columns],
+            "time_ranges": time_ranges or existing_metadata.get("time_ranges", {}),
+            "resolution_status": resolution_status,
+            "skipped_measurements": unresolved,
+            "warnings": warnings,
+        }
+        details["result"] = result
+        job.step_details = details
+        if uploaded_file is not None:
+            uploaded_file.status = "completed"
+            uploaded_file.upload_metadata = {
+                **existing_metadata,
+                "total_rows": rows_processed,
+                "original_columns": result["columns_detected"],
+                "time_ranges": result["time_ranges"],
+                "resolution_status": resolution_status,
+            }
+        if run.status == "draft":
+            run.status = "completed"
+        self._db.flush()
 
     def _commit(self) -> None:
         """Commit when backed by a real session; lightweight doubles may only flush."""

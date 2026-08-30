@@ -35,6 +35,7 @@ from app.services.assay_csv import (
     ParsedAssayRow,
     parse_assay_csv,
     resolve_sample_metadata,
+    summarize_assay_csv,
 )
 from app.services.audit import _is_strict, log_event
 from app.services.audit_context import AuditContext
@@ -793,6 +794,9 @@ class IngestionPipeline:
             t0,
             {
                 "rows_parsed": len(raw_records),
+                "total_rows": result["metadata"].get("total_rows", 0),
+                "original_columns": result["metadata"].get("original_columns", []),
+                "variables": result["metadata"].get("variables", []),
                 "skipped_non_numeric": result["metadata"].get("skipped_non_numeric", 0),
                 "skipped_time_parsing": result["metadata"].get("skipped_time_parsing", 0),
             },
@@ -961,6 +965,29 @@ class IngestionPipeline:
             for column_name, mapping in mapping_cache.items()
             if mapping.measurement_type_id is None
         )
+        resolution_status: dict[str, object] = {
+            "resolved": [],
+            "auto_created": [],
+            "ambiguous": {},
+            "fallback": [],
+            "unresolved": unresolved_columns,
+        }
+        for column_name, mapping in mapping_cache.items():
+            if mapping.measurement_type_id is None:
+                continue
+            method = mapping.resolution_method
+            if method == "auto_created":
+                resolution_status["auto_created"].append(column_name)
+            elif method == "fuzzy":
+                measurement_type = measurement_type_map.get(mapping.measurement_type_id)
+                resolution_status["ambiguous"][column_name] = {
+                    "selected": measurement_type.code if measurement_type else column_name,
+                    "candidates": list(mapping.candidates_json or []),
+                }
+            elif method == "fallback":
+                resolution_status["fallback"].append(column_name)
+            else:
+                resolution_status["resolved"].append(column_name)
         self._record_step(
             job,
             step,
@@ -972,6 +999,7 @@ class IngestionPipeline:
                 "rows_normalized": norm_count,
                 "rows_skipped": rows_skipped,
                 "rows_normalization_failed": rows_normalization_failed,
+                "resolution_status": resolution_status,
             },
         )
 
@@ -1157,6 +1185,7 @@ class IngestionPipeline:
         except AssayCSVError as exc:
             self._fail_step(job, step, str(exc), code="assay_csv_invalid")
             raise ValueError(f"Assay CSV parse failed: {exc}") from exc
+        summary = summarize_assay_csv(file_path)
 
         sample_metadata_by_code = resolve_sample_metadata(rows)
         metrics_by_code, units_by_symbol = self._resolve_assay_lookups(rows)
@@ -1247,6 +1276,7 @@ class IngestionPipeline:
                 "rows_parsed": len(rows),
                 "samples_created": len(samples_by_code),
                 "assay_results_created": result_count,
+                "original_columns": summary["original_columns"],
             },
         )
 

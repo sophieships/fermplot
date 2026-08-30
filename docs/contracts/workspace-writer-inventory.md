@@ -164,8 +164,7 @@ information.
 
 | Transaction owner | Revision duty |
 | --- | --- |
-| `app/api/endpoints/upload.py` — `POST /api/upload` | After successful time-series or assay pipeline work and the audit attempt, increment the one affected run before the final scientific commit. Normal upload and forced duplicate reprocess each increment once. A duplicate short-circuit returns the current unchanged revision; queue/job-only commits and failed processing do not increment. |
-| `app/api/endpoints/ingestion.py` — `POST /api/ingestions/{data_source_id}/reprocess` | After worker success, increment the source-derived run once before the endpoint success commit. A separately committed failed job record does not increment. |
+| `app/workers/ingestion.py` — completed queued ingestion, assay, reprocess, and remap work | Increment the one source-derived run in the same transaction that publishes scientific rows, the completed job, and its terminal result. Upload/reprocess queue commits and failed processing do not increment; a duplicate terminal response returns the current unchanged revision. |
 | `app/api/endpoints/curation.py` — quality mark-invalid, mark-suspect, and restore-quality requests | Increment each distinct run with at least one measurement whose persisted quality actually changed, once per action. Selection size and duplicate same-run rows do not add increments. |
 | `app/api/endpoints/curation.py` — edit-value request | Increment the measurement's run once when the persisted value changes; an identical value does not increment. |
 | `app/api/endpoints/curation.py` — curation-action reversal | Increment each distinct run with plot-visible state actually restored, once after the complete reversal. A reversal that changes only ledger state does not increment. |

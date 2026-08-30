@@ -3,8 +3,9 @@
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import (
@@ -23,20 +24,108 @@ from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import DataSource, IngestionJob, Measurement, Run, UploadedFile
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
+    IngestionAcceptedResponse,
     IngestionJobDetail,
     IngestionJobListItem,
     IngestionJobListResponse,
     IngestionJobSummary,
-    IngestionMutationResponse,
+    IngestionResult,
     RunIngestionHistoryResponse,
 )
-from app.services.audit_context import AuditContext
-from app.services.ingestion_pipeline import IngestionPipeline
-from app.services.run_data_revisions import bump_run_data_revisions
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])
+
+TERMINAL_FAILURE_STATUSES = {"failed", "dead_letter"}
+
+
+def _public_step_details(job: IngestionJob) -> dict[str, object]:
+    """Remove worker payloads, file paths, and internal failure data from progress."""
+    public: dict[str, object] = {}
+    for step, raw_details in (job.step_details or {}).items():
+        if step in {"worker", "result"} or not isinstance(raw_details, dict):
+            continue
+        public[step] = {
+            key: value
+            for key, value in raw_details.items()
+            if key not in {"file_path", "checksum"}
+        }
+    return public
+
+
+def _error_code(job: IngestionJob) -> str | None:
+    """Read a stable public error code from a terminal worker failure."""
+    detail = job.error_detail if isinstance(job.error_detail, dict) else {}
+    code = detail.get("code")
+    return str(code) if code else None
+
+
+def _safe_error_message(job: IngestionJob) -> str | None:
+    """Map internal worker failures to safe user-facing causes."""
+    if job.status not in TERMINAL_FAILURE_STATUSES:
+        return None
+    code = _error_code(job)
+    messages = {
+        "source_file_missing": "The retained source file is unavailable.",
+        "assay_csv_invalid": "The assay file could not be processed.",
+        "no_columns_matched_metric_catalog": (
+            "No uploaded columns matched the metric catalog."
+        ),
+    }
+    return messages.get(
+        code,
+        "Ingestion could not be completed. Retry later or contact an administrator.",
+    )
+
+
+def _principal_can_retry(principal: Principal) -> bool:
+    """Return whether this principal's active role reaches technician."""
+    eligible = {"technician", "scientist", "admin"}
+    if principal.active_workspace is not None:
+        return principal.active_workspace.role in eligible
+    return bool(eligible.intersection(principal.roles))
+
+
+def _retry_allowed(job: IngestionJob, principal: Principal) -> bool:
+    """Return whether a terminal failure can be explicitly retried here."""
+    if job.status not in TERMINAL_FAILURE_STATUSES or not _principal_can_retry(principal):
+        return False
+    code = _error_code(job)
+    return job.failure_kind != "permanent" or code == "no_columns_matched_metric_catalog"
+
+
+def _job_detail(
+    job: IngestionJob,
+    data_source: DataSource,
+    run: Run,
+    uploaded_file: UploadedFile | None,
+    principal: Principal,
+) -> IngestionJobDetail:
+    """Build the workspace-scoped public lifecycle response for one job."""
+    raw_result = (job.step_details or {}).get("result")
+    result = IngestionResult.model_validate(raw_result) if isinstance(raw_result, dict) else None
+    return IngestionJobDetail(
+        id=str(job.id),
+        data_source_id=str(job.data_source_id),
+        run_id=str(run.id),
+        filename=uploaded_file.filename if uploaded_file is not None else None,
+        status=job.status,
+        actor=job.actor,
+        current_step=job.current_step,
+        step_details=_public_step_details(job),
+        failure_kind=getattr(job, "failure_kind", None),
+        error_code=_error_code(job),
+        safe_error_message=_safe_error_message(job),
+        retry_allowed=_retry_allowed(job, principal),
+        result=result,
+        job_attempt=getattr(job, "job_attempt", 0) or 0,
+        last_error_at=getattr(job, "last_error_at", None),
+        started_at=job.started_at,
+        completed_at=job.completed_at,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+    )
 
 
 @router.get(
@@ -194,15 +283,22 @@ def get_ingestion_job(
     db: Session = Depends(get_db),
 ):
     """Get detailed status of a single ingestion job."""
-    job = (
-        db.get(IngestionJob, job_id)
+    row = (
+        (
+            db.query(IngestionJob, DataSource, Run, UploadedFile)
+            .join(DataSource, IngestionJob.data_source_id == DataSource.id)
+            .join(Run, DataSource.run_id == Run.id)
+            .outerjoin(UploadedFile, DataSource.uploaded_file_id == UploadedFile.id)
+            .filter(IngestionJob.id == job_id)
+            .first()
+        )
         if not workspace_enforcement_enabled()
         else (
             scope_workspace_query(
-                db.query(IngestionJob).join(
-                    DataSource,
-                    IngestionJob.data_source_id == DataSource.id,
-                ),
+                db.query(IngestionJob, DataSource, Run, UploadedFile)
+                .join(DataSource, IngestionJob.data_source_id == DataSource.id)
+                .join(Run, DataSource.run_id == Run.id)
+                .outerjoin(UploadedFile, DataSource.uploaded_file_id == UploadedFile.id),
                 DataSource.workspace_id,
                 principal,
             )
@@ -210,32 +306,64 @@ def get_ingestion_job(
             .first()
         )
     )
-    if job is None:
+    if row is None:
         raise workspace_not_found(f"Ingestion job {job_id} not found")
+    job, data_source, run, uploaded_file = row
+    return _job_detail(job, data_source, run, uploaded_file, principal)
 
-    return IngestionJobDetail(
-        id=str(job.id),
-        data_source_id=str(job.data_source_id),
-        status=job.status,
-        actor=job.actor,
-        current_step=job.current_step,
-        step_details=job.step_details or {},
-        error_message=job.error_message,
-        error_detail=job.error_detail,
-        job_attempt=getattr(job, "job_attempt", 0) or 0,
-        last_error_at=getattr(job, "last_error_at", None),
-        last_error_type=getattr(job, "last_error_type", None),
-        last_error_message=getattr(job, "last_error_message", None),
-        started_at=job.started_at,
-        completed_at=job.completed_at,
-        created_at=job.created_at,
-        updated_at=job.updated_at,
+
+@router.post(
+    "/ingestions/{job_id}/retry",
+    response_model=IngestionAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_workspace_technician)],
+)
+@limiter.limit(WRITE_LIMIT)
+def retry_ingestion_job(
+    request: Request,
+    job_id: str,
+    principal: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+):
+    """Retry one authorized terminal generation without replacing its workspace."""
+    row = (
+        scope_workspace_query(
+            db.query(IngestionJob, DataSource)
+            .join(DataSource, IngestionJob.data_source_id == DataSource.id),
+            DataSource.workspace_id,
+            principal,
+        )
+        .filter(IngestionJob.id == job_id)
+        .first()
+    )
+    if row is None:
+        raise workspace_not_found(f"Ingestion job {job_id} not found")
+    job, data_source = row
+    if not _retry_allowed(job, principal):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "ingestion_not_retryable",
+                "job_id": job_id,
+                "message": "This ingestion job cannot be retried",
+            },
+        )
+    retried = IngestionWorker(db).operator_retry(job.id)
+    return IngestionAcceptedResponse(
+        id=str(retried.id),
+        data_source_id=str(retried.data_source_id),
+        run_id=str(data_source.run_id),
+        status=retried.status,
+        current_step=retried.current_step,
+        created_at=retried.created_at,
+        completed_at=retried.completed_at,
     )
 
 
 @router.post(
     "/ingestions/{data_source_id}/reprocess",
-    response_model=IngestionMutationResponse,
+    response_model=IngestionAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -266,69 +394,50 @@ def reprocess_data_source(
     if run is None:
         raise workspace_not_found("Run not found")
 
-    ctx = AuditContext.from_request(request, actor)
+    active_job = (
+        db.query(IngestionJob)
+        .filter(
+            IngestionJob.data_source_id == data_source.id,
+            IngestionJob.status.in_(("pending", "running")),
+        )
+        .order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc())
+        .first()
+    )
+    if active_job is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "ingestion_already_active",
+                "data_source_id": data_source_id,
+                "job_id": str(active_job.id),
+                "message": "This data source already has active ingestion work",
+            },
+        )
     try:
         job = enqueue_reprocess_job(
             db,
             data_source_id=data_source_id,
-            actor=ctx.actor_name,
+            actor=actor.display_name or str(actor.id),
             workspace_id=workspace_id,
         )
         db.commit()
-        IngestionWorker(db, pipeline_cls=IngestionPipeline).run_job(
-            job,
-            actor=ctx.actor_name,
-            ctx=ctx,
-            persist_failure=True,
-        )
-        data_revision = run.data_revision
-        if job.status == "completed":
-            (revision,) = bump_run_data_revisions(
-                db,
-                workspace_id=workspace_id,
-                run_ids=[data_source.run_id],
-            )
-            data_revision = revision.data_revision
-        response_payload = IngestionMutationResponse(
+        response_payload = IngestionAcceptedResponse(
             id=str(job.id),
             data_source_id=str(job.data_source_id),
             run_id=str(data_source.run_id),
-            data_revision=data_revision,
             status=job.status,
-            actor=job.actor,
             current_step=job.current_step,
-            step_details=job.step_details or {},
-            error_message=job.error_message,
-            error_detail=job.error_detail,
-            job_attempt=getattr(job, "job_attempt", 0) or 0,
-            last_error_at=getattr(job, "last_error_at", None),
-            last_error_type=getattr(job, "last_error_type", None),
-            last_error_message=getattr(job, "last_error_message", None),
-            started_at=job.started_at,
             completed_at=job.completed_at,
             created_at=job.created_at,
-            updated_at=job.updated_at,
         )
-        db.commit()
-    except ValueError as exc:
+    except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
-            status_code=400,
+            status_code=status.HTTP_409_CONFLICT,
             detail={
-                "code": "source_file_unresolved",
+                "code": "ingestion_already_active",
                 "data_source_id": data_source_id,
-                "message": str(exc),
-            },
-        ) from exc
-    except FileNotFoundError as exc:
-        db.commit()
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "code": "source_file_missing",
-                "data_source_id": data_source_id,
-                "message": "Retained source file is missing",
-                "file_path": str(exc),
+                "message": "This data source already has active ingestion work",
             },
         ) from exc
     except Exception as exc:

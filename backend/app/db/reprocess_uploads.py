@@ -303,6 +303,9 @@ def reprocess_workspace_uploads(
             ))
             restamp = _restamp_corpus_run(db, run_id, corpus_start)
             if job.status == "completed":
+                run = db.get(Run, run_id)
+                if run is not None and run.status == "draft":
+                    run.status = "completed"
                 bump_run_data_revisions(
                     db,
                     workspace_id=workspace_id,

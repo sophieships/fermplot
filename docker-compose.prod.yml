@@ -33,6 +33,9 @@ services:
       # never sets it gets workspace isolation rather than an open box.
       - WORKSPACE_ENFORCEMENT_ENABLED=${WORKSPACE_ENFORCEMENT_ENABLED:-true}
       - UPLOAD_STORAGE_DIR=${UPLOAD_STORAGE_DIR:-/app/storage/uploads}
+      - POOL_SIZE=${API_DB_POOL_SIZE:-5}
+      - POOL_MAX_OVERFLOW=${API_DB_POOL_MAX_OVERFLOW:-5}
+      - POOL_TIMEOUT=${API_DB_POOL_TIMEOUT:-30}
       # Outbound email defaults to the backend production actually uses, for
       # the same reason AUTH_MODE does: a deploy that forgets `--env-file` must
       # not land on the console backend, where the administrator's only notice
@@ -98,6 +101,29 @@ services:
       - ${FERMPLOT_CORPUS_ROOT:-/srv/fermplot/corpus}:/corpus:ro
     entrypoint: ["/app/docker-entrypoint.sh"]
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
+
+  worker:
+    image: ghcr.io/sophieships/fermplot-backend:${IMAGE_TAG:-latest}
+    depends_on:
+      backend:
+        condition: service_healthy
+    env_file:
+      - .env.prod
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - ENV=${ENV:-production}
+      - WORKSPACE_ENFORCEMENT_ENABLED=${WORKSPACE_ENFORCEMENT_ENABLED:-true}
+      - UPLOAD_STORAGE_DIR=${UPLOAD_STORAGE_DIR:-/app/storage/uploads}
+      - POOL_SIZE=${WORKER_DB_POOL_SIZE:-2}
+      - POOL_MAX_OVERFLOW=${WORKER_DB_POOL_MAX_OVERFLOW:-1}
+      - POOL_TIMEOUT=${WORKER_DB_POOL_TIMEOUT:-30}
+      - INGESTION_WORKER_POLL_SECONDS=${INGESTION_WORKER_POLL_SECONDS:-5}
+      - INGESTION_WORKER_LEASE_SECONDS=${INGESTION_WORKER_LEASE_SECONDS:-60}
+    volumes:
+      - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/uploads:/app/storage/uploads
+    entrypoint: []
+    command: ["python", "-m", "app.workers"]
     restart: unless-stopped
 
   frontend:

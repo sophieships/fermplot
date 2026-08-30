@@ -11,6 +11,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.orm import Session
 
+from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_development, seed_metrics
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -106,6 +107,13 @@ def _seed_catalog(database_url: str) -> int:
         engine.dispose()
 
 
+def _run_next_ingestion() -> IngestionJob:
+    with SessionLocal() as db:
+        result = IngestionWorker(db, heartbeat_session_factory=None).run_once()
+        assert isinstance(result, IngestionJob)
+        return result
+
+
 def _bundle(db: Session, payload: dict) -> dict[str, object]:
     run = db.get(Run, UUID(payload["run_id"]))
     uploaded_file = db.get(UploadedFile, UUID(payload["file_id"]))
@@ -158,8 +166,10 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
             "company-write.csv",
             headers=COMPANY_HEADERS,
         )
-        assert sandbox_response.status_code == 201, sandbox_response.text
-        assert company_response.status_code == 201, company_response.text
+        assert sandbox_response.status_code == 202, sandbox_response.text
+        assert company_response.status_code == 202, company_response.text
+        _run_next_ingestion()
+        _run_next_ingestion()
 
         engine = create_engine(guarded_database.database_url)
         try:
@@ -670,14 +680,18 @@ def test_owned_upload_reprocesses_from_its_durable_path(
 
     with TestClient(app) as client:
         upload_response = _upload(client, "durable-reprocess.csv")
-        assert upload_response.status_code == 201, upload_response.text
+        assert upload_response.status_code == 202, upload_response.text
         payload = upload_response.json()
+        _run_next_ingestion()
 
         response = client.post(
             f"/api/ingestions/{payload['data_source_id']}/reprocess"
         )
-        assert response.status_code == 200, response.text
-        assert response.json()["status"] == "completed"
+        assert response.status_code == 202, response.text
+        _run_next_ingestion()
+        detail = client.get(f"/api/ingestions/{response.json()['id']}")
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["status"] == "completed"
 
     engine = create_engine(guarded_database.database_url)
     try:
@@ -727,8 +741,9 @@ def test_dormant_writes_inherit_existing_workspace_owners(
                 "dormant-company.csv",
                 run_id=company_run_id,
             )
-            assert first.status_code == 201, first.text
+            assert first.status_code == 202, first.text
             payload = first.json()
+            _run_next_ingestion()
 
             reprocessed = _upload(
                 client,
@@ -736,8 +751,9 @@ def test_dormant_writes_inherit_existing_workspace_owners(
                 run_id=company_run_id,
                 force_reprocess=True,
             )
-            assert reprocessed.status_code == 201, reprocessed.text
+            assert reprocessed.status_code == 202, reprocessed.text
             assert reprocessed.json()["data_source_id"] == payload["data_source_id"]
+            _run_next_ingestion()
 
             with Session(engine) as db:
                 company = _bundle(db, payload)
