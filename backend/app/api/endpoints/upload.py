@@ -317,6 +317,7 @@ def _create_run_and_datasource(
     uploaded_file: UploadedFile,
     checksum: str,
     workspace_id: uuid.UUID,
+    source_kind: str,
 ) -> tuple[Run, DataSource]:
     """Create a new run and attached data source for an uploaded file."""
     run_name = Path(safe_name).stem
@@ -335,6 +336,7 @@ def _create_run_and_datasource(
         run_id=db_run.id,
         uploaded_file_id=uploaded_file.id,
         source_type="csv_upload",
+        source_kind=source_kind,
         source_name=safe_name,
         checksum=checksum,
         ingested_at=datetime.now(tz.utc),
@@ -353,6 +355,7 @@ def _attach_to_existing_run(
     uploaded_file: UploadedFile,
     checksum: str,
     workspace_id: uuid.UUID,
+    source_kind: str,
 ) -> DataSource:
     """Create a new data source attached to an existing run."""
     db_data_source = DataSource(
@@ -360,6 +363,7 @@ def _attach_to_existing_run(
         run_id=run.id,
         uploaded_file_id=uploaded_file.id,
         source_type="csv_upload",
+        source_kind=source_kind,
         source_name=safe_name,
         checksum=checksum,
         ingested_at=datetime.now(tz.utc),
@@ -771,6 +775,7 @@ def upload_file(
                 uploaded_file=db_file,
                 checksum=checksum,
                 workspace_id=workspace_id,
+                source_kind=file_kind,
             )
         else:
             db_run = existing_run
@@ -782,6 +787,7 @@ def upload_file(
                     uploaded_file=db_file,
                     checksum=checksum,
                     workspace_id=workspace_id,
+                    source_kind=file_kind,
                 )
             except IntegrityError as exc:
                 if not _is_duplicate_checksum_integrity_error(exc):
