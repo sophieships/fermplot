@@ -25,6 +25,8 @@ This directory is intentionally small.
 - `contracts/measurement-rw.md` - Locked measurement read/write, quality, curation, and comparison read-surface decisions.
 - `contracts/run-data.md` - Run time-series response contract for sparse per-variable series.
 - `contracts/run-comparison.md` - `POST /api/runs/compare` request/response contract and fixtures.
+- `contracts/source-interpretation.md` - Locked source timestamp interpretation and run time-origin decisions.
+- `contracts/ingestion-worker.md` - Locked ingestion lease, retry, replay, and asynchronous upload decisions.
 - `contracts/workspace-ownership.md` - Locked workspace ownership and authorization boundary.
 - `contracts/workspace-writer-inventory.md` - Per-writer workspace ownership duties for every database writer.
 
