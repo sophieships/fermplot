@@ -187,10 +187,11 @@ ci-docs:
 # database, so the default cannot reach the development data.
 #
 # The lane starts from a dropped-and-recreated test database, the way the
-# workflow's service container starts empty, so every run migrates the frozen
-# baseline through every appended revision rather than trusting whatever a
-# previous run left behind. The target is disposable by definition (test-named,
-# validated).
+# workflow's service container starts empty; every pytest worker then migrates
+# its own private template from the frozen baseline through every appended
+# revision (backend/tests/conftest.py), so nothing trusts what a previous run
+# left behind and no separate up-front migration is needed. The target is
+# disposable by definition (test-named, validated).
 TEST_DATABASE_URL ?= postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test
 TEST_MIGRATION_DATABASE_URL ?= $(TEST_DATABASE_URL)
 export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL
@@ -198,12 +199,14 @@ export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL
 # the application URLs alias the test one, and the two tightest limits are
 # raised so the suite's deliberately bursty upload/verify cases do not 429.
 INTEGRATION_ENV := DATABASE_URL="$(TEST_DATABASE_URL)" MIGRATION_DATABASE_URL="$(TEST_MIGRATION_DATABASE_URL)" RATE_LIMIT_UPLOAD=100/minute RATE_LIMIT_VERIFY=100/minute UV_NO_SYNC=1
-# Four worksteal workers measured 49 s for the lane on the 12-core reference host
-# once the scale case left it (two load-balanced workers: 239 s with it). Each
-# worker owns a working database and a migrated template, so a smaller machine
+# Measured on the 12-core reference host once the scale case left the lane:
+# 4 workers 49 s, 6 workers 45 s, 8 workers 44 s (two load-balanced workers ran
+# 239 s with it). The plateau is the compose database: Docker Desktop's VM has
+# two CPUs here and Postgres saturates them, so more pytest workers only queue.
+# Each worker owns a working database and a migrated template; a smaller machine
 # can drop this: `make ci-integration CI_INTEGRATION_WORKERS=2`. The hosted
 # runner keeps its own count in ci.yml.
-CI_INTEGRATION_WORKERS ?= 4
+CI_INTEGRATION_WORKERS ?= 6
 INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durations=20
 
 # Scale-marked cases (production-sized data volume) run under ci-scale, not here:
@@ -213,13 +216,11 @@ INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durat
 ci-integration: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale"
 
 ci-scale: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests -m "integration and scale"
 
 # Coverage is useful engineering evidence, but tracing every test and rendering HTML
@@ -230,7 +231,6 @@ coverage: test-db-check
 	cd backend && UV_NO_SYNC=1 uv run coverage erase
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report= tests -m "not integration"
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale"
 
 # UV_NO_SYNC: `uv run` would otherwise re-sync the default (dev) groups here,

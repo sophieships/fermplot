@@ -68,7 +68,7 @@ LANES: dict[str, Lane] = {
         Lane("ci-backend-docstyle", deps=("backend-env",), expected=1),
         Lane("ci-backend-docs-validate", deps=("backend-env",), expected=2),
         Lane("ci-backend-unit", deps=("backend-env",), cpu=4, expected=18),
-        Lane("ci-integration", deps=("backend-env",), cpu=4, expected=55),
+        Lane("ci-integration", deps=("backend-env",), cpu=4, expected=40),
         Lane("ci-docs", deps=("backend-env",), cpu=2, expected=20),
         Lane("ci-frontend-static", deps=("frontend-env",), cpu=2, expected=12),
         Lane("ci-frontend-test", deps=("frontend-env",), cpu=4, expected=28),

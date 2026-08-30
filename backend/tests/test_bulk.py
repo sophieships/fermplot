@@ -1,9 +1,11 @@
-"""The bounded bulk-insert helper: statement count follows batches, not rows."""
+"""The bulk-insert helper: one COPY per column pattern, never a statement per row."""
 
 from unittest.mock import MagicMock
 from uuid import uuid4
 
-from app.db.bulk import INSERT_BATCH_SIZE, insert_models_in_batches
+from psycopg.types.json import Jsonb
+
+from app.db.bulk import insert_models_in_batches
 from app.models.domain import MeasurementRaw
 
 
@@ -18,33 +20,61 @@ def _raw_row(index: int, **overrides):
     )
 
 
-def test_inserts_in_bounded_batches():
-    """2,001 rows are three statements of 1,000, 1,000 and 1 — never one per row."""
+def _session_with_copy_capture():
+    """A fake session whose DBAPI cursor records every COPY statement and row."""
     db = MagicMock()
+    copies: list[tuple[str, list[tuple]]] = []
 
-    insert_models_in_batches(db, [_raw_row(index) for index in range(2 * INSERT_BATCH_SIZE + 1)])
+    def copy(statement):
+        rows: list[tuple] = []
+        copies.append((statement, rows))
+        handle = MagicMock()
+        handle.__enter__.return_value.write_row.side_effect = rows.append
+        return handle
 
-    assert [len(call.args[1]) for call in db.execute.call_args_list] == [
-        INSERT_BATCH_SIZE,
-        INSERT_BATCH_SIZE,
-        1,
-    ]
+    cursor = MagicMock()
+    cursor.__enter__.return_value.copy.side_effect = copy
+    db.connection.return_value.connection.dbapi_connection.cursor.return_value = cursor
+    return db, copies
 
 
-def test_rows_with_different_null_patterns_go_in_separate_statements():
+def test_many_rows_are_one_copy_not_one_statement_each():
+    db, copies = _session_with_copy_capture()
+
+    insert_models_in_batches(db, [_raw_row(index) for index in range(2_001)])
+
+    assert len(copies) == 1
+    statement, rows = copies[0]
+    assert statement.startswith('COPY "measurements_raw" (') and statement.endswith("FROM STDIN")
+    assert len(rows) == 2_001
+    db.execute.assert_not_called()
+
+
+def test_rows_with_different_null_patterns_go_in_separate_copies():
     """A nullable None is left out of its row so the column gets SQL NULL, not JSON null.
 
-    One executemany needs one key set, so rows that omit different columns cannot share
-    a statement.
+    One COPY has one column list, so rows that omit different columns cannot share it.
     """
-    db = MagicMock()
+    db, copies = _session_with_copy_capture()
 
     insert_models_in_batches(db, [_raw_row(0, value_numeric=1.5), _raw_row(1), _raw_row(2)])
 
-    key_sets = [frozenset(call.args[1][0]) for call in db.execute.call_args_list]
-    assert len(key_sets) == 2
-    assert "value_numeric" in key_sets[0] and "value_numeric" not in key_sets[1]
-    assert [len(call.args[1]) for call in db.execute.call_args_list] == [1, 2]
+    assert len(copies) == 2
+    with_value, without_value = copies
+    assert '"value_numeric"' in with_value[0] and '"value_numeric"' not in without_value[0]
+    assert [len(rows) for _, rows in copies] == [1, 2]
+
+
+def test_jsonb_values_are_wrapped_for_copy():
+    db, copies = _session_with_copy_capture()
+
+    insert_models_in_batches(db, [_raw_row(0, raw_metadata={"source_column": "OD 600"})])
+
+    (statement, rows), = copies
+    names = statement.split("(", 1)[1].split(")", 1)[0].replace('"', "").split(", ")
+    value = rows[0][names.index("raw_metadata")]
+    assert isinstance(value, Jsonb)
+    assert value.obj == {"source_column": "OD 600"}
 
 
 def test_nothing_to_insert_touches_no_connection():
@@ -52,4 +82,5 @@ def test_nothing_to_insert_touches_no_connection():
 
     insert_models_in_batches(db, [])
 
+    db.connection.assert_not_called()
     db.execute.assert_not_called()

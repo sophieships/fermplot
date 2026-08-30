@@ -122,9 +122,21 @@ class TestStepIntake:
         }
 
 
+
+
+def _capture_bulk_inserts():
+    """Patch the bulk seam and collect each batch of transient ORM rows it receives."""
+    batches: list[list] = []
+    patcher = patch(
+        "app.services.ingestion_pipeline.insert_models_in_batches",
+        side_effect=lambda _db, rows: batches.append(list(rows)),
+    )
+    return batches, patcher
+
+
 class TestStepParse:
     def test_parse_creates_raw_records(self):
-        """Parse step should batch raw records into one Core statement."""
+        """Parse step should hand raw records to the bulk seam as one batch."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
@@ -132,12 +144,14 @@ class TestStepParse:
         df = pd.DataFrame({"Time (h)": [0.0, 1.0], "OD 600": [0.1, 0.5]})
         file_path = _write_csv(df)
 
-        pipeline._step_parse(job, file_path, str(uuid4()))
+        batches, patcher = _capture_bulk_inserts()
+        with patcher:
+            pipeline._step_parse(job, file_path, str(uuid4()))
 
         # Two data rows, each with one variable -> 2 raw records
-        assert db.execute.call_count == 1
-        assert len(db.execute.call_args.args[1]) == 2
-        assert all(row["id"] is not None for row in db.execute.call_args.args[1])
+        assert len(batches) == 1
+        assert len(batches[0]) == 2
+        assert all(row.id is not None for row in batches[0])
         assert "parse" in job.step_details
         assert job.step_details["parse"]["rows_parsed"] == 2
 
@@ -606,16 +620,17 @@ class TestStepCurate:
             step_details={},
         )
 
-        with patch(
+        batches, patcher = _capture_bulk_inserts()
+        with patcher, patch(
             "app.services.ingestion_pipeline.refresh_run_temporal_boundaries"
         ) as refresh_boundaries:
             pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
 
         refresh_boundaries.assert_called_once_with(db, run, log=ANY)
-        curated_batch = db.execute.call_args.args[1]
-        assert curated_batch[0]["file_id"] == uploaded_file_id
-        assert curated_batch[0]["run_id"] == str(run_id)
-        assert curated_batch[0]["measurement_type_version"] == 4
+        curated_batch = batches[-1]
+        assert curated_batch[0].file_id == uploaded_file_id
+        assert curated_batch[0].run_id == str(run_id)
+        assert curated_batch[0].measurement_type_version == 4
         assert job.step_details["curate"]["rows_curated"] == 1
 
     def test_curate_propagates_summary_quality_from_normalized_row(self):
@@ -676,13 +691,14 @@ class TestStepCurate:
             step_details={},
         )
 
-        with patch("app.services.ingestion_pipeline.refresh_run_temporal_boundaries"):
+        batches, patcher = _capture_bulk_inserts()
+        with patcher, patch("app.services.ingestion_pipeline.refresh_run_temporal_boundaries"):
             pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
 
-        curated_batch = db.execute.call_args.args[1]
+        curated_batch = batches[-1]
         assert len(curated_batch) == 1
-        assert curated_batch[0]["quality"] == "suspect"
-        assert curated_batch[0]["normalized_measurement_id"] == normalized_id
+        assert curated_batch[0].quality == "suspect"
+        assert curated_batch[0].normalized_measurement_id == normalized_id
 
 
 class TestStepDetails:

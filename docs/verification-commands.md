@@ -70,7 +70,7 @@ that default:
 make ci                                   # the whole gate
 make ci-changed BASE_REF=origin/main      # only diff-owned lanes; fails open
 make ci-integration                       # just the Postgres lane, default DSNs
-make ci-integration CI_INTEGRATION_WORKERS=2  # override the four-worker default
+make ci-integration CI_INTEGRATION_WORKERS=2  # override the six-worker default
 make ci-scale                             # production-sized scale scenarios, serial
 make coverage                             # explicit unit + integration coverage report
 TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test_mine' \
@@ -80,7 +80,7 @@ TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplo
 The target database name must begin with `test` or `fermplot_test` and contain
 only safe lowercase alphanumeric suffixes. Pytest derives worker-private names
 such as `fermplot_test_gw0` and `fermplot_test_gw0_template`.
-The integration lane defaults to four work-stealing xdist workers (the hosted runner
+The integration lane defaults to six work-stealing xdist workers (the hosted runner
 pins two in `ci.yml`); the unit lane uses `CI_UNIT_WORKERS` (default 4) and Vitest
 `CI_VITEST_WORKERS` (default 4). Lower them on a smaller machine; every integration
 worker owns both its working database and its migrated template.

@@ -187,6 +187,24 @@ jobs:
           sys.exit(1)
           PY
 
+      # The service container is disposable: switching durability off removes the
+      # forced checkpoint + fsync that every per-case DROP DATABASE pays (191 per
+      # run). The same flags are on the dev compose database. `fsync` and
+      # `full_page_writes` only need a reload, not a restart.
+      - name: Relax durability on the disposable Postgres service
+        run: |
+          uv run python - <<'PY'
+          import os
+          import psycopg
+          url = os.environ["TEST_DATABASE_URL"].replace("+psycopg", "")
+          url = url.rsplit("/", 1)[0] + "/postgres"
+          with psycopg.connect(url, autocommit=True) as connection:
+              for setting in ("fsync", "synchronous_commit", "full_page_writes"):
+                  connection.execute(f"ALTER SYSTEM SET {setting} = off")
+              connection.execute("SELECT pg_reload_conf()")
+              print(connection.execute("SHOW fsync").fetchone())
+          PY
+
       - name: Run Alembic migrations
         run: uv run python -m app.db.test_database run -- uv run alembic upgrade head
 
