@@ -44,6 +44,7 @@ from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.services.sample_writes import create_assay_result, create_sample
+from app.services.source_kinds import AssayReprocessUnsupportedError, is_assay_source
 from app.services.unit_conversion import normalize_value
 
 logger = logging.getLogger(__name__)
@@ -1365,10 +1366,20 @@ class IngestionPipeline:
 
         Returns:
             The new IngestionJob record.
+
+        Raises:
+            AssayReprocessUnsupportedError: When the source holds assay results.
+                This method runs the time-series pipeline, which parses an assay
+                file into an empty generation and then supersedes the generation
+                that owns the samples and results (#644). Callers guard this too;
+                the refusal lives here as well so no caller can lose the data by
+                forgetting to.
         """
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
+        if is_assay_source(data_source):
+            raise AssayReprocessUnsupportedError(str(data_source_id))
         ctx = ctx or AuditContext(actor_name=actor, source="system")
 
         file_path = self._resolve_file_path_for_data_source(data_source)

@@ -37,6 +37,7 @@ from app.services.curation_errors import (
 )
 from app.services.ingestion_pipeline import AssayRowResolutionError, IngestionPipeline
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.source_kinds import AssayReprocessUnsupportedError, is_assay_source
 
 logger = logging.getLogger(__name__)
 
@@ -637,6 +638,11 @@ class IngestionWorker:
                     workspace_id=payload.workspace_id,
                 )
             elif payload.kind == "reprocess":
+                # Kind-free payloads were queued before the entry points learned to
+                # refuse an assay source, and other callers may still enqueue one.
+                # Refusing here keeps the time-series pipeline from parsing an assay
+                # file into an empty generation that supersedes its results (#644).
+                self._refuse_assay_reprocess(job)
                 pipeline.reprocess(
                     data_source_id=str(job.data_source_id),
                     actor=pipeline_actor,
@@ -778,6 +784,18 @@ class IngestionWorker:
         commit = getattr(self._db, "commit", None)
         if callable(commit):
             commit()
+
+    def _refuse_assay_reprocess(self, job: IngestionJob) -> None:
+        """Stop a reprocess job whose data source belongs to the assay pipeline.
+
+        Raises:
+            AssayReprocessUnsupportedError: When the source is an assay source.
+                It is a permanent failure, so the job dead-letters rather than
+                retrying a refusal that cannot start passing. A source the worker
+                cannot load is left to the pipeline, which reports it as missing.
+        """
+        if is_assay_source(self._db.get(DataSource, job.data_source_id)):
+            raise AssayReprocessUnsupportedError(str(job.data_source_id))
 
     def _validate_job_workspace(
         self,

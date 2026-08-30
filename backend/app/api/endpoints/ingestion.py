@@ -32,6 +32,7 @@ from app.schemas.ingestion import (
     IngestionResult,
     RunIngestionHistoryResponse,
 )
+from app.services.source_kinds import refuse_assay_reprocess
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 
 logger = logging.getLogger(__name__)
@@ -389,6 +390,9 @@ def reprocess_data_source(
     )
     if data_source is None:
         raise workspace_not_found(f"DataSource {data_source_id} not found")
+    # Ahead of the active-job check: an assay source is refused whatever its queue
+    # state, because no reprocess generation may be created for it at all (#644).
+    refuse_assay_reprocess(data_source)
     workspace_id = getattr(data_source, "workspace_id", LEGACY_QUARANTINE_ID)
     run = db.get(Run, data_source.run_id)
     if run is None:
