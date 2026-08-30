@@ -190,3 +190,37 @@ completed. What is **not** guaranteed is live progress after a refresh: the
 per-job poll does not resume, so a running job's row stays at its snapshot value
 until something refetches. Resumed polling after a full refresh is tracked by
 `#654`.
+
+## Source kind and the assay reprocess refusal (2026-08-30)
+
+A data source carries an immutable kind, `data_sources.source_kind`, set from the
+upload's `file_kind` when the source is created: `timeseries` or `assay`. It is
+the discriminator reprocess dispatches on. Sources that predate the column were
+backfilled from the linked upload's `file_kind` metadata
+(`backend/alembic/versions/0007_add_data_source_kind.py`).
+
+Reprocess runs the time-series pipeline. Running it on an assay source parsed
+zero rows, reported success, and superseded the generation that owns the samples
+and assay results, so the data left the product while every status said the job
+had worked (#644). Until reprocess can run the assay pipeline, every entry point
+refuses an assay source with one code, `assay_reprocess_unsupported`:
+
+- `POST /ingestions/{data_source_id}/reprocess` returns `409` with that code,
+  ahead of the active-job check, so no reprocess generation is created for an
+  assay source in any queue state.
+- A forced duplicate upload onto an assay source returns the same `409` before
+  any job is created or upload state is written.
+- A `reprocess` job whose source is an assay source — one queued before these
+  refusals existed, or through any other caller — fails permanently and
+  dead-letters with that code, without invoking the pipeline. The prior
+  generation, its jobs, and its rows are untouched.
+- `IngestionPipeline.reprocess` raises the same refusal, so no future caller can
+  lose the data by forgetting to check first.
+- The operator sweep (`app.db.reprocess_uploads`) selects on having no
+  normalized measurements, which is an assay source's healthy state; it now
+  excludes assay sources rather than treating every one of them as damaged.
+
+Re-uploading the file is the supported way to replace an assay source's results.
+Reprocessing an assay source through the assay parser, with assay-scoped staging
+that preserves the prior generation until the replacement commits, is still
+tracked by `#644`.
