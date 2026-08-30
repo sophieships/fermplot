@@ -1746,6 +1746,18 @@ class ProcessPhase(Base):
     )
 
 
+class DataSourceKind(StrEnum):
+    """Which pipeline owns a data source's rows.
+
+    Set from the upload's ``file_kind`` when the source is created and never
+    changed: reinterpreting a source as the other kind would run a parser over a
+    file it cannot read and strand the results the first parser wrote (#644).
+    """
+
+    TIMESERIES = "timeseries"
+    ASSAY = "assay"
+
+
 class DataSource(Base):
     """Tracks data origins for a run (CSV uploads, API imports, historian, LIMS).
 
@@ -1755,6 +1767,7 @@ class DataSource(Base):
         run_id: Reference to parent run.
         uploaded_file_id: Optional reference to uploaded file.
         source_type: Type of source (csv_upload, api_import, historian, lims).
+        source_kind: Which pipeline owns the rows (timeseries, assay).
         source_name: Name/identifier of the source.
         checksum: SHA256 checksum of source data.
         ingested_at: Timestamp when data was ingested.
@@ -1764,6 +1777,10 @@ class DataSource(Base):
 
     __tablename__ = "data_sources"
     __table_args__ = (
+        CheckConstraint(
+            "source_kind IN (%s)" % ", ".join(f"'{kind}'" for kind in DataSourceKind),
+            name="chk_data_sources_source_kind",
+        ),
         Index(
             "ix_data_sources_run_id_checksum",
             "run_id",
@@ -1801,6 +1818,11 @@ class DataSource(Base):
         nullable=True,
     )
     source_type = Column(String(50), nullable=False)
+    source_kind = Column(
+        Text,
+        nullable=False,
+        server_default=text(f"'{DataSourceKind.TIMESERIES}'"),
+    )
     source_name = Column(String(255), nullable=True)
     checksum = Column(String(64), nullable=True)
     ingested_at = Column(TIMESTAMP(timezone=True), nullable=True)

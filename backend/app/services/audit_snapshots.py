@@ -21,6 +21,7 @@ from app.models.domain import (
     MetricMapping,
     Unit,
 )
+from app.services.curation_errors import CodedCurationError
 
 JsonValue: TypeAlias = (
     str | int | float | bool | None | Mapping[str, "JsonValue"] | Sequence["JsonValue"]
@@ -373,7 +374,9 @@ def worker_failure_snapshot(
 ) -> WorkerFailureSnapshot:
     """Build the canonical worker failure payload for an ingestion job."""
     return {
-        "code": "ingestion_worker_failed",
+        # A coded refusal names itself, so an operator can tell a deliberate stop
+        # from a crash without parsing the message.
+        "code": exc.code if isinstance(exc, CodedCurationError) else "ingestion_worker_failed",
         "error_type": type(exc).__name__,
         "message": str(exc),
         "job_id": str(job.id),
