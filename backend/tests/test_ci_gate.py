@@ -2,6 +2,7 @@
 
 import importlib.util
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -81,3 +82,26 @@ def test_lanes_do_not_resync_under_the_gate():
         "\tcd backend && uv sync --locked --no-dev $(BACKEND_GROUPS)",
         "\tcd frontend && bun install --frozen-lockfile",
     ]
+
+
+def test_cancel_can_reenter_the_scheduler_lock_without_deadlocking():
+    """A signal may interrupt the main thread while run_all already holds its lock."""
+    code = """
+import signal
+from scripts.ci_gate import Gate
+
+gate = Gate([], cpu_budget=1, label="test", quiet=True)
+with gate.lock:
+    gate.cancel(signal.SIGINT)
+assert gate.cancelled == signal.SIGINT
+"""
+
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=2,
+    )
+
+    assert result.returncode == 0, result.stderr

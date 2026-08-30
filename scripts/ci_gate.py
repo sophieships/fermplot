@@ -152,7 +152,10 @@ class Gate:
         self.quiet = quiet
         self.cancelled: int | None = None
         self.log_dir = Path(tempfile.mkdtemp(prefix="fermplot-ci-gate-"))
-        self.lock = threading.Lock()
+        # Signal handlers run on the main thread and may interrupt scheduling or
+        # reporting while this lock is already held. An RLock lets cancel() safely
+        # re-enter that critical section instead of deadlocking on Ctrl-C/SIGTERM.
+        self.lock = threading.RLock()
         self.wake = threading.Condition(self.lock)
 
     # -- scheduling -----------------------------------------------------------
@@ -220,6 +223,13 @@ class Gate:
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
+        # A signal can arrive while Popen is creating the process, before cancel()
+        # can see it in run.process. Do not let that child escape cancellation.
+        if self.cancelled is not None:
+            try:
+                os.killpg(run.process.pid, self.cancelled)
+            except ProcessLookupError:
+                pass
         handle.close()
         self.say(f"▶ {run.lane.name}")
 
@@ -255,6 +265,8 @@ class Gate:
                 while True:
                     if self.cancelled is None:
                         for run in self.ready():
+                            if self.cancelled is not None:
+                                break
                             if self.running_cpu() + run.lane.cpu > self.cpu_budget and (
                                 self.running_cpu() > 0
                             ):
