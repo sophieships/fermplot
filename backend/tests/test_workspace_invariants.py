@@ -10,11 +10,14 @@ from uuid import UUID, uuid4
 import pytest
 import psycopg
 from psycopg import sql
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, select, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.orm import Session
 
 from app.db.app_role import ensure_app_role
+from app.db.bulk import insert_models_in_batches
+from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
 
 def _psycopg_url(database_url: str, **changes: str) -> str:
     return (
@@ -40,6 +43,45 @@ def _reject(
             connection.execute(text(statement), parameters)
 
     assert exc_info.value.orig.sqlstate == sqlstate
+
+
+_NORMALIZED_INSERT = """
+    INSERT INTO measurements_normalized (
+        id, raw_measurement_id, job_id, data_source_id,
+        measurement_type_id, metric_mapping_id, time_hours
+    )
+    VALUES (
+        :id, :raw_id, :job_id, :source_id,
+        :measurement_type_id, :mapping_id, :time_hours
+    )
+"""
+
+
+def _reject_copy_batch(engine: Engine, rows: list, *, sqlstate: str) -> None:
+    model = type(rows[0])
+    table = model.__tablename__
+    row_ids = [row.id for row in rows]
+    with Session(engine) as session:
+        with pytest.raises(psycopg.Error) as exc_info:
+            insert_models_in_batches(session, rows)
+        assert exc_info.value.sqlstate == sqlstate, (
+            f"the {table} COPY batch failed with {exc_info.value.sqlstate}, "
+            f"not the expected lineage rejection {sqlstate}"
+        )
+        # Read on a second connection before the rollback: only a committed row is
+        # visible there, so this is what proves insert_models_in_batches commits no
+        # batch of its own.
+        with engine.connect() as observer:
+            committed = (
+                observer.execute(select(model.id).where(model.id.in_(row_ids)))
+                .scalars()
+                .all()
+            )
+        assert committed == [], (
+            f"a {table} COPY batch holding one cross-lineage row committed "
+            f"{len(committed)} of its {len(rows)} rows"
+        )
+        session.rollback()
 
 
 def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
@@ -1142,6 +1184,221 @@ def test_ingestion_rows_preserve_source_lineage(guarded_database):
             ),
             {"normalized_id": normalized_a},
         ).scalar_one_or_none() is None
+    engine.dispose()
+
+
+@pytest.mark.integration
+def test_measurement_lineage_copy_rejects_a_mixed_batch_atomically(guarded_database):
+    engine = create_engine(guarded_database.migration_database_url)
+    ids = _seed_workspace_graph(engine)
+    normalized_a = uuid4()
+    normalized_b = uuid4()
+    batch_raw_a = uuid4()
+    with engine.begin() as connection:
+        _insert(
+            connection,
+            """
+            INSERT INTO measurements_raw (
+                id, job_id, data_source_id, row_index, column_name
+            )
+            VALUES (:id, :job_id, :source_id, 40, 'copy-batch')
+            """,
+            id=batch_raw_a,
+            job_id=ids["job_a"],
+            source_id=ids["source_a"],
+        )
+        for normalized_id, suffix in ((normalized_a, "a"), (normalized_b, "b")):
+            _insert(
+                connection,
+                _NORMALIZED_INSERT,
+                id=normalized_id,
+                raw_id=ids[f"raw_{suffix}"],
+                job_id=ids[f"job_{suffix}"],
+                source_id=ids[f"source_{suffix}"],
+                measurement_type_id=ids["measurement_type"],
+                mapping_id=ids[f"mapping_{suffix}"],
+                time_hours=0,
+            )
+
+    _reject_copy_batch(
+        engine,
+        [
+            MeasurementRaw(
+                id=uuid4(),
+                job_id=ids["job_a"],
+                data_source_id=source_id,
+                row_index=row_index,
+                column_name="copy-atomic",
+            )
+            for row_index, source_id in (
+                (41, ids["source_a"]),
+                (42, ids["source_b"]),
+            )
+        ],
+        sqlstate="23514",
+    )
+    _reject_copy_batch(
+        engine,
+        [
+            MeasurementNormalized(
+                id=uuid4(),
+                raw_measurement_id=batch_raw_a,
+                job_id=ids["job_a"],
+                data_source_id=ids["source_a"],
+                measurement_type_id=ids["measurement_type"],
+                metric_mapping_id=ids["mapping_a"],
+                time_hours=41.0,
+            ),
+            MeasurementNormalized(
+                id=uuid4(),
+                raw_measurement_id=ids["raw_b"],
+                job_id=ids["job_a"],
+                data_source_id=ids["source_a"],
+                measurement_type_id=ids["measurement_type"],
+                metric_mapping_id=ids["mapping_a"],
+                time_hours=42.0,
+            ),
+        ],
+        sqlstate="23514",
+    )
+    _reject_copy_batch(
+        engine,
+        [
+            Measurement(
+                id=uuid4(),
+                workspace_id=ids["workspace_a"],
+                run_id=ids["run_a"],
+                normalized_measurement_id=normalized_id,
+                measurement_type_id=ids["measurement_type"],
+                time_hours=time_hours,
+                value_numeric=1.0,
+            )
+            for normalized_id, time_hours in (
+                (normalized_a, 41.0),
+                (normalized_b, 42.0),
+            )
+        ],
+        sqlstate="23514",
+    )
+    engine.dispose()
+
+
+@pytest.mark.integration
+def test_curated_lineage_check_holds_until_the_end_of_a_deferring_transaction(
+    guarded_database,
+):
+    engine = create_engine(guarded_database.migration_database_url)
+    ids = _seed_workspace_graph(engine)
+    measurement_id = uuid4()
+    normalized_a = uuid4()
+    normalized_b = uuid4()
+    with engine.begin() as connection:
+        for normalized_id, suffix in ((normalized_a, "a"), (normalized_b, "b")):
+            _insert(
+                connection,
+                _NORMALIZED_INSERT,
+                id=normalized_id,
+                raw_id=ids[f"raw_{suffix}"],
+                job_id=ids[f"job_{suffix}"],
+                source_id=ids[f"source_{suffix}"],
+                measurement_type_id=ids["measurement_type"],
+                mapping_id=ids[f"mapping_{suffix}"],
+                time_hours=50,
+            )
+        _insert(
+            connection,
+            """
+            INSERT INTO measurements (
+                id, workspace_id, run_id, normalized_measurement_id,
+                measurement_type_id, time_hours, value_numeric
+            )
+            VALUES (
+                :id, :workspace_id, :run_id, :normalized_id,
+                :measurement_type_id, 50, 1
+            )
+            """,
+            id=measurement_id,
+            workspace_id=ids["workspace_a"],
+            run_id=ids["run_a"],
+            normalized_id=normalized_a,
+            measurement_type_id=ids["measurement_type"],
+        )
+
+    with engine.connect() as connection:
+        connection.begin()
+        connection.execute(
+            text("SET CONSTRAINTS trg_measurements_curated_lineage DEFERRED")
+        )
+        connection.execute(
+            text(
+                """
+                UPDATE measurements
+                SET normalized_measurement_id = :normalized_id
+                WHERE id = :id
+                """
+            ),
+            {"normalized_id": normalized_b, "id": measurement_id},
+        )
+        with pytest.raises(IntegrityError) as exc_info:
+            connection.execute(
+                text("SET CONSTRAINTS trg_measurements_curated_lineage IMMEDIATE")
+            )
+        assert exc_info.value.orig.sqlstate == "23514", (
+            "deferring trg_measurements_curated_lineage let a cross-workspace link "
+            f"survive: SET CONSTRAINTS IMMEDIATE raised {exc_info.value.orig.sqlstate}, "
+            "not the lineage check violation 23514"
+        )
+
+    with engine.connect() as connection:
+        linked = connection.execute(
+            text("SELECT normalized_measurement_id FROM measurements WHERE id = :id"),
+            {"id": measurement_id},
+        ).scalar_one()
+    assert linked == normalized_a, (
+        f"the rolled-back deferred update left measurement {measurement_id} linked to "
+        f"{linked} instead of its own workspace's normalized row {normalized_a}"
+    )
+    engine.dispose()
+
+
+@pytest.mark.integration
+def test_measurement_insert_locks_referenced_parent_rows(guarded_database):
+    engine = create_engine(guarded_database.migration_database_url)
+    ids = _seed_workspace_graph(engine)
+    with engine.connect() as inserting, engine.connect() as mutating:
+        inserting.begin()
+        mutating.begin()
+        _insert(
+            inserting,
+            """
+            INSERT INTO measurements_raw (
+                job_id, data_source_id, row_index, column_name
+            )
+            VALUES (:job_id, :source_id, 60, 'parent-lock')
+            """,
+            job_id=ids["job_a"],
+            source_id=ids["source_a"],
+        )
+        # lock_timeout rather than a sleep: the trigger's FOR SHARE lock on the
+        # ingestion_jobs row is held until `inserting` ends, so a blocked UPDATE can
+        # only finish by timing out, and the test must not wait for the default (none).
+        mutating.execute(text("SET LOCAL lock_timeout = '250ms'"))
+        with pytest.raises(DBAPIError) as exc_info:
+            mutating.execute(
+                text(
+                    """
+                    UPDATE ingestion_jobs
+                    SET data_source_id = :source_id
+                    WHERE id = :job_id
+                    """
+                ),
+                {"source_id": ids["source_b"], "job_id": ids["job_a"]},
+            )
+        assert exc_info.value.orig.sqlstate == "55P03", (
+            "an uncommitted lineage insert did not hold its parent ingestion_jobs row: "
+            f"the competing UPDATE ended with {exc_info.value.orig.sqlstate} instead of "
+            "waiting for the lock and timing out (55P03)"
+        )
     engine.dispose()
 
 
