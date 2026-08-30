@@ -44,11 +44,15 @@ dev = [
     { include-group = "test" },
     { include-group = "docs" },
 ]
+lint = [
+    "ruff>=0.12",
+]
 
 [tool.pytest.ini_options]
 markers = [
     "acceptance: curated local cross-feature acceptance profile",
     "integration: marks tests that require Postgres (deselect with -m \"not integration\")",
+    "scale: production-sized data-volume scenarios; run by `make ci-scale`, excluded from `make ci-integration` (see docs/testing-ci-speed-plan.md)",
 ]
 testpaths = ["tests"]
 asyncio_mode = "auto"

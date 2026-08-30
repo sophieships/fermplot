@@ -1,10 +1,14 @@
-.PHONY: help acceptance ci ci-changed ci-fast ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-performance-baseline db-compile-statements db-backup publish-images
+.PHONY: help acceptance ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-performance-baseline db-compile-statements db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
-	@echo "  make ci                    Run the whole local gate (= the GitHub CI workflow):"
-	@echo "                             backend unit+style+docs, frontend, Sphinx, integration, security"
+	@echo "  make ci                    Run the whole local gate (= the GitHub CI workflow) as a"
+	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style+docs,"
+	@echo "                             frontend static/test/build, Sphinx, integration, security"
+	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
+	@echo "  make test-changed BASE_REF=origin/main  Inner loop: only tests the diff (incl. uncommitted)"
+	@echo "                             can affect, via import graphs; unknown inputs run the owning lane"
 	@echo "  make ci-fast               The no-services subset of ci (skips integration + security)"
 	@echo "  make ci-backend            Run backend unit/style/doc validation"
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
@@ -12,10 +16,17 @@ help:
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
 	@echo "  make ci-compose            Validate the production API/worker service and DB budget"
 	@echo "  make ci-frontend           Run frontend build-arg guard, lint/typecheck/tests/build"
+	@echo "  make ci-frontend-static    Just the build-arg guard, lint and typecheck"
+	@echo "  make ci-frontend-test      Just Vitest (CI_VITEST_WORKERS=4)"
+	@echo "  make ci-frontend-build     Just the production build"
 	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
 	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to it)"
 	@echo "  make ci-security           Run backend dependency audit"
+	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
+	@echo "                             not part of ci, run before releases and after data-path changes"
+	@echo "  make ci-benchmark RUNS=5   Time RUNS warm full gates (LABEL=cold clears caches first)"
+	@echo "  make ci-timing-report      Summarise .ci-timings/lanes.ndjson (p50/p95 per lane)"
 	@echo "  make coverage              Run backend unit + integration coverage and write HTML"
 	@echo "  make acceptance            Run guarded local acceptance twice"
 	@echo "  make test-db-check         Validate explicit disposable test DSNs"
@@ -36,11 +47,21 @@ help:
 	@echo "                               gh auth refresh -s write:packages,read:packages"
 	@echo "                               gh auth token | docker login ghcr.io -u $(IMAGE_OWNER) --password-stdin"
 
-# The whole gate, in the same order ci.yml runs it. Unit tests first and the
-# integration lane last: backend/tests/conftest.py decides at import time whether
-# a session is an integration session by looking for TEST_DATABASE_URL, so the
-# unit lane must never see it (see ci-backend-unit).
-ci: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-security
+# The whole gate: the same lanes ci.yml runs, scheduled as a dependency graph by
+# scripts/ci_gate.py (one dependency sync per ecosystem, cheap checks first,
+# independent lanes concurrent within a CPU budget, grouped logs, per-lane
+# timings). Each lane is still a plain target below, runnable alone.
+#
+# The unit lane must never see TEST_DATABASE_URL: backend/tests/conftest.py
+# decides at import time whether a session is an integration session by looking
+# for it, which is why ci-backend-unit strips the pair with `env -u`.
+CI_GATE_ARGS ?=
+ci:
+	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci
+
+# The same lanes one after another, unit tests first and the integration lane
+# last, for diagnosis or a machine too small for the graph.
+ci-serial: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-security
 
 BASE_REF ?= origin/main
 ci-changed:
@@ -48,51 +69,119 @@ ci-changed:
 	if [ -z "$$targets" ]; then \
 		echo "No CI lane owns this documentation-only diff."; \
 	else \
-		$(MAKE) $$targets; \
+		python3 scripts/ci_gate.py $(CI_GATE_ARGS) $$targets; \
 	fi
+
+# The inner loop (scripts/test_changed.py): impact-selected tests for the diff
+# against BASE_REF including uncommitted work. Never merge evidence; `make ci` is.
+test-changed:
+	python3 scripts/test_changed.py --base-ref "$(BASE_REF)"
 
 # What `ci` was before the integration and security lanes joined it: everything
 # that runs without a database or the network.
-ci-fast: ci-backend ci-compose ci-frontend ci-docs
+ci-fast:
+	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci-fast
+
+# Repeated, machine-readable timings of the full gate (scripts/ci_timing.py). Each
+# run appends one record per lane and one for `ci` itself to .ci-timings/lanes.ndjson.
+# LABEL=cold removes the disposable caches (frontend .next and TypeScript incremental
+# state, the backend virtualenv) before every run so cold and warm samples are never
+# mixed. Test databases are always guarded: nothing here can point at a product DB.
+RUNS ?= 5
+LABEL ?= warm
+ci-benchmark:
+	@for i in $$(seq 1 $(RUNS)); do \
+		echo "== ci-benchmark $(LABEL) run $$i/$(RUNS)"; \
+		if [ "$(LABEL)" = "cold" ]; then rm -rf frontend/.next frontend/tsconfig.tsbuildinfo backend/.venv; fi; \
+		CI_TIMING_LABEL=$(LABEL) python3 scripts/ci_timing.py run --lane ci -- $(MAKE) ci || exit 1; \
+	done
+	python3 scripts/ci_timing.py report --label $(LABEL)
+
+ci-timing-report:
+	python3 scripts/ci_timing.py report
 
 acceptance:
 	@echo "Requires Bun plus explicit TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL."
-	cd backend && uv sync --locked --no-dev --group test
-	cd frontend && bun install --frozen-lockfile
+	$(BACKEND_SYNC)
+	$(FRONTEND_INSTALL)
 	cd backend && UV_NO_SYNC=1 uv run python -m scripts.run_acceptance
+
+# One backend environment for every lane: the union of the runtime, test, docs
+# and lint groups. The old per-lane syncs (`--group test`, then `--no-dev`, then
+# `--group docs`) installed and uninstalled dozens of packages between adjacent
+# targets and made lanes unsafe to run concurrently. scripts/ci_gate.py runs the
+# env lanes first and then sets CI_ENV_READY=1, under which the lane targets skip
+# their own sync; run alone, each lane still syncs the union so it is complete.
+BACKEND_GROUPS := --group test --group docs --group lint
+ifeq ($(CI_ENV_READY),1)
+BACKEND_SYNC := true
+FRONTEND_INSTALL := true
+else
+BACKEND_SYNC := cd backend && uv sync --locked --no-dev $(BACKEND_GROUPS)
+FRONTEND_INSTALL := cd frontend && bun install --frozen-lockfile
+endif
+
+backend-env:
+	cd backend && uv sync --locked --no-dev $(BACKEND_GROUPS)
+
+frontend-env:
+	cd frontend && bun install --frozen-lockfile
 
 ci-backend: ci-backend-unit ci-backend-docstyle ci-backend-docs-validate
 
 # `env -u` strips the integration DSNs so a shell that exported them for
 # ci-integration cannot silently switch this lane into integration mode (that
 # is what the CI workflow's step ordering protects against).
+#
+# Four worksteal workers measured 44 s -> 16 s on the 12-core reference host with
+# the same 1,535 cases; the hosted runner keeps its own count in ci.yml.
+CI_UNIT_WORKERS ?= 4
+UNIT_PYTEST_ARGS := -n $(CI_UNIT_WORKERS) --dist=worksteal
 ci-backend-unit:
-	cd backend && uv sync --locked --no-dev --group test
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest tests -m "not integration"
+	$(BACKEND_SYNC)
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest $(UNIT_PYTEST_ARGS) tests -m "not integration"
 
+# ruff comes from the locked `lint` group rather than `uvx`, so the version the
+# gate enforces cannot drift independently of uv.lock.
 ci-backend-docstyle:
-	cd backend && uvx ruff check app/
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run ruff check app/
 
 ci-backend-docs-validate:
-	cd backend && uv sync --locked --no-dev
-	cd backend && UV_NO_SYNC=1 uv run python -c "import inspect, sys; from app.models import domain, base; errors=[]; min_len=50; [errors.append(f'{name}: Missing docstring') if not (doc := obj.__doc__) else errors.append(f'{name}: Docstring too short ({len(doc.strip())} chars, min {min_len})') if len(doc.strip()) < min_len else None for module in [domain, base] for name, obj in inspect.getmembers(module) if inspect.isclass(obj) and hasattr(obj, '__tablename__')]; print('\\n'.join(errors) if errors else 'All models have adequate docstrings'); sys.exit(1 if errors else 0)"
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run python -m scripts.validate_model_docstrings
 
 ci-compose:
 	python3 scripts/check-worker-compose.py
 
 # Build through Node, not `bun run build`, to match docker/frontend/Dockerfile.
-ci-frontend:
+# CI_VITEST_WORKERS is read by frontend/vitest.config.ts (default 4 on the
+# reference host; the hosted runner pins 2 in ci.yml).
+# CI_STATIC_CHECKED=1 lets next.config.ts skip Next's own ESLint/TypeScript pass
+# (the same analysis ci-frontend-static just ran). Only scripts/ci_gate.py sets
+# it, and only for a build whose static lane passed; `make ci-frontend-build`
+# alone keeps Next's checks on.
+CI_VITEST_WORKERS ?= 4
+ci-frontend: ci-frontend-static ci-frontend-test ci-frontend-build
+
+ci-frontend-static:
 	bash scripts/check-next-public-args.sh
-	cd frontend && bun install --frozen-lockfile
+	$(FRONTEND_INSTALL)
 	cd frontend && bun run lint
 	cd frontend && bun run typecheck
-	cd frontend && bun run test:run
+
+ci-frontend-test:
+	$(FRONTEND_INSTALL)
+	cd frontend && VITEST_MAX_WORKERS=$(CI_VITEST_WORKERS) bun run test:run
+
+ci-frontend-build:
+	$(FRONTEND_INSTALL)
 	cd frontend && node node_modules/next/dist/bin/next build
 
 ci-docs:
-	cd backend && uv sync --locked --no-dev --group docs
-	cd backend/docs/sphinx && uv run --project ../.. python generate_diagram.py
-	cd backend/docs/sphinx && uv run --project ../.. make html
+	$(BACKEND_SYNC)
+	cd backend/docs/sphinx && UV_NO_SYNC=1 uv run --project ../.. python generate_diagram.py
+	cd backend/docs/sphinx && UV_NO_SYNC=1 uv run --project ../.. make html
 	test -f backend/docs/sphinx/_build/html/index.html
 	test -f backend/docs/sphinx/_build/html/database/models.html
 	test -f backend/docs/sphinx/_build/html/database/index.html
@@ -105,10 +194,11 @@ ci-docs:
 # database, so the default cannot reach the development data.
 #
 # The lane starts from a dropped-and-recreated test database, the way the
-# workflow's service container starts empty, so every run migrates the frozen
-# baseline through every appended revision rather than trusting whatever a
-# previous run left behind. The target is disposable by definition (test-named,
-# validated).
+# workflow's service container starts empty; every pytest worker then migrates
+# its own private template from the frozen baseline through every appended
+# revision (backend/tests/conftest.py), so nothing trusts what a previous run
+# left behind and no separate up-front migration is needed. The target is
+# disposable by definition (test-named, validated).
 TEST_DATABASE_URL ?= postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test
 TEST_MIGRATION_DATABASE_URL ?= $(TEST_DATABASE_URL)
 export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL
@@ -116,31 +206,44 @@ export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL
 # the application URLs alias the test one, and the two tightest limits are
 # raised so the suite's deliberately bursty upload/verify cases do not 429.
 INTEGRATION_ENV := DATABASE_URL="$(TEST_DATABASE_URL)" MIGRATION_DATABASE_URL="$(TEST_MIGRATION_DATABASE_URL)" RATE_LIMIT_UPLOAD=100/minute RATE_LIMIT_VERIFY=100/minute UV_NO_SYNC=1
-# Two workers match the hosted runner and avoid turning PostgreSQL I/O into the
-# bottleneck on smaller developer machines. A faster host can override this after
-# measuring: `make ci-integration CI_INTEGRATION_WORKERS=4`.
-CI_INTEGRATION_WORKERS ?= 2
-INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=load --durations=20
+# Measured on the 12-core reference host once the scale case left the lane:
+# 4 workers 49 s, 6 workers 45 s, 8 workers 44 s (two load-balanced workers ran
+# 239 s with it). The plateau is the compose database: Docker Desktop's VM has
+# two CPUs here and Postgres saturates them, so more pytest workers only queue.
+# Each worker owns a working database and a migrated template; a smaller machine
+# can drop this: `make ci-integration CI_INTEGRATION_WORKERS=2`. The hosted
+# runner keeps its own count in ci.yml.
+CI_INTEGRATION_WORKERS ?= 6
+INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durations=20
 
+# Scale-marked cases (production-sized data volume) run under ci-scale, not here:
+# one of them alone took ~200 s and set the whole lane's critical path. The
+# semantic contract each one proves is also covered by a small deterministic case
+# in this lane (docs/testing-ci-speed-plan.md, Phase 1).
 ci-integration: test-db-check
-	cd backend && uv sync --locked --no-dev --group test
+	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m integration
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale"
+
+ci-scale: test-db-check
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests -m "integration and scale"
 
 # Coverage is useful engineering evidence, but tracing every test and rendering HTML
 # are not merge-gate correctness checks. Keep the report explicit so routine local and
 # hosted gates pay only for the assertions they enforce.
 coverage: test-db-check
-	cd backend && uv sync --locked --no-dev --group test
+	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run coverage erase
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report= tests -m "not integration"
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run alembic upgrade head
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m integration
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale"
 
+# UV_NO_SYNC: `uv run` would otherwise re-sync the default (dev) groups here,
+# ahead of the lane's explicit sync.
 test-db-check:
-	cd backend && uv run python -m app.db.test_database check
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database check
 
 test-db-create:
 	cd backend && uv run python -m app.db.test_database create

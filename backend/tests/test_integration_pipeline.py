@@ -208,17 +208,22 @@ class TestParseToRawIntegration:
         )
         file_path = _write_csv(df)
 
-        pipeline._step_parse(job, file_path, str(uuid4()))
+        batches: list[list] = []
+        with patch(
+            "app.services.ingestion_pipeline.insert_models_in_batches",
+            side_effect=lambda _db, rows: batches.append(list(rows)),
+        ):
+            pipeline._step_parse(job, file_path, str(uuid4()))
 
-        # Verify 3 MeasurementRaw rows were sent in one statement.
-        assert db.execute.call_count == 1
-        assert len(db.execute.call_args.args[1]) == 3
+        # Verify 3 MeasurementRaw rows were sent to the bulk seam as one batch.
+        assert len(batches) == 1
+        assert len(batches[0]) == 3
 
         # Check the first inserted raw record.
-        first_raw = db.execute.call_args.args[1][0]
-        assert first_raw["column_name"] == "Temperature (°C)"
-        assert first_raw["unit_raw"] == "°C"
-        assert first_raw["value_numeric"] is not None
+        first_raw = batches[0][0]
+        assert first_raw.column_name == "Temperature (°C)"
+        assert first_raw.unit_raw == "°C"
+        assert first_raw.value_numeric is not None
 
 
 class TestParseCsvProcessorMethod:

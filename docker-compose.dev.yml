@@ -3,6 +3,23 @@ services:
     # Expose Postgres to host for pgAdmin
     ports:
       - "5532:5432"
+    # Durability is switched off: this database holds disposable development data
+    # and the per-case clones of the integration lane, which drops and recreates a
+    # database 191 times per run. Each DROP DATABASE forces a checkpoint, and with
+    # fsync on inside the Docker Desktop VM those checkpoints serialised the six
+    # pytest workers (measured 45.5 s -> 40.6 s for the lane with these off). A
+    # crash can lose or corrupt this data; `make dev-db-rebuild` recreates it.
+    # random_page_cost is repeated because `command` replaces the base list.
+    command:
+      - postgres
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
     volumes:
       - ./docker/db/init-app-role.sql:/docker-entrypoint-initdb.d/01-init-app-role.sql:ro
   backend:

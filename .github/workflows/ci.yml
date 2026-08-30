@@ -131,8 +131,10 @@ jobs:
       # collection is required not to inherit either credential
       # (backend/tests/conftest.py:38-43). Moving this step below the export
       # would silently run the unit lane in integration mode.
+      # Two worksteal workers: ubuntu-latest has four cores and the integration
+      # lane below shares them with the Postgres service container.
       - name: Run unit tests
-        run: uv run pytest tests -m "not integration"
+        run: uv run pytest -n 2 --dist=worksteal tests -m "not integration"
 
       - name: Validate production worker compose
         working-directory: .
@@ -185,11 +187,31 @@ jobs:
           sys.exit(1)
           PY
 
+      # The service container is disposable: switching durability off removes the
+      # forced checkpoint + fsync that every per-case DROP DATABASE pays (191 per
+      # run). The same flags are on the dev compose database. `fsync` and
+      # `full_page_writes` only need a reload, not a restart.
+      - name: Relax durability on the disposable Postgres service
+        run: |
+          uv run python - <<'PY'
+          import os
+          import psycopg
+          url = os.environ["TEST_DATABASE_URL"].replace("+psycopg", "")
+          url = url.rsplit("/", 1)[0] + "/postgres"
+          with psycopg.connect(url, autocommit=True) as connection:
+              for setting in ("fsync", "synchronous_commit", "full_page_writes"):
+                  connection.execute(f"ALTER SYSTEM SET {setting} = off")
+              connection.execute("SELECT pg_reload_conf()")
+              print(connection.execute("SHOW fsync").fetchone())
+          PY
+
       - name: Run Alembic migrations
         run: uv run python -m app.db.test_database run -- uv run alembic upgrade head
 
       - name: Run integration tests
-        run: uv run python -m app.db.test_database run -- uv run pytest -n 2 --dist=load --durations=20 tests -m integration
+        # Scale-marked cases are excluded here as in `make ci-integration`; they run
+        # under `make ci-scale` before releases and after data-path changes.
+        run: uv run python -m app.db.test_database run -- uv run pytest -n 2 --dist=worksteal --durations=20 tests -m "integration and not scale"
 
       - name: Audit dependencies
         # Independent of the test lanes, as it was when it lived in its own job:
@@ -250,6 +272,10 @@ jobs:
         run: bun run typecheck
 
       - name: Unit tests
+        # Two workers: the hosted runner is CPU-bound at four cores; the local
+        # default in frontend/vitest.config.ts is four.
+        env:
+          VITEST_MAX_WORKERS: "2"
         run: bun run test:run
 
       - name: Build
@@ -328,33 +354,7 @@ jobs:
         run: uv sync --locked --no-dev
 
       - name: Validate model docstrings
-        run: |
-          uv run python -c "
-          import sys
-          from app.models import domain, base
-          import inspect
-
-          MIN_DOCSTRING_LENGTH = 50
-          errors = []
-
-          # Check all SQLAlchemy models
-          for module in [domain, base]:
-              for name, obj in inspect.getmembers(module):
-                  if inspect.isclass(obj) and hasattr(obj, '__tablename__'):
-                      docstring = obj.__doc__
-                      if not docstring:
-                          errors.append(f'{name}: Missing docstring')
-                      elif len(docstring.strip()) < MIN_DOCSTRING_LENGTH:
-                          errors.append(f'{name}: Docstring too short ({len(docstring.strip())} chars, min {MIN_DOCSTRING_LENGTH})')
-
-          if errors:
-              print('❌ Docstring validation failed:')
-              for error in errors:
-                  print(f'  - {error}')
-              sys.exit(1)
-          else:
-              print('✅ All models have adequate docstrings')
-          "
+        run: uv run python -m scripts.validate_model_docstrings
 
       - name: Comment validation results on PR
         if: always() && github.event_name == 'pull_request'
