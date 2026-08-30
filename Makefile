@@ -1,4 +1,4 @@
-.PHONY: help acceptance ci ci-serial ci-changed ci-fast ci-benchmark ci-timing-report ci-scale backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-performance-baseline db-compile-statements db-backup publish-images
+.PHONY: help acceptance ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-performance-baseline db-compile-statements db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
@@ -7,6 +7,8 @@ help:
 	@echo "                             frontend static/test/build, Sphinx, integration, security"
 	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
+	@echo "  make test-changed BASE_REF=origin/main  Inner loop: only tests the diff (incl. uncommitted)"
+	@echo "                             can affect, via import graphs; unknown inputs run the owning lane"
 	@echo "  make ci-fast               The no-services subset of ci (skips integration + security)"
 	@echo "  make ci-backend            Run backend unit/style/doc validation"
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
@@ -69,6 +71,11 @@ ci-changed:
 	else \
 		python3 scripts/ci_gate.py $(CI_GATE_ARGS) $$targets; \
 	fi
+
+# The inner loop (scripts/test_changed.py): impact-selected tests for the diff
+# against BASE_REF including uncommitted work. Never merge evidence; `make ci` is.
+test-changed:
+	python3 scripts/test_changed.py --base-ref "$(BASE_REF)"
 
 # What `ci` was before the integration and security lanes joined it: everything
 # that runs without a database or the network.

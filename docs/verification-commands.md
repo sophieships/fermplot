@@ -18,6 +18,7 @@ working directory. Prefer these commands over stale notes in old planning docs.
 | Frontend Biome check | `frontend` | `bun run check` | Repo-wide Biome formatting and lint checks |
 | Local CI | repo root | `make ci` | The whole gate, same lanes as `ci.yml`, scheduled as a parallel dependency graph by `scripts/ci_gate.py`: backend unit/style/doc checks, frontend static/test/build, docs build, Postgres integration lane, dependency audit |
 | Local CI, serial | repo root | `make ci-serial` | The same lanes one after another (diagnosis, small machines) |
+| Inner loop | repo root | `make test-changed BASE_REF=origin/main` | Impact-selected tests for the diff including uncommitted work (`scripts/test_changed.py`: static import graphs for backend and frontend); unclassifiable inputs run the owning lane. Never merge evidence |
 | Changed-lane CI | repo root | `make ci-changed BASE_REF=origin/main` | Run the same path-owned lanes as hosted CI through the lane graph; unknown paths or an unresolvable/empty diff fail open to the full gate |
 | Local CI, no services | repo root | `make ci-fast` | The subset of `make ci` that needs neither a database nor the network |
 | Local integration CI | repo root | `make ci-integration` | Create the test database if absent, migrate one private template per pytest worker and clone isolated disposable PostgreSQL databases per case; excludes `scale`-marked cases |

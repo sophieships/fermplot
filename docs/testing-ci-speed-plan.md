@@ -1,7 +1,7 @@
 # Testing and CI speed hill-climbing plan
 
-Status: proposed contract and implementation plan; no optimization in this document is
-implemented yet.
+Status: contract and implementation plan. Phases 0–5 and the first Phase 6/7 steps are
+implemented (see "Implementation status" at the end); the north-star phases remain open.
 
 Baseline date: 2026-08-29 (America/Los_Angeles), commit `6c8b31d`.
 
@@ -690,3 +690,87 @@ The session-level estimate can be reproduced from local Codex JSONL transcripts 
 This analysis reads local session metadata and command timing only. It must not be added to normal
 CI, committed as raw transcripts, or used to expose prompts, secrets, environment values, or other
 session content. Future opportunity estimates should report only aggregate durations and method.
+
+
+## Implementation status (2026-08-30)
+
+Measured on the 12-core reference host (Docker Desktop VM: 2 CPUs, 3.8 GiB) at the tip of
+`feature/testing-ci-speed`, warm caches, same test inventory as the baseline plus the new
+contract tests. Raw records: `.ci-timings/lanes.ndjson` (`make ci-timing-report`).
+
+| Gate / lane | Baseline | Now | Notes |
+| --- | ---: | ---: | --- |
+| `make ci` warm full gate | 415 s median (serial) | **46–48 s** (3 runs: 46.2, 46.9*, 48.5) | parallel lane graph; critical path = integration under host contention |
+| `make ci-integration` alone | 243 s | **35.7 s** (6 workers) | 4: 49 s, 6: 45 s, 8: 44 s before COPY/fsync; DB VM saturated at 160–195 % of 2 CPUs |
+| `make ci-backend-unit` alone | 47 s | 15–18 s | 4 worksteal workers |
+| Vitest alone | 43 s | 21.4 s | 4 workers; node default + happy-dom for `.tsx` |
+| `make ci-frontend` | 78 s | ≈ 32 s critical (static 7 s → build 17 s; test 30 s alongside) | build skips Next's duplicate lint/type pass under the gate |
+| `make ci-scale` | (was inside integration: 195–838 s per run) | 100 s | eight-run sandbox: load 163 s → 33.5 s after revision 0005 + COPY |
+| `make test-changed` | — | 1.6 s (one backend file), 9.4 s (widely imported frontend module) | |
+
+\* the 46.9 s figure is the run whose per-lane breakdown appears in the first PR commit.
+
+What was done, by phase:
+
+- **Phase 0**: `scripts/ci_timing.py` (NDJSON per lane, `report`), `make ci-benchmark`,
+  `ci-budgets.json` (report-only) with a schema test, the model-docstring validator extracted
+  into `backend/scripts/validate_model_docstrings.py` (tested; used by Make and the workflow).
+- **Phase 1**: profiled by span. The 200 s case was not xdist-bound but *planner*-bound: the
+  curated-lineage constraint trigger's JOIN was planned as a rescan of
+  `measurements_normalized` whenever that table had no statistics (every fresh clone), making
+  bulk inserts quadratic (767 rows/s) and the `ts_utc` restamp re-fire it per row. Revision
+  `0005_planner_proof_lineage_triggers` (two PK lookups; triggers fire on `UPDATE OF` lineage
+  columns only) took the eight-run load 163 s → 44 s with unchanged enforcement — this also
+  explains the 117–838 s spread in the transcripts. The lifecycle test now runs on a two-run
+  corpus built by the same manifest adapter (7.5 s) and shares one assertion helper with the
+  scale-marked eight-run case under `make ci-scale`.
+- **Phase 2**: unit 4 workers worksteal; integration 6; Vitest 4 (`CI_*_WORKERS`; hosted 2).
+- **Phase 3**: `scripts/ci_gate.py` lane graph (one union `uv sync` + one `bun install`,
+  `CI_ENV_READY=1` stops per-lane re-syncs, cheap checks first, CPU budget, grouped logs,
+  signal forwarding, per-lane timing); ruff from a locked `lint` group; `make ci-serial`.
+- **Phase 4**: static lane authoritative; `CI_STATIC_CHECKED=1` (gate-only) disables Next's
+  duplicate ESLint/TypeScript pass; contract test pins build ← static.
+- **Phase 5**: `make test-changed` with static import graphs for both ecosystems
+  (`vitest related` did not follow even a direct relative import here); unclassifiable
+  inputs run the owning lane; contract tests including a real-graph check.
+- **Phase 6 (first steps)**: `app.db.bulk` streams `COPY` (44 → 33.5 s for the eight-run
+  load; integration 41 → 36 s); disposable databases run with `fsync`, `synchronous_commit`
+  and `full_page_writes` off (dev compose override + a workflow step; production compose
+  untouched), −11 % on the lane because each of the 191 per-case `DROP DATABASE`s forces a
+  checkpoint. The redundant up-front migrate left the lane.
+- **Phase 7 (first step)**: Vitest projects — node by default, happy-dom for `.test.tsx` and
+  17 opted-in `.test.ts` files; environment phase 14.5 → 9.9 s.
+
+Rejected with evidence: Vitest `pool: 'threads'` (−10 % but one test fails under it);
+`CREATE DATABASE … STRATEGY FILE_COPY` (no difference: ~20 ms either way serially);
+app-side `ANALYZE` after bulk loads (works locally, but the production app role has no
+`ANALYZE` privilege, so the schema-side fix was chosen).
+
+### Lower-bound model (recomputed)
+
+- **Integration lane**: 214 item-seconds at 6 workers (call 135 s, per-case clone setup 78 s).
+  DB time per run 112 s: measurement-layer inserts 59 s, per-row lineage trigger lookups
+  21.6 s (1.6 M nested statements), create/drop database 21.5 s. The compose database runs on
+  a 2-CPU Docker Desktop VM and sits at 160–195 % for the whole lane, so more pytest workers
+  only queue. Floor on this VM ≈ DB CPU / 2 ≈ 35 s — which is where the lane is.
+- **Full gate**: ≈ 450 CPU-seconds of lane work / 12 cores ≈ 37 s if perfectly packed; the
+  46–48 s observed is that plus the DB VM ceiling and scheduling slack.
+
+### Next experiments, in order of expected payoff
+
+1. **Give the DB VM more CPUs** (Docker Desktop → Resources; a human setting). Everything
+   integration-side is bounded by those two vCPUs; 4–6 should put the lane near 25 s and the
+   gate near 40 s with no code change. Re-run the worker grid afterwards.
+2. **Statement-level lineage triggers with transition tables** (one set-based join per
+   INSERT instead of 1.6 M nested lookups per run). Changes `DEFERRABLE` semantics that no
+   code uses (`SET CONSTRAINTS` appears nowhere) but the contract docs describe; needs a
+   contract amendment before it is done.
+3. **Transaction-backed fixture** for cases that can bind to one connection (78 s of clone
+   setup per run); keep clone isolation for multi-connection, DDL and worker tests.
+4. **Vitest collect overhead** (19 s of module import per run): smaller setup surface, split
+   the two largest files (`compare-view` 4.7 s, `search-modal` 3.1 s), fake timers for the
+   two 400 ms debounce waits in `use-runs-filters`.
+5. **Unit lane CPU** (60 CPU-s for 1,546 cases): app import per worker and `TestClient`
+   construction dominate; profile collection.
+6. Hosted: restore a baseline once Actions minutes exist, then A/B the consolidated backend
+   job (Phase 8).

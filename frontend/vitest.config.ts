@@ -8,7 +8,23 @@ const maxWorkers = Number(process.env.VITEST_MAX_WORKERS ?? 4);
 
 export default defineConfig({
   test: {
-    environment: 'happy-dom',
+    // Two projects sharing this config. Node is the default for `.test.ts`: parsers,
+    // schemas, endpoint serializers and numeric helpers need no browser globals, and
+    // initialising happy-dom for every file was a third of the lane. Component and
+    // hook files (`.test.tsx`) get happy-dom; a `.test.ts` file that touches the DOM
+    // (or imports a module that does) opts in with a `// @vitest-environment happy-dom`
+    // docblock, and one that forgets fails on the missing global rather than silently
+    // running against a browser it does not need.
+    workspace: [
+      {
+        extends: true,
+        test: { name: 'node', environment: 'node', include: ['src/**/*.test.ts'] },
+      },
+      {
+        extends: true,
+        test: { name: 'dom', environment: 'happy-dom', include: ['src/**/*.test.tsx'] },
+      },
+    ],
     globals: true,
     minWorkers: 1,
     maxWorkers,
