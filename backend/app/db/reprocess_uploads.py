@@ -7,8 +7,10 @@ has to be run again. This finds the data sources in one workspace that have no
 normalized rows and re-runs the full pipeline for each, which also refreshes the
 run's Start/End boundaries through ``refresh_run_temporal_boundaries``.
 
-Nothing here is unique to that fault; a data source is selected purely on being
-empty, so re-running the command after a successful pass is a no-op.
+Nothing here is unique to that fault; a time-series data source is selected purely
+on being empty, so re-running the command after a successful pass is a no-op. Assay
+sources are never selected: their results live in ``samples`` and ``assay_results``,
+so a healthy one has no normalized rows and would be selected by construction (#644).
 
 A corpus run needs one step more. Its CSV carries relative hours only, so the
 rerun rebuilds curated rows with ``ts_utc`` NULL and then lets the refreshed
@@ -44,6 +46,7 @@ from sqlalchemy.orm import Session
 from app.db.backfill_corpus_timestamps import RunOutcome, rebase_run_timestamps
 from app.models.domain import (
     DataSource,
+    DataSourceKind,
     IngestionJob,
     MeasurementNormalized,
     MeasurementType,
@@ -134,11 +137,15 @@ def _workspace(db: Session, slug: str) -> Workspace:
 
 
 def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]:
-    """Return workspace data sources that ingested but hold no normalized rows.
+    """Return workspace time-series data sources that ingested but hold no rows.
 
-    A data source with zero ``measurements_normalized`` rows either never ran or
-    ran and matched nothing. Sources whose newest job is still pending or running
-    are left alone so this never races the ingestion worker.
+    A time-series data source with zero ``measurements_normalized`` rows either
+    never ran or ran and matched nothing. Sources whose newest job is still
+    pending or running are left alone so this never races the ingestion worker.
+
+    Assay sources are excluded rather than merely refused downstream: emptiness of
+    ``measurements_normalized`` is their normal state, so every healthy one would
+    be reported here as damaged and swept (#644).
     """
     normalized_source_ids = {
         row[0]
@@ -150,7 +157,10 @@ def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]
     }
     candidates = (
         db.query(DataSource)
-        .filter(DataSource.workspace_id == workspace_id)
+        .filter(
+            DataSource.workspace_id == workspace_id,
+            DataSource.source_kind != DataSourceKind.ASSAY,
+        )
         .order_by(DataSource.ingested_at, DataSource.id)
         .all()
     )
