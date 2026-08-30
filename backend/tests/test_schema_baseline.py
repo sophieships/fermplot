@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -395,5 +396,146 @@ def test_infinite_measurements_are_deleted_then_forbidden(guarded_database):
             _insert_probe_measurement(
                 connection, workspace_id, type_id, time_hours="6.0", value="NaN"
             )
+    finally:
+        engine.dispose()
+
+
+def _insert_source(connection, workspace_id, run_id, *, name, file_kind):
+    """Insert one data source, optionally linked to an upload declaring a file kind.
+
+    ``file_kind`` of None stands for the two shapes that predate assay uploads: a
+    source with no uploaded file at all, and one whose upload metadata never
+    carried the key.
+    """
+    uploaded_file_id = None
+    if file_kind is not None:
+        uploaded_file_id = connection.execute(
+            text(
+                """
+                INSERT INTO uploaded_files
+                    (workspace_id, filename, file_size, status, upload_metadata)
+                VALUES (:workspace_id, :name, 10, 'completed', CAST(:metadata AS jsonb))
+                RETURNING id
+                """
+            ),
+            {
+                "workspace_id": workspace_id,
+                "name": f"{name}.csv",
+                "metadata": json.dumps({"file_kind": file_kind, "timezone": "UTC"}),
+            },
+        ).scalar_one()
+    return connection.execute(
+        text(
+            """
+            INSERT INTO data_sources
+                (workspace_id, run_id, uploaded_file_id, source_type, source_name)
+            VALUES (:workspace_id, :run_id, :uploaded_file_id, 'csv_upload', :name)
+            RETURNING id
+            """
+        ),
+        {
+            "workspace_id": workspace_id,
+            "run_id": run_id,
+            "uploaded_file_id": uploaded_file_id,
+            "name": name,
+        },
+    ).scalar_one()
+
+
+@pytest.mark.integration
+def test_source_kind_is_backfilled_from_the_upload_and_then_constrained(guarded_database):
+    """Existing sources must keep the kind they were ingested as (#644).
+
+    ``file_kind`` lived only in the upload request and its metadata, so reprocess
+    ran the time-series pipeline over assay files and superseded their results.
+    The revision has to recover the kind of the sources already in the field, not
+    merely record it for the next upload: an unbackfilled assay source reads as a
+    time-series source and stays reprocessable.
+    """
+    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_kind")
+    reset_test_database(target)
+    engine = create_engine(target.migration_database_url)
+    try:
+        baseline = _alembic(target, "upgrade", FROZEN_BASELINE_REVISION)
+        assert baseline.returncode == 0, baseline.stderr
+
+        with engine.begin() as connection:
+            workspace_id = connection.execute(
+                text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
+            ).scalar_one()
+            run_id = connection.execute(
+                text(
+                    """
+                    INSERT INTO runs (workspace_id, name)
+                    VALUES (:workspace_id, 'Source kind run')
+                    RETURNING id
+                    """
+                ),
+                {"workspace_id": workspace_id},
+            ).scalar_one()
+            sources = {
+                name: _insert_source(
+                    connection,
+                    workspace_id,
+                    run_id,
+                    name=name,
+                    file_kind=file_kind,
+                )
+                for name, file_kind in (
+                    ("assay-source", "assay"),
+                    ("timeseries-source", "timeseries"),
+                    ("unlinked-source", None),
+                )
+            }
+
+        head = _alembic(target, "upgrade", "head")
+        assert head.returncode == 0, head.stderr
+        assert "Marked 1 data source(s) as assay sources" in head.stderr
+
+        with engine.connect() as connection:
+            kinds = dict(
+                connection.execute(
+                    text(
+                        "SELECT id, source_kind FROM data_sources WHERE id = ANY(:ids)"
+                    ),
+                    {"ids": list(sources.values())},
+                ).all()
+            )
+        assert kinds[sources["assay-source"]] == "assay"
+        assert kinds[sources["timeseries-source"]] == "timeseries"
+        assert kinds[sources["unlinked-source"]] == "timeseries"
+
+        # A new source with no stated kind is a time-series source, matching the
+        # upload endpoint's own default for the form field.
+        with engine.begin() as connection:
+            defaulted = _insert_source(
+                connection, workspace_id, run_id, name="defaulted-source", file_kind=None
+            )
+            assert connection.execute(
+                text("SELECT source_kind FROM data_sources WHERE id = :id"),
+                {"id": defaulted},
+            ).scalar_one() == "timeseries"
+
+        with pytest.raises(IntegrityError) as rejected:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        """
+                        UPDATE data_sources SET source_kind = 'proteomics'
+                        WHERE id = :id
+                        """
+                    ),
+                    {"id": sources["assay-source"]},
+                )
+        assert rejected.value.orig.sqlstate == "23514"
+        assert rejected.value.orig.diag.constraint_name == "chk_data_sources_source_kind"
+
+        with pytest.raises(IntegrityError) as null_kind:
+            with engine.begin() as connection:
+                connection.execute(
+                    text("UPDATE data_sources SET source_kind = NULL WHERE id = :id"),
+                    {"id": sources["assay-source"]},
+                )
+        assert null_kind.value.orig.sqlstate == "23502"
     finally:
         engine.dispose()
