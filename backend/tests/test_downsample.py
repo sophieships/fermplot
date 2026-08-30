@@ -239,3 +239,47 @@ def test_max_points_below_two_is_rejected():
     """A cap under two cannot even hold both endpoints."""
     with pytest.raises(ValueError, match="max_points must be at least 2"):
         downsample_series([0.0, 1.0], [1.0, 2.0], 1)
+
+
+def test_infinite_values_are_dropped_before_bucketing():
+    """An infinity must not be retained as a bucket extremum.
+
+    It is always the minimum or maximum of whichever bucket holds it, so a
+    NaN-only guard would guarantee its survival at the expense of real readings.
+    """
+    times = [float(i) for i in range(600)]
+    values: list[float | None] = [1.0] * 600
+    values[100] = float("inf")
+    values[200] = float("-inf")
+    values[300] = -4.0
+
+    kept_times, kept_values, original_count = downsample_series(times, values, 50)
+
+    assert original_count == 598
+    assert 100.0 not in kept_times
+    assert 200.0 not in kept_times
+    assert all(math.isfinite(value) for value in kept_values)
+    assert -4.0 in kept_values
+
+
+def test_non_finite_times_are_dropped_with_their_values():
+    """A sample with no usable position on the axis cannot be bucketed at all."""
+    times = [0.0, float("inf"), float("nan"), 3.0]
+    values = [1.0, 2.0, 3.0, 4.0]
+
+    kept_times, kept_values, original_count = downsample_series(times, values, 3)
+
+    assert kept_times == [0.0, 3.0]
+    assert kept_values == [1.0, 4.0]
+    assert original_count == 2
+
+
+def test_a_series_of_only_non_finite_samples_returns_nothing():
+    """Every sample being unusable is an empty series, not a crash."""
+    kept_times, kept_values, original_count = downsample_series(
+        [float("inf"), 1.0], [2.0, float("nan")], 2
+    )
+
+    assert kept_times == []
+    assert kept_values == []
+    assert original_count == 0
