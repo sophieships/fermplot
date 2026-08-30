@@ -51,6 +51,29 @@ from app.models.base import Base
 from app.core.quality import validate_quality_value, validate_validation_flags
 
 
+def no_infinity_check(column: str, *, nullable: bool) -> str:
+    """Build the SQL that keeps an infinity out of a float8 measurement column.
+
+    An infinity has no JSON representation, so one stored copy makes the run's
+    data endpoint raise on every request, with no in-product repair (#649).
+
+    NaN stays admissible. ``docs/contracts/fixtures/run-data-bounded-selection.json``
+    locks it as a stored "no reading" marker that the selectors exclude before
+    counting and bucketing, and PostgreSQL's float ordering makes ``NaN <>
+    'Infinity'`` true, so these comparisons pass it through. No writer creates one:
+    the parsers and the manual-entry schemas reject NaN outright.
+
+    Args:
+        column: Column name to constrain.
+        nullable: True when the column admits NULL, which must stay allowed.
+
+    Returns:
+        A SQL boolean expression for a CHECK constraint.
+    """
+    bounded = f"{column} <> 'Infinity'::float8 AND {column} <> '-Infinity'::float8"
+    return f"{column} IS NULL OR ({bounded})" if nullable else bounded
+
+
 class AuditAction(StrEnum):
     """Allowed audit action identifiers used by log_event and validated by API schemas."""
 
@@ -892,6 +915,14 @@ class Measurement(Base):
         CheckConstraint(
             "quality IN ('good','suspect','bad')",
             name="chk_measurements_quality",
+        ),
+        CheckConstraint(
+            no_infinity_check("time_hours", nullable=False),
+            name="chk_measurements_time_hours_not_infinite",
+        ),
+        CheckConstraint(
+            no_infinity_check("value_numeric", nullable=True),
+            name="chk_measurements_value_numeric_not_infinite",
         ),
         Index(
             "idx_measurements_run_type_time",
@@ -1950,6 +1981,14 @@ class MeasurementRaw(Base):
 
     __tablename__ = "measurements_raw"
     __table_args__ = (
+        CheckConstraint(
+            no_infinity_check("time_hours", nullable=True),
+            name="chk_measurements_raw_time_hours_not_infinite",
+        ),
+        CheckConstraint(
+            no_infinity_check("value_numeric", nullable=True),
+            name="chk_measurements_raw_value_numeric_not_infinite",
+        ),
         Index("idx_raw_job_id", "job_id"),
         Index("idx_raw_data_source_id", "data_source_id"),
         Index("idx_raw_ds_col_time", "data_source_id", "column_name", "time_hours"),
@@ -2032,6 +2071,14 @@ class MeasurementNormalized(Base):
         CheckConstraint(
             "fermplot_validation_flags_are_valid(validation_flags)",
             name="chk_measurements_normalized_validation_flags",
+        ),
+        CheckConstraint(
+            no_infinity_check("time_hours", nullable=False),
+            name="chk_measurements_normalized_time_hours_not_infinite",
+        ),
+        CheckConstraint(
+            no_infinity_check("value_numeric", nullable=True),
+            name="chk_measurements_normalized_value_numeric_not_infinite",
         ),
         Index("idx_norm_job_id", "job_id"),
         Index("idx_norm_data_source_id", "data_source_id"),
