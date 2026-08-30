@@ -493,3 +493,89 @@ def test_require_db_raises_runtime_error():
 
     with pytest.raises(RuntimeError, match="Database session required"):
         processor._resolve_variable("Any Column")
+
+
+NON_FINITE_CELLS = ["inf", "-inf", "Infinity", "-Infinity", "1e999", "1e309"]
+
+
+def _write_csv(tmp_path, body: str) -> str:
+    path = tmp_path / "series.csv"
+    path.write_text(body, encoding="utf-8")
+    return str(path)
+
+
+@pytest.mark.parametrize("bad_value", NON_FINITE_CELLS)
+def test_parse_to_raw_rejects_non_finite_value(tmp_path, bad_value):
+    """A value that parses to infinity must fail the file, not skip the row.
+
+    Unparseable text is a harmless export artifact; an infinity is a number the
+    process never produced, and one stored copy breaks the run's data endpoint.
+    """
+    path = _write_csv(tmp_path, f"Time (h),OD 600\n0.0,0.1\n1.0,{bad_value}\n")
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is False
+    assert result["error_code"] == "non_finite_value"
+    assert "must be a finite number" in result["error"]
+    assert result["error_context"] == {
+        "row": 2,
+        "row_index": 1,
+        "column": "OD 600",
+        "field": "value",
+    }
+    assert result["raw_records"] == []
+
+
+@pytest.mark.parametrize("bad_time", NON_FINITE_CELLS)
+def test_parse_to_raw_rejects_non_finite_time(tmp_path, bad_time):
+    """A non-finite relative time is as unusable as a non-finite value."""
+    path = _write_csv(tmp_path, f"Time (h),OD 600\n0.0,0.1\n{bad_time},0.5\n")
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is False
+    assert result["error_code"] == "non_finite_value"
+    assert result["error_context"]["field"] == "time_hours"
+    assert result["error_context"]["column"] == "Time (h)"
+    assert result["error_context"]["row"] == 2
+
+
+def test_process_file_rejects_non_finite_value(tmp_path):
+    """The legacy single-pass parser applies the same rule as parse_to_raw."""
+    path = _write_csv(tmp_path, "Time (h),OD 600\n0.0,0.1\n1.0,inf\n")
+
+    result = CSVProcessor(db=None, require_db=False).process_file(path)
+
+    assert result["success"] is False
+    assert result["error_code"] == "non_finite_value"
+    assert result["measurements"] == []
+
+
+def test_parse_to_raw_treats_nan_text_as_a_missing_cell(tmp_path):
+    """`nan` is read as missing, like a blank cell, so no NaN ever reaches storage.
+
+    pandas resolves the default NA spellings before any numeric parsing, so a
+    `nan` cell is indistinguishable from an empty one in a sparse multi-frequency
+    export. It is dropped rather than failing the file. The finiteness guard still
+    covers NaN for any spelling that survives pandas' NA handling, which is why
+    ingestion cannot create one even though the database still admits legacy NaN
+    rows (see the run-data selection contract).
+    """
+    path = _write_csv(tmp_path, "Time (h),OD 600\n0.0,0.1\n1.0,nan\n2.0,0.3\n")
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is True
+    assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
+
+
+def test_parse_to_raw_still_skips_unparseable_text(tmp_path):
+    """Text that is not a number at all stays a counted skip, not a file failure."""
+    path = _write_csv(tmp_path, "Time (h),OD 600\n0.0,0.1\n1.0,sensor fault\n2.0,0.3\n")
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is True
+    assert result["metadata"]["skipped_non_numeric"] == 1
+    assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
