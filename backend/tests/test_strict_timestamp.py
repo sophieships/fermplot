@@ -1,0 +1,156 @@
+"""Contract tests for strict, timezone-aware source timestamp interpretation."""
+
+from dataclasses import replace
+from datetime import UTC, datetime
+
+import pytest
+
+from app.core.csv_processor import CSVProcessor
+from app.core.source_interpretation import SourceInterpretation, current_interpretation
+from app.core.strict_timestamp import TimestampParseError, parse_timestamp
+
+
+def _parse(raw: str, timezone: str | None = "America/Los_Angeles"):
+    return parse_timestamp(
+        raw,
+        current_interpretation("timeseries", timezone),
+        row_number=2,
+        column_name="Timestamp",
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2025-01-15T08:00:00", datetime(2025, 1, 15, 16, tzinfo=UTC)),
+        ("2025-07-15T08:00:00", datetime(2025, 7, 15, 15, tzinfo=UTC)),
+    ],
+)
+def test_naive_los_angeles_timestamps_apply_both_dst_offsets(raw, expected):
+    """Naive winter and summer values use the declared zone, never implicit UTC."""
+    parsed = _parse(raw)
+
+    assert parsed.utc == expected
+    assert parsed.timezone == "America/Los_Angeles"
+    assert parsed.source_offset is None
+
+
+def test_offset_aware_and_named_zone_inputs_name_the_same_instant():
+    """An explicit source offset and the matching named-zone wall time agree."""
+    named = _parse("2025-07-15T08:00:00")
+    aware = _parse("2025-07-15T08:00:00-07:00")
+
+    assert named.utc == aware.utc
+    assert aware.timezone is None
+    assert aware.source_offset == "-07:00"
+
+
+@pytest.mark.parametrize(
+    ("raw", "code"),
+    [
+        ("2025-03-09T02:30:00", "timestamp_nonexistent_local_time"),
+        ("2025-11-02T01:30:00", "timestamp_ambiguous_local_time"),
+    ],
+)
+def test_dst_transition_wall_times_are_coded_rejections(raw, code):
+    """Neither side of a DST gap/fold is guessed for a naive source value."""
+    with pytest.raises(TimestampParseError) as caught:
+        _parse(raw)
+
+    assert caught.value.code == code
+    assert caught.value.context["row"] == 2
+
+
+def test_naive_timestamp_without_declared_zone_is_coded_rejection():
+    with pytest.raises(TimestampParseError) as caught:
+        _parse("2025-01-15T08:00:00", timezone=None)
+
+    assert caught.value.code == "timestamp_timezone_required"
+
+
+@pytest.mark.parametrize(
+    ("raw", "code"),
+    [
+        ("01/02/2026 03:04", "timestamp_locale_ambiguous"),
+        ("2026/01/02 03:04", "timestamp_format_invalid"),
+        ("2026-02-30T03:04:00", "timestamp_format_invalid"),
+    ],
+)
+def test_unenumerated_or_ambiguous_formats_are_coded_rejections(raw, code):
+    with pytest.raises(TimestampParseError) as caught:
+        _parse(raw)
+
+    assert caught.value.code == code
+
+
+def test_mixed_date_formats_fail_at_the_offending_csv_row(tmp_path):
+    path = tmp_path / "mixed.csv"
+    path.write_text(
+        "Timestamp,OD 600\n2026-01-02T03:04:00,0.1\n01/02/2026 03:04,0.2\n",
+        encoding="utf-8",
+    )
+    result = CSVProcessor(
+        db=None,
+        require_db=False,
+        interpretation=current_interpretation("timeseries", "UTC"),
+    ).parse_to_raw(str(path))
+
+    assert result["success"] is False
+    assert result["error_code"] == "timestamp_locale_ambiguous"
+    assert result["error_context"]["row"] == 3
+    assert result["raw_records"] == []
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "2025-01-15T08:00:00",
+        "2025-04-15 08:15:30",
+        "2025-07-15T08:00:00.123456",
+        "2025-10-15T23:59:59",
+    ],
+)
+def test_raw_value_and_declared_zone_reproduce_persisted_utc(raw):
+    """Every accepted naive raw value deterministically reproduces its UTC instant."""
+    first = _parse(raw)
+    replay = parse_timestamp(
+        raw,
+        current_interpretation("timeseries", first.timezone),
+        row_number=999,
+        column_name="replay",
+    )
+
+    assert replay.utc == first.utc
+
+
+def test_interpretation_fingerprint_changes_for_every_identity_dimension():
+    base = current_interpretation("timeseries", "UTC")
+    variants = {
+        base.fingerprint,
+        replace(base, kind="assay").fingerprint,
+        replace(base, timezone="America/Los_Angeles").fingerprint,
+        replace(base, timestamp_policy="strict_iso8601_v2").fingerprint,
+        replace(base, parser_version="fermplot_csv_v3").fingerprint,
+    }
+
+    assert len(variants) == 5
+
+
+def test_unavailable_stored_parser_profile_is_coded_before_parsing(tmp_path):
+    path = tmp_path / "legacy.csv"
+    path.write_text("Time (h),OD 600\n0,0.1\n", encoding="utf-8")
+    legacy = SourceInterpretation(
+        kind="timeseries",
+        timezone="UTC",
+        timestamp_policy="legacy_pandas_infer_utc_v1",
+        parser_version="fermplot_csv_legacy_v1",
+    )
+
+    result = CSVProcessor(
+        db=None,
+        require_db=False,
+        interpretation=legacy,
+    ).parse_to_raw(str(path))
+
+    assert result["success"] is False
+    assert result["error_code"] == "source_interpretation_unsupported"

@@ -129,6 +129,7 @@ export default function FileUpload({
               status: job.status,
               job_id: job.id,
               is_duplicate: acceptedUpload.is_duplicate,
+              interpretation: acceptedUpload.interpretation,
             });
             setUploadMessage(null);
             onUploadCompleteRef.current?.(true, job.result.filename);

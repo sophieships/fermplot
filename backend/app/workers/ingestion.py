@@ -35,7 +35,11 @@ from app.services.curation_errors import (
     CurationNotFoundError,
     CurationValidationError,
 )
-from app.services.ingestion_pipeline import AssayRowResolutionError, IngestionPipeline
+from app.services.ingestion_pipeline import (
+    AssayRowResolutionError,
+    CodedIngestionInputError,
+    IngestionPipeline,
+)
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.source_kinds import AssayReprocessUnsupportedError, is_assay_source
 
@@ -170,7 +174,7 @@ def enqueue_ingestion_job(
     file_path: str,
     data_source_id: str,
     run_id: str,
-    timezone_name: str,
+    timezone_name: str | None,
     actor: str,
     workspace_id: str | UUID | None = None,
 ) -> IngestionJob:
@@ -201,7 +205,7 @@ def enqueue_assay_ingestion_job(
     file_path: str,
     data_source_id: str,
     run_id: str,
-    timezone_name: str,
+    timezone_name: str | None,
     actor: str,
     workspace_id: str | UUID | None = None,
 ) -> IngestionJob:
@@ -608,7 +612,7 @@ class IngestionWorker:
             ctx = ctx or AuditContext.from_worker(worker_actor, job_id=job.id)
             pipeline = self._pipeline_cls(self._db)
             if payload.kind == "ingest":
-                if not payload.file_path or not payload.run_id or not payload.timezone:
+                if not payload.file_path or not payload.run_id:
                     raise CurationValidationError(
                         f"Ingestion job {job.id} has incomplete ingest payload"
                     )
@@ -623,7 +627,7 @@ class IngestionWorker:
                     workspace_id=payload.workspace_id,
                 )
             elif payload.kind == "assay":
-                if not payload.file_path or not payload.run_id or not payload.timezone:
+                if not payload.file_path or not payload.run_id:
                     raise CurationValidationError(
                         f"Ingestion job {job.id} has incomplete assay payload"
                     )
@@ -908,6 +912,12 @@ class IngestionWorker:
         job.error_message = str(exc)
         if existing_detail:
             job.error_detail = {**existing_detail, "worker_failure": failure_detail}
+        elif isinstance(exc, CodedIngestionInputError):
+            job.error_detail = {
+                "code": exc.code,
+                **exc.context,
+                "worker_failure": failure_detail,
+            }
         else:
             job.error_detail = failure_detail
         if self._is_permanent_failure(exc):

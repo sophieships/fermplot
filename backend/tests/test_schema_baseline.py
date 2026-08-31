@@ -16,6 +16,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
+from app.core.source_interpretation import SourceInterpretation
 from app.db.test_database import reset_test_database
 from app.db.workspace_readiness import REQUIRED_REVISION, assert_workspace_schema_ready
 from app.models.domain import Unit
@@ -537,5 +538,177 @@ def test_source_kind_is_backfilled_from_the_upload_and_then_constrained(guarded_
                     {"id": sources["assay-source"]},
                 )
         assert null_kind.value.orig.sqlstate == "23502"
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_source_interpretation_backfill_identity_and_immutability(guarded_database):
+    """Legacy and strict interpretations of identical bytes remain distinct (#645)."""
+    target = guarded_database.for_sibling_database(
+        f"{guarded_database.target.database}_interpretation"
+    )
+    reset_test_database(target)
+    engine = create_engine(target.migration_database_url)
+    try:
+        before = _alembic(target, "upgrade", "source_kind_20260830_01")
+        assert before.returncode == 0, before.stderr
+
+        with engine.begin() as connection:
+            workspace_id = connection.execute(
+                text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
+            ).scalar_one()
+            run_id = connection.execute(
+                text(
+                    """
+                    INSERT INTO runs (workspace_id, name)
+                    VALUES (:workspace_id, 'Interpretation identity run')
+                    RETURNING id
+                    """
+                ),
+                {"workspace_id": workspace_id},
+            ).scalar_one()
+            upload_id = connection.execute(
+                text(
+                    """
+                    INSERT INTO uploaded_files
+                        (workspace_id, filename, file_size, status, upload_metadata)
+                    VALUES
+                        (:workspace_id, 'legacy.csv', 10, 'completed',
+                         '{"file_kind":"timeseries","timezone":"America/Los_Angeles"}')
+                    RETURNING id
+                    """
+                ),
+                {"workspace_id": workspace_id},
+            ).scalar_one()
+            legacy_id = connection.execute(
+                text(
+                    """
+                    INSERT INTO data_sources
+                        (workspace_id, run_id, uploaded_file_id, source_type,
+                         source_kind, source_name, checksum)
+                    VALUES
+                        (:workspace_id, :run_id, :upload_id, 'csv_upload',
+                         'timeseries', 'legacy', :checksum)
+                    RETURNING id
+                    """
+                ),
+                {
+                    "workspace_id": workspace_id,
+                    "run_id": run_id,
+                    "upload_id": upload_id,
+                    "checksum": "a" * 64,
+                },
+            ).scalar_one()
+
+        head = _alembic(target, "upgrade", "head")
+        assert head.returncode == 0, head.stderr
+
+        with engine.begin() as connection:
+            legacy = connection.execute(
+                text(
+                    """
+                    SELECT source_kind, interpretation_timezone, timestamp_policy,
+                           parser_version, interpretation_fingerprint
+                    FROM data_sources WHERE id = :id
+                    """
+                ),
+                {"id": legacy_id},
+            ).one()
+            legacy_profile = SourceInterpretation(
+                kind="timeseries",
+                timezone="America/Los_Angeles",
+                timestamp_policy="legacy_pandas_infer_utc_v1",
+                parser_version="fermplot_csv_legacy_v1",
+            )
+            assert tuple(legacy[:4]) == (
+                "timeseries",
+                "America/Los_Angeles",
+                "legacy_pandas_infer_utc_v1",
+                "fermplot_csv_legacy_v1",
+            )
+            assert legacy.interpretation_fingerprint == legacy_profile.fingerprint
+
+            variants = (
+                SourceInterpretation(kind="timeseries", timezone="UTC"),
+                SourceInterpretation(kind="assay", timezone="UTC"),
+                SourceInterpretation(kind="timeseries", timezone="America/Los_Angeles"),
+                SourceInterpretation(
+                    kind="timeseries",
+                    timezone="UTC",
+                    parser_version="fermplot_csv_v3",
+                ),
+            )
+            inserted: list[tuple[object, SourceInterpretation]] = []
+            for index, profile in enumerate(variants):
+                source_id, fingerprint = connection.execute(
+                    text(
+                        """
+                        INSERT INTO data_sources
+                            (workspace_id, run_id, source_type, source_kind,
+                             interpretation_timezone, timestamp_policy, parser_version,
+                             source_name, checksum)
+                        VALUES
+                            (:workspace_id, :run_id, 'csv_upload', :kind,
+                             :timezone, :policy, :parser, :name, :checksum)
+                        RETURNING id, interpretation_fingerprint
+                        """
+                    ),
+                    {
+                        "workspace_id": workspace_id,
+                        "run_id": run_id,
+                        "kind": profile.kind,
+                        "timezone": profile.timezone,
+                        "policy": profile.timestamp_policy,
+                        "parser": profile.parser_version,
+                        "name": f"variant-{index}",
+                        "checksum": "a" * 64,
+                    },
+                ).one()
+                assert fingerprint == profile.fingerprint
+                inserted.append((source_id, profile))
+
+        with pytest.raises(IntegrityError) as duplicate:
+            with engine.begin() as connection:
+                profile = variants[0]
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO data_sources
+                            (workspace_id, run_id, source_type, source_kind,
+                             interpretation_timezone, timestamp_policy, parser_version,
+                             source_name, checksum)
+                        VALUES
+                            (:workspace_id, :run_id, 'csv_upload', :kind,
+                             :timezone, :policy, :parser, 'duplicate', :checksum)
+                        """
+                    ),
+                    {
+                        "workspace_id": workspace_id,
+                        "run_id": run_id,
+                        "kind": profile.kind,
+                        "timezone": profile.timezone,
+                        "policy": profile.timestamp_policy,
+                        "parser": profile.parser_version,
+                        "checksum": "a" * 64,
+                    },
+                )
+        assert (
+            duplicate.value.orig.diag.constraint_name
+            == "ix_data_sources_run_checksum_interpretation"
+        )
+
+        with pytest.raises(IntegrityError) as immutable:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        """
+                        UPDATE data_sources SET interpretation_timezone = 'Europe/London'
+                        WHERE id = :id
+                        """
+                    ),
+                    {"id": inserted[0][0]},
+                )
+        assert immutable.value.orig.diag.constraint_name == "data_source_interpretation_immutable"
     finally:
         engine.dispose()

@@ -11,7 +11,8 @@ import math
 from dataclasses import dataclass
 from datetime import datetime
 
-import pandas as pd
+from app.core.source_interpretation import SourceInterpretation, current_interpretation
+from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 
 # Assay CSV schema (one row per sample x analyte; header required, order free).
 # Required: sample_code, analyte (MeasurementType code), value (numeric),
@@ -41,6 +42,8 @@ class ParsedAssayRow:
     sample_time_hours: float | None = None
     sample_ts_utc: datetime | None = None
     sample_ts_raw: str | None = None
+    timestamp_timezone: str | None = None
+    source_offset: str | None = None
     phase_label: str | None = None
     method: str | None = None
     preparation: str | None = None
@@ -58,11 +61,24 @@ class ResolvedSampleMetadata:
     sample_time_hours: float | None
     sample_ts_utc: datetime | None
     sample_ts_raw: str | None
+    timestamp_timezone: str | None
+    source_offset: str | None
     phase_label: str | None
 
 
 class AssayCSVError(ValueError):
     """Raised when an assay CSV is structurally invalid or a row fails validation."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "assay_csv_invalid",
+        context: dict[str, object] | None = None,
+    ) -> None:
+        self.code = code
+        self.context = dict(context or {})
+        super().__init__(message)
 
 
 def _optional(value: str) -> str | None:
@@ -97,7 +113,8 @@ def _parse_time_anchor(
     row: dict[str, str],
     columns: set[str],
     row_number: int,
-) -> tuple[float | None, datetime | None, str | None]:
+    interpretation: SourceInterpretation,
+) -> tuple[float | None, datetime | None, str | None, str | None, str | None]:
     """Resolve the per-row time anchor from hours and/or timestamp columns."""
     sample_time_hours: float | None = None
     if "sample_time_hours" in columns:
@@ -109,22 +126,40 @@ def _parse_time_anchor(
 
     sample_ts_utc: datetime | None = None
     sample_ts_raw: str | None = None
+    timestamp_timezone: str | None = None
+    source_offset: str | None = None
     if "sample_timestamp" in columns:
         raw_ts = row["sample_timestamp"].strip()
         if raw_ts:
-            parsed = pd.to_datetime(raw_ts, utc=True, errors="coerce")
-            if pd.isna(parsed):
-                raise AssayCSVError(
-                    f"Row {row_number}: sample_timestamp is not a valid timestamp: {raw_ts!r}"
+            try:
+                parsed = parse_timestamp(
+                    raw_ts,
+                    interpretation,
+                    row_number=row_number,
+                    column_name="sample_timestamp",
                 )
-            sample_ts_utc = parsed.to_pydatetime()
+            except TimestampParseError as exc:
+                raise AssayCSVError(
+                    str(exc),
+                    code=exc.code,
+                    context=exc.context,
+                ) from exc
+            sample_ts_utc = parsed.utc
             sample_ts_raw = raw_ts
+            timestamp_timezone = parsed.timezone
+            source_offset = parsed.source_offset
 
     if sample_time_hours is None and sample_ts_utc is None:
         raise AssayCSVError(
             f"Row {row_number}: provide sample_time_hours or sample_timestamp"
         )
-    return sample_time_hours, sample_ts_utc, sample_ts_raw
+    return (
+        sample_time_hours,
+        sample_ts_utc,
+        sample_ts_raw,
+        timestamp_timezone,
+        source_offset,
+    )
 
 
 def _parse_dilution(row: dict[str, str], columns: set[str], row_number: int) -> float | None:
@@ -154,7 +189,12 @@ def _parse_quality(row: dict[str, str], columns: set[str], row_number: int) -> s
     return raw
 
 
-def _parse_row(row: dict[str, str], columns: set[str], row_number: int) -> ParsedAssayRow:
+def _parse_row(
+    row: dict[str, str],
+    columns: set[str],
+    row_number: int,
+    interpretation: SourceInterpretation,
+) -> ParsedAssayRow:
     """Validate one CSV row into a ParsedAssayRow, raising on any missing field."""
     sample_code = row["sample_code"].strip()
     if not sample_code:
@@ -170,9 +210,13 @@ def _parse_row(row: dict[str, str], columns: set[str], row_number: int) -> Parse
         raise AssayCSVError(f"Row {row_number}: value is required")
     value = _parse_float(value_raw, row_number=row_number, field="value")
 
-    sample_time_hours, sample_ts_utc, sample_ts_raw = _parse_time_anchor(
-        row, columns, row_number
-    )
+    (
+        sample_time_hours,
+        sample_ts_utc,
+        sample_ts_raw,
+        timestamp_timezone,
+        source_offset,
+    ) = _parse_time_anchor(row, columns, row_number, interpretation)
 
     return ParsedAssayRow(
         row_number=row_number,
@@ -184,6 +228,8 @@ def _parse_row(row: dict[str, str], columns: set[str], row_number: int) -> Parse
         sample_time_hours=sample_time_hours,
         sample_ts_utc=sample_ts_utc,
         sample_ts_raw=sample_ts_raw,
+        timestamp_timezone=timestamp_timezone,
+        source_offset=source_offset,
         phase_label=_optional(row.get("phase_label", "")),
         method=_optional(row.get("method", "")),
         preparation=_optional(row.get("preparation", "")),
@@ -228,6 +274,7 @@ def _read_assay_rows(file_path: str) -> tuple[list[str], list[tuple[int, dict[st
 def _rows_from_records(
     columns: list[str],
     records: list[tuple[int, dict[str, str]]],
+    interpretation: SourceInterpretation,
 ) -> list[ParsedAssayRow]:
     """Validate read records into typed rows using their physical line numbers."""
     column_set = set(columns)
@@ -235,7 +282,7 @@ def _rows_from_records(
     if not records:
         raise AssayCSVError("Assay CSV contains no data rows")
     rows = [
-        _parse_row(record, column_set, row_number=line_number)
+        _parse_row(record, column_set, row_number=line_number, interpretation=interpretation)
         for line_number, record in records
     ]
     _validate_sample_metadata(rows)
@@ -284,6 +331,8 @@ def resolve_sample_metadata(
                 sample_time_hours=row.sample_time_hours,
                 sample_ts_utc=row.sample_ts_utc,
                 sample_ts_raw=row.sample_ts_raw,
+                timestamp_timezone=row.timestamp_timezone,
+                source_offset=row.source_offset,
                 phase_label=row.phase_label,
             )
             continue
@@ -293,6 +342,13 @@ def resolve_sample_metadata(
         if sample_ts_utc is None and row.sample_ts_utc is not None:
             sample_ts_utc = row.sample_ts_utc
             sample_ts_raw = row.sample_ts_raw
+
+        timestamp_timezone = current.timestamp_timezone
+        if timestamp_timezone is None and row.timestamp_timezone is not None:
+            timestamp_timezone = row.timestamp_timezone
+        source_offset = current.source_offset
+        if source_offset is None and row.source_offset is not None:
+            source_offset = row.source_offset
 
         resolved[row.sample_code] = ResolvedSampleMetadata(
             sample_code=row.sample_code,
@@ -306,6 +362,8 @@ def resolve_sample_metadata(
             ),
             sample_ts_utc=sample_ts_utc,
             sample_ts_raw=sample_ts_raw,
+            timestamp_timezone=timestamp_timezone,
+            source_offset=source_offset,
             phase_label=(
                 current.phase_label if current.phase_label is not None else row.phase_label
             ),
@@ -313,7 +371,10 @@ def resolve_sample_metadata(
     return resolved
 
 
-def parse_assay_csv(file_path: str) -> list[ParsedAssayRow]:
+def parse_assay_csv(
+    file_path: str,
+    interpretation: SourceInterpretation | None = None,
+) -> list[ParsedAssayRow]:
     """Parse and validate an assay CSV into ordered rows.
 
     Raises:
@@ -321,13 +382,18 @@ def parse_assay_csv(file_path: str) -> list[ParsedAssayRow]:
             data section, a ragged row, or any per-row validation failure.
     """
     columns, records = _read_assay_rows(file_path)
-    return _rows_from_records(columns, records)
+    profile = interpretation or current_interpretation("assay", None)
+    return _rows_from_records(columns, records, profile)
 
 
-def summarize_assay_csv(file_path: str) -> dict[str, object]:
+def summarize_assay_csv(
+    file_path: str,
+    interpretation: SourceInterpretation | None = None,
+) -> dict[str, object]:
     """Validate an assay CSV and return a lightweight upload summary."""
     columns, records = _read_assay_rows(file_path)
-    rows = _rows_from_records(columns, records)
+    profile = interpretation or current_interpretation("assay", None)
+    rows = _rows_from_records(columns, records, profile)
     sample_codes = {row.sample_code for row in rows}
     return {
         "total_rows": len(rows),

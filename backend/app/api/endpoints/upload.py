@@ -34,6 +34,11 @@ from app.core.authorization import (
 )
 from app.core.csv_processor import CSVProcessor
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
+from app.core.source_interpretation import (
+    SourceInterpretation,
+    current_interpretation,
+    stored_interpretation,
+)
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
@@ -45,13 +50,13 @@ from app.models.domain import (
     TargetType,
     UploadedFile,
 )
-from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import (
     AmbiguousResolution,
     FileUploadAcceptedResponse,
     FileUploadResponse,
     ResolutionStatus,
+    SourceInterpretationResponse,
 )
 from app.services.audit import (
     log_event,
@@ -207,8 +212,9 @@ def _find_duplicate_datasource(
     db: Session,
     run_id: str,
     checksum: str,
+    interpretation_fingerprint: str,
 ) -> DataSource | None:
-    """Return an existing data source with the same checksum in the target run."""
+    """Return a source with identical bytes and interpretation in the target run."""
     query = db.query(DataSource)
     if workspace_enforcement_enabled():
         query = query.join(Run, DataSource.run_id == Run.id).filter(
@@ -217,6 +223,7 @@ def _find_duplicate_datasource(
     return query.filter(
         DataSource.run_id == run_id,
         DataSource.checksum == checksum,
+        DataSource.interpretation_fingerprint == interpretation_fingerprint,
     ).first()
 
 
@@ -241,30 +248,15 @@ def _resolve_effective_timezone(
     db: Session,
     requested_timezone: str | None,
     run: Run | None = None,
-) -> str:
-    """Resolve upload timezone from request, run, or system defaults."""
+) -> str | None:
+    """Validate and return only the timezone explicitly declared for this upload."""
+    del db, run
     if requested_timezone:
         try:
             validate_iana_timezone(requested_timezone)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    effective_timezone = requested_timezone or (run.timezone if run and run.timezone else None)
-    if not effective_timezone:
-        setting = db.query(SystemSetting).filter(SystemSetting.key == "default_timezone").first()
-        effective_timezone = setting.value if setting else "UTC"
-    if not effective_timezone:
-        effective_timezone = "UTC"
-
-    try:
-        validate_iana_timezone(effective_timezone)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Invalid default timezone configured: {effective_timezone}",
-        ) from exc
-
-    return effective_timezone
+    return requested_timezone
 
 
 def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatus:
@@ -314,7 +306,7 @@ def _create_run_and_datasource(
     db: Session,
     *,
     safe_name: str,
-    effective_timezone: str,
+    interpretation: SourceInterpretation,
     uploaded_file: UploadedFile,
     checksum: str,
     workspace_id: uuid.UUID,
@@ -326,7 +318,7 @@ def _create_run_and_datasource(
         workspace_id=workspace_id,
         name=run_name,
         status="draft",
-        timezone=effective_timezone,
+        timezone=interpretation.timezone,
         run_metadata={"source_file": safe_name},
     )
     db.add(db_run)
@@ -338,6 +330,9 @@ def _create_run_and_datasource(
         uploaded_file_id=uploaded_file.id,
         source_type="csv_upload",
         source_kind=source_kind,
+        interpretation_timezone=interpretation.timezone,
+        timestamp_policy=interpretation.timestamp_policy,
+        parser_version=interpretation.parser_version,
         source_name=safe_name,
         checksum=checksum,
         ingested_at=datetime.now(tz.utc),
@@ -357,6 +352,7 @@ def _attach_to_existing_run(
     checksum: str,
     workspace_id: uuid.UUID,
     source_kind: str,
+    interpretation: SourceInterpretation,
 ) -> DataSource:
     """Create a new data source attached to an existing run."""
     db_data_source = DataSource(
@@ -365,6 +361,9 @@ def _attach_to_existing_run(
         uploaded_file_id=uploaded_file.id,
         source_type="csv_upload",
         source_kind=source_kind,
+        interpretation_timezone=interpretation.timezone,
+        timestamp_policy=interpretation.timestamp_policy,
+        parser_version=interpretation.parser_version,
         source_name=safe_name,
         checksum=checksum,
         ingested_at=datetime.now(tz.utc),
@@ -375,11 +374,11 @@ def _attach_to_existing_run(
 
 
 def _is_duplicate_checksum_integrity_error(exc: IntegrityError) -> bool:
-    """Return whether an integrity error came from the run/checksum dedup index."""
+    """Return whether an error came from interpretation-aware duplicate identity."""
     constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
     if constraint_name is not None:
-        return constraint_name == "ix_data_sources_run_id_checksum"
-    return "ix_data_sources_run_id_checksum" in str(exc)
+        return constraint_name == "ix_data_sources_run_checksum_interpretation"
+    return "ix_data_sources_run_checksum_interpretation" in str(exc)
 
 
 def _build_duplicate_upload_response(
@@ -388,13 +387,12 @@ def _build_duplicate_upload_response(
     db: Session,
     data_source: DataSource,
     run: Run,
-    effective_timezone: str,
     checksum: str,
     actor: str,
     fallback_filename: str,
     log_message: str,
 ) -> FileUploadResponse:
-    """Build and commit a duplicate-upload response, persisting any timezone backfill."""
+    """Build and commit a response naming the reused source interpretation."""
     existing_file = _get_uploaded_file_for_data_source(db, data_source)
     payload = _build_upload_response(
         data_source=data_source,
@@ -405,9 +403,6 @@ def _build_duplicate_upload_response(
         data_revision=run.data_revision,
         is_duplicate=True,
     )
-
-    if not run.timezone:
-        run.timezone = effective_timezone
 
     logger.info(
         log_message,
@@ -452,6 +447,9 @@ def _accepted_upload_response(
         status=str(getattr(job, "status")),
         job_id=str(getattr(job, "id")),
         is_duplicate=is_duplicate,
+        interpretation=SourceInterpretationResponse(
+            **stored_interpretation(data_source).as_dict()
+        ),
     )
 
 
@@ -559,6 +557,9 @@ def _build_upload_response(
         warnings=warnings,
         job_id=job_id,
         is_duplicate=is_duplicate,
+        interpretation=SourceInterpretationResponse(
+            **stored_interpretation(data_source).as_dict()
+        ),
     )
 
 
@@ -615,8 +616,8 @@ def upload_file(
         file: CSV file to upload.
         run_id: Optional existing run ID to attach this upload to.
         force_reprocess: Reprocess an existing matching checksum in the target run.
-        timezone: Optional IANA timezone (e.g., 'America/New_York') for data
-            without timezone info. If not provided, uses system default.
+        timezone: Optional declared IANA timezone (e.g., 'America/New_York') for
+            naive source timestamps. Naive timestamps are rejected when omitted.
         file_kind: Selects the ingestion path; ``timeseries`` (default) parses a
             continuous export, ``assay`` parses a one-row-per-sample-x-analyte file.
         actor: Authenticated principal.
@@ -677,8 +678,13 @@ def upload_file(
             workspace_id = LEGACY_QUARANTINE_ID
         existing_run_id = str(existing_run.id) if existing_run is not None else None
         effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
-        if existing_run is not None and not existing_run.timezone:
-            existing_run.timezone = effective_timezone
+        interpretation = current_interpretation(file_kind, effective_timezone)
+        if (
+            existing_run is not None
+            and existing_run.timezone is None
+            and interpretation.timezone is not None
+        ):
+            existing_run.timezone = interpretation.timezone
 
         existing_duplicate = None
         if existing_run is not None:
@@ -686,6 +692,7 @@ def upload_file(
                 db,
                 str(existing_run.id),
                 checksum,
+                interpretation.fingerprint,
             )
 
         if existing_duplicate is not None and not force_reprocess:
@@ -706,7 +713,6 @@ def upload_file(
                 db=db,
                 data_source=existing_duplicate,
                 run=existing_run,
-                effective_timezone=effective_timezone,
                 checksum=checksum,
                 actor=actor_name,
                 fallback_filename=safe_name,
@@ -766,7 +772,11 @@ def upload_file(
             filename=safe_name,
             file_size=temp_file_path.stat().st_size,
             status="processing",
-            upload_metadata={"file_kind": file_kind, "timezone": effective_timezone},
+            upload_metadata={
+                "file_kind": file_kind,
+                "timezone": effective_timezone,
+                "interpretation": interpretation.as_dict(),
+            },
         )
         db.add(db_file)
         db.flush()
@@ -775,7 +785,7 @@ def upload_file(
             db_run, db_data_source = _create_run_and_datasource(
                 db,
                 safe_name=safe_name,
-                effective_timezone=effective_timezone,
+                interpretation=interpretation,
                 uploaded_file=db_file,
                 checksum=checksum,
                 workspace_id=workspace_id,
@@ -792,6 +802,7 @@ def upload_file(
                     checksum=checksum,
                     workspace_id=workspace_id,
                     source_kind=file_kind,
+                    interpretation=interpretation,
                 )
             except IntegrityError as exc:
                 if not _is_duplicate_checksum_integrity_error(exc):
@@ -815,6 +826,7 @@ def upload_file(
                     db,
                     existing_run_id,
                     checksum,
+                    interpretation.fingerprint,
                 )
                 if existing_duplicate is None:
                     raise HTTPException(
@@ -828,7 +840,6 @@ def upload_file(
                     db=db,
                     data_source=existing_duplicate,
                     run=db_run,
-                    effective_timezone=effective_timezone,
                     checksum=checksum,
                     actor=actor_name,
                     fallback_filename=safe_name,

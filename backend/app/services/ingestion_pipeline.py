@@ -13,6 +13,11 @@ from sqlalchemy.orm import Query, Session
 from app.core.auth import workspace_enforcement_enabled
 from app.core.csv_processor import CSVProcessor
 from app.core.performance import performance_timing_enabled, process_memory_bytes
+from app.core.source_interpretation import (
+    SourceInterpretation,
+    current_interpretation,
+    stored_interpretation,
+)
 from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
     AssayResult,
@@ -71,6 +76,21 @@ class AssayRowResolutionError(ValueError):
     """Report a row-level assay registry lookup failure."""
 
 
+class CodedIngestionInputError(ValueError):
+    """Carry a stable parser code across the worker's rollback boundary."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str,
+        context: dict[str, Any] | None = None,
+    ) -> None:
+        self.code = code
+        self.context = dict(context or {})
+        super().__init__(message)
+
+
 class IngestionPipeline:
     """Orchestrates the 5-step staged ingestion pipeline."""
 
@@ -95,7 +115,7 @@ class IngestionPipeline:
         file_path: str,
         data_source_id: str,
         run_id: str,
-        timezone: str,
+        timezone: str | None,
         actor: str,
         ctx: AuditContext | None = None,
         job: IngestionJob | None = None,
@@ -124,6 +144,7 @@ class IngestionPipeline:
             run_id,
             workspace_id,
         )
+        interpretation = stored_interpretation(data_source)
         ctx = ctx or AuditContext(actor_name=actor, source="system")
         # Ensure pending DataSource INSERTs are materialized before child writes.
         self._db.flush()
@@ -146,7 +167,7 @@ class IngestionPipeline:
         try:
             self._step_intake(job, file_path, data_source)
             self._reset_generation(job)
-            self._step_parse(job, file_path, data_source_id)
+            self._step_parse(job, file_path, data_source_id, interpretation)
             self._step_normalize(job, data_source_id, timezone)
             self._step_validate(job)
             self._step_curate(
@@ -175,7 +196,7 @@ class IngestionPipeline:
         file_path: str,
         data_source_id: str,
         run_id: str,
-        timezone: str,
+        timezone: str | None,
         actor: str,
         ctx: AuditContext | None = None,
         job: IngestionJob | None = None,
@@ -208,6 +229,7 @@ class IngestionPipeline:
             run_id,
             workspace_id,
         )
+        interpretation = stored_interpretation(data_source)
         ctx = ctx or AuditContext(actor_name=actor, source="system")
         self._db.flush()
 
@@ -236,6 +258,7 @@ class IngestionPipeline:
                 data_source_id,
                 ctx,
                 resolved_workspace_id,
+                interpretation,
             )
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
@@ -643,7 +666,7 @@ class IngestionPipeline:
         raw: MeasurementRaw,
         mapping: MetricMapping,
         measurement_type: MeasurementType,
-        timezone: str,
+        timezone: str | None,
         units_by_id: dict[object, Unit],
         units_by_symbol: dict[str, Unit],
     ) -> MeasurementNormalized:
@@ -715,7 +738,9 @@ class IngestionPipeline:
             ts_utc=raw.ts_utc,
             ts_raw=raw.time_raw,
             time_source="export",
-            timezone=timezone,
+            timezone=(raw.raw_metadata or {}).get("timestamp_timezone")
+            if raw.ts_utc is not None
+            else None,
             unit_id=normalized_unit_id,
             original_unit_id=source_unit.id if source_unit is not None else None,
             value_numeric=normalized_value,
@@ -755,6 +780,7 @@ class IngestionPipeline:
         job: IngestionJob,
         file_path: str,
         data_source_id: str,
+        interpretation: SourceInterpretation | None = None,
     ) -> None:
         """Parse CSV into MeasurementRaw rows."""
         step = "parse"
@@ -762,7 +788,11 @@ class IngestionPipeline:
         job.current_step = step
         self._db.flush()
 
-        processor = CSVProcessor(db=self._db, require_db=False)
+        processor = CSVProcessor(
+            db=self._db,
+            require_db=False,
+            interpretation=interpretation,
+        )
         result = processor.parse_to_raw(file_path)
 
         if not result["success"]:
@@ -773,7 +803,11 @@ class IngestionPipeline:
                 code=result.get("error_code"),
                 context=result.get("error_context"),
             )
-            raise ValueError(f"CSV parse failed: {result.get('error')}")
+            raise CodedIngestionInputError(
+                f"CSV parse failed: {result.get('error')}",
+                code=result.get("error_code") or "csv_parse_invalid",
+                context=result.get("error_context"),
+            )
 
         raw_records = result["raw_records"]
         raw_batch = []
@@ -791,6 +825,12 @@ class IngestionPipeline:
                     value_raw=rec.get("value_raw"),
                     value_numeric=rec.get("value_numeric"),
                     unit_raw=rec.get("unit_raw"),
+                    raw_metadata={
+                        "timestamp_timezone": rec.get("timestamp_timezone"),
+                        "source_offset": rec.get("source_offset"),
+                    }
+                    if rec.get("ts_utc") is not None
+                    else None,
                 )
             )
 
@@ -813,7 +853,7 @@ class IngestionPipeline:
         self,
         job: IngestionJob,
         data_source_id: str,
-        timezone: str,
+        timezone: str | None,
     ) -> None:
         """Resolve metrics via MetricResolver and create MeasurementNormalized rows."""
         step = "normalize"
@@ -1083,7 +1123,7 @@ class IngestionPipeline:
         self,
         job: IngestionJob,
         run_id: str,
-        timezone: str,
+        timezone: str | None,
         data_source_id: str,
         workspace_id: UUID | None = None,
     ) -> None:
@@ -1144,7 +1184,7 @@ class IngestionPipeline:
                     ts_utc=norm.ts_utc,
                     ts_raw=norm.ts_raw,
                     time_source=norm.time_source,
-                    timezone=timezone,
+                    timezone=norm.timezone,
                     unit_id=norm.unit_id,
                     value_numeric=norm.value_numeric,
                     quality=norm.quality,
@@ -1176,10 +1216,11 @@ class IngestionPipeline:
         job: IngestionJob,
         file_path: str,
         run_id: str,
-        timezone: str,
+        timezone: str | None,
         data_source_id: str,
         ctx: AuditContext,
         workspace_id: UUID | None = None,
+        interpretation: SourceInterpretation | None = None,
     ) -> None:
         """Parse an assay CSV into run-linked Sample and AssayResult rows."""
         step = "assay_ingest"
@@ -1187,12 +1228,17 @@ class IngestionPipeline:
         job.current_step = step
         self._db.flush()
 
+        profile = interpretation or current_interpretation("assay", timezone)
         try:
-            rows = parse_assay_csv(file_path)
+            rows = parse_assay_csv(file_path, profile)
         except AssayCSVError as exc:
-            self._fail_step(job, step, str(exc), code="assay_csv_invalid")
-            raise ValueError(f"Assay CSV parse failed: {exc}") from exc
-        summary = summarize_assay_csv(file_path)
+            self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
+            raise CodedIngestionInputError(
+                f"Assay CSV parse failed: {exc}",
+                code=exc.code,
+                context=exc.context,
+            ) from exc
+        summary = summarize_assay_csv(file_path, profile)
 
         sample_metadata_by_code = resolve_sample_metadata(rows)
         metrics_by_code, units_by_symbol = self._resolve_assay_lookups(rows)
@@ -1236,7 +1282,7 @@ class IngestionPipeline:
                     sample_time_hours=sample_metadata.sample_time_hours,
                     sample_ts_utc=sample_metadata.sample_ts_utc,
                     sample_ts_raw=sample_metadata.sample_ts_raw,
-                    timezone=timezone if sample_metadata.sample_ts_utc is not None else None,
+                    timezone=sample_metadata.timestamp_timezone,
                     time_source="export",
                     source_type="csv_upload",
                     phase_label=sample_metadata.phase_label,
@@ -1392,9 +1438,10 @@ class IngestionPipeline:
             workspace_id,
         )
 
-        # Determine timezone from the run
-        run = self._db.get(Run, data_source.run_id)
-        timezone = run.timezone or "UTC" if run else "UTC"
+        # Reprocessing must reproduce the source's stored interpretation rather
+        # than inheriting mutable run metadata or a newer parser default.
+        interpretation = stored_interpretation(data_source)
+        timezone = interpretation.timezone
 
         job, running_snapshot = self._transition_to_running(
             job,
@@ -1416,7 +1463,7 @@ class IngestionPipeline:
 
             self._db.flush()
 
-            self._step_parse(job, file_path, data_source_id)
+            self._step_parse(job, file_path, data_source_id, interpretation)
             self._step_normalize(job, data_source_id, timezone)
             self._step_validate(job)
             self._step_curate(

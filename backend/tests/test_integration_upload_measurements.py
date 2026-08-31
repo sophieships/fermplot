@@ -19,11 +19,13 @@ def _post_upload(
     api_key: str,
     filename: str,
     csv_content: str,
-    timezone: str = "UTC",
+    timezone: str | None = "UTC",
     run_id: str | None = None,
     force_reprocess: bool = False,
 ):
-    data = {"timezone": timezone}
+    data = {}
+    if timezone is not None:
+        data["timezone"] = timezone
     if run_id is not None:
         data["run_id"] = run_id
     if force_reprocess:
@@ -135,6 +137,83 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
         assert str(data_source.id) == payload["data_source_id"]
         assert uploaded_file.file_path == f"{data_source.id}/test.csv"
         assert db.get(Run, data_source.run_id).data_revision == 1
+
+
+@pytest.mark.integration
+def test_naive_timestamps_persist_declared_zone_utc_instants(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    """Winter and summer wall times persist with the declared zone's offsets (#632)."""
+    from datetime import UTC, datetime
+
+    from app.models.domain import Measurement
+
+    api_key = "test-naive-zone-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+    csv_content = (
+        "Timestamp,OD 600\n"
+        "2025-01-15T08:00:00,0.10\n"
+        "2025-07-15T08:00:00,0.25\n"
+    )
+
+    response = _post_upload(
+        client,
+        api_key,
+        "naive-zone.csv",
+        csv_content,
+        timezone="America/Los_Angeles",
+    )
+    assert response.status_code == 202, response.text
+    payload = response.json()
+    assert payload["interpretation"]["timezone"] == "America/Los_Angeles"
+    _run_next_ingestion()
+
+    with SessionLocal() as db:
+        rows = (
+            db.query(Measurement)
+            .filter(Measurement.file_id == payload["file_id"])
+            .order_by(Measurement.ts_utc)
+            .all()
+        )
+        assert [row.ts_utc for row in rows] == [
+            datetime(2025, 1, 15, 16, tzinfo=UTC),
+            datetime(2025, 7, 15, 15, tzinfo=UTC),
+        ]
+        assert [row.ts_raw for row in rows] == [
+            "2025-01-15T08:00:00",
+            "2025-07-15T08:00:00",
+        ]
+        assert {row.timezone for row in rows} == {"America/Los_Angeles"}
+
+
+@pytest.mark.integration
+def test_naive_timestamp_without_upload_timezone_fails_with_stable_code(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = "test-naive-no-zone-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+    response = _post_upload(
+        client,
+        api_key,
+        "naive-no-zone.csv",
+        "Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n",
+        timezone=None,
+    )
+    assert response.status_code == 202, response.text
+    payload = response.json()
+    assert payload["interpretation"]["timezone"] is None
+
+    with pytest.raises(ValueError, match="declared no IANA timezone"):
+        _run_next_ingestion()
+
+    with SessionLocal() as db:
+        job = db.get(IngestionJob, payload["job_id"])
+        assert job.error_detail["code"] == "timestamp_timezone_required"
+        assert job.error_detail["row"] == 2
 
 
 @pytest.mark.integration
@@ -365,6 +444,10 @@ def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
             run_id=run_id,
             uploaded_file_id=None,
             source_type="csv_upload",
+            source_kind="timeseries",
+            interpretation_timezone="UTC",
+            timestamp_policy="strict_iso8601_v1",
+            parser_version="fermplot_csv_v2",
             source_name="duplicate-null-file.csv",
             checksum=checksum,
         )
@@ -433,6 +516,10 @@ def test_duplicate_upload_persists_missing_run_timezone_backfill(
             run_id=run_id,
             uploaded_file_id=uploaded_file.id,
             source_type="csv_upload",
+            source_kind="timeseries",
+            interpretation_timezone="America/Chicago",
+            timestamp_policy="strict_iso8601_v1",
+            parser_version="fermplot_csv_v2",
             source_name="duplicate-timezone.csv",
             checksum=checksum,
         )
