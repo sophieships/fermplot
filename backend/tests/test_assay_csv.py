@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.core.source_interpretation import current_interpretation
+from app.services import assay_csv
 from app.services.assay_csv import AssayCSVError, parse_assay_csv, summarize_assay_csv
 
 
@@ -243,6 +244,81 @@ def test_parse_assay_csv_rejects_ragged_row():
         parse_assay_csv(path)
 
 
+@pytest.mark.parametrize(
+    ("normalized_name", "first_position"),
+    [
+        ("sample_code", 1),
+        ("sample_timestamp", 2),
+        ("value", 4),
+        ("unit", 5),
+    ],
+)
+def test_duplicate_assay_headers_are_coded_before_values_can_collapse(
+    normalized_name,
+    first_position,
+):
+    """Identity-bearing duplicate fields report both one-based positions (#648)."""
+    path = _write_csv(
+        "sample_code,sample_timestamp,analyte,value,unit,"
+        f"{normalized_name}\n"
+    )
+
+    with pytest.raises(AssayCSVError) as caught:
+        parse_assay_csv(path)
+
+    assert caught.value.code == "assay_header_duplicate"
+    assert caught.value.context == {
+        "normalized_name": normalized_name,
+        "first_position": first_position,
+        "duplicate_position": 6,
+    }
+    assert f"columns {first_position} and 6" in str(caught.value)
+
+
+@pytest.mark.parametrize("variant", [" VALUE ", "Value", "\ufeffvalue"])
+def test_duplicate_headers_normalize_whitespace_case_and_bom(variant):
+    path = _write_csv(
+        "sample_code,sample_timestamp,analyte,value,unit," f"{variant}\n"
+    )
+
+    with pytest.raises(AssayCSVError) as caught:
+        parse_assay_csv(path)
+
+    assert caught.value.code == "assay_header_duplicate"
+    assert caught.value.context == {
+        "normalized_name": "value",
+        "first_position": 4,
+        "duplicate_position": 6,
+    }
+
+
+def test_duplicate_header_rejects_before_row_validation(monkeypatch):
+    path = _write_csv(
+        "sample_code,sample_time_hours,analyte,value,unit,value\n"
+        "S-1,8,glucose,4.2,g/L,not-a-number\n"
+    )
+
+    def fail_if_rows_are_validated(*args, **kwargs):
+        raise AssertionError("duplicate header reached row validation")
+
+    monkeypatch.setattr(assay_csv, "_rows_from_records", fail_if_rows_are_validated)
+
+    with pytest.raises(AssayCSVError) as caught:
+        parse_assay_csv(path)
+
+    assert caught.value.code == "assay_header_duplicate"
+
+
+def test_empty_normalized_header_is_coded():
+    path = _write_csv("sample_code,sample_time_hours,analyte,value,unit,   \n")
+
+    with pytest.raises(AssayCSVError) as caught:
+        parse_assay_csv(path)
+
+    assert caught.value.code == "assay_header_empty"
+    assert caught.value.context == {"position": 6}
+
+
 @pytest.mark.parametrize("bad_value", ["nan", "inf", "-inf", "1e999", "NaN", "Infinity"])
 def test_parse_assay_csv_rejects_non_finite_value(bad_value):
     """Non-finite numeric cells must be rejected rather than silently ingested."""
@@ -294,7 +370,7 @@ def test_summarize_assay_csv_empty_file_raises_clean_error():
     path = _write_csv("")
 
     with pytest.raises(AssayCSVError):
-        summarize_assay_csv(path)
+        summarize_assay_csv(parse_assay_csv(path))
 
 
 def test_summarize_assay_csv_counts_samples_and_results():
@@ -306,7 +382,7 @@ def test_summarize_assay_csv_counts_samples_and_results():
         "S-2,24,glucose,3.0,g/L\n"
     )
 
-    summary = summarize_assay_csv(path)
+    summary = summarize_assay_csv(parse_assay_csv(path))
 
     assert summary["total_rows"] == 3
     assert summary["result_count"] == 3
@@ -329,4 +405,4 @@ def test_summarize_assay_csv_rejects_conflicting_sample_metadata():
     )
 
     with pytest.raises(AssayCSVError, match="conflicting sample_name"):
-        summarize_assay_csv(path)
+        summarize_assay_csv(parse_assay_csv(path))
