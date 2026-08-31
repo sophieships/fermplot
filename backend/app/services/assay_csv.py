@@ -7,7 +7,10 @@ infers assay shape from arbitrary CSVs.
 from __future__ import annotations
 
 import csv
+import hashlib
+import io
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -23,11 +26,6 @@ from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
 TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
 QUALITY_VALUES = frozenset({"good", "suspect", "bad"})
-
-# csv.DictReader collects fields beyond the header under this synthetic key so
-# over-long (misaligned) rows are rejected instead of silently shifting columns.
-_EXTRA_FIELDS_KEY = "__assay_extra_fields__"
-
 
 @dataclass
 class ParsedAssayRow:
@@ -50,6 +48,27 @@ class ParsedAssayRow:
     dilution_factor: float | None = None
     deviation_note: str | None = None
     quality: str = "good"
+
+
+@dataclass(frozen=True)
+class AssayParseResult:
+    """One immutable parse of retained bytes, including provenance and columns."""
+
+    rows: tuple[ParsedAssayRow, ...]
+    original_columns: tuple[str, ...]
+    checksum: str
+
+    def __iter__(self):
+        """Iterate rows for compatibility with row-oriented consumers."""
+        return iter(self.rows)
+
+    def __len__(self) -> int:
+        """Return the number of parsed assay result rows."""
+        return len(self.rows)
+
+    def __getitem__(self, index):
+        """Return one row or row slice."""
+        return self.rows[index]
 
 
 @dataclass(frozen=True)
@@ -239,35 +258,94 @@ def _parse_row(
     )
 
 
-def _read_assay_rows(file_path: str) -> tuple[list[str], list[tuple[int, dict[str, str]]]]:
-    """Read an assay CSV into stripped columns and non-blank (line, row) records.
-
-    Uses ``csv.DictReader`` so a row with more fields than the header is rejected
-    rather than silently left-shifting values onto the wrong columns.
-    """
+def _read_source_bytes(file_path: str, expected_checksum: str | None) -> tuple[str, str]:
+    """Read retained bytes once and verify their identity before CSV parsing."""
     try:
-        handle = open(file_path, encoding="utf-8-sig", newline="")
+        with open(file_path, "rb") as handle:
+            payload = handle.read()
     except OSError as exc:
-        raise AssayCSVError(f"Could not read assay CSV: {exc}") from exc
+        raise AssayCSVError(
+            f"Could not read assay CSV: {exc}",
+            code="assay_source_read_failed",
+        ) from exc
 
-    with handle:
-        reader = csv.DictReader(handle, restkey=_EXTRA_FIELDS_KEY, restval="")
-        if reader.fieldnames is None:
-            raise AssayCSVError("Assay CSV has no header row")
-        columns = [str(name).strip() for name in reader.fieldnames]
+    actual_checksum = hashlib.sha256(payload).hexdigest()
+    if expected_checksum is not None and actual_checksum != expected_checksum.lower():
+        raise AssayCSVError(
+            "Retained assay source checksum changed before parsing",
+            code="assay_source_checksum_mismatch",
+            context={
+                "expected_checksum": expected_checksum,
+                "actual_checksum": actual_checksum,
+            },
+        )
+    try:
+        return payload.decode("utf-8-sig"), actual_checksum
+    except UnicodeDecodeError as exc:
+        raise AssayCSVError(
+            "Assay CSV is not valid UTF-8",
+            code="assay_csv_encoding_invalid",
+            context={"byte_offset": exc.start},
+        ) from exc
 
-        records: list[tuple[int, dict[str, str]]] = []
-        for raw in reader:
-            if raw.get(_EXTRA_FIELDS_KEY):
-                raise AssayCSVError(f"Row {reader.line_num}: has more columns than the header")
-            record = {
-                str(key).strip(): (value if value is not None else "")
-                for key, value in raw.items()
-                if key is not None and key != _EXTRA_FIELDS_KEY
-            }
+
+def _normalize_headers(raw_columns: list[str]) -> list[str]:
+    """Case-fold and trim headers, rejecting ambiguity before row dictionaries exist."""
+    columns: list[str] = []
+    positions: dict[str, int] = {}
+    for position, raw_name in enumerate(raw_columns, start=1):
+        normalized = raw_name.strip().lstrip("\ufeff").strip().casefold()
+        if not normalized:
+            raise AssayCSVError(
+                f"Assay CSV header column {position} is empty after normalization",
+                code="assay_header_empty",
+                context={"position": position},
+            )
+        first_position = positions.get(normalized)
+        if first_position is not None:
+            raise AssayCSVError(
+                f"Assay CSV header {normalized!r} is duplicated at columns "
+                f"{first_position} and {position}",
+                code="assay_header_duplicate",
+                context={
+                    "normalized_name": normalized,
+                    "first_position": first_position,
+                    "duplicate_position": position,
+                },
+            )
+        positions[normalized] = position
+        columns.append(normalized)
+    return columns
+
+
+def _read_assay_rows(text: str) -> tuple[list[str], list[tuple[int, dict[str, str]]]]:
+    """Positionally parse decoded CSV after validating its entire header."""
+    reader = csv.reader(io.StringIO(text, newline=""))
+    try:
+        raw_columns = next(reader)
+    except StopIteration as exc:
+        raise AssayCSVError("Assay CSV has no header row") from exc
+    except csv.Error as exc:
+        raise AssayCSVError(f"Assay CSV header is invalid: {exc}") from exc
+
+    columns = _normalize_headers(raw_columns)
+    records: list[tuple[int, dict[str, str]]] = []
+    try:
+        for cells in reader:
+            if len(cells) > len(columns):
+                raise AssayCSVError(
+                    f"Row {reader.line_num}: has more columns than the header"
+                )
+            padded_cells = [*cells, *([""] * (len(columns) - len(cells)))]
+            record = dict(zip(columns, padded_cells, strict=True))
             if not any(value.strip() for value in record.values()):
                 continue  # Skip blank lines, matching lenient CSV handling elsewhere.
             records.append((reader.line_num, record))
+    except csv.Error as exc:
+        raise AssayCSVError(
+            f"Assay CSV row {reader.line_num} is invalid: {exc}",
+            context={"row": reader.line_num},
+        ) from exc
     return columns, records
 
 
@@ -289,7 +367,7 @@ def _rows_from_records(
     return rows
 
 
-def _validate_sample_metadata(rows: list[ParsedAssayRow]) -> None:
+def _validate_sample_metadata(rows: Sequence[ParsedAssayRow]) -> None:
     """Reject conflicting sample-scoped values repeated for one sample code."""
     seen: dict[str, dict[str, tuple[object, object, int]]] = {}
     for row in rows:
@@ -317,7 +395,7 @@ def _validate_sample_metadata(rows: list[ParsedAssayRow]) -> None:
 
 
 def resolve_sample_metadata(
-    rows: list[ParsedAssayRow],
+    rows: Sequence[ParsedAssayRow],
 ) -> dict[str, ResolvedSampleMetadata]:
     """Coalesce validated sample metadata without changing source rows."""
     _validate_sample_metadata(rows)
@@ -374,30 +452,32 @@ def resolve_sample_metadata(
 def parse_assay_csv(
     file_path: str,
     interpretation: SourceInterpretation | None = None,
-) -> list[ParsedAssayRow]:
-    """Parse and validate an assay CSV into ordered rows.
+    *,
+    expected_checksum: str | None = None,
+) -> AssayParseResult:
+    """Read, verify, parse, and validate an assay CSV exactly once.
 
     Raises:
         AssayCSVError: On unreadable files, missing required columns, an empty
             data section, a ragged row, or any per-row validation failure.
     """
-    columns, records = _read_assay_rows(file_path)
-    profile = interpretation or current_interpretation("assay", None)
-    return _rows_from_records(columns, records, profile)
-
-
-def summarize_assay_csv(
-    file_path: str,
-    interpretation: SourceInterpretation | None = None,
-) -> dict[str, object]:
-    """Validate an assay CSV and return a lightweight upload summary."""
-    columns, records = _read_assay_rows(file_path)
+    text, checksum = _read_source_bytes(file_path, expected_checksum)
+    columns, records = _read_assay_rows(text)
     profile = interpretation or current_interpretation("assay", None)
     rows = _rows_from_records(columns, records, profile)
-    sample_codes = {row.sample_code for row in rows}
+    return AssayParseResult(
+        rows=tuple(rows),
+        original_columns=tuple(columns),
+        checksum=checksum,
+    )
+
+
+def summarize_assay_csv(result: AssayParseResult) -> dict[str, object]:
+    """Derive a lightweight summary without reopening or reparsing the source."""
+    sample_codes = {row.sample_code for row in result.rows}
     return {
-        "total_rows": len(rows),
-        "original_columns": columns,
+        "total_rows": len(result.rows),
+        "original_columns": list(result.original_columns),
         "sample_count": len(sample_codes),
-        "result_count": len(rows),
+        "result_count": len(result.rows),
     }

@@ -4,6 +4,7 @@ import hashlib
 import logging
 import os
 import time
+from collections.abc import Sequence
 from datetime import datetime, timezone as tz
 from typing import Any
 from uuid import UUID, uuid4
@@ -258,7 +259,8 @@ class IngestionPipeline:
                 data_source_id,
                 ctx,
                 resolved_workspace_id,
-                interpretation,
+                interpretation=interpretation,
+                expected_checksum=data_source.checksum,
             )
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
@@ -1221,6 +1223,7 @@ class IngestionPipeline:
         ctx: AuditContext,
         workspace_id: UUID | None = None,
         interpretation: SourceInterpretation | None = None,
+        expected_checksum: str | None = None,
     ) -> None:
         """Parse an assay CSV into run-linked Sample and AssayResult rows."""
         step = "assay_ingest"
@@ -1230,7 +1233,11 @@ class IngestionPipeline:
 
         profile = interpretation or current_interpretation("assay", timezone)
         try:
-            rows = parse_assay_csv(file_path, profile)
+            parsed = parse_assay_csv(
+                file_path,
+                profile,
+                expected_checksum=expected_checksum,
+            )
         except AssayCSVError as exc:
             self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
             raise CodedIngestionInputError(
@@ -1238,7 +1245,8 @@ class IngestionPipeline:
                 code=exc.code,
                 context=exc.context,
             ) from exc
-        summary = summarize_assay_csv(file_path, profile)
+        rows = parsed.rows
+        summary = summarize_assay_csv(parsed)
 
         sample_metadata_by_code = resolve_sample_metadata(rows)
         metrics_by_code, units_by_symbol = self._resolve_assay_lookups(rows)
@@ -1330,12 +1338,13 @@ class IngestionPipeline:
                 "samples_created": len(samples_by_code),
                 "assay_results_created": result_count,
                 "original_columns": summary["original_columns"],
+                "source_checksum": parsed.checksum,
             },
         )
 
     def _resolve_assay_lookups(
         self,
-        rows: list[ParsedAssayRow],
+        rows: Sequence[ParsedAssayRow],
     ) -> tuple[dict[str, MeasurementType], dict[str, Unit]]:
         """Load MeasurementType and Unit rows referenced by parsed assay rows."""
         analyte_codes = {row.analyte for row in rows}

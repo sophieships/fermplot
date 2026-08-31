@@ -1,5 +1,7 @@
 """Tests for the CSV assay ingestion path (worker routing, pipeline, and DB round-trip)."""
 
+import builtins
+import hashlib
 import io
 import tempfile
 from datetime import datetime, timezone
@@ -13,7 +15,11 @@ import pytest
 from app.models.domain import IngestionJob, Run
 from app.services import ingestion_pipeline
 from app.services.audit_context import AuditContext
-from app.services.ingestion_pipeline import AssayRowResolutionError, IngestionPipeline
+from app.services.ingestion_pipeline import (
+    AssayRowResolutionError,
+    CodedIngestionInputError,
+    IngestionPipeline,
+)
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
 
 
@@ -338,6 +344,84 @@ def test_step_assay_ingest_invalid_csv_fails_job(monkeypatch):
         pipeline._step_assay_ingest(job, path, str(uuid4()), "UTC", str(uuid4()), ctx)
 
     assert job.error_detail["code"] == "assay_csv_invalid"
+
+
+def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch):
+    """Summary metadata is derived from the first parse, not a second read (#665)."""
+    content = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
+    path = _write_csv(content)
+    expected_checksum = hashlib.sha256(content.encode()).hexdigest()
+    glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=1)
+    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
+    pipeline = IngestionPipeline(MagicMock())
+    monkeypatch.setattr(
+        pipeline, "_resolve_assay_lookups", lambda rows: ({"glucose": glucose}, {"g/L": unit})
+    )
+    _fake_creators(monkeypatch)
+
+    real_open = builtins.open
+    open_calls = 0
+
+    def counting_open(*args, **kwargs):
+        nonlocal open_calls
+        open_calls += 1
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", counting_open)
+    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+    ctx = AuditContext(actor_name="worker", source="worker")
+
+    pipeline._step_assay_ingest(
+        job,
+        path,
+        str(uuid4()),
+        "UTC",
+        str(uuid4()),
+        ctx,
+        expected_checksum=expected_checksum,
+    )
+
+    assert open_calls == 1
+    assert job.step_details["assay_ingest"]["rows_parsed"] == 1
+    assert job.step_details["assay_ingest"]["source_checksum"] == expected_checksum
+    assert job.step_details["assay_ingest"]["original_columns"] == [
+        "sample_code",
+        "sample_time_hours",
+        "analyte",
+        "value",
+        "unit",
+    ]
+
+
+def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch):
+    """A replacement between intake and parse is coded before row validation (#665)."""
+    original = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
+    path = _write_csv(original)
+    expected_checksum = hashlib.sha256(original.encode()).hexdigest()
+    Path(path).write_text(
+        "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,9.9,g/L\n",
+        encoding="utf-8",
+    )
+    pipeline = IngestionPipeline(MagicMock())
+    _fake_creators(monkeypatch)
+    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+    ctx = AuditContext(actor_name="worker", source="worker")
+
+    with pytest.raises(CodedIngestionInputError) as caught:
+        pipeline._step_assay_ingest(
+            job,
+            path,
+            str(uuid4()),
+            "UTC",
+            str(uuid4()),
+            ctx,
+            expected_checksum=expected_checksum,
+        )
+
+    assert caught.value.code == "assay_source_checksum_mismatch"
+    assert job.error_detail["code"] == "assay_source_checksum_mismatch"
+    assert job.error_detail["expected_checksum"] == expected_checksum
+    assert job.error_detail["actual_checksum"] != expected_checksum
 
 
 # ------------------------------------------------------------------
