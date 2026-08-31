@@ -224,3 +224,31 @@ Re-uploading the file is the supported way to replace an assay source's results.
 Reprocessing an assay source through the assay parser, with assay-scoped staging
 that preserves the prior generation until the replacement commits, is still
 tracked by `#644`.
+
+## Production fault-injection proof amendment (2026-08-30)
+
+The "Crash boundary proof" scope correction above described the worker-only
+substitute-pipeline coverage that existed at the time. A separate PostgreSQL
+suite now exercises production `IngestionPipeline` parsing, normalization,
+validation, curation, generation reset, replacement, audit, terminal
+publication, and run-revision writes:
+`backend/tests/test_ingestion_worker_fault_injection.py`. The dedicated command
+is `make ci-fault-injection`; the same marked cases are included in
+`make ci-integration`.
+
+The suite kills a worker process after production curated rows have flushed but
+before commit, then uses the production lease reaper and retry path. It proves
+that PostgreSQL rolls back the incomplete generation, replay produces exact
+raw, normalized, and curated counts, the job reaches `completed`, and the run
+revision advances exactly once. A reprocess case makes the real replacement
+rows durable at a test-only staging boundary before publication, kills the
+worker, and checks recovery converges to one canonical generation. A two-process
+race proves `FOR UPDATE SKIP LOCKED` gives one worker the job and one generation
+is published.
+
+The rollback-crash case is a strict expected failure linked to `#650`. It
+demonstrates that killing the process after the production pipeline's rollback
+currently loses the structured failure `code` and `step`; those fields are not
+claimed as a present guarantee until that expected failure is removed. The
+staging commit is likewise a test-harness boundary, not a claim that production
+currently splits its single scientific transaction.
