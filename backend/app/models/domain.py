@@ -31,6 +31,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Computed,
     Float,
     ForeignKey,
     ForeignKeyConstraint,
@@ -1768,6 +1769,10 @@ class DataSource(Base):
         uploaded_file_id: Optional reference to uploaded file.
         source_type: Type of source (csv_upload, api_import, historian, lims).
         source_kind: Which pipeline owns the rows (timeseries, assay).
+        interpretation_timezone: Declared IANA zone used for naive timestamps.
+        timestamp_policy: Enumerated timestamp grammar and DST policy identifier.
+        parser_version: Parser implementation identifier.
+        interpretation_fingerprint: Database-generated hash of the interpretation.
         source_name: Name/identifier of the source.
         checksum: SHA256 checksum of source data.
         ingested_at: Timestamp when data was ingested.
@@ -1782,9 +1787,10 @@ class DataSource(Base):
             name="chk_data_sources_source_kind",
         ),
         Index(
-            "ix_data_sources_run_id_checksum",
+            "ix_data_sources_run_checksum_interpretation",
             "run_id",
             "checksum",
+            "interpretation_fingerprint",
             unique=True,
             postgresql_where=text("checksum IS NOT NULL"),
         ),
@@ -1822,6 +1828,29 @@ class DataSource(Base):
         Text,
         nullable=False,
         server_default=text(f"'{DataSourceKind.TIMESERIES}'"),
+    )
+    interpretation_timezone = Column(String(64), nullable=True)
+    timestamp_policy = Column(
+        String(64),
+        nullable=False,
+        server_default=text("'strict_iso8601_v1'"),
+    )
+    parser_version = Column(
+        String(64),
+        nullable=False,
+        server_default=text("'fermplot_csv_v2'"),
+    )
+    interpretation_fingerprint = Column(
+        String(64),
+        Computed(
+            "encode(digest("
+            "source_kind || chr(31) || "
+            "COALESCE(interpretation_timezone, '') || chr(31) || "
+            "timestamp_policy || chr(31) || parser_version, "
+            "'sha256'), 'hex')",
+            persisted=True,
+        ),
+        nullable=False,
     )
     source_name = Column(String(255), nullable=True)
     checksum = Column(String(64), nullable=True)

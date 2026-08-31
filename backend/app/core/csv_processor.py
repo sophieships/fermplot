@@ -11,6 +11,12 @@ import pandas as pd
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.source_interpretation import SourceInterpretation, current_interpretation
+from app.core.strict_timestamp import (
+    SOURCE_INTERPRETATION_UNSUPPORTED,
+    TimestampParseError,
+    parse_timestamp,
+)
 from app.models.domain import MeasurementType
 from app.services.metric_resolver import MetricResolver
 
@@ -121,10 +127,12 @@ class CSVProcessor:
         require_db: bool = True,
         *,
         allow_metric_creation: bool = True,
+        interpretation: SourceInterpretation | None = None,
     ):
         self.db = db
         self.require_db = require_db
         self.allow_metric_creation = allow_metric_creation
+        self.interpretation = interpretation or current_interpretation("timeseries", None)
         self.resolver = MetricResolver(db) if db else None
         # Match hour-based time columns like: "Time (h)", "Time (h).1"
         self.time_hours_pattern = re.compile(
@@ -136,6 +144,8 @@ class CSVProcessor:
     def process_file(self, file_path: str) -> dict[str, Any]:
         """Parse CSV and return measurements, variables, and metadata."""
         try:
+            if not self.interpretation.is_current:
+                return self._unsupported_interpretation_result(raw=False)
             # utf-8-sig handles potential BOM in first header
             df = pd.read_csv(file_path, encoding="utf-8-sig")
 
@@ -231,11 +241,13 @@ class CSVProcessor:
                         else:
                             # Preserve raw timestamp string for provenance
                             ts_raw_str = str(time_cell) if time_cell is not None else None
-                            ts = pd.to_datetime(time_cell, utc=True, errors="coerce")
-                            if pd.isna(ts):
-                                skipped_time_parsing += 1
-                                continue
-                            ts_py = ts.to_pydatetime()
+                            parsed_ts = parse_timestamp(
+                                time_cell,
+                                self.interpretation,
+                                row_number=int(row_idx) + 2,
+                                column_name=str(df.columns[time_col_idx]),
+                            )
+                            ts_py = parsed_ts.utc
                             if (global_ts_base is None) or (ts_py < global_ts_base):
                                 global_ts_base = ts_py
                             all_measurements_raw.append(
@@ -248,6 +260,8 @@ class CSVProcessor:
                                     "unit": unit,
                                     "ts_raw": ts_raw_str,
                                     "ts_utc": ts_py,
+                                    "timezone": parsed_ts.timezone,
+                                    "source_offset": parsed_ts.source_offset,
                                 }
                             )
 
@@ -290,6 +304,18 @@ class CSVProcessor:
                 "resolution_status": resolution_status,
             }
 
+        except TimestampParseError as e:
+            logger.error("CSV processing rejected a timestamp: %s", e)
+            return {
+                "success": False,
+                "error": str(e),
+                "error_code": e.code,
+                "error_context": e.context,
+                "measurements": [],
+                "metadata": {},
+                "resolution_status": self._empty_resolution_status(),
+            }
+
         except NonFiniteValueError as e:
             logger.error(f"CSV processing rejected a non-finite cell: {e}")
             return {
@@ -299,12 +325,7 @@ class CSVProcessor:
                 "error_context": e.context,
                 "measurements": [],
                 "metadata": {},
-                "resolution_status": {
-                    "resolved": [],
-                    "auto_created": [],
-                    "ambiguous": {},
-                    "fallback": [],
-                },
+                "resolution_status": self._empty_resolution_status(),
             }
 
         except (ValueError, pd.errors.ParserError, KeyError) as e:
@@ -312,14 +333,10 @@ class CSVProcessor:
             return {
                 "success": False,
                 "error": str(e),
+                "error_code": "csv_parse_invalid",
                 "measurements": [],
                 "metadata": {},
-                "resolution_status": {
-                    "resolved": [],
-                    "auto_created": [],
-                    "ambiguous": {},
-                    "fallback": [],
-                },
+                "resolution_status": self._empty_resolution_status(),
             }
 
     def parse_to_raw(self, file_path: str) -> dict[str, Any]:
@@ -335,6 +352,8 @@ class CSVProcessor:
             naming the offending row and column.
         """
         try:
+            if not self.interpretation.is_current:
+                return self._unsupported_interpretation_result(raw=True)
             df = pd.read_csv(file_path, encoding="utf-8-sig")
             time_groups = self._identify_time_groups(df)
 
@@ -403,15 +422,19 @@ class CSVProcessor:
                             _update_time_range(summary, time_hours)
                         else:
                             ts_raw_str = str(time_cell) if time_cell is not None else None
-                            ts = pd.to_datetime(time_cell, utc=True, errors="coerce")
-                            if pd.isna(ts):
-                                skipped_time_parsing += 1
-                                continue
-                            ts_py = ts.to_pydatetime()
+                            parsed_ts = parse_timestamp(
+                                time_cell,
+                                self.interpretation,
+                                row_number=int(row_idx) + 2,
+                                column_name=str(df.columns[time_col_idx]),
+                            )
+                            ts_py = parsed_ts.utc
                             if global_ts_base is None or ts_py < global_ts_base:
                                 global_ts_base = ts_py
                             record["time_raw"] = ts_raw_str
                             record["ts_utc"] = ts_py
+                            record["timestamp_timezone"] = parsed_ts.timezone
+                            record["source_offset"] = parsed_ts.source_offset
                             record["_timestamp"] = ts_py
                             timestamp_records.append(record)
 
@@ -445,6 +468,17 @@ class CSVProcessor:
                 "metadata": metadata,
             }
 
+        except TimestampParseError as e:
+            logger.error("CSV raw parsing rejected a timestamp: %s", e)
+            return {
+                "success": False,
+                "error": str(e),
+                "error_code": e.code,
+                "error_context": e.context,
+                "raw_records": [],
+                "metadata": {},
+            }
+
         except NonFiniteValueError as e:
             logger.error(f"CSV raw parsing rejected a non-finite cell: {e}")
             return {
@@ -461,9 +495,43 @@ class CSVProcessor:
             return {
                 "success": False,
                 "error": str(e),
+                "error_code": "csv_parse_invalid",
                 "raw_records": [],
                 "metadata": {},
             }
+
+    @staticmethod
+    def _empty_resolution_status() -> dict[str, list[Any] | dict[str, Any]]:
+        """Return the stable empty resolution payload used by parse failures."""
+        return {
+            "resolved": [],
+            "auto_created": [],
+            "ambiguous": {},
+            "fallback": [],
+        }
+
+    def _unsupported_interpretation_result(self, *, raw: bool) -> dict[str, Any]:
+        """Reject a stored parser profile this runtime cannot reproduce."""
+        result: dict[str, Any] = {
+            "success": False,
+            "error": (
+                "Stored source interpretation requires unavailable parser profile "
+                f"{self.interpretation.parser_version!r}/"
+                f"{self.interpretation.timestamp_policy!r}"
+            ),
+            "error_code": SOURCE_INTERPRETATION_UNSUPPORTED,
+            "error_context": {
+                "parser_version": self.interpretation.parser_version,
+                "timestamp_policy": self.interpretation.timestamp_policy,
+            },
+            "metadata": {},
+        }
+        if raw:
+            result["raw_records"] = []
+        else:
+            result["measurements"] = []
+            result["resolution_status"] = self._empty_resolution_status()
+        return result
 
     def _identify_time_groups(self, df: pd.DataFrame) -> dict[int, dict[str, Any]]:
         """Map time columns to their dependent measurement columns."""

@@ -841,7 +841,7 @@ class TestReprocess:
         def record_intake(job, resolved_file_path, ds):
             intake_calls.append(resolved_file_path)
 
-        def record_parse(job, resolved_file_path, resolved_data_source_id):
+        def record_parse(job, resolved_file_path, resolved_data_source_id, interpretation):
             parse_calls.append(resolved_file_path)
 
         pipeline._step_intake = record_intake

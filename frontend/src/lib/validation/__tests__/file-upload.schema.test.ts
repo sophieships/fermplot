@@ -38,6 +38,13 @@ describe('File Upload Schemas', () => {
       rows_processed: 100,
       columns_detected: ['Time (h)', 'OD 600'],
       time_ranges: {},
+      interpretation: {
+        kind: 'timeseries',
+        timezone: 'UTC',
+        timestamp_policy: 'strict_iso8601_v1',
+        parser_version: 'fermplot_csv_v2',
+        fingerprint: 'a'.repeat(64),
+      },
     };
 
     it('should validate complete upload response', () => {

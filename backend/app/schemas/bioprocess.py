@@ -25,6 +25,16 @@ class ResolutionStatus(BaseModel):
     unresolved: list[str] = Field(default_factory=list)
 
 
+class SourceInterpretationResponse(BaseModel):
+    """Immutable parser choices applied to an uploaded source."""
+
+    kind: Literal["timeseries", "assay"]
+    timezone: Optional[str] = None
+    timestamp_policy: str
+    parser_version: str
+    fingerprint: str = Field(min_length=64, max_length=64)
+
+
 class FileUploadResponse(BaseModel):
     """Response for CSV upload outcomes, including duplicate short-circuits."""
 
@@ -42,6 +52,7 @@ class FileUploadResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     job_id: Optional[str] = None
     is_duplicate: bool = False
+    interpretation: SourceInterpretationResponse
 
 
 class FileUploadAcceptedResponse(BaseModel):
@@ -54,6 +65,7 @@ class FileUploadAcceptedResponse(BaseModel):
     status: str
     job_id: str
     is_duplicate: bool = False
+    interpretation: SourceInterpretationResponse
 
 
 class TimeSeriesData(BaseModel):

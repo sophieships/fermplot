@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.source_interpretation import current_interpretation
 from app.services.assay_csv import AssayCSVError, parse_assay_csv, summarize_assay_csv
 
 
@@ -13,6 +14,21 @@ def _write_csv(content: str) -> str:
     path = Path(tmpdir) / "assay.csv"
     path.write_text(content, encoding="utf-8")
     return str(path)
+
+
+def test_parse_assay_csv_localizes_naive_timestamp_in_declared_zone():
+    path = _write_csv(
+        "sample_code,sample_timestamp,analyte,value,unit\n"
+        "S-1,2025-07-15T08:00:00,glucose,4.2,g/L\n"
+    )
+
+    rows = parse_assay_csv(
+        path,
+        current_interpretation("assay", "America/Los_Angeles"),
+    )
+
+    assert rows[0].sample_ts_utc.isoformat() == "2025-07-15T15:00:00+00:00"
+    assert rows[0].timestamp_timezone == "America/Los_Angeles"
 
 
 def test_parse_assay_csv_reads_rows_and_metadata():

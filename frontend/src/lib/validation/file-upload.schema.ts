@@ -6,6 +6,14 @@ export const FileKindSchema = z.enum(['timeseries', 'assay']);
 
 export type FileKind = z.infer<typeof FileKindSchema>;
 
+export const SourceInterpretationSchema = z.object({
+  kind: FileKindSchema,
+  timezone: z.string().nullable(),
+  timestamp_policy: z.string(),
+  parser_version: z.string(),
+  fingerprint: z.string().length(64),
+});
+
 // Resolution status schemas (match backend)
 export const AmbiguousResolutionSchema = z.object({
   selected: z.string(),
@@ -44,6 +52,7 @@ export const FileUploadResponseSchema = z.object({
   warnings: z.array(z.string()).optional(),
   job_id: z.string().nullable().optional(),
   is_duplicate: z.boolean().default(false),
+  interpretation: SourceInterpretationSchema,
 });
 
 export const FileUploadAcceptedResponseSchema = z.object({
@@ -54,6 +63,7 @@ export const FileUploadAcceptedResponseSchema = z.object({
   status: z.string(),
   job_id: z.string(),
   is_duplicate: z.boolean().default(false),
+  interpretation: SourceInterpretationSchema,
 });
 
 export const FileUploadOutcomeSchema = z.union([
@@ -64,5 +74,6 @@ export const FileUploadOutcomeSchema = z.union([
 export type FileUploadResponse = z.infer<typeof FileUploadResponseSchema>;
 export type FileUploadAcceptedResponse = z.infer<typeof FileUploadAcceptedResponseSchema>;
 export type FileUploadOutcome = z.infer<typeof FileUploadOutcomeSchema>;
+export type SourceInterpretation = z.infer<typeof SourceInterpretationSchema>;
 export type ResolutionStatus = z.infer<typeof ResolutionStatusSchema>;
 export type AmbiguousResolution = z.infer<typeof AmbiguousResolutionSchema>;

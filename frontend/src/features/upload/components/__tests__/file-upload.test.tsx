@@ -29,6 +29,13 @@ const accepted = {
   status: 'pending',
   job_id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
   is_duplicate: false,
+  interpretation: {
+    kind: 'timeseries' as const,
+    timezone: 'UTC',
+    timestamp_policy: 'strict_iso8601_v1',
+    parser_version: 'fermplot_csv_v2',
+    fingerprint: 'a'.repeat(64),
+  },
 };
 
 const result = {
