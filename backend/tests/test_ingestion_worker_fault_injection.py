@@ -140,8 +140,6 @@ def _enqueue_timeseries_job(
     database_url: str,
     file_path: Path,
     label: str,
-    *,
-    max_attempts: int = 5,
 ) -> tuple[UUID, UUID, UUID]:
     engine = create_engine(database_url)
     run_id = uuid4()
@@ -192,7 +190,6 @@ def _enqueue_timeseries_job(
                 actor="fault-injection-test",
                 workspace_id=LEGACY_QUARANTINE_ID,
             )
-            job.max_attempts = max_attempts
             db.commit()
             return run_id, source_id, job.id
     finally:
@@ -231,8 +228,16 @@ def _recover_expired_job(
     database_url: str,
     job_id: UUID,
     *,
-    complete: bool,
+    expected_exception: type[Exception] | None = None,
 ) -> IngestionJob:
+    """Reap the killed attempt's lease, then run the production retry to its end.
+
+    The reaper returns the job to the queue with a one-second backoff (attempt 1
+    of the default five), so the retry worker's clock sits two seconds past the
+    reaper's. ``run_once`` re-raises after persisting a failure, so a retry that
+    is expected to dead-letter names its exception and the terminal row is read
+    back from the database instead of the return value.
+    """
     engine = create_engine(database_url)
     expired_at = datetime.now(timezone.utc) + timedelta(hours=1)
     try:
@@ -246,19 +251,22 @@ def _recover_expired_job(
             assert reaper.reap_expired_leases() == 1
             reaped = db.get(IngestionJob, job_id)
             assert reaped is not None
-            if not complete:
-                db.expunge(reaped)
-                return reaped
-
             assert reaped.status == "pending"
             assert reaped.failure_kind == "expired_lease"
-            recovered = IngestionWorker(
+            retry = IngestionWorker(
                 db,
                 worker_id="fault-recovery",
                 heartbeat_session_factory=None,
                 now=lambda: expired_at + timedelta(seconds=2),
-            ).run_once()
-            assert isinstance(recovered, IngestionJob)
+            )
+            if expected_exception is None:
+                recovered = retry.run_once()
+                assert isinstance(recovered, IngestionJob)
+            else:
+                with pytest.raises(expected_exception):
+                    retry.run_once()
+                recovered = db.get(IngestionJob, job_id)
+                assert recovered is not None
             db.refresh(recovered)
             db.expunge(recovered)
             return recovered
@@ -311,11 +319,7 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
             assert _generation_counts(db, job_id) == (0, 0, 0)
             assert db.get(Run, run_id).data_revision == 0
 
-        recovered = _recover_expired_job(
-            guarded_database.database_url,
-            job_id,
-            complete=True,
-        )
+        recovered = _recover_expired_job(guarded_database.database_url, job_id)
         assert recovered.status == "completed"
         assert recovered.current_step == "curate"
         assert recovered.job_attempt == 2
@@ -390,7 +394,6 @@ def test_kill_after_staging_commit_before_publication_converges_to_one_generatio
         recovered = _recover_expired_job(
             guarded_database.database_url,
             replacement_job_id,
-            complete=True,
         )
         assert recovered.status == "completed"
         assert recovered.job_attempt == 2
@@ -413,19 +416,33 @@ def test_kill_after_staging_commit_before_publication_converges_to_one_generatio
 
 @pytest.mark.xfail(
     strict=True,
-    reason="#650: rollback loses the production pipeline's failure code and step",
+    reason=(
+        "#650: the raising failure path rolls the pipeline's intake envelope back and "
+        "persists the generic worker snapshot (code ingestion_worker_failed, step "
+        "claimed) while the upload stays in processing"
+    ),
 )
-def test_process_crash_during_rollback_preserves_failure_code_and_step(
+def test_crash_during_rollback_retries_to_a_dead_letter_with_the_intake_envelope(
     guarded_database,
     tmp_path: Path,
 ) -> None:
-    """A crash after rollback must retain the production intake failure envelope."""
+    """A crash after rollback retries, and the retry's dead letter keeps the intake envelope.
+
+    Attempt 1 is killed after the production rollback in
+    ``_record_persistent_failure`` and before the failure is persisted, so the
+    reaper returns the job to the queue instead of dead-lettering it. Attempt 2
+    hits ``FileNotFoundError`` in ``_step_intake`` and dead-letters permanently.
+    #650's Done-when bullets are asserted on that final row: the stable failure
+    code, the failing step, and a failed upload status. This is the form #650's
+    fix converges through (roll science back, then persist the envelope in a
+    short control transaction); an attempt killed between those two writes is
+    retried, never dead-lettered with a bare lease-expiry message.
+    """
     missing_path = tmp_path / "missing.csv"
-    _, _, job_id = _enqueue_timeseries_job(
+    _, source_id, job_id = _enqueue_timeseries_job(
         guarded_database.database_url,
         missing_path,
         "rollback-crash",
-        max_attempts=1,
     )
     process, control = _start_barrier_process(
         _run_worker_at_rollback_barrier,
@@ -436,13 +453,25 @@ def test_process_crash_during_rollback_preserves_failure_code_and_step(
     terminal = _recover_expired_job(
         guarded_database.database_url,
         job_id,
-        complete=False,
+        expected_exception=FileNotFoundError,
     )
     assert terminal.status == "dead_letter"
+    assert terminal.failure_kind == "permanent"
+    assert terminal.job_attempt == 2
     assert terminal.current_step == "intake"
     assert isinstance(terminal.error_detail, dict)
     assert terminal.error_detail["code"] == "source_file_missing"
     assert terminal.error_detail["step"] == "intake"
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            data_source = db.get(DataSource, source_id)
+            assert data_source is not None
+            uploaded_file = db.get(UploadedFile, data_source.uploaded_file_id)
+            assert uploaded_file is not None
+            assert uploaded_file.status == "failed"
+    finally:
+        engine.dispose()
 
 
 def test_two_workers_racing_one_job_have_single_owner(
