@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import multiprocessing
+import time
 from datetime import datetime, timedelta, timezone
 from multiprocessing.connection import Connection
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
@@ -216,12 +217,51 @@ def _start_barrier_process(
     return process, parent
 
 
-def _kill_at_barrier(process: multiprocessing.Process, control: Connection) -> None:
+def _kill_at_barrier(
+    process: multiprocessing.Process,
+    control: Connection,
+    database_url: str,
+) -> None:
+    """SIGKILL the paused worker and wait until PostgreSQL has let go of its locks."""
     process.kill()
     process.join(_PROCESS_TIMEOUT_SECONDS)
     control.close()
     assert not process.is_alive()
     assert process.exitcode is not None and process.exitcode != 0
+    _wait_for_killed_backends(database_url)
+
+
+def _wait_for_killed_backends(database_url: str) -> None:
+    """Block until no other backend in this database is inside a transaction.
+
+    ``process.kill()`` returns once the child is reaped, but the child's
+    PostgreSQL backend keeps the ``ingestion_jobs`` row lock until it reads EOF
+    from the dead socket. Reaping in that window lets ``FOR UPDATE SKIP LOCKED``
+    skip the row and return zero. The window is milliseconds on Linux and
+    larger through Docker Desktop's port proxy, so poll instead of guessing.
+    """
+    engine = create_engine(database_url, isolation_level="AUTOCOMMIT")
+    open_transactions = text(
+        "SELECT count(*) FROM pg_stat_activity"
+        " WHERE datname = current_database()"
+        " AND pid <> pg_backend_pid()"
+        " AND xact_start IS NOT NULL"
+    )
+    deadline = time.monotonic() + _PROCESS_TIMEOUT_SECONDS
+    try:
+        with engine.connect() as connection:
+            while True:
+                remaining = connection.execute(open_transactions).scalar_one()
+                if remaining == 0:
+                    return
+                if time.monotonic() >= deadline:
+                    pytest.fail(
+                        f"{remaining} backend(s) still held a transaction "
+                        f"{_PROCESS_TIMEOUT_SECONDS}s after the worker was killed"
+                    )
+                time.sleep(0.05)
+    finally:
+        engine.dispose()
 
 
 def _recover_expired_job(
@@ -307,7 +347,7 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
         (guarded_database.database_url, "killed-worker", "_step_curate", False),
         expected_event="_step_curate",
     )
-    _kill_at_barrier(process, control)
+    _kill_at_barrier(process, control, guarded_database.database_url)
 
     engine = create_engine(guarded_database.database_url)
     try:
@@ -374,7 +414,7 @@ def test_kill_after_staging_commit_before_publication_converges_to_one_generatio
             ),
             expected_event="_step_curate",
         )
-        _kill_at_barrier(process, control)
+        _kill_at_barrier(process, control, guarded_database.database_url)
 
         with Session(engine) as db:
             assert db.get(IngestionJob, initial_job_id).status == "completed"
@@ -449,7 +489,7 @@ def test_crash_during_rollback_retries_to_a_dead_letter_with_the_intake_envelope
         (guarded_database.database_url, "rollback-worker"),
         expected_event="rollback",
     )
-    _kill_at_barrier(process, control)
+    _kill_at_barrier(process, control, guarded_database.database_url)
     terminal = _recover_expired_job(
         guarded_database.database_url,
         job_id,
