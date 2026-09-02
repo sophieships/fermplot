@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID, uuid4
@@ -387,6 +388,28 @@ def _read_statements(statements: list[str]) -> list[str]:
     ]
 
 
+def _vacuum_until_all_visible(connection, table: str, *, attempts: int = 40) -> None:
+    """VACUUM ``table`` until every heap page is marked all-visible.
+
+    The covering-index assertion only holds when an Index Only Scan can skip heap
+    fetches. A concurrent backend holding an older snapshot (typically autoanalyze
+    triggered by the seed's bulk inserts) stops VACUUM from setting the visibility
+    map, and with ``relallvisible = 0`` the covering index costs the same as any
+    other ``run_id`` index, so the planner's choice becomes a tie.
+    """
+    relpages = relallvisible = 0
+    for _ in range(attempts):
+        connection.exec_driver_sql(f"VACUUM (ANALYZE) {table}")
+        relpages, relallvisible = connection.exec_driver_sql(
+            "SELECT relpages, relallvisible FROM pg_class WHERE relname = %s",
+            (table,),
+        ).one()
+        if relpages > 0 and relallvisible >= relpages:
+            return
+        time.sleep(0.25)
+    pytest.fail(f"{table} never became all-visible ({relallvisible}/{relpages} pages)")
+
+
 @pytest.mark.integration
 def test_run_summary_quality_counts_are_index_only(
     guarded_database,
@@ -421,7 +444,7 @@ def test_run_summary_quality_counts_are_index_only(
 
     try:
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-            connection.exec_driver_sql("VACUUM (ANALYZE) measurements")
+            _vacuum_until_all_visible(connection, "measurements")
 
         with Session(engine, query_cls=CapturingQuery) as db:
             _summary_quality_counts(db, actor, [UUID(ids["visible"])])
@@ -431,6 +454,7 @@ def test_run_summary_quality_counts_are_index_only(
                 compile_kwargs={"literal_binds": True},
             )
             db.execute(text("SET LOCAL enable_seqscan = off"))
+            db.execute(text("SET LOCAL enable_bitmapscan = off"))
             document = db.execute(text(f"EXPLAIN (FORMAT JSON) {compiled}")).scalar_one()
     finally:
         engine.dispose()
