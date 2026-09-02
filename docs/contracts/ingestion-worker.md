@@ -224,3 +224,53 @@ Re-uploading the file is the supported way to replace an assay source's results.
 Reprocessing an assay source through the assay parser, with assay-scoped staging
 that preserves the prior generation until the replacement commits, is still
 tracked by `#644`.
+
+## Production fault-injection proof amendment (2026-08-31)
+
+The "Crash boundary proof" scope correction above described the worker-only
+substitute-pipeline coverage that existed at the time. A separate PostgreSQL
+suite, `backend/tests/test_ingestion_worker_fault_injection.py`, now kills a
+real worker process while the production `IngestionPipeline` is writing, then
+recovers through the production lease reaper and retry path. The dedicated
+command is `make ci-fault-injection`; the same marked cases run in
+`make ci-integration`.
+
+Exactly four crash barriers exist. Each names the write that is pending or
+durable when the process dies. The pipeline's other steps (intake, parse,
+normalize, validate, audit, terminal publication, run-revision bump) run on
+the way to a barrier or during replay, but none of them is itself a proven
+crash boundary.
+
+- **After curate** (initial ingest; `_step_curate` has returned, nothing is
+  committed): the attempt's raw, normalized, and curated rows roll back with
+  the process. Replay produces the exact row counts, the job reaches
+  `completed`, and the run revision advances exactly once.
+- **At canonical replacement** (reprocess; `_replace_canonical_generation` has
+  returned, before `_complete_job` and `_publish_terminal_result`, nothing is
+  committed): the prior generation's deletes and its supersede update roll
+  back with the process, so the prior generation stays complete and visible
+  and the run revision is unchanged. Replay converges to one completed
+  generation with the prior one superseded and one revision increment. This
+  is the pre-publication crash production can actually reach.
+- **At a synthetic staging commit** (reprocess; the harness commits after
+  `_step_curate`): both generations are durable when the process dies, and
+  replay still converges to one canonical generation. The commit belongs to
+  the harness, not to production: production keeps one scientific transaction
+  per attempt, and this case stands in for the staging-then-publish split the
+  worker redesign is designing.
+- **During rollback** (initial ingest of a missing file; killed after the
+  worker's rollback and before the failure is persisted): the reaper returns
+  the attempt to the queue and the retry dead-letters permanently. This case
+  is a strict expected failure linked to `#650`. The retry's dead letter
+  currently carries the generic worker snapshot (`ingestion_worker_failed`,
+  step `claimed`) and leaves the upload in `processing`, instead of the
+  pipeline's `source_file_missing` envelope, failing step, and failed upload.
+  Those fields are not claimed as a present guarantee until that expected
+  failure is removed.
+
+A two-process race proves `FOR UPDATE SKIP LOCKED` gives one worker the job and
+one generation is published.
+
+Not covered: assay ingest at any barrier, and faults that terminate the
+worker's database connection rather than its process (`#651`'s second
+Done-when bullet). Only process termination is exercised.
