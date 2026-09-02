@@ -43,7 +43,12 @@ def _run_worker_at_pipeline_barrier(
     commit_staging: bool = False,
     control: Connection | None = None,
 ) -> None:
-    """Run the default worker and pause after one production pipeline method."""
+    """Run the default worker and pause after one production pipeline method.
+
+    ``commit_staging`` commits the attempt's science transaction at the barrier.
+    Production never does that mid-attempt; it is the synthetic staging commit
+    the durable-staging scenario exercises.
+    """
     assert control is not None
     engine = create_engine(database_url)
     original = getattr(IngestionPipeline, method_name)
@@ -374,19 +379,14 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
         engine.dispose()
 
 
-def test_kill_after_staging_commit_before_publication_converges_to_one_generation(
-    guarded_database,
-    tmp_path: Path,
-) -> None:
-    """Durable replacement staging is cleaned and published exactly once on replay."""
-    csv_path = tmp_path / "staging-before-publication.csv"
-    _write_timeseries(csv_path)
-    run_id, source_id, initial_job_id = _enqueue_timeseries_job(
-        guarded_database.database_url,
-        csv_path,
-        "staging-before-publication",
-    )
-    engine = create_engine(guarded_database.database_url)
+def _ingest_then_enqueue_reprocess(
+    database_url: str,
+    csv_path: Path,
+    label: str,
+) -> tuple[UUID, UUID, UUID, UUID]:
+    """Publish one canonical generation, then queue the replacement that will crash."""
+    run_id, source_id, initial_job_id = _enqueue_timeseries_job(database_url, csv_path, label)
+    engine = create_engine(database_url)
     try:
         with Session(engine) as db:
             initial = IngestionWorker(
@@ -395,6 +395,7 @@ def test_kill_after_staging_commit_before_publication_converges_to_one_generatio
                 heartbeat_session_factory=None,
             ).run_once()
             assert isinstance(initial, IngestionJob)
+            assert initial.id == initial_job_id
             replacement = enqueue_reprocess_job(
                 db,
                 data_source_id=str(source_id),
@@ -403,19 +404,134 @@ def test_kill_after_staging_commit_before_publication_converges_to_one_generatio
             )
             replacement_job_id = replacement.id
             db.commit()
+    finally:
+        engine.dispose()
+    return run_id, source_id, initial_job_id, replacement_job_id
 
-        process, control = _start_barrier_process(
-            _run_worker_at_pipeline_barrier,
-            (
-                guarded_database.database_url,
-                "staging-worker",
-                "_step_curate",
-                True,
-            ),
-            expected_event="_step_curate",
+
+def _assert_replacement_is_canonical(
+    db: Session,
+    *,
+    run_id: UUID,
+    source_id: UUID,
+    initial_job_id: UUID,
+    replacement_job_id: UUID,
+) -> None:
+    """The replay's end state: one completed generation, the prior one superseded."""
+    jobs = db.scalars(select(IngestionJob).where(IngestionJob.data_source_id == source_id)).all()
+    assert [job.status for job in jobs].count("completed") == 1
+    assert [job.status for job in jobs].count("superseded") == 1
+    assert _generation_counts(db, initial_job_id) == (0, 0, 0)
+    assert _generation_counts(db, replacement_job_id) == (
+        _EXPECTED_ROW_COUNT,
+        _EXPECTED_ROW_COUNT,
+        _EXPECTED_ROW_COUNT,
+    )
+    assert db.get(Run, run_id).data_revision == 2
+
+
+def test_kill_at_canonical_replacement_before_publication_converges_to_one_generation(
+    guarded_database,
+    tmp_path: Path,
+) -> None:
+    """A SIGKILL at the real replacement boundary leaves the prior generation canonical.
+
+    The barrier sits after ``_replace_canonical_generation`` returns: the prior
+    generation's deletes and its supersede UPDATE are flushed inside the
+    attempt's single science transaction, and neither ``_complete_job`` nor
+    ``_publish_terminal_result`` has run. That is the last write production
+    reaches before publication, so this is the pre-publication crash a deploy
+    can actually hit, unlike a commit injected mid-transaction.
+    """
+    csv_path = tmp_path / "canonical-replacement.csv"
+    _write_timeseries(csv_path)
+    run_id, source_id, initial_job_id, replacement_job_id = _ingest_then_enqueue_reprocess(
+        guarded_database.database_url,
+        csv_path,
+        "canonical-replacement",
+    )
+    process, control = _start_barrier_process(
+        _run_worker_at_pipeline_barrier,
+        (
+            guarded_database.database_url,
+            "replacement-worker",
+            "_replace_canonical_generation",
+            False,
+        ),
+        expected_event="_replace_canonical_generation",
+    )
+    _kill_at_barrier(process, control, guarded_database.database_url)
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            initial = db.get(IngestionJob, initial_job_id)
+            assert initial is not None
+            assert initial.status == "completed"
+            replacement = db.get(IngestionJob, replacement_job_id)
+            assert replacement is not None
+            assert replacement.status == "running"
+            assert replacement.current_step == "claimed"
+            assert _generation_counts(db, initial_job_id) == (
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+            )
+            assert _generation_counts(db, replacement_job_id) == (0, 0, 0)
+            assert db.get(Run, run_id).data_revision == 1
+
+        recovered = _recover_expired_job(
+            guarded_database.database_url,
+            replacement_job_id,
         )
-        _kill_at_barrier(process, control, guarded_database.database_url)
+        assert recovered.status == "completed"
+        assert recovered.job_attempt == 2
+        with Session(engine) as db:
+            _assert_replacement_is_canonical(
+                db,
+                run_id=run_id,
+                source_id=source_id,
+                initial_job_id=initial_job_id,
+                replacement_job_id=replacement_job_id,
+            )
+    finally:
+        engine.dispose()
 
+
+def test_kill_after_synthetic_staging_commit_before_publication_converges_to_one_generation(
+    guarded_database,
+    tmp_path: Path,
+) -> None:
+    """A durable replacement staging is cleaned and published exactly once on replay.
+
+    Production keeps one science transaction per attempt, so this barrier
+    commits the staged replacement rows itself after ``_step_curate``: a
+    synthetic staging commit, not a state production can reach today. It stands
+    in for the staging-then-publish split the W5 worker redesign is designing.
+    When a real staging commit exists, W5 must move this barrier onto it rather
+    than keep exercising the synthetic one.
+    """
+    csv_path = tmp_path / "staging-before-publication.csv"
+    _write_timeseries(csv_path)
+    run_id, source_id, initial_job_id, replacement_job_id = _ingest_then_enqueue_reprocess(
+        guarded_database.database_url,
+        csv_path,
+        "staging-before-publication",
+    )
+    process, control = _start_barrier_process(
+        _run_worker_at_pipeline_barrier,
+        (
+            guarded_database.database_url,
+            "staging-worker",
+            "_step_curate",
+            True,
+        ),
+        expected_event="_step_curate",
+    )
+    _kill_at_barrier(process, control, guarded_database.database_url)
+
+    engine = create_engine(guarded_database.database_url)
+    try:
         with Session(engine) as db:
             assert db.get(IngestionJob, initial_job_id).status == "completed"
             assert db.get(IngestionJob, replacement_job_id).status == "running"
@@ -438,18 +554,13 @@ def test_kill_after_staging_commit_before_publication_converges_to_one_generatio
         assert recovered.status == "completed"
         assert recovered.job_attempt == 2
         with Session(engine) as db:
-            jobs = db.scalars(
-                select(IngestionJob).where(IngestionJob.data_source_id == source_id)
-            ).all()
-            assert [job.status for job in jobs].count("completed") == 1
-            assert [job.status for job in jobs].count("superseded") == 1
-            assert _generation_counts(db, initial_job_id) == (0, 0, 0)
-            assert _generation_counts(db, replacement_job_id) == (
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
+            _assert_replacement_is_canonical(
+                db,
+                run_id=run_id,
+                source_id=source_id,
+                initial_job_id=initial_job_id,
+                replacement_job_id=replacement_job_id,
             )
-            assert db.get(Run, run_id).data_revision == 2
     finally:
         engine.dispose()
 
