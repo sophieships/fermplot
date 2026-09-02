@@ -32,7 +32,10 @@ from app.workers.ingestion import (
 
 pytestmark = [pytest.mark.integration, pytest.mark.fault_injection]
 
-_PROCESS_TIMEOUT_SECONDS = 20
+# Bounds only the failure path (a worker that never reaches its barrier, a lock
+# that never clears). The six-worker integration lane inside Docker Desktop's
+# two-CPU VM is far slower than a lone `-n 1` run, so leave headroom.
+_PROCESS_TIMEOUT_SECONDS = 60
 _EXPECTED_ROW_COUNT = 4
 
 
@@ -68,7 +71,6 @@ def _run_worker_at_pipeline_barrier(
             IngestionWorker(
                 db,
                 worker_id=worker_id,
-                heartbeat_session_factory=None,
             ).run_once()
     finally:
         control.close()
@@ -95,7 +97,6 @@ def _run_worker_at_rollback_barrier(
             IngestionWorker(
                 db,
                 worker_id=worker_id,
-                heartbeat_session_factory=None,
             ).run_once()
     finally:
         control.close()
@@ -118,7 +119,6 @@ def _race_worker(
             result = IngestionWorker(
                 db,
                 worker_id=worker_id,
-                heartbeat_session_factory=None,
             ).run_once()
             control.send(
                 {
@@ -290,7 +290,6 @@ def _recover_expired_job(
             reaper = IngestionWorker(
                 db,
                 worker_id="fault-reaper",
-                heartbeat_session_factory=None,
                 now=lambda: expired_at,
             )
             assert reaper.reap_expired_leases() == 1
@@ -301,7 +300,6 @@ def _recover_expired_job(
             retry = IngestionWorker(
                 db,
                 worker_id="fault-recovery",
-                heartbeat_session_factory=None,
                 now=lambda: expired_at + timedelta(seconds=2),
             )
             if expected_exception is None:
@@ -392,7 +390,6 @@ def _ingest_then_enqueue_reprocess(
             initial = IngestionWorker(
                 db,
                 worker_id="initial-worker",
-                heartbeat_session_factory=None,
             ).run_once()
             assert isinstance(initial, IngestionJob)
             assert initial.id == initial_job_id
@@ -652,12 +649,20 @@ def test_two_workers_racing_one_job_have_single_owner(
 
     start.set()
     messages = []
-    for process, control in workers:
-        assert control.poll(_PROCESS_TIMEOUT_SECONDS), "Racing worker timed out"
-        messages.append(control.recv())
-        process.join(_PROCESS_TIMEOUT_SECONDS)
-        control.close()
-        assert process.exitcode == 0
+    try:
+        for process, control in workers:
+            assert control.poll(_PROCESS_TIMEOUT_SECONDS), "Racing worker timed out"
+            messages.append(control.recv())
+            process.join(_PROCESS_TIMEOUT_SECONDS)
+            assert process.exitcode == 0
+    finally:
+        # A failed assertion on the first worker must not strand the second one
+        # holding a lease and a database connection past the test.
+        for process, control in workers:
+            if process.is_alive():
+                process.kill()
+                process.join(_PROCESS_TIMEOUT_SECONDS)
+            control.close()
 
     assert all(message["event"] == "result" for message in messages), messages
     assert sorted(message["job_id"] for message in messages if message["job_id"] is not None) == [
