@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from types import TracebackType
 from typing import Self, TypeVar
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.orm import Session
 
 StepResult = TypeVar("StepResult")
@@ -24,13 +24,24 @@ class SessionStep:
 class PostgresSessionBarrier:
     """Run a declared step order across N independent PostgreSQL sessions.
 
-    Entering the context opens and checks out one distinct connection for every
-    name in ``session_names``. ``step`` runs an operation only when its session
-    and label match the next declared ``SessionStep``; ``assert_step`` also
-    asserts the state visible to that session before a later step may run. All
-    sessions remain open across steps, so transaction snapshots and commits can
-    be interleaved deterministically. Exiting rolls back unfinished work and
-    closes every session.
+    Entering the context checks out one distinct connection per name in
+    ``session_names`` and holds it for the whole context, so a session keeps the
+    same backend across commits and its transaction snapshot survives between
+    steps. Every session starts with no transaction in progress, exactly like a
+    request-scoped ``get_db`` session, so code under test may still choose its
+    isolation level (``barrier.connection(name).execution_options(
+    isolation_level="REPEATABLE READ")`` before that session's first statement).
+
+    The barrier is single-threaded: the test drives every step from one thread,
+    usually by injecting ``step`` calls into the code under test (monkeypatch a
+    loader to run the writer's step mid-request). ``step`` runs an operation
+    only when its session and label match the next declared ``SessionStep``;
+    ``assert_step`` also asserts the state visible to that session before a
+    later step may run. Nothing prevents one session's statement from blocking
+    on a lock another barrier session holds, so every held connection gets
+    ``lock_timeout`` and ``statement_timeout`` of ``timeout_seconds`` and a
+    blocked step fails instead of hanging the test run. Exiting rolls back
+    unfinished work and closes every session and connection.
     """
 
     def __init__(
@@ -39,6 +50,7 @@ class PostgresSessionBarrier:
         *,
         session_names: Sequence[str],
         steps: Sequence[SessionStep],
+        timeout_seconds: float = 30.0,
     ) -> None:
         if engine.dialect.name != "postgresql":
             raise ValueError("PostgresSessionBarrier requires a PostgreSQL engine")
@@ -55,10 +67,14 @@ class PostgresSessionBarrier:
             raise ValueError(f"steps reference unknown sessions: {unknown_steps}")
         if any(not step.label.strip() for step in steps):
             raise ValueError("step labels must not be blank")
+        if timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
 
         self._engine = engine
         self._session_names = tuple(session_names)
         self._steps = tuple(steps)
+        self._timeout_ms = int(timeout_seconds * 1000)
+        self._connections: dict[str, Connection] = {}
         self._sessions: dict[str, Session] = {}
         self._next_step = 0
 
@@ -69,12 +85,16 @@ class PostgresSessionBarrier:
         backend_pids: set[int] = set()
         try:
             for name in self._session_names:
-                session = Session(self._engine, autoflush=False)
-                self._sessions[name] = session
-                backend_pid = session.scalar(text("SELECT pg_backend_pid()"))
+                connection = self._engine.connect()
+                self._connections[name] = connection
+                connection.execute(text(f"SET lock_timeout = {self._timeout_ms}"))
+                connection.execute(text(f"SET statement_timeout = {self._timeout_ms}"))
+                connection.commit()
+                backend_pid = connection.connection.driver_connection.info.backend_pid
                 if not isinstance(backend_pid, int):
                     raise RuntimeError("PostgreSQL did not return a backend PID")
                 backend_pids.add(backend_pid)
+                self._sessions[name] = Session(bind=connection, autoflush=False)
         except BaseException:
             self._close_sessions()
             raise
@@ -101,6 +121,15 @@ class PostgresSessionBarrier:
         """Return one entered persistent session for code exercised by a step."""
         try:
             return self._sessions[name]
+        except KeyError as exc:
+            if name not in self._session_names:
+                raise ValueError(f"unknown barrier session: {name}") from exc
+            raise RuntimeError("PostgresSessionBarrier must be entered first") from exc
+
+    def connection(self, name: str) -> Connection:
+        """Return the connection held for ``name`` across the whole context."""
+        try:
+            return self._connections[name]
         except KeyError as exc:
             if name not in self._session_names:
                 raise ValueError(f"unknown barrier session: {name}") from exc
@@ -145,3 +174,6 @@ class PostgresSessionBarrier:
             session.rollback()
             session.close()
         self._sessions.clear()
+        for connection in self._connections.values():
+            connection.close()
+        self._connections.clear()
