@@ -16,7 +16,7 @@ from app.core.authorization import active_workspace
 from app.models.domain import Measurement, MeasurementType, Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.run_data_revisions import bump_run_data_revisions
-from postgres_session_barrier import PostgresSessionBarrier, SessionStep
+from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 
 
 def _seed_revision_zero_run(engine) -> tuple[UUID, UUID, UUID]:
@@ -98,8 +98,6 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
     """A writer between revision and row reads must yield revision N rows or 409."""
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
-    workspace_id, run_id, metric_id = _seed_revision_zero_run(engine)
-    actor = _viewer(workspace_id)
     wire_response = Response()
     original_run_loader = runs_endpoint._get_scoped_run_or_404
 
@@ -108,6 +106,8 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
         SessionStep("writer", "revision-one-committed"),
     )
     try:
+        workspace_id, run_id, metric_id = _seed_revision_zero_run(engine)
+        actor = _viewer(workspace_id)
         with PostgresSessionBarrier(
             engine,
             session_names=("reader", "writer"),

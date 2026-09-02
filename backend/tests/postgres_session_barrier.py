@@ -190,10 +190,24 @@ class PostgresSessionBarrier:
         return observed
 
     def _close_sessions(self) -> None:
+        """Roll back and close every session and connection, tolerating failures.
+
+        One session whose rollback raises (its backend was terminated, say) must
+        not leave the remaining connections checked out for the next test.
+        """
+        errors: list[BaseException] = []
         for session in self._sessions.values():
-            session.rollback()
-            session.close()
+            for action in (session.rollback, session.close):
+                try:
+                    action()
+                except Exception as exc:  # noqa: BLE001 - collect, keep closing
+                    errors.append(exc)
         self._sessions.clear()
         for connection in self._connections.values():
-            connection.close()
+            try:
+                connection.close()
+            except Exception as exc:  # noqa: BLE001 - collect, keep closing
+                errors.append(exc)
         self._connections.clear()
+        if errors:
+            raise ExceptionGroup("barrier cleanup failed", errors)
