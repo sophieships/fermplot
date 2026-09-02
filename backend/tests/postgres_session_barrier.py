@@ -13,6 +13,19 @@ from sqlalchemy.orm import Session
 StepResult = TypeVar("StepResult")
 
 
+class BarrierStepError(RuntimeError):
+    """A step ran out of the declared order, or the plan was left unfinished."""
+
+
+class BarrierVisibilityError(RuntimeError):
+    """An ``assert_step`` checkpoint saw state other than what was declared.
+
+    This is deliberately not an ``AssertionError``: a race test marks its one
+    symptom assertion ``xfail(raises=AssertionError)``, and harness checkpoints
+    must never satisfy that marker in its place.
+    """
+
+
 @dataclass(frozen=True)
 class SessionStep:
     """One named operation assigned to a persistent database session."""
@@ -42,6 +55,12 @@ class PostgresSessionBarrier:
     ``lock_timeout`` and ``statement_timeout`` of ``timeout_seconds`` and a
     blocked step fails instead of hanging the test run. Exiting rolls back
     unfinished work and closes every session and connection.
+
+    Harness misuse (a step out of order, a plan left unfinished) raises
+    ``BarrierStepError`` and a failed checkpoint raises ``BarrierVisibilityError``,
+    both ``RuntimeError`` subclasses, so a test's strict
+    ``xfail(raises=AssertionError)`` can only be satisfied by the test's own
+    symptom assertion.
     """
 
     def __init__(
@@ -113,7 +132,7 @@ class PostgresSessionBarrier:
         try:
             if exc_type is None and self._next_step != len(self._steps):
                 pending = self._steps[self._next_step :]
-                raise AssertionError(f"barrier exited with pending steps: {pending}")
+                raise BarrierStepError(f"barrier exited with pending steps: {pending}")
         finally:
             self._close_sessions()
 
@@ -143,12 +162,12 @@ class PostgresSessionBarrier:
     ) -> StepResult:
         """Run the next declared operation on its persistent session."""
         if self._next_step >= len(self._steps):
-            raise AssertionError(f"unexpected step after plan completed: {session_name}.{label}")
+            raise BarrierStepError(f"unexpected step after plan completed: {session_name}.{label}")
 
         actual = SessionStep(session=session_name, label=label)
         expected = self._steps[self._next_step]
         if actual != expected:
-            raise AssertionError(f"expected barrier step {expected}, received {actual}")
+            raise BarrierStepError(f"expected barrier step {expected}, received {actual}")
 
         result = operation(self.session(session_name))
         self._next_step += 1
@@ -164,9 +183,10 @@ class PostgresSessionBarrier:
     ) -> StepResult:
         """Run one step and assert the exact state visible at that checkpoint."""
         observed = self.step(session_name, label, operation)
-        assert observed == expected, (
-            f"barrier step {session_name}.{label} saw {observed!r}; expected {expected!r}"
-        )
+        if observed != expected:
+            raise BarrierVisibilityError(
+                f"barrier step {session_name}.{label} saw {observed!r}; expected {expected!r}"
+            )
         return observed
 
     def _close_sessions(self) -> None:

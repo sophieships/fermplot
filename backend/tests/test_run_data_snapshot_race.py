@@ -173,15 +173,22 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
                     db=barrier.session("reader"),
                 )
             except HTTPException as exc:
-                assert exc.status_code == 409
+                if exc.status_code != 409:
+                    pytest.fail(f"unexpected HTTP {exc.status_code} from revision-addressed read")
                 return
 
-            assert result.data_revision == 0
-            assert wire_response.headers["cache-control"] == (
-                "private, max-age=31536000, immutable"
-            )
+            # Preconditions use pytest.fail so only the symptom assertion below
+            # can satisfy the strict xfail(raises=AssertionError) marker.
+            if result.data_revision != 0:
+                pytest.fail(f"response carried data_revision {result.data_revision}, expected 0")
+            cache_control = wire_response.headers["cache-control"]
+            if cache_control != "private, max-age=31536000, immutable":
+                pytest.fail(f"unexpected cache-control {cache_control!r}")
+            if len(result.variables) != 1:
+                pytest.fail(f"expected one variable, got {len(result.variables)}")
             [variable] = result.variables
-            assert variable.variable_name == "snapshot_race_metric"
+            if variable.variable_name != "snapshot_race_metric":
+                pytest.fail(f"unexpected variable {variable.variable_name!r}")
             assert variable.values == [1.0], (
                 "#630 reproduced: revision 0 received revision 1 measurements "
                 f"{variable.values!r} under an immutable cache header"
