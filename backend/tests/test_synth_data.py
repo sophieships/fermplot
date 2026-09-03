@@ -93,7 +93,6 @@ def test_single_recipe_writes_csv_and_truth(tmp_path):
 def test_carbon_audit_requires_byproduct_field():
     sim = simulate_clean(RunRecipe(seed=42))
     rows = [dict(row) for row in sim.rows]
-    # The audit reads byproduct carbon from the final row, so drop it there.
     del rows[-1]["Byproduct Carbon (mol)"]
 
     with pytest.raises(RuntimeError, match="Byproduct Carbon"):
@@ -209,12 +208,6 @@ def test_ecoli_recombinant_emits_three_phase_layout():
 
 
 def test_every_generated_run_has_phases_that_cover_real_time():
-    """No corpus recipe may emit an empty phase, whatever its feed layout.
-
-    The feed phase is the interval between feed start and the production
-    transition, and several models start production at feed start, which used to
-    leave that interval empty for the whole 1k corpus.
-    """
     for run in build_campaign("company_history_1k").runs:
         recipe = RunRecipe.model_validate({**RunRecipe().model_dump(), **run.overrides})
         for production_start_h in (recipe.feed_start_h, recipe.induction_h):
@@ -229,7 +222,6 @@ def test_every_generated_run_has_phases_that_cover_real_time():
 
 
 def test_committed_preview_phases_cover_real_time():
-    """The committed corpus carries the repaired phase layout, not just the code."""
     for entry in _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl"):
         for phase in entry["phases"]:
             assert phase["end_time_hours"] > phase["start_time_hours"], (
@@ -240,7 +232,7 @@ def test_committed_preview_phases_cover_real_time():
 def test_read_manifest_rejects_invalid_vocabulary(tmp_path):
     base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
     entry = base[0]
-    entry["anomaly_profile"] = "low_product"  # removed vocabulary value
+    entry["anomaly_profile"] = "low_product"
     bad_manifest = tmp_path / "manifest.jsonl"
     bad_manifest.write_text(json.dumps(entry) + "\n")
 
@@ -251,7 +243,7 @@ def test_read_manifest_rejects_invalid_vocabulary(tmp_path):
 def test_visual_qa_read_manifest_rejects_invalid_vocabulary(tmp_path):
     base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
     entry = base[0]
-    entry["anomaly_profile"] = "low_product"  # removed vocabulary value
+    entry["anomaly_profile"] = "low_product"
     bad_manifest = tmp_path / "manifest.jsonl"
     bad_manifest.write_text(json.dumps(entry) + "\n")
 
@@ -317,12 +309,6 @@ def test_company_history_preview_manifest_covers_all_model_keys(tmp_path):
 
 
 def test_committed_preview_fixtures_match_fresh_generator_output(tmp_path):
-    """Lock the generator->fixtures contract: regen must be byte-identical.
-
-    The generator is seeded and idempotent, so freshly generating
-    company_history_preview must reproduce every committed file exactly. This
-    fails loudly if a code change silently drifts the committed corpus.
-    """
     campaign = _load_campaign("company_history_preview")
     simulate_campaign(campaign, RunRecipe(), tmp_path)
 
@@ -360,12 +346,7 @@ def test_company_history_1k_factory_declares_company_scale_corpus():
 
 
 def test_generated_campaigns_keep_induction_at_or_after_feed_start():
-    """Jitter must never invert a program's feed-start/induction order (#549).
-
-    feed_start_h and induction_h are jittered independently, so programs whose
-    base hours tie (72/72, 8/8, 10/10) could otherwise emit runs that induce
-    before feeding starts.
-    """
+    """Jitter must never invert feed-start/induction order (#549)."""
     bases = {program["program"]: program for program in PROGRAMS}
     assert any(program["induction_h"] == program["feed_start_h"] for program in PROGRAMS), (
         "no tied program left to exercise the clamp"
@@ -494,7 +475,6 @@ def test_company_history_preview_passes_visual_qa(tmp_path):
 
 
 def test_parse_csv_raises_on_non_numeric_cell(tmp_path):
-    """A non-empty, non-numeric value is corruption the QA tool must surface."""
     csv_path = tmp_path / "run.csv"
     csv_path.write_text("Time (h),Glucose (g/L)\n0.0,1.5\n1.0,not_a_number\n")
 
@@ -503,7 +483,6 @@ def test_parse_csv_raises_on_non_numeric_cell(tmp_path):
 
 
 def test_parse_csv_skips_empty_cells_without_raising(tmp_path):
-    """Sparse sampling leaves empty cells; those are skipped, not errors."""
     csv_path = tmp_path / "run.csv"
     csv_path.write_text("Time (h),Glucose (g/L)\n0.0,1.5\n1.0,\n2.0,2.5\n")
 
@@ -514,7 +493,6 @@ def test_parse_csv_skips_empty_cells_without_raising(tmp_path):
 
 @pytest.mark.integration
 def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
-    """Load one committed preview run through the resumable corpus ledger."""
     entry = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")[0]
     csv_path = PREVIEW_DIR / entry["csv_path"]
     expected_checksum = hashlib.sha256(csv_path.read_bytes()).hexdigest()
@@ -583,7 +561,6 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
         assert len(phases) == len(entry["phases"])
         assert len(events) == len(entry["events"])
-        # The unified ecoli_recombinant layout is three-phase batch/feed/production.
         assert {p.phase_type for p in phases} == {"batch", "feed", "production"}
         assert {e.event_type for e in events} == {
             "inoculation",
@@ -596,8 +573,6 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         assay_count = db.query(AssayResult).filter(AssayResult.run_id == run.id).count()
         assert sample_count >= 1
         assert assay_count >= 1
-        # The assay metrics seeded for clean identity must resolve to canonical
-        # codes, not silently drop via the loader's unresolved-metric warning.
         resolved_codes = {
             code
             for (code,) in (
@@ -632,12 +607,7 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
 
 @pytest.mark.integration
 def test_glucose_and_product_resolve_to_single_canonical_metric(requires_postgres):
-    """Each assay column must resolve to exactly one canonical metric.
-
-    The resolver strips a trailing parenthesised unit, so an assay column and
-    its unitless metric name normalize to the same term. Two active metrics
-    claiming that term make the column resolve ambiguously.
-    """
+    """The resolver strips a trailing (unit), so two active metrics can tie on a term."""
     engine = create_engine(os.environ["DATABASE_URL"])
     session_factory = sessionmaker(bind=engine)
     db = session_factory()
@@ -654,7 +624,6 @@ def test_glucose_and_product_resolve_to_single_canonical_metric(requires_postgre
             assert result.metric is not None, f"{column!r} resolved ambiguously"
             assert result.metric.code == code
             assert result.confidence == 100.0
-            # Exactly one row matched the normalized term -- no ambiguous tie.
             assert len(result.candidates) == 1
     finally:
         db.rollback()

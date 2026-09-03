@@ -12,13 +12,7 @@ from app.models.domain import MeasurementType
 
 @dataclass
 class ResolveResult:
-    """Result of resolving a column name to a canonical metric.
-
-    Attributes:
-        metric: Matched metric, or None if unresolved or ambiguous.
-        confidence: Match confidence score (0-100).
-        candidates: All matches above threshold, sorted by relevance.
-    """
+    """Result of resolving a column name; ``metric`` is None when unresolved or ambiguous."""
 
     metric: Optional[MeasurementType] = None
     confidence: float = 0.0
@@ -26,11 +20,7 @@ class ResolveResult:
 
 
 class MetricResolver:
-    """Resolves CSV column names to canonical MeasurementType metrics.
-
-    Uses exact matching on code, name, and alternative_names first,
-    then falls back to fuzzy matching with rapidfuzz.
-    """
+    """Resolve CSV column names to MeasurementType metrics by exact match, then rapidfuzz."""
 
     FUZZY_THRESHOLD = 90
 
@@ -75,14 +65,7 @@ class MetricResolver:
         return max(fuzz.ratio(normalized, t.lower()) for t in targets)
 
     def resolve(self, column_name: str) -> ResolveResult:
-        """Resolve a single column name to a metric.
-
-        Args:
-            column_name: CSV column header to resolve.
-
-        Returns:
-            ResolveResult with metric (if unique match), confidence, and candidates.
-        """
+        """Resolve a single CSV column header to a metric."""
         normalized = self._normalize(column_name)
 
         if normalized in self._exact_cache:
@@ -119,16 +102,8 @@ class MetricResolver:
                 candidates=candidates,
             )
 
-        # Ambiguous: multiple candidates above threshold
         return ResolveResult(confidence=candidates[0][1], candidates=candidates)
 
     def resolve_batch(self, column_names: list[str]) -> dict[str, ResolveResult]:
-        """Resolve multiple column names.
-
-        Args:
-            column_names: List of CSV column headers to resolve.
-
-        Returns:
-            Dict mapping each column name to its ResolveResult.
-        """
+        """Resolve multiple column headers, keyed by column name."""
         return {name: self.resolve(name) for name in column_names}

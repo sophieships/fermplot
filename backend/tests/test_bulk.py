@@ -51,10 +51,7 @@ def test_many_rows_are_one_copy_not_one_statement_each():
 
 
 def test_rows_with_different_null_patterns_go_in_separate_copies():
-    """A nullable None is left out of its row so the column gets SQL NULL, not JSON null.
-
-    One COPY has one column list, so rows that omit different columns cannot share it.
-    """
+    """One COPY has one column list, so rows omitting different columns cannot share it."""
     db, copies = _session_with_copy_capture()
 
     insert_models_in_batches(db, [_raw_row(0, value_numeric=1.5), _raw_row(1), _raw_row(2)])

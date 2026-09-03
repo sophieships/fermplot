@@ -234,7 +234,6 @@ def _derived_metric(run_id, **overrides):
 
 
 def test_analysis_service_persists_run_inputs_and_results():
-    """Service should persist selected inputs and calculation outputs."""
     biomass = _metric("biomass", "Biomass", "biomass")
     product = _metric("product", "Product", "product")
     substrate = _metric("substrate", "Substrate", "substrate")
@@ -280,9 +279,8 @@ def test_analysis_service_persists_run_inputs_and_results():
     assert execution.analysis_run.workspace_id == workspace_id
     assert execution.analysis_run.quality_filter == ["good"]
     assert execution.analysis_run.selected_variables["biomass"]["code"] == "biomass"
-    # The seam: `value_unit` reads this snapshot, so assert against the one the service
-    # actually wrote rather than a hand-written fixture. Rekeying `selected_variables` or
-    # renaming its `unit` key would otherwise blank every composed unit silently.
+    # `value_unit` reads this snapshot; assert against the one the service wrote, not a
+    # hand-written fixture.
     assert value_unit("yield", execution.analysis_run.selected_variables) == "g/L/(g/L)"
     assert value_unit("productivity", execution.analysis_run.selected_variables) == "g/L/h"
     assert {result.result_type for result in execution.analysis_run.results} >= {
@@ -295,7 +293,6 @@ def test_analysis_service_persists_run_inputs_and_results():
 
 
 def test_analysis_service_defaults_exclude_bad_quality_measurements():
-    """Service should exclude bad-quality measurements unless explicitly requested."""
     biomass = _metric("biomass", "Biomass", "biomass")
     rows = [
         (_measurement(biomass, 0.0, 0.2), biomass),
@@ -335,7 +332,6 @@ def test_analysis_service_defaults_exclude_bad_quality_measurements():
 
 
 def test_analysis_service_stores_quality_filters_in_canonical_order():
-    """Analysis runs should persist quality filters in stable vocabulary order."""
     biomass = _metric("biomass", "Biomass", "biomass")
     rows = [
         (_measurement(biomass, 0.0, 0.2, quality="good"), biomass),
@@ -369,7 +365,6 @@ def test_analysis_service_stores_quality_filters_in_canonical_order():
 
 
 def test_analysis_service_records_structured_warnings():
-    """Service should persist structured warnings for unsafe analysis context."""
     product = _metric(
         "product",
         "Product",
@@ -425,7 +420,6 @@ def test_analysis_service_records_structured_warnings():
 
 
 def test_nonpositive_substrate_consumption_materializes_null_yield_with_warning():
-    """A degenerate yield should be warning-labelled and never materialize as zero."""
     product = _metric("product", "Product", "product", basis="mass")
     substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
     run_id = uuid4()
@@ -476,7 +470,6 @@ def test_nonpositive_substrate_consumption_materializes_null_yield_with_warning(
 
 
 def test_mixed_product_units_warn_and_leave_derived_metrics_unlabelled():
-    """Every metric consuming a mixed-unit role should warn and omit its unit label."""
     product = _metric("product", "Product", "product", basis="mass")
     substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
     run_id = uuid4()
@@ -525,7 +518,6 @@ def test_mixed_product_units_warn_and_leave_derived_metrics_unlabelled():
 
 
 def test_analysis_service_can_run_against_run_input():
-    """Service should support run-centric analysis inputs."""
     biomass = _metric("biomass", "Biomass", "biomass")
     run_id = uuid4()
     rows = [
@@ -562,7 +554,6 @@ def test_analysis_service_can_run_against_run_input():
 
 
 def test_derived_metric_service_materializes_append_only_versions():
-    """Derived service should append versions from persisted analysis results."""
     run_id = uuid4()
     analysis_run = AnalysisRun(
         id=uuid4(),
@@ -607,7 +598,6 @@ def test_derived_metric_service_materializes_append_only_versions():
 
 
 def test_derived_metric_service_retries_version_collision():
-    """Derived materialization should recover when another writer claims a version."""
     run_id = uuid4()
     analysis_run = AnalysisRun(
         id=uuid4(),
@@ -712,7 +702,6 @@ def _multi_result_analysis_run(run_id, result_specs):
 
 
 def test_advisory_lock_key_is_deterministic_unique_and_in_bigint_range():
-    """Lock keys must be stable per input, differ across inputs, and fit bigint."""
     parts = ("run-1", "growth_rate", "biomass", "bioprocess-calculator:v2")
     key = _advisory_lock_key(*parts)
 
@@ -724,13 +713,11 @@ def test_advisory_lock_key_is_deterministic_unique_and_in_bigint_range():
 
 
 def test_advisory_lock_key_distinguishes_ambiguous_delimiter_inputs():
-    """Length-prefixed parts must not collide when a part contains the delimiter."""
     # A plain "|" join would map both of these to "a|b|c".
     assert _advisory_lock_key("a|b", "c") != _advisory_lock_key("a", "b|c")
 
 
 def test_derived_metric_rollback_removes_staged_rows_before_retry():
-    """Rollback must clear staged rows so the retry re-derives the next version."""
     run_id = uuid4()
     analysis_run = _single_result_analysis_run(run_id)
 
@@ -783,7 +770,6 @@ def test_derived_metric_rollback_removes_staged_rows_before_retry():
     )
 
     assert db.rollbacks == 1
-    # First attempt stages v2, rollback unstages it, retry re-derives v2 again.
     assert db.versions_seen == [2, 2]
     assert [metric.version for metric in metrics] == [2]
     assert db.committed is True
@@ -810,7 +796,6 @@ class _PostgresEventDB(FakeAnalysisDB):
 
 
 def test_derived_metric_acquires_advisory_lock_before_version_read():
-    """PostgreSQL writes must lock the version key before reading the max version."""
     run_id = uuid4()
     analysis_run = _single_result_analysis_run(run_id)
     db = _PostgresEventDB()
@@ -834,7 +819,6 @@ def test_derived_metric_acquires_advisory_lock_before_version_read():
 
 
 def test_derived_metric_locks_each_result_key_distinctly_on_postgres():
-    """Each result must take its own advisory lock with a distinct key."""
     run_id = uuid4()
     analysis_run = _multi_result_analysis_run(
         run_id,
@@ -854,7 +838,6 @@ def test_derived_metric_locks_each_result_key_distinctly_on_postgres():
 
 
 def test_derived_metric_skips_advisory_lock_off_postgres():
-    """Non-PostgreSQL binds must not attempt the advisory-lock statement."""
     run_id = uuid4()
     analysis_run = _single_result_analysis_run(run_id)
 
@@ -878,7 +861,6 @@ def test_derived_metric_skips_advisory_lock_off_postgres():
 
 
 def test_derived_metric_reraises_after_repeated_version_collision():
-    """A second collision must surface IntegrityError rather than retry forever."""
     run_id = uuid4()
     analysis_run = _single_result_analysis_run(run_id)
 
@@ -911,7 +893,6 @@ def test_derived_metric_reraises_after_repeated_version_collision():
 
 
 def test_derived_metric_logs_recovered_version_collision(caplog):
-    """A collision recovered on retry must leave an observable log record."""
     run_id = uuid4()
     analysis_run = _single_result_analysis_run(run_id)
 
@@ -954,7 +935,6 @@ def test_derived_metric_logs_recovered_version_collision(caplog):
 
 
 def test_derived_metric_does_not_log_collision_on_clean_run(caplog):
-    """A first-attempt success must not emit the collision-recovery log record."""
     run_id = uuid4()
     analysis_run = _single_result_analysis_run(run_id)
 
@@ -991,7 +971,6 @@ class RollbacklessDB:
 
 
 def test_derived_metric_rollback_guard_rejects_non_session_db():
-    """A db without rollback() must fail loudly rather than skip rollback silently."""
     run_id = uuid4()
     analysis_run = _single_result_analysis_run(run_id)
 
@@ -1008,7 +987,6 @@ def test_derived_metric_rollback_guard_rejects_non_session_db():
 
 
 def test_derived_metric_recompute_logs_materialization(monkeypatch):
-    """Recompute should audit created derived metric artifacts."""
     run_id = uuid4()
     workspace_id = uuid4()
     run_record = SimpleNamespace(id=run_id, workspace_id=workspace_id)
@@ -1072,7 +1050,6 @@ def test_derived_metric_recompute_logs_materialization(monkeypatch):
 
 
 def test_recompute_collision_preserves_staged_analysis_transaction(monkeypatch):
-    """A materialization retry should roll back only its savepoint."""
     run_id = uuid4()
     workspace_id = uuid4()
     analysis_run = AnalysisRun(
@@ -1149,7 +1126,6 @@ def test_recompute_collision_preserves_staged_analysis_transaction(monkeypatch):
 
 
 def test_derived_metric_service_marks_latest_rows_stale():
-    """Latest reads should compare stored lineage to current curated inputs."""
     run_id = uuid4()
     metric_id = uuid4()
     measurement = _lineage_measurement(run_id, metric_id, 1.0)
@@ -1186,7 +1162,6 @@ def test_derived_metric_service_marks_latest_rows_stale():
 
 
 def test_derived_metric_latest_uses_default_recompute_filter():
-    """Omitted derived-metric quality should match recompute's good,suspect default."""
     run_id = uuid4()
     metric_id = uuid4()
     measurements = [
@@ -1218,7 +1193,6 @@ def test_derived_metric_latest_uses_default_recompute_filter():
 
 
 def test_derived_metric_latest_filters_to_requested_quality():
-    """Latest reads should not present metrics computed with another quality filter."""
     run_id = uuid4()
     metric_id = uuid4()
     measurements = [_lineage_measurement(run_id, metric_id, 1.0, quality="good")]
@@ -1252,7 +1226,6 @@ def test_derived_metric_latest_filters_to_requested_quality():
 
 
 def test_derived_metric_latest_returns_empty_for_missing_quality_filter():
-    """Reads should not mark a metric stale just because the requested filter differs."""
     run_id = uuid4()
     metric_id = uuid4()
     measurements = [_lineage_measurement(run_id, metric_id, 1.0, quality="good")]
@@ -1276,13 +1249,7 @@ def test_derived_metric_latest_returns_empty_for_missing_quality_filter():
 
 
 def test_derived_metric_latest_hides_legacy_null_quality_filter_rows():
-    """Legacy NULL-quality-filter rows stay hidden from every filtered read.
-
-    Documents the v0.2 contract (issue #350): a derived metric written before
-    quality_filter was recorded has computed_quality_filter == None, which never
-    equals a requested filter, so it is excluded from default and explicit reads
-    alike rather than surfacing under an unrelated filter.
-    """
+    """Legacy rows with computed_quality_filter None never equal a requested filter (#350)."""
     run_id = uuid4()
     metric_id = uuid4()
     measurements = [_lineage_measurement(run_id, metric_id, 1.0, quality="good")]
@@ -1324,42 +1291,33 @@ def _unit_analysis_run(run_id, selected_variables):
 
 
 def test_value_unit_labels_the_computed_value_not_the_source_variable():
-    """Composed units should describe the metric, not the series it was derived from."""
     selected_variables = {
         "biomass": {"code": "od_600", "display_name": "OD 600", "unit": "g/L"},
         "product": {"code": "product", "display_name": "Product", "unit": "g/L"},
         "substrate": {"code": "glucose", "display_name": "Glucose", "unit": "g/L"},
     }
 
-    # A growth rate is a per-hour slope whatever the biomass unit is.
     assert value_unit("growth_rate", selected_variables) == "1/h"
     assert value_unit("growth_rate", None) == "1/h"
     assert value_unit("productivity", selected_variables) == "g/L/h"
     # Parenthesised so the ratio does not read as g/L divided by g and multiplied by L.
     assert value_unit("yield", selected_variables) == "g/L/(g/L)"
-    # Series-only, and PeakMethod records no selected variable to name a unit from.
     assert value_unit("peaks", selected_variables) is None
 
 
 def test_value_unit_returns_none_when_a_role_unit_is_missing():
-    """A composed unit needs every role it names; a partial label would be wrong."""
     assert value_unit("yield", {"product": {"unit": "g"}}) is None
     assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": None}}) is None
     assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": "  "}}) is None
     assert value_unit("productivity", {}) is None
-    # Unlike growth_rate, the composed types do read the snapshot, so a null one reaches
-    # the guard rather than short-circuiting on the result type.
     assert value_unit("productivity", None) is None
     assert value_unit("yield", None) is None
-    # A role present with a non-object snapshot is damage, not a variable without a unit.
     assert value_unit("yield", {"product": {"unit": "g"}, "substrate": "not-a-mapping"}) is None
     assert value_unit("productivity", {"product": {"unit": "g"}}) == "g/h"
-    # Simple denominators stay bare.
     assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": "g"}}) == "g/g"
 
 
 def test_derived_metric_latest_labels_units_from_the_parent_analysis_run():
-    """Latest reads should carry a unit resolved from the run that produced each row."""
     run_id = uuid4()
     metric_id = uuid4()
     measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
@@ -1415,7 +1373,6 @@ class CountingGetDB(FakeAnalysisDB):
 
 
 def test_derived_metric_latest_resolves_each_analysis_run_once():
-    """Rows sharing an analysis run must not each pay for their own parent fetch."""
     run_id = uuid4()
     metric_id = uuid4()
     measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
@@ -1441,7 +1398,6 @@ def test_derived_metric_latest_resolves_each_analysis_run_once():
 
 
 def test_derived_metric_latest_degrades_when_the_parent_run_cannot_label_it(caplog):
-    """Both a missing parent run and a NULL snapshot degrade, and both are reported."""
     run_id = uuid4()
     metric_id = uuid4()
     measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
@@ -1474,15 +1430,12 @@ def test_derived_metric_latest_degrades_when_the_parent_run_cannot_label_it(capl
         "productivity": None,
         "yield": None,
     }
-    # Neither state is reachable: the FK cannot dangle, and `AnalysisService._persist`
-    # always stores an object. Both are reported rather than absorbed as "no unit".
     messages = [record.message for record in caplog.records]
     assert sum("missing analysis run" in message for message in messages) == 1
     assert sum("recorded no selected_variables" in message for message in messages) == 1
 
 
 def test_create_analysis_run_returns_persisted_results(monkeypatch):
-    """Create endpoint should return persisted analysis run details."""
     file_record = SimpleNamespace(id=uuid4(), filename="analysis.csv")
     now = datetime.now(timezone.utc)
     analysis_run = AnalysisRun(
@@ -1528,7 +1481,6 @@ def test_create_analysis_run_returns_persisted_results(monkeypatch):
 
 
 def test_create_analysis_run_accepts_run_input(monkeypatch):
-    """Create endpoint should support run-centric analysis requests."""
     run_record = SimpleNamespace(id=uuid4())
     now = datetime.now(timezone.utc)
     analysis_run = AnalysisRun(
@@ -1565,7 +1517,6 @@ def test_create_analysis_run_accepts_run_input(monkeypatch):
 
 
 def test_get_analysis_run_returns_nested_results():
-    """Get endpoint should return a persisted run with nested results."""
     now = datetime.now(timezone.utc)
     analysis_run = AnalysisRun(
         id=uuid4(),
@@ -1597,7 +1548,6 @@ def test_get_analysis_run_returns_nested_results():
 
 
 def test_list_run_derived_metrics_returns_freshness(monkeypatch):
-    """Derived metric list endpoint should surface latest freshness state."""
     run_record = SimpleNamespace(id=uuid4())
     metric = _derived_metric(run_record.id, lineage_hash="stored-hash")
     db = FakeAnalysisDB(run_record=run_record)
@@ -1633,7 +1583,6 @@ def test_list_run_derived_metrics_returns_freshness(monkeypatch):
 
 
 def test_list_run_derived_metrics_returns_unit_and_row_warnings(monkeypatch):
-    """Each row should carry its own unit and the warnings its computation recorded."""
     run_record = SimpleNamespace(id=uuid4())
     warning = {"code": "unit_mismatch", "message": "Yield inputs disagree.", "detail": {}}
     labelled = _derived_metric(
@@ -1697,14 +1646,11 @@ def test_list_run_derived_metrics_returns_unit_and_row_warnings(monkeypatch):
     assert response.metrics[0].value_json["warnings"] == [warning]
     assert response.metrics[1].unit is None
     assert response.metrics[1].value_json["warnings"] == []
-    # A growth rate is `1/h` by construction even when the calculation produced no number;
-    # the response must not label a null value, which reads as "dimensionless".
     assert response.metrics[2].value_numeric is None
     assert response.metrics[2].unit is None
 
 
 def test_recompute_run_derived_metrics_labels_units_from_its_own_run(monkeypatch):
-    """Recompute should label rows from the analysis run it just produced."""
     run_record = SimpleNamespace(id=uuid4())
     analysis_run = AnalysisRun(
         id=uuid4(),
@@ -1749,7 +1695,6 @@ def test_recompute_run_derived_metrics_labels_units_from_its_own_run(monkeypatch
 
 
 def test_recompute_run_derived_metrics_returns_created_versions(monkeypatch):
-    """Recompute endpoint should delegate to derived service and return new rows."""
     run_record = SimpleNamespace(id=uuid4())
     analysis_run = AnalysisRun(
         id=uuid4(),

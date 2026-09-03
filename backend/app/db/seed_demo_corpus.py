@@ -1,56 +1,10 @@
-"""Seed the ``Demo Lab`` workspace with the synthetic demo corpus.
+"""Seed the ``Demo Lab`` workspace with the synthetic demo corpus, from a checkout.
 
-Run this from a checkout on the operator's machine, straight after
-``bootstrap_admin``. It is one command that does two things, because neither
-half can do the other's job:
-
-* The workspace row and the membership are written **in the container**, over
-  ``ssh`` — there is no workspace-create endpoint, so ``app.db.ensure_demo_workspace``
-  writes them directly.
-* The ten CSVs are uploaded **over HTTPS** to the public deployment, through the
-  real ``POST /api/upload`` pipeline, so parsing, ingestion, and provenance run
-  exactly as they do for a signed-in user.
-
-The uploads run from here rather than from inside the container because
-``sample-data/`` is deliberately excluded from the production image
-(``backend/.dockerignore``); the files exist only in a checkout. Everything the
-uploader needs is in the standard library, so no dependency is added for it.
-
-Usage — one invocation, prompts for the bootstrap administrator's credentials::
-
-    cd backend && uv run python -m app.db.seed_demo_corpus
-
-Useful flags: ``--base-url`` (default ``https://beta.fermplot.com``),
-``--ssh-host`` / ``--deploy-dir`` / ``--compose`` for the container hop, and
-``--skip-workspace`` when the workspace already exists and only the uploads
-need re-running. Re-running the whole command is safe: the workspace is
-adopted rather than recreated, and files whose run is already present are
-skipped.
-
-Profiles
---------
-
-``--profile qa`` (the default) is everything above: ten curated v2 CSVs pushed
-over HTTPS.
-
-``--profile company-full`` seeds the 1,000-run company-history corpus instead,
-and takes a different route because that corpus is ~70 MB and 6.2 M
-measurements — far more than the upload endpoint's rate limit should ever see.
-It:
-
-1. generates ``backend/generated-data/company_history_1k/`` here if it is
-   missing (``scripts.synth_data`` only exists in a checkout, never in the
-   image), refusing to write anywhere git does not ignore;
-2. ``rsync``s it to ``<ssh-host>:/srv/fermplot/corpus/company_history_1k/``,
-   which ``docker-compose.prod.yml`` bind-mounts read-only at ``/corpus``;
-3. starts ``python -m app.db.load_demo_corpus`` **detached** in the backend
-   container, writing to a log on the host, and tails that log until it exits.
-
-Step 3 takes hours, so it deliberately outlives the ``ssh`` session: if this
-command is interrupted the load keeps going, and re-running it either follows
-the running load's log or resumes from the ``corpus_loads`` ledger. Two
-prerequisites are the container's to enforce, and it names both: the workspace
-must exist and be active, and the global metric catalog must be seeded.
+The workspace row is written in the container over ``ssh``. ``--profile qa``
+(default) then uploads ten v2 CSVs over HTTPS through ``POST /api/upload``;
+``--profile company-full`` generates the 1,000-run corpus, copies it to the
+deploy host, and runs ``app.db.load_demo_corpus`` detached in the container.
+Re-running is safe: the workspace is adopted and already-loaded runs are skipped.
 """
 
 from __future__ import annotations
@@ -85,13 +39,10 @@ DEFAULT_COMPOSE = (
 )
 EMAIL_ENV = "DEMO_SEED_EMAIL"
 BOOTSTRAP_EMAIL_ENV = "BOOTSTRAP_ADMIN_EMAIL"
-# Only an explicit DEMO_SEED_PASSWORD is honoured. Falling back to
-# BOOTSTRAP_ADMIN_PASSWORD would let a shell variable left over from the
-# bootstrap step sign in without the operator noticing which account was used.
+# No BOOTSTRAP_ADMIN_PASSWORD fallback: a variable left over from the bootstrap
+# step would sign in as the wrong account without the operator noticing.
 PASSWORD_ENV = "DEMO_SEED_PASSWORD"
 
-# Relative to ``backend/sample-data/v2``. All synthetic; the sibling
-# ``.truth.json`` fixtures are analysis expectations, not uploads.
 CORPUS_FILES: tuple[str, ...] = (
     "qa/run_1001_clean.csv",
     "qa/run_1002_do_probe_spike.csv",
@@ -105,9 +56,7 @@ CORPUS_FILES: tuple[str, ...] = (
     "comparison_screen/run_2003_comparison_run_03.csv",
 )
 
-# RATE_LIMIT_UPLOAD defaults to 5/minute, so ten files cannot go straight
-# through. Pacing keeps the run under the budget; the 429 handler is what makes
-# it correct when the deployment configures a tighter one.
+# RATE_LIMIT_UPLOAD defaults to 5/minute; pacing keeps ten uploads under it.
 DEFAULT_PACE_SECONDS = 13.0
 DEFAULT_RETRY_AFTER_SECONDS = 60.0
 MAX_RATE_LIMIT_RETRIES = 4
@@ -116,24 +65,16 @@ RUN_PAGE_LIMIT = 200
 QA_PROFILE = "qa"
 COMPANY_FULL_PROFILE = "company-full"
 PROFILES = (QA_PROFILE, COMPANY_FULL_PROFILE)
-# The one generated corpus this command knows how to ship. Named here rather
-# than taken from a flag so the host path, the container path, and the log file
-# cannot drift apart.
 FULL_CORPUS_NAME = "company_history_1k"
 # Host side of docker-compose.prod.yml's `/corpus:ro` bind.
 DEFAULT_CORPUS_HOST_DIR = "/srv/fermplot/corpus"
 CONTAINER_CORPUS_DIR = "/corpus"
-# macOS ships openrsync, which trips over some trees; Homebrew's is the one to
-# use when it is installed. Both are called the same way.
+# macOS's bundled openrsync fails on some trees; Homebrew's rsync is used when present.
 HOMEBREW_RSYNC = Path("/opt/homebrew/bin/rsync")
-# The load is detached on the host, so these bound how long this command follows
-# it - not how long it may take. Interrupting the tail never stops the load.
-# 1,000 runs measured ~3 h on an M-series Mac; a t4g.medium is slower, so the
-# follow window is generous rather than a guess at the real duration.
+# Bounds how long this command follows the detached load, not how long the load
+# may take; a 1,000-run load measured ~3 h on an M-series Mac and a t4g.medium is slower.
 DEFAULT_LOAD_POLL_SECONDS = 20.0
 DEFAULT_LOAD_TIMEOUT_SECONDS = 12 * 60 * 60
-# Emitted by the poll command after the log lines, so one round trip returns
-# both the new output and whether the load has finished.
 STATUS_MARKER = "__fermplot_load_status__"
 
 
@@ -143,13 +84,7 @@ class DemoCorpusError(RuntimeError):
 
 @dataclass(frozen=True)
 class Response:
-    """One HTTP response, decoupled from the transport that produced it.
-
-    Attributes:
-        status: HTTP status code, including error statuses.
-        headers: Response headers, looked up case-insensitively by ``header``.
-        body: Raw response body.
-    """
+    """One HTTP response, decoupled from the transport that produced it."""
 
     status: int
     headers: Mapping[str, str]
@@ -167,8 +102,7 @@ class Response:
         """Decode the body as JSON.
 
         Raises:
-            DemoCorpusError: If the body is not JSON, which in practice means a
-                proxy answered instead of the API.
+            DemoCorpusError: If the body is not JSON.
         """
         try:
             return json.loads(self.body.decode("utf-8"))
@@ -202,23 +136,15 @@ USER_AGENT = "fermplot-seed-demo-corpus/1 (+https://github.com/sophieships/fermp
 
 
 class UrllibTransport:
-    """Standard-library transport with a cookie jar for the session cookies.
-
-    ``POST /api/auth/login`` answers with httpOnly cookies and no token in the
-    body, so the jar *is* the credential store. It is never printed and never
-    leaves this process.
-    """
+    """Standard-library transport whose cookie jar holds the session cookies."""
 
     def __init__(self) -> None:
         self._opener = urllib.request.build_opener(
             urllib.request.HTTPSHandler(context=ssl.create_default_context()),
             urllib.request.HTTPCookieProcessor(CookieJar()),
         )
-        # Cloudflare's Browser Integrity Check fronts beta.fermplot.com and
-        # rejects urllib's default ``Python-urllib/x.y`` agent outright with a
-        # 403 ("blocked access based on your browser's signature") before the
-        # request reaches the origin. A descriptive agent passes, and names the
-        # tool in the access log.
+        # Cloudflare's Browser Integrity Check answers urllib's default
+        # ``Python-urllib/x.y`` agent with a 403 before the request reaches the origin.
         self._opener.addheaders = [("User-Agent", USER_AGENT)]
 
     def send(
@@ -249,10 +175,6 @@ class UrllibTransport:
 def encode_multipart(filename: str, content: bytes) -> tuple[str, bytes]:
     """Encode one CSV as the ``file`` part of a multipart upload body.
 
-    Args:
-        filename: Name the server records for the upload; it becomes the run name.
-        content: Raw file bytes.
-
     Returns:
         The ``Content-Type`` header value and the encoded body.
     """
@@ -275,11 +197,7 @@ def encode_multipart(filename: str, content: bytes) -> tuple[str, bytes]:
 
 
 def retry_after_seconds(response: Response, default: float = DEFAULT_RETRY_AFTER_SECONDS) -> float:
-    """Return how long a 429 asked the client to wait.
-
-    Only the delta-seconds form is read; an HTTP-date ``Retry-After`` falls back
-    to the default rather than being misread as a tiny delay.
-    """
+    """Return how long a 429 asked the client to wait; HTTP-date forms fall back to the default."""
     raw = response.header("Retry-After")
     if raw is None:
         return default
@@ -294,8 +212,7 @@ def corpus_paths(sample_data_root: Path, names: Sequence[str] = CORPUS_FILES) ->
     """Resolve the corpus file names under a sample-data root.
 
     Raises:
-        DemoCorpusError: If any file is missing, naming all of them at once so
-            a wrong ``--sample-data`` is one error rather than ten.
+        DemoCorpusError: If any file is missing.
     """
     paths = [sample_data_root / name for name in names]
     missing = [str(path) for path in paths if not path.is_file()]
@@ -323,17 +240,10 @@ class DemoSeedApi:
         return f"{self._base_url}{path}"
 
     def login(self, email: str, password: str) -> list[dict[str, Any]]:
-        """Sign in and return the workspaces the account can reach.
-
-        No ``Origin`` header is sent, which is what makes this an API client
-        rather than a browsing context to the CSRF check on the auth routes.
-
-        Returns:
-            The ``workspaces`` list from the principal payload.
+        """Sign in and return the ``workspaces`` list from the principal payload.
 
         Raises:
-            DemoCorpusError: If sign-in was refused. The submitted password is
-                never included in the message.
+            DemoCorpusError: If sign-in was refused.
         """
         body = json.dumps({"email": email, "password": password}).encode("utf-8")
         response = self._transport.send(
@@ -351,9 +261,6 @@ class DemoSeedApi:
 
     def run_names(self, workspace_id: str) -> set[str]:
         """Return the names of the runs already in a workspace.
-
-        A run created by upload is named after the file's stem, so this is how
-        a re-run tells an already-seeded file from a new one.
 
         Raises:
             DemoCorpusError: If the listing was refused.
@@ -389,8 +296,7 @@ def select_workspace(workspaces: Iterable[Mapping[str, Any]], slug: str) -> str:
     """Return the ID of the workspace with a given slug.
 
     Raises:
-        DemoCorpusError: If the account cannot reach that workspace, which means
-            the container-side step did not run or granted a different account.
+        DemoCorpusError: If the account cannot reach that workspace.
     """
     for workspace in workspaces:
         if workspace.get("slug") == slug:
@@ -404,13 +310,7 @@ def select_workspace(workspaces: Iterable[Mapping[str, Any]], slug: str) -> str:
 
 @dataclass
 class UploadOutcome:
-    """What happened to one corpus file.
-
-    Attributes:
-        name: The run name the file seeds, i.e. its stem.
-        state: One of ``uploaded``, ``duplicate``, ``present``, ``failed``.
-        detail: A short printable note; empty when there is nothing to add.
-    """
+    """What happened to one corpus file; ``state`` is uploaded, duplicate, present or failed."""
 
     name: str
     state: str
@@ -448,8 +348,6 @@ def _upload_with_retry(
         if response.status not in (200, 201):
             return UploadOutcome(name, "failed", f"HTTP {response.status}: {response.detail()}")
         payload = response.json()
-        # A duplicate short-circuit is a 200 with is_duplicate set and no
-        # file_id: the run is already seeded, which is the outcome we want.
         state = "duplicate" if payload.get("is_duplicate") else "uploaded"
         return UploadOutcome(name, state, f"run_id={payload.get('run_id')}")
     raise AssertionError("unreachable: the retry loop always returns")
@@ -464,13 +362,6 @@ def seed_uploads(
     pace_seconds: float = DEFAULT_PACE_SECONDS,
 ) -> list[UploadOutcome]:
     """Upload every corpus file that is not already a run in the workspace.
-
-    Args:
-        api: The signed-in API client.
-        workspace_id: The demo workspace to upload into.
-        paths: Corpus files, in the order they should appear.
-        sleep: Injected for tests; the real one is ``time.sleep``.
-        pace_seconds: Delay between uploads, to stay inside the upload budget.
 
     Returns:
         One outcome per file, in the same order.
@@ -494,13 +385,7 @@ def seed_uploads(
 
 @dataclass(frozen=True)
 class RemoteTarget:
-    """Where the container-side step runs.
-
-    Attributes:
-        ssh_host: SSH destination or alias for the deployment host.
-        deploy_dir: Directory on that host holding the compose files.
-        compose: The compose invocation, used verbatim on the remote shell.
-    """
+    """Where the container-side step runs; ``compose`` is used verbatim on the remote shell."""
 
     ssh_host: str = DEFAULT_SSH_HOST
     deploy_dir: str = DEFAULT_DEPLOY_DIR
@@ -508,12 +393,7 @@ class RemoteTarget:
 
 
 def remote_workspace_command(email: str, slug: str, target: RemoteTarget) -> list[str]:
-    """Build the ``ssh`` argv that creates the workspace inside the container.
-
-    ``compose`` is inserted verbatim because it is an operator-supplied command
-    line; the values that come from the run — the directory, the address, the
-    slug — are quoted.
-    """
+    """Build the ``ssh`` argv that creates the workspace inside the container."""
     remote = (
         f"cd {shlex.quote(target.deploy_dir)} && {target.compose} exec -T backend "
         f"python -m app.db.ensure_demo_workspace --email {shlex.quote(email)} "
@@ -532,8 +412,7 @@ def ensure_remote_workspace(
     """Run the container-side workspace step over ``ssh``.
 
     Raises:
-        DemoCorpusError: If ``ssh`` or the remote command failed. The remote
-            command prints its own diagnosis, so nothing is re-wrapped here.
+        DemoCorpusError: If ``ssh`` or the remote command failed.
     """
     argv = remote_workspace_command(email, slug, target)
     print(f"Ensuring workspace {slug!r} on {target.ssh_host} ...")
@@ -551,22 +430,14 @@ def generated_corpus_dir(corpus_name: str = FULL_CORPUS_NAME) -> Path:
 
 
 def ensure_local_corpus(corpus_dir: Path) -> Path:
-    """Generate the company-history corpus here if it is not already generated.
-
-    The generator lives under ``backend/scripts``, which the production image
-    excludes, so this only ever works from a checkout — which is exactly where
-    this command runs. Generation is deterministic, so an existing directory
-    with a manifest is left alone.
-
-    Args:
-        corpus_dir: Where the corpus lives, normally ``generated_corpus_dir()``.
+    """Generate the company-history corpus into ``corpus_dir`` unless a manifest is already there.
 
     Returns:
         The corpus manifest path.
 
     Raises:
-        DemoCorpusError: If the generator is not importable, or it refuses to
-            write because the output path is not ignored by git.
+        DemoCorpusError: If the generator is not importable (it ships only in a
+            checkout) or the output path is not ignored by git.
     """
     manifest = corpus_dir / "manifest.jsonl"
     if manifest.is_file():
@@ -583,8 +454,6 @@ def ensure_local_corpus(corpus_dir: Path) -> Path:
             f"(cd backend && uv run python -m app.db.seed_demo_corpus): {exc}"
         ) from None
     try:
-        # Guards the directory actually being written, so --corpus-dir cannot
-        # drop 70 MB of generated CSVs into a tracked path.
         _require_ignored_full_corpus_path(corpus_dir)
     except RuntimeError as exc:
         raise DemoCorpusError(str(exc)) from None
@@ -602,11 +471,9 @@ def corpus_copy_command(
     *,
     rsync: Path = HOMEBREW_RSYNC,
 ) -> list[str]:
-    """Build the argv that copies a corpus directory onto the deploy host.
+    """Build the rsync (or ``scp -r``) argv that copies a corpus directory onto the deploy host.
 
-    ``rsync`` is preferred because a re-run then transfers only what changed;
-    ``scp -r`` is the fallback for a machine without it and re-sends everything.
-    The trailing slash on the source is what puts the *contents* under
+    The trailing slash on the source puts the directory's contents under
     ``remote_dir`` rather than nesting another directory inside it.
     """
     destination = f"{target.ssh_host}:{remote_dir}/"
@@ -625,22 +492,14 @@ def push_corpus(
     corpus_name: str = FULL_CORPUS_NAME,
     runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
 ) -> str:
-    """Create the remote corpus directory and copy the corpus into it.
-
-    Args:
-        corpus_dir: The local corpus directory, manifest included.
-        target: Where to copy it.
-        corpus_host_dir: Host side of the container's ``/corpus`` bind mount.
-        corpus_name: Directory name under it.
-        runner: Injected for tests; the real one is ``subprocess.run``.
+    """Create ``corpus_host_dir/corpus_name`` on the deploy host and copy the corpus into it.
 
     Returns:
         The remote directory the corpus now lives in.
 
     Raises:
-        DemoCorpusError: If the directory could not be created — most often
-            because it is root-owned, which the runbook's ``chown`` step is for
-            — or the copy failed.
+        DemoCorpusError: If the directory could not be created (usually
+            root-owned; the runbook's ``chown`` step) or the copy failed.
     """
     remote_dir = f"{corpus_host_dir.rstrip('/')}/{corpus_name}"
     print(f"Copying {corpus_dir} to {target.ssh_host}:{remote_dir} ...")
@@ -671,12 +530,10 @@ def remote_load_start_command(
     manifest: str,
     log_path: str,
 ) -> list[str]:
-    """Build the ``ssh`` argv that starts the container load and returns at once.
+    """Build the ``ssh`` argv that starts the container load under ``setsid`` and returns at once.
 
-    The load runs for hours, so it is put in its own session with ``setsid``:
-    the ``ssh`` connection dropping, or this command being interrupted, must not
-    kill it. Its exit status lands in a sibling ``.status`` file, which is how
-    the poller tells "still running" from "finished".
+    The load's exit status lands in a sibling ``.status`` file, which is how the
+    poller tells "still running" from "finished".
     """
     inner = (
         f"{target.compose} exec -T backend python -m app.db.load_demo_corpus "
@@ -685,9 +542,9 @@ def remote_load_start_command(
     )
     status_path = f"{log_path}.status"
     detached = shlex.quote(f"{inner}; echo $? > {shlex.quote(status_path)}")
-    # The `{ ... & }` group is what keeps `&&` binding to the whole chain: an
-    # unbraced trailing `&` would background `cd && rm && setsid` together and
-    # this command would report success even when the deploy directory is gone.
+    # The `{ ... & }` group keeps `&&` binding to the whole chain; a bare trailing
+    # `&` would background `cd && rm && setsid` together and report success with
+    # the deploy directory missing.
     remote = (
         f"cd {shlex.quote(target.deploy_dir)} && "
         f"rm -f {shlex.quote(log_path)} {shlex.quote(status_path)} && "
@@ -698,12 +555,7 @@ def remote_load_start_command(
 
 
 def remote_load_probe_command(target: RemoteTarget) -> list[str]:
-    """Build the ``ssh`` argv that reports whether a load is already running.
-
-    Two concurrent loads would serialize on the workspace advisory lock rather
-    than corrupt anything, but the second would sit there looking hung, so this
-    command follows the running one instead of starting a rival.
-    """
+    """Build the ``ssh`` argv that reports whether a load is already running."""
     remote = (
         "if pgrep -f 'app[.]db[.]load_demo_corpus' >/dev/null 2>&1; "
         "then echo running; else echo idle; fi"
@@ -747,21 +599,10 @@ def follow_remote_load(
 ) -> int:
     """Tail a detached load's log until it exits, and return its exit status.
 
-    Args:
-        target: The deploy host.
-        log_path: The log the detached load writes to.
-        runner: Injected for tests; the real one is ``subprocess.run``.
-        sleep: Injected for tests.
-        clock: Injected for tests; monotonic seconds.
-        poll_seconds: Delay between polls.
-        timeout_seconds: How long to *follow*, not how long the load may take.
-
-    Returns:
-        The load's exit status.
+    ``timeout_seconds`` bounds how long to follow, not how long the load may take.
 
     Raises:
-        DemoCorpusError: If following timed out. The load is still running on
-            the host; the message says how to watch or resume it.
+        DemoCorpusError: If following timed out; the load keeps running on the host.
     """
     deadline = clock() + timeout_seconds
     next_line = 1
@@ -802,21 +643,11 @@ def load_remote_corpus(
 ) -> None:
     """Start the container-side load, then follow it to completion.
 
-    Args:
-        target: The deploy host.
-        slug: Workspace to load into.
-        actor: Label recorded on every generated record.
-        remote_dir: Host directory the corpus was copied to; only its basename
-            reaches the container, under ``/corpus``.
-        corpus_host_dir: Host side of the ``/corpus`` bind, used to place the log.
-        corpus_name: Corpus directory name, used to name the log.
-        runner: Injected for tests.
-        follow: Injected for tests; tails the log.
-        timeout_seconds: How long to follow before handing the operator the log.
+    Only ``remote_dir``'s basename reaches the container, under ``/corpus``;
+    ``timeout_seconds`` bounds how long to follow before handing over the log.
 
     Raises:
-        DemoCorpusError: If the load could not be started, or it exited
-            non-zero. The ledger is resumable either way.
+        DemoCorpusError: If the load could not be started or exited non-zero.
     """
     manifest = f"{CONTAINER_CORPUS_DIR}/{Path(remote_dir).name}/manifest.jsonl"
     log_path = f"{corpus_host_dir.rstrip('/')}/load-{corpus_name}.log"
@@ -1009,8 +840,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     if args.profile == COMPANY_FULL_PROFILE:
         try:
-            # No password: this profile never signs in to the API, so asking for
-            # one would be a prompt with nothing behind it.
             if not args.skip_workspace:
                 ensure_remote_workspace(
                     _resolve_email(args.email), args.workspace_slug, args.target

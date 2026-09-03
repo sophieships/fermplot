@@ -267,7 +267,6 @@ def _temporary_app_role(audit_db: AuditDbHarness):
 
 @requires_guarded_postgres
 def test_log_event_creates_audit_log_row(audit_db):
-    """Should persist a basic audit event and request context."""
     with audit_db() as db:
         request = _make_request()
         log_event(
@@ -293,7 +292,6 @@ def test_log_event_creates_audit_log_row(audit_db):
 
 @requires_guarded_postgres
 def test_log_event_truncates_large_payloads(audit_db):
-    """Should replace oversized JSON payloads with a truncation marker."""
     oversized = {"payload": "x" * (11 * 1024)}
 
     with audit_db() as db:
@@ -316,7 +314,6 @@ def test_log_event_truncates_large_payloads(audit_db):
 
 
 def test_log_event_handles_db_error_gracefully_when_not_strict():
-    """Should swallow audit flush failures when AUDIT_STRICT is disabled."""
 
     @contextmanager
     def _nested():
@@ -355,7 +352,6 @@ def test_log_event_handles_db_error_gracefully_when_not_strict():
 
 
 def test_log_event_raises_on_db_error_when_strict():
-    """Should propagate SQLAlchemyError when AUDIT_STRICT is enabled."""
 
     @contextmanager
     def _nested():
@@ -386,7 +382,6 @@ def test_log_event_raises_on_db_error_when_strict():
 
 
 def test_log_event_warns_for_unsupported_db_object_when_not_strict():
-    """Should skip audit writes when the db object cannot stage inserts."""
 
     class UnsupportedDb:
         pass
@@ -412,7 +407,6 @@ def test_log_event_warns_for_unsupported_db_object_when_not_strict():
 
 
 def test_log_event_raises_for_unsupported_db_object_when_strict():
-    """Should raise RuntimeError for unsupported db when AUDIT_STRICT is enabled."""
 
     class UnsupportedDb:
         pass
@@ -430,7 +424,6 @@ def test_log_event_raises_for_unsupported_db_object_when_strict():
 
 
 def test_log_event_handles_payload_serialization_error_when_not_strict():
-    """Should log and return when payload serialization fails in non-strict mode."""
 
     class UnserializableStr:
         def __str__(self):
@@ -458,7 +451,6 @@ def test_log_event_handles_payload_serialization_error_when_not_strict():
 
 
 def test_log_event_raises_on_payload_serialization_error_when_strict():
-    """Should raise when payload serialization fails in strict mode."""
 
     class UnserializableStr:
         def __str__(self):
@@ -478,7 +470,6 @@ def test_log_event_raises_on_payload_serialization_error_when_strict():
 
 
 def test_log_event_catches_unexpected_error_in_write_path_when_not_strict():
-    """Should log and return when insert execution raises a non-SQLAlchemy error."""
     db = _ExecuteAuditDb(execute_error=TypeError("unexpected column type"))
 
     with pytest.MonkeyPatch.context() as monkeypatch:
@@ -498,7 +489,6 @@ def test_log_event_catches_unexpected_error_in_write_path_when_not_strict():
 
 
 def test_log_event_raises_unexpected_error_in_write_path_when_strict():
-    """Should re-raise non-SQLAlchemy errors from write path in strict mode."""
     db = _ExecuteAuditDb(execute_error=TypeError("unexpected column type"))
 
     with pytest.MonkeyPatch.context() as monkeypatch:
@@ -513,13 +503,9 @@ def test_log_event_raises_unexpected_error_in_write_path_when_strict():
             )
 
 
-# ------------------------------------------------------------------
-# log_event return value contract
-# ------------------------------------------------------------------
 
 
 def test_log_event_returns_false_on_db_error_when_not_strict():
-    """Should return False when flush fails in non-strict mode."""
 
     @contextmanager
     def _nested():
@@ -552,7 +538,6 @@ def test_log_event_returns_false_on_db_error_when_not_strict():
 
 
 def test_log_event_returns_false_for_unsupported_db_when_not_strict():
-    """Should return False when db object cannot stage inserts."""
 
     class UnsupportedDb:
         pass
@@ -572,7 +557,6 @@ def test_log_event_returns_false_for_unsupported_db_when_not_strict():
 
 
 def test_log_event_returns_false_on_payload_serialization_error_when_not_strict():
-    """Should return False when payload serialization fails."""
 
     class UnserializableStr:
         def __str__(self):
@@ -594,7 +578,6 @@ def test_log_event_returns_false_on_payload_serialization_error_when_not_strict(
 
 
 def test_log_event_returns_false_on_unexpected_write_error_when_not_strict():
-    """Should return False when insert execution raises a non-SQLAlchemy error."""
     db = _ExecuteAuditDb(execute_error=TypeError("unexpected column type"))
 
     with pytest.MonkeyPatch.context() as monkeypatch:
@@ -611,7 +594,6 @@ def test_log_event_returns_false_on_unexpected_write_error_when_not_strict():
 
 
 def test_log_event_returns_true_on_success():
-    """Should return True when audit row is staged successfully."""
     db = _ExecuteAuditDb()
 
     result = log_event(
@@ -626,7 +608,6 @@ def test_log_event_returns_true_on_success():
 
 
 def test_warn_if_audit_not_staged_logs_structured_warning():
-    """Should log dropped audit rows with target and operation context."""
     with patch.object(audit_module.logger, "warning") as mock_warning:
         warn_if_audit_not_staged(
             False,
@@ -645,7 +626,6 @@ def test_warn_if_audit_not_staged_logs_structured_warning():
 
 
 def test_warn_if_audit_not_staged_ignores_success():
-    """Should stay quiet when the audit event was staged or mocked out."""
     with patch.object(audit_module.logger, "warning") as mock_warning:
         warn_if_audit_not_staged(
             True,
@@ -665,9 +645,6 @@ def test_warn_if_audit_not_staged_ignores_success():
     mock_warning.assert_not_called()
 
 
-# ------------------------------------------------------------------
-# AuditLogEntry field constraint rejections
-# ------------------------------------------------------------------
 
 _VALID_ENTRY_KWARGS = {
     "id": 1,
@@ -681,7 +658,6 @@ _VALID_ENTRY_KWARGS = {
 
 
 def test_audit_log_entry_rejects_zero_id():
-    """Should reject id=0 due to ge=1 constraint."""
     from app.schemas.audit import AuditLogEntry
 
     with pytest.raises(ValidationError):
@@ -689,7 +665,6 @@ def test_audit_log_entry_rejects_zero_id():
 
 
 def test_audit_log_entry_rejects_empty_actor():
-    """Should reject empty actor string due to min_length=1."""
     from app.schemas.audit import AuditLogEntry
 
     with pytest.raises(ValidationError):
@@ -697,37 +672,29 @@ def test_audit_log_entry_rejects_empty_actor():
 
 
 def test_audit_log_entry_rejects_empty_target_type():
-    """Should reject empty target_type string due to min_length=1."""
     with pytest.raises(ValidationError):
         AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "target_type": ""})
 
 
 def test_audit_log_entry_rejects_unknown_target_type():
-    """Should reject target types outside the audit TargetType enum."""
     with pytest.raises(ValidationError):
         AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "target_type": "unknown_target"})
 
 
 def test_audit_log_entry_rejects_empty_target_id():
-    """Should reject empty target_id strings when an ID is present."""
     with pytest.raises(ValidationError):
         AuditLogEntry(**{**_VALID_ENTRY_KWARGS, "target_id": ""})
 
 
-# ------------------------------------------------------------------
-# AuditLogVerifyResponse validator
-# ------------------------------------------------------------------
 
 
 def test_verify_response_rejects_invalid_with_no_checked_and_no_break():
-    """Should reject valid=False with broken_at_id=None."""
     with pytest.raises(ValidationError, match="broken_at_id must be set"):
         AuditLogVerifyResponse(valid=False, checked=None, broken_at_id=None)
 
 
 @pytest.mark.parametrize("field_name", ["first_id", "last_id", "broken_at_id"])
 def test_verify_response_rejects_zero_row_ids(field_name: str):
-    """Should reject zero for ID fields since audit IDs start at 1."""
     kwargs = {"valid": False, "checked": 1, "broken_at_id": 1}
     kwargs[field_name] = 0
     with pytest.raises(ValidationError):
@@ -736,7 +703,6 @@ def test_verify_response_rejects_zero_row_ids(field_name: str):
 
 @requires_guarded_postgres
 def test_get_audit_logs_requires_admin_role(audit_db):
-    """Should reject non-admin callers."""
     with audit_db() as db:
         with pytest.raises(HTTPException) as exc_info:
             get_audit_logs(
@@ -759,7 +725,6 @@ def test_get_audit_logs_requires_admin_role(audit_db):
 
 @requires_guarded_postgres
 def test_get_audit_logs_returns_paginated_results(audit_db):
-    """Should return ordered results with pagination metadata."""
     base_time = datetime.now(timezone.utc).replace(day=10, hour=8, minute=0, second=0)
 
     with audit_db() as db:
@@ -800,7 +765,6 @@ def test_get_audit_logs_returns_paginated_results(audit_db):
 
 @requires_guarded_postgres
 def test_get_audit_logs_filters_by_actor(audit_db):
-    """Should filter rows by exact actor match."""
     with audit_db() as db:
         _insert_audit_log(db, actor="filter-me", target_id="1")
         _insert_audit_log(db, actor="someone-else", target_id="2")
@@ -826,7 +790,6 @@ def test_get_audit_logs_filters_by_actor(audit_db):
 
 @requires_guarded_postgres
 def test_get_audit_logs_filters_by_action(audit_db):
-    """Should filter rows by exact action match."""
     with audit_db() as db:
         _insert_audit_log(db, action="create", target_id="1")
         _insert_audit_log(db, action="update", target_id="2")
@@ -851,7 +814,6 @@ def test_get_audit_logs_filters_by_action(audit_db):
 
 
 def test_audit_action_rejects_invalid_values():
-    """Should reject invalid action strings at the enum level (FastAPI returns 422)."""
     assert AuditAction("create") == AuditAction.CREATE
     with pytest.raises(ValueError):
         AuditAction("bogus")
@@ -876,25 +838,18 @@ def _check_constraint_values(database_url: str, constraint: str) -> set[str]:
 
 @pytest.mark.integration
 def test_audit_action_check_matches_enum_values(guarded_database):
-    """The database CHECK at head must admit exactly the AuditAction members.
-
-    Read from the migrated database rather than the frozen baseline file, so an
-    appended revision that widens the constraint is compared against the enum it
-    ships with instead of against the immutable 2026-08-27 definition.
-    """
+    """Read from the migrated database, not the frozen baseline, so appended revisions count."""
     values = _check_constraint_values(guarded_database.database_url, "audit_logs_action_check")
     assert values == {action.value for action in AuditAction}
 
 
 @pytest.mark.integration
 def test_audit_target_type_check_matches_enum_values(guarded_database):
-    """The database CHECK at head must admit exactly the TargetType members."""
     values = _check_constraint_values(guarded_database.database_url, "audit_logs_target_type_check")
     assert values == {target.value for target in TargetType}
 
 
 def test_get_audit_logs_rejects_invalid_action_over_http():
-    """Should let FastAPI return 422 for invalid action query values."""
     with _audit_validation_client() as client:
         response = client.get("/api/audit-logs?action=bogus")
 
@@ -902,7 +857,6 @@ def test_get_audit_logs_rejects_invalid_action_over_http():
 
 
 def test_get_audit_logs_rejects_invalid_target_type_over_http():
-    """Should let FastAPI return 422 for invalid target_type query values."""
     with _audit_validation_client() as client:
         response = client.get("/api/audit-logs?target_type=bogus")
 
@@ -911,7 +865,6 @@ def test_get_audit_logs_rejects_invalid_target_type_over_http():
 
 @requires_guarded_postgres
 def test_get_audit_logs_filters_by_target_type(audit_db):
-    """Should filter rows by exact target type match."""
     with audit_db() as db:
         _insert_audit_log(db, target_type="metric", target_id="1")
         _insert_audit_log(db, target_type="upload", target_id="2")
@@ -937,7 +890,6 @@ def test_get_audit_logs_filters_by_target_type(audit_db):
 
 @requires_guarded_postgres
 def test_get_audit_logs_filters_by_date_range(audit_db):
-    """Should return only rows inside the requested datetime window."""
     base_time = datetime.now(timezone.utc).replace(day=12, hour=9, minute=0, second=0)
 
     with audit_db() as db:
@@ -966,7 +918,6 @@ def test_get_audit_logs_filters_by_date_range(audit_db):
 @requires_guarded_postgres
 @pytest.mark.asyncio
 async def test_get_audit_logs_csv_export(audit_db):
-    """Should stream CSV output when requested."""
     with audit_db() as db:
         _insert_audit_log(
             db,
@@ -999,7 +950,6 @@ async def test_get_audit_logs_csv_export(audit_db):
 
 @requires_guarded_postgres
 def test_verify_returns_valid_for_untampered_chain(audit_db):
-    """Should validate a healthy hash chain."""
     with audit_db() as db:
         first = _insert_audit_log(db, target_id="1")
         second = _insert_audit_log(db, target_id="2")
@@ -1020,7 +970,6 @@ def test_verify_returns_valid_for_untampered_chain(audit_db):
 
 @requires_guarded_postgres
 def test_verify_returns_valid_for_empty_table(audit_db):
-    """Should treat an empty audit table as a valid chain."""
     with audit_db() as db:
         result = verify_audit_logs(
             request=_make_request("/api/audit-logs/verify", client_ip="127.0.0.12"),
@@ -1037,7 +986,6 @@ def test_verify_returns_valid_for_empty_table(audit_db):
 
 
 def test_verify_returns_500_when_verification_query_fails():
-    """Should surface verification infrastructure failures as HTTP 500 errors."""
 
     class BrokenSession:
         def execute(self, *args, **kwargs):
@@ -1061,7 +1009,6 @@ def test_verify_returns_500_when_verification_query_fails():
 
 
 def test_verification_error_detail_generic_fallback():
-    """Should include exception class name in generic error message."""
     exc = SQLAlchemyError("some unrelated database error")
     detail = _verification_error_detail(exc)
     assert "verification query failed" in detail.lower()
@@ -1072,7 +1019,6 @@ def test_verification_error_detail_generic_fallback():
 @requires_guarded_postgres
 @pytest.mark.acceptance
 def test_verify_detects_tampered_payload(audit_db):
-    """Should detect row payload updates that invalidate the stored hash."""
     with audit_db() as db:
         _insert_audit_log(db, target_id="1", after_json={"status": "a"})
         tampered = _insert_audit_log(db, target_id="2", after_json={"status": "b"})
@@ -1105,7 +1051,6 @@ def test_verify_detects_tampered_payload(audit_db):
 
 @requires_guarded_postgres
 def test_verify_detects_broken_prev_hash_link(audit_db):
-    """Should detect when a row points at the wrong previous hash."""
     with audit_db() as db:
         first = _insert_audit_log(db, target_id="1")
         _insert_audit_log(db, target_id="2")
@@ -1138,7 +1083,6 @@ def test_verify_detects_broken_prev_hash_link(audit_db):
 
 @requires_guarded_postgres
 def test_verify_supports_from_id(audit_db):
-    """Should verify a bounded suffix while checking the prior anchor hash."""
     with audit_db() as db:
         _insert_audit_log(db, target_id="1")
         second = _insert_audit_log(db, target_id="2")
@@ -1160,7 +1104,6 @@ def test_verify_supports_from_id(audit_db):
 
 @requires_guarded_postgres
 def test_verify_requires_admin_role(audit_db):
-    """Should reject non-admin callers for verification."""
     with audit_db() as db:
         _insert_audit_log(db, target_id="1")
 
@@ -1178,7 +1121,6 @@ def test_verify_requires_admin_role(audit_db):
 
 @requires_guarded_postgres
 def test_audit_log_row_hash_is_computed_on_insert(audit_db):
-    """Should let the trigger populate row_hash on insert."""
     with audit_db() as db:
         row = _insert_audit_log(db, target_id="hash-1")
 
@@ -1189,7 +1131,6 @@ def test_audit_log_row_hash_is_computed_on_insert(audit_db):
 
 @requires_guarded_postgres
 def test_audit_log_prev_hash_links_to_previous(audit_db):
-    """Should chain each new row to the immediately previous row hash."""
     with audit_db() as db:
         first = _insert_audit_log(db, target_id="hash-1")
         second = _insert_audit_log(db, target_id="hash-2")
@@ -1199,7 +1140,6 @@ def test_audit_log_prev_hash_links_to_previous(audit_db):
 
 @requires_guarded_postgres
 def test_audit_log_update_and_delete_fail_for_app_role(audit_db):
-    """Should enforce append-only permissions for the application role."""
     with audit_db() as db:
         row = _insert_audit_log(db, target_id="immutable-1")
 
@@ -1217,7 +1157,6 @@ def test_audit_log_update_and_delete_fail_for_app_role(audit_db):
 
 @requires_guarded_postgres
 def test_app_role_repair_keeps_audit_logs_append_only(audit_db):
-    """Should repair dev grants without allowing audit-log mutation."""
     with _temporary_app_role(audit_db) as app_role_dsn:
         with audit_db() as db:
             db.execute(
@@ -1245,35 +1184,29 @@ def test_app_role_repair_keeps_audit_logs_append_only(audit_db):
 
 
 def test_verify_response_rejects_impossible_valid_state():
-    """Should reject valid responses that also report a break location."""
     with pytest.raises(ValidationError, match="broken_at_id must be None"):
         AuditLogVerifyResponse(valid=True, broken_at_id=5)
 
 
 def test_verify_response_requires_break_location_for_invalid_rows():
-    """Should reject invalid responses that omit the broken row id."""
     with pytest.raises(ValidationError, match="broken_at_id must be set"):
         AuditLogVerifyResponse(valid=False, checked=1, broken_at_id=None)
 
 
 def test_verify_response_rejects_invalid_with_zero_checked_and_no_break():
-    """Should reject valid=False, checked=0, broken_at_id=None."""
     with pytest.raises(ValidationError, match="broken_at_id must be set"):
         AuditLogVerifyResponse(valid=False, checked=0, broken_at_id=None)
 
 
 def test_verify_response_accepts_invalid_with_zero_checked_and_break():
-    """Should accept valid=False, checked=0, broken_at_id=5."""
     resp = AuditLogVerifyResponse(valid=False, checked=0, broken_at_id=5)
     assert resp.broken_at_id == 5
 
 
 def test_audit_log_entry_validates_hash_format():
-    """Should reject row_hash values that are not 64-char lowercase hex."""
     from app.schemas.audit import AuditLogEntry
 
     valid_hash = "a" * 64
-    # Valid hash should pass
     entry = AuditLogEntry(
         id=1,
         event_time=datetime.now(),
@@ -1284,7 +1217,6 @@ def test_audit_log_entry_validates_hash_format():
     )
     assert entry.row_hash == valid_hash
 
-    # Wrong length
     with pytest.raises(ValidationError):
         AuditLogEntry(
             id=1,
@@ -1295,7 +1227,6 @@ def test_audit_log_entry_validates_hash_format():
             row_hash="abc",
         )
 
-    # Uppercase hex
     with pytest.raises(ValidationError):
         AuditLogEntry(
             id=1,
@@ -1306,12 +1237,10 @@ def test_audit_log_entry_validates_hash_format():
             row_hash="A" * 64,
         )
 
-    # None for prev_hash should be accepted
     assert entry.prev_hash is None
 
 
 def test_verify_response_validates_hash_format():
-    """Should reject expected_hash/actual_hash that are not 64-char hex."""
     valid_hash = "b" * 64
     resp = AuditLogVerifyResponse(
         valid=False,
@@ -1332,7 +1261,6 @@ def test_verify_response_validates_hash_format():
 
 
 def test_middleware_sets_request_context_and_header():
-    """Should attach request context to state and emit X-Request-ID."""
     app = FastAPI()
     app.add_middleware(AuditContextMiddleware)
 
@@ -1356,7 +1284,6 @@ def test_middleware_sets_request_context_and_header():
 
 
 def test_middleware_preserves_request_id_on_error_response():
-    """Should keep X-Request-ID on handled error responses."""
     app = FastAPI()
     app.add_middleware(AuditContextMiddleware)
 
@@ -1372,18 +1299,15 @@ def test_middleware_preserves_request_id_on_error_response():
 
 
 def test_middleware_catches_attribute_error_on_state():
-    """Should handle AttributeError gracefully when request.state is broken."""
     app = FastAPI()
     app.add_middleware(AuditContextMiddleware)
 
     @app.get("/ok")
     async def _ok(request: Request):
-        # If state population failed, request_id won't exist
         rid = getattr(request.state, "request_id", None)
         return JSONResponse({"has_request_id": rid is not None})
 
     with TestClient(app) as client:
-        # Normal request should work fine — middleware catches nothing
         response = client.get("/ok")
 
     assert response.status_code == 200
@@ -1392,7 +1316,6 @@ def test_middleware_catches_attribute_error_on_state():
 
 @requires_guarded_postgres
 def test_create_run_event_endpoint_writes_audit_log(audit_db):
-    """Should emit an audit row when a real mutating endpoint succeeds."""
     with audit_db() as db:
         run_id = db.execute(
             text(
@@ -1436,7 +1359,6 @@ def test_create_run_event_endpoint_writes_audit_log(audit_db):
 
 @requires_guarded_postgres
 def test_verify_endpoint_reports_tampered_rows_over_http(audit_db):
-    """Should expose tampering through the verification API response."""
     with audit_db() as db:
         _insert_audit_log(db, target_id="1")
         tampered = _insert_audit_log(db, target_id="2", after_json={"status": "clean"})
@@ -1464,7 +1386,6 @@ def test_verify_endpoint_reports_tampered_rows_over_http(audit_db):
 
 @requires_guarded_postgres
 def test_verify_endpoint_returns_valid_for_empty_table_over_http(audit_db):
-    """Should return a successful verification payload for an empty table."""
     with _audit_api_client(audit_db) as client:
         response = client.get("/api/audit-logs/verify")
 
@@ -1477,7 +1398,6 @@ def test_verify_endpoint_returns_valid_for_empty_table_over_http(audit_db):
 
 
 def test_resolve_audit_actor_name_falls_back_when_not_strict():
-    """Should log error and return unknown when not strict."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("AUDIT_STRICT", "false")
         errors: list[str] = []
@@ -1494,7 +1414,6 @@ def test_resolve_audit_actor_name_falls_back_when_not_strict():
 
 
 def test_resolve_audit_actor_name_raises_when_strict():
-    """Should raise ValueError when actor is unresolvable in strict mode."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("AUDIT_STRICT", "true")
         with pytest.raises(ValueError, match="Cannot resolve"):
@@ -1502,7 +1421,6 @@ def test_resolve_audit_actor_name_raises_when_strict():
 
 
 def test_resolve_audit_actor_name_strict_override_true():
-    """Should raise even when AUDIT_STRICT=false if strict=True is passed."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("AUDIT_STRICT", "false")
         with pytest.raises(ValueError, match="Cannot resolve"):
@@ -1510,38 +1428,30 @@ def test_resolve_audit_actor_name_strict_override_true():
 
 
 def test_resolve_audit_actor_name_strict_override_false():
-    """Should return 'unknown' even when AUDIT_STRICT=true if strict=False."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("AUDIT_STRICT", "true")
         result = resolve_audit_actor_name(None, context="revision", strict=False)
         assert result == "unknown"
 
 
-# ---------------------------------------------------------------------------
-# _normalize_json_payload unit tests
-# ---------------------------------------------------------------------------
 
 
 def test_normalize_json_payload_returns_none_for_none():
-    """Should pass None through unchanged."""
     assert _normalize_json_payload(None) is None
 
 
 def test_normalize_json_payload_passes_small_payload():
-    """Should round-trip a small dict unchanged."""
     payload = {"key": "value", "num": 42}
     result = _normalize_json_payload(payload)
     assert result == {"key": "value", "num": 42}
 
 
 def test_normalize_json_payload_sorts_keys():
-    """Should return keys in sorted order for deterministic hashing."""
     result = _normalize_json_payload({"z": 1, "a": 2})
     assert list(result.keys()) == ["a", "z"]
 
 
 def test_normalize_json_payload_truncates_oversized_payload():
-    """Should truncate payloads exceeding MAX_PAYLOAD_BYTES with a marker."""
     large = {"data": "x" * (MAX_PAYLOAD_BYTES + 1000)}
     result = _normalize_json_payload(large)
     assert result["_truncated"] is True
@@ -1551,7 +1461,6 @@ def test_normalize_json_payload_truncates_oversized_payload():
 
 
 def test_normalize_json_payload_drops_preview_for_massive_payload():
-    """Should drop preview entirely when even truncated metadata is near limit."""
     massive = {"d": "x" * (MAX_PAYLOAD_BYTES * 10)}
     result = _normalize_json_payload(massive)
     assert result["_truncated"] is True
@@ -1560,7 +1469,6 @@ def test_normalize_json_payload_drops_preview_for_massive_payload():
 
 
 def test_normalize_json_payload_uses_default_str():
-    """Should serialize non-JSON types via default=str."""
     from datetime import datetime as dt
 
     payload = {"ts": dt(2025, 1, 1)}
@@ -1568,13 +1476,9 @@ def test_normalize_json_payload_uses_default_str():
     assert result["ts"] == "2025-01-01 00:00:00"
 
 
-# ---------------------------------------------------------------------------
-# resolve_audit_actor_name happy path
-# ---------------------------------------------------------------------------
 
 
 def test_resolve_audit_actor_name_happy_path_display_name():
-    """Should resolve actor from display_name attribute."""
 
     class FakePrincipal:
         display_name = "Alice"
@@ -1583,13 +1487,9 @@ def test_resolve_audit_actor_name_happy_path_display_name():
 
 
 def test_resolve_audit_actor_name_happy_path_string():
-    """Should accept a plain string as actor."""
     assert resolve_audit_actor_name("svc-ingest") == "svc-ingest"
 
 
-# ---------------------------------------------------------------------------
-# _is_strict env var edge cases
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -1610,14 +1510,12 @@ def test_resolve_audit_actor_name_happy_path_string():
     ],
 )
 def test_is_strict_env_var_parsing(env_value: str, expected: bool):
-    """Should only treat 'true', '1', and 'yes' (case-insensitive) as strict."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("AUDIT_STRICT", env_value)
         assert _is_strict() is expected
 
 
 def test_is_strict_defaults_to_true_when_unset():
-    """Should default to strict mode when AUDIT_STRICT is not set."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.delenv("AUDIT_STRICT", raising=False)
         assert _is_strict() is True

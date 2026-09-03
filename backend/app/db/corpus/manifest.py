@@ -1,12 +1,4 @@
-"""Manifest identity models for generated synthetic corpora.
-
-These models live in the shipped ``app`` package rather than under
-``backend/scripts`` because the production image copies only ``app/`` and
-``alembic/`` (``backend/.dockerignore``, ``docker/backend/Dockerfile``). The
-loader that reads a manifest inside the backend container therefore needs the
-manifest schema here; the generator that *writes* manifests stays in
-``scripts.synth_data`` and re-exports these names.
-"""
+"""Manifest identity models for generated synthetic corpora, shared by generator and loader."""
 
 from __future__ import annotations
 
@@ -16,16 +8,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 AnomalyProfile = Literal["normal", "process_development", "underperforming", "pathology"]
-# Only fed_batch is emitted today; the other modes are reserved descriptive
-# metadata (no code branches on operation_mode) for future programs.
+
 OperationMode = Literal["batch", "fed_batch", "continuous", "perfusion"]
 PhaseType = Literal["batch", "feed", "production"]
 EventType = Literal["inoculation", "feed_start", "induction", "harvest"]
 MANIFEST_SCHEMA_VERSION = 2
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
-# Share of a run given to feeding when a process starts production at feed start
-# and has no later induction to transition on. Read by the generator and by
-# ``app.db.backfill_corpus_timestamps``, which repairs phases already loaded.
+# Read by the generator and by ``app.db.backfill_corpus_timestamps``; both must agree.
 MIN_FEED_PHASE_FRACTION = 0.05
 
 
@@ -40,7 +29,6 @@ class Phase(BaseModel):
 
     @model_validator(mode="after")
     def _ordered_interval(self) -> Phase:
-        # A phase is an interval, so end may not precede start.
         if self.end_time_hours < self.start_time_hours:
             raise ValueError(
                 f"phase {self.phase_type!r} ends ({self.end_time_hours}) "

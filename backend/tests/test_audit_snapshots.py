@@ -10,7 +10,6 @@ from app.services.audit_snapshots import mapping_snapshot, measurement_snapshot
 
 
 def test_measurement_state_round_trips_through_json():
-    """Measurement snapshots should be JSON-safe and preserve typed fields."""
     measurement_type_id = uuid4()
     measurement = Measurement(
         id=uuid4(),
@@ -44,7 +43,6 @@ def test_measurement_state_round_trips_through_json():
 
 
 def test_mapping_state_round_trips_through_json():
-    """Mapping snapshots should be JSON-safe and preserve metric/unit identity."""
     metric = MeasurementType(
         id=uuid4(),
         code="od600",

@@ -1,7 +1,6 @@
 """Sign-up requests, their approval, and the invite links approval hands out.
 
-These helpers write the rows; the endpoints own the transaction boundary and the
-HTTP mapping of the errors raised here, the same split as ``services.users``.
+These helpers flush; the endpoints own the transaction and the HTTP error mapping.
 """
 
 from __future__ import annotations
@@ -63,12 +62,7 @@ class InvalidInviteError(Exception):
 
 @dataclass(frozen=True)
 class IssuedInvite:
-    """One invite token and when it stops being accepted.
-
-    Attributes:
-        token: The encoded invite JWT.
-        expires_at: When the token stops being accepted.
-    """
+    """One encoded invite JWT and when it stops being accepted."""
 
     token: str
     expires_at: datetime
@@ -76,13 +70,7 @@ class IssuedInvite:
 
 @dataclass(frozen=True)
 class ApprovalResult:
-    """What approving a request created.
-
-    Attributes:
-        user: The new account.
-        workspace: The workspace created for it, which it administers.
-        demo_workspace: The demo workspace it was also admitted to, if any.
-    """
+    """What approval created: the account, its workspace, and the demo workspace if admitted."""
 
     user: User
     workspace: Workspace
@@ -113,15 +101,12 @@ def submit_access_request(
     organization: str | None,
     reason: str | None,
 ) -> AccessRequest | None:
-    """Record a sign-up request, or quietly do nothing when one would be redundant.
-
-    Flushes but does not commit; the caller owns the transaction.
+    """Record a sign-up request and flush it.
 
     Returns:
         The new pending row, or ``None`` when the address already holds an
-        account or already has a pending request. Both are logged and neither
-        is reported to the caller: the public endpoint answers identically so
-        the form cannot be used to find out which addresses are known.
+        account or a pending request; the public endpoint must answer
+        identically so the form cannot reveal which addresses are known.
     """
     if _user_by_email(db, email) is not None:
         logger.info("Access request ignored: %s already has an account", email)
@@ -149,8 +134,6 @@ def list_access_requests(db: Session, status: str | None) -> list[AccessRequest]
     if status is not None:
         query = query.filter(AccessRequest.status == status)
     rows = query.all()
-    # Sorted here rather than in SQL so the answer is the same whatever the
-    # session behind ``db`` is; the table is small by nature.
     earliest = datetime.min.replace(tzinfo=UTC)
     return sorted(rows, key=lambda row: row.created_at or earliest, reverse=True)
 
@@ -189,17 +172,12 @@ def _workspace_name_for(request: AccessRequest, workspace_name: str | None) -> s
     if request.organization and request.organization.strip():
         return request.organization.strip()
     suffix = "'s Lab"
-    # The request's display_name is allowed the full column width, so the
-    # suffix has to come out of the name, not overflow Workspace.name.
+    # Truncate the name, not the suffix, so the result fits Workspace.name.
     return f"{request.display_name[: MAX_WORKSPACE_NAME_LENGTH - len(suffix)].rstrip()}{suffix}"
 
 
 def _claim_pending(db: Session, request: AccessRequest, *, status: str, decided_by: UUID) -> None:
-    """Flip ``pending`` to ``status`` only if it is still pending, atomically.
-
-    A conditional UPDATE rather than a read-then-write: two administrators
-    deciding the same request at once must not both succeed, and the in-memory
-    status check alone cannot see the other session's write.
+    """Flip ``pending`` to ``status`` atomically, so concurrent decisions cannot both succeed.
 
     Raises:
         AccessRequestNotPendingError: If the row was no longer pending.
@@ -234,28 +212,17 @@ def approve_access_request(
     grant_demo_workspace: bool,
     workspace_name: str | None,
 ) -> ApprovalResult:
-    """Turn a pending request into an account with a workspace of its own.
-
-    Flushes but does not commit; the caller owns the transaction.
-
-    The account is created without a password: the invite the caller issues
-    afterwards is how the person sets one, and ``is_active`` is true from the
-    start so that invite resolves to a usable account.
+    """Turn a pending request into an active, password-less account with its own workspace.
 
     Raises:
-        AccessRequestNotPendingError: If the request was already decided,
-            including by another session racing this one.
-        DuplicateEmailError: If the address gained an account since the request
-            was made.
+        AccessRequestNotPendingError: If the request was already decided.
+        DuplicateEmailError: If the address gained an account since the request.
         UnknownRoleError: If the role vocabulary is missing a required row.
-        IntegrityError: Re-raised for a constraint violation the checks above
-            could not see — a concurrent account create for the same address
-            or a concurrent slug collision. The caller owns the rollback.
+        IntegrityError: For a concurrent create of the same address or slug;
+            the caller owns the rollback.
     """
     if _user_by_email(db, request.email) is not None:
         raise DuplicateEmailError(request.email)
-    # Claimed first, before anything is created, so the losing side of a race
-    # has nothing to roll back.
     _claim_pending(db, request, status=APPROVED, decided_by=decided_by)
 
     workspace_role = _role_by_name(db, WORKSPACE_ADMIN_ROLE)
@@ -313,8 +280,7 @@ def decline_access_request(
     """Mark a pending request declined.
 
     Raises:
-        AccessRequestNotPendingError: If the request was already decided,
-            including by another session racing this one.
+        AccessRequestNotPendingError: If the request was already decided.
     """
     _claim_pending(db, request, status=DECLINED, decided_by=decided_by)
     db.flush()
@@ -337,8 +303,7 @@ def resolve_invite(db: Session, token: str) -> User:
 
     Raises:
         InvalidInviteError: If the token is not a valid invite, names no active
-            account, or was issued against a credential that has since changed
-            — which is what "already used" looks like without a token store.
+            account, or was issued against a credential that has since changed.
     """
     try:
         claims = decode_token(token, TokenType.INVITE)

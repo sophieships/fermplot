@@ -38,8 +38,7 @@ from app.services.retained_measurements import (
 )
 
 CURATION_RUN_ID = uuid4()
-# Run path ids must parse as UUIDs: the runs endpoints now reject a malformed id
-# with the generic 404 rather than letting it reach Postgres.
+# The runs endpoints reject a malformed id with the generic 404 before it reaches Postgres.
 RATE_LIMIT_RUN_ID = uuid4()
 
 

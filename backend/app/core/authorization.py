@@ -105,26 +105,13 @@ def require_platform_admin_strict(
 ) -> Principal:
     """Require the platform-admin role whatever the rollout flag says.
 
-    ``require_platform_admin`` is staged: it returns any principal untouched
-    while ``WORKSPACE_ENFORCEMENT_ENABLED`` is false, which is the default until
-    the Wave 3 flip. A user-management surface cannot wait for a flag — it would
-    be wide open in every deployment that has not flipped it yet — so this check
-    runs unconditionally.
-
-    It layers on the staged dependency rather than replacing it so a route
-    classified ``platform_admin`` still resolves ``require_platform_admin`` in
-    its dependency tree, which is what the route contract test looks for.
-
-    "Unconditionally" is about the rollout flag, not about every deployment: in
-    development with ``AUTH_MODE=disabled`` and the flag on, the seeded
-    ``workspace-administrator`` persona is a registered platform admin, so an
-    ``X-Dev-Persona`` header alone satisfies this check. ``get_auth_mode``
-    refuses ``disabled`` outside development and personas are seeded only there,
-    so that combination cannot exist in production.
+    ``require_platform_admin`` returns any principal untouched while
+    ``WORKSPACE_ENFORCEMENT_ENABLED`` is false; a user-management surface cannot wait
+    for the flag. It layers on the staged dependency so the route contract test still
+    finds ``require_platform_admin`` in the dependency tree.
 
     Raises:
-        HTTPException: 403 ``platform_admin_required`` for any principal that is
-            not a registered platform admin.
+        HTTPException: 403 ``platform_admin_required``.
     """
     if not principal.registered or "admin" not in principal.platform_roles:
         raise HTTPException(

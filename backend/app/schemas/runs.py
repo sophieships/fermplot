@@ -29,27 +29,18 @@ RunComparisonWarningCode = Literal[
     "non_numeric_skipped",
     "no_curated_measurements",
 ]
-# The status a soft-deleted run carries. Archiving is a delete as far as discovery is
-# concerned, so both the run list and anything that counts runs have to skip it
-# (#473 for discovery, #475 for the experiment run counts).
+# Archived is a soft delete: the run list and every run count must skip it (#473, #475).
 ARCHIVED_RUN_STATUS = "archived"
-# `runs.status` carries no CHECK constraint; the vocabulary is documented on the
-# model (`app/models/domain.py`, `Run.status`) and must be kept in sync here. No
-# PATCH, at any role, may set `archived` — archiving is only the admin-gated
-# DELETE. Restoring an archived run is an ordinary PATCH.
+# `runs.status` has no CHECK constraint; keep in sync with `Run.status` in
+# app/models/domain.py. No PATCH may set `archived`; only the admin DELETE does.
 RunPatchStatus = Literal["draft", "running", "completed"]
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
 DiscoveryText = Annotated[str, Field(min_length=1)]
-# Series numbers that have to survive JSON encoding. Starlette serializes responses with
-# `allow_nan=False`, so an infinity that reaches the encoder raises long after the
-# handler succeeded -- a 500 with no route context. Rejecting it in the response model
-# turns that into a loud validation error naming the field (#649).
+# Starlette serializes with `allow_nan=False`, so an infinity reaching the encoder
+# is a 500 with no route context; reject it in the response model instead (#649).
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
-# The columns `GET /runs` will order by. An allowlist rather than a free-form column
-# name: the value reaches SQL, and three of these are JSON metadata expressions rather
-# than columns at all, so there is no generic mapping to fall back on. A name outside
-# this set is a 422 from FastAPI's own `Literal` validation.
+# Allowlist: the value reaches SQL, and three entries are JSON expressions, not columns.
 RunSortField = Literal[
     "name",
     "status",
@@ -61,9 +52,6 @@ RunSortField = Literal[
     "site",
     "scale_l",
 ]
-# `desc` for every field, not just the default one: every sortable column here reads
-# "most first" -- newest run, longest run, last alphabetically -- and the client always
-# names the direction it wants anyway.
 RunSortOrder = Literal["asc", "desc"]
 
 
@@ -90,11 +78,6 @@ class RunSummary(BaseModel):
     campaign: Optional[DiscoveryText] = None
     seed: Optional[int] = Field(default=None, ge=MIN_SEED, le=MAX_SEED)
     tags: Optional[list[DiscoveryText]] = None
-    # How long the run lasted, in hours. Taken from run_start/run_end when the export
-    # carried absolute timestamps, and otherwise from the extent of the curated relative
-    # time axis, which is all a run ingested from a CSV of elapsed hours ever has. None
-    # means neither was available -- an empty run, or one whose measurements have no
-    # time span yet -- and the client shows nothing rather than a zero.
     duration_hours: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
 
 
@@ -120,9 +103,8 @@ class RunDetail(BaseModel):
 class RunUpdate(BaseModel):
     """Request body for the run PATCH route, gated at workspace scientist or above."""
 
-    # These values are set straight onto the ORM row, so an unknown key must be a
-    # 422 rather than a silently dropped field the caller believes was applied.
-    # Forbidding extras is also what keeps a body-supplied owner out of the write.
+    # extra="forbid": values are set straight onto the ORM row, and a body-supplied
+    # owner must not reach the write.
     model_config = {"extra": "forbid"}
 
     name: Optional[Annotated[str, Field(min_length=1, max_length=255)]] = None
@@ -132,9 +114,6 @@ class RunUpdate(BaseModel):
     @field_validator("name")
     @classmethod
     def _normalize_name(cls, value: Optional[str]) -> str:
-        # Runs only when the caller sent the key, so an explicit null becomes a 422
-        # instead of a NOT NULL failure, and a whitespace-only rename is rejected
-        # as meaningless rather than stored.
         if value is None or not value.strip():
             raise ValueError("name must be a non-blank string")
         return value.strip()
@@ -162,18 +141,11 @@ class RunListResponse(BaseModel):
     offset: int
 
 
-# What a metric column can report. `last` is the value at the largest curated
-# `time_hours` -- the run's endpoint, which is the figure a titer column is asked for.
 RunSummaryAggregation = Literal["last", "mean", "min", "max"]
 
-# The cost bound on one summary call. Fifty is the run list's page size, so a page
-# needs exactly one request and nothing on this route ever scans more than a page.
+# Equal to the run list's page size, so a page needs exactly one request.
 MAX_SUMMARY_RUNS = 50
-# Metric columns per call. Each one is a grouped scan of the measurements table; six
-# columns is already more numbers than a 1144px table can show.
 MAX_SUMMARY_COLUMNS = 6
-# Points in one sparkline. A 40x16 mark cannot resolve more, and the decimation keeps
-# the extrema, so a longer series loses no shape.
 SPARKLINE_MAX_POINTS = 40
 
 
@@ -195,7 +167,6 @@ class RunSummarySparkline(BaseModel):
 
     times: list[FiniteFloat]
     values: list[FiniteFloat]
-    # What the series held before decimation, so the mark can say it is a summary.
     original_point_count: int = Field(ge=0)
 
 
@@ -205,8 +176,6 @@ class RunSummaryMetricValue(BaseModel):
     code: str
     aggregation: RunSummaryAggregation
     value: Optional[float] = Field(default=None, allow_inf_nan=False)
-    # The unit the run's own measurements carry, which is not always the metric's
-    # default: a column whose rows disagree has no single unit for its header.
     unit: Optional[str] = None
 
 
@@ -215,9 +184,6 @@ class RunSummaryEntry(BaseModel):
 
     run_id: str
     quality: RunSummaryQuality
-    # Unconfirmed metric mappings across the run's data sources. A run with no
-    # measurements says "23 mappings to review" rather than showing a zero it does
-    # not have.
     mappings_to_review: int = Field(ge=0)
     sparkline: Optional[RunSummarySparkline] = None
     metrics: list[RunSummaryMetricValue] = Field(default_factory=list)
@@ -229,8 +195,6 @@ class RunSummaryColumn(BaseModel):
     code: str
     name: str
     aggregation: RunSummaryAggregation
-    # Null when the runs on this page disagree, which is a data problem the header
-    # must not paper over by picking one.
     unit: Optional[str] = None
 
 
@@ -245,12 +209,9 @@ class RunSummaryMetric(BaseModel):
 class RunSummaryResponse(BaseModel):
     """Per-run quality, trend and metric aggregations for one page of the run list."""
 
-    # Absent when no requested run carries any candidate metric, in which case the
-    # sparkline column has nothing to name and is not shown.
     sparkline_metric: Optional[RunSummaryMetric] = None
     columns: list[RunSummaryColumn] = Field(default_factory=list)
-    # Runs the caller cannot see are omitted rather than reported as errors: a hidden
-    # run and a missing one have to be indistinguishable.
+    # Hidden runs are omitted, not reported: hidden and missing must be indistinguishable.
     runs: list[RunSummaryEntry] = Field(default_factory=list)
 
 
@@ -360,13 +321,7 @@ class RunComparisonRequest(BaseModel):
 
 
 class RunDataVariable(BaseModel):
-    """Sparse time series data for a single variable within a run.
-
-    Attributes:
-        original_point_count: Stored samples before decimation, so a client can
-            say how much of the series it is not seeing.
-        downsampled: True when `times` holds fewer points than were stored.
-    """
+    """Sparse time series data for a single variable within a run."""
 
     variable_name: str
     variable_display_name: str
@@ -390,13 +345,7 @@ class RunDataVariable(BaseModel):
 
 
 class RunDataResponse(BaseModel):
-    """Run time-series response with global and per-variable time grids.
-
-    Attributes:
-        downsampled: True when at least one variable was decimated.
-        downsample_method: Algorithm that produced the reduced series, set only
-            when `downsampled` is true.
-    """
+    """Run time-series response with global and per-variable time grids."""
 
     run_id: str
     run_name: str

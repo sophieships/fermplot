@@ -33,7 +33,6 @@ def test_parse_assay_csv_localizes_naive_timestamp_in_declared_zone():
 
 
 def test_parse_assay_csv_reads_rows_and_metadata():
-    """A well-formed assay CSV should parse into ordered, typed rows."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,method,preparation,"
         "dilution_factor,deviation_note\n"
@@ -58,14 +57,12 @@ def test_parse_assay_csv_reads_rows_and_metadata():
     assert first.deviation_note == "late draw"
     assert first.quality == "good"
 
-    # Optional cells left blank become None, not empty strings.
     assert rows[1].dilution_factor is None
     assert rows[1].deviation_note is None
     assert rows[2].method is None
 
 
 def test_parse_assay_csv_supports_timestamp_anchor():
-    """A sample_timestamp column should populate the UTC timestamp anchor."""
     path = _write_csv(
         "sample_code,sample_timestamp,analyte,value,unit\n"
         "S-1,2025-01-01T08:00:00Z,glucose,4.2,g/L\n"
@@ -97,7 +94,6 @@ def test_parse_assay_csv_supports_timestamp_anchor():
 def test_parse_assay_csv_rejects_conflicting_sample_metadata(
     field, first_metadata, second_metadata, first_value, second_value
 ):
-    """Conflicting sample metadata should identify values and physical rows."""
     path = _write_csv(
         "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
         "analyte,value,unit\n"
@@ -119,7 +115,6 @@ def test_parse_assay_csv_rejects_conflicting_sample_metadata(
 
 
 def test_parse_assay_csv_accepts_compatible_repeated_sample_metadata():
-    """Equivalent values, blanks, and complementary anchors should coexist."""
     path = _write_csv(
         "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
         "analyte,value,unit\n"
@@ -145,7 +140,6 @@ def test_parse_assay_csv_accepts_compatible_repeated_sample_metadata():
 
 
 def test_parse_assay_csv_missing_required_column():
-    """Missing a required column should raise a clear structural error."""
     path = _write_csv("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
 
     with pytest.raises(AssayCSVError, match="missing required columns"):
@@ -153,7 +147,6 @@ def test_parse_assay_csv_missing_required_column():
 
 
 def test_parse_assay_csv_missing_time_anchor_column():
-    """Lacking both time-anchor columns should raise a structural error."""
     path = _write_csv("sample_code,analyte,value,unit\nS-1,glucose,4.2,g/L\n")
 
     with pytest.raises(AssayCSVError, match="sample_time_hours or sample_timestamp"):
@@ -161,7 +154,6 @@ def test_parse_assay_csv_missing_time_anchor_column():
 
 
 def test_parse_assay_csv_empty_data_rows():
-    """A header-only assay CSV should raise rather than succeed silently."""
     path = _write_csv("sample_code,sample_time_hours,analyte,value,unit\n")
 
     with pytest.raises(AssayCSVError, match="no data rows"):
@@ -169,7 +161,6 @@ def test_parse_assay_csv_empty_data_rows():
 
 
 def test_parse_assay_csv_row_missing_sample_code():
-    """A blank required cell should raise a row-scoped error."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\n,8,glucose,4.2,g/L\n"
     )
@@ -179,7 +170,6 @@ def test_parse_assay_csv_row_missing_sample_code():
 
 
 def test_parse_assay_csv_non_numeric_value():
-    """A non-numeric value cell should raise a row-scoped error."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,high,g/L\n"
     )
@@ -189,7 +179,6 @@ def test_parse_assay_csv_non_numeric_value():
 
 
 def test_parse_assay_csv_row_missing_time_anchor_value():
-    """A row with the time columns present but blank should raise."""
     path = _write_csv(
         "sample_code,sample_time_hours,sample_timestamp,analyte,value,unit\n"
         "S-1,,,glucose,4.2,g/L\n"
@@ -200,7 +189,6 @@ def test_parse_assay_csv_row_missing_time_anchor_value():
 
 
 def test_parse_assay_csv_non_positive_dilution():
-    """Dilution factor must be strictly positive."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,dilution_factor\n"
         "S-1,8,glucose,4.2,g/L,0\n"
@@ -211,7 +199,6 @@ def test_parse_assay_csv_non_positive_dilution():
 
 
 def test_parse_assay_csv_invalid_quality():
-    """Quality must belong to the locked good/suspect/bad vocabulary."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,quality\n"
         "S-1,8,glucose,4.2,g/L,questionable\n"
@@ -222,7 +209,6 @@ def test_parse_assay_csv_invalid_quality():
 
 
 def test_parse_assay_csv_accepts_valid_quality():
-    """A valid non-default quality value should be preserved."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,quality\n"
         "S-1,8,glucose,4.2,g/L,suspect\n"
@@ -234,7 +220,6 @@ def test_parse_assay_csv_accepts_valid_quality():
 
 
 def test_parse_assay_csv_rejects_ragged_row():
-    """A row with more fields than the header must be rejected, not left-shifted."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\n"
         "S-1,8,glucose,4.2,g/L,EXTRA,MORE\n"
@@ -321,7 +306,6 @@ def test_empty_normalized_header_is_coded():
 
 @pytest.mark.parametrize("bad_value", ["nan", "inf", "-inf", "1e999", "NaN", "Infinity"])
 def test_parse_assay_csv_rejects_non_finite_value(bad_value):
-    """Non-finite numeric cells must be rejected rather than silently ingested."""
     path = _write_csv(
         f"sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,{bad_value},g/L\n"
     )
@@ -331,7 +315,6 @@ def test_parse_assay_csv_rejects_non_finite_value(bad_value):
 
 
 def test_parse_assay_csv_rejects_non_finite_dilution():
-    """A non-finite dilution factor must not slip past the positivity guard."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,dilution_factor\n"
         "S-1,8,glucose,4.2,g/L,inf\n"
@@ -342,7 +325,6 @@ def test_parse_assay_csv_rejects_non_finite_dilution():
 
 
 def test_parse_assay_csv_skips_blank_lines():
-    """Blank lines between rows should be ignored, not treated as empty rows."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\n"
         "S-1,8,glucose,4.2,g/L\n"
@@ -353,12 +335,10 @@ def test_parse_assay_csv_skips_blank_lines():
     rows = parse_assay_csv(path)
 
     assert len(rows) == 2
-    # Physical line numbers survive the blank-line skip.
     assert rows[1].row_number == 4
 
 
 def test_parse_assay_csv_empty_file_raises_clean_error():
-    """An unreadable/empty file should raise AssayCSVError, not a raw pandas error."""
     path = _write_csv("")
 
     with pytest.raises(AssayCSVError):
@@ -366,7 +346,6 @@ def test_parse_assay_csv_empty_file_raises_clean_error():
 
 
 def test_summarize_assay_csv_empty_file_raises_clean_error():
-    """summarize must funnel empty-file errors through AssayCSVError for a clean 400."""
     path = _write_csv("")
 
     with pytest.raises(AssayCSVError):
@@ -374,7 +353,6 @@ def test_summarize_assay_csv_empty_file_raises_clean_error():
 
 
 def test_summarize_assay_csv_counts_samples_and_results():
-    """The upload summary should report distinct samples and total results."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\n"
         "S-1,8,glucose,4.2,g/L\n"
@@ -397,7 +375,6 @@ def test_summarize_assay_csv_counts_samples_and_results():
 
 
 def test_summarize_assay_csv_rejects_conflicting_sample_metadata():
-    """Summary validation should enforce the same grouped sample rules as parsing."""
     path = _write_csv(
         "sample_code,sample_name,sample_time_hours,analyte,value,unit\n"
         "S-1,Alpha,8,glucose,4.2,g/L\n"

@@ -1,17 +1,8 @@
 """Query doubles for the identity tables, shared by the auth and user suites.
 
-The point of these is what they *refuse* to do. An earlier version compared a
-column name and a bound value and then applied equality regardless of the
-operator the production code had actually written, and silently skipped any
-criterion it could not destructure. Mutation testing showed what that cost:
-rewriting the sign-in lookup to ``User.email != email`` — which hands an
-attacker a session for somebody else's account — left the whole suite green.
-
-So `matches_criterion` evaluates the real operator against the real column, and
-raises on anything it cannot evaluate rather than quietly dropping it. A double
-that re-implements a filter on behalf of the code under test cannot fail when
-the code stops filtering, which is why `JoinedRow` exists too: a join's criteria
-are evaluated, not reproduced.
+`matches_criterion` evaluates the real operator against the real column and raises on
+anything it cannot evaluate: a double that skips a criterion cannot fail when the code
+stops filtering (a `User.email != email` sign-in lookup once left the suite green).
 """
 
 from __future__ import annotations
@@ -39,12 +30,7 @@ _SUPPORTED_OPERATORS = {
 
 
 class JoinedRow:
-    """One row of a join, addressed by the table each column belongs to.
-
-    Lets a criterion naming ``workspace_memberships.is_active`` and one naming
-    ``workspaces.status`` be evaluated against the same candidate row without
-    the double having to know which filters the query will apply.
-    """
+    """One row of a join, addressed by the table each column belongs to."""
 
     def __init__(self, **entities_by_table: Any):
         self._by_table = entities_by_table
@@ -78,18 +64,9 @@ def _expected_value(bind: Any) -> Any:
 def matches_criterion(row: Any, criterion: Any) -> bool:
     """Evaluate one SQLAlchemy binary criterion against an in-memory row.
 
-    Args:
-        row: The candidate object, or a ``JoinedRow`` for a multi-table query.
-        criterion: A ``Column <op> value`` expression.
-
-    Returns:
-        Whether the row satisfies the criterion.
-
     Raises:
-        AssertionError: If the criterion is not a simple column-to-value
-            comparison in a supported operator. Failing here is the whole
-            point: a double that skips what it cannot read lets the code
-            under test filter on the wrong thing and still pass.
+        AssertionError: The criterion is not a supported column-to-value comparison.
+            A double that skips what it cannot read lets the code under test pass.
     """
     column = getattr(criterion, "left", None)
     bind = getattr(criterion, "right", None)
@@ -146,11 +123,7 @@ class FakeQuery:
 
 
 class FakeIdentityDB:
-    """In-memory stand-in for the identity tables the operator commands write.
-
-    The role vocabulary is read-only here — no command creates a role — which is
-    what the unmigrated-database tests rely on.
-    """
+    """In-memory stand-in for the identity tables; the role vocabulary is read-only."""
 
     def __init__(self, users=None, workspaces=None, roles=None, user_roles=None, memberships=None):
         default_roles = [Role(id=ADMIN_ROLE_ID, name=ADMIN_ROLE_NAME)]

@@ -1,9 +1,4 @@
-"""Tests for the platform-admin user management API.
-
-Workspace enforcement is forced on for this module because the surface must
-behave the same either way; the one test that asserts the flag is irrelevant
-turns it off explicitly.
-"""
+"""Tests for the platform-admin user management API, with workspace enforcement forced on."""
 
 from contextlib import nullcontext
 from datetime import UTC, datetime
@@ -77,15 +72,7 @@ class _RoleNameQuery:
 
 
 class _WorkspaceAccessQuery:
-    """Stands in for the membership join that builds a principal's workspaces.
-
-    Evaluates the query's own criteria rather than re-implementing them. The
-    earlier version read only the `user_id` value and then hard-coded the
-    `is_active` and `status == "active"` filters itself — so dropping either
-    from the production query changed nothing here, and a revoked membership or
-    an archived workspace could start granting access with the suite still
-    green.
-    """
+    """Stands in for the membership join, evaluating the query's own criteria."""
 
     def __init__(self, db):
         self.db = db
@@ -106,7 +93,6 @@ class _WorkspaceAccessQuery:
         for membership in self.db.tables[WorkspaceMembership]:
             workspace = self.db.get(Workspace, membership.workspace_id)
             if workspace is None:
-                # The join itself drops a membership with no workspace row.
                 continue
             candidate = JoinedRow(
                 workspace_memberships=membership,
@@ -143,8 +129,6 @@ class FakeIdentityDB:
         self.flush_error = flush_error
         self.committed = 0
         self.rolled_back = 0
-        # Rows staged through ``log_event`` — the identity surface writes the
-        # audit chain in the same transaction as the change it records.
         self.audit_rows = []
 
     def begin_nested(self):
@@ -160,12 +144,8 @@ class FakeIdentityDB:
         # expression instead of answering a question about the arguments.
         first = entities[0]
         if not isinstance(first, type):
-            # The only column-level query the identity code makes is Role.name,
-            # joined to a principal's role assignments.
             return _RoleNameQuery(self)
         if len(entities) > 1:
-            # (Workspace, Role.name): the membership join behind a principal's
-            # workspace list.
             return _WorkspaceAccessQuery(self)
         return FakeQuery(self.tables[first])
 
@@ -258,7 +238,6 @@ def _as_admin(db: FakeIdentityDB) -> None:
 
 
 def test_list_users_reports_roles_and_memberships(users_client: TestClient):
-    """Should resolve platform roles and workspace memberships for each account."""
     workspace = _workspace()
     user = _user()
     db = FakeIdentityDB(
@@ -297,7 +276,6 @@ def test_list_users_reports_roles_and_memberships(users_client: TestClient):
 
 
 def test_no_user_response_ever_carries_the_password_hash(users_client: TestClient):
-    """Should keep the stored hash out of every response this router returns."""
     workspace = _workspace()
     user = _user()
     user.password_hash = "$argon2id$v=19$m=65536,t=3,p=4$stored-hash"
@@ -329,7 +307,6 @@ def test_no_user_response_ever_carries_the_password_hash(users_client: TestClien
 
 
 def test_create_user_stores_a_verifiable_hash(users_client: TestClient):
-    """Should hash the submitted password rather than storing it."""
     db = FakeIdentityDB()
     _as_admin(db)
 
@@ -353,7 +330,6 @@ def test_create_user_stores_a_verifiable_hash(users_client: TestClient):
 
 
 def test_a_created_user_can_immediately_sign_in(users_client: TestClient):
-    """Should leave the account in a state the sign-in endpoint accepts."""
     db = FakeIdentityDB()
     _as_admin(db)
     created = users_client.post(
@@ -379,7 +355,6 @@ def test_a_created_user_can_immediately_sign_in(users_client: TestClient):
 
 
 def test_create_user_rejects_a_duplicate_email(users_client: TestClient):
-    """Should answer a clean 409 rather than a database integrity error."""
     existing = _user("taken@example.com")
     db = FakeIdentityDB(users=[existing])
     _as_admin(db)
@@ -399,7 +374,6 @@ def test_create_user_rejects_a_duplicate_email(users_client: TestClient):
 
 
 def test_create_user_rejects_an_unknown_platform_role(users_client: TestClient):
-    """Should refuse an unknown role at the schema, before the endpoint runs."""
     db = FakeIdentityDB()
     _as_admin(db)
 
@@ -418,7 +392,6 @@ def test_create_user_rejects_an_unknown_platform_role(users_client: TestClient):
 
 
 def test_create_user_rejects_a_password_below_the_policy_floor(users_client: TestClient):
-    """Should refuse a weak password at the boundary, not at hashing time."""
     db = FakeIdentityDB()
     _as_admin(db)
 
@@ -431,7 +404,6 @@ def test_create_user_rejects_a_password_below_the_policy_floor(users_client: Tes
 
 
 def test_patch_sets_a_new_password(users_client: TestClient):
-    """Should replace the stored hash when an admin sets a password."""
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
@@ -447,7 +419,6 @@ def test_patch_sets_a_new_password(users_client: TestClient):
 
 
 def test_patch_deactivates_without_touching_other_fields(users_client: TestClient):
-    """Should leave the display name and password untouched when only the flag is sent."""
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
@@ -461,7 +432,6 @@ def test_patch_deactivates_without_touching_other_fields(users_client: TestClien
 
 
 def test_patch_rejects_an_empty_update(users_client: TestClient):
-    """Should refuse an empty body rather than committing a no-op transaction."""
     user = _user()
     _as_admin(FakeIdentityDB(users=[user]))
 
@@ -471,7 +441,6 @@ def test_patch_rejects_an_empty_update(users_client: TestClient):
 
 
 def test_patch_reports_an_unknown_user(users_client: TestClient):
-    """Should answer 404 for an account that does not exist."""
     _as_admin(FakeIdentityDB())
 
     response = users_client.patch(f"/api/users/{uuid4()}", json={"is_active": False})
@@ -481,7 +450,6 @@ def test_patch_reports_an_unknown_user(users_client: TestClient):
 
 
 def test_assign_membership_grants_workspace_access(users_client: TestClient):
-    """Should create an active membership the profile then reports."""
     workspace = _workspace()
     user = _user()
     db = FakeIdentityDB(users=[user], workspaces=[workspace])
@@ -505,7 +473,6 @@ def test_assign_membership_grants_workspace_access(users_client: TestClient):
 
 
 def test_assign_membership_shows_up_in_that_users_auth_me(users_client: TestClient):
-    """Should make the workspace visible to the member's own principal."""
     workspace = _workspace()
     user = _user()
     db = FakeIdentityDB(users=[user], workspaces=[workspace])
@@ -537,7 +504,6 @@ def test_assign_membership_shows_up_in_that_users_auth_me(users_client: TestClie
 
 
 def test_assign_membership_reactivates_a_revoked_row(users_client: TestClient):
-    """Should reuse the unique workspace/user row instead of duplicating it."""
     workspace = _workspace()
     user = _user()
     revoked = WorkspaceMembership(
@@ -562,7 +528,6 @@ def test_assign_membership_reactivates_a_revoked_row(users_client: TestClient):
 
 
 def test_assign_membership_reports_an_unknown_workspace(users_client: TestClient):
-    """Should answer 404 for a workspace that does not exist, before any write."""
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
@@ -578,7 +543,6 @@ def test_assign_membership_reports_an_unknown_workspace(users_client: TestClient
 
 
 def test_assign_membership_rejects_a_role_outside_the_ladder(users_client: TestClient):
-    """Should refuse a role outside the ladder at the schema, before any write."""
     workspace = _workspace()
     user = _user()
     _as_admin(FakeIdentityDB(users=[user], workspaces=[workspace]))
@@ -592,7 +556,6 @@ def test_assign_membership_rejects_a_role_outside_the_ladder(users_client: TestC
 
 
 def test_revoke_membership_deactivates_rather_than_deleting(users_client: TestClient):
-    """Should keep the row so the grant history survives the revocation."""
     workspace = _workspace()
     user = _user()
     membership = WorkspaceMembership(
@@ -614,7 +577,6 @@ def test_revoke_membership_deactivates_rather_than_deleting(users_client: TestCl
 
 
 def test_revoke_membership_reports_a_missing_grant(users_client: TestClient):
-    """Should answer 404 when the account holds no membership there."""
     workspace = _workspace()
     user = _user()
     _as_admin(FakeIdentityDB(users=[user], workspaces=[workspace]))
@@ -640,7 +602,6 @@ def test_revoke_membership_reports_a_missing_grant(users_client: TestClient):
     ],
 )
 def test_a_non_admin_is_refused(users_client: TestClient, request_kwargs: dict):
-    """Should refuse a principal without the platform-admin role on every route."""
     app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
     app.dependency_overrides[require_auth] = lambda: _principal(["scientist"])
 
@@ -662,17 +623,7 @@ def test_a_non_admin_is_refused_while_enforcement_is_disabled(
     monkeypatch: pytest.MonkeyPatch,
     caller,
 ):
-    """Should not wait for the staged rollout flag to protect the user directory.
-
-    ``require_platform_admin`` returns any principal untouched while
-    ``WORKSPACE_ENFORCEMENT_ENABLED`` is false, which is the default until Wave
-    3. This is the test that would catch the directory being wide open there.
-
-    The unregistered case is the one the `registered` half of the check exists
-    for — the fixed dev principal claims the `admin` role name with no user row
-    behind it — and with the flag on, the staged dependency refuses first, so
-    this is the only place that half is actually exercised.
-    """
+    """Sole test of the `registered` half: with the flag on the staged dependency refuses first."""
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
     app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
     app.dependency_overrides[require_auth] = caller
@@ -684,11 +635,6 @@ def test_a_non_admin_is_refused_while_enforcement_is_disabled(
 
 
 def test_an_unregistered_principal_is_refused(users_client: TestClient):
-    """Should refuse a synthetic principal that carries an admin role name.
-
-    The fixed dev principal is exactly this: ``roles=["admin"]`` with
-    ``registered=False`` and no user row behind it.
-    """
     app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
     app.dependency_overrides[require_auth] = lambda: _principal(["admin"], registered=False)
 
@@ -698,12 +644,6 @@ def test_an_unregistered_principal_is_refused(users_client: TestClient):
 
 
 def test_patch_rejects_an_explicit_null(users_client: TestClient):
-    """Should refuse a null rather than answering 200 to a change it did not make.
-
-    No field here is nullable — there is no "clear the display name" operation —
-    so a null can only be a client mistake, and `{"password": null}` answering
-    200 would report a password set that never happened.
-    """
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
@@ -716,11 +656,6 @@ def test_patch_rejects_an_explicit_null(users_client: TestClient):
 
 
 def test_patch_refuses_a_field_it_does_not_implement(users_client: TestClient):
-    """Should refuse `platform_roles` rather than silently ignoring it.
-
-    Role changes are not implemented here. Dropping the key would answer 200
-    with a body showing the old roles, which reads as "the change was applied".
-    """
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
@@ -735,7 +670,6 @@ def test_patch_refuses_a_field_it_does_not_implement(users_client: TestClient):
 
 
 def test_create_user_refuses_an_unknown_field(users_client: TestClient):
-    """Should refuse an unrecognised key on a surface that grants privileges."""
     db = FakeIdentityDB()
     _as_admin(db)
 
@@ -754,12 +688,6 @@ def test_create_user_refuses_an_unknown_field(users_client: TestClient):
 
 
 def test_a_rejected_password_is_not_echoed_back(users_client: TestClient):
-    """Should keep the submitted plaintext out of the 422 body.
-
-    Pydantic reports the rejected value under `input`. For a password that puts
-    the plaintext in an HTTP response body, which is exactly what proxy error
-    capture and frontend error reporting collect.
-    """
     _as_admin(FakeIdentityDB())
     # Not a substring of any pydantic error type or message.
     weak = "Tr0ub4dor"
@@ -775,7 +703,6 @@ def test_a_rejected_password_is_not_echoed_back(users_client: TestClient):
 
 
 def test_a_rejected_non_secret_field_is_still_echoed_back(users_client: TestClient):
-    """Should keep the ordinary validation detail that makes a 422 actionable."""
     _as_admin(FakeIdentityDB())
 
     response = users_client.post(
@@ -789,13 +716,7 @@ def test_a_rejected_non_secret_field_is_still_echoed_back(users_client: TestClie
 
 @pytest.fixture
 def two_accounts():
-    """Two users in two workspaces.
-
-    Every other test in this module has a single user, which is what let a
-    whole class of identity-confusion defects pass: a writer that drops its
-    `user_id` filter, or a reader that files every role under every account,
-    is indistinguishable from a correct one when there is only one row.
-    """
+    """Two users in two workspaces: with one row, a dropped `user_id` filter is invisible."""
     alice, bob = _user("alice@example.com"), _user("bob@example.com")
     lab, annex = _workspace("lab"), _workspace("annex")
     db = FakeIdentityDB(
@@ -829,7 +750,6 @@ def test_the_directory_keeps_each_account_to_its_own_roles(
     users_client: TestClient,
     two_accounts,
 ):
-    """Should not attribute one account's platform roles to another."""
     db, alice, bob, _lab, _annex = two_accounts
     _as_admin(db)
 
@@ -844,7 +764,6 @@ def test_the_directory_keeps_each_account_to_its_own_memberships(
     users_client: TestClient,
     two_accounts,
 ):
-    """Should file each membership under the account that actually holds it."""
     db, alice, bob, lab, _annex = two_accounts
     _as_admin(db)
 
@@ -860,13 +779,7 @@ def test_revoking_one_membership_leaves_the_other_account_alone(
     users_client: TestClient,
     two_accounts,
 ):
-    """Should revoke only the named account's access to that workspace.
-
-    Acts on the *second* account deliberately. Both hold a membership in the
-    same workspace, so a writer that dropped its `user_id` filter and took the
-    first matching row would revoke Alice instead — which is invisible if the
-    test targets Alice.
-    """
+    """Acts on the second account: a writer taking the first matching row would revoke Alice."""
     db, alice, bob, lab, _annex = two_accounts
     _as_admin(db)
 
@@ -882,12 +795,6 @@ def test_patching_one_account_leaves_the_other_alone(
     users_client: TestClient,
     two_accounts,
 ):
-    """Should load the account named in the path, not an arbitrary one.
-
-    Targets the second account so that a lookup which ignores the path ID and
-    returns whatever row comes first sets the password on Alice — the defect
-    that matters here — instead of coincidentally being right.
-    """
     db, alice, bob, _lab, _annex = two_accounts
     _as_admin(db)
 
@@ -906,10 +813,6 @@ def test_assigning_a_membership_targets_only_the_named_account(
     users_client: TestClient,
     two_accounts,
 ):
-    """Should grant to the account in the path and not touch anyone else's row.
-
-    Targets the second account for the same reason the sibling tests do.
-    """
     db, alice, bob, _lab, annex = two_accounts
     _as_admin(db)
 
@@ -932,12 +835,6 @@ def test_re_roling_one_account_does_not_re_role_another(
     users_client: TestClient,
     two_accounts,
 ):
-    """Should update the named account's membership row, not a co-member's.
-
-    Both accounts already hold a membership in this workspace, so a writer that
-    matched on `workspace_id` alone and took the first row would promote Alice
-    while reporting success for Bob.
-    """
     db, alice, bob, lab, _annex = two_accounts
     _as_admin(db)
 
@@ -954,13 +851,6 @@ def test_re_roling_one_account_does_not_re_role_another(
 
 
 def test_account_management_refuses_a_cross_origin_browser_request(users_client: TestClient):
-    """Should apply the origin check to the writes with the most at stake.
-
-    These routes mint platform admins and set arbitrary passwords on whatever
-    session cookie the browser attaches. A JSON body forces a CORS preflight, so
-    this is defence in depth rather than a live hole — but it is exactly the
-    same-site-different-origin case `app/core/origins.py` exists for.
-    """
     db = FakeIdentityDB()
     _as_admin(db)
 
@@ -980,7 +870,6 @@ def test_account_management_refuses_a_cross_origin_browser_request(users_client:
 
 
 def test_account_management_allows_the_deployments_own_origin(users_client: TestClient):
-    """Should not lock the admin UI out of its own host."""
     db = FakeIdentityDB()
     _as_admin(db)
 
@@ -993,7 +882,6 @@ def test_deactivating_an_account_is_recorded(
     users_client: TestClient,
     caplog: pytest.LogCaptureFixture,
 ):
-    """Should record the one change on this router that can lock a person out."""
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
@@ -1004,7 +892,6 @@ def test_deactivating_an_account_is_recorded(
     assert response.status_code == 200
     assert f"Updated user {user.id}" in caplog.text
     assert "is_active=False" in caplog.text
-    # And in the audit chain, staged before the commit, hash never included.
     [row] = db.audit_rows
     assert (row["action"], row["target_type"], row["target_id"]) == (
         "update",
@@ -1023,7 +910,6 @@ def _live_session(user_id) -> UserSession:
 
 
 def test_setting_a_password_revokes_every_live_session(users_client: TestClient):
-    """Should sign the account out everywhere: a session under the old password must not renew."""
     user = _user()
     other = _user("other@example.com")
     mine, mine_too, theirs = _live_session(user.id), _live_session(user.id), _live_session(other.id)
@@ -1048,7 +934,6 @@ def test_setting_a_password_revokes_every_live_session(users_client: TestClient)
 
 
 def test_deactivating_an_account_revokes_its_sessions(users_client: TestClient):
-    """Should close the refresh families of an account that can no longer act."""
     user = _user()
     session = _live_session(user.id)
     db = FakeIdentityDB(users=[user])
@@ -1062,7 +947,6 @@ def test_deactivating_an_account_revokes_its_sessions(users_client: TestClient):
 
 
 def test_renaming_an_account_leaves_its_sessions_alone(users_client: TestClient):
-    """Should not sign a person out for a display-name edit."""
     user = _user()
     session = _live_session(user.id)
     db = FakeIdentityDB(users=[user])
@@ -1076,7 +960,6 @@ def test_renaming_an_account_leaves_its_sessions_alone(users_client: TestClient)
 
 
 def test_creating_an_account_is_recorded_in_the_audit_chain(users_client: TestClient):
-    """Should write a create/user row naming the roles granted and the path taken."""
     db = FakeIdentityDB()
     _as_admin(db)
 
@@ -1105,7 +988,6 @@ def test_creating_an_account_is_recorded_in_the_audit_chain(users_client: TestCl
 
 
 def test_membership_changes_are_recorded_in_the_audit_chain(users_client: TestClient):
-    """Should write an update/user row for a grant and another for a revocation."""
     user = _user()
     workspace = _workspace()
     db = FakeIdentityDB(users=[user], workspaces=[workspace])
@@ -1134,12 +1016,6 @@ def test_membership_changes_are_recorded_in_the_audit_chain(users_client: TestCl
 
 
 def test_create_user_reports_a_role_the_database_does_not_have(users_client: TestClient):
-    """Should answer 422 unknown_role, not 500, on a partly seeded database.
-
-    Distinct from the schema-level rejection of a name outside `ROLE_NAMES`:
-    this is a name the vocabulary allows but the `roles` table does not hold,
-    which is what a half-migrated deployment looks like.
-    """
     db = FakeIdentityDB(roles=[])
     _as_admin(db)
 
@@ -1161,7 +1037,6 @@ def test_create_user_reports_a_role_the_database_does_not_have(users_client: Tes
 def test_assign_membership_reports_a_role_the_database_does_not_have(
     users_client: TestClient,
 ):
-    """Should answer 422 unknown_role for the membership path too."""
     workspace = _workspace()
     user = _user()
     db = FakeIdentityDB(users=[user], workspaces=[workspace], roles=[])
@@ -1182,13 +1057,7 @@ def test_the_write_surface_against_a_real_database(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Drive create, patch, grant, and revoke against real Postgres.
-
-    Everything else in this module runs on a session double, which cannot
-    exercise what only a database does: the unique constraint behind the
-    duplicate-address 409, `flush()` populating a server-default primary key
-    before the role grant references it, and the membership check constraints.
-    """
+    """Drive create, patch, grant, and revoke against real Postgres (unique index, flush)."""
     monkeypatch.setenv("AUTH_MODE", "jwt")
     # development so the session cookies are not Secure — the TestClient speaks
     # plain HTTP and would never send them back otherwise.
@@ -1241,11 +1110,9 @@ def test_the_write_surface_against_a_real_database(
         assert duplicate.status_code == 409
         assert duplicate.json()["detail"] == {"code": "email_already_exists"}
 
-        # Skip the pre-check so the flush reaches the real unique index. That is
-        # the only branch that catches a genuinely concurrent create, and a
-        # double can never raise the IntegrityError that drives it. Scoped with
-        # `patch` rather than monkeypatch: `monkeypatch.undo()` would also revert
-        # the environment this test set up.
+        # Skip the pre-check so the flush reaches the real unique index, the only branch that
+        # catches a concurrent create; a double can never raise that IntegrityError. `patch`,
+        # not monkeypatch: `monkeypatch.undo()` would also revert this test's environment.
         with patch("app.services.users._address_taken", return_value=False):
             raced = client.post(
                 "/api/users",
@@ -1286,7 +1153,6 @@ def test_the_write_surface_against_a_real_database(
         assert revoked.status_code == 200, revoked.text
         assert revoked.json()["memberships"][0]["is_active"] is False
 
-    # A fresh client, so the admin's cookies do not answer for the member.
     with TestClient(app) as member_client:
         stale = member_client.post(
             "/api/auth/login",
@@ -1317,12 +1183,7 @@ def test_the_write_surface_against_a_real_database(
     ],
 )
 def test_no_validation_error_echoes_a_password(users_client: TestClient, body: dict):
-    """Should mask the plaintext however the request is rejected.
-
-    A *model*-level validator reports `loc == ("body",)` and hands back the whole
-    body, so a redaction keyed only on the field path misses it — which is how
-    the first version of this handler still leaked.
-    """
+    """A model-level validator reports `loc == ("body",)`, which field-path redaction misses."""
     user = _user()
     _as_admin(FakeIdentityDB(users=[user]))
 
@@ -1348,12 +1209,6 @@ def test_a_credential_under_a_neighbouring_name_is_not_echoed(
     users_client: TestClient,
     field: str,
 ):
-    """Should mask a credential whatever field name carries it.
-
-    The request schemas refuse unknown keys, so a client that posts a
-    confirmation field alongside the password gets a 422 quoting it — a value
-    identical to the password. Exact-name matching missed every one of these.
-    """
     _as_admin(FakeIdentityDB())
     secret = "Tr0ub4dorHorse-CORRECT"
 
@@ -1372,7 +1227,6 @@ def test_a_credential_under_a_neighbouring_name_is_not_echoed(
 
 
 def test_masking_leaves_ordinary_field_names_alone(users_client: TestClient):
-    """Should not over-mask: no other field name in the schema matches a needle."""
     _as_admin(FakeIdentityDB())
 
     response = users_client.post(
@@ -1400,11 +1254,6 @@ def _as_member(user: User) -> None:
 
 
 def test_a_revoked_membership_grants_no_workspace_access(users_client: TestClient):
-    """Should keep a deactivated membership out of the principal's workspaces.
-
-    Revocation is a soft delete, so `is_active` is the *only* thing standing
-    between a revoked member and the workspace's data.
-    """
     workspace = _workspace()
     user = _user()
     db = FakeIdentityDB(
@@ -1435,7 +1284,6 @@ def test_a_workspace_that_is_not_active_grants_no_access(
     users_client: TestClient,
     status: str,
 ):
-    """Should exclude a workspace whose lifecycle state has been closed off."""
     workspace = _workspace()
     workspace.status = status
     user = _user()
@@ -1462,7 +1310,6 @@ def test_a_workspace_that_is_not_active_grants_no_access(
 
 
 def test_a_principal_sees_only_its_own_memberships(users_client: TestClient, two_accounts):
-    """Should not hand one account the workspaces another account belongs to."""
     db, alice, bob, lab, annex = two_accounts
     db.tables[WorkspaceMembership].append(
         WorkspaceMembership(
@@ -1474,8 +1321,6 @@ def test_a_principal_sees_only_its_own_memberships(users_client: TestClient, two
         )
     )
     app.dependency_overrides[get_db] = lambda: db
-    # Bob is the second account, so a lookup that ignores the principal and
-    # takes whatever comes first would hand back Alice's two workspaces.
     _as_member(bob)
 
     response = users_client.get("/api/auth/me")
@@ -1505,7 +1350,6 @@ def _integrity_error(constraint_name: str) -> IntegrityError:
 
 
 def test_a_uniqueness_violation_on_the_address_is_a_duplicate():
-    """Should translate the constraint that actually means "email taken"."""
     db = FakeIdentityDB(flush_error=_integrity_error("users_email_key"))
 
     with pytest.raises(DuplicateEmailError):
@@ -1520,13 +1364,6 @@ def test_a_uniqueness_violation_on_the_address_is_a_duplicate():
 
 @pytest.mark.parametrize("constraint", ["user_roles_role_id_fkey", "", None])
 def test_any_other_integrity_violation_is_re_raised(constraint):
-    """Should not report an unrelated constraint failure as a duplicate address.
-
-    Relabelling every violation sends an admin hunting for an account that does
-    not exist. An unidentifiable constraint counts as *not* the address
-    conflict, so it fails loudly rather than answering a confident 409 about the
-    wrong thing.
-    """
     db = FakeIdentityDB(flush_error=_integrity_error(constraint))
 
     with pytest.raises(IntegrityError):

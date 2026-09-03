@@ -29,11 +29,9 @@ def _dummy_hash() -> str:
 def warm_password_hasher() -> None:
     """Precompute the dummy hash so the first unknown-account sign-in is not slower.
 
-    ``_dummy_hash`` is cached but computed lazily, and it is only reached when
-    no account matched. That made the very first unknown-email sign-in a worker
-    handled pay an extra Argon2 hash — roughly doubling its latency against a
-    known-email request, which is the enumeration signal the dummy verify exists
-    to remove. One sample per process, so call this before serving traffic.
+    ``_dummy_hash`` is lazy and only reached when no account matched, so without this
+    the first unknown-email sign-in per process took twice as long: the enumeration
+    signal the dummy verify exists to remove. Call before serving traffic.
     """
     _dummy_hash()
 
@@ -41,15 +39,9 @@ def warm_password_hasher() -> None:
 def hash_password(raw: str) -> str:
     """Hash a raw password with Argon2id.
 
-    Args:
-        raw: The plaintext password.
-
-    Returns:
-        The encoded Argon2 hash.
-
     Raises:
-        PasswordPolicyError: If the password is shorter than
-            ``MIN_PASSWORD_LENGTH`` or longer than ``MAX_PASSWORD_LENGTH``.
+        PasswordPolicyError: If the length is outside ``MIN_PASSWORD_LENGTH`` to
+            ``MAX_PASSWORD_LENGTH``.
     """
     if len(raw) < MIN_PASSWORD_LENGTH:
         raise PasswordPolicyError(
@@ -63,20 +55,10 @@ def hash_password(raw: str) -> str:
 
 
 def verify_password(raw: str, stored: str | None) -> bool:
-    """Verify a raw password against a stored hash.
+    """Verify a raw password against a stored hash; ``True`` only for a real, matching hash.
 
-    Call this even when no account was found, passing ``stored=None``, instead of
-    returning early: an unknown account verifies against a dummy hash, so
-    response timing cannot enumerate accounts. The one path that does return
-    early is an oversized candidate, which reveals only a length the sender
-    already knows.
-
-    Args:
-        raw: The submitted plaintext password.
-        stored: The encoded hash on the account, or ``None`` when there is none.
-
-    Returns:
-        ``True`` only when ``stored`` is a real hash that ``raw`` matches.
+    Call this with ``stored=None`` when no account was found, instead of returning early:
+    the dummy-hash verify keeps response timing from enumerating accounts.
     """
     if len(raw) > MAX_PASSWORD_LENGTH:
         # Reject before Argon2 runs: the work is attacker-controlled otherwise.
@@ -91,12 +73,10 @@ def verify_password(raw: str, stored: str | None) -> bool:
         matched = _context.verify(raw, stored or _dummy_hash())
     except UnknownHashError:
         if has_stored_hash:
-            # A stored value that is not an Argon2 hash is corrupt data, not a
-            # wrong password. Refuse the sign-in, but say so in the log.
+            # A stored value that is not an Argon2 hash is corrupt data, not a wrong password.
             logger.error("Stored password hash is unreadable; refusing verification")
         else:
-            # Nothing was stored, so the unreadable hash is the dummy one: the
-            # hashing backend itself is broken, not any account's data.
+            # Nothing was stored, so the unreadable hash is the dummy one: the backend is broken.
             logger.error("The Argon2 backend cannot verify its own dummy hash")
         return False
     # Not redundant: the dummy hash's plaintext is a literal in this file, so a
@@ -107,20 +87,14 @@ def verify_password(raw: str, stored: str | None) -> bool:
 def needs_rehash(stored: str | None) -> bool:
     """Return whether a stored hash should be replaced on the next successful sign-in.
 
-    Args:
-        stored: The encoded hash on the account, or ``None`` when there is none.
-
-    Returns:
-        ``True`` when the hash is missing, unreadable, or was made with
-        superseded parameters — every case that wants a fresh hash written.
+    ``True`` when the hash is missing, unreadable, or made with superseded parameters.
     """
     if not stored:
         return True
     try:
         return _context.needs_update(stored)
     except UnknownHashError:
-        # Match verify_password rather than raising: a hash nothing can read is
-        # certainly one that should be replaced, and a corrupt row must not
-        # take down a caller that sweeps many accounts.
+        # Same as verify_password: a corrupt row must not take down a caller that sweeps
+        # many accounts.
         logger.error("Stored password hash is unreadable; treating it as needing a rehash")
         return True

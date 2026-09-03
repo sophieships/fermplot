@@ -289,8 +289,7 @@ def verify_audit_logs(
                 actual_hash=row["row_hash"],
             )
 
-        # Chain-link checks: actual_hash = stored prev_hash (the link value
-        # being compared, not the row's own hash).
+        # Chain link: the previous row's computed hash against this row's stored prev_hash.
         if previous_row_hash is None:
             if row["prev_hash"] is not None:
                 return AuditLogVerifyResponse(

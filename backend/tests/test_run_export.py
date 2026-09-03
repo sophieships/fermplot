@@ -30,11 +30,7 @@ NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
 
 
 class FakeQuery:
-    """Chainable query double that replays preset rows.
-
-    Rows are kept unmaterialized so a test can prove the export pulls them
-    lazily rather than reading a whole run before it streams.
-    """
+    """Chainable query double replaying preset rows, kept unmaterialized to prove lazy pulls."""
 
     def __init__(self, rows):
         self._rows = rows
@@ -149,7 +145,6 @@ def _manifest(archive):
 
 
 def test_default_bundle_carries_every_component():
-    """The default include set must produce the documented bundle members."""
     run = _run()
     db = FakeExportDB(
         measurements=[_measurement_row(0.0), _measurement_row(1.0)],
@@ -268,7 +263,6 @@ def test_default_bundle_carries_every_component():
 
 
 def test_include_selects_components_and_manifest_records_omissions():
-    """Unrequested components must be absent and explained in the manifest."""
     run = _run()
     db = FakeExportDB(measurements=[_measurement_row(0.0)], metric_versions=[("od600", 1)])
 
@@ -281,7 +275,6 @@ def test_include_selects_components_and_manifest_records_omissions():
 
 
 def test_timeseries_keeps_every_measurement_at_full_resolution():
-    """The export must not downsample the way the plotting read does."""
     run = _run()
     rows = [_measurement_row(index * 0.01, value_numeric=index) for index in range(2500)]
     db = FakeExportDB(measurements=rows, metric_versions=[("od600", 1)])
@@ -294,7 +287,6 @@ def test_timeseries_keeps_every_measurement_at_full_resolution():
 
 
 def test_timeseries_neutralises_formula_cells_without_touching_numbers():
-    """Metric identity from source files must not arrive as a live formula."""
     run = _run()
     db = FakeExportDB(
         measurements=[
@@ -331,7 +323,6 @@ def _stored(relative_path, payload=b"time,od600\n0,0.1\n"):
 
 
 def test_sources_carry_stored_files_and_name_them_in_the_manifest():
-    """A packed upload keeps its original filename beside its archive member."""
     data_source_id = str(uuid4())
     stored = _stored(f"{data_source_id}/run.csv")
     run = _run()
@@ -361,7 +352,6 @@ def test_sources_carry_stored_files_and_name_them_in_the_manifest():
     ],
 )
 def test_sources_report_each_reason_a_file_cannot_travel(upload, reason):
-    """Every source the bundle cannot carry is named with its own reason."""
     run = _run()
     data_source = _data_source()
     db = FakeExportDB(data_source_uploads=[(data_source, upload)])
@@ -381,7 +371,6 @@ def test_sources_report_each_reason_a_file_cannot_travel(upload, reason):
 
 
 def test_same_named_uploads_stay_distinct_and_traceable():
-    """Two uploads sharing a basename must not collapse into one member."""
     first_id, second_id = str(uuid4()), str(uuid4())
     _stored(f"{first_id}/run.csv", b"first\n")
     _stored(f"{second_id}/run.csv", b"second\n")
@@ -402,7 +391,6 @@ def test_same_named_uploads_stay_distinct_and_traceable():
 
 
 def test_source_member_names_cannot_escape_the_sources_directory():
-    """A hostile stored filename must not become a path for the extractor."""
     data_source_id = str(uuid4())
     _stored(f"{data_source_id}/evil.csv")
     run = _run()
@@ -421,11 +409,6 @@ def test_source_member_names_cannot_escape_the_sources_directory():
 
 
 def test_large_run_streams_lazily_within_a_bounded_buffer():
-    """The client must get bytes before the run has been read, and never a whole archive.
-
-    Both halves matter: pulling one chunk must not consume every row (laziness),
-    and no chunk may grow far past the drain threshold (bounded buffering).
-    """
     total_rows = 30000
     consumed = 0
 
@@ -452,7 +435,6 @@ def test_large_run_streams_lazily_within_a_bounded_buffer():
 
 
 def test_archive_members_use_data_descriptors():
-    """The streamed archive must stay in the unseekable, descriptor-writing mode."""
     run = _run()
     db = FakeExportDB(measurements=[_measurement_row(0.0)], metric_versions=[("od600", 1)])
 
@@ -464,7 +446,6 @@ def test_archive_members_use_data_descriptors():
 
 @pytest.mark.parametrize("component", BUNDLE_COMPONENTS)
 def test_manifest_only_claims_members_the_archive_holds(component):
-    """Per component, the manifest's claim and the archive must agree exactly."""
     run = _run()
     db = FakeExportDB(
         measurements=[_measurement_row(0.0)],
@@ -499,7 +480,6 @@ def test_manifest_only_claims_members_the_archive_holds(component):
     ],
 )
 def test_audit_member_travels_only_for_a_workspace_admin(role, expected):
-    """Below admin — and with no resolved workspace at all — audit stays behind."""
     run = _run()
     db = FakeExportDB(audit_logs=[])
 
@@ -531,7 +511,6 @@ def test_manifest_states_its_format_and_escaping_rule():
 
 
 def test_legacy_rows_export_without_curated_identity_or_unit():
-    """Legacy shapes this repo still serves must not drop out of the export."""
     run = _run()
     legacy = (
         SimpleNamespace(
@@ -578,7 +557,6 @@ def test_legacy_rows_export_without_curated_identity_or_unit():
 
 
 def test_bundle_filename_slugs_the_run_name():
-    """The attachment name must be a safe slug plus a run id prefix."""
     run = _run(name="Fed-batch #7 / pilot")
 
     assert bundle_filename(run) == f"fed-batch-7-pilot-{str(run.id)[:8]}.zip"
@@ -587,11 +565,9 @@ def test_bundle_filename_slugs_the_run_name():
 
 @pytest.mark.parametrize("include", ["timeseries,nope", "", "TIMESERIES", "timeseries,,assays"])
 def test_parse_bundle_components_rejects_unknown_components(include):
-    """Unknown or empty components must be refused, not silently dropped."""
     with pytest.raises(ValueError):
         parse_bundle_components(include)
 
 
 def test_parse_bundle_components_accepts_known_components():
-    """Whitespace around known component names is tolerated."""
     assert parse_bundle_components(" timeseries , audit ") == {"timeseries", "audit"}

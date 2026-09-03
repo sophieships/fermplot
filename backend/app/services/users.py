@@ -1,12 +1,6 @@
 """Identity writes behind the platform-admin user management endpoints.
 
-These helpers own the account, role, and membership rows; the endpoints own the
-transaction boundary and the HTTP mapping of the errors raised here.
-
-The directory reads are five flat table loads rather than joins. The identity
-tables are small — a role vocabulary of four, one workspace row per tenant, one
-account per person — and flat loads keep the shape a caller has to reason about
-(and a test has to fake) down to ``SELECT * FROM one_table``.
+These helpers flush; the endpoints own the transaction and the HTTP error mapping.
 """
 
 from __future__ import annotations
@@ -73,12 +67,7 @@ class UserProfile:
 
 
 def _is_address_conflict(exc: IntegrityError) -> bool:
-    """Return whether an integrity error is the account-address uniqueness one.
-
-    An error whose constraint cannot be identified counts as *not* the address
-    conflict, so it is re-raised loudly rather than answered with a confident
-    409 about the wrong thing.
-    """
+    """Return whether an integrity error is the address-uniqueness one; unidentifiable is not."""
     diagnostic = getattr(getattr(exc, "orig", None), "diag", None)
     return "email" in (getattr(diagnostic, "constraint_name", None) or "")
 
@@ -103,15 +92,8 @@ def _role_by_name(db: Session, name: str) -> Role:
 def _profiles(db: Session, users: list[User]) -> list[UserProfile]:
     """Resolve platform roles and memberships for a set of accounts.
 
-    Role and workspace IDs are indexed rather than looked up with a default.
-    None of those columns can hold an ID its parent table lacks:
-    ``workspace_memberships.role_id`` is ``ON DELETE RESTRICT``, while
-    ``user_roles.role_id`` and ``workspace_memberships.workspace_id`` are
-    ``ON DELETE CASCADE``, which take the row with the parent. So a miss means
-    corrupt data. Reporting it — as a role named "unknown", or as a membership
-    quietly dropped from the list — would be a lie no client could detect, and
-    the omission is the more dangerous of the two: it reads as "this person has
-    no access there".
+    Role and workspace IDs are indexed, not looked up with a default: the FKs
+    make a miss corrupt data, and a dropped membership would read as "no access".
     """
     if not users:
         return []
@@ -181,14 +163,11 @@ def create_user(
     password: str,
     platform_roles: list[str],
 ) -> User:
-    """Create one account with a password and its platform role grants.
-
-    Flushes but does not commit; the caller owns the transaction.
+    """Create one account with a password and its platform role grants, and flush.
 
     Raises:
-        DuplicateEmailError: If the address is already taken. Checked up front
-            for a clean answer and again on the unique-constraint violation,
-            which is the only thing that catches a concurrent create.
+        DuplicateEmailError: If the address is already taken, including by a
+            concurrent create caught at the unique constraint.
         UnknownRoleError: If a requested role has no vocabulary row.
         IntegrityError: Re-raised unchanged for any other constraint violation.
     """
@@ -207,9 +186,6 @@ def create_user(
         db.flush()
     except IntegrityError as exc:
         if not _is_address_conflict(exc):
-            # Relabelling every integrity violation as a duplicate address sends
-            # an admin hunting for an account that does not exist, with nothing
-            # in the log to escalate.
             logger.exception("Unexpected integrity violation while creating an account")
             raise
         logger.info("Lost a concurrent create race for an account address")
@@ -229,11 +205,7 @@ def update_user(
     is_active: bool | None = None,
     password: str | None = None,
 ) -> User:
-    """Apply the account fields an admin may change, including a password set.
-
-    Only fields passed as non-``None`` are touched. The request schema refuses an
-    explicit null, so ``None`` here always means "absent", never "clear it".
-    """
+    """Apply the non-``None`` account fields an admin may change, including a password set."""
     if display_name is not None:
         user.display_name = display_name
     if is_active is not None:
@@ -251,10 +223,7 @@ def assign_membership(
     workspace_id: UUID,
     role_name: str,
 ) -> WorkspaceMembership:
-    """Grant, re-grant, or re-role one workspace membership.
-
-    A revoked membership is reactivated rather than duplicated: the row is
-    unique per workspace and user, and reusing it keeps the history intact.
+    """Grant, re-grant, or re-role one workspace membership, reactivating a revoked row.
 
     Raises:
         WorkspaceNotFoundError: If no workspace has that ID.
@@ -293,12 +262,7 @@ def revoke_membership(
     *,
     workspace_id: UUID,
 ) -> WorkspaceMembership:
-    """Deactivate one workspace membership.
-
-    Deactivation rather than deletion: principal resolution already filters on
-    ``is_active``, the row is what any future audit of "who could see this
-    workspace, when" reads, and deleting it would silently free the unique
-    workspace/user slot.
+    """Deactivate one workspace membership; the row is kept for audit.
 
     Raises:
         MembershipNotFoundError: If the account holds no membership there.

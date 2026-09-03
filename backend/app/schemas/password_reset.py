@@ -43,6 +43,5 @@ class PasswordResetRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     token: str = Field(..., min_length=1, max_length=4096)
-    # The policy floor is enforced at the hashing boundary so the message is
-    # the same one every other password path gives.
+    # No minimum length here: the hashing boundary enforces the policy floor.
     password: str = Field(..., min_length=1, max_length=MAX_PASSWORD_LENGTH)

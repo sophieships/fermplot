@@ -32,8 +32,7 @@ from app.workers.ingestion import (
 
 pytestmark = [pytest.mark.integration, pytest.mark.fault_injection]
 
-# Bounds only the failure path (a worker that never reaches its barrier, a lock
-# that never clears). The six-worker integration lane inside Docker Desktop's
+# Bounds only the failure path. The six-worker integration lane inside Docker Desktop's
 # two-CPU VM is far slower than a lone `-n 1` run, so leave headroom.
 _PROCESS_TIMEOUT_SECONDS = 60
 _EXPECTED_ROW_COUNT = 4
@@ -48,9 +47,8 @@ def _run_worker_at_pipeline_barrier(
 ) -> None:
     """Run the default worker and pause after one production pipeline method.
 
-    ``commit_staging`` commits the attempt's science transaction at the barrier.
-    Production never does that mid-attempt; it is the synthetic staging commit
-    the durable-staging scenario exercises.
+    ``commit_staging`` commits the attempt's science transaction at the barrier, which
+    production never does mid-attempt.
     """
     assert control is not None
     engine = create_engine(database_url)
@@ -239,11 +237,8 @@ def _kill_at_barrier(
 def _wait_for_killed_backends(database_url: str) -> None:
     """Block until no other backend in this database is inside a transaction.
 
-    ``process.kill()`` returns once the child is reaped, but the child's
-    PostgreSQL backend keeps the ``ingestion_jobs`` row lock until it reads EOF
-    from the dead socket. Reaping in that window lets ``FOR UPDATE SKIP LOCKED``
-    skip the row and return zero. The window is milliseconds on Linux and
-    larger through Docker Desktop's port proxy, so poll instead of guessing.
+    The killed child's backend holds the ``ingestion_jobs`` row lock until it reads EOF, and
+    ``FOR UPDATE SKIP LOCKED`` would skip the row in that window.
     """
     engine = create_engine(database_url, isolation_level="AUTOCOMMIT")
     open_transactions = text(
@@ -277,11 +272,8 @@ def _recover_expired_job(
 ) -> IngestionJob:
     """Reap the killed attempt's lease, then run the production retry to its end.
 
-    The reaper returns the job to the queue with a one-second backoff (attempt 1
-    of the default five), so the retry worker's clock sits two seconds past the
-    reaper's. ``run_once`` re-raises after persisting a failure, so a retry that
-    is expected to dead-letter names its exception and the terminal row is read
-    back from the database instead of the return value.
+    ``run_once`` re-raises after persisting a failure, so the terminal row is read back from
+    the database instead of the return value.
     """
     engine = create_engine(database_url)
     expired_at = datetime.now(timezone.utc) + timedelta(hours=1)
@@ -337,7 +329,6 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
     guarded_database,
     tmp_path: Path,
 ) -> None:
-    """A SIGKILL after real curation flush rolls back and replays to completion."""
     csv_path = tmp_path / "kill-mid-write.csv"
     _write_timeseries(csv_path)
     run_id, _, job_id = _enqueue_timeseries_job(
@@ -431,15 +422,7 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
     guarded_database,
     tmp_path: Path,
 ) -> None:
-    """A SIGKILL at the real replacement boundary leaves the prior generation canonical.
-
-    The barrier sits after ``_replace_canonical_generation`` returns: the prior
-    generation's deletes and its supersede UPDATE are flushed inside the
-    attempt's single science transaction, and neither ``_complete_job`` nor
-    ``_publish_terminal_result`` has run. That is the last write production
-    reaches before publication, so this is the pre-publication crash a deploy
-    can actually hit, unlike a commit injected mid-transaction.
-    """
+    """The barrier after ``_replace_canonical_generation`` is the last write before publication."""
     csv_path = tmp_path / "canonical-replacement.csv"
     _write_timeseries(csv_path)
     run_id, source_id, initial_job_id, replacement_job_id = _ingest_then_enqueue_reprocess(
@@ -499,15 +482,7 @@ def test_kill_after_synthetic_staging_commit_before_publication_converges_to_one
     guarded_database,
     tmp_path: Path,
 ) -> None:
-    """A durable replacement staging is cleaned and published exactly once on replay.
-
-    Production keeps one science transaction per attempt, so this barrier
-    commits the staged replacement rows itself after ``_step_curate``: a
-    synthetic staging commit, not a state production can reach today. It stands
-    in for the staging-then-publish split the W5 worker redesign is designing.
-    When a real staging commit exists, W5 must move this barrier onto it rather
-    than keep exercising the synthetic one.
-    """
+    """The staging commit here is synthetic; W5 must move this barrier onto a real one."""
     csv_path = tmp_path / "staging-before-publication.csv"
     _write_timeseries(csv_path)
     run_id, source_id, initial_job_id, replacement_job_id = _ingest_then_enqueue_reprocess(
@@ -574,18 +549,7 @@ def test_crash_during_rollback_retries_to_a_dead_letter_with_the_intake_envelope
     guarded_database,
     tmp_path: Path,
 ) -> None:
-    """A crash after rollback retries, and the retry's dead letter keeps the intake envelope.
-
-    Attempt 1 is killed after the production rollback in
-    ``_record_persistent_failure`` and before the failure is persisted, so the
-    reaper returns the job to the queue instead of dead-lettering it. Attempt 2
-    hits ``FileNotFoundError`` in ``_step_intake`` and dead-letters permanently.
-    #650's Done-when bullets are asserted on that final row: the stable failure
-    code, the failing step, and a failed upload status. This is the form #650's
-    fix converges through (roll science back, then persist the envelope in a
-    short control transaction); an attempt killed between those two writes is
-    retried, never dead-lettered with a bare lease-expiry message.
-    """
+    """Attempt 1 is killed after the failure rollback; attempt 2 dead-letters permanently (#650)."""
     missing_path = tmp_path / "missing.csv"
     _, source_id, job_id = _enqueue_timeseries_job(
         guarded_database.database_url,
@@ -626,7 +590,6 @@ def test_two_workers_racing_one_job_have_single_owner(
     guarded_database,
     tmp_path: Path,
 ) -> None:
-    """Two real workers race one job and only one publishes the generation."""
     csv_path = tmp_path / "two-workers.csv"
     _write_timeseries(csv_path)
     _, _, job_id = _enqueue_timeseries_job(

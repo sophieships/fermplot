@@ -56,20 +56,7 @@ class AccessRequestReceived(BaseModel):
 
 
 class AccessRequestRead(BaseModel):
-    """One request as the review surface reports it.
-
-    Attributes:
-        id: The request's stable UUID.
-        email: Normalized address the requester gave.
-        display_name: Name the requester gave.
-        organization: Optional lab or company name.
-        reason: Optional free-text note.
-        status: ``pending``, ``approved``, or ``declined``.
-        created_at: When it was submitted.
-        decided_at: When it was decided; null while pending.
-        decided_by_user_id: Who decided; null while pending.
-        user_id: The account approval created; null unless approved.
-    """
+    """One request as the review surface reports it."""
 
     id: UUID
     email: str
@@ -133,6 +120,5 @@ class AcceptInviteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     token: str = Field(..., min_length=1, max_length=4096)
-    # The policy floor is enforced at the hashing boundary so the message is
-    # the same one every other password path gives.
+    # No minimum length here: the hashing boundary enforces the policy floor.
     password: str = Field(..., min_length=1, max_length=MAX_PASSWORD_LENGTH)

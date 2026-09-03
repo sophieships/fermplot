@@ -25,7 +25,6 @@ logger = logging.getLogger(__name__)
 
 MAX_PAYLOAD_BYTES = 10 * 1024
 
-# One ordering for every audit export surface (CSV columns, JSONL keys).
 AUDIT_EXPORT_FIELDS = (
     "id",
     "event_time",
@@ -177,18 +176,11 @@ def log_event(
     workspace_id: UUID | None = None,
     idempotency_key: str | None = None,
 ) -> bool:
-    """Write an audit log row, raising on failure when strict mode is enabled.
+    """Stage an audit log row; the ``audit_logs`` trigger computes ``prev_hash`` and ``row_hash``.
 
-    When ``AUDIT_STRICT`` is true (the default), audit failures propagate to the
-    caller so that unauditable mutations are rejected.  Set the ``AUDIT_STRICT``
-    environment variable to ``false`` as an emergency escape hatch when the audit
-    infrastructure is degraded and business operations must continue.
-
-    The database trigger on ``audit_logs`` computes both ``prev_hash`` and
-    ``row_hash`` during INSERT. This helper only stages the non-computed columns.
-
-    Returns ``True`` when the row was staged successfully, ``False`` when the
-    failure was swallowed (non-strict mode only).
+    Returns:
+        ``True`` when staged, ``False`` when the failure was swallowed, which
+        only happens with ``AUDIT_STRICT=false``.
     """
     try:
         target = TargetType(target_type)

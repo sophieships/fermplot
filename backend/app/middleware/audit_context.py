@@ -17,12 +17,9 @@ logger = logging.getLogger(__name__)
 class AuditContextMiddleware(BaseHTTPMiddleware):
     """Attach request metadata used by audit logging.
 
-    ``client_ip`` is the visitor's address as the deployment's own proxies
-    report it (``X-Real-IP``, then the nearest ``X-Forwarded-For`` hop, then
-    the socket peer — the same resolution the rate limiter keys on), not the
-    socket peer alone: behind the two nginx hops the peer is always the docker
-    gateway, and an audit row that names 172.18.0.1 for every actor records
-    nothing about where a change came from.
+    ``client_ip`` is resolved the way the rate limiter keys (``X-Real-IP``, then the
+    nearest ``X-Forwarded-For`` hop, then the socket peer): behind nginx the peer is
+    always the docker gateway.
     """
 
     async def dispatch(self, request: Request, call_next) -> Response:

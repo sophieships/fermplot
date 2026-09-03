@@ -21,12 +21,10 @@ class CurationValidationError(CurationError):
 
 
 class CodedCurationError(CurationValidationError):
-    """A validation error carrying a stable machine-readable code.
+    """A validation error with a stable machine-readable ``code`` the worker copies onto the job.
 
-    The worker copies ``code`` onto the failed job's error detail, so an operator
-    reading the job sees which refusal fired rather than only its prose. The
-    failure snapshot tests for this class rather than for a ``code`` attribute:
-    every SQLAlchemy error also carries one (a documentation shortlink).
+    Test for this class, not a ``code`` attribute: every SQLAlchemy error also
+    carries one (a documentation shortlink).
     """
 
     code = "curation_failed"

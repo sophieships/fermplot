@@ -225,9 +225,6 @@ def list_ingestions(
         .all()
     )
 
-    # One grouped count over the page's files rather than a count per row: the data
-    # library lists these jobs and has to say how much data each one actually landed,
-    # which is the question "status: completed" does not answer.
     file_ids = [file_id for _, _, _, file_id, _, _ in rows if file_id is not None]
     row_counts = (
         {
@@ -258,8 +255,7 @@ def list_ingestions(
                 run_name=run_name,
                 filename=filename,
                 file_size_bytes=file_size,
-                # Zero for a file that landed nothing; null only when there is no file to
-                # count against.
+                # Zero when a file ingested no rows; null only when there is no file.
                 row_count=None if file_id is None else row_counts.get(str(file_id), 0),
             )
             for job, run_id, run_name, file_id, filename, file_size in rows
@@ -390,8 +386,7 @@ def reprocess_data_source(
     )
     if data_source is None:
         raise workspace_not_found(f"DataSource {data_source_id} not found")
-    # Ahead of the active-job check: an assay source is refused whatever its queue
-    # state, because no reprocess generation may be created for it at all (#644).
+    # Before the active-job check: an assay source is refused whatever its queue state (#644).
     refuse_assay_reprocess(data_source)
     workspace_id = getattr(data_source, "workspace_id", LEGACY_QUARANTINE_ID)
     run = db.get(Run, data_source.run_id)

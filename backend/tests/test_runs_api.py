@@ -70,32 +70,27 @@ class TestAuthMode:
     """Tests for AuthMode enum and get_auth_mode function."""
 
     def test_auth_mode_values(self):
-        """Should have expected auth mode values."""
         assert AuthMode.API_KEY.value == "api_key"
         assert AuthMode.JWT.value == "jwt"
         assert AuthMode.DISABLED.value == "disabled"
 
     @patch.dict(os.environ, {"AUTH_MODE": "api_key", "ENV": "production"})
     def test_get_auth_mode_api_key(self):
-        """Should return API_KEY mode in production."""
         mode = get_auth_mode()
         assert mode == AuthMode.API_KEY
 
     @patch.dict(os.environ, {"AUTH_MODE": "disabled", "ENV": "development"})
     def test_get_auth_mode_disabled_in_dev(self):
-        """Should allow disabled mode in development."""
         mode = get_auth_mode()
         assert mode == AuthMode.DISABLED
 
     @patch.dict(os.environ, {"AUTH_MODE": "disabled", "ENV": "production"})
     def test_get_auth_mode_disabled_blocked_in_prod(self):
-        """Should block disabled mode in production."""
         with pytest.raises(RuntimeError, match="AUTH_MODE=disabled only allowed"):
             get_auth_mode()
 
     @patch.dict(os.environ, {"AUTH_MODE": "not-a-mode", "ENV": "production"})
     def test_get_auth_mode_invalid_value(self):
-        """Should raise a clear error for invalid auth mode configuration."""
         with pytest.raises(
             RuntimeError,
             match="Invalid AUTH_MODE='not-a-mode'. Valid values: api_key, jwt, disabled.",
@@ -104,8 +99,6 @@ class TestAuthMode:
 
     @patch.dict(os.environ, {}, clear=True)
     def test_get_auth_mode_defaults(self):
-        """Should default to api_key mode and production env."""
-        # Remove env vars to test defaults
         os.environ.pop("AUTH_MODE", None)
         os.environ.pop("ENV", None)
         os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
@@ -117,7 +110,6 @@ class TestApiKeyVerification:
     """Tests for API key verification."""
 
     def test_verify_api_key_valid(self):
-        """Should verify valid API key against hash."""
         api_key = "test-secret-key-12345"
         api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
 
@@ -125,26 +117,22 @@ class TestApiKeyVerification:
             assert _verify_api_key(api_key) is True
 
     def test_verify_api_key_invalid(self):
-        """Should reject invalid API key."""
         api_key_hash = hashlib.sha256(b"correct-key").hexdigest()
 
         with patch.dict(os.environ, {"API_KEY_HASH": api_key_hash}):
             assert _verify_api_key("wrong-key") is False
 
     def test_verify_api_key_empty(self):
-        """Should reject empty API key."""
         with patch.dict(os.environ, {"API_KEY_HASH": "somehash"}):
             assert _verify_api_key("") is False
 
     def test_verify_api_key_no_hash_configured(self):
-        """Should reject if no hash configured."""
         with patch.dict(os.environ, {}, clear=True):
             os.environ.pop("API_KEY_HASH", None)
             os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
             assert _verify_api_key("any-key") is False
 
     def test_verify_api_key_no_hash_configured_logs_error(self):
-        """Should log configuration errors when API-key auth cannot verify keys."""
         with (
             patch.dict(os.environ, {"AUTH_MODE": "api_key"}, clear=True),
             patch("app.core.auth.logger.error") as mock_log_error,
@@ -162,7 +150,6 @@ class TestRunSchemas:
     """Tests for run-related Pydantic schemas."""
 
     def test_run_summary_creation(self):
-        """Should create RunSummary with required fields."""
         run_id = uuid4()
         now = datetime.now(timezone.utc)
         summary = RunSummary(
@@ -177,7 +164,6 @@ class TestRunSchemas:
         assert summary.name == "Test Run"
 
     def test_run_detail_creation(self):
-        """Should create RunDetail with all fields."""
         run_id = uuid4()
         exp_id = uuid4()
         now = datetime.now(timezone.utc)
@@ -199,72 +185,59 @@ class TestRunSchemas:
         assert detail.run_metadata["key"] == "value"
 
     def test_run_update_trims_name_and_keeps_unset_fields_unset(self):
-        """Should normalize a rename and report only the supplied fields."""
         update = RunUpdate(name="  Renamed Run  ")
 
         assert update.name == "Renamed Run"
         assert update.model_fields_set == {"name"}
 
     def test_run_update_accepts_an_explicit_null_description(self):
-        """Should treat a null description as an intentional clear."""
         update = RunUpdate.model_validate({"description": None})
 
         assert update.description is None
         assert update.model_fields_set == {"description"}
 
     def test_run_update_rejects_an_empty_body(self):
-        """Should require at least one field so a no-op cannot be audited."""
         with pytest.raises(ValidationError, match="at least one run field"):
             RunUpdate.model_validate({})
 
     @pytest.mark.parametrize("name", ["", "   ", None])
     def test_run_update_rejects_a_blank_or_null_name(self, name):
-        """Should reject blank and null renames before they reach the NOT NULL column."""
         with pytest.raises(ValidationError):
             RunUpdate.model_validate({"name": name})
 
     def test_run_update_accepts_a_name_at_the_column_width(self):
-        """255 characters is the widest name runs.name can hold."""
         assert len(RunUpdate(name="x" * 255).name) == 255
 
     def test_run_update_rejects_an_unknown_field(self):
-        """An unknown key must be a 422, not a silently dropped field."""
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
             RunUpdate.model_validate({"name": "Renamed", "statuss": "completed"})
 
     def test_run_update_rejects_a_body_supplied_owner(self):
-        """The request body can never choose a run's workspace."""
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
             RunUpdate.model_validate({"name": "Renamed", "workspace_id": str(uuid4())})
 
     def test_run_update_fields_all_map_to_run_columns(self):
-        """update_run setattrs these names, so each must be a mapped Run attribute."""
         mapped = set(sqlalchemy_inspect(Run).attrs.keys())
 
         assert set(RunUpdate.model_fields) <= mapped
 
     def test_run_update_rejects_a_name_over_the_column_width(self):
-        """Should reject a rename wider than the runs.name column."""
         with pytest.raises(ValidationError):
             RunUpdate.model_validate({"name": "x" * 256})
 
     @pytest.mark.parametrize("status", ["not-a-status", None])
     def test_run_update_rejects_an_unknown_or_null_status(self, status):
-        """Should reject both an unknown status and an explicit null."""
         with pytest.raises(ValidationError):
             RunUpdate.model_validate({"status": status})
 
     def test_run_update_rejects_archiving_through_patch(self):
-        """Should keep archiving on the admin-gated DELETE path."""
         with pytest.raises(ValidationError):
             RunUpdate.model_validate({"status": "archived"})
 
     def test_run_update_accepts_a_restore_status(self):
-        """Should accept the non-archive status a restore PATCH sends."""
         assert RunUpdate(status="completed").status == "completed"
 
     def test_run_event_create_validation(self):
-        """Should validate RunEventCreate fields."""
         now = datetime.now(timezone.utc)
         event = RunEventCreate(
             event_type="inoculation",
@@ -275,7 +248,6 @@ class TestRunSchemas:
         assert event.description == "Culture inoculated at 37C"
 
     def test_run_data_response_structure(self):
-        """Should create RunDataResponse with time series data."""
         run_id = uuid4()
         response = RunDataResponse(
             run_id=str(run_id),
@@ -303,7 +275,6 @@ class TestRunSchemas:
         assert response.metadata["source_file"] == "test.csv"
 
     def test_run_data_response_flags_downsampled_variables(self):
-        """A reduced variable is flagged on the variable and on the response."""
         response = RunDataResponse(
             run_id=str(uuid4()),
             run_name="Test Run",
@@ -328,7 +299,6 @@ class TestRunSchemas:
         assert response.variables[0].original_point_count == 5000
 
     def test_run_data_variable_rejects_untruthful_downsample_flag(self):
-        """The flag cannot claim a reduction the counts do not show."""
         with pytest.raises(ValidationError, match="downsampled must reflect"):
             RunDataVariable(
                 variable_name="OD600",
@@ -340,7 +310,6 @@ class TestRunSchemas:
             )
 
     def test_run_data_variable_rejects_original_count_below_returned(self):
-        """A variable cannot return more points than were stored."""
         with pytest.raises(ValidationError, match="original_point_count cannot be smaller"):
             RunDataVariable(
                 variable_name="OD600",
@@ -351,7 +320,6 @@ class TestRunSchemas:
             )
 
     def test_run_data_response_requires_method_with_downsampled_flag(self):
-        """The downsample method travels with the response-level flag."""
         with pytest.raises(ValidationError, match="downsample_method is set"):
             RunDataResponse(
                 run_id=str(uuid4()),
@@ -372,7 +340,6 @@ class TestRunSchemas:
             )
 
     def test_run_data_variable_rejects_mismatched_series_lengths(self):
-        """Run data variables should pair one timestamp with one value."""
         with pytest.raises(ValidationError, match="times and values"):
             RunDataVariable(
                 variable_name="OD600",
@@ -383,7 +350,6 @@ class TestRunSchemas:
             )
 
     def test_run_data_variable_rejects_unsorted_times(self):
-        """Run data variables should keep timestamps in ascending order."""
         with pytest.raises(ValidationError, match="times must be sorted"):
             RunDataVariable(
                 variable_name="OD600",
@@ -395,11 +361,7 @@ class TestRunSchemas:
 
     @pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
     def test_run_data_variable_rejects_non_finite_values(self, bad):
-        """A non-finite value must fail here, not in the JSON encoder (#649).
-
-        Starlette serializes with `allow_nan=False`, so an infinity that reaches the
-        encoder is a bare 500 from deep inside the response cycle.
-        """
+        """Starlette's `allow_nan=False` turns an infinity at the encoder into a bare 500 (#649)."""
         with pytest.raises(ValidationError, match="finite"):
             RunDataVariable(
                 variable_name="OD600",
@@ -411,7 +373,6 @@ class TestRunSchemas:
 
     @pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
     def test_run_data_variable_rejects_non_finite_times(self, bad):
-        """A non-finite timestamp is as unserializable as a non-finite value."""
         with pytest.raises(ValidationError, match="finite"):
             RunDataVariable(
                 variable_name="OD600",
@@ -422,7 +383,6 @@ class TestRunSchemas:
             )
 
     def test_run_data_response_rejects_non_finite_unified_time(self):
-        """The shared time grid carries the same restriction as the variables."""
         with pytest.raises(ValidationError, match="finite"):
             RunDataResponse(
                 run_id=str(uuid4()),
@@ -434,12 +394,10 @@ class TestRunSchemas:
 
     @pytest.mark.parametrize("bad", [float("inf"), float("nan")])
     def test_run_summary_sparkline_rejects_non_finite_points(self, bad):
-        """Sparkline points are serialized too, so they carry the same rule."""
         with pytest.raises(ValidationError, match="finite"):
             RunSummarySparkline(times=[0.0, 1.0], values=[0.1, bad], original_point_count=2)
 
     def test_run_data_response_rejects_variable_times_outside_unified_time(self):
-        """Variable timestamps should be a subset of the run timeline."""
         with pytest.raises(ValidationError, match="OD600 times"):
             RunDataResponse(
                 run_id=str(uuid4()),
@@ -458,7 +416,6 @@ class TestRunSchemas:
             )
 
     def test_run_data_response_rejects_unsorted_or_duplicate_unified_time(self):
-        """The run timeline should be a sorted union of timestamps."""
         for unified_time in ([1.0, 0.0], [0.0, 0.0]):
             with pytest.raises(ValidationError, match="unified_time"):
                 RunDataResponse(
@@ -470,7 +427,6 @@ class TestRunSchemas:
                 )
 
     def test_run_comparison_request_normalizes_ids_metrics_and_quality(self):
-        """Comparison requests should dedupe URL-derived selection values."""
         request = RunComparisonRequest(
             run_ids=[f" {RUN_A_ID.upper()} ", RUN_B_ID],
             metrics=["OD600", " pH ", "OD600"],
@@ -491,7 +447,6 @@ class TestRunSchemas:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ):
-        """Comparison schemas preserve legacy URL selection normalization."""
         monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
         request = RunComparisonRequest(run_ids=[RUN_A_ID, RUN_A_ID])
 
@@ -501,20 +456,17 @@ class TestRunSchemas:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ):
-        """Workspace enforcement rejects ambiguous repeated run selections."""
         monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
         with pytest.raises(ValueError, match="must not contain duplicates"):
             RunComparisonRequest(run_ids=[RUN_A_ID, RUN_A_ID])
 
     def test_run_comparison_request_rejects_invalid_run_id(self):
-        """Comparison run ids should be canonical UUID strings."""
         with pytest.raises(ValidationError, match="invalid UUID"):
             RunComparisonRequest(run_ids=["run-a"])
 
     @pytest.mark.acceptance
     def test_run_comparison_request_rejects_thirteenth_run(self):
-        """Backend validation should preserve the bounded cohort contract."""
         run_ids = [f"00000000-0000-4000-8000-{index:012d}" for index in range(13)]
 
         with pytest.raises(ValidationError, match="at most 12"):
@@ -522,7 +474,6 @@ class TestRunSchemas:
 
     @pytest.mark.parametrize("seed", [-(2**63) - 1, 2**63])
     def test_run_summary_rejects_seed_outside_signed_bigint(self, seed):
-        """Discovery seed values have one explicit database-safe range."""
         with pytest.raises(ValidationError, match="seed"):
             RunSummary(
                 id=RUN_A_ID,
@@ -543,7 +494,6 @@ class TestRunSchemas:
         ],
     )
     def test_run_summary_rejects_invalid_discovery_values(self, field, value):
-        """Backend response validation stays aligned with the frontend schema."""
         with pytest.raises(ValidationError, match=field):
             RunSummary(
                 id=RUN_A_ID,
@@ -555,22 +505,18 @@ class TestRunSchemas:
             )
 
     def test_run_comparison_request_rejects_empty_metric_filter(self):
-        """A provided metric filter should not normalize to an empty selection."""
         with pytest.raises(ValidationError, match="metrics must include"):
             RunComparisonRequest(run_ids=[RUN_A_ID], metrics=[" ", ""])
 
     def test_run_comparison_request_rejects_empty_context_fields(self):
-        """Comparison context fields should not normalize to empty strings."""
         with pytest.raises(ValidationError, match="comparison context fields"):
             RunComparisonRequest(run_ids=[RUN_A_ID], event_anchor=" ")
 
     def test_run_comparison_alignment_rejects_inconsistent_x_field(self):
-        """Alignment mode and x-field should stay coupled for API consumers."""
         with pytest.raises(ValidationError, match="x_field"):
             RunComparisonAlignment(mode="relative", x_field="ts_utc")
 
     def test_run_comparison_series_validates_point_count_and_sorting(self):
-        """Comparison series should expose truthful point metadata."""
         with pytest.raises(ValidationError, match="point_count"):
             RunComparisonSeries(
                 run_id=RUN_A_ID,
@@ -609,7 +555,6 @@ class TestRunSchemas:
             )
 
     def test_run_comparison_series_reports_pre_decimation_count(self):
-        """Comparison series carry the count before decimation."""
         series = RunComparisonSeries(
             run_id=RUN_A_ID,
             variable_name="OD600",
@@ -638,7 +583,6 @@ class TestRunEventTypes:
     """Tests for run event type validation."""
 
     def test_valid_event_types(self):
-        """Should accept all valid event types."""
         valid_types = [
             "inoculation",
             "induction",
@@ -664,7 +608,6 @@ class TestRateLimiting:
     """Tests for rate limiting configuration."""
 
     def test_rate_limit_env_parsing(self):
-        """Should parse rate limit from environment."""
         from app.core.rate_limit import (
             AUTH_LIMIT,
             DATA_LIMIT,
@@ -673,7 +616,6 @@ class TestRateLimiting:
             WRITE_LIMIT,
         )
 
-        # Default values
         assert "minute" in UPLOAD_LIMIT or "second" in UPLOAD_LIMIT
         assert "minute" in DATA_LIMIT or "second" in DATA_LIMIT
         assert "minute" in WRITE_LIMIT or "second" in WRITE_LIMIT
@@ -685,7 +627,6 @@ class TestMIMEValidation:
     """Tests for MIME type validation."""
 
     def test_allowed_mime_types(self):
-        """Should allow expected MIME types for CSV."""
         pytest.importorskip("magic", exc_type=ImportError)
         from app.api.endpoints.upload import ALLOWED_MIME_TYPES
 
@@ -694,7 +635,6 @@ class TestMIMEValidation:
         assert "application/csv" in ALLOWED_MIME_TYPES
 
     def test_max_file_size(self):
-        """Should have reasonable max file size."""
         pytest.importorskip("magic", exc_type=ImportError)
 
 
@@ -939,7 +879,6 @@ class TestRunEndpointsWithMocks:
         app.dependency_overrides.pop(require_auth, None)
 
     def test_list_runs_returns_runs(self):
-        """Should return runs from list endpoint."""
         from app.api.endpoints.runs import RunDiscoveryFilters, list_runs
 
         mock_db = MagicMock()
@@ -1025,7 +964,6 @@ class TestRunEndpointsWithMocks:
         ]
 
     def test_list_runs_defaults_to_newest_first(self):
-        """Omitting sort and order should reproduce the list's historical ordering."""
         from app.api.endpoints.runs import list_runs
 
         mock_db = MagicMock()
@@ -1044,7 +982,6 @@ class TestRunEndpointsWithMocks:
         assert ordering == ["runs.created_at DESC NULLS LAST", "runs.id DESC"]
 
     def test_list_runs_orders_by_the_requested_field(self):
-        """An explicit sort and order should reach the query, id still breaking ties."""
         from app.api.endpoints.runs import list_runs
 
         mock_db = MagicMock()
@@ -1066,7 +1003,6 @@ class TestRunEndpointsWithMocks:
 
     @pytest.mark.parametrize("field", get_args(RunSortField))
     def test_every_allowed_sort_field_orders_by_something_of_its_own(self, field):
-        """Each allowlisted field should produce its own ORDER BY, nulls always last."""
         from app.api.endpoints.runs import _run_sort_criteria
 
         ascending, tiebreak = self._compiled(_run_sort_criteria(field, "asc"))
@@ -1077,7 +1013,6 @@ class TestRunEndpointsWithMocks:
         assert tiebreak == "runs.id DESC"
 
     def test_sort_fields_do_not_share_an_expression(self):
-        """Two fields sorting by the same SQL would silently mislabel one of them."""
         from app.api.endpoints.runs import _run_sort_criteria
 
         expressions = {
@@ -1088,14 +1023,12 @@ class TestRunEndpointsWithMocks:
 
     @pytest.mark.parametrize("field", ["program", "site", "scale_l"])
     def test_metadata_sort_fields_read_the_metadata_column(self, field):
-        """program, site and scale_l are JSON, and must sort on the printed value."""
         from app.api.endpoints.runs import _run_sort_criteria
 
         expression = self._compiled(_run_sort_criteria(field, "asc"))[0]
         assert f"runs.metadata -> '{field}'" in expression
 
     def test_duration_sort_uses_the_absolute_span(self):
-        """Duration sorts on end minus start; the measurement fallback is not in SQL."""
         from app.api.endpoints.runs import _run_sort_criteria
 
         expression = self._compiled(_run_sort_criteria("duration_hours", "desc"))[0]
@@ -1106,7 +1039,6 @@ class TestRunEndpointsWithMocks:
         ["sort=metadata", "sort=workspace_id", "sort=", "order=sideways", "order=DESC"],
     )
     def test_list_runs_rejects_sort_outside_the_allowlist(self, query_string):
-        """A field or direction the allowlist does not name should be a 422, never SQL."""
         mock_db = MagicMock()
         try:
             with self._client_with_db(mock_db) as client:
@@ -1117,7 +1049,6 @@ class TestRunEndpointsWithMocks:
         assert response.status_code == 422
 
     def test_get_run_not_found(self):
-        """Should return 404 when run is missing."""
         from app.api.endpoints.runs import get_run
 
         mock_db = MagicMock()
@@ -1136,7 +1067,6 @@ class TestRunEndpointsWithMocks:
         assert exc.value.status_code == 404
 
     def test_get_run_returns_detail(self):
-        """Should return run details when found."""
         from app.api.endpoints.runs import get_run
 
         mock_db = MagicMock()
@@ -1170,7 +1100,6 @@ class TestRunEndpointsWithMocks:
         assert not_modified.headers["etag"] == wire_response.headers["etag"]
 
     def test_get_run_data_aggregates_variables(self):
-        """Should return aggregated time series data."""
         from app.api.endpoints.runs import get_run_data
 
         mock_db = MagicMock()
@@ -1253,7 +1182,6 @@ class TestRunEndpointsWithMocks:
         assert wire_response.headers["vary"] == "Authorization, Cookie, X-Workspace-ID"
 
     def test_get_run_data_downsamples_variables_with_unified_time(self):
-        """Should downsample per-variable data to match truncated unified_time."""
         from app.api.endpoints.runs import get_run_data
 
         mock_db = MagicMock()
@@ -1262,7 +1190,6 @@ class TestRunEndpointsWithMocks:
         run_query = MagicMock()
         run_query.filter.return_value.first.return_value = mock_run
 
-        # Create 20 measurements across 10 time points for one variable
         measurements = [
             self._create_mock_measurement(
                 time_hours=float(t),
@@ -1294,11 +1221,9 @@ class TestRunEndpointsWithMocks:
         od_var = next(v for v in result.variables if v.variable_name == "OD600")
         assert len(od_var.times) == len(result.unified_time)
         assert len(od_var.values) == len(od_var.times)
-        # All returned times should be in the unified_time set
         assert set(od_var.times) == set(result.unified_time)
 
     def test_get_run_data_keeps_sparse_variable_beside_dense_variable(self):
-        """A sparse variable keeps every point even next to a 1 Hz probe."""
         from app.api.endpoints.runs import get_run_data
 
         mock_db = MagicMock()
@@ -1362,7 +1287,6 @@ class TestRunEndpointsWithMocks:
         assert set(result.unified_time) == set(dense.times) | set(sparse.times)
 
     def test_get_run_data_filters_by_quality(self):
-        """Should exclude non-matching quality rows from curated run data."""
         from app.api.endpoints.runs import get_run_data
 
         mock_db = MagicMock()
@@ -1371,8 +1295,6 @@ class TestRunEndpointsWithMocks:
         run_query = MagicMock()
         run_query.filter.return_value.first.return_value = mock_run
 
-        # Mock returns only rows that match the SQL quality filter.
-        # In production, the DB handles this via Measurement.quality.in_().
         filtered_measurements = [
             self._create_mock_measurement(
                 time_hours=0.0,
@@ -1409,7 +1331,6 @@ class TestRunEndpointsWithMocks:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ):
-        """An old revision URL must never receive rows from the current revision."""
         from app.api.endpoints.runs import get_run_data
 
         mock_db = MagicMock()
@@ -1464,7 +1385,6 @@ class TestRunEndpointsWithMocks:
         endpoint: str,
         monkeypatch: pytest.MonkeyPatch,
     ):
-        """A selector error propagates before either caller can fetch Measurement rows."""
         from app.api.endpoints.runs import compare_runs, get_run_data
 
         def fail_selector(*_args, **_kwargs):
@@ -1503,7 +1423,6 @@ class TestRunEndpointsWithMocks:
         assert all(Measurement not in call.args for call in mock_db.query.call_args_list)
 
     def test_get_run_data_rejects_max_points_below_boundary(self):
-        """FastAPI should reject run-data max_points below the endpoint minimum."""
         mock_db = MagicMock()
         try:
             with self._client_with_db(mock_db) as client:
@@ -1514,7 +1433,6 @@ class TestRunEndpointsWithMocks:
         assert response.status_code == 422
 
     def test_get_run_data_rejects_max_points_above_boundary(self):
-        """FastAPI should reject run-data max_points above the endpoint maximum."""
         mock_db = MagicMock()
         try:
             with self._client_with_db(mock_db) as client:
@@ -1525,7 +1443,6 @@ class TestRunEndpointsWithMocks:
         assert response.status_code == 422
 
     def test_get_run_data_rejects_invalid_quality_filter(self):
-        """Run data should reject quality values outside the locked vocabulary."""
         run_id = uuid4()
         mock_db = MagicMock()
         run_query = MagicMock()
@@ -1544,7 +1461,6 @@ class TestRunEndpointsWithMocks:
         )
 
     def test_compare_runs_returns_sparse_real_measurements(self):
-        """Comparison should return persisted sparse series without dense alignment."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -1651,7 +1567,6 @@ class TestRunEndpointsWithMocks:
         ]
 
     def test_compare_runs_warns_when_absolute_timestamps_are_missing(self):
-        """Absolute comparison should not synthesize timestamps for hours-only data."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -1695,7 +1610,6 @@ class TestRunEndpointsWithMocks:
         ] == [("missing_absolute_timestamps", RUN_A_ID, "OD600")]
 
     def test_compare_runs_downsamples_each_series_and_warns(self):
-        """Comparison downsampling should be explicit per run/metric series."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -1734,8 +1648,6 @@ class TestRunEndpointsWithMocks:
         assert result.series[0].point_count == 10
         assert result.series[0].original_point_count == 25
         assert result.series[0].downsampled is True
-        # Min/max bucketing pins the first and last rows and keeps each bucket's
-        # extrema, so the endpoints of a rising series are never dropped.
         assert [point.time_hours for point in result.series[0].points] == [
             0.0,
             1.0,
@@ -1753,7 +1665,6 @@ class TestRunEndpointsWithMocks:
         ]
 
     def test_compare_runs_absolute_warning_uses_sampled_rows(self):
-        """Dropped rows should not produce timestamp warnings after downsampling."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -1766,7 +1677,6 @@ class TestRunEndpointsWithMocks:
             self._create_mock_measurement(
                 run_id=RUN_A_ID,
                 time_hours=float(index),
-                # Index 3 falls inside a bucket the downsampler discards.
                 ts_utc=now if index != 3 else None,
                 value_numeric=float(index),
                 measurement_metadata={
@@ -1796,7 +1706,6 @@ class TestRunEndpointsWithMocks:
         assert "missing_absolute_timestamps" not in {warning.code for warning in result.warnings}
 
     def test_compare_runs_warns_for_unit_mismatch_and_skipped_rows(self):
-        """Comparison should surface skipped rows and unit conflicts."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -1861,7 +1770,6 @@ class TestRunEndpointsWithMocks:
         ]
 
     def test_compare_runs_warns_for_method_basis_and_requested_unit(self):
-        """Comparison should surface method, basis, and unit compatibility warnings."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -1917,7 +1825,6 @@ class TestRunEndpointsWithMocks:
         ]
 
     def test_compare_runs_warns_for_requested_unit_without_observed_units(self):
-        """Requested units should warn when observed metric units are absent."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -1956,7 +1863,6 @@ class TestRunEndpointsWithMocks:
         assert result.warnings[0].detail["units"] == []
 
     def test_compare_runs_returns_missing_series_for_empty_measurements(self):
-        """Requested metrics with no rows should be explicit in missing_series."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -1980,7 +1886,6 @@ class TestRunEndpointsWithMocks:
 
         assert result.metrics == []
         assert result.series == []
-        # The run does hold curated rows, so the empty result is about the filters.
         assert result.warnings == []
         assert [item.model_dump() for item in result.missing_series] == [
             {
@@ -1991,7 +1896,6 @@ class TestRunEndpointsWithMocks:
         ]
 
     def test_compare_runs_warns_when_a_run_has_no_curated_measurements(self):
-        """An empty comparison must say the run was never ingested, not stay silent."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -2028,7 +1932,6 @@ class TestRunEndpointsWithMocks:
         assert "no curated measurements" in warning.message
 
     def test_compare_runs_warns_for_legacy_metric_identity_fallback(self):
-        """Comparison should disclose rows that fall back to metadata identity."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -2062,7 +1965,6 @@ class TestRunEndpointsWithMocks:
         ]
 
     def test_compare_runs_event_anchor_shifts_relative_time(self):
-        """Event anchoring should position points relative to the resolved event."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -2107,7 +2009,6 @@ class TestRunEndpointsWithMocks:
         assert result.warnings == []
 
     def test_compare_runs_warns_when_anchor_shift_falls_back_to_relative_time(self):
-        """Event anchoring should warn when sampled points lack absolute timestamps."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -2156,7 +2057,6 @@ class TestRunEndpointsWithMocks:
         ]
 
     def test_compare_runs_strict_mode_fails_for_missing_phase(self):
-        """Strict compatibility mode should fail on missing phase context."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -2185,7 +2085,6 @@ class TestRunEndpointsWithMocks:
         assert exc.value.detail["warnings"][0]["code"] == "missing_phase"
 
     def test_compare_runs_filters_measurements_to_phase_interval(self):
-        """Phase filters should keep only measurements inside ProcessPhase bounds."""
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -2229,7 +2128,6 @@ class TestRunEndpointsWithMocks:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ):
-        """Dormant enforcement preserves the established missing-run response."""
         from app.api.endpoints.runs import compare_runs
 
         monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
@@ -2253,7 +2151,6 @@ class TestRunEndpointsWithMocks:
         }
 
     def test_compare_runs_route_rejects_low_max_points(self):
-        """FastAPI should enforce the comparison point cap bounds."""
         mock_db = MagicMock()
         try:
             with self._client_with_db(mock_db) as client:
@@ -2267,7 +2164,6 @@ class TestRunEndpointsWithMocks:
         assert response.status_code == 422
 
     def test_get_run_events_returns_events(self):
-        """Should return events for a run."""
         from app.api.endpoints.runs import get_run_events
 
         mock_db = MagicMock()
@@ -2295,7 +2191,6 @@ class TestRunEndpointsWithMocks:
         assert [e.event_type for e in result.events] == ["inoculation", "feed_start"]
 
     def test_event_and_phase_mutations_return_exact_revisions(self, monkeypatch):
-        """Plot annotations bump after audit, while an identical phase PUT does not."""
         from app.api.endpoints import runs as runs_endpoint
 
         run = SimpleNamespace(id=uuid4(), workspace_id=uuid4(), data_revision=4)
@@ -2418,11 +2313,7 @@ RUN_MUTATION_PATH = "/api/runs/{run_id}"
 
 
 class FakeRunMutationQuery:
-    """Chainable query double: records its criteria and returns the run it was given.
-
-    It applies no predicate of its own, so tests that care about scoping must
-    inspect ``criteria`` rather than trusting ``first()``.
-    """
+    """Chainable query double that records criteria and returns the given run without predicates."""
 
     def __init__(self, run):
         self.run = run
@@ -2523,12 +2414,7 @@ def _workspace_actor(workspace_id, role):
 
 
 def _route_role_dependencies(method):
-    """Return every require_workspace_* dependency wired to a run mutation.
-
-    Each route declares its gate twice, route-level and through ``actor``, so the
-    set has to be checked: inspecting only the first would miss the two drifting
-    apart.
-    """
+    """Return every require_workspace_* dependency on a run mutation, route-level and ``actor``."""
     route = next(
         route
         for route in app.routes
@@ -2591,7 +2477,6 @@ class TestRunRenameAndArchive:
         self,
         workspace_enforcement,
     ):
-        """Renaming should persist the new fields and leave an audit trail."""
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2629,7 +2514,6 @@ class TestRunRenameAndArchive:
         }
 
     def test_rename_leaves_untouched_fields_alone(self, workspace_enforcement):
-        """A name-only patch should not blank the description."""
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2643,7 +2527,6 @@ class TestRunRenameAndArchive:
         assert run.description == "Original description"
 
     def test_patch_restores_an_archived_run(self, workspace_enforcement):
-        """A status patch should move an archived run to a live status and audit it."""
         run = _stored_run(status="archived")
         db = FakeRunMutationDB(run)
 
@@ -2664,7 +2547,6 @@ class TestRunRenameAndArchive:
         self,
         workspace_enforcement,
     ):
-        """Archiving should move status only, never remove the run."""
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2686,8 +2568,6 @@ class TestRunRenameAndArchive:
         assert audit["workspace_id"] == run.workspace_id
         assert audit["before_json"]["status"] == "completed"
         assert audit["after_json"]["status"] == "archived"
-        # No reason given: the field is still on both sides of the diff, empty,
-        # rather than absent -- "nobody said why" is a fact about the event.
         assert audit["before_json"]["archive_reason"] is None
         assert audit["after_json"]["archive_reason"] is None
 
@@ -2695,7 +2575,6 @@ class TestRunRenameAndArchive:
         self,
         workspace_enforcement,
     ):
-        """The reason should reach the audit trail, and only the audit trail."""
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2708,8 +2587,6 @@ class TestRunRenameAndArchive:
 
         (audit,) = db.audit_rows
         assert audit["after_json"]["archive_reason"] == "Superseded by re-run"
-        # Before, nobody had said why: the reason belongs to this event, not to
-        # the run, so there is nothing for a restore to put back.
         assert audit["before_json"]["archive_reason"] is None
         assert not hasattr(run, "archive_reason")
 
@@ -2717,7 +2594,6 @@ class TestRunRenameAndArchive:
         self,
         workspace_enforcement,
     ):
-        """Re-archiving should succeed without claiming a mutation that never ran."""
         run = _stored_run(status="archived")
         db = FakeRunMutationDB(run)
 
@@ -2738,7 +2614,6 @@ class TestRunRenameAndArchive:
         workspace_enforcement,
         mutate,
     ):
-        """Both writers should hide foreign runs and stage nothing."""
         db = FakeRunMutationDB(None)
         actor = _workspace_actor(uuid4(), "admin")
 
@@ -2758,7 +2633,6 @@ class TestRunRenameAndArchive:
         self,
         workspace_enforcement,
     ):
-        """A same-value patch must not fabricate a mutation in the audit chain."""
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2772,8 +2646,6 @@ class TestRunRenameAndArchive:
         assert detail.name == run.name
         assert db.audit_rows == []
         assert db.committed is False
-        # Skipping only the audit row while still flushing would be the regression
-        # this guards; a no-op must not reach the database at all.
         assert db.flushes == 0
 
     @pytest.mark.parametrize("mutate", ["patch", "delete"])
@@ -2782,7 +2654,6 @@ class TestRunRenameAndArchive:
         workspace_enforcement,
         mutate,
     ):
-        """The loaded row must be constrained by workspace and id, not just id."""
         run = _stored_run()
         db = FakeRunMutationDB(run)
         actor = _workspace_actor(run.workspace_id, "admin")
@@ -2802,7 +2673,6 @@ class TestRunRenameAndArchive:
         workspace_enforcement,
         mutate,
     ):
-        """Without a row lock a concurrent writer makes the audit `after` a lie."""
         run = _stored_run()
         db = FakeRunMutationDB(run)
         actor = _workspace_actor(run.workspace_id, "admin")
@@ -2815,7 +2685,6 @@ class TestRunRenameAndArchive:
         assert db.query_object.locked is True
 
     def test_reading_a_run_takes_no_row_lock(self, workspace_enforcement):
-        """Only the writers lock; run detail stays a plain read."""
         run = _stored_run()
         db = FakeRunMutationDB(run)
 
@@ -2829,7 +2698,6 @@ class TestRunRenameAndArchive:
         workspace_enforcement,
         mutate,
     ):
-        """A malformed id must not be distinguishable from a hidden one."""
         db = FakeRunMutationDB(_stored_run())
         actor = _workspace_actor(uuid4(), "admin")
 
@@ -2859,7 +2727,6 @@ class TestRunRenameAndArchive:
         denied_role,
         allowed_role,
     ):
-        """Rename should need scientist and archive should need admin."""
         gates = _route_role_dependencies(method)
         assert len(gates) == 1, gates
         (dependency,) = gates

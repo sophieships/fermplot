@@ -1,10 +1,4 @@
-"""End-to-end cover for the empty-metric-catalog fault and its recovery.
-
-Reproduces what beta hit: a database with no ``measurement_types`` rows, an
-upload that parses fine and normalizes nothing, and a compare call with no
-series to return. Then seeds the catalog, sweeps the workspace with
-``app.db.reprocess_uploads``, and asserts the data comes back.
-"""
+"""End-to-end cover for the empty-metric-catalog fault and its recovery."""
 
 from __future__ import annotations
 
@@ -77,7 +71,6 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     client,
     monkeypatch,
 ):
-    """The whole fault and the whole recovery, in the order an operator runs it."""
     _set_api_key(monkeypatch)
     _empty_the_metric_catalog()
 
@@ -86,7 +79,6 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
         _upload(client, "run_1002_do_probe_spike.csv"),
     ]
 
-    # 1. The job endpoint says the worker produced nothing, and says why safely.
     for payload in payloads:
         assert payload["job"]["step_details"]["parse"]["total_rows"] > 0
         assert payload["status"] == "dead_letter"
@@ -115,13 +107,11 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
             assert uploaded_file.status == "failed"
 
             run = db.get(Run, UUID(payload["run_id"]))
-            # A run with nothing curated is not a completed run.
             assert run.status == "draft"
             assert run.data_revision == 0
             assert run.run_start_ts_utc is None
             assert db.query(Measurement).filter(Measurement.run_id == run.id).count() == 0
 
-    # 2. Compare has nothing to plot, which is the symptom users reported.
     comparison = client.post(
         "/api/runs/compare",
         json={"run_ids": run_ids, "alignment": "relative"},
@@ -131,8 +121,6 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     empty_body = comparison.json()
     assert empty_body["series"] == []
     assert empty_body["metrics"] == []
-    # The empty payload has to explain itself, or the page cannot tell an
-    # un-ingested run from one the filters emptied.
     assert [warning["code"] for warning in empty_body["warnings"]] == [
         "no_curated_measurements",
         "no_curated_measurements",
@@ -142,12 +130,10 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
         warning["detail"]["unresolved_mapping_count"] > 0 for warning in empty_body["warnings"]
     )
 
-    # 3. The sweep refuses to run while the catalog is still empty.
     with SessionLocal() as db:
         with pytest.raises(ReprocessUploadsError):
             reprocess_workspace_uploads(db, workspace_slug=QUARANTINE_SLUG)
 
-    # 4. Seed the catalog, then sweep.
     with SessionLocal() as db:
         seed_metrics(db)
 
@@ -166,13 +152,11 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     assert result.empty_data_sources == 2
     assert all(outcome.rows_curated > 0 for outcome in result.outcomes)
 
-    # 5. Idempotent: a second sweep finds nothing left to do.
     with SessionLocal() as db:
         repeat = reprocess_workspace_uploads(db, workspace_slug=QUARANTINE_SLUG)
     assert repeat.empty_data_sources == 0
     assert repeat.outcomes == ()
 
-    # 6. The data, the run boundaries, and the job status all recovered.
     with SessionLocal() as db:
         for payload in payloads:
             data_source_id = UUID(payload["data_source_id"])
@@ -202,7 +186,6 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
             assert run.run_end_ts_utc is not None
             assert db.query(Measurement).filter(Measurement.run_id == run.id).count() > 0
 
-    # 7. Compare now returns plottable series for both runs.
     comparison = client.post(
         "/api/runs/compare",
         json={"run_ids": run_ids, "alignment": "relative"},
@@ -220,7 +203,6 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
 
 @pytest.mark.integration
 def test_seeded_catalog_keeps_uploads_completed(requires_postgres, client, monkeypatch):
-    """The new failure path must not fire on a healthy ingestion."""
     _set_api_key(monkeypatch)
     with SessionLocal() as db:
         seed_metrics(db)

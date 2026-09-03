@@ -94,7 +94,6 @@ def _sample(**overrides):
 
 
 def test_list_run_samples_returns_time_source_and_phase():
-    """Run sample endpoint should expose sample identity and provenance."""
     run = SimpleNamespace(id=uuid4())
     sample = _sample(run_id=run.id)
     db = FakeSampleDB(run, [sample])
@@ -116,7 +115,6 @@ def test_list_run_samples_returns_time_source_and_phase():
 
 
 def test_list_run_samples_cursor_returns_stable_next_id():
-    """Cursor mode should page by immutable IDs without offset shifting."""
     run = SimpleNamespace(id=uuid4())
     first = _sample(run_id=run.id, sample_code="S-001")
     second = _sample(run_id=run.id, sample_code="S-002")
@@ -142,7 +140,6 @@ def test_list_run_samples_cursor_returns_stable_next_id():
 
 
 def test_get_sample_returns_one_sample():
-    """Sample detail endpoint should return one sample by id."""
     run = SimpleNamespace(id=uuid4())
     sample = _sample(run_id=run.id)
     db = FakeSampleDB(run, [sample])
@@ -159,7 +156,6 @@ def test_get_sample_returns_one_sample():
 
 
 def test_list_run_samples_404s_for_missing_run():
-    """Run-scoped sample list should report missing runs."""
     run = SimpleNamespace(id=uuid4())
     db = FakeSampleDB(run, [])
     app.dependency_overrides[require_auth] = _principal

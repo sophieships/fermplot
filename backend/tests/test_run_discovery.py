@@ -84,15 +84,10 @@ def _compiled_discovery_sql(**overrides) -> str:
 
 
 def test_discovery_hides_archived_runs_by_default():
-    """An unfiltered list must not surface archived runs."""
     assert "runs.status != 'archived'" in _compiled_discovery_sql()
 
 
 def test_discovery_returns_archived_runs_when_asked_by_name():
-    """status=archived is the only way to surface archived runs in discovery.
-
-    Run detail, run data, and run comparison still read them.
-    """
     sql = _compiled_discovery_sql(statuses=("archived",))
 
     assert "runs.status IN ('archived')" in sql
@@ -100,7 +95,6 @@ def test_discovery_returns_archived_runs_when_asked_by_name():
 
 
 def test_discovery_status_filters_stay_exclusive():
-    """A concrete status filter should not gain a redundant archive predicate."""
     sql = _compiled_discovery_sql(statuses=("completed",))
 
     assert "runs.status IN ('completed')" in sql
@@ -109,7 +103,6 @@ def test_discovery_status_filters_stay_exclusive():
 
 
 def test_discovery_accepts_several_statuses_at_once():
-    """One chip reading "status is any of" must become one IN predicate."""
     sql = _compiled_discovery_sql(statuses=("completed", "failed"))
 
     assert "runs.status IN ('completed', 'failed')" in sql
@@ -117,7 +110,6 @@ def test_discovery_accepts_several_statuses_at_once():
 
 
 def test_discovery_filters_by_started_window():
-    """The Started chip bounds run_start_ts_utc rather than created_at."""
     sql = _compiled_discovery_sql(
         started_after=datetime(2024, 7, 1, tzinfo=timezone.utc),
         started_before=datetime(2025, 7, 1, tzinfo=timezone.utc),
@@ -152,9 +144,8 @@ def _bounds(after: str | None, before: str | None) -> RunDiscoveryFilters:
     )
 
 
-# A date names a whole day. Without this, "started on or before 1 July" excluded every
-# run that started at 09:00 on 1 July, and asking for a single day returned only the
-# runs that began at exactly midnight.
+# A date names a whole day: without this, "started on or before 1 July" excluded every run
+# that started at 09:00 on 1 July.
 def test_a_date_only_upper_bound_covers_the_whole_day():
     filters = _bounds("2024-07-01", "2024-07-01")
 
@@ -163,7 +154,6 @@ def test_a_date_only_upper_bound_covers_the_whole_day():
 
 
 def test_started_bounds_are_utc_even_when_the_caller_says_nothing():
-    """run_start_ts_utc is timestamptz; a naive bound would move with the session zone."""
     filters = _bounds("2024-07-01T09:30:00", None)
 
     assert filters.started_after == datetime(2024, 7, 1, 9, 30, tzinfo=timezone.utc)
@@ -176,7 +166,6 @@ def test_an_explicit_offset_is_honoured():
 
 
 def test_an_instant_upper_bound_is_taken_literally():
-    """Only a date-only value names a day; an instant is the instant it says."""
     filters = _bounds(None, "2024-07-01T09:30:00Z")
 
     assert filters.started_before == datetime(2024, 7, 1, 9, 30, tzinfo=timezone.utc)
@@ -188,24 +177,19 @@ def test_discovery_rejects_a_started_bound_it_cannot_parse(value: str):
         _bounds(value, None)
 
 
-# `after=2026-08-24&before=2026-08-23` is inverted by one day, and the date-only upper
-# bound advances to 2026-08-24 before the comparison — so the old `>` check saw two equal
-# instants, let the window through, and the exclusive `<` returned nothing. A reader saw
-# "no runs match these filters" where the honest answer was that the dates are backwards.
+# `after=2026-08-24&before=2026-08-23` is inverted by one day, and the date-only upper bound
+# advances to 2026-08-24 before the comparison, so a `>` check saw two equal instants.
 def test_discovery_rejects_a_window_inverted_by_a_single_day():
     with pytest.raises(HTTPException, match="started_after must be earlier than"):
         _bounds("2026-08-24", "2026-08-23")
 
 
-# The same equality, reached by an instant rather than by the day's rounding: a window
-# with no width cannot hold a run either.
 def test_discovery_rejects_identical_instant_bounds():
     with pytest.raises(HTTPException, match="started_after must be earlier than"):
         _bounds("2026-08-24T10:00:00Z", "2026-08-24T10:00:00Z")
 
 
 def test_discovery_rejects_an_inverted_started_window():
-    """An empty-by-construction window is a client bug, not an empty list."""
     with pytest.raises(HTTPException, match="started_after must be earlier than"):
         _run_discovery_filters(
             status=None,
@@ -229,7 +213,6 @@ def test_discovery_rejects_an_inverted_started_window():
 
 
 def test_discovery_rejects_a_blank_status():
-    """A blank `?status=` is a malformed request, not "every status"."""
     with pytest.raises(HTTPException, match="status values cannot be empty"):
         _run_discovery_filters(
             status=[" "],
@@ -254,7 +237,6 @@ def test_discovery_rejects_a_blank_status():
 
 @pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])
 def test_discovery_rejects_non_finite_scale_bounds(bound: float):
-    """Range filtering should reject values without meaningful ordering."""
     with pytest.raises(HTTPException, match="scale_l bounds must be finite") as error:
         _run_discovery_filters(
             status=None,
@@ -280,7 +262,6 @@ def test_discovery_rejects_non_finite_scale_bounds(bound: float):
 
 
 def test_model_summary_treats_malformed_discovery_values_as_missing():
-    """Detail-backed summaries follow the same tolerant contract as list projections."""
     summary = _run_summary_from_model(
         Run(
             id=uuid4(),
@@ -324,7 +305,6 @@ def test_discovery_is_workspace_local_for_every_role(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Exercise both demo scopes through every workspace read role."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
@@ -426,7 +406,6 @@ def test_discovery_contract_is_workspace_local_and_bounded(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Exercise pagination, filters, facets, and query bounds against PostgreSQL."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
@@ -455,9 +434,8 @@ def test_discovery_contract_is_workspace_local_and_bounded(
                 "idx_runs_workspace_status_created",
                 "uq_runs_workspace_corpus_run_key",
             }
-            # Equality on the model, subset in Postgres: the database also carries the
-            # primary key and `uq_runs_id_workspace`, which are constraints rather than
-            # declared indexes.
+            # Equality on the model, subset in Postgres: the database also carries the primary
+            # key and `uq_runs_id_workspace`, which are constraints rather than declared indexes.
             assert {index.name for index in Run.__table__.indexes} == declared_run_indexes
             assert declared_run_indexes.issubset(index_names)
             company = db.get(Workspace, COMPANY_HISTORY_ID)
@@ -513,9 +491,8 @@ def test_discovery_contract_is_workspace_local_and_bounded(
                     actor=actor,
                     db=db,
                 )
-            # Count, page, and one grouped duration query over the page's ids
-            # (`_measured_durations`): still a constant number of statements per
-            # page, never one per row.
+            # Count, page, and one grouped duration query over the page's ids: a constant
+            # number of statements per page, never one per row.
             assert len(statements) == 3
             assert first_page.total == 55
             assert len(first_page.runs) == 50

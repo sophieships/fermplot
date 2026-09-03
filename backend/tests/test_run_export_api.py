@@ -93,7 +93,6 @@ def _archive(response):
 
 
 def test_export_streams_a_zip_bundle_with_attachment_name():
-    """The endpoint returns a ZIP attachment named from the run."""
     run = _run()
     db = FakeExportRequestDB(
         run,
@@ -132,7 +131,6 @@ def test_export_streams_a_zip_bundle_with_attachment_name():
 
 
 def test_export_omits_audit_for_a_scientist_and_includes_it_for_an_admin():
-    """Audit rows travel only with an active workspace admin membership."""
     run = _run()
     db = FakeExportRequestDB(run, audit_logs=[])
 
@@ -147,7 +145,6 @@ def test_export_omits_audit_for_a_scientist_and_includes_it_for_an_admin():
 
 @pytest.mark.parametrize("include", ["everything", "timeseries,everything", ""])
 def test_export_rejects_unknown_include_components(include):
-    """An unknown component is a client error, not a quietly smaller bundle."""
     run = _run()
     db = FakeExportRequestDB(run)
 
@@ -158,7 +155,6 @@ def test_export_rejects_unknown_include_components(include):
 
 
 def test_export_default_include_carries_the_documented_members():
-    """A bare request must produce the member set the API inventory advertises."""
     run = _run()
     db = FakeExportRequestDB(
         run,
@@ -187,11 +183,6 @@ def test_export_default_include_carries_the_documented_members():
 
 
 def test_export_answers_404_when_the_scoped_lookup_finds_nothing():
-    """A run the scoped lookup does not return must answer 404, not a bundle.
-
-    Cross-workspace hiding itself is proven against Postgres in
-    ``test_workspace_read_scoping.py``; this pins the endpoint's own behaviour.
-    """
     db = FakeExportRequestDB(None)
 
     response = _get(db, f"/api/runs/{uuid4()}/export")
@@ -200,7 +191,6 @@ def test_export_answers_404_when_the_scoped_lookup_finds_nothing():
 
 
 def test_export_404_uses_the_generic_envelope_under_enforcement(monkeypatch):
-    """With enforcement live the miss must not describe what was missing."""
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     db = FakeExportRequestDB(None)
 

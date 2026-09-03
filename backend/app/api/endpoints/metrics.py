@@ -137,8 +137,7 @@ def _create_revision_snapshot(
 ) -> MetricRevision:
     """Stage a pre-change metric snapshot and bump the version counter.
 
-    Uses a flush to detect unique-constraint violations from concurrent
-    updates early, before the caller applies mutations.
+    Flushes so a unique-constraint violation surfaces before the caller mutates.
     """
     revision = MetricRevision(
         measurement_type_id=metric.id,
@@ -664,13 +663,7 @@ def resolve_metrics(
     resolve_request: MetricResolveRequest,
     db: Session = Depends(get_db),
 ):
-    """Resolve CSV column names to canonical metric definitions.
-
-    Returns:
-        resolved: Successfully matched columns with unambiguous metric.
-        unresolved: Columns with no match above threshold.
-        ambiguous: Columns with multiple matches, includes selected and candidates.
-    """
+    """Resolve CSV column names to canonical metric definitions."""
     resolver = MetricResolver(db)
 
     resolved = {}

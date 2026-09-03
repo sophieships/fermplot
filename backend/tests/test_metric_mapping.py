@@ -35,7 +35,6 @@ class TestMetricMappingModel:
         assert mapping.is_confirmed is True
 
     def test_resolution_methods(self):
-        """All expected resolution methods should be assignable."""
         methods = ["exact", "fuzzy", "auto_created", "manual", "fallback"]
         for method in methods:
             mapping = MetricMapping(
@@ -49,7 +48,6 @@ class TestMetricMappingModel:
 
 class TestMetricMappingConfirmation:
     def test_confirmed_flag_defaults_false(self):
-        """is_confirmed should be False by default in application code."""
         mapping = MetricMapping(
             data_source_id=uuid4(),
             column_name="pH",

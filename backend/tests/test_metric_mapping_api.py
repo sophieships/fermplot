@@ -287,7 +287,6 @@ def _mapping_fixture():
 
 
 def test_list_run_metric_mappings_returns_review_table_context():
-    """Run-scoped list should expose metric, unit, candidates, and raw context."""
     fixture = _mapping_fixture()
 
     result = list_run_metric_mappings(
@@ -315,7 +314,6 @@ def test_list_run_metric_mappings_returns_review_table_context():
 
 
 def test_list_data_source_metric_mappings_applies_review_filters():
-    """Data-source list should expose filterable confirmed/auto-created mappings."""
     fixture = _mapping_fixture()
 
     result = list_data_source_metric_mappings(
@@ -337,7 +335,6 @@ def test_list_data_source_metric_mappings_applies_review_filters():
 
 
 def test_large_raw_rows_response_bounded():
-    """Raw source context should summarize large inputs while returning five samples."""
     fixture = _mapping_fixture()
     job_id = uuid4()
     fixture.db.raw_rows = [
@@ -378,7 +375,6 @@ def test_large_raw_rows_response_bounded():
 
 
 def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch):
-    """Manual mapping updates should point at existing metric/unit rows."""
     fixture = _mapping_fixture()
     manual_metric = MeasurementType(
         id=uuid4(),
@@ -428,7 +424,6 @@ def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch):
 
 
 def test_update_metric_mapping_noop_does_not_relabel_or_audit(monkeypatch):
-    """PATCH should not turn unchanged mappings into manual mappings."""
     fixture = _mapping_fixture()
     fixture.mapping.resolution_method = "exact"
     fixture.mapping.confidence = 100.0
@@ -459,7 +454,6 @@ def test_update_metric_mapping_noop_does_not_relabel_or_audit(monkeypatch):
 
 
 def test_confirm_metric_mapping_sets_persistent_confirmation(monkeypatch):
-    """Confirm endpoint should mark the row for reprocess preservation."""
     fixture = _mapping_fixture()
     audit_calls = []
     monkeypatch.setattr(
@@ -482,14 +476,12 @@ def test_confirm_metric_mapping_sets_persistent_confirmation(monkeypatch):
 
 
 def test_metric_mapping_routes_require_auth(client):
-    """Mapping review routes should use the normal API auth dependency."""
     response = client.get(f"/api/runs/{uuid4()}/metric-mappings")
 
     assert response.status_code == 401
 
 
 def test_metric_mapping_route_registered_with_auth_override():
-    """FastAPI should expose the run-scoped mapping route."""
     fixture = _mapping_fixture()
     app.dependency_overrides[require_auth] = _principal
     app.dependency_overrides[get_db] = lambda: fixture.db

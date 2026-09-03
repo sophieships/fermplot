@@ -1,14 +1,9 @@
 #!/usr/bin/env python
 """Backfill missing run temporal boundaries from persisted measurements.
 
-Fallback order:
-1. Absolute measurement timestamps (`ts_utc`) are used directly.
-2. Relative-only measurements use the earliest upload timestamp plus `time_hours`.
-3. Runs with no usable measurements stay NULL and emit a warning.
-
-Usage:
-    python scripts/backfill_temporal_boundaries.py --dry-run
-    python scripts/backfill_temporal_boundaries.py
+Absolute ``ts_utc`` is used first, then the earliest upload timestamp plus ``time_hours``;
+runs with no usable measurements stay NULL.
+Usage: python scripts/backfill_temporal_boundaries.py [--dry-run]
 """
 
 import argparse
@@ -20,7 +15,6 @@ from pathlib import Path
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-# Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.models.domain import Run

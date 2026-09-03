@@ -1,34 +1,9 @@
-r"""Load a generated synthetic corpus into one workspace, from inside the container.
+"""Load a generated synthetic corpus from ``/corpus`` into one workspace, from inside the container.
 
-The database half of the large demo corpus, and the only half that can run on
-the deploy host: the corpus files are far too large to push through
-``POST /api/upload`` one at a time, so they are copied onto the box and read
-from a read-only bind mount at ``/corpus``
-(``docker-compose.prod.yml``, host ``/srv/fermplot/corpus``). The generator that
-*produces* a corpus stays in ``backend/scripts`` and never ships in the image;
-:mod:`app.db.corpus.loader` is the shipped loading half this module drives.
-
-``app.db.seed_demo_corpus --profile company-full`` generates, copies, and then
-calls this over ``ssh``. Run it on its own to resume an interrupted load, or to
-load a corpus that is already on the box::
-
-    docker compose --env-file .env.prod -f docker-compose.base.yml \\
-        -f docker-compose.prod.yml exec -T backend \\
-        python -m app.db.load_demo_corpus \\
-        --manifest /corpus/company_history_1k/manifest.jsonl \\
-        --workspace demo-lab --actor sophie
-
-Prerequisites, both of which fail loudly rather than half-loading: the target
-workspace must exist and be active (``app.db.ensure_demo_workspace``), and the
-global metric catalog must be seeded so the corpus's measurements resolve to
-metrics. ``docker-entrypoint.sh`` seeds the catalog on every start, so the
-second is normally already true; the check stays because a load that writes
-runs with no measurements is worse than one that refuses.
-
-Re-running is how a partial load finishes: every entry is recorded in the
-``corpus_loads`` ledger, an already-loaded run is skipped after its checksums
-are re-verified, and a failed entry is retried. ``--dry-run`` validates the
-manifest, every artifact checksum, and the metric catalog without writing.
+Operator entrypoint for :mod:`app.db.corpus.loader`; ``app.db.seed_demo_corpus
+--profile company-full`` calls it over ``ssh``. Requires an active target
+workspace and a seeded metric catalog. Re-running resumes from the
+``corpus_loads`` ledger; ``--dry-run`` validates without writing.
 """
 
 from __future__ import annotations
@@ -54,9 +29,6 @@ from app.db.corpus.workspace import resolve_workspace
 from app.models.domain import CorpusLoad, CorpusLoadItem, Workspace
 
 DEFAULT_TIMEZONE = "America/Los_Angeles"
-# A 1,000-run corpus goes through the full ingestion pipeline one run at a time,
-# so the operator needs to see it moving. Every 25 runs is roughly a line a
-# minute on the deploy host.
 DEFAULT_PROGRESS_EVERY = 25
 ACTIVE_STATUS = "active"
 METRIC_SEED_COMMAND = "python -m app.db.seeds.runner metrics"
@@ -68,24 +40,7 @@ class DemoCorpusLoadError(RuntimeError):
 
 @dataclass(frozen=True)
 class CorpusInventory:
-    """What one invocation is about to do, printed before it does it.
-
-    Attributes:
-        manifest_path: The manifest that was read.
-        corpus_name: Corpus identity shared by every manifest entry.
-        corpus_fingerprint: Canonical digest over the whole manifest.
-        generator_revision: Generator that produced the corpus.
-        entry_count: Runs in the manifest.
-        expected_measurement_count: Declared measurement total, or ``None`` when
-            any entry omits its count.
-        selected_count: Runs this invocation will consider, after ``--limit``.
-        workspace_slug: Target workspace slug.
-        workspace_id: Target workspace id.
-        already_completed: Ledger entries already loaded and verifiable.
-        previously_failed: Ledger entries a previous run left failed.
-        never_attempted: Ledger entries never started, plus entries with no
-            ledger row yet.
-    """
+    """What one invocation is about to do, printed before it does it."""
 
     manifest_path: Path
     corpus_name: str
@@ -128,14 +83,9 @@ class CorpusInventory:
 def _require_active_workspace(db: Session, selector: str) -> Workspace:
     """Resolve the target workspace and refuse anything but an active one.
 
-    Any active workspace is allowed: this runs on a deployment, where the demo
-    workspace is an ordinary workspace and there are no development personas.
-
     Raises:
-        DemoCorpusLoadError: If no workspace carries that slug or id, or the one
-            that does is archived, quarantined, or otherwise not active — those
-            are invisible to every read path, so a load into one would produce
-            runs nobody can ever see.
+        DemoCorpusLoadError: If no workspace carries that slug or id, or it is
+            not active (inactive workspaces are invisible to every read path).
     """
     try:
         workspace = resolve_workspace(db, selector)
@@ -159,20 +109,7 @@ def build_inventory(
     *,
     limit: int | None = None,
 ) -> CorpusInventory:
-    """Describe the pending load without validating artifacts or writing rows.
-
-    Deliberately cheaper than a dry run: it reads the manifest and the ledger
-    only, so a 1,000-run corpus is described in a moment rather than after every
-    CSV has been re-parsed.
-
-    Args:
-        db: An open session; nothing is written.
-        manifest_path: Path to the corpus ``manifest.jsonl``.
-        workspace: The resolved, active target workspace.
-        limit: The ``--limit`` value, if any.
-
-    Returns:
-        The inventory printed before the load starts.
+    """Describe the pending load from the manifest and ledger only; no artifact checks, no writes.
 
     Raises:
         DemoCorpusLoadError: If the manifest is missing or does not validate.
@@ -247,11 +184,7 @@ def _progress_printer(
     stream: TextIO,
     clock: Callable[[], float] = time.monotonic,
 ) -> Callable[[int, int, CorpusLoadSummary], None]:
-    """Return a loader progress hook that prints at most one line per ``every``.
-
-    The first and last entries always print, so a short load still shows that it
-    ran and a long one always ends on a full line.
-    """
+    """Return a loader progress hook that prints every ``every`` entries plus the first and last."""
     started = clock()
 
     def report(processed: int, total: int, summary: CorpusLoadSummary) -> None:
@@ -286,18 +219,7 @@ def load_demo_corpus(
     progress_every: int = DEFAULT_PROGRESS_EVERY,
     stream: TextIO | None = None,
 ) -> CorpusLoadSummary:
-    """Print the inventory, then load or validate the corpus.
-
-    Args:
-        db: An open session. The loader commits it once per manifest entry.
-        manifest_path: Path to the corpus ``manifest.jsonl``.
-        workspace_selector: Target workspace slug or UUID.
-        actor: Operator or automation label recorded on generated records.
-        timezone_name: IANA zone stored on the runs and their events.
-        dry_run: Validate everything and write nothing.
-        limit: Load only the first N manifest entries.
-        progress_every: Print a progress line every N entries.
-        stream: Where the inventory and progress go; defaults to stdout.
+    """Print the inventory, then load or validate the corpus; the loader commits once per entry.
 
     Returns:
         The loader's summary. A non-empty ``errors`` list means the ledger was
@@ -305,7 +227,7 @@ def load_demo_corpus(
 
     Raises:
         DemoCorpusLoadError: If the target, the manifest, or the metric catalog
-            makes the load impossible. Nothing has been written when it raises.
+            makes the load impossible; nothing has been written.
     """
     out = sys.stdout if stream is None else stream
     if not actor.strip():
@@ -395,9 +317,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Load the demo corpus from the command line.
 
     Returns:
-        ``0`` when every selected entry is loaded or already present, ``1`` when
-        some entry failed — the ledger is resumable, so re-running is the fix —
-        and ``2`` when the load could not be attempted at all.
+        ``0`` when every selected entry is loaded or present, ``1`` when an
+        entry failed (re-run to resume), ``2`` when the load could not start.
     """
     args = _parse_args(argv)
 

@@ -297,7 +297,6 @@ class FakeCorrectionService:
 
 
 def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch):
-    """Remap API should delegate mapping mutation and reprocess to CorrectionService."""
     from app.api.endpoints import curation
 
     FakeCorrectionService.instances = []
@@ -340,7 +339,6 @@ def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch):
 
 
 def test_remap_metric_updates_mapping_and_reprocesses_data_source():
-    """Successful remap should confirm the mapping and rerun ingestion."""
     fixture = _fixture()
 
     action = CorrectionService(fixture.db).remap_metric(
@@ -371,7 +369,6 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
 
 
 def test_dormant_remap_inherits_data_source_workspace():
-    """Dormant authorization should queue remap work under the source owner."""
     fixture = _fixture()
     workspace_id = uuid4()
     fixture.data_source.workspace_id = workspace_id
@@ -390,7 +387,6 @@ def test_dormant_remap_inherits_data_source_workspace():
 
 
 def test_retrying_completed_remap_job_does_not_duplicate_curation_action():
-    """A completed remap worker job should be idempotent if invoked again."""
     fixture = _fixture()
 
     action = CorrectionService(fixture.db).remap_metric(
@@ -412,7 +408,6 @@ def test_retrying_completed_remap_job_does_not_duplicate_curation_action():
 
 
 def test_remap_data_source_column_selects_mapping_by_source_column():
-    """Column-based remap should use the same correction/reprocess path."""
     fixture = _fixture()
 
     action = CorrectionService(fixture.db).remap_data_source_column(
@@ -433,7 +428,6 @@ def test_remap_data_source_column_selects_mapping_by_source_column():
 
 
 def test_remap_metric_failure_records_failed_action_without_silent_success():
-    """Reprocess failures should be journaled as failed remap actions."""
     fixture = _fixture()
     FakePipeline.should_fail = True
 
@@ -466,7 +460,6 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
 
 @pytest.mark.acceptance
 def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
-    """Reversal should restore the before-state mapping and rerun ingestion."""
     fixture = _fixture()
     service = CorrectionService(fixture.db)
     remap_action = service.remap_metric(
@@ -495,7 +488,6 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
 
 
 def test_reverse_remap_metric_failure_records_failed_reversal():
-    """Failed reversal reprocess should leave current mapping and failed evidence."""
     fixture = _fixture()
     service = CorrectionService(fixture.db)
     remap_action = service.remap_metric(

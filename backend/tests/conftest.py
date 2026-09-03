@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 
-# Ensure the backend package root is on sys.path so `import app.*` works
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -143,7 +142,6 @@ def disposable_integration_state(request):
 
 @pytest.fixture(scope="session")
 def client():
-    # Import app lazily to ensure env is set for tests that tweak it
     try:
         import magic  # noqa: F401
     except Exception as exc:
@@ -151,8 +149,7 @@ def client():
     from app.core.rate_limit import limiter
     from app.main import app
 
-    # Disable rate limiting in tests — rate limit behavior has dedicated
-    # tests in test_rate_limit_configuration.py that re-enable it locally.
+    # Rate limiting is disabled here; test_rate_limit_configuration.py re-enables it locally.
     limiter.enabled = False
     return TestClient(app)
 

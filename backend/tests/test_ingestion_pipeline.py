@@ -89,7 +89,6 @@ class TestIngestionPipelineInit:
 
 class TestStepIntake:
     def test_intake_records_file_path(self):
-        """Intake step should record file_path in step_details."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
@@ -105,7 +104,6 @@ class TestStepIntake:
         assert job.step_details["intake"]["file_path"] == file_path
 
     def test_intake_fails_on_missing_file(self):
-        """Intake step should raise FileNotFoundError for missing files."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
@@ -136,7 +134,6 @@ def _capture_bulk_inserts():
 
 class TestStepParse:
     def test_parse_creates_raw_records(self):
-        """Parse step should hand raw records to the bulk seam as one batch."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
@@ -148,7 +145,6 @@ class TestStepParse:
         with patcher:
             pipeline._step_parse(job, file_path, str(uuid4()))
 
-        # Two data rows, each with one variable -> 2 raw records
         assert len(batches) == 1
         assert len(batches[0]) == 2
         assert all(row.id is not None for row in batches[0])
@@ -156,24 +152,20 @@ class TestStepParse:
         assert job.step_details["parse"]["rows_parsed"] == 2
 
     def test_parse_fails_on_bad_csv(self):
-        """Parse step should raise on invalid CSV."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
-        # Empty file with no time columns
         tmpdir = tempfile.mkdtemp()
         p = Path(tmpdir) / "bad.csv"
         p.write_text("A,B\n1,2\n")
 
-        # parse_to_raw succeeds but produces 0 records (no time columns)
         pipeline._step_parse(job, str(p), str(uuid4()))
         assert job.step_details["parse"]["rows_parsed"] == 0
 
 
 class TestStepValidate:
     def test_validate_flags_out_of_range(self):
-        """Validate step should flag values outside valid range."""
         mt = MeasurementType(
             id=uuid4(),
             code="temperature",
@@ -195,9 +187,9 @@ class TestStepValidate:
 
         db = MagicMock()
         db.query.return_value.filter.return_value.all.side_effect = [
-            [norm],  # First call: norm_rows
-            [mt],  # Second call: types
-            [_make_data_source_for_id(norm.data_source_id)],  # Third call: data sources
+            [norm],
+            [mt],
+            [_make_data_source_for_id(norm.data_source_id)],
         ]
 
         pipeline = IngestionPipeline(db)
@@ -214,7 +206,6 @@ class TestStepValidate:
         assert job.step_details["validate"]["rows_flagged"] == 1
 
     def test_validate_passes_good_values(self):
-        """Validate step should not flag values within range."""
         mt = MeasurementType(
             id=uuid4(),
             code="ph",
@@ -251,7 +242,6 @@ class TestStepValidate:
         assert job.step_details["validate"]["rows_flagged"] == 0
 
     def test_validate_uses_configured_quality_rules(self):
-        """Validate step should dispatch per-metric quality_rules."""
         mt = MeasurementType(
             id=uuid4(),
             code="do_percent",
@@ -359,7 +349,6 @@ class TestStepValidate:
         expected_rule_names,
         valid_range,
     ):
-        """v0.2 QA fixtures should trip their declared quality rules."""
         data_source_id = uuid4()
         job_id = uuid4()
         measurement_type_id = uuid4()
@@ -422,7 +411,6 @@ class TestStepValidate:
         assert job.step_details["validate"]["rows_flagged"] == len(flagged_rows)
 
     def test_validate_leaves_clean_v2_fixture_unflagged(self):
-        """Clean v0.2 QA fixture should not trip routine process rules."""
         data_source_id = uuid4()
         job_id = uuid4()
         metric_configs = {
@@ -487,7 +475,6 @@ class TestStepValidate:
 
 class TestNormalizationHelpers:
     def test_normalize_raw_measurement_preserves_original_value_and_unit(self):
-        """Normalization should keep source provenance alongside converted values."""
         celsius = Unit(
             id=uuid4(),
             symbol="°C",
@@ -564,7 +551,6 @@ class TestNormalizationHelpers:
 
 class TestStepCurate:
     def test_curate_refreshes_run_temporal_boundaries(self):
-        """Curate step should recompute run boundaries after writes."""
         run_id = uuid4()
         data_source_id = uuid4()
         raw_id = uuid4()
@@ -634,7 +620,6 @@ class TestStepCurate:
         assert job.step_details["curate"]["rows_curated"] == 1
 
     def test_curate_propagates_summary_quality_from_normalized_row(self):
-        """Curated measurements should inherit summary quality from normalized rows."""
         run_id = uuid4()
         data_source_id = uuid4()
         raw_id = uuid4()
@@ -928,7 +913,6 @@ class TestReprocess:
 class TestRunWorkerJobShortCircuit:
     @patch("app.services.ingestion_pipeline.log_event")
     def test_existing_completed_job_supersedes_worker_job(self, mock_log_event):
-        """A claimed worker ingest job should not stay claimed on dedupe short-circuit."""
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         data_source_id = uuid4()
@@ -975,15 +959,11 @@ class TestRunWorkerJobShortCircuit:
         mock_log_event.assert_called_once()
 
 
-# ------------------------------------------------------------------
-# _complete_job
-# ------------------------------------------------------------------
 
 
 class TestCompleteJob:
     @patch("app.services.ingestion_pipeline.log_event")
     def test_worker_audit_uses_nested_workspace_snapshot(self, mock_log_event):
-        """A completed worker job should retain its immutable workspace owner."""
         workspace_id = uuid4()
         db = MagicMock()
         pipeline = IngestionPipeline(db)
@@ -1051,7 +1031,6 @@ class TestEmptyIngestionFinalisation:
             )
 
     def test_zero_normalized_rows_fails_the_job(self):
-        """The exact beta shape: every row parsed, none normalized."""
         pipeline, job, run, uploaded_file = self._pipeline(
             step_details={
                 "parse": {"rows_parsed": 2021},
@@ -1077,7 +1056,6 @@ class TestEmptyIngestionFinalisation:
         assert run.status == "draft"
 
     def test_empty_catalog_is_named_in_the_error(self):
-        """The operator needs the cause, not only the symptom."""
         pipeline, job, _run, _uploaded_file = self._pipeline(
             step_details={
                 "parse": {"rows_parsed": 10},
@@ -1093,7 +1071,6 @@ class TestEmptyIngestionFinalisation:
         assert job.error_detail["metric_catalog_size"] == 0
 
     def test_normalized_rows_complete_normally(self):
-        """A healthy ingestion is untouched."""
         pipeline, job, run, uploaded_file = self._pipeline(
             step_details={
                 "parse": {"rows_parsed": 2021},
@@ -1109,7 +1086,6 @@ class TestEmptyIngestionFinalisation:
         assert run.status == "completed"
 
     def test_run_with_other_curated_data_is_not_demoted(self):
-        """A second bad file must not knock back a run that already holds data."""
         pipeline, job, run, _uploaded_file = self._pipeline(
             step_details={
                 "parse": {"rows_parsed": 5},
@@ -1124,7 +1100,6 @@ class TestEmptyIngestionFinalisation:
         assert run.status == "completed"
 
     def test_assay_shaped_job_completes(self):
-        """Assay ingestion has no normalize step and must not trip the check."""
         pipeline, job, _run, _uploaded_file = self._pipeline(
             step_details={"assay_ingest": {"samples": 4}},
         )
@@ -1134,7 +1109,6 @@ class TestEmptyIngestionFinalisation:
         assert job.status == "completed"
 
     def test_empty_file_is_not_reported_as_an_unmatched_catalog(self):
-        """Zero parsed rows is a different fault and keeps its own reporting."""
         pipeline, job, _run, _uploaded_file = self._pipeline(
             step_details={
                 "parse": {"rows_parsed": 0},
@@ -1147,9 +1121,6 @@ class TestEmptyIngestionFinalisation:
         assert job.status == "completed"
 
 
-# ------------------------------------------------------------------
-# _handle_pipeline_failure
-# ------------------------------------------------------------------
 
 
 class TestHandlePipelineFailure:
@@ -1179,7 +1150,6 @@ class TestHandlePipelineFailure:
 
     @patch("app.services.ingestion_pipeline.log_event")
     def test_flush_and_audit_succeed(self, mock_log_event):
-        """Should flush and write audit event on normal failure."""
         workspace_id = uuid4()
         pipeline, job, snapshot = self._make_pipeline_and_job(
             workspace_id=workspace_id,
@@ -1194,7 +1164,6 @@ class TestHandlePipelineFailure:
     @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
     @patch("app.services.ingestion_pipeline._is_strict", return_value=False)
     def test_audit_failure_swallowed_in_non_strict(self, mock_strict, mock_log_event):
-        """Should swallow audit exception when strict mode is off."""
         pipeline, job, snapshot = self._make_pipeline_and_job()
 
         pipeline._handle_pipeline_failure(job, self._ctx(), snapshot)
@@ -1204,7 +1173,6 @@ class TestHandlePipelineFailure:
     @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
     @patch("app.services.ingestion_pipeline._is_strict", return_value=True)
     def test_audit_failure_propagates_in_strict(self, mock_strict, mock_log_event):
-        """Should re-raise audit exception when strict mode is on."""
         pipeline, job, snapshot = self._make_pipeline_and_job()
 
         with pytest.raises(RuntimeError, match="audit broken"):
@@ -1212,7 +1180,6 @@ class TestHandlePipelineFailure:
 
     @patch("app.services.ingestion_pipeline.log_event")
     def test_flush_failure_skips_audit(self, mock_log_event):
-        """Should skip audit write when flush fails (session unusable)."""
         pipeline, job, snapshot = self._make_pipeline_and_job(
             flush_side_effect=Exception("flush broken"),
         )

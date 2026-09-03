@@ -185,11 +185,7 @@ def _matches(row: dict, criterion) -> bool:
 
 
 class _FakeIngestionQuery:
-    """Query double evaluating filters in memory; proves nothing about the endpoint's joins.
-
-    Join targets and order_by terms are recorded instead, so tests can pin the
-    query the endpoint builds without a database.
-    """
+    """Query double evaluating filters in memory; joins and order_by are recorded, not proven."""
 
     def __init__(self, rows):
         self.rows = list(rows)
@@ -245,11 +241,7 @@ class _FakeIngestionQuery:
 
 
 class _FakeRowCountQuery:
-    """The grouped count of curated measurements per uploaded file.
-
-    Filters are not evaluated: the endpoint restricts the count to the page's file ids,
-    and a double that re-derived that restriction would be testing itself.
-    """
+    """The grouped count per uploaded file; filters are recorded, not evaluated."""
 
     def __init__(self, counts):
         self.counts = counts
@@ -293,8 +285,6 @@ def _row(
         "workspace_id": workspace_id,
         "run_id": uuid4(),
         "run_name": run_name,
-        # The outer join to uploaded_files yields nulls together: no file, no id and no
-        # size either.
         "file_id": uuid4() if filename is not None else None,
         "filename": filename,
         "file_size": file_size if filename is not None else None,
@@ -381,7 +371,6 @@ def test_list_ingestions_returns_run_and_file_context(workspace_enforcement):
 
 
 def test_list_ingestions_reports_what_each_job_landed(workspace_enforcement):
-    """"Completed" does not say whether any data arrived; the row count does."""
     workspace_id = uuid4()
     landed = _row(workspace_id, filename="fedbatch.csv", file_size=4096)
     landed_nothing = _row(workspace_id, filename="empty.csv", file_size=12)
@@ -395,10 +384,7 @@ def test_list_ingestions_reports_what_each_job_landed(workspace_enforcement):
 
     assert jobs[str(landed["job"].id)].row_count == 1_204
     assert jobs[str(landed["job"].id)].file_size_bytes == 4096
-    # A file that produced nothing counts zero -- a real answer, and the one that tells
-    # the reader to go look at the mappings.
     assert jobs[str(landed_nothing["job"].id)].row_count == 0
-    # A source with no file has nothing to count against, which is not the same as zero.
     assert jobs[str(from_an_api["job"].id)].row_count is None
     assert jobs[str(from_an_api["job"].id)].file_size_bytes is None
 
@@ -438,8 +424,7 @@ def test_list_ingestions_filters_by_since_and_status(workspace_enforcement):
     since = BASE_TIME - timedelta(hours=1)
     recent_failure = _row(workspace_id, status="failed")
     recent_success = _row(workspace_id, status="completed")
-    # `since` is an inclusive lower bound, so a job created exactly on the
-    # boundary is returned rather than skipped.
+    # `since` is an inclusive lower bound.
     boundary_failure = _row(workspace_id, status="failed", created_at=since)
     old_failure = _row(
         workspace_id,

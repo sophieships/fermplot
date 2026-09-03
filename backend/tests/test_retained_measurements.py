@@ -83,7 +83,6 @@ def test_postgresql_selector_matches_every_canonical_fixture_case(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """SQL returns the fixture's exact IDs/counts, including reverse UUID insertion."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
@@ -147,7 +146,6 @@ def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
     monkeypatch: pytest.MonkeyPatch,
     max_points: int,
 ):
-    """M=2/3 over N=5 retains exact endpoints without an interior SQL branch."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
@@ -208,7 +206,6 @@ def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
 
 
 def test_selector_rejects_max_points_below_two_before_query():
-    """The shared service boundary rejects an impossible cap without SQL."""
     db = Mock(spec=Session)
 
     with pytest.raises(ValueError, match="max_points must be at least 2"):
@@ -222,7 +219,6 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A 50k series transfers 100 projected rows and zero entities beside a whole neighbor."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
@@ -302,8 +298,6 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
             assert metadata[dense_code].plottable_count == 50_000
             assert metadata[sparse_code].plottable_count == 25
             assert result.hydrated_measurement_count == 125
-            # The selection transfers projected columns, so no persisted entity —
-            # and none of its JSONB metadata — crosses the driver boundary.
             assert loaded_measurements == []
             hydrated = [
                 obj for obj in db.identity_map.values() if isinstance(obj, Measurement)
@@ -320,7 +314,6 @@ def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Run detail and comparison call the same selector and retain identical IDs."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -387,7 +380,6 @@ def test_comparison_phase_filters_before_selection_and_sql_exposes_the_predicate
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The phase EXISTS predicate limits N before buckets, and is present in executed SQL."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
@@ -467,7 +459,6 @@ def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Persisted time determines fixture IDs before reversed timestamps reorder output."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -562,7 +553,6 @@ def test_omitted_metrics_preserves_discovered_missing_series(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A discovered metric on one run remains missing_series on the other run."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -620,7 +610,6 @@ def test_legacy_metadata_only_metric_is_selected_by_the_shared_query(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The selector retains nullable-type legacy rows through metadata identity."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)

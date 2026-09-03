@@ -68,8 +68,7 @@ def current_interpretation(kind: str, timezone: str | None) -> SourceInterpretat
 
 def stored_interpretation(source: InterpretationSource) -> SourceInterpretation:
     """Rebuild the immutable profile persisted on a data-source row."""
-    # SQLAlchemy applies Python column defaults during flush, so transient model
-    # instances used by synchronous pipeline callers may not carry them yet.
+    # SQLAlchemy applies column defaults at flush, so a transient instance may lack them.
     kind = getattr(source, "source_kind", None) or "timeseries"
     if kind not in {"timeseries", "assay"}:
         raise ValueError(f"Unsupported stored source kind {kind!r}")

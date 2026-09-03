@@ -55,13 +55,8 @@ from app.services.users import (
 
 logger = logging.getLogger(__name__)
 
-# Every route on this router is platform-admin only, unconditionally: the
-# staged require_platform_admin no-ops until the Wave 3 flag flip, and a user
-# directory must not be readable in the meantime.
-#
-# The browser-origin check these writes also need (they mint platform admins and
-# set arbitrary passwords on the caller's ambient session cookie) is not
-# declared here: TrustedOriginMiddleware applies it to every unsafe method.
+# Platform-admin only regardless of the rollout flag: the staged require_platform_admin
+# no-ops until the flag flips, and a user directory must not be readable meanwhile.
 router = APIRouter(dependencies=[Depends(require_platform_admin_strict)])
 
 
@@ -135,9 +130,7 @@ def create_user_account(
             platform_roles=payload.platform_roles,
         )
     except DuplicateEmailError:
-        # The rollback lives here, not in the service: the service documents
-        # that the endpoint owns the transaction, and a rollback inside it would
-        # silently discard a future caller's other writes.
+        # The rollback lives here, not in the service: the endpoint owns the transaction.
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -184,19 +177,15 @@ def update_user_account(
         password=payload.password,
     )
     record_user_updated(db, AuditContext.from_request(request, principal), user, before=before)
-    # Either change ends the account's live sessions: a new password must not
-    # leave a session opened under the old one renewable, and a deactivated
-    # account's refresh tokens have nothing left to renew.
+    # A new password must not leave an old session renewable, and a deactivated account's
+    # refresh tokens have nothing left to renew.
     if payload.password is not None:
         revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
     elif payload.is_active is False:
         revoke_all_sessions_for_user(db, user.id, reason=REASON_DEACTIVATED)
     db.commit()
-    # Logged unconditionally and before the read-back. Deactivation — the one
-    # change here that can lock a person out — was the only write on this router
-    # that recorded nothing; and the profile read runs after the commit, so a
-    # failure there returns 500 for a change that already landed. Without this
-    # line that leaves no trace at all.
+    # Logged before the read-back: if that read fails after the commit, this is the only
+    # record of the change.
     logger.info(
         "Updated user %s (display_name=%s, is_active=%s, password_set=%s)",
         user.id,
@@ -218,14 +207,11 @@ def invite_user(
 ) -> InviteIssued:
     """Email an account a fresh link to set its password, and return that link.
 
-    Works whether or not the account already has a password, which makes this
-    the administrative "send them a reset link" as well as the re-send for an
-    invite that never arrived. Issuing a new link does not retire an older
-    unused one; setting the password does.
+    Works whether or not the account already has a password. Issuing a new link does
+    not retire an older unused one; setting the password does.
 
     Raises:
-        HTTPException: 404 ``user_not_found``; 409 ``user_inactive`` for a
-            deactivated account, whose invite would be refused on acceptance.
+        HTTPException: 404 ``user_not_found``; 409 ``user_inactive``.
     """
     user = _load_user_or_404(db, user_id)
     if not user.is_active:
@@ -234,8 +220,7 @@ def invite_user(
             detail={"code": "user_inactive"},
         )
     invite = issue_invite(user)
-    # The only write this route makes is the audit row, and it needs a commit
-    # of its own: a link that can set a password is worth a line in the chain.
+    # The audit row is this route's only write; it needs its own commit.
     record_invite_issued(
         db, AuditContext.from_request(request, principal), user, expires_at=invite.expires_at
     )

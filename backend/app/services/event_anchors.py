@@ -28,12 +28,7 @@ def resolve_event_anchor_alignment_inputs(
     run_ids: Sequence[str],
     event_type: str,
 ) -> list[EventAnchorAlignmentInput]:
-    """Resolve one event anchor per run in input order.
-
-    The first matching event per run is selected by timestamp and creation time.
-    Runs without an event, or with an event lacking a timestamp, are returned as
-    explicit missing records so comparison code can warn or fail deterministically.
-    """
+    """Resolve the earliest matching event per run, in input order, with explicit misses."""
     normalized_run_ids = list(dict.fromkeys(str(run_id) for run_id in run_ids))
     normalized_event_type = event_type.strip().lower()
     if not normalized_run_ids:

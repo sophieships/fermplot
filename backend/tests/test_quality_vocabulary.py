@@ -276,7 +276,6 @@ def test_quality_constraints_accept_valid_values(guarded_database):
                 norm_id,
             )
 
-    # Verify all three values persisted
     with engine.connect() as conn:
         norm_count = conn.execute(
             text("SELECT count(*) FROM measurements_normalized")

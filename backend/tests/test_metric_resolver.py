@@ -9,7 +9,6 @@ class TestNormalize:
     """Unit tests for _normalize method (no DB required)."""
 
     def test_normalize_removes_unit_suffix(self):
-        """Should remove unit in parentheses from end of string."""
         resolver = MagicMock(spec=MetricResolver)
         resolver._normalize = MetricResolver._normalize
 
@@ -18,7 +17,6 @@ class TestNormalize:
         assert resolver._normalize(resolver, "Glucose (g/L)") == "glucose"
 
     def test_normalize_handles_no_unit(self):
-        """Should handle column names without units."""
         resolver = MagicMock(spec=MetricResolver)
         resolver._normalize = MetricResolver._normalize
 
@@ -26,7 +24,6 @@ class TestNormalize:
         assert resolver._normalize(resolver, "pH") == "ph"
 
     def test_normalize_handles_special_chars(self):
-        """Should normalize various string formats."""
         resolver = MagicMock(spec=MetricResolver)
         resolver._normalize = MetricResolver._normalize
 
@@ -34,11 +31,9 @@ class TestNormalize:
         assert resolver._normalize(resolver, "OD 600") == "od 600"
 
     def test_normalize_preserves_internal_parens(self):
-        """Should only remove trailing parentheses, not internal ones."""
         resolver = MagicMock(spec=MetricResolver)
         resolver._normalize = MetricResolver._normalize
 
-        # "(600nm)" at end should be removed
         assert resolver._normalize(resolver, "OD (600nm)") == "od"
 
 
@@ -59,7 +54,6 @@ class TestResolveWithMockedDB:
         return metric
 
     def test_exact_match_by_code(self):
-        """Should return metric when code matches exactly."""
         mock_db = MagicMock()
         mock_metric = self._create_mock_metric("ph_online", "Online pH")
 
@@ -74,7 +68,6 @@ class TestResolveWithMockedDB:
         assert result.confidence == 100.0
 
     def test_exact_match_by_name(self):
-        """Should return metric when name matches exactly."""
         mock_db = MagicMock()
         mock_metric = self._create_mock_metric("ph_online", "Online pH")
 
@@ -89,7 +82,6 @@ class TestResolveWithMockedDB:
         assert result.confidence == 100.0
 
     def test_exact_match_by_alternative_name(self):
-        """Should return metric when alternative name matches."""
         mock_db = MagicMock()
         mock_metric = self._create_mock_metric("ph_online", "Online pH", ["pH", "ph", "Acidity"])
 
@@ -104,7 +96,6 @@ class TestResolveWithMockedDB:
         assert result.confidence == 100.0
 
     def test_no_match_returns_empty_candidates(self):
-        """Should return empty result when no match found."""
         mock_db = MagicMock()
         mock_metric = self._create_mock_metric("ph_online", "Online pH")
 
@@ -120,9 +111,7 @@ class TestResolveWithMockedDB:
         assert result.candidates == []
 
     def test_ambiguous_returns_multiple_candidates(self):
-        """Should return candidates when multiple matches above threshold."""
         mock_db = MagicMock()
-        # Create two similar metrics that might both match
         mock_metric1 = self._create_mock_metric("temperature_c", "Temperature Celsius")
         mock_metric2 = self._create_mock_metric("temperature_f", "Temperature Fahrenheit")
 
@@ -131,14 +120,11 @@ class TestResolveWithMockedDB:
         mock_db.query.return_value = mock_query
 
         resolver = MetricResolver(mock_db)
-        # "temperature" is similar to both metrics
         result = resolver.resolve("temperature")
 
-        # When multiple matches above threshold, metric is None but candidates populated
         assert len(result.candidates) >= 1
 
     def test_exact_name_collision_returns_ambiguous_candidates(self):
-        """Should treat same-name qualifier variants as ambiguous."""
         mock_db = MagicMock()
         metric_hplc = self._create_mock_metric("glucose_method_hplc", "Glucose")
         metric_hplc.method = "HPLC"
@@ -160,7 +146,6 @@ class TestResolveWithMockedDB:
         ]
 
     def test_resolve_batch_processes_all_columns(self):
-        """Should resolve all column names in batch."""
         mock_db = MagicMock()
         mock_metric = self._create_mock_metric("ph_online", "Online pH", ["pH"])
 

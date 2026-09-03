@@ -81,7 +81,6 @@ def _ctx(actor: str = "scientist@example.test") -> AuditContext:
 
 
 def test_mark_invalid_updates_curated_measurements_and_records_action(monkeypatch):
-    """Executable quality corrections should mutate curated rows only."""
     measurement = _measurement()
     raw = MeasurementRaw(
         id=uuid4(),
@@ -125,7 +124,6 @@ def test_mark_invalid_updates_curated_measurements_and_records_action(monkeypatc
 
 
 def test_duplicate_measurement_ids_are_deduped_in_the_ledger(monkeypatch):
-    """Duplicate IDs should not inflate affected measurement counts."""
     run_id = uuid4()
     file_id = uuid4()
     measurement = _measurement(run_id=run_id, file_id=file_id)
@@ -148,7 +146,6 @@ def test_duplicate_measurement_ids_are_deduped_in_the_ledger(monkeypatch):
 
 
 def test_quality_action_records_only_runs_with_changed_rows(monkeypatch):
-    """The transaction owner must not infer revision targets from selection size."""
     workspace_id = uuid4()
     unchanged_run_id = uuid4()
     changed_run_id = uuid4()
@@ -181,7 +178,6 @@ def test_quality_action_records_only_runs_with_changed_rows(monkeypatch):
 
 
 def test_dormant_curation_inherits_measurement_workspace(monkeypatch):
-    """Dormant authorization should not replace a target's persisted owner."""
     workspace_id = uuid4()
     measurement = _measurement(workspace_id=workspace_id)
     db = FakeSession([measurement])
@@ -202,7 +198,6 @@ def test_dormant_curation_inherits_measurement_workspace(monkeypatch):
 
 
 def test_dormant_curation_rejects_mixed_workspace_selection(monkeypatch):
-    """One curation action cannot span owners when enforcement is dormant."""
     measurement_a = _measurement(workspace_id=uuid4())
     measurement_b = _measurement(workspace_id=uuid4())
     db = FakeSession([measurement_a, measurement_b])
@@ -226,7 +221,6 @@ def test_dormant_curation_rejects_mixed_workspace_selection(monkeypatch):
 
 
 def test_add_deviation_note_is_ledger_only(monkeypatch):
-    """Deviation notes should not mutate curated measurement values or quality."""
     measurement = _measurement(quality="suspect", value_numeric=7.2)
     db = FakeSession([measurement])
     monkeypatch.setattr(
@@ -249,7 +243,6 @@ def test_add_deviation_note_is_ledger_only(monkeypatch):
 
 @pytest.mark.acceptance
 def test_edit_value_preserves_before_state_and_reverse_restores(monkeypatch):
-    """Reversal should restore the curated state captured before edit_value."""
     measurement = _measurement(value_numeric=1.0, quality="good")
     db = FakeSession([measurement])
     monkeypatch.setattr(
@@ -292,7 +285,6 @@ def test_edit_value_preserves_before_state_and_reverse_restores(monkeypatch):
 
 
 def test_reverse_action_rejects_mutating_actions_without_before_state(monkeypatch):
-    """Mutating actions need before-state snapshots to be reversible."""
     action = CurationAction(
         id=uuid4(),
         workspace_id=LEGACY_QUARANTINE_ID,
@@ -318,7 +310,6 @@ def test_reverse_action_rejects_mutating_actions_without_before_state(monkeypatc
 
 
 def test_audit_failure_rejects_curated_mutation(monkeypatch):
-    """Non-strict audit failures should still fail closed for curation."""
     measurement = _measurement(value_numeric=1.0)
     db = FakeSession([measurement])
     monkeypatch.setattr(
@@ -336,7 +327,6 @@ def test_audit_failure_rejects_curated_mutation(monkeypatch):
 
 
 def test_mark_suspect_and_restore_quality_use_locked_vocabulary(monkeypatch):
-    """Quality helpers should use only the locked good/suspect/bad vocabulary."""
     measurement = _measurement(quality="good")
     db = FakeSession([measurement])
     monkeypatch.setattr(
@@ -369,7 +359,6 @@ def test_mark_suspect_and_restore_quality_use_locked_vocabulary(monkeypatch):
 
 
 def test_reverse_action_rejects_non_applied_action(monkeypatch):
-    """Actions should not be reversed more than once."""
     measurement = _measurement()
     db = FakeSession([measurement])
     monkeypatch.setattr(
@@ -399,7 +388,6 @@ def test_reverse_action_rejects_non_applied_action(monkeypatch):
 
 @pytest.mark.integration
 def test_curation_actions_persist_in_postgres(requires_postgres):
-    """Persist curation actions and reversal lineage against the real schema."""
     engine = create_engine(os.environ["DATABASE_URL"])
     SessionLocal = sessionmaker(bind=engine)
     metric_code = f"curation_{uuid4().hex[:12]}"

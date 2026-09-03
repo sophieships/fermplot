@@ -16,9 +16,7 @@ from app.schemas.runs import ARCHIVED_RUN_STATUS
 
 router = APIRouter()
 
-#: Window `GET /api/activity` covers when the caller names neither bound.
 DEFAULT_ACTIVITY_WINDOW_DAYS = 14
-#: Widest window one request may aggregate; the response holds a row per day.
 MAX_ACTIVITY_WINDOW_DAYS = 366
 
 
@@ -79,19 +77,10 @@ def get_activity(
 ):
     """Count runs created and ingestion jobs started per day for the workspace.
 
-    Days are UTC calendar days, because the dashboard chart plots UTC days and a
-    server-local bucketing would file the same event under a different bar than the
-    axis label it sits under. A bound that arrives without an offset is read as UTC.
-
-    Both bounds are inclusive instants and both default: `until` to now, `since` to
-    midnight UTC ``DEFAULT_ACTIVITY_WINDOW_DAYS`` days earlier. The response carries a
-    row for every UTC day from `since` to `until` inclusive, zero-filled, so a caller
-    can plot it without knowing which days had activity. A partial day at either end
-    counts only the rows inside the bounds.
-
-    The counts come from a GROUP BY per source rather than from a page of rows, so
-    they do not clip at a page size the way client-side bucketing did (#534). Archived
-    runs are excluded, matching `GET /api/runs` and `GET /api/runs/facets`.
+    Days are UTC calendar days, matching the dashboard chart's axis; a bound without an
+    offset is read as UTC. Both bounds are inclusive and the response carries a
+    zero-filled row for every day between them. Counts come from a GROUP BY per source,
+    not a page of rows (#534). Archived runs are excluded, matching `GET /api/runs`.
     """
     resolved_since, resolved_until = _resolve_window(since, until)
 
@@ -103,8 +92,7 @@ def get_activity(
         ),
         Run.created_at,
     )
-    # Ingestion jobs carry no workspace of their own; their data source does, which is
-    # the same join `GET /api/ingestions` scopes through.
+    # Ingestion jobs carry no workspace; scoped through the data source like /api/ingestions.
     ingestions_by_day = _counts_by_day(
         scope_workspace_query(
             db.query(IngestionJob).join(DataSource, IngestionJob.data_source_id == DataSource.id),

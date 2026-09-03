@@ -27,7 +27,6 @@ def _parse(raw: str, timezone: str | None = "America/Los_Angeles"):
     ],
 )
 def test_naive_los_angeles_timestamps_apply_both_dst_offsets(raw, expected):
-    """Naive winter and summer values use the declared zone, never implicit UTC."""
     parsed = _parse(raw)
 
     assert parsed.utc == expected
@@ -36,7 +35,6 @@ def test_naive_los_angeles_timestamps_apply_both_dst_offsets(raw, expected):
 
 
 def test_offset_aware_and_named_zone_inputs_name_the_same_instant():
-    """An explicit source offset and the matching named-zone wall time agree."""
     named = _parse("2025-07-15T08:00:00")
     aware = _parse("2025-07-15T08:00:00-07:00")
 
@@ -53,7 +51,6 @@ def test_offset_aware_and_named_zone_inputs_name_the_same_instant():
     ],
 )
 def test_dst_transition_wall_times_are_coded_rejections(raw, code):
-    """Neither side of a DST gap/fold is guessed for a naive source value."""
     with pytest.raises(TimestampParseError) as caught:
         _parse(raw)
 
@@ -111,7 +108,6 @@ def test_mixed_date_formats_fail_at_the_offending_csv_row(tmp_path):
     ],
 )
 def test_raw_value_and_declared_zone_reproduce_persisted_utc(raw):
-    """Every accepted naive raw value deterministically reproduces its UTC instant."""
     first = _parse(raw)
     replay = parse_timestamp(
         raw,

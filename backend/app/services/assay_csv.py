@@ -1,8 +1,4 @@
-"""Parsing and validation for offline assay CSV uploads.
-
-The ``file_kind=assay`` upload selector routes a file here; this module never
-infers assay shape from arbitrary CSVs.
-"""
+"""Parsing and validation for ``file_kind=assay`` CSV uploads."""
 
 from __future__ import annotations
 
@@ -17,12 +13,6 @@ from datetime import datetime
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 
-# Assay CSV schema (one row per sample x analyte; header required, order free).
-# Required: sample_code, analyte (MeasurementType code), value (numeric),
-#   unit (Unit symbol), and a time anchor (sample_time_hours and/or
-#   sample_timestamp, at least one non-empty per row).
-# Optional: sample_name, phase_label, method, preparation,
-#   dilution_factor (>0), deviation_note, quality (good/suspect/bad, default good).
 REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
 TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
 QUALITY_VALUES = frozenset({"good", "suspect", "bad"})
@@ -455,7 +445,7 @@ def parse_assay_csv(
     *,
     expected_checksum: str | None = None,
 ) -> AssayParseResult:
-    """Read, verify, parse, and validate an assay CSV exactly once.
+    """Read, verify, parse, and validate an assay CSV.
 
     Raises:
         AssayCSVError: On unreadable files, missing required columns, an empty

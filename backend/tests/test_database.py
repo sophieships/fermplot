@@ -79,12 +79,7 @@ def test_engine_uses_env_override_pool_configuration(monkeypatch: pytest.MonkeyP
 
 
 def test_the_engine_keeps_bound_parameters_out_of_error_text():
-    """Should not render bound values into a database error.
-
-    `users.password_hash` is a bound parameter on every account write, so an
-    unhandled DBAPI error would otherwise put an Argon2 hash — an
-    offline-cracking target — into the log alongside the traceback.
-    """
+    """A DBAPI error must not put the bound `password_hash` (a cracking target) in the log."""
     from app.db.database import engine
 
     assert engine.hide_parameters is True

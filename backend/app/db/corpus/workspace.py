@@ -10,19 +10,10 @@ from app.models.domain import Workspace
 
 
 def resolve_workspace(session: Session, selector: str) -> Workspace:
-    """Resolve an explicit workspace UUID or slug and fail closed.
-
-    Args:
-        session: An open session; nothing is written.
-        selector: A workspace UUID or a workspace slug.
-
-    Returns:
-        The matching workspace row.
+    """Resolve a workspace UUID or slug, never falling back to a default workspace.
 
     Raises:
-        ValueError: If no workspace carries that id or slug. Never falls back
-            to a default workspace — an operator command must write where it
-            was told to or not at all.
+        ValueError: If no workspace carries that id or slug.
     """
     try:
         workspace_id = UUID(selector)

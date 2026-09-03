@@ -65,8 +65,7 @@ def bootstrap_profile(
 
 
 def _require_ignored_full_corpus_path(corpus_dir: Path | None = None) -> None:
-    # Resolved here rather than as a default argument so a caller (or a test)
-    # that rebinds FULL_CORPUS_DIR still gets the path it set.
+    # Resolved here, not as a default argument, so a test that rebinds FULL_CORPUS_DIR is honoured.
     target = FULL_CORPUS_DIR if corpus_dir is None else corpus_dir
     probe = target / ".git-ignore-probe"
     result = subprocess.run(

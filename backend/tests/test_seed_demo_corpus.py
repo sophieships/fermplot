@@ -73,7 +73,6 @@ def _corpus(tmp_path, names=("run_1001_clean.csv", "run_1002_do_probe_spike.csv"
 
 
 def test_the_shipped_corpus_files_all_exist():
-    """Should name ten real files, so a typo fails here and not in front of the operator."""
     paths = corpus_paths(default_sample_data_root())
 
     assert len(paths) == len(CORPUS_FILES) == 10
@@ -81,13 +80,11 @@ def test_the_shipped_corpus_files_all_exist():
 
 
 def test_missing_corpus_files_are_reported_together():
-    """Should name every missing file at once rather than one per run."""
     with pytest.raises(DemoCorpusError, match="Missing corpus files"):
         corpus_paths(Path("/nonexistent/sample-data/v2"))
 
 
 def test_multipart_body_carries_the_filename_the_run_is_named_after():
-    """Should send the file part the upload endpoint parses, with a matching boundary."""
     content_type, body = encode_multipart("run_1001_clean.csv", b"a,b\n1,2\n")
 
     boundary = content_type.split("boundary=")[1]
@@ -108,12 +105,10 @@ def test_multipart_body_carries_the_filename_the_run_is_named_after():
     ],
 )
 def test_retry_after_reads_only_a_positive_delta(headers, expected):
-    """Should fall back to a full window rather than misread a date as a short wait."""
     assert retry_after_seconds(Response(429, headers, b"")) == expected
 
 
 def test_login_sends_no_origin_and_returns_the_workspaces():
-    """Should stay an API client, which is what the CSRF check on auth routes allows."""
     api, transport = _api([_json_response(200, {"workspaces": [{"id": WORKSPACE_ID, "slug": "x"}]})])
 
     workspaces = api.login("operator@example.com", "hunter2")
@@ -125,7 +120,6 @@ def test_login_sends_no_origin_and_returns_the_workspaces():
 
 
 def test_a_refused_sign_in_never_echoes_the_password():
-    """Should report the failure without putting the credential in the message."""
     api, _ = _api([_json_response(401, {"detail": {"code": "invalid_credentials"}})])
 
     with pytest.raises(DemoCorpusError) as excinfo:
@@ -136,7 +130,6 @@ def test_a_refused_sign_in_never_echoes_the_password():
 
 
 def test_selecting_the_demo_workspace_by_slug():
-    """Should pick the demo workspace out of an account that also has the default one."""
     workspaces = [
         {"id": "other", "slug": "default"},
         {"id": WORKSPACE_ID, "slug": DEMO_WORKSPACE_SLUG},
@@ -146,13 +139,11 @@ def test_selecting_the_demo_workspace_by_slug():
 
 
 def test_a_missing_demo_workspace_names_what_is_reachable():
-    """Should point at the container-side step instead of uploading into the wrong workspace."""
     with pytest.raises(DemoCorpusError, match="default"):
         select_workspace([{"id": "other", "slug": "default"}], DEMO_WORKSPACE_SLUG)
 
 
 def test_every_upload_carries_the_workspace_header(tmp_path):
-    """Should select the workspace explicitly, never relying on a single-workspace default."""
     paths = _corpus(tmp_path)
     api, transport = _api(
         [
@@ -169,7 +160,6 @@ def test_every_upload_carries_the_workspace_header(tmp_path):
 
 
 def test_files_already_seeded_are_skipped(tmp_path):
-    """Should re-run without uploading a file whose run is already in the workspace."""
     paths = _corpus(tmp_path)
     api, transport = _api(
         [
@@ -185,7 +175,6 @@ def test_files_already_seeded_are_skipped(tmp_path):
 
 
 def test_a_duplicate_short_circuit_counts_as_success(tmp_path):
-    """Should treat the endpoint's 200 with is_duplicate as the file being seeded."""
     paths = _corpus(tmp_path, names=("run_1001_clean.csv",))
     api, _ = _api(
         [
@@ -201,7 +190,6 @@ def test_a_duplicate_short_circuit_counts_as_success(tmp_path):
 
 
 def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(tmp_path):
-    """Should sleep for Retry-After rather than abandoning the corpus at the upload budget."""
     paths = _corpus(tmp_path, names=("run_1001_clean.csv",))
     api, _ = _api(
         [
@@ -219,7 +207,6 @@ def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(tmp_pat
 
 
 def test_uploads_are_paced_between_files(tmp_path):
-    """Should space uploads out so the default 5/minute budget is not spent immediately."""
     paths = _corpus(tmp_path)
     api, _ = _api(
         [
@@ -236,7 +223,6 @@ def test_uploads_are_paced_between_files(tmp_path):
 
 
 def test_a_rejected_upload_is_a_failure(tmp_path):
-    """Should mark a non-duplicate failure so the command can exit non-zero."""
     paths = _corpus(tmp_path, names=("run_1001_clean.csv",))
     api, _ = _api(
         [
@@ -252,7 +238,6 @@ def test_a_rejected_upload_is_a_failure(tmp_path):
 
 
 def test_the_remote_command_quotes_operator_supplied_values():
-    """Should not let an address or a deploy path break out of the remote shell word."""
     target = RemoteTarget(ssh_host="host", deploy_dir="/srv/deploy dir", compose="docker compose")
 
     hostile = "op'; rm -rf /;'@example.com"
@@ -266,7 +251,6 @@ def test_the_remote_command_quotes_operator_supplied_values():
 
 
 def test_a_failed_remote_step_stops_before_any_upload():
-    """Should refuse to upload into whatever workspace the account happens to have."""
     def runner(argv, check):
         return subprocess.CompletedProcess(argv, returncode=3)
 
@@ -274,7 +258,6 @@ def test_a_failed_remote_step_stops_before_any_upload():
         ensure_remote_workspace("op@example.com", DEMO_WORKSPACE_SLUG, RemoteTarget(), runner=runner)
 
 
-# --- company-full profile ---------------------------------------------------
 
 
 class _Runner:
@@ -359,7 +342,6 @@ def test_the_load_is_detached_so_the_ssh_session_can_end():
 
 
 def test_the_load_command_survives_both_shells_it_crosses():
-    """Should reach the container intact: ssh runs a shell, and so does `sh -c`."""
     hostile = "demo'; rm -rf /;'lab"
     remote = remote_load_start_command(
         RemoteTarget(),
@@ -407,7 +389,6 @@ def test_following_prints_each_line_once_and_returns_the_exit_status(capsys):
     )
     assert status == 0
     assert capsys.readouterr().out.splitlines() == ["first", "second", "third", "fourth"]
-    # Each poll asks only for what it has not already printed.
     assert [call[2].split()[2] for call in runner.calls] == ["+1", "+3", "+4"]
 
 
@@ -486,7 +467,6 @@ def test_company_full_never_asks_for_a_password(monkeypatch, tmp_path):
 
 
 def test_generation_refuses_a_corpus_directory_git_tracks(tmp_path, monkeypatch):
-    """Should never drop 70 MB of generated CSVs into a tracked path."""
     seen = {}
 
     def refuse(corpus_dir):
@@ -498,5 +478,4 @@ def test_generation_refuses_a_corpus_directory_git_tracks(tmp_path, monkeypatch)
     )
     with pytest.raises(DemoCorpusError, match="not ignored"):
         ensure_local_corpus(tmp_path / "tracked")
-    # The guard sees the directory being written, not the module-level default.
     assert seen["corpus_dir"] == tmp_path / "tracked"

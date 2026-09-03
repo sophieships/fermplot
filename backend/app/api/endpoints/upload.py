@@ -87,7 +87,7 @@ except OSError as exc:
         f"Cannot create upload storage directory {UPLOAD_STORAGE_DIR}: {exc}"
     ) from exc
 
-MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
+MAX_FILE_SIZE = 50 * 1024 * 1024
 ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
 STREAM_CHUNK_SIZE = 1024 * 1024
 
@@ -96,8 +96,7 @@ def resolve_upload_path(relative_path: str) -> Path:
     """Resolve a relative upload path to its full filesystem path."""
     legacy_path = Path(relative_path)
     if legacy_path.is_absolute():
-        # Historical UploadedFile rows stored absolute durable paths. New
-        # writes remain storage-relative and use the traversal-safe helper.
+        # Historical UploadedFile rows stored absolute paths; new writes are storage-relative.
         return legacy_path
     return resolve_stored_upload_path(relative_path, storage_root=UPLOAD_STORAGE_DIR)
 
@@ -526,8 +525,7 @@ def _build_upload_response(
     )
 
     warnings: list[str] = []
-    # An ingestion that matched no column leaves the upload row failed; the
-    # caller has to see why here, not only on the run page.
+    # An ingestion that matched no column leaves the upload row failed; say why here.
     if uploaded_file is not None and uploaded_file.status == "failed":
         ingestion_error = (uploaded_file.upload_metadata or {}).get("ingestion_error")
         warnings.append(
@@ -566,9 +564,8 @@ def _build_upload_response(
 class UploadLimits(BaseModel):
     """What the upload route will accept, for the form that has to say so up front.
 
-    The values are the route's own constants rather than a second copy: a hint that
-    drifts from the check is worse than no hint, because it promises an upload that then
-    fails after the file has been sent.
+    Filled from the route's own constants: a hint that drifts from the check is worse
+    than none.
     """
 
     max_file_size_bytes: int = Field(..., ge=1)
@@ -610,18 +607,9 @@ def upload_file(
 ):
     """Upload a CSV file, deduplicate existing run attachments, and start ingestion.
 
-    Args:
-        request: FastAPI request object (used for rate limiting).
-        response: FastAPI response object for status-code overrides.
-        file: CSV file to upload.
-        run_id: Optional existing run ID to attach this upload to.
-        force_reprocess: Reprocess an existing matching checksum in the target run.
-        timezone: Optional declared IANA timezone (e.g., 'America/New_York') for
-            naive source timestamps. Naive timestamps are rejected when omitted.
-        file_kind: Selects the ingestion path; ``timeseries`` (default) parses a
-            continuous export, ``assay`` parses a one-row-per-sample-x-analyte file.
-        actor: Authenticated principal.
-        db: Database session.
+    ``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is
+    omitted. ``file_kind`` selects the parser: ``timeseries`` (default) or ``assay``.
+    ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     """
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
@@ -723,8 +711,7 @@ def upload_file(
             )
 
         if existing_duplicate is not None and force_reprocess:
-            # Before any job or upload state: a forced duplicate reprocesses the
-            # existing source, and reprocess cannot run an assay source (#644).
+            # Before any job or upload state: reprocess cannot run an assay source (#644).
             refuse_assay_reprocess(existing_duplicate)
             existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
             logger.info(

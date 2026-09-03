@@ -146,8 +146,7 @@ def _read_manifest(path: Path) -> list[dict[str, Any]]:
     for line in path.read_text().splitlines():
         if not line.strip():
             continue
-        # Validate on read so corpus/QA drift fails loudly here rather than as a
-        # downstream KeyError; mirrors load_corpus._read_manifest.
+        # Validated on read so corpus/QA drift fails here, not as a downstream KeyError.
         entries.append(SyntheticRunManifest.model_validate_json(line).model_dump())
     return entries
 
@@ -178,10 +177,8 @@ def _parse_csv(path: Path) -> Series:
                 or not row[value_idx]
             ):
                 continue
-            # Empty cells are already filtered above, so a ValueError here means a
-            # non-empty, non-numeric cell: real corpus corruption or format drift.
-            # A QA tool must surface that, not silently drop the anomaly it exists
-            # to catch.
+            # Empty cells are filtered above, so a ValueError is a non-numeric cell: corpus
+            # corruption a QA tool must surface, not drop.
             try:
                 series[metric].append((float(row[time_idx]), float(row[value_idx])))
             except ValueError as exc:

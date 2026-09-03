@@ -14,10 +14,8 @@ class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(..., min_length=3, max_length=255)
-    # The policy floor lives at the hashing boundary, not here: rejecting a
-    # short password with 422 would tell an attacker the minimum length, and a
-    # wrong password must look the same whatever its length. The maximum is
-    # bounded so an oversized body never reaches Argon2.
+    # No minimum length here: a 422 would reveal the policy floor, which the hashing
+    # boundary enforces. The maximum keeps an oversized body from reaching Argon2.
     password: str = Field(..., min_length=1, max_length=MAX_PASSWORD_LENGTH)
 
     @field_validator("email")

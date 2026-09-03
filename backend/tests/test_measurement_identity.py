@@ -104,7 +104,6 @@ def test_metric_filter_matches_the_same_rows_as_the_joined_code(
     codes: list[str],
     expected_labels: set[str],
 ):
-    """Resolved-id filtering preserves typed precedence and legacy fallback semantics."""
     monkeypatch.setenv("ENV", "development")
     engine = create_engine(guarded_database.database_url)
     try:
@@ -132,7 +131,6 @@ def test_compare_runs_prunes_by_the_requested_metrics(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The comparison API returns only points typed as its requested metric."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")

@@ -121,8 +121,6 @@ def validate_test_database_environment(
                 f"{variable_name} targets the requested test database"
             )
 
-    # Keep the parsed URLs alive through validation so malformed credentials or
-    # routing query parameters cannot be hidden in the raw values.
     if not app_url.username or not migration_url.username:
         raise TestDatabaseSafetyError("Test database URLs must include a role name")
 

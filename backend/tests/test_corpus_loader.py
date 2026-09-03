@@ -100,7 +100,6 @@ def _one_entry_manifest(
 
 
 def test_manifest_measurement_inventory_is_exact(tmp_path):
-    """Declared source-observation counts are validated before any load."""
     manifest_path = _one_entry_manifest(tmp_path / "corpus")
     entries = _read_manifest(manifest_path)
     entries[0]["expected_measurement_count"] = 1
@@ -110,7 +109,6 @@ def test_manifest_measurement_inventory_is_exact(tmp_path):
 
 
 def test_manifest_recomputes_each_entry_fingerprint(tmp_path):
-    """A recomputed outer fingerprint cannot conceal a forged entry identity."""
     manifest_path = _one_entry_manifest(tmp_path / "corpus")
     entry = json.loads(manifest_path.read_text())
     entry["program"] = "forged-program"
@@ -124,7 +122,6 @@ def test_manifest_recomputes_each_entry_fingerprint(tmp_path):
 
 @pytest.mark.integration
 def test_dry_run_is_read_only(requires_postgres, tmp_path):
-    """Dry-run validates inputs without creating ledgers, runs, or files."""
     session_factory, engine = _session_factory()
     db = session_factory()
     storage_root = tmp_path / "retained"
@@ -159,7 +156,6 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
     requires_postgres,
     tmp_path,
 ):
-    """A pre-commit failure leaves no partial run and remains resumable."""
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
@@ -221,7 +217,6 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
 
 @pytest.mark.integration
 def test_failure_after_commit_resumes_without_duplicate(requires_postgres, tmp_path):
-    """A process crash after commit is recovered from the durable ledger."""
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
@@ -290,7 +285,6 @@ def test_second_corpus_adopts_matching_stable_key(
     first_name,
     second_name,
 ):
-    """Preview/full overlap adopts an identical run instead of duplicating it."""
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
@@ -337,7 +331,6 @@ def test_second_corpus_adopts_matching_stable_key(
 
 @pytest.mark.integration
 def test_changed_artifact_under_stable_key_is_rejected(requires_postgres, tmp_path):
-    """A stable key cannot silently adopt changed source bytes."""
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
@@ -375,7 +368,6 @@ def test_changed_artifact_under_stable_key_is_rejected(requires_postgres, tmp_pa
 
 @pytest.mark.integration
 def test_same_corpus_name_rejects_changed_fingerprint(requires_postgres, tmp_path):
-    """A canonical corpus name is permanently bound to one fingerprint."""
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
@@ -413,7 +405,6 @@ def test_concurrent_loaders_serialize_and_create_once(
     tmp_path,
     cross_corpus,
 ):
-    """Workspace/corpus advisory locking prevents duplicate concurrent loads."""
     session_factory, engine = _session_factory()
     setup_db = session_factory()
     workspace = _seed_workspace(setup_db, "concurrent")
@@ -494,7 +485,6 @@ def test_concurrent_loaders_serialize_and_create_once(
 
 @pytest.mark.integration
 def test_run_delete_nulls_ledger_link_and_resumes(requires_postgres, tmp_path):
-    """Deleting a run clears only item.run_id and leaves the ledger resumable."""
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
@@ -563,7 +553,6 @@ def test_dry_run_fails_closed_on_unresolved_csv_header(
     requires_postgres,
     tmp_path,
 ):
-    """Every CSV measurement must resolve before dry-run approves a corpus."""
     session_factory, engine = _session_factory()
     db = session_factory()
     storage_root = tmp_path / "retained"
@@ -600,7 +589,6 @@ def test_dry_run_rejects_non_active_or_unpersisted_workspace(
     requires_postgres,
     tmp_path,
 ):
-    """Target validation is read-only and fails closed before loading."""
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
@@ -645,7 +633,6 @@ def test_retained_source_reprocesses_after_generated_artifacts_are_deleted(
     requires_postgres,
     tmp_path,
 ):
-    """Reprocessing depends on retained upload storage, not generator output."""
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
@@ -680,7 +667,6 @@ def test_retained_source_reprocesses_after_generated_artifacts_are_deleted(
 
 
 def test_corpus_timeline_ends_the_history_at_the_load_anchor():
-    """The last run of a corpus finishes at the anchor, never in the future."""
     anchor = datetime(2026, 8, 24, 9, 0, tzinfo=timezone.utc)
     entries = [
         {"run_start_day": 0, "phases": [{"end_time_hours": 48.0}], "events": []},
@@ -700,7 +686,6 @@ def test_corpus_timeline_ends_the_history_at_the_load_anchor():
 
 @pytest.mark.integration
 def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
-    """Every measurement, event and phase is anchored to the run's own start."""
     session_factory, engine = _session_factory()
     db = session_factory()
     insert_counts: Counter[str] = Counter()
@@ -737,7 +722,6 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
         run = db.query(Run).one()
         assert run.run_start_ts_utc is not None
         assert run.run_end_ts_utc is not None
-        # A completed corpus run may not be dated into the future.
         assert run.run_end_ts_utc <= datetime.now(timezone.utc)
 
         measurements = db.query(Measurement).filter(Measurement.run_id == run.id).all()
@@ -762,7 +746,6 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
         feed = next(phase for phase in phases if phase.phase_type == "feed")
         assert feed.end_ts_utc > feed.start_ts_utc
 
-        # Insert statements scale with bounded batches, never with source rows.
         row_counts = {
             "measurements_raw": db.query(MeasurementRaw).count(),
             "measurements_normalized": db.query(MeasurementNormalized).count(),

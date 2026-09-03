@@ -190,7 +190,6 @@ def test_progress_prints_the_first_the_interval_and_the_last(capsys):
     printed = capsys.readouterr().out.splitlines()
     assert [line.split("/")[0].strip() for line in printed] == ["1", "5", "10", "12"]
     assert "eta=" in printed[0]
-    # The final line has nothing left to project, so it carries no ETA.
     assert "eta=" not in printed[-1]
 
 

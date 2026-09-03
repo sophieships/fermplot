@@ -11,7 +11,6 @@ from scripts.backfill_runs import backfill_file, create_run_for_file, update_mea
 
 
 def test_create_run_sets_source_metadata():
-    """Should store backfill marker in source_metadata."""
     session = MagicMock()
     added = []
 
@@ -51,7 +50,6 @@ def test_create_run_sets_source_metadata():
 
 
 def test_update_measurements_uses_batch_ids():
-    """Should update measurements using ID batches (no UPDATE LIMIT)."""
     session = MagicMock()
     query = MagicMock()
     query.filter.return_value = query
@@ -88,7 +86,6 @@ def test_update_measurements_uses_batch_ids():
 
 
 def test_backfill_file_commits_assignment_and_one_revision_together(monkeypatch):
-    """One file/run remains a single transaction even when measurement work is batched."""
     session = MagicMock()
     workspace_id = uuid4()
     run = Run(id=uuid4(), workspace_id=workspace_id, name="legacy")

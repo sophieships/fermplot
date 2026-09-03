@@ -31,8 +31,6 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         **clean.truth_metrics,
         "max_acetate_g_per_L": round(max(row["Acetate (g/L)"] for row in rows), 3),
     }
-    # Recombinant runs report aerobic gas exchange (OUR) and acetate overflow on
-    # top of the shared glucose layout.
     series_groups = standard_groups(
         OFFLINE_METRICS,
         [*PROCESS_METRICS, "OUR (mmol/L*hr)"],

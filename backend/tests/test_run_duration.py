@@ -1,10 +1,4 @@
-"""How a run list reports elapsed time when the export carried no wall clock.
-
-Most runs reach fermPlot as a CSV of elapsed hours: `run_start_ts_utc` and
-`run_end_ts_utc` are both null, so the list's Start Time and End Time columns had
-nothing to show and printed "--" on every row. The duration is derivable from the
-curated relative time axis, and these tests pin which source answers when.
-"""
+"""How a run list reports elapsed time when the export carried no wall clock."""
 
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
@@ -29,8 +23,6 @@ class TestDurationFromTimestamps:
         assert _duration_from_timestamps(None, None) is None
 
     def test_discards_a_negative_span_rather_than_showing_it(self):
-        # The two columns disagreeing is a data problem; "-3 h" in a run list is a worse
-        # answer than no answer.
         end = datetime(2026, 8, 1, tzinfo=timezone.utc)
         assert _duration_from_timestamps(end + timedelta(hours=3), end) is None
 
@@ -57,8 +49,6 @@ class TestMeasuredDurations:
         assert durations == {str(run_id): 42.5}
 
     def test_measures_from_the_first_reading_not_from_zero(self):
-        # A curated series can start partway in — after a trimmed lead-in, or on a metric
-        # first sampled at hour 6 — and the run did not last from zero.
         run_id = uuid4()
         durations = _measured_durations(
             _grouped_extent_db([(run_id, 6.0, 30.0)]), MagicMock(), [run_id]
@@ -67,8 +57,6 @@ class TestMeasuredDurations:
         assert durations == {str(run_id): 24.0}
 
     def test_omits_a_run_whose_readings_share_one_instant(self):
-        # A single reading has a real extent of zero, which reads as "finished instantly"
-        # rather than "we do not know how long this ran".
         run_id = uuid4()
         assert _measured_durations(
             _grouped_extent_db([(run_id, 5.0, 5.0)]), MagicMock(), [run_id]

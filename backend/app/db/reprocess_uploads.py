@@ -1,36 +1,8 @@
-r"""Re-ingest uploads that finished with no measurements, workspace by workspace.
+"""Re-run ingestion for every time-series data source in a workspace that holds no normalized rows.
 
-Recovery for the fault where an unseeded metric catalog let every ingestion
-report success while normalizing nothing: the raw CSVs are still on disk and the
-``data_sources`` rows are intact, so once the catalog is seeded the pipeline only
-has to be run again. This finds the data sources in one workspace that have no
-normalized rows and re-runs the full pipeline for each, which also refreshes the
-run's Start/End boundaries through ``refresh_run_temporal_boundaries``.
-
-Nothing here is unique to that fault; a time-series data source is selected purely
-on being empty, so re-running the command after a successful pass is a no-op. Assay
-sources are never selected: their results live in ``samples`` and ``assay_results``,
-so a healthy one has no normalized rows and would be selected by construction (#644).
-
-A corpus run needs one step more. Its CSV carries relative hours only, so the
-rerun rebuilds curated rows with ``ts_utc`` NULL and then lets the refreshed
-boundaries slide onto the upload time, undoing the calendar position the loader
-gave the run. The sweep therefore reads that start before the rerun, puts the
-run back on it afterwards, and restates the run's absolute clock from there,
-all inside the same per-source commit (#546).
-
-The HTTP route ``POST /api/ingestions/{data_source_id}/reprocess`` does the same
-thing for one data source and is the right tool when an operator is already
-signed in. This module exists because recovering a whole workspace over that
-route means collecting every id by hand.
-
-Usage, from the deploy directory on the host::
-
-    docker compose --env-file .env.prod -f docker-compose.base.yml \\
-        -f docker-compose.prod.yml exec -T backend \\
-        python -m app.db.reprocess_uploads --workspace demo-lab --dry-run
-
-Drop ``--dry-run`` to write.
+The workspace-wide form of ``POST /api/ingestions/{data_source_id}/reprocess``.
+Corpus runs are put back on the start the loader gave them after the rerun,
+inside the same per-source commit (#546).
 """
 
 from __future__ import annotations
@@ -59,8 +31,6 @@ from app.services.run_data_revisions import bump_run_data_revisions
 logger = logging.getLogger(__name__)
 
 DEFAULT_ACTOR = "reprocess-uploads"
-# Statuses that mean the pipeline is mid-flight; reprocessing under them would
-# race the worker that owns the job.
 IN_FLIGHT_JOB_STATUSES = frozenset({"pending", "running"})
 
 
@@ -70,20 +40,7 @@ class ReprocessUploadsError(RuntimeError):
 
 @dataclass(frozen=True)
 class DataSourceOutcome:
-    """What one data source did during a sweep.
-
-    Attributes:
-        data_source_id: The data source considered.
-        source_name: Its human-readable file name.
-        run_id: The run it belongs to.
-        outcome: One of ``reprocessed``, ``would-reprocess``, or ``failed``.
-        rows_curated: Curated rows the rerun produced; 0 for dry runs.
-        restamped: Whether the run's corpus timestamps were restated onto the
-            start the loader gave it; in a dry run, whether they would be.
-        measurements_restamped: Curated rows the restamp stamped; 0 for dry runs
-            and for runs the corpus loader never created.
-        error: Failure message, set only when ``outcome`` is ``failed``.
-    """
+    """What one data source did; outcome is reprocessed, would-reprocess or failed."""
 
     data_source_id: UUID
     source_name: str
@@ -97,16 +54,7 @@ class DataSourceOutcome:
 
 @dataclass(frozen=True)
 class ReprocessResult:
-    """What one sweep found and what it changed.
-
-    Attributes:
-        workspace_id: The workspace swept.
-        workspace_slug: Its stable slug.
-        metric_catalog_size: Catalog rows seen; zero makes the sweep pointless.
-        empty_data_sources: Data sources found with no normalized rows.
-        outcomes: Per-data-source results, in the order they were attempted.
-        dry_run: Whether the sweep was a read-only preview.
-    """
+    """What one sweep found and what it changed."""
 
     workspace_id: UUID
     workspace_slug: str
@@ -137,15 +85,10 @@ def _workspace(db: Session, slug: str) -> Workspace:
 
 
 def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]:
-    """Return workspace time-series data sources that ingested but hold no rows.
+    """Return time-series data sources with no normalized rows and no in-flight job.
 
-    A time-series data source with zero ``measurements_normalized`` rows either
-    never ran or ran and matched nothing. Sources whose newest job is still
-    pending or running are left alone so this never races the ingestion worker.
-
-    Assay sources are excluded rather than merely refused downstream: emptiness of
-    ``measurements_normalized`` is their normal state, so every healthy one would
-    be reported here as damaged and swept (#644).
+    Assay sources are excluded: an empty ``measurements_normalized`` is their
+    normal state, so every healthy one would be swept (#644).
     """
     normalized_source_ids = {
         row[0]
@@ -190,17 +133,10 @@ def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]
 
 
 def _corpus_anchor(db: Session, run_id: UUID) -> datetime | None:
-    """Return the corpus start a reprocessed run has to be put back on.
+    """Return the corpus start a reprocessed run is put back on; None if not corpus data.
 
-    Only the corpus loader's own runs have one: ``corpus_run_key`` in the run
-    metadata is its mark, and the run's existing start is the only surviving
-    record of where on the calendar it was placed. Reading it *before* the rerun
-    is what makes restoring it possible afterwards, since the rerun derives the
-    boundaries afresh from curated rows that no longer carry absolute times.
-
-    Returns:
-        The run's start, or None when the run is not corpus data or was never
-        anchored — in both cases the sweep takes its ordinary path.
+    Must be read before the rerun: the rerun rebuilds the boundaries from rows
+    that carry no absolute times, so the start survives nowhere else.
     """
     run = db.get(Run, run_id)
     if run is None or not (run.run_metadata or {}).get("corpus_run_key"):
@@ -221,20 +157,10 @@ def _restamp_corpus_run(
     run_id: UUID,
     corpus_start: datetime | None,
 ) -> RunOutcome | None:
-    """Restate one reprocessed corpus run's absolute clock from its own start.
-
-    Args:
-        db: The session the rerun wrote through; the caller commits it.
-        run_id: The run the rerun rebuilt.
-        corpus_start: The start read before the rerun, or None for a run the
-            corpus loader never created.
-
-    Returns:
-        What the restamp wrote, or None when the run is not corpus data.
+    """Restate a reprocessed corpus run's clock from ``corpus_start``; None if not corpus data.
 
     Raises:
-        ReprocessUploadsError: If the run disappeared during the rerun, which
-            would otherwise leave a corpus run silently unstamped.
+        ReprocessUploadsError: If the run disappeared during the rerun.
     """
     if corpus_start is None:
         return None
@@ -255,24 +181,11 @@ def reprocess_workspace_uploads(
     dry_run: bool = False,
     pipeline_cls: type[IngestionPipeline] = IngestionPipeline,
 ) -> ReprocessResult:
-    """Re-run ingestion for every empty data source in one workspace.
-
-    Each data source is committed on its own, so one unreadable source file does
-    not discard the recoveries that already succeeded.
-
-    Args:
-        db: An open session. This function commits it, once per data source.
-        workspace_slug: Slug of the workspace to sweep.
-        actor: Identifier written to the ingestion jobs and audit log.
-        dry_run: Report what would be reprocessed and write nothing.
-        pipeline_cls: Pipeline implementation, injected by tests.
-
-    Returns:
-        What was found and what was written.
+    """Re-run ingestion for every empty data source in one workspace, committing per data source.
 
     Raises:
-        ReprocessUploadsError: If the workspace does not exist, or the metric
-            catalog is still empty and the sweep could only reproduce the fault.
+        ReprocessUploadsError: If the workspace does not exist or the metric
+            catalog is empty.
     """
     workspace = _workspace(db, workspace_slug)
     catalog_size = db.query(MeasurementType).count()

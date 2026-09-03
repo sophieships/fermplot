@@ -36,7 +36,6 @@ def measurement_rows_query(rows):
 
 
 def test_analyze_data_filters_measurements_by_quality():
-    """Analysis should ignore rows outside the requested quality set."""
     file_query = MagicMock()
     file_query.filter.return_value.first.return_value = SimpleNamespace(
         id="file-1",
@@ -76,7 +75,6 @@ def test_analyze_data_filters_measurements_by_quality():
 
 
 def test_analyze_data_rejects_legacy_quality_filter():
-    """Analysis should reject unsupported quality values."""
     db = MagicMock()
 
     with pytest.raises(HTTPException) as exc:

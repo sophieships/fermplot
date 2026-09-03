@@ -42,7 +42,6 @@ def test_dependencies_name_known_lanes_and_form_a_dag():
 
 
 def test_full_gate_covers_every_serial_lane():
-    """`make ci` must prove everything `make ci-serial` proves."""
     serial = re.search(r"^ci-serial:(.*)$", MAKEFILE, flags=re.MULTILINE)
     assert serial is not None
     serial_lanes = set(serial.group(1).split())
@@ -54,7 +53,6 @@ def test_full_gate_covers_every_serial_lane():
 
 
 def test_production_build_depends_on_the_authoritative_static_lane():
-    """The gate disables Next's repeat lint/type pass, so static must gate build."""
     build = ci_gate.LANES["ci-frontend-build"]
     assert "ci-frontend-static" in build.deps
     # Only the gate may switch the duplicate pass off, and only for the build lane.
@@ -72,7 +70,6 @@ def test_changed_lane_targets_resolve_in_the_gate():
 
 
 def test_lanes_do_not_resync_under_the_gate():
-    """With CI_ENV_READY=1 no lane may run its own dependency sync."""
     recipes = MAKEFILE.split("backend-env:")[1]
     lane_syncs = [
         line for line in recipes.splitlines() if "uv sync" in line or "bun install" in line
@@ -85,7 +82,6 @@ def test_lanes_do_not_resync_under_the_gate():
 
 
 def test_cancel_can_reenter_the_scheduler_lock_without_deadlocking():
-    """A signal may interrupt the main thread while run_all already holds its lock."""
     code = """
 import signal
 from scripts.ci_gate import Gate

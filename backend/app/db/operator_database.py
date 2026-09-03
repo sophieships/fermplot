@@ -84,26 +84,14 @@ def performance_baseline(
     pool_size: int = 10,
     pool_max_overflow: int = 20,
 ) -> dict[str, object]:
-    """Collect a redacted, read-only PostgreSQL performance baseline.
+    """Collect a read-only PostgreSQL performance baseline.
 
-    The report deliberately omits the connection target, credentials, bound values,
-    and statement text. Relation row estimates come from PostgreSQL statistics by
-    default; exact counts for the three measurement layers are opt-in because each
-    count can scan a production-sized relation.
-
-    Args:
-        database_url: PostgreSQL SQLAlchemy URL for the database to inspect.
-        exact_measurement_counts: Count all three measurement layers exactly.
-        statement_limit: Maximum normalized statement identities to include.
-        statement_timeout_ms: Per-transaction PostgreSQL statement timeout.
-        api_processes: API processes in the connection projection.
-        worker_processes: Worker processes in the connection projection.
-        pool_size: SQLAlchemy steady pool size per process.
-        pool_max_overflow: SQLAlchemy overflow allowance per process.
+    The report omits the connection target, credentials, bound values and
+    statement text. ``exact_measurement_counts`` scans each measurement layer.
 
     Returns:
         A JSON-serializable database, dataset, relation, index, statement, and
-        connection report whose sizes and row counts all describe one database.
+        connection report.
 
     Raises:
         OperatorDatabaseError: If an option is negative or otherwise unsafe.

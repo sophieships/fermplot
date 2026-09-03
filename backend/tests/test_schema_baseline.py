@@ -24,9 +24,8 @@ from app.models.domain import Unit
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 BASELINE_ROOT = BACKEND_ROOT / "alembic" / "baseline"
 FROZEN_BASELINE_REVISION = "pre_user_20260827_01"
-# The baseline is immutable: these are the SHA-256 digests of the files as frozen on
-# 2026-08-27 (git tag schema-baseline-pre_user_20260827_01). They are never updated;
-# a schema change is a new revision file that revises the baseline.
+# The baseline is immutable: SHA-256 digests of the files as frozen on 2026-08-27 (tag
+# schema-baseline-pre_user_20260827_01). A schema change is a new revision file.
 FROZEN_BASELINE_DIGESTS = {
     "schema.sql": "625395f642320fa27ece75e89e6d2964828cb04fb5ab181a0249e0c194347d74",
     "structural_rows.sql": "53ad81f4333391fc2f0c6f4a4d179a917e9b90f194067a417c2051435e3a45c1",
@@ -46,7 +45,6 @@ def _script_directory() -> ScriptDirectory:
 
 
 def test_frozen_baseline_files_are_unchanged():
-    """The baseline replays exactly what beta was built from; it must never be edited."""
     for name, expected in FROZEN_BASELINE_DIGESTS.items():
         digest = hashlib.sha256((BASELINE_ROOT / name).read_bytes()).hexdigest()
         assert digest == expected, (
@@ -57,11 +55,7 @@ def test_frozen_baseline_files_are_unchanged():
 
 
 def test_history_is_a_single_line_rooted_at_the_frozen_baseline():
-    """One head, and walking down_revision from it visits every revision exactly once.
-
-    A branch-and-merge history also has one root and one head; a merge revision has a
-    tuple for ``down_revision`` and would leave its second parent unvisited here.
-    """
+    """A merge revision's tuple ``down_revision`` would leave its second parent unvisited."""
     script = _script_directory()
     all_revisions = {rev.revision for rev in script.walk_revisions()}
 
@@ -78,11 +72,6 @@ def test_history_is_a_single_line_rooted_at_the_frozen_baseline():
 
 
 def test_seeded_unit_symbols_fit_the_modelled_column():
-    """Every seeded unit symbol must fit the width the Unit model declares.
-
-    The structural rows are literal SQL, so a symbol longer than the modelled column
-    only fails when a database is actually built.
-    """
     limit = Unit.__table__.c.symbol.type.length
     symbols = _UNIT_INSERT.findall((BASELINE_ROOT / "structural_rows.sql").read_text())
 
@@ -93,7 +82,6 @@ def test_seeded_unit_symbols_fit_the_modelled_column():
 
 @pytest.mark.integration
 def test_head_is_ready_and_has_no_modeled_drift(guarded_database):
-    """A database migrated to head matches the models exactly (`alembic check`)."""
     database_url = guarded_database.migration_database_url
     engine = create_engine(database_url)
     try:
@@ -104,7 +92,6 @@ def test_head_is_ready_and_has_no_modeled_drift(guarded_database):
         engine.dispose()
 
 
-# Every table structural_rows.sql populates, keyed by the column that identifies a row.
 STRUCTURAL_ROW_KEYS = {
     "units": "symbol",
     "roles": "name",
@@ -122,12 +109,7 @@ def _structural_rows(connection) -> dict[str, set]:
 
 
 def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
-    """Run Alembic against one sibling database.
-
-    A subprocess rather than `alembic.command`: `alembic/env.py` takes its URL from
-    `MIGRATION_DATABASE_URL` / `DATABASE_URL` ahead of the config, and the test
-    process carries those for the primary test database.
-    """
+    """Run Alembic in a subprocess: env.py reads the *_DATABASE_URL variables before the config."""
     return subprocess.run(
         [sys.executable, "-m", "alembic", *arguments],
         cwd=BACKEND_ROOT,
@@ -140,13 +122,6 @@ def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
 
 @pytest.mark.integration
 def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_database):
-    """The deployed baseline must reach head through the appended revisions alone.
-
-    Builds a database at the frozen baseline, records the structural rows, upgrades to
-    head, and requires the rows to survive and the result to match the models. Every
-    appended revision is exercised on every run, from the schema that is actually in
-    the field rather than from a fresh `create_all`.
-    """
     target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_forward")
     reset_test_database(target)
     engine = create_engine(target.migration_database_url)
@@ -258,7 +233,6 @@ def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_databa
 
 @pytest.mark.integration
 def test_unknown_revision_is_refused_with_the_history_rule(guarded_database):
-    """A database stamped with a revision this checkout does not know must not migrate."""
     stale = guarded_database.for_sibling_database(f"{guarded_database.target.database}_stale")
     reset_test_database(stale)
     engine = create_engine(stale.migration_database_url)
@@ -276,16 +250,11 @@ def test_unknown_revision_is_refused_with_the_history_rule(guarded_database):
         engine.dispose()
 
 
-# Tables the infinity constraints cover.
 INFINITY_CONSTRAINED_TABLES = ("measurements", "measurements_normalized", "measurements_raw")
 
 
 def _insert_probe_measurement(connection, workspace_id, type_id, *, time_hours, value):
-    """Insert one curated measurement, with time and value as float8 literals.
-
-    Literals rather than bound parameters: the point of the probe is the exact text
-    PostgreSQL parses, including the spellings a driver would not send.
-    """
+    """Insert one curated measurement with time and value as float8 literals, not bound params."""
     return connection.execute(
         text(
             f"""
@@ -302,14 +271,9 @@ def _insert_probe_measurement(connection, workspace_id, type_id, *, time_hours, 
 
 @pytest.mark.integration
 def test_infinite_measurements_are_deleted_then_forbidden(guarded_database):
-    """The revision must clear legacy infinities and block new ones (#649).
+    """The revision must clear legacy infinities and block new ones (#649); NaN stays storable.
 
-    An infinity cannot be serialized to JSON, so one stored row made the run's data
-    endpoint fail on every request. The revision has to repair databases that already
-    hold such a row, not merely stop the next one.
-
-    NaN is checked here too, in the opposite direction: it stays storable, because
-    ``docs/contracts/fixtures/run-data-bounded-selection.json`` locks it as a stored
+    ``docs/contracts/fixtures/run-data-bounded-selection.json`` locks NaN as a stored
     "no reading" marker the selectors drop before counting.
     """
     target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_finite")
@@ -402,12 +366,7 @@ def test_infinite_measurements_are_deleted_then_forbidden(guarded_database):
 
 
 def _insert_source(connection, workspace_id, run_id, *, name, file_kind):
-    """Insert one data source, optionally linked to an upload declaring a file kind.
-
-    ``file_kind`` of None stands for the two shapes that predate assay uploads: a
-    source with no uploaded file at all, and one whose upload metadata never
-    carried the key.
-    """
+    """Insert one data source; ``file_kind`` None stands for uploads predating assay uploads."""
     uploaded_file_id = None
     if file_kind is not None:
         uploaded_file_id = connection.execute(
@@ -445,14 +404,7 @@ def _insert_source(connection, workspace_id, run_id, *, name, file_kind):
 
 @pytest.mark.integration
 def test_source_kind_is_backfilled_from_the_upload_and_then_constrained(guarded_database):
-    """Existing sources must keep the kind they were ingested as (#644).
-
-    ``file_kind`` lived only in the upload request and its metadata, so reprocess
-    ran the time-series pipeline over assay files and superseded their results.
-    The revision has to recover the kind of the sources already in the field, not
-    merely record it for the next upload: an unbackfilled assay source reads as a
-    time-series source and stays reprocessable.
-    """
+    """Existing sources must keep the kind they were ingested as (#644)."""
     target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_kind")
     reset_test_database(target)
     engine = create_engine(target.migration_database_url)
@@ -506,8 +458,6 @@ def test_source_kind_is_backfilled_from_the_upload_and_then_constrained(guarded_
         assert kinds[sources["timeseries-source"]] == "timeseries"
         assert kinds[sources["unlinked-source"]] == "timeseries"
 
-        # A new source with no stated kind is a time-series source, matching the
-        # upload endpoint's own default for the form field.
         with engine.begin() as connection:
             defaulted = _insert_source(
                 connection, workspace_id, run_id, name="defaulted-source", file_kind=None

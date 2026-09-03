@@ -60,7 +60,6 @@ def test_denormalize_value_inverts_normalization():
         base_unit=celsius,
     )
 
-    # 100°C normalized → should produce 212°F in the original unit
     assert denormalize_value(100.0, celsius, fahrenheit) == pytest.approx(212.0, abs=1e-5)
 
 
@@ -87,7 +86,6 @@ def test_conversion_edge_cases():
 
 def test_lineage_to_root_detects_direct_self_reference_cycle():
     looped = _make_unit("loop")
-    # Unit whose base_unit points back at itself must be rejected, not looped.
     looped.base_unit = looped
 
     with pytest.raises(ValueError, match="cycle detected"):
@@ -97,7 +95,6 @@ def test_lineage_to_root_detects_direct_self_reference_cycle():
 def test_lineage_to_root_detects_multi_unit_cycle():
     a = _make_unit("A", conversion_factor=2.0)
     b = _make_unit("B", conversion_factor=2.0, base_unit=a)
-    # Close the chain A -> B -> A so traversal would otherwise loop forever.
     a.base_unit = b
 
     with pytest.raises(ValueError, match="cycle detected"):
@@ -106,7 +103,6 @@ def test_lineage_to_root_detects_multi_unit_cycle():
 
 def test_lineage_to_root_raises_on_orphaned_base_unit_id():
     orphan = _make_unit("orphan")
-    # FK is set but the related row is gone (deleted unit): base_unit is None.
     orphan.base_unit_id = uuid4()
     orphan.base_unit = None
 
@@ -129,7 +125,6 @@ def test_normalize_value_converts_three_step_chain_to_root():
     mid = _make_unit("mid", conversion_factor=10.0, base_unit=base)
     leaf = _make_unit("leaf", conversion_factor=2.0, base_unit=mid)
 
-    # leaf -> mid (x2) -> base (x10): 3 units, 2 multiplicative steps to root.
     assert normalize_value(3.0, leaf, base) == pytest.approx(60.0)
 
 
@@ -147,7 +142,6 @@ def test_round_trip_three_step_chain_with_offsets_at_two_levels():
     mid = _make_unit("mid", conversion_factor=2.0, conversion_offset=5.0, base_unit=base)
     leaf = _make_unit("leaf", conversion_factor=3.0, conversion_offset=-1.0, base_unit=mid)
 
-    # to_root: ((7*3 - 1) * 2 + 5) = 45; from_root must reverse both offsets.
     root_value = normalize_value(7.0, leaf, base)
     assert root_value == pytest.approx(45.0)
     assert denormalize_value(root_value, base, leaf) == pytest.approx(7.0)
@@ -158,5 +152,4 @@ def test_convert_between_two_branches_sharing_a_root():
     centi = _make_unit("centi", conversion_factor=0.01, base_unit=base)
     milli = _make_unit("milli", conversion_factor=0.001, base_unit=base)
 
-    # 100 centi -> 1.0 base -> 1000 milli (sibling branches off one root).
     assert normalize_value(100.0, centi, milli) == pytest.approx(1000.0)

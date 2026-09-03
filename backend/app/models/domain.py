@@ -1,28 +1,4 @@
-"""Core domain models for FermPlot bioprocess data management.
-
-This module contains the main SQLAlchemy models that define the FermPlot database schema.
-The schema is designed to handle bioprocess time-series data with flexible metadata support.
-
-Key Features:
-    * Time-series measurement storage with multiple value types
-    * Flexible metadata using JSONB columns
-    * Standardized units and measurement types
-    * File lifecycle tracking
-    * UUID-based primary keys for global uniqueness
-
-Examples:
-    Creating a measurement with metadata:
-
-    >>> measurement = Measurement(
-    ...     time_hours=24.5,
-    ...     value_numeric=85.3,
-    ...     measurement_metadata={
-    ...         'variable_name': 'do_percent',
-    ...         'variable_display_name': 'DO (%)',
-    ...         'unit_symbol': '%'
-    ...     }
-    ... )
-"""
+"""SQLAlchemy models defining the FermPlot database schema for bioprocess time-series data."""
 
 from enum import StrEnum
 
@@ -53,23 +29,10 @@ from app.core.quality import validate_quality_value, validate_validation_flags
 
 
 def no_infinity_check(column: str, *, nullable: bool) -> str:
-    """Build the SQL that keeps an infinity out of a float8 measurement column.
+    """Build the CHECK expression that keeps an infinity out of a float8 measurement column (#649).
 
-    An infinity has no JSON representation, so one stored copy makes the run's
-    data endpoint raise on every request, with no in-product repair (#649).
-
-    NaN stays admissible. ``docs/contracts/fixtures/run-data-bounded-selection.json``
-    locks it as a stored "no reading" marker that the selectors exclude before
-    counting and bucketing, and PostgreSQL's float ordering makes ``NaN <>
-    'Infinity'`` true, so these comparisons pass it through. No writer creates one:
-    the parsers and the manual-entry schemas reject NaN outright.
-
-    Args:
-        column: Column name to constrain.
-        nullable: True when the column admits NULL, which must stay allowed.
-
-    Returns:
-        A SQL boolean expression for a CHECK constraint.
+    NaN must stay admissible: ``docs/contracts/fixtures/run-data-bounded-selection.json``
+    locks it as a stored "no reading" marker, and ``NaN <> 'Infinity'`` is true in PostgreSQL.
     """
     bounded = f"{column} <> 'Infinity'::float8 AND {column} <> '-Infinity'::float8"
     return f"{column} IS NULL OR ({bounded})" if nullable else bounded
@@ -113,17 +76,7 @@ class TargetType(StrEnum):
 
 
 class Unit(Base):
-    """Measurement units with conversion factors and hierarchical relationships.
-
-    Manages units of measurement for bioprocess data, including conversion factors
-    for unit standardization and hierarchical relationships between related units.
-
-    The units table supports:
-
-    * **Unit standardization**: Common symbols (°C, %, g/L, hours)
-    * **Unit conversion**: Conversion factors between related units
-    * **Hierarchical units**: Base unit relationships (e.g., mL → L)
-    * **Type categorization**: Group units by measurement type
+    """Measurement units with conversion factors and base-unit relationships.
 
     Attributes:
         id: Primary key UUID, auto-generated.
@@ -137,26 +90,6 @@ class Unit(Base):
         derived_units: Child units that normalize through this unit.
         created_at: Timestamp of unit creation.
         updated_at: Timestamp of last unit modification.
-
-    Examples:
-        Creating a temperature unit:
-
-        >>> celsius = Unit(
-        ...     symbol='°C',
-        ...     name='degrees Celsius',
-        ...     unit_type='temperature'
-        ... )
-
-        Creating a derived unit with conversion:
-
-        >>> fahrenheit = Unit(
-        ...     symbol='°F',
-        ...     name='degrees Fahrenheit',
-        ...     unit_type='temperature',
-        ...     conversion_factor=0.555556,
-        ...     conversion_offset=-17.777778,
-        ...     base_unit_id=celsius.id
-        ... )
     """
 
     __tablename__ = "units"
@@ -187,18 +120,7 @@ class Unit(Base):
 
 
 class MeasurementType(Base):
-    """Standardized measurement types for bioprocess data validation and organization.
-
-    Defines the types of measurements that can be recorded, including their expected
-    data types, units, validation ranges, and metadata schemas. This ensures consistent
-    data collection and enables proper validation of measurement values.
-
-    Common bioprocess measurement types:
-
-    * **Process parameters**: dissolved_oxygen, ph, temperature, agitation_rate
-    * **Biomass indicators**: optical_density, dry_cell_weight, viable_cell_count
-    * **Substrate/Product**: glucose_concentration, product_titer, byproduct_levels
-    * **Gas analysis**: oxygen_uptake_rate, carbon_dioxide_evolution_rate
+    """Standardized measurement types: data type, units, validation ranges, and metadata schema.
 
     Attributes:
         id: Primary key UUID, auto-generated.
@@ -225,24 +147,6 @@ class MeasurementType(Base):
         is_reviewed: Whether metric has been reviewed/validated (default True).
         analysis_role: Role in analysis calculations ('biomass', 'product', 'substrate', 'peak').
         current_version: Mutable definition version counter for revision history.
-
-    Examples:
-        Creating a dissolved oxygen measurement type:
-
-        >>> do_type = MeasurementType(
-        ...     code='do_percent',
-        ...     name='Dissolved Oxygen',
-        ...     description='Percentage of dissolved oxygen saturation',
-        ...     data_type='numeric',
-        ...     valid_range_min=0.0,
-        ...     valid_range_max=200.0,
-        ...     metadata_schema={
-        ...         'properties': {
-        ...             'sensor_type': {'type': 'string'},
-        ...             'calibration_date': {'type': 'string', 'format': 'date'}
-        ...         }
-        ...     }
-        ... )
     """
 
     __tablename__ = "measurement_types"
@@ -596,11 +500,7 @@ class WorkspaceMembership(Base):
 
 
 class AccessRequest(Base):
-    """A sign-up request awaiting a platform administrator's decision.
-
-    The public request form writes one of these; approving it creates the
-    account (``user_id``) and records who decided. Declined and approved rows
-    are kept, so a person may apply again and the history stays readable.
+    """A sign-up request and its decision; decided rows are kept so a person may apply again.
 
     Attributes:
         id: Primary key UUID, auto-generated.
@@ -649,33 +549,22 @@ class AccessRequest(Base):
 
 
 class UserSession(Base):
-    """One browser session's refresh-token family, so a stolen token can be noticed.
-
-    A refresh token carries this row's id (``sid``) and its own ``jti``. Every
-    rotation replaces ``current_token_id``; a refresh that presents a ``jti``
-    the family has already moved past is a replay — either the thief or the
-    victim is holding a copy — and the whole family is revoked so neither side
-    keeps a session. Access tokens stay stateless and short-lived; only the
-    long-lived credential is tracked here.
+    """One browser session's refresh-token family; a retired ``jti`` presented again revokes it.
 
     Attributes:
         id: Primary key UUID, generated by the application so it can be signed
             into the first refresh token before the row is flushed.
         user_id: The account the session belongs to; cascades on delete.
-        current_token_id: ``jti`` of the refresh token most recently issued for
-            this family — the one ``/auth/refresh`` rotates.
-        previous_token_id: ``jti`` the family rotated away from most recently.
-            Honoured for a short grace after ``last_rotated_at`` so two tabs
-            that refreshed at the same moment are not read as a leak; NULL
-            before the first rotation.
-        created_at: When the session started (sign-in or invite acceptance).
+        current_token_id: ``jti`` of the refresh token most recently issued.
+        previous_token_id: ``jti`` most recently rotated away from; honoured
+            for a short grace after ``last_rotated_at``. NULL before the first rotation.
+        created_at: When the session started.
         last_rotated_at: When the refresh token was last rotated.
         revoked_at: When the family was revoked; NULL while live.
-        revoked_reason: Why — ``logout``, ``reuse_detected``,
-            ``password_changed``, ``deactivated``; NULL while live.
-        user_agent: The browser that started the session, for the operator.
-        ip_address: The address that started the session, as the proxy
-            reported it.
+        revoked_reason: ``logout``, ``reuse_detected``, ``password_changed``,
+            or ``deactivated``; NULL while live.
+        user_agent: The browser that started the session.
+        ip_address: The address that started the session, as the proxy reported it.
     """
 
     __tablename__ = "user_sessions"
@@ -708,10 +597,6 @@ class UserSession(Base):
 class MetricHierarchy(Base):
     """Parent-child relationships between metrics with priority ordering.
 
-    Enables hierarchical organization of metrics (e.g., 'Biomass' contains
-    'OD600', 'Dry Cell Weight', 'Viable Cell Count'). Used for grouping
-    related metrics in the UI and for suggested metric combinations.
-
     Attributes:
         parent_metric_id: Reference to parent metric (composite primary key).
         child_metric_id: Reference to child metric (composite primary key).
@@ -741,24 +626,7 @@ class MetricHierarchy(Base):
 
 
 class UploadedFile(Base):
-    """File upload tracking and metadata storage for bioprocess CSV files.
-
-    Manages the lifecycle of uploaded CSV files containing bioprocess data, from
-    initial upload through processing completion. Stores file metadata and processing
-    status to enable file management and data traceability.
-
-    File Processing Workflow:
-
-    1. **Upload**: File uploaded with status='processing'
-    2. **Parse**: CSV parsed and validated
-    3. **Store**: Measurements extracted and stored in database
-    4. **Complete**: Status updated to 'completed' or 'failed'
-
-    The upload_metadata field stores flexible information about:
-
-    * **Processing info**: Row counts, column mappings, parsing errors
-    * **File characteristics**: Time ranges, variable names, data quality metrics
-    * **User context**: Experiment metadata, batch information, processing notes
+    """Uploaded CSV file record: on-disk path, processing status, and processing metadata.
 
     Attributes:
         id: Primary key UUID, auto-generated.
@@ -769,25 +637,6 @@ class UploadedFile(Base):
         status: Processing status ('processing', 'completed', 'failed').
         upload_metadata: JSONB containing processing and context metadata.
         created_at: Timestamp of initial file upload.
-
-    Examples:
-        Creating an uploaded file record:
-
-        >>> uploaded_file = UploadedFile(
-        ...     filename='experiment_batch_01.csv',
-        ...     file_size=1048576,
-        ...     status='completed',
-        ...     upload_metadata={
-        ...         'total_rows': 2500,
-        ...         'columns_detected': ['Time (h)', 'DO (%)', 'pH', 'OD 600'],
-        ...         'time_ranges': {
-        ...             'do_percent': [0.0, 96.5],
-        ...             'ph': [0.0, 96.5]
-        ...         },
-        ...         'experiment_id': 'EXP-2024-001',
-        ...         'processing_info': 'Successfully processed all measurements'
-        ...     }
-        ... )
     """
 
     __tablename__ = "uploaded_files"
@@ -820,38 +669,9 @@ class UploadedFile(Base):
 
 
 class Measurement(Base):
-    """Core time-series measurement data with flexible value types and rich metadata.
+    """Curated time-series measurement rows: the public read surface for run data.
 
-    The central table for storing all bioprocess measurement data. Designed to handle
-    diverse measurement types (numeric, text, JSON, binary) with precise time tracking
-    and extensive metadata support for data provenance and analysis.
-
-    Key Design Features:
-
-    * **Flexible Value Storage**: Four value columns support different data types
-    * **Precise Time Tracking**: Float time_hours allows sub-minute precision
-    * **Rich Metadata**: JSONB metadata stores variable names, units, processing info
-    * **Quality Tracking**: Quality flags for data validation and filtering
-    * **Efficient Indexing**: Strategic indexes for time-series queries
-
-    Value Column Usage:
-
-    * **value_numeric**: Standard numeric measurements (temperature, pH, concentrations)
-    * **value_text**: Text-based measurements (observations, status indicators)
-    * **value_json**: Structured data (complex analysis results, nested measurements)
-    * **binary_data**: Binary data (images, spectral data, raw sensor output)
-
-    Time Storage:
-
-    The time_hours field stores time as hours since experiment start, allowing:
-
-    * Sub-minute precision for high-frequency measurements
-    * Easy time-based calculations and filtering
-    * Consistent time representation across different sampling frequencies
-
-    The locked quality vocabulary is defined in
-    ``docs/contracts/measurement-rw.md`` and must stay aligned with the
-    ingestion pipeline and database constraints.
+    The quality vocabulary is locked by ``docs/contracts/measurement-rw.md``.
 
     Attributes:
         id: Primary key UUID, auto-generated.
@@ -873,35 +693,6 @@ class Measurement(Base):
         value_text: Text-based measurement value.
         value_json: JSON/structured measurement value.
         binary_data: Binary measurement data.
-
-    Examples:
-        Creating a dissolved oxygen measurement:
-
-        >>> measurement = Measurement(
-        ...     time_hours=24.5,
-        ...     value_numeric=85.3,
-        ...     quality='good',
-        ...     measurement_metadata={
-        ...         'variable_name': 'do_percent',
-        ...         'variable_display_name': 'DO (%)',
-        ...         'unit_symbol': '%',
-        ...         'sensor_id': 'DO_SENSOR_001',
-        ...         'calibration_factor': 1.02
-        ...     }
-        ... )
-
-        Creating a text observation:
-
-        >>> observation = Measurement(
-        ...     time_hours=48.0,
-        ...     value_text='Culture appears healthy with normal color',
-        ...     quality='good',
-        ...     measurement_metadata={
-        ...         'variable_name': 'visual_observation',
-        ...         'observer': 'lab_technician_001',
-        ...         'observation_type': 'visual_inspection'
-        ...     }
-        ... )
     """
 
     __tablename__ = "measurements"
@@ -1018,12 +809,7 @@ class Measurement(Base):
 
 
 class CurationAction(Base):
-    """Ledger entry for curated measurement corrections.
-
-    ``CurationAction`` records the intent, actor, affected curated measurements,
-    before/after state, and reversal lineage for corrections executed through
-    ``CorrectionService``. It does not replace the curated ``Measurement`` read
-    surface; it journals changes made to that surface.
+    """Ledger entry for one curated measurement correction made through ``CorrectionService``.
 
     Attributes:
         id: Primary key UUID.
@@ -1123,14 +909,7 @@ class CurationAction(Base):
 
 
 class RunMetric(Base):
-    """Scalar (non-timeseries) metrics at the run level.
-
-    Stores single-value metrics that apply to an entire run rather than
-    time-series data. Examples include: final titer, total yield, peak OD,
-    run duration, or any calculated summary statistics.
-
-    Unlike Measurement which has time_hours (NOT NULL), RunMetric stores
-    values that don't have a specific time point.
+    """Scalar run-level metrics with no time point, such as final titer or peak OD.
 
     Attributes:
         id: Primary key UUID, auto-generated.
@@ -1141,19 +920,6 @@ class RunMetric(Base):
         value_json: Structured data for complex scalar results.
         run_metadata: JSONB for additional context about this metric value.
         created_at: Timestamp of metric creation.
-
-    Examples:
-        Recording final product titer:
-
-        >>> final_titer = RunMetric(
-        ...     run_id=run.id,
-        ...     measurement_type_id=titer_type.id,
-        ...     value_numeric=45.2,
-        ...     run_metadata={
-        ...         'measurement_method': 'HPLC',
-        ...         'sample_time_hours': 96.0
-        ...     }
-        ... )
     """
 
     __tablename__ = "run_metrics"
@@ -1314,9 +1080,6 @@ class AnalysisResult(Base):
 class DerivedMetric(Base):
     """Versioned scalar or structured metric materialized from analysis results.
 
-    Derived metrics cache run-scoped analysis outputs without replacing curated
-    ``Measurement`` as the public time-series read surface.
-
     Attributes:
         id: Primary key UUID.
         run_id: Parent run the derived value summarizes.
@@ -1392,11 +1155,7 @@ class DerivedMetric(Base):
 
 
 class AuditLog(Base):
-    """Append-only audit log for security and compliance tracking.
-
-    Records significant system events for all actions defined in AuditAction.
-    Enforced append-only via DB role separation (fermplot_app cannot UPDATE/DELETE).
-    row_hash and prev_hash are populated by a database trigger, not application code.
+    """Append-only audit log; a database trigger, never application code, writes the hash columns.
 
     Attributes:
         id: Auto-incrementing BigInteger primary key.
@@ -1453,11 +1212,10 @@ class AuditLog(Base):
 
 
 class AuditIdempotencyKey(Base):
-    """Global reservation for one replayable logical audit event.
+    """Global reservation for one replayable audit event.
 
-    PostgreSQL cannot enforce a key-only unique index across the time partitions
-    of ``audit_logs``. This non-partitioned append-only registry reserves the
-    deterministic key in the same transaction as the corresponding audit row.
+    PostgreSQL cannot enforce a key-only unique index across the ``audit_logs``
+    partitions, so this non-partitioned table holds the key instead.
 
     Attributes:
         idempotency_key: Deterministic logical event identity.
@@ -1475,10 +1233,7 @@ class AuditIdempotencyKey(Base):
 
 
 class Experiment(Base):
-    """High-level container for related runs (optional grouping).
-
-    Experiments provide organizational structure for multiple related runs,
-    such as a DOE study or process optimization campaign.
+    """Optional grouping of related runs, such as a DOE study or optimization campaign.
 
     Attributes:
         id: Primary key UUID, auto-generated.
@@ -1525,10 +1280,7 @@ class Experiment(Base):
 
 
 class Run(Base):
-    """Central entity for a single bioprocess execution.
-
-    Represents one fermentation or bioprocess run with its associated data.
-    Runs can optionally belong to an Experiment for organizational grouping.
+    """One fermentation or bioprocess run, optionally grouped under an Experiment.
 
     Attributes:
         id: Primary key UUID, auto-generated.
@@ -1678,11 +1430,7 @@ class RunEvent(Base):
 
 
 class ProcessPhase(Base):
-    """Run interval anchored by events, timestamps, or relative time.
-
-    Process phases describe scientifically meaningful intervals such as batch,
-    feed, induction, production, and harvest. They are explicit user-defined
-    records; the platform does not infer phases from measurements or events.
+    """User-defined run interval (batch, feed, induction, production, harvest).
 
     Attributes:
         id: Primary key UUID.
@@ -1748,12 +1496,7 @@ class ProcessPhase(Base):
 
 
 class DataSourceKind(StrEnum):
-    """Which pipeline owns a data source's rows.
-
-    Set from the upload's ``file_kind`` when the source is created and never
-    changed: reinterpreting a source as the other kind would run a parser over a
-    file it cannot read and strand the results the first parser wrote (#644).
-    """
+    """Which pipeline owns a data source's rows; set at creation and never changed (#644)."""
 
     TIMESERIES = "timeseries"
     ASSAY = "assay"
@@ -2204,12 +1947,7 @@ class MeasurementNormalized(Base):
 
 
 class Sample(Base):
-    """Offline or at-line sample collected during a run.
-
-    Samples represent physical aliquots or observations taken from a run before
-    assay results are produced. They capture sample identity, time provenance,
-    source metadata, and optional event or phase context without implying any
-    automatic assay ingestion behavior.
+    """Offline or at-line sample collected during a run, before assay results are produced.
 
     Attributes:
         id: Primary key UUID.
@@ -2285,12 +2023,7 @@ class Sample(Base):
 
 
 class AssayResult(Base):
-    """Offline assay result linked to a sample and metric identity.
-
-    Assay results store one measured output for a sample. They point at the
-    canonical ``MeasurementType`` identity and the metric version used when the
-    result was recorded. If a result is materialized into the curated
-    ``Measurement`` read surface, ``measurement_id`` preserves that lineage.
+    """One measured output for a sample, linked to its ``MeasurementType`` and metric version.
 
     Attributes:
         id: Primary key UUID.

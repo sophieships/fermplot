@@ -66,7 +66,6 @@ async def _streaming_body(response) -> str:
 async def test_workspace_audit_list_and_export_exclude_other_scopes(
     guarded_database,
 ):
-    """Workspace admins should see only their active workspace's v2 rows."""
     engine = create_engine(guarded_database.migration_database_url)
     workspace_a = uuid4()
     workspace_b = uuid4()

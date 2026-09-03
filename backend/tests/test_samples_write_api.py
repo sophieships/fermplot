@@ -119,7 +119,6 @@ def _client(db):
 
 
 def test_create_run_sample_persists_and_audits(_revision_bump):
-    """Creating a sample should return the row and stage a sample audit event."""
     run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeWriteDB(run=run)
     try:
@@ -151,7 +150,6 @@ def test_create_run_sample_persists_and_audits(_revision_bump):
 
 
 def test_create_run_sample_404_for_missing_run():
-    """Sample create should 404 when the parent run does not exist."""
     db = FakeWriteDB(run=None)
     try:
         with _client(db) as client:
@@ -167,7 +165,6 @@ def test_create_run_sample_404_for_missing_run():
 
 
 def test_create_run_sample_422_without_time_anchor():
-    """Sample create should reject a payload lacking any time anchor."""
     run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeWriteDB(run=run)
     try:
@@ -183,7 +180,6 @@ def test_create_run_sample_422_without_time_anchor():
 
 
 def test_create_run_sample_409_on_duplicate_code():
-    """A duplicate sample_code within a run should map to 409, not a 500."""
     run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     duplicate = IntegrityError("INSERT", {}, Exception("uq_samples_run_code"))
     db = FakeWriteDB(run=run, flush_error=duplicate)
@@ -212,7 +208,6 @@ def _assay_fixture():
 
 
 def test_create_assay_result_round_trips_method_prep_dilution():
-    """Method, preparation, and dilution metadata must round-trip write to read."""
     run, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(run=run, sample=sample, metric=metric, unit=unit)
     try:
@@ -249,7 +244,6 @@ def test_create_assay_result_round_trips_method_prep_dilution():
 
 
 def test_create_assay_result_404_for_missing_sample():
-    """Assay result create should 404 when the sample does not exist."""
     _, _, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=None, metric=metric, unit=unit)
     try:
@@ -270,7 +264,6 @@ def test_create_assay_result_404_for_missing_sample():
 
 
 def test_create_assay_result_422_for_unknown_metric():
-    """Assay result create should 422 when the analyte is not in the registry."""
     run, sample, _, unit = _assay_fixture()
     db = FakeWriteDB(run=run, sample=sample, metric=None, unit=unit)
     try:
@@ -291,7 +284,6 @@ def test_create_assay_result_422_for_unknown_metric():
 
 
 def test_create_assay_result_422_for_unknown_unit():
-    """Assay result create should 422 when the unit cannot be resolved."""
     run, sample, metric, _ = _assay_fixture()
     db = FakeWriteDB(run=run, sample=sample, metric=metric, unit=None)
     try:
@@ -312,7 +304,6 @@ def test_create_assay_result_422_for_unknown_unit():
 
 
 def test_create_assay_result_resolves_unit_by_id():
-    """Assay result create should accept a unit selected by unit_id."""
     run, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(run=run, sample=sample, metric=metric, unit=unit)
     try:
@@ -334,7 +325,6 @@ def test_create_assay_result_resolves_unit_by_id():
 
 
 def test_create_assay_result_422_requires_single_value():
-    """Assay result create should reject payloads with more than one value field."""
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
     try:
@@ -355,7 +345,6 @@ def test_create_assay_result_422_requires_single_value():
 
 
 def test_create_assay_result_422_without_value_field():
-    """Assay result create should reject payloads with no value field."""
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
     try:
@@ -371,7 +360,6 @@ def test_create_assay_result_422_without_value_field():
 
 
 def test_create_assay_result_422_when_both_unit_selectors():
-    """Assay result create should reject payloads providing both unit selectors."""
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
     try:
@@ -392,7 +380,6 @@ def test_create_assay_result_422_when_both_unit_selectors():
 
 
 def test_create_assay_result_422_when_no_unit_selector():
-    """Assay result create should reject payloads providing no unit selector."""
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
     try:
@@ -407,10 +394,8 @@ def test_create_assay_result_422_when_no_unit_selector():
     assert response.status_code == 422
 
 
-# JSON literals a real client can send that decode to a non-finite float: `1e999` is
-# valid JSON syntax that overflows, and Python's decoder also accepts the `NaN` and
-# `Infinity` extensions. httpx refuses to encode `float("inf")`, so these are sent as
-# raw request bodies.
+# JSON a real client can send that decodes to a non-finite float. httpx refuses to encode
+# `float("inf")`, so these are sent as raw request bodies.
 _JSON_HEADERS = {"content-type": "application/json"}
 
 
@@ -436,7 +421,6 @@ def test_create_run_sample_422_for_non_finite_time():
 
 @pytest.mark.parametrize("bad", ["1e999", "-1e999", "NaN", "Infinity"])
 def test_create_assay_result_422_for_non_finite_value(bad):
-    """A manual assay value must satisfy the same finiteness rule as an ingested one."""
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
     try:
@@ -456,7 +440,6 @@ def test_create_assay_result_422_for_non_finite_value(bad):
 
 
 def test_create_assay_result_422_for_infinite_dilution():
-    """`gt=0` passes infinity, so the dilution factor needs its own finiteness rule."""
     _, sample, metric, unit = _assay_fixture()
     db = FakeWriteDB(sample=sample, metric=metric, unit=unit)
     try:

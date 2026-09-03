@@ -50,13 +50,7 @@ def derive_run_temporal_boundaries(
     run_id: str | None = None,
     log: logging.Logger | None = None,
 ) -> TemporalBoundaryResult:
-    """Derive run start/end timestamps using the ingestion fallback chain.
-
-    Fallback order:
-    1. Absolute measurement timestamps (`ts_utc`) win when present.
-    2. Relative-only measurements use `upload_anchor_ts_utc + time_hours`.
-    3. Runs with no usable measurements stay NULL and emit a warning.
-    """
+    """Derive run start/end from `ts_utc`, else `upload_anchor_ts_utc + time_hours`, else NULL."""
     active_logger = log or logger
     measurement_list = list(measurements)
     absolute_timestamps = sorted(
@@ -154,7 +148,6 @@ def refresh_run_temporal_boundaries(
     if dry_run:
         return result
 
-    # Guard against overwriting non-NULL boundaries with NULL
     if run.run_start_ts_utc is not None and result.start_ts_utc is None and not overwrite_existing:
         active_logger.warning(
             "Run %s has existing boundaries but new result is NULL; skipping update",

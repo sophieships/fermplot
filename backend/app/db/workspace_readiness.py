@@ -88,15 +88,10 @@ def metric_catalog_size(connection: Connection) -> int:
 
 
 def assert_metric_catalog_seeded(connection: Connection) -> int:
-    """Fail unless the global metric catalog has at least one row.
+    """Return the ``measurement_types`` row count, failing when it is zero.
 
-    An empty ``measurement_types`` is not a degraded mode: ``MetricResolver``
-    matches no CSV column, normalize skips every parsed row, and curate writes
-    nothing, so uploads look successful while every run stays empty. Booting on
-    that silently is what hid the fault in production, so this is fatal.
-
-    Returns:
-        The catalog row count.
+    Fatal, not degraded: with an empty catalog every upload reports success
+    while normalizing nothing, which is what hid the fault in production.
 
     Raises:
         WorkspaceReadinessError: If the catalog is empty.

@@ -1,11 +1,7 @@
 """Every reprocess entry point refuses an assay source (#644).
 
-Reprocess runs the time-series pipeline. On an assay file that pipeline parses
-zero rows, reports success, and supersedes the generation that owns the samples
-and assay results — the data disappears from the product while every status says
-the job worked. Until reprocess can run the assay pipeline, the refusal is the
-behavior under test: the HTTP entry points, the worker (for jobs queued before
-the endpoints could refuse), and the operator sweep that selected empty sources.
+The time-series pipeline parses zero rows from an assay file, reports success, and
+supersedes the generation that owns the samples and results.
 """
 
 from __future__ import annotations
@@ -176,7 +172,6 @@ def test_forced_duplicate_upload_onto_an_assay_source_is_refused(monkeypatch, tm
 
     assert refused.value.status_code == 409
     assert refused.value.detail["code"] == ASSAY_REPROCESS_UNSUPPORTED
-    # No generation was created and no upload state was written for it.
     assert not db.added
     assert db.rolled_back is True
     assert db.committed is False
@@ -344,12 +339,6 @@ def _ingest_assay_upload(client, headers, monkeypatch, tmp_path, run_name: str):
 def test_assay_source_keeps_its_kind_and_survives_a_stale_reprocess_job(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """The whole defense, end to end: kind persisted, endpoint refuses, worker refuses.
-
-    The stale job stands for every reprocess queued before the endpoints could
-    refuse one. Running it must not reach the time-series pipeline, so the
-    completed assay generation stays canonical and keeps its samples and results.
-    """
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, Sample
 
@@ -369,7 +358,6 @@ def test_assay_source_keeps_its_kind_and_survives_a_stale_reprocess_job(
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == ASSAY_REPROCESS_UNSUPPORTED
 
-    # A job queued before the endpoint guard existed still reaches the worker.
     with SessionLocal() as db:
         stale = enqueue_reprocess_job(db, data_source_id=data_source_id, actor="operator")
         db.commit()
@@ -384,7 +372,6 @@ def test_assay_source_keeps_its_kind_and_survives_a_stale_reprocess_job(
         assert stale_job.status == "dead_letter"
         assert stale_job.terminal_failure is True
         assert stale_job.error_detail["code"] == ASSAY_REPROCESS_UNSUPPORTED
-        # The canonical generation and its rows are exactly as ingestion left them.
         assert db.get(IngestionJob, ingest_job_id).status == "completed"
         assert db.query(Sample).filter(Sample.run_id == run_id).count() == samples_before
         assert (
@@ -395,12 +382,7 @@ def test_assay_source_keeps_its_kind_and_survives_a_stale_reprocess_job(
 
 @pytest.mark.integration
 def test_operator_sweep_skips_assay_sources(requires_postgres):
-    """A healthy assay source has no normalized rows, so the sweep must not select it.
-
-    The sweep selects on emptiness of ``measurements_normalized``, which is where an
-    assay source's results never live. Both sources here are equally "empty"; only
-    the time-series one is actually damaged.
-    """
+    """The sweep selects on empty ``measurements_normalized``, where assay results never live."""
     from app.db.database import SessionLocal
     from app.db.reprocess_uploads import find_empty_data_sources
     from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID

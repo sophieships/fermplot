@@ -131,7 +131,6 @@ def _get(path: str, db: FakeExperimentDB, principal: Principal):
 
 
 def test_list_experiments_returns_identity_status_and_run_count():
-    """The list exposes each experiment's identity plus how many runs it groups."""
     experiment = _experiment()
     archived = _experiment(name="DOE-0", status="archived", description=None)
     db = FakeExperimentDB([(experiment, 3), (archived, 0)])
@@ -168,7 +167,6 @@ def test_list_experiments_returns_identity_status_and_run_count():
 
 
 def test_list_experiments_pages_within_the_bounded_limit():
-    """`limit` pages the list and refuses a page larger than the contract allows."""
     rows = [(_experiment(name=f"DOE-{index}"), index) for index in range(3)]
     db = FakeExperimentDB(rows)
 
@@ -187,12 +185,7 @@ def test_list_experiments_pages_within_the_bounded_limit():
 
 
 def test_list_experiments_escapes_wildcards_in_the_search_term():
-    """A literal `%` or `_` in a search term is a character, not a wildcard.
-
-    Unescaped, `search=50%` matches every experiment, so the user reads a whole workspace
-    as the result of a specific search. The fake session cannot execute SQL, so the
-    criterion the endpoint built is compiled and inspected instead.
-    """
+    """Unescaped, `search=50%` matches every experiment; asserted on the compiled criterion."""
     db = FakeExperimentDB([])
 
     assert _get("/api/experiments?search=50%25_a", db, _principal()).status_code == 200
@@ -205,12 +198,10 @@ def test_list_experiments_escapes_wildcards_in_the_search_term():
     # is that both wildcards reached SQL behind the escape character.
     assert any(r"50\\%%\\_a" in text for text in compiled), compiled
     assert any("ESCAPE" in text for text in compiled), compiled
-    # Both columns stay searchable, as they are in run discovery.
     assert any("experiments.description ILIKE" in text for text in compiled), compiled
 
 
 def test_list_experiments_rejects_a_status_outside_the_vocabulary():
-    """Only the two documented statuses are filterable; anything else is a 422."""
     db = FakeExperimentDB([])
 
     response = _get("/api/experiments?status=deleted", db, _principal())
@@ -221,12 +212,6 @@ def test_list_experiments_rejects_a_status_outside_the_vocabulary():
 def test_experiment_reads_scope_their_query_to_the_workspace_column(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Both reads must hand the workspace owner column to the shared scoping helper.
-
-    The fake session cannot execute a WHERE clause, so this pins the one thing a fake
-    can still prove: that neither route reads experiments without going through
-    `scope_workspace_query` on `Experiment.workspace_id`.
-    """
     scoped: list[object] = []
 
     def recording_scope(query, workspace_column, principal):
@@ -243,13 +228,7 @@ def test_experiment_reads_scope_their_query_to_the_workspace_column(
 
 
 def test_run_count_excludes_archived_runs():
-    """The count must not include runs the list it links to will not show.
-
-    Asserted on the compiled SQL because the predicate is the whole point: an archived run
-    is a deleted run as far as discovery is concerned (#473), so a count that includes it
-    would put a number next to a link to `/runs?experiment_id=` that the linked page
-    contradicts.
-    """
+    """An archived run is deleted as far as discovery is concerned (#473)."""
     sql = str(
         _run_count_column().compile(
             dialect=postgresql.dialect(),
@@ -263,7 +242,6 @@ def test_run_count_excludes_archived_runs():
 
 
 def test_get_experiment_returns_the_detail_record():
-    """Detail carries the same fields as a list item, including the run count."""
     experiment = _experiment()
     db = FakeExperimentDB([(experiment, 7)])
 
@@ -277,11 +255,6 @@ def test_get_experiment_returns_the_detail_record():
 def test_get_experiment_hides_a_foreign_or_unknown_id_behind_one_response(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A miss is one generic 404 with no detail beyond the code.
-
-    That this is the *same* response a hidden experiment gets is the integration test's
-    assertion; a fake session cannot hide a row it was never given.
-    """
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     principal = _principal(workspace=True)
     db = FakeExperimentDB([])
@@ -298,7 +271,6 @@ def test_get_experiment_hides_a_foreign_or_unknown_id_behind_one_response(
 
 
 def test_get_experiment_rejects_a_malformed_identifier():
-    """A malformed UUID is a 422, not a lookup that could leak a miss as a 404."""
     db = FakeExperimentDB([])
 
     response = _get("/api/experiments/not-a-uuid", db, _principal())
@@ -307,7 +279,6 @@ def test_get_experiment_rejects_a_malformed_identifier():
 
 
 def test_experiment_routes_are_classified_and_wired_as_workspace_viewer_reads():
-    """Both routes carry the viewer dependency their contract entries promise."""
     permissions = json.loads(PERMISSION_PATH.read_text())
     read_scopes = json.loads(READ_SCOPE_PATH.read_text())
     routes = {
@@ -417,7 +388,6 @@ def test_experiment_reads_are_workspace_local(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Experiments and their run counts stop at the active workspace boundary."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -431,7 +401,6 @@ def test_experiment_reads_are_workspace_local(
         assert ids["company"] not in listing.text
         by_id = {item["id"]: item for item in body["experiments"]}
         assert set(by_id) == {ids["sandbox"], ids["sandbox_archived"]}
-        # Newest first, which is what makes the bounded name page the useful 200.
         assert [item["id"] for item in body["experiments"]] == [
             ids["sandbox"],
             ids["sandbox_archived"],
@@ -440,8 +409,6 @@ def test_experiment_reads_are_workspace_local(
         assert [item["id"] for item in second_page.json()["experiments"]] == [
             ids["sandbox_archived"]
         ]
-        # Only the two assigned runs count: the unassigned sandbox run and the company run,
-        # which belongs to another workspace's experiment, are both outside this group.
         assert by_id[ids["sandbox"]]["run_count"] == 2
         # Zero despite holding one archived run, which discovery treats as deleted (#473).
         assert by_id[ids["sandbox_archived"]]["run_count"] == 0

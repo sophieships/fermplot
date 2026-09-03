@@ -158,7 +158,6 @@ def test_entrypoint_seeds_metric_catalog_outside_development(
         "-m app.db.seeds.runner metrics",
         "-m app.db.workspace_readiness",
     ]
-    # Identity seeding stays development-only.
     assert "-m app.db.seeds.runner development" not in calls
 
 

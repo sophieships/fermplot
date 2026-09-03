@@ -46,15 +46,7 @@ def bump_run_data_revisions(
     workspace_id: UUID,
     run_ids: Iterable[UUID],
 ) -> tuple[RunDataRevision, ...]:
-    """Atomically increment each distinct workspace-scoped run once.
-
-    Args:
-        db: The caller-owned transaction session.
-        workspace_id: Workspace that must own every requested run.
-        run_ids: Runs whose persisted plot inputs changed.
-
-    Returns:
-        Resulting revisions in canonical UUID order.
+    """Atomically increment each distinct run's data revision once, in canonical UUID order.
 
     Raises:
         RuntimeError: If any requested run was not updated in the workspace.

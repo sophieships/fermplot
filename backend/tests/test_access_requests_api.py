@@ -147,11 +147,9 @@ def _as_member(db: FakeIdentityDB) -> None:
     app.dependency_overrides[require_auth] = lambda: _principal([])
 
 
-# --- public form ---------------------------------------------------------------
 
 
 def test_request_access_records_a_row_and_notifies_the_administrator(client: TestClient):
-    """Should store the request, commit, and mail the configured address after responding."""
     db = FakeIdentityDB()
     _as_public(db)
 
@@ -182,7 +180,6 @@ def test_request_access_records_a_row_and_notifies_the_administrator(client: Tes
 
 
 def test_request_access_for_a_pending_address_is_a_silent_no_op(client: TestClient):
-    """Should answer 202 without a second row or a second email."""
     existing = _request()
     db = FakeIdentityDB(access_requests=[existing])
     _as_public(db)
@@ -199,7 +196,6 @@ def test_request_access_for_a_pending_address_is_a_silent_no_op(client: TestClie
 
 
 def test_request_access_for_an_existing_account_is_a_silent_no_op(client: TestClient):
-    """Should answer 202 and write nothing: the form must not reveal known addresses."""
     db = FakeIdentityDB(users=[_user()])
     _as_public(db)
 
@@ -215,7 +211,6 @@ def test_request_access_for_an_existing_account_is_a_silent_no_op(client: TestCl
 
 
 def test_request_access_after_a_decline_opens_a_new_request(client: TestClient):
-    """Should let a declined or approved person apply again."""
     db = FakeIdentityDB(access_requests=[_request(status="declined")])
     _as_public(db)
 
@@ -230,12 +225,10 @@ def test_request_access_after_a_decline_opens_a_new_request(client: TestClient):
 
 
 def test_request_access_survives_a_failed_notification(client: TestClient):
-    """Should keep the 202 and the row when the mail hop raises inside the task."""
     db = FakeIdentityDB()
     _as_public(db)
 
-    # send_email itself never raises; this simulates the contract being broken
-    # by a backend and asserts the request was still recorded first.
+    # send_email never raises itself; breaking that contract proves the request was recorded first.
     with patch(SENT, return_value=False):
         response = client.post(
             "/api/auth/request-access",
@@ -256,7 +249,6 @@ def test_request_access_survives_a_failed_notification(client: TestClient):
     ],
 )
 def test_request_access_refuses_a_malformed_body(client: TestClient, payload: dict):
-    """Should 422 on an unusable address, blank name, unknown key, or missing field."""
     db = FakeIdentityDB()
     _as_public(db)
 
@@ -269,7 +261,6 @@ def test_request_access_refuses_a_malformed_body(client: TestClient, payload: di
 
 
 def test_request_access_strips_blank_optional_fields_to_null():
-    """Should store whitespace-only organization and reason as absent."""
     db = FakeIdentityDB()
 
     row = submit_access_request(
@@ -285,11 +276,9 @@ def test_request_access_strips_blank_optional_fields_to_null():
     assert row.reason is None
 
 
-# --- admin review --------------------------------------------------------------
 
 
 def test_review_routes_require_a_platform_admin(client: TestClient):
-    """Should 403 a registered non-admin on every review route."""
     db = FakeIdentityDB(access_requests=[_request()])
     _as_member(db)
     request_id = db.tables[AccessRequest][0].id
@@ -300,7 +289,6 @@ def test_review_routes_require_a_platform_admin(client: TestClient):
 
 
 def test_list_defaults_to_pending_newest_first(client: TestClient):
-    """Should list only pending requests unless asked otherwise, newest first."""
     older = _request(email="old@example.com", created_at=datetime(2026, 8, 1, tzinfo=UTC))
     newer = _request(email="new@example.com", created_at=datetime(2026, 8, 2, tzinfo=UTC))
     declined = _request(email="no@example.com", status="declined")
@@ -331,7 +319,6 @@ def test_list_defaults_to_pending_newest_first(client: TestClient):
     ],
 )
 def test_list_honours_the_status_filter(client: TestClient, status_filter: str, expected: list):
-    """Should filter by status, and return everything for ``all``."""
     db = FakeIdentityDB(
         access_requests=[
             _request(created_at=datetime(2026, 8, 1, tzinfo=UTC)),
@@ -351,14 +338,12 @@ def test_list_honours_the_status_filter(client: TestClient, status_filter: str, 
 
 
 def test_list_refuses_an_unknown_status(client: TestClient):
-    """Should 422 rather than silently list everything."""
     _as_admin(FakeIdentityDB())
 
     assert client.get("/api/access-requests", params={"status": "bogus"}).status_code == 422
 
 
 def test_approve_creates_the_account_its_workspace_and_an_invite(client: TestClient):
-    """Should create user + admin membership in a new workspace, demo access, and mail the invite."""
     demo = _workspace(DEMO_WORKSPACE_SLUG, "Demo Lab")
     pending = _request()
     db = FakeIdentityDB(workspaces=[demo], access_requests=[pending])
@@ -395,8 +380,6 @@ def test_approve_creates_the_account_its_workspace_and_an_invite(client: TestCli
     assert body["request"]["status"] == "approved"
     assert body["user"]["email"] == "ada@example.com"
     assert body["user"]["platform_roles"] == []
-    # Three lines in the audit chain, all global, all by the deciding admin:
-    # the account, the decision, and the link that can set its password.
     created, decided, invited = db.audit_rows
     assert {row["actor"] for row in db.audit_rows} == {"caller"}
     assert {row["workspace_id"] for row in db.audit_rows} == {None}
@@ -432,7 +415,6 @@ def test_approve_creates_the_account_its_workspace_and_an_invite(client: TestCli
 
 
 def test_approve_options_grant_platform_admin_and_skip_the_demo(client: TestClient):
-    """Should honour platform_admin, grant_demo_workspace=false, and workspace_name."""
     demo = _workspace(DEMO_WORKSPACE_SLUG)
     pending = _request()
     db = FakeIdentityDB(workspaces=[demo], access_requests=[pending])
@@ -461,7 +443,6 @@ def test_approve_options_grant_platform_admin_and_skip_the_demo(client: TestClie
 
 
 def test_approve_without_an_organization_names_the_workspace_after_the_person():
-    """Should fall back to "<name>'s Lab" and a slug derived from it."""
     db = FakeIdentityDB()
     pending = _request(organization=None)
     db.tables[AccessRequest].append(pending)
@@ -477,12 +458,10 @@ def test_approve_without_an_organization_names_the_workspace_after_the_person():
 
     assert result.workspace.name == "Ada Lovelace's Lab"
     assert result.workspace.slug == "ada-lovelace-s-lab"
-    # No demo workspace exists here; that is tolerated, not an error.
     assert result.demo_workspace is None
 
 
 def test_approve_deduplicates_the_workspace_slug():
-    """Should suffix the slug when a workspace already holds it."""
     db = FakeIdentityDB(
         workspaces=[_workspace("analytical-engines"), _workspace("analytical-engines-2")]
     )
@@ -502,7 +481,6 @@ def test_approve_deduplicates_the_workspace_slug():
 
 
 def test_approve_refuses_a_request_already_decided(client: TestClient):
-    """Should 409 and change nothing."""
     decided = _request(status="approved")
     db = FakeIdentityDB(access_requests=[decided])
     _as_admin(db)
@@ -518,7 +496,6 @@ def test_approve_refuses_a_request_already_decided(client: TestClient):
 
 
 def test_approve_refuses_when_the_address_gained_an_account(client: TestClient):
-    """Should 409 email_already_exists rather than create a second account."""
     pending = _request()
     db = FakeIdentityDB(users=[_user()], access_requests=[pending])
     _as_admin(db)
@@ -532,12 +509,7 @@ def test_approve_refuses_when_the_address_gained_an_account(client: TestClient):
 
 
 def test_approve_mints_the_invite_before_committing(monkeypatch: pytest.MonkeyPatch):
-    """Should leave nothing approved when the invite cannot be signed.
-
-    JWT_SECRET is only checked at start-up under AUTH_MODE=jwt, so a disabled-
-    mode deployment can reach approval with no usable secret; the failure must
-    roll the whole decision back rather than commit an account with no invite.
-    """
+    """JWT_SECRET is checked only at start-up in jwt mode, so approval can meet a bad secret."""
     pending = _request()
     db = FakeIdentityDB(access_requests=[pending])
     _as_admin(db)
@@ -552,14 +524,12 @@ def test_approve_mints_the_invite_before_committing(monkeypatch: pytest.MonkeyPa
 
     assert response.status_code == 500
     assert db.committed == 0
-    # The double has no transaction to undo, so the objects it flushed are
-    # visible; what matters is that nothing was committed and the request row
-    # is not durably approved. A real session rolls the flush back too.
+    # The double has no transaction to undo, so flushed objects stay visible; the commit is
+    # what matters.
     assert db.tables[AccessRequest][0] is pending
 
 
 def test_approve_truncates_a_fallback_workspace_name_to_the_column():
-    """Should fit "<name>'s Lab" into Workspace.name when the name fills the column."""
     db = FakeIdentityDB()
     pending = _request(organization=None)
     pending.display_name = "A" * 255
@@ -580,7 +550,6 @@ def test_approve_truncates_a_fallback_workspace_name_to_the_column():
 
 
 def test_approve_translates_a_concurrent_write_into_409(client: TestClient):
-    """Should roll back and answer access_request_conflict on an IntegrityError."""
     pending = _request()
     db = FakeIdentityDB(
         access_requests=[pending],
@@ -599,16 +568,9 @@ def test_approve_translates_a_concurrent_write_into_409(client: TestClient):
 
 
 def test_concurrent_decisions_cannot_both_win():
-    """Should refuse the second decision when the row was flipped under it.
-
-    Simulates the other session's write landing between this session's read
-    and its conditional UPDATE: the in-memory row still says pending, the
-    table no longer does.
-    """
     db = FakeIdentityDB()
     seen = _request()
     db.tables[AccessRequest].append(seen)
-    # The row as another session just rewrote it: same id, already approved.
     other = _request(status="approved")
     other.id = seen.id
     db.tables[AccessRequest][0] = other
@@ -627,7 +589,6 @@ def test_concurrent_decisions_cannot_both_win():
 
 
 def test_approve_unknown_request_is_404(client: TestClient):
-    """Should 404 with the shared code."""
     _as_admin(FakeIdentityDB())
 
     response = client.post(f"/api/access-requests/{uuid4()}/approve")
@@ -637,7 +598,6 @@ def test_approve_unknown_request_is_404(client: TestClient):
 
 
 def test_decline_marks_the_request_and_tells_no_one(client: TestClient):
-    """Should record the decision and send no mail."""
     pending = _request()
     db = FakeIdentityDB(access_requests=[pending])
     _as_admin(db)
@@ -664,7 +624,6 @@ def test_decline_marks_the_request_and_tells_no_one(client: TestClient):
 
 
 def test_decline_refuses_a_request_already_decided(client: TestClient):
-    """Should 409 on a second decision."""
     decided = _request(status="declined")
     db = FakeIdentityDB(access_requests=[decided])
     _as_admin(db)
@@ -676,7 +635,6 @@ def test_decline_refuses_a_request_already_decided(client: TestClient):
 
 
 def test_service_level_guards_match_the_http_ones():
-    """Should raise the typed error the endpoints translate."""
     db = FakeIdentityDB()
     decided = _request(status="approved")
     with pytest.raises(AccessRequestNotPendingError):
@@ -691,11 +649,9 @@ def test_service_level_guards_match_the_http_ones():
     assert list_access_requests(db, "pending") == []
 
 
-# --- invites -------------------------------------------------------------------
 
 
 def test_invite_round_trip_resolves_the_account():
-    """Should hand back the user an unused invite was issued for."""
     user = _user()
     db = FakeIdentityDB(users=[user])
 
@@ -706,7 +662,6 @@ def test_invite_round_trip_resolves_the_account():
 
 
 def test_invite_is_refused_once_the_password_is_set():
-    """Should stop accepting a link after it has been used."""
     user = _user()
     db = FakeIdentityDB(users=[user])
     invite = issue_invite(user)
@@ -718,7 +673,6 @@ def test_invite_is_refused_once_the_password_is_set():
 
 
 def test_invite_is_refused_for_an_inactive_or_unknown_account():
-    """Should refuse an invite whose account was deactivated or deleted."""
     user = _user()
     invite = issue_invite(user)
 
@@ -730,14 +684,12 @@ def test_invite_is_refused_for_an_inactive_or_unknown_account():
 
 
 def test_invite_is_refused_when_not_an_invite():
-    """Should refuse a session token presented as an invite."""
     user = _user()
     with pytest.raises(InvalidInviteError):
         resolve_invite(FakeIdentityDB(users=[user]), issue_access_token(user.id))
 
 
 def test_get_invite_previews_the_account(client: TestClient):
-    """Should say who the invite is for, and nothing else."""
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_public(db)
@@ -750,7 +702,6 @@ def test_get_invite_previews_the_account(client: TestClient):
 
 
 def test_get_invite_refuses_a_bad_token(client: TestClient):
-    """Should 400 invalid_invite for an expired token, identically to a used one."""
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_public(db)
@@ -767,7 +718,6 @@ def test_get_invite_refuses_a_bad_token(client: TestClient):
 
 
 def test_accept_invite_sets_the_password_and_signs_in(client: TestClient):
-    """Should store a verifiable hash, set both cookies, and return the principal."""
     user = _user()
     workspace = _workspace("lab")
     db = FakeIdentityDB(
@@ -794,7 +744,6 @@ def test_accept_invite_sets_the_password_and_signs_in(client: TestClient):
     assert response.status_code == 200, response.text
     assert verify_password(PASSWORD, user.password_hash)
     assert db.committed == 1
-    # The person who set the password is the actor; there is no one else.
     [row] = db.audit_rows
     assert row["actor"] == "Ada Lovelace"
     assert (row["action"], row["target_type"], row["target_id"]) == (
@@ -811,7 +760,6 @@ def test_accept_invite_sets_the_password_and_signs_in(client: TestClient):
     assert JWT_ACCESS_COOKIE in response.cookies
     assert JWT_REFRESH_COOKIE in response.cookies
 
-    # The same link is dead now.
     second = client.post(
         "/api/auth/accept-invite",
         json={"token": invite.token, "password": PASSWORD},
@@ -821,7 +769,6 @@ def test_accept_invite_sets_the_password_and_signs_in(client: TestClient):
 
 
 def test_accept_invite_starts_a_session_and_closes_any_older_one(client: TestClient):
-    """Should open one refresh family for the new password and revoke every earlier one."""
     user = _user()
     stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
     db = FakeIdentityDB(users=[user])
@@ -845,7 +792,6 @@ def test_accept_invite_starts_a_session_and_closes_any_older_one(client: TestCli
 
 
 def test_accept_invite_refuses_a_weak_password_and_keeps_the_invite_usable(client: TestClient):
-    """Should 422 password_policy and leave the account without a password."""
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_public(db)
@@ -864,7 +810,6 @@ def test_accept_invite_refuses_a_weak_password_and_keeps_the_invite_usable(clien
 
 
 def test_accept_invite_refuses_a_used_token(client: TestClient):
-    """Should 400 invalid_invite when the account's password has changed since issue."""
     user = _user(password_hash="$argon2id$already-set")
     db = FakeIdentityDB(users=[user])
     _as_public(db)
@@ -881,7 +826,6 @@ def test_accept_invite_refuses_a_used_token(client: TestClient):
 
 
 def test_invite_routes_need_session_mode(client: TestClient, monkeypatch: pytest.MonkeyPatch):
-    """Should 503 when the deployment could never read the cookies it would set."""
     monkeypatch.setenv("AUTH_MODE", "api_key")
     monkeypatch.setenv("API_KEY_HASH", "0" * 64)
     user = _user()
@@ -897,11 +841,9 @@ def test_invite_routes_need_session_mode(client: TestClient, monkeypatch: pytest
     )
 
 
-# --- re-send from the users surface ------------------------------------------------
 
 
 def test_users_invite_reissues_and_mails_a_link(client: TestClient):
-    """Should return a fresh usable link and email it, for an account with or without a password."""
     user = _user(password_hash="$argon2id$already-set")
     db = FakeIdentityDB(users=[user])
     _as_admin(db)
@@ -916,8 +858,6 @@ def test_users_invite_reissues_and_mails_a_link(client: TestClient):
     assert resolve_invite(db, token) is user
     send.assert_called_once()
     assert send.call_args.kwargs["to"] == "ada@example.com"
-    # A link that can set a password is recorded, and committed, even though
-    # nothing else on this route writes.
     [row] = db.audit_rows
     assert row["after_json"]["event"] == "invite_issued"
     assert row["after_json"]["expires_at"] is not None
@@ -926,7 +866,6 @@ def test_users_invite_reissues_and_mails_a_link(client: TestClient):
 
 
 def test_users_invite_refuses_an_inactive_account(client: TestClient):
-    """Should 409 rather than mail a link acceptance would refuse."""
     user = _user()
     user.is_active = False
     db = FakeIdentityDB(users=[user])
@@ -941,7 +880,6 @@ def test_users_invite_refuses_an_inactive_account(client: TestClient):
 
 
 def test_users_invite_unknown_account_is_404(client: TestClient):
-    """Should use the users router's shared 404."""
     _as_admin(FakeIdentityDB())
 
     response = client.post(f"/api/users/{uuid4()}/invite")

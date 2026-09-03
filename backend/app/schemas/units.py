@@ -59,7 +59,6 @@ class UnitUpdate(BaseModel):
             and self.conversion_factor is None
             and "base_unit_id" not in self.model_fields_set
         ):
-            # Clearing factor without also clearing base_unit_id creates invalid state
             raise ValueError(
                 "Cannot clear conversion_factor while base_unit_id is set; "
                 "clear base_unit_id first or set both"

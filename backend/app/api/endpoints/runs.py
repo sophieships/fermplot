@@ -134,7 +134,7 @@ RUN_DATA_PRIVATE_VARY = "Authorization, Cookie, X-Workspace-ID"
 RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
 RUN_DATA_REVALIDATE_CACHE_CONTROL = "private, no-store"
 RUN_DETAIL_CACHE_CONTROL = "private, no-cache"
-# PostgreSQL sorts NaN as a value, while summary numerics require real-number semantics.
+# Postgres orders NaN as a value, so a NOT NULL check alone would let NaN into min/max/avg.
 SUMMARY_USABLE_NUMERIC_VALUE = and_(
     Measurement.value_numeric.isnot(None),
     Measurement.value_numeric != cast(literal("NaN"), Float),
@@ -187,13 +187,8 @@ class RunDiscoveryFilters:
     scale_l_min: float | None
     scale_l_max: float | None
     tags: tuple[str, ...]
-    # Bounds on Run.run_start_ts_utc, in UTC. `started_after` is inclusive and
-    # `started_before` is exclusive; a date-only value names a whole day, so the upper
-    # bound lands on the following midnight and `after=X, before=X` selects day X.
-    #
-    # A run with no absolute start is outside every window rather than inside all of
-    # them: the chip says "started on or after 2024-07-01", and a run that never
-    # recorded when it started cannot answer that.
+    # `started_after` is inclusive, `started_before` exclusive; a date-only upper bound is
+    # the following midnight. A run with no absolute start is outside every window.
     started_after: datetime | None = None
     started_before: datetime | None = None
 
@@ -206,11 +201,8 @@ def _parse_started_bound(
 ) -> datetime | None:
     """Parse a `started_*` bound as UTC, treating a date-only value as a whole day.
 
-    `run_start_ts_utc` is timestamptz, so a naive bound would be read in the database
-    session's own zone and the window would move with it. A date-only upper bound
-    advances to the following midnight and is applied exclusively, so that
-    `after=2024-07-01&before=2024-07-01` selects exactly that day rather than only the
-    runs that started at midnight.
+    `run_start_ts_utc` is timestamptz, so a naive bound would be read in the session's
+    zone. A date-only upper bound advances to the following midnight (applied exclusively).
     """
     if value is None:
         return None
@@ -228,13 +220,9 @@ def _parse_started_bound(
 
 
 def _run_discovery_filters(
-    # Repeatable, so the filter bar can express "status is any of completed, failed" in one
-    # chip. A single `?status=completed` still parses, which is what every existing link,
-    # bookmark and test sends.
     status: list[str] | None = Query(None),
-    # Strings, not datetimes: a date-only `2024-07-01` and an instant mean different
-    # windows, and FastAPI's datetime coercion erases the difference by silently
-    # choosing midnight for both.
+    # `str`, not `datetime`: FastAPI's datetime coercion reads a date-only value as midnight
+    # and erases the whole-day meaning `_parse_started_bound` gives it.
     started_after: str | None = Query(None),
     started_before: str | None = Query(None),
     experiment_id: UUID | None = Query(None),
@@ -261,12 +249,8 @@ def _run_discovery_filters(
             normalized_statuses.append(normalized_status)
     after_bound = _parse_started_bound(started_after, "started_after")
     before_bound = _parse_started_bound(started_before, "started_before", end_of_day=True)
-    # `>=`, not `>`: the upper bound is exclusive, and a date-only one has already been
-    # advanced to the following midnight, so equal bounds are an empty window rather than
-    # a narrow one. `after=2026-08-24&before=2026-08-23` — inverted by a day — landed on
-    # exactly that equality and answered 200 with no runs, which reads as "the workspace
-    # has none" rather than "that window is backwards". Same-day
-    # `after=X&before=X` still asks for X's 24 hours, because the upper bound is X+1.
+    # `>=`, not `>`: the upper bound is exclusive, so equal bounds are an empty window and
+    # must be refused. `after=X&before=X` is still X's whole day: its upper bound is X+1.
     if (
         after_bound is not None
         and before_bound is not None
@@ -389,8 +373,7 @@ def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
     if filters.statuses:
         query = query.filter(Run.status.in_(filters.statuses))
     else:
-        # An archive has to read like a delete in the list and the facets, so it is
-        # excluded unless a caller asks for that status by name.
+        # Archived runs are hidden from the list and facets unless a caller names the status.
         query = query.filter(Run.status != ARCHIVED_RUN_STATUS)
     if filters.experiment_id is not None:
         query = query.filter(Run.experiment_id == filters.experiment_id)
@@ -426,17 +409,9 @@ def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
     return query
 
 
-# The SQL each allowlisted sort field orders by.
-#
-# Three of them are not columns: `program`, `site` and `scale_l` live in the `metadata`
-# JSONB (mapped as `Run.run_metadata`) and reuse the same typed extraction the discovery
-# filters and the summary columns use, so a row sorts by exactly the value the list prints.
-#
-# `duration_hours` is the span between the run's absolute timestamps. It deliberately does
-# not reproduce the measurement-extent fallback `_measured_durations` applies to a run that
-# carries no timestamps at all: that fallback is a grouped scan of the measurements table,
-# and a global ORDER BY would have to run it over the whole corpus for every page. Runs with
-# no absolute span sort together at the end instead.
+# `program`, `site` and `scale_l` sort by the same JSONB extraction the filters and summary
+# columns use. `duration_hours` has no measurement-extent fallback (`_measured_durations`):
+# that is a grouped scan of measurements, and ORDER BY would run it over the whole corpus.
 _RUN_SORT_EXPRESSIONS = {
     "name": Run.name,
     "status": Run.status,
@@ -453,15 +428,10 @@ DEFAULT_RUN_SORT_ORDER: RunSortOrder = "desc"
 
 
 def _run_sort_criteria(sort: RunSortField, order: RunSortOrder) -> list:
-    """ORDER BY for the run list: the requested field, then `id` as the tiebreaker.
+    """ORDER BY for the run list: the requested field, then `id DESC` as the tiebreaker.
 
-    `id DESC` trails every sort, not only the default one. Paging is offset-based, so two
-    runs that tie on the sort field have to keep a stable relative order between requests
-    or one row can appear on two pages while another appears on none.
-
-    Nulls sink in both directions. Postgres floats them to the top of a DESC sort, which
-    would put every run with no end time above every run that has one -- the rows with
-    nothing to say about the ordering, first.
+    The tiebreaker is required: paging is offset-based, so ties must keep a stable order
+    between requests. `nullslast` is required: Postgres puts NULLs first in a DESC sort.
     """
     expression = _RUN_SORT_EXPRESSIONS[sort]
     directed = expression.desc() if order == "desc" else expression.asc()
@@ -492,8 +462,7 @@ SECONDS_PER_HOUR = 3600.0
 def _duration_from_timestamps(start: datetime | None, end: datetime | None) -> float | None:
     """Hours between a run's absolute start and end, or None when either is missing.
 
-    A negative span is discarded rather than shown: it means the two columns disagree,
-    and "-3 h" on a run list is a worse answer than no answer.
+    A negative span means the two columns disagree and is returned as None.
     """
     if start is None or end is None:
         return None
@@ -502,14 +471,7 @@ def _duration_from_timestamps(start: datetime | None, end: datetime | None) -> f
 
 
 def _measured_durations(db: Session, actor: Principal, run_ids: list) -> dict[str, float]:
-    """Elapsed hours per run, taken from the extent of its curated relative time axis.
-
-    The fallback for runs ingested from a CSV of elapsed hours, which is most of them:
-    the export carries `time_hours` and no wall-clock timestamps at all, so `run_start`
-    and `run_end` are null and the list showed "--" for both.
-
-    One grouped query over the ids on the page, not a correlated subquery per row.
-    """
+    """Elapsed hours per run, from the extent of its curated `time_hours` axis."""
     if not run_ids:
         return {}
     rows = (
@@ -531,8 +493,7 @@ def _measured_durations(db: Session, actor: Principal, run_ids: list) -> dict[st
         if lowest is None or highest is None:
             continue
         span = float(highest) - float(lowest)
-        # A run with a single reading has a real extent of zero, which is not a duration
-        # anyone wants shown as "0 h" -- it reads as "finished instantly".
+        # `>`, not `>=`: a single reading has extent zero, which is not a duration.
         if span > 0:
             durations[str(run_id)] = span
     return durations
@@ -602,8 +563,8 @@ def _run_summary_from_model(run: Run) -> RunSummary:
             if isinstance(tags, list) and all(isinstance(tag, str) and len(tag) > 0 for tag in tags)
             else None
         ),
-        # Timestamps only here: this builds a summary from one already-loaded Run, and the
-        # measurement extent is a grouped query the list route runs once for its whole page.
+        # No measurement-extent fallback here; the list route fills it in with one grouped
+        # query for the whole page.
         duration_hours=_duration_from_timestamps(run.run_start_ts_utc, run.run_end_ts_utc),
     )
 
@@ -702,11 +663,8 @@ def _no_curated_measurement_warnings(
 ) -> list[RunComparisonWarning]:
     """Warn for every compared run that holds no curated measurements at all.
 
-    An empty comparison used to come back with no diagnostic whatsoever, so the
-    page could not tell "these runs were never ingested" from "the filters
-    dropped every point". This distinguishes them at the source: it counts
-    curated rows rather than the filtered result, and reports how many of the
-    run's CSV columns are still unmapped so the reader knows where to look.
+    Counts curated rows, not the filtered result, so "never ingested" and "filters
+    dropped every point" stay distinguishable.
     """
     candidates = [run_id for run_id in run_ids if run_id not in runs_with_points]
     if not candidates:
@@ -865,8 +823,8 @@ def _run_detail(run: Run) -> RunDetail:
 
 
 def _run_audit_payload(run: Run) -> dict:
-    # Derived from the patch schema so a newly patchable field cannot quietly
-    # fall out of the audited before/after snapshot.
+    # Keyed on the patch schema so a newly patchable field cannot fall out of the audit
+    # snapshot.
     return {field_name: getattr(run, field_name) for field_name in RunUpdate.model_fields}
 
 
@@ -879,17 +837,15 @@ def _get_scoped_run_or_404(
 ) -> Run:
     """Load a run only within the active workspace.
 
-    Mutation paths pass ``for_update`` to hold a row lock for the rest of the
-    transaction. Without it a concurrent writer can change the run between this
-    load and the caller's flush, and because a flush only writes the attributes
-    the caller touched, the audit row's ``after`` would describe a state the run
-    was never in.
+    Mutation paths pass ``for_update`` to hold a row lock: a flush writes only the touched
+    attributes, so a concurrent write would make the audit row's ``after`` describe a
+    state the run was never in.
     """
     try:
         scoped_id = run_id if isinstance(run_id, UUID) else UUID(str(run_id))
     except ValueError as exc:
-        # A malformed id has to be indistinguishable from a hidden one; left
-        # unparsed it reaches Postgres as an invalid uuid literal and 500s.
+        # A malformed id must look like a hidden run; unparsed it reaches Postgres as an
+        # invalid uuid literal and 500s.
         raise workspace_not_found("Run not found") from exc
     query = scope_workspace_query(db.query(Run), Run.workspace_id, actor).filter(
         Run.id == scoped_id
@@ -918,13 +874,7 @@ def list_runs(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List workspace runs with server-side discovery filters, ordering and pagination.
-
-    Ordering is the server's job because the list is paged: a client can only reorder the
-    50 rows it was sent, which is the wrong answer for "the oldest run in the workspace"
-    (#560). `sort` names one of the allowlisted fields and `order` its direction; the
-    defaults reproduce the newest-first order the list has always had.
-    """
+    """List workspace runs with server-side discovery filters, ordering and pagination."""
     with performance_phase("db_fetch") as phase:
         total_query = _apply_run_discovery_filters(
             scope_workspace_query(db.query(Run), Run.workspace_id, actor),
@@ -949,8 +899,8 @@ def list_runs(
 
     with performance_phase("python_transform"):
         summaries = [_run_summary_from_row(row) for row in rows]
-    # Only the rows that have no absolute span to report, so a workspace whose exports
-    # carry real timestamps never pays for the measurement scan.
+    # Only runs without an absolute span, so a workspace with real timestamps never pays
+    # for the measurement scan.
     without_timestamps = [
         row.id
         for row, summary in zip(rows, summaries, strict=True)
@@ -964,8 +914,6 @@ def list_runs(
                 summary.duration_hours = measured.get(summary.id)
         phase.annotate(output_run_count=len(summaries))
 
-    # Construction validates, so this phase times the response the product builds.
-    # FastAPI's own `response_model` pass runs after the endpoint, in the residual.
     with performance_phase("response_model_validation"):
         return RunListResponse(
             runs=summaries,
@@ -1030,16 +978,6 @@ def list_run_facets(
             }
         ),
     )
-
-
-
-# --- Run summary -------------------------------------------------------------------
-#
-# The runs list needs three things the run row itself cannot say: how clean the run is,
-# what its headline metric did, and what a chosen metric aggregates to. All three are
-# scans of the measurements table, so they live on their own route rather than as a flag
-# on `GET /runs`: the list is also read by the facets call, the command palette and the
-# dashboard, and none of them should pay for a measurement scan to get a run's name.
 
 
 def _parse_summary_columns(
@@ -1146,11 +1084,7 @@ def _summary_metric_aggregates(
     codes: list[str],
     measurement_type_ids: Iterable[UUID],
 ) -> dict:
-    """Every requested aggregation of every requested metric, in one grouped scan.
-
-    `last` comes from `array_agg(... ORDER BY time_hours DESC)[1]` rather than a second
-    `DISTINCT ON` pass, so four aggregations cost one query instead of two.
-    """
+    """Every requested aggregation of every requested metric, in one grouped scan."""
     if not codes:
         return {}
     code = metric_code_expression().label("code")
@@ -1162,8 +1096,8 @@ def _summary_metric_aggregates(
             func.min(Measurement.value_numeric).label("min"),
             func.max(Measurement.value_numeric).label("max"),
             func.avg(Measurement.value_numeric).label("mean"),
-            # `last` is the value at the largest curated time, taken from the same
-            # grouped scan: a second DISTINCT ON pass would double the cost of a column.
+            # `last` from the same grouped scan: a second DISTINCT ON pass would double the
+            # cost of a column.
             func.array_agg(
                 aggregate_order_by(
                     Measurement.value_numeric,
@@ -1173,8 +1107,8 @@ def _summary_metric_aggregates(
             )[1].label("last"),
             func.min(Unit.symbol).label("unit_low"),
             func.max(Unit.symbol).label("unit_high"),
-            # SQL aggregates skip NULLs, so min == max would read "half these rows carry
-            # no unit at all" as agreement. Counted separately to catch that.
+            # Aggregates skip NULLs, so min == max alone would call a half-NULL unit column
+            # agreement; `unit_rows` is compared with `value_rows` below to catch that.
             func.count(Unit.symbol).label("unit_rows"),
             func.count().label("value_rows"),
         )
@@ -1190,9 +1124,6 @@ def _summary_metric_aggregates(
             "max": row.max,
             "mean": row.mean,
             "last": row.last,
-            # Two different symbols under one metric on one run is a mapping problem,
-            # and so is half the rows carrying none: the column reports no unit rather
-            # than picking a side.
             "unit": (
                 row.unit_low
                 if row.unit_low == row.unit_high and row.unit_rows == row.value_rows
@@ -1334,16 +1265,8 @@ def get_run_summaries(
 ):
     """Summarise one page of runs: quality counts, a headline trend and metric columns.
 
-    The query count is bounded by construction: at most fifty runs and six metric columns
-    per call, and one grouped scan per aggregation family rather than one query per run.
-
-    The headline scan uses deterministic extrema-preserving SQL buckets, so it returns
-    no more than the configured point limit per run without loading raw series into
-    Python. Its metric is chosen from the aggregate scan rather than a separate query.
-
-    Runs the caller cannot see are omitted from the response rather than reported. A
-    hidden run and a run that does not exist have to be indistinguishable, and a per-run
-    404 inside a batch would distinguish them.
+    Runs the caller cannot see are omitted, not reported: a hidden run and a missing run
+    must be indistinguishable, and a per-run 404 inside a batch would distinguish them.
     """
     if len(ids) > MAX_SUMMARY_RUNS:
         raise HTTPException(
@@ -1357,7 +1280,6 @@ def get_run_summaries(
         row.id
         for row in scope_workspace_query(db.query(Run.id), Run.workspace_id, actor)
         .filter(Run.id.in_(ids))
-        # Ordered so the response is reproducible; the client maps by id either way.
         .order_by(Run.id)
         .all()
     ]
@@ -1370,8 +1292,6 @@ def get_run_summaries(
     type_ids, names = _summary_metric_reference(db, codes)
     aggregates = _summary_metric_aggregates(db, actor, visible, codes, type_ids.values())
     present_codes = {code for _, code in aggregates}
-    # Page-level selection keeps one honest column header even when runs carry
-    # different candidates.
     headline = next((code for code in candidates if code in present_codes), None)
     headline_type_ids = [type_ids[headline]] if headline in type_ids else []
     sparklines = (
@@ -1810,8 +1730,6 @@ def compare_runs(
                 },
             )
 
-    # Emitted last, and after the strict gate: this is a diagnostic about the data
-    # the runs hold, not a compatibility conflict between them.
     with performance_phase("db_fetch"):
         warnings.extend(
             _no_curated_measurement_warnings(
@@ -1822,8 +1740,6 @@ def compare_runs(
             )
         )
 
-    # Construction validates, so this phase times the response the product builds.
-    # FastAPI's own `response_model` pass runs after the endpoint, in the residual.
     with performance_phase("response_model_validation") as phase:
         response = RunComparisonResponse(
             request=comparison,
@@ -1924,9 +1840,8 @@ def update_run(
         setattr(run, field_name, value)
     after = _run_audit_payload(run)
     if after == before:
-        # Same rule the archive follows: with no state change there is nothing to
-        # audit, and a row whose before equals its after would claim a mutation
-        # that never ran.
+        # No state change, so no audit row: before == after would claim a mutation that
+        # never ran.
         return _run_detail(run)
     db.flush()
 
@@ -1974,20 +1889,16 @@ def archive_run(
 ):
     """Archive a run. Nothing is hard-deleted, so the run stays restorable.
 
-    ``reason`` is the archiver's own words for why, and it is audit trail only:
-    the run row is unchanged apart from its status, so a restore has nothing to
-    undo. Optional on the wire because the route is idempotent and a client that
-    predates the field still has to be able to archive; the UI asks for it and
-    refuses to submit without one.
+    ``reason`` is audit trail only, and optional on the wire so a client that predates
+    the field can still archive.
     """
     run = _get_scoped_run_or_404(db, run_id, actor, for_update=True)
     if run.status == ARCHIVED_RUN_STATUS:
-        # Idempotent: with no state change there is nothing to audit, and a row
-        # whose before equals its after would claim a mutation that never ran.
+        # No state change, so no audit row: before == after would claim a mutation that
+        # never ran.
         return None
 
-    # Carried on both sides so the pair stays a diff of the same shape: the
-    # reason is part of what this event records, not a field of the run.
+    # `archive_reason` on both sides so before and after have the same shape.
     before = {**_run_audit_payload(run), "archive_reason": None}
     run.status = ARCHIVED_RUN_STATUS
     db.flush()
@@ -2169,8 +2080,6 @@ def get_run_data(
     )
     transformation.finish()
 
-    # Construction validates, so this phase times the response the product builds.
-    # FastAPI's own `response_model` pass runs after the endpoint, in the residual.
     with performance_phase("response_model_validation"):
         return RunDataResponse(
             run_id=str(run.id),
@@ -2211,9 +2120,8 @@ def export_run_bundle(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     run = _get_scoped_run_or_404(db, run_id, actor)
 
-    # Pull the first chunk here: the status line is committed once streaming
-    # starts, so a failure while opening the archive would otherwise reach the
-    # client as an empty but successful download.
+    # Pull the first chunk before responding: once streaming starts the status line is
+    # committed, so an error opening the archive would arrive as an empty 200.
     bundle = iter_run_bundle(db, actor, run, components)
     head = next(bundle, b"")
 

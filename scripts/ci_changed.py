@@ -93,7 +93,6 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             "CLAUDE.md",
             "README.md",
         }:
-            # Repository prose is a known no-lane change.
             continue
         else:
             unknown.append(path)

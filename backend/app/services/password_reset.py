@@ -1,11 +1,6 @@
-"""Self-service password reset: the link a person asks for, and what it may do.
+"""Self-service password reset tokens, bound to the account's current password for an hour.
 
-The shape is the invite's, deliberately: a signed token bound to the account's
-current password fingerprint, so it is single-use without a token store and
-dies the moment the password changes. What differs is the lifetime (an hour,
-not a week) and the purpose — an invite sets a first password, a reset replaces
-one that already guards data. These helpers write nothing; the endpoint owns
-the transaction boundary and the HTTP mapping of the error raised here.
+These helpers write nothing; the endpoint owns the transaction and error mapping.
 """
 
 from __future__ import annotations
@@ -32,24 +27,14 @@ class InvalidPasswordResetError(Exception):
 
 @dataclass(frozen=True)
 class IssuedReset:
-    """One password-reset token and when it stops being accepted.
-
-    Attributes:
-        token: The encoded reset JWT.
-        expires_at: When the token stops being accepted.
-    """
+    """One encoded reset JWT and when it stops being accepted."""
 
     token: str
     expires_at: datetime
 
 
 def issue_password_reset(user: User) -> IssuedReset:
-    """Mint a reset link for an account, bound to its current credential.
-
-    Works for an account that has no password yet as well: the fingerprint of
-    an unset credential is what a first invite binds to, so a person who lost
-    their invite mail can recover through the same door.
-    """
+    """Mint a reset link for an account, bound to its current credential (unset ones included)."""
     ttl = password_reset_ttl()
     token = issue_password_reset_token(
         user.id,
@@ -65,8 +50,7 @@ def resolve_password_reset(db: Session, token: str) -> User:
     Raises:
         InvalidPasswordResetError: If the token is not a valid reset, names no
             active account, or was issued against a credential that has since
-            changed — which is what "already used" looks like without a token
-            store. Callers must not distinguish these to the client.
+            changed. Callers must not distinguish these to the client.
     """
     try:
         claims = decode_token(token, TokenType.PASSWORD_RESET)

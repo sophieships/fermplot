@@ -1,16 +1,7 @@
 #!/usr/bin/env python
-"""Idempotent backfill script to create Run records for legacy uploaded files.
+"""Create Run and DataSource records for legacy uploaded files (idempotent).
 
-This script:
-1. Finds UploadedFiles without corresponding Run records
-2. Creates Run per UploadedFile (idempotent: skip if exists)
-3. Creates DataSource linking UploadedFile to Run
-4. Updates Measurement.run_id from file_id
-5. Sets time_source='unknown' for legacy data (per time model policy)
-
-Usage:
-    python scripts/backfill_runs.py --dry-run  # Preview changes
-    python scripts/backfill_runs.py            # Apply changes
+Usage: python scripts/backfill_runs.py [--dry-run]
 """
 
 import argparse
@@ -21,7 +12,6 @@ from datetime import datetime, timezone as tz
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-# Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import create_engine, func, or_, text
@@ -47,7 +37,6 @@ def get_database_url() -> str:
 
 def find_orphan_files(session: Session, workspace_id) -> list[UploadedFile]:
     """Find UploadedFiles without corresponding DataSource (hence no Run)."""
-    # Find files that have no DataSource pointing to them
     subquery = (
         session.query(DataSource.uploaded_file_id)
         .filter(DataSource.uploaded_file_id.isnot(None))
@@ -75,12 +64,7 @@ def create_run_for_file(
     workspace_id,
     dry_run: bool = False,
 ) -> tuple[Run | None, DataSource | None]:
-    """Create Run and DataSource for an uploaded file.
-
-    Returns:
-        Tuple of (Run, DataSource) or (None, None) if dry_run.
-    """
-    # Extract timezone from upload_metadata if available
+    """Create the Run and DataSource for an uploaded file; (None, None) when dry_run."""
     metadata = uploaded_file.upload_metadata or {}
     file_timezone = metadata.get("timezone")
     if file_timezone:
@@ -101,7 +85,6 @@ def create_run_for_file(
         logger.info(f"  Would create Run: name='{run_name}', timezone='{file_timezone}'")
         return None, None
 
-    # Create Run record
     run = Run(
         workspace_id=workspace_id,
         name=run_name,
@@ -117,15 +100,13 @@ def create_run_for_file(
     uploaded_file.workspace_id = workspace_id
     session.flush()
 
-    # Create DataSource linking file to run
-    # We don't have the original file content for checksum, leave it null
     data_source = DataSource(
         workspace_id=workspace_id,
         run_id=run.id,
         uploaded_file_id=uploaded_file.id,
         source_type="csv_upload",
         source_name=uploaded_file.filename,
-        checksum=None,  # Not available for legacy files
+        checksum=None,
         ingested_at=uploaded_file.created_at or datetime.now(tz.utc),
         source_metadata={"backfilled": True},
     )
@@ -143,13 +124,7 @@ def update_measurements_for_run(
     workspace_id,
     dry_run: bool = False,
 ) -> int:
-    """Update Measurement.run_id for all measurements from a file.
-
-    Also sets time_source='unknown' for legacy data per time model policy.
-
-    Returns:
-        Number of measurements updated.
-    """
+    """Assign run_id and time_source='unknown' to a file's measurements; return the count."""
     count = (
         session.query(Measurement)
         .filter(Measurement.file_id == file_id, Measurement.run_id.is_(None))
@@ -163,7 +138,7 @@ def update_measurements_for_run(
     if count == 0:
         return 0
 
-    # Update in batches using a SELECT-then-UPDATE loop for Postgres compatibility
+    # SELECT-then-UPDATE in batches: Postgres has no UPDATE ... LIMIT.
     updated = 0
     while True:
         id_rows = session.execute(
@@ -221,10 +196,8 @@ def backfill_file(session: Session, uploaded_file: UploadedFile, workspace_id) -
 
 def run_verification_queries(session: Session, workspace_id) -> dict:
     """Run verification queries to check backfill status."""
-    # Count files without runs
     orphan_count = len(find_orphan_files(session, workspace_id))
 
-    # Count measurements without run_id
     measurements_without_run = (
         session.query(func.count(Measurement.id))
         .join(UploadedFile, Measurement.file_id == UploadedFile.id)
@@ -235,14 +208,12 @@ def run_verification_queries(session: Session, workspace_id) -> dict:
         .scalar()
     )
 
-    # Total runs
     total_runs = (
         session.query(func.count(Run.id))
         .filter(Run.workspace_id == workspace_id)
         .scalar()
     )
 
-    # Total data sources
     total_data_sources = (
         session.query(func.count(DataSource.id))
         .filter(DataSource.workspace_id == workspace_id)
@@ -289,7 +260,6 @@ def main():
         if args.dry_run:
             logger.info("DRY RUN - No changes will be made")
 
-        # Find files without runs
         orphan_files = find_orphan_files(session, workspace.id)
         logger.info(f"Found {len(orphan_files)} files without Run records")
 
@@ -340,7 +310,6 @@ def main():
             logger.info(f"  Created {len(orphan_files)} DataSources")
             logger.info(f"  Updated {total_measurements_updated} measurements")
 
-        # Run verification
         logger.info("")
         logger.info("Verification:")
         stats = run_verification_queries(session, workspace.id)

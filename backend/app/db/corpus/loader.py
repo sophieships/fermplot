@@ -1,10 +1,7 @@
 """Load a generated synthetic corpus into one FermPlot workspace.
 
-This is the *loading* half of the synthetic-data toolchain and the only half
-that ships in the production image: generation and simulation stay under
-``backend/scripts``, which ``backend/.dockerignore`` excludes. The operator
-entrypoint is :mod:`app.db.load_demo_corpus`; ``scripts.synth_data.load_corpus``
-re-exports these names so local dev tooling and the existing tests keep working.
+The shipped loading half of the synthetic-data toolchain; generation stays under
+``backend/scripts``. ``scripts.synth_data.load_corpus`` re-exports these names.
 """
 
 from __future__ import annotations
@@ -74,16 +71,10 @@ class CorpusLoadSummary:
 
 @dataclass(frozen=True)
 class CorpusTimeline:
-    """Where one corpus load sits on the calendar.
+    """Where one corpus load sits on the calendar: absolute t=0 per ``run_start_day`` offset.
 
-    A corpus declares only relative time: each manifest entry carries a
-    ``run_start_day`` offset, and its phases and events are hours from that
-    run's own t=0. The timeline turns those offsets into absolute timestamps by
-    pinning the corpus to an anchor — the ledger's creation time — so the
-    generated company history reads as history that ends when it was loaded.
-    Deriving the epoch from the ledger rather than the wall clock keeps a
-    resumed load placing later entries exactly where the first pass placed the
-    earlier ones.
+    The epoch derives from the ledger's creation time, not the wall clock, so a
+    resumed load places later entries where the first pass placed the earlier ones.
     """
 
     epoch: datetime
@@ -107,9 +98,7 @@ def _entry_span_hours(entry: dict[str, Any]) -> float:
 def corpus_timeline(entries: list[dict[str, Any]], anchor: datetime) -> CorpusTimeline:
     """Place a corpus so that its last run ends at ``anchor``.
 
-    Every corpus run is loaded as ``completed``, so none of them may end in the
-    future; the epoch therefore steps back from the anchor by both the spread of
-    the corpus's ``run_start_day`` offsets and the longest run in it.
+    Every run loads as ``completed``, so none may end in the future.
     """
     span_days = max((entry.get("run_start_day") or 0) for entry in entries)
     longest_run_h = max(_entry_span_hours(entry) for entry in entries)
@@ -117,12 +106,7 @@ def corpus_timeline(entries: list[dict[str, Any]], anchor: datetime) -> CorpusTi
 
 
 class MetricCatalogNotReadyError(RuntimeError):
-    """Raised when the global metric catalog cannot resolve a corpus metric.
-
-    Separate from the loader's other runtime failures because it has one fix an
-    operator can act on — seed the catalog — and because production does not
-    seed it as a side effect of anything else.
-    """
+    """Raised when the global metric catalog cannot resolve a corpus metric; seed the catalog."""
 
     def __init__(self, unresolved: set[str]):
         self.unresolved = frozenset(unresolved)
@@ -133,20 +117,12 @@ class MetricCatalogNotReadyError(RuntimeError):
 
 
 FaultHook = Callable[[str, str], None]
-# Called after each manifest entry with (completed_entries, selected_entries,
-# summary) so a long load can report progress without the loader choosing a
-# reporting format.
+# Called after each manifest entry with (completed_entries, selected_entries, summary).
 ProgressHook = Callable[[int, int, "CorpusLoadSummary"], None]
 
 
 def read_manifest(path: Path) -> list[dict[str, Any]]:
-    """Read, validate, and return every manifest entry as a plain dict.
-
-    Args:
-        path: Path to a corpus ``manifest.jsonl``.
-
-    Returns:
-        One validated entry per line, in file order.
+    """Read, validate, and return every ``manifest.jsonl`` entry as a plain dict, in file order.
 
     Raises:
         ValueError: If the manifest is empty, its corpus-identity fields differ
@@ -158,9 +134,6 @@ def read_manifest(path: Path) -> list[dict[str, Any]]:
         for line in handle:
             if not line.strip():
                 continue
-            # Validate on read so corpus/loader drift fails loudly here rather
-            # than as a downstream KeyError; dump back to a dict so the
-            # validated shape is exactly what the loader consumes.
             entries.append(SyntheticRunManifest.model_validate_json(line).model_dump())
     _validate_manifest_identity(entries)
     return entries
@@ -295,22 +268,10 @@ def load_corpus(
     progress_hook: ProgressHook | None = None,
     storage_root: Path | None = None,
 ) -> CorpusLoadSummary:
-    """Validate and resumably load one canonical corpus.
+    """Validate and resumably load one canonical corpus, committing once per entry.
 
-    Args:
-        db: An open session. This function commits it, once per entry.
-        manifest_path: Path to the corpus ``manifest.jsonl``; artifact paths in
-            the manifest are resolved relative to its directory.
-        workspace: The target workspace; it must be persisted and active.
-        actor: Operator or automation label recorded on generated records.
-        timezone_name: IANA zone stored on the runs and their events.
-        dry_run: Validate the manifest, the artifacts, and the metric catalog,
-            then return without writing anything.
-        limit: Load only the first N entries; the ledger stays resumable.
-        fault_hook: Test seam invoked at named points inside each entry.
-        progress_hook: Called after each entry with the number of entries
-            processed, the number selected, and the running summary.
-        storage_root: Upload storage root; defaults to the configured one.
+    Artifact paths in the manifest resolve relative to its directory.
+    ``fault_hook`` is a test seam invoked at named points inside each entry.
 
     Returns:
         A summary of what was created, adopted, skipped, and failed.
@@ -713,9 +674,8 @@ def _load_entry(
         ingested_at=datetime.now(timezone.utc),
         source_metadata={"synthetic": True, "manifest": entry},
     )
-    # Materialize the two independent parents together, then their child. The
-    # composite workspace foreign keys are intentionally not represented as ORM
-    # relationships, so an explicit boundary preserves their database ordering.
+    # The composite workspace foreign keys are not ORM relationships, so the
+    # parents must be flushed before their child.
     db.add_all([run, uploaded])
     db.flush()
     db.add(source)
@@ -927,14 +887,7 @@ def _apply_run_timestamps(
     run_start: datetime,
     timezone_name: str,
 ) -> None:
-    """Give one freshly ingested corpus run the absolute clock its CSV lacks.
-
-    Corpus CSVs hold relative hours only, so the ingestion pipeline leaves
-    ``ts_utc`` NULL and falls back to the upload time for the run's boundaries.
-    Projecting the corpus anchor over the measurements makes the run's absolute
-    axis real, which is what Compare's absolute alignment and event anchoring
-    read, and restates the boundaries from that same anchor.
-    """
+    """Stamp a freshly ingested corpus run's measurements and boundaries from its corpus anchor."""
     apply_measurement_timestamps(
         db,
         run_id=run.id,
@@ -1013,8 +966,7 @@ def _create_samples_and_assays(
         return
     parsed = CSVProcessor(db=db, require_db=False).parse_to_raw(str(csv_path))
     if not parsed.get("success"):
-        # The pipeline already parsed and ingested this CSV; a failure here means
-        # the run would commit with measurements but no assays. Abort the load.
+        # The CSV already ingested; continuing would commit the run with measurements but no assays.
         raise RuntimeError(f"assay parse failed for {csv_path.name}: {parsed.get('error')}")
     resolver = MetricResolver(db)
     metric_by_column = {
@@ -1043,7 +995,6 @@ def _create_samples_and_assays(
             sample_by_time[time_h] = sample
         metric = metric_by_column[record["column_name"]]
         if metric is None:
-            # Unresolved here means the corpus and seeded metric catalog drifted.
             print(f"warning: unresolved assay metric {record['column_name']!r} for run {run.name}")
             continue
         assay_results.append(

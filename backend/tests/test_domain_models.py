@@ -23,13 +23,11 @@ class TestExperimentModel:
     """Tests for Experiment model."""
 
     def test_experiment_creation_minimal(self):
-        """Should create experiment with minimal required fields."""
         exp = Experiment(name="Test Experiment")
         assert exp.name == "Test Experiment"
         assert exp.status is None
 
     def test_experiment_creation_full(self):
-        """Should create experiment with all fields."""
         exp = Experiment(
             name="Full Experiment",
             description="A detailed description",
@@ -48,13 +46,11 @@ class TestRunModel:
     """Tests for Run model."""
 
     def test_run_creation_minimal(self):
-        """Should create run with minimal required fields."""
         run = Run(name="Test Run")
         assert run.name == "Test Run"
         assert run.status is None
 
     def test_run_creation_full(self):
-        """Should create run with all fields."""
         now = datetime.now(timezone.utc)
         run = Run(
             name="Full Run",
@@ -72,7 +68,6 @@ class TestRunModel:
         assert run.run_metadata["source_file"] == "test.csv"
 
     def test_data_revision_schema_contract(self):
-        """The model preserves the database-owned monotonic counter contract."""
         column = Run.__table__.c.data_revision
         constraint = next(
             item
@@ -91,7 +86,6 @@ class TestRunEventModel:
     """Tests for RunEvent model."""
 
     def test_run_event_creation(self):
-        """Should create run event with required fields."""
         run_id = uuid4()
         now = datetime.now(timezone.utc)
         event = RunEvent(
@@ -106,7 +100,6 @@ class TestRunEventModel:
         assert event.time_source == "manual"
 
     def test_run_event_with_raw_timestamp(self):
-        """Should store raw timestamp string for provenance."""
         run_id = uuid4()
         now = datetime.now(timezone.utc)
         event = RunEvent(
@@ -125,7 +118,6 @@ class TestProcessPhaseModel:
     """Tests for process phase intervals."""
 
     def test_process_phase_creation_with_event_and_time_anchors(self):
-        """Should create a phase linked to run events and relative time."""
         phase = ProcessPhase(
             run_id=uuid4(),
             phase_type="feed",
@@ -147,7 +139,6 @@ class TestDataSourceModel:
     """Tests for DataSource model."""
 
     def test_data_source_creation(self):
-        """Should create data source with required fields."""
         run_id = uuid4()
         file_id = uuid4()
         now = datetime.now(timezone.utc)
@@ -165,7 +156,6 @@ class TestDataSourceModel:
         assert ds.checksum == "abc123def456"
 
     def test_data_source_types(self):
-        """Should support various source types."""
         valid_types = ["csv_upload", "api_import", "historian", "lims"]
         run_id = uuid4()
         for source_type in valid_types:
@@ -182,7 +172,6 @@ class TestAuditLogModel:
     """Tests for AuditLog model."""
 
     def test_audit_log_creation(self):
-        """Should create audit log with required fields."""
         log = AuditLog(
             actor="test_user",
             action="create",
@@ -195,7 +184,6 @@ class TestAuditLogModel:
         assert log.target_id == "123"
 
     def test_audit_log_with_json_snapshots(self):
-        """Should store before/after JSON snapshots."""
         log = AuditLog(
             actor="admin",
             action="update",
@@ -208,7 +196,6 @@ class TestAuditLogModel:
         assert log.after_json["value"] == 15.0
 
     def test_audit_log_with_request_context(self):
-        """Should store request context information."""
         log = AuditLog(
             actor="api_user",
             action="delete",
@@ -226,7 +213,6 @@ class TestRunMetricModel:
     """Tests for run-level scalar metrics."""
 
     def test_run_metric_creation(self):
-        """Should create a scalar metric bound to a run."""
         run_metric = RunMetric(
             run_id=uuid4(),
             measurement_type_id=uuid4(),
@@ -241,7 +227,6 @@ class TestMeasurementTimeFields:
     """Tests for Measurement time provenance fields."""
 
     def test_measurement_with_time_provenance(self):
-        """Should create measurement with all time provenance fields."""
         now = datetime.now(timezone.utc)
         measurement = Measurement(
             file_id=uuid4(),
@@ -261,7 +246,6 @@ class TestMeasurementTimeFields:
         assert measurement.timezone == "UTC"
 
     def test_measurement_legacy_mode(self):
-        """Should support legacy mode with only time_hours."""
         measurement = Measurement(
             file_id=uuid4(),
             measurement_type_id=uuid4(),
@@ -276,7 +260,6 @@ class TestMeasurementTimeFields:
         assert measurement.time_source == "unknown"
 
     def test_measurement_time_source_default(self):
-        """Time source should default to export for CSV uploads."""
         measurement = Measurement(
             file_id=uuid4(),
             measurement_type_id=uuid4(),
@@ -291,7 +274,6 @@ class TestSampleModel:
     """Tests for offline sample records."""
 
     def test_sample_creation_with_time_and_source_provenance(self):
-        """Should create a sample linked to a run with source metadata."""
         now = datetime.now(timezone.utc)
         sample = Sample(
             run_id=uuid4(),
@@ -320,7 +302,6 @@ class TestAssayResultModel:
     """Tests for offline assay results."""
 
     def test_assay_result_links_sample_metric_unit_and_measurement_lineage(self):
-        """Should create an assay result with metric-version lineage."""
         result = AssayResult(
             sample_id=uuid4(),
             run_id=uuid4(),
@@ -352,7 +333,6 @@ class TestAssayResultModel:
         assert result.validation_flags[0]["rule"] == "below_loq"
 
     def test_assay_result_validates_quality(self):
-        """Should reject values outside the locked quality vocabulary."""
         result = AssayResult(
             sample_id=uuid4(),
             run_id=uuid4(),

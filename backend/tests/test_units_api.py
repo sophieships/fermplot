@@ -198,7 +198,6 @@ def test_update_unit_rejects_cross_type_base_unit_chain():
 
 
 def test_update_unit_rejects_indirect_cycle_through_chain():
-    # unit -> middle -> unit would form a cycle once the new edge is added.
     unit = _make_unit("A", name="A")
     middle = _make_unit("B", name="B", base_unit_id=unit.id, base_unit=unit)
 
@@ -259,7 +258,6 @@ def test_update_unit_rejects_preexisting_cycle_in_base_chain():
 
 def test_update_unit_rejects_orphaned_base_unit_in_chain():
     target = _make_unit("A", name="A")
-    # base_unit_id is set on the chain link, but the related row is missing.
     broken = _make_unit("B", name="B", base_unit_id=uuid4())
     broken.base_unit = None
 
@@ -312,7 +310,6 @@ def test_update_unit_returns_404_for_missing_base_unit():
 
 def test_update_unit_requires_factor_when_base_unit_set():
     base = _make_unit("°C", name="Celsius")
-    # Pre-existing base_unit_id with conversion_factor cleared to None must 422.
     unit = _make_unit("°F", name="Fahrenheit", base_unit_id=base.id, base_unit=base)
 
     db = MagicMock()

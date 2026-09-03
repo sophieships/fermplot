@@ -77,7 +77,6 @@ def _mutation_response(db: Session, action: CurationAction) -> CurationMutationR
     metadata = action.audit_target_metadata or {}
     raw_run_ids = metadata.get("changed_run_ids")
     if raw_run_ids is None:
-        # Remap actions reprocess one source and already carry its authoritative run IDs.
         raw_run_ids = metadata.get("run_ids", [])
     run_ids = [UUID(str(run_id)) for run_id in raw_run_ids]
     revisions = bump_run_data_revisions(

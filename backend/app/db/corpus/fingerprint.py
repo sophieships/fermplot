@@ -1,10 +1,4 @@
-"""Canonical fingerprints over manifest entries.
-
-The generator stamps these values into a manifest and the loader recomputes
-them before it writes anything, so both sides must agree byte for byte. They
-live here, in the shipped package, because only the loader half ships in the
-production image.
-"""
+"""Canonical fingerprints over manifest entries, computed by both the generator and the loader."""
 
 from __future__ import annotations
 
@@ -21,10 +15,7 @@ def sha256_json(payload: object) -> str:
 
 
 def manifest_fingerprint_payload(manifest: SyntheticRunManifest) -> dict[str, object]:
-    """Return the entry payload the corpus-level fingerprint is taken over.
-
-    ``corpus_fingerprint`` is excluded because it is the value being derived.
-    """
+    """Return the entry payload the corpus fingerprint covers, minus ``corpus_fingerprint``."""
     return manifest.model_dump(exclude={"corpus_fingerprint"})
 
 
