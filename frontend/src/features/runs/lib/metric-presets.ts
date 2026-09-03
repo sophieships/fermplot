@@ -1,19 +1,6 @@
-/**
- * The metric presets the Data tab opens on, and the rule for resolving one against a run.
- *
- * A preset is a **curated list of metric identities**, not a query over a family field.
- * The metrics reference has no such field — `measurement_category` says how a number was
- * obtained (`process_variable`, `offline_assay`, `calculated`, `derived`), not what part
- * of the process it describes — and the lists cut across it anyway: Growth wants titer,
- * which is a product metric, beside viable cell density and viability.
- *
- * So the lists are written down here, by metric code
- * (`docs/contracts/metric-identity.md`), and a member the run does not carry is simply
- * skipped. A run that maps three of Growth's six gets three panels; a run that maps none
- * of them falls back to its first few metrics rather than to an empty grid.
- */
+// A preset is a list of metric codes (`docs/contracts/metric-identity.md`), not a query
+// over `measurement_category`: Growth wants titer, a product metric, beside VCD.
 
-/** Every preset id, in the order the segmented control shows them. */
 export const METRIC_PRESET_IDS = [
   'growth',
   'metabolites',
@@ -24,22 +11,13 @@ export const METRIC_PRESET_IDS = [
 
 export type MetricPresetId = (typeof METRIC_PRESET_IDS)[number];
 
-/** The preset the Data tab opens on. Never "show everything" — that is what it replaced. */
 export const DEFAULT_METRIC_PRESET: MetricPresetId = 'growth';
 
-/**
- * The most panels one grid draws.
- *
- * Twelve is four rows of three at 1440: past that a reader is scrolling a wall of charts
- * rather than reading a figure, and a linked cursor stops meaning anything because most of
- * the panels it moves on are off screen.
- */
 export const MAX_PLOTTED_METRICS = 12;
 
 export interface MetricPreset {
   id: MetricPresetId;
   label: string;
-  /** Metric codes, in the order their panels appear. */
   members: readonly string[];
 }
 
@@ -47,8 +25,6 @@ export const METRIC_PRESETS: readonly MetricPreset[] = [
   {
     id: 'growth',
     label: 'Growth',
-    // The design's four first — viable cell density, viability, titer, IVCD — then the two
-    // biomass proxies a run without cell counting carries instead.
     members: [
       'viable_cell_density',
       'viability_percent',
@@ -73,8 +49,7 @@ export const METRIC_PRESETS: readonly MetricPreset[] = [
     label: 'Gases',
     members: ['our', 'cer', 'co2_percent', 'o2_percent', 'airflow_lpm'],
   },
-  // Not a list: Custom is what the control reads when the chips no longer match any
-  // preset, so it is never something a reader selects into.
+  // Custom has no members: it is what the control reads when the chips match no preset.
   { id: 'custom', label: 'Custom', members: [] },
 ];
 
@@ -84,18 +59,10 @@ export function metricPreset(id: MetricPresetId): MetricPreset {
   return preset;
 }
 
-/** The preset id named in `?preset=`, or the default for anything else. */
 export function parseMetricPreset(value: string | null): MetricPresetId {
   return METRIC_PRESET_IDS.find((id) => id === value) ?? DEFAULT_METRIC_PRESET;
 }
 
-/**
- * The preset's members this run actually carries, in preset order, capped.
- *
- * Order is the preset's and not the run's, because the panel order is also the colour
- * order: the same preset on two runs should put the same metric in the same slot wherever
- * both runs carry it.
- */
 export function resolvePreset(
   id: MetricPresetId,
   availableCodes: readonly string[]
@@ -106,13 +73,6 @@ export function resolvePreset(
     .slice(0, MAX_PLOTTED_METRICS);
 }
 
-/**
- * What to plot when the URL names no metrics: the preset, or a fallback.
- *
- * A run of process variables alone resolves Growth to nothing, and an empty grid under a
- * selected preset reads as a failure rather than as "this run has no growth metrics". Its
- * first few metrics are at least a figure, and the chips say which.
- */
 export function defaultSelection(
   id: MetricPresetId,
   availableCodes: readonly string[]
@@ -122,16 +82,10 @@ export function defaultSelection(
   return availableCodes.slice(0, DEFAULT_FALLBACK_PANELS);
 }
 
-/** How many panels a run with nothing in the chosen preset falls back to. */
 export const DEFAULT_FALLBACK_PANELS = 4;
 
-/**
- * The preset a selection reads as: the one it matches exactly, or Custom.
- *
- * Set equality against the *resolved* preset, not against its written members: a run that
- * carries three of Growth's six is showing Growth, and calling that Custom would tell the
- * reader they had changed something they had not.
- */
+// Equality against the resolved preset, not its written members: a run carrying three of
+// Growth's six is showing Growth.
 export function presetForSelection(
   selection: readonly string[],
   availableCodes: readonly string[]

@@ -78,8 +78,6 @@ describe('PageHeader', () => {
   });
 
   it('counts cta Buttons by element type, not by a class or a label', () => {
-    // A button from somewhere else that happens to spell "cta", and a real Button whose
-    // variant is not cta: neither is the orange action the rule is about.
     render(
       <PageHeader
         title="Runs"

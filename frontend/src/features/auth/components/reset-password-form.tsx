@@ -21,7 +21,6 @@ const COPY: SetPasswordCopy = {
 const previewReset = (token: string) => authAPI.passwordResetPreview(token);
 const resetPassword = (input: { token: string; password: string }) => authAPI.resetPassword(input);
 
-/** The reset-password card: a reset token in, a replacement password and a session out. */
 export function ResetPasswordForm(): React.ReactElement {
   return (
     <SetPasswordForm

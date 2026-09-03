@@ -3,9 +3,7 @@ import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// The chart component is imported below only for the echarts.use() call it makes
-// at module load, which is what these options are checked against. Standing in
-// for the React wrapper keeps that import off happy-dom's unpaintable canvas.
+// Mocked: happy-dom cannot paint a canvas. The chart import is only for its echarts.use().
 vi.mock('echarts-for-react/lib/core', () => ({
   default: () => <div data-testid="run-time-series-chart" />,
 }));
@@ -34,31 +32,21 @@ import {
   syntheticRuns,
 } from './fixtures/synthetic-runs';
 
-// SVG rather than canvas because happy-dom cannot paint a 2d context. As in
-// src/components/dashboard/__tests__/usage-chart.test.tsx, this only proves
-// anything while vitest gives the file its own module registry -- echarts.use()
-// is process-wide, and other chart modules register supersets of this one.
+// SVG: happy-dom cannot paint a 2d context. echarts.use() is process-wide, so these
+// assertions only hold while vitest gives this file its own module registry.
 echarts.use([SVGRenderer]);
 
-/** Default width for the SVG renders here, so name positions can be compared to it. */
 const RENDER_WIDTH = 1200;
 
-/**
- * The two canvas heights the chart is actually given, read out of the class pair
- * it is sized by rather than copied from it -- the point of that shared constant
- * is that nothing keeps a stale copy, and the geometry below is only worth
- * anything at the heights the chart really uses.
- */
+/** A height read out of `RUN_CHART_HEIGHT_CLASS`, so this file cannot hold a stale copy. */
 function heightFromClass(pattern: RegExp): number {
   const match = pattern.exec(RUN_CHART_HEIGHT_CLASS);
   if (!match) throw new Error(`no height matching ${pattern} in ${RUN_CHART_HEIGHT_CLASS}`);
   return Number(match[1]);
 }
 
-/** The height above `md`, and the default for the SVG renders here. */
 const RENDER_HEIGHT = heightFromClass(/(?:^|\s)h-\[(\d+)px\]/);
 
-/** The height below `md`. */
 const PHONE_HEIGHT = heightFromClass(/(?:^|\s)md:h-\[(\d+)px\]/);
 
 const charts: echarts.ECharts[] = [];
@@ -88,11 +76,8 @@ function lineSeries(option: RunTimeSeriesOption): RunTimeSeriesSeries[] {
   return option.series as RunTimeSeriesSeries[];
 }
 
-/**
- * ECharts reports each missing module once per process and never resets, so the
- * first setOption in this file is the only one that can observe the diagnostic.
- * Every render here must go through this helper or that first one goes unchecked.
- */
+// ECharts reports each missing module once per process, so the first setOption is the
+// only one that can observe it: every render here must go through this helper.
 function renderExpectingNoMissingModules(
   option: RunTimeSeriesOption,
   width = RENDER_WIDTH,
@@ -178,9 +163,6 @@ describe('buildRunTimeSeriesOption axes', () => {
 });
 
 describe('buildRunTimeSeriesOption grid', () => {
-  // A single axis carries a name too, so it gets the engine's margins rather
-  // than the old percentages -- but no gutter beyond the name reserve, which is
-  // what leaves its plot area essentially where it was.
   it('gives a single axis the name reserve and no gutter', () => {
     const expected = axisLayout(1200, [1]);
 
@@ -207,13 +189,8 @@ describe('buildRunTimeSeriesOption grid', () => {
   });
 });
 
-/**
- * Global x of every rotated Y-axis name in the rendered SVG.
- *
- * ECharts draws a `nameLocation: 'middle'` Y-axis name with a quarter-turn
- * matrix whose e/f components are its position on the canvas; the legend draws
- * the same strings upright, so the matrix is also what tells the two apart.
- */
+// ECharts draws a `nameLocation: 'middle'` y-axis name with a rotation matrix whose e/f
+// is its position; the legend draws the same strings upright, without one.
 function axisNameXs(container: HTMLElement): number[] {
   return [...container.querySelectorAll('text')]
     .map((text) => /^matrix\(0,-1,1,0,([-\d.]+),/.exec(text.getAttribute('transform') ?? ''))
@@ -226,35 +203,27 @@ interface MediaUnit {
   option: Record<string, unknown> & { legend: Record<string, unknown> };
 }
 
-/** The narrow unit and the query-less default that has to undo it. */
 function mediaUnits(option: RunTimeSeriesOption): [MediaUnit, MediaUnit] {
   const media = option.media as MediaUnit[];
   expect(media).toHaveLength(2);
   return [media[0], media[1]];
 }
 
-/** Every key path in an option fragment, e.g. `legend.textStyle.width`. */
 function keyPaths(value: unknown, prefix = ''): string[] {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return [prefix];
   const entries = Object.entries(value);
-  // An empty object is a leaf here, not nothing: flat-mapping it away would let
-  // one unit declare `legend: { tooltip: {} }` against the other's nothing and
-  // still compare equal.
+  // An empty object is a leaf, or `legend: { tooltip: {} }` would compare equal to nothing.
   if (entries.length === 0) return [prefix];
   return entries.flatMap(([key, nested]) => keyPaths(nested, prefix ? `${prefix}.${key}` : key));
 }
 
-/** The legend as ECharts holds it after every media unit has been merged in. */
 function legendOf(chart: echarts.ECharts): Record<string, unknown> {
   const legend = (chart.getOption() as { legend: Record<string, unknown>[] }).legend[0];
-  // Which series the user has clicked off is state, not layout, and the two
-  // charts compared here have not been clicked.
   const { selected, ...rest } = legend;
   void selected;
   return rest;
 }
 
-/** Vertical centre of the x-axis name, in px from the canvas top. */
 function xAxisNameCenterY(container: HTMLElement): number {
   const node = [...container.querySelectorAll('text')].find(
     (text) => text.textContent === 'Time (h)'
@@ -266,26 +235,12 @@ function xAxisNameCenterY(container: HTMLElement): number {
   return Number(match[1]);
 }
 
-/**
- * Distance from the canvas bottom to the top of a horizontal zoom slider: 30px
- * of filler, a 7px edge gap and a 7px brush handle
- * (`echarts/lib/component/dataZoom/SliderZoomView.js:60-63,145-151`).
- */
+// 30px filler, 7px edge gap, 7px brush handle (`dataZoom/SliderZoomView.js:60-63,145-151`).
 const SLIDER_TOP_FROM_BOTTOM_PX = 44;
 
-/** Half the x-axis name's glyph box, so the assertion is about its lowest pixel. */
 const NAME_HALF_HEIGHT_PX = 6;
 
-// The band below the plot holds the x-axis labels, the axis name and the zoom
-// slider, and the slider is pinned to the canvas bottom while the name is pushed
-// down by the band. A percentage band shrank with the canvas: at the 300px this
-// chart uses on a phone, `'15%'` drew "Time (h)" 15px inside the slider's frame,
-// illegible on top of the zoom control. Only the rendered geometry shows it --
-// the option looks the same at both heights.
 describe('buildRunTimeSeriesOption bottom band', () => {
-  // Both rows render at 390px wide: the clearance is width-invariant -- both the
-  // slider and the name are anchored to the canvas bottom -- so the height is the
-  // only variable worth crossing.
   it.each([
     ['a phone-height canvas', PHONE_HEIGHT],
     ['a desktop-height canvas', RENDER_HEIGHT],
@@ -301,9 +256,6 @@ describe('buildRunTimeSeriesOption bottom band', () => {
     );
   });
 
-  // Bounded from above as well, because clearing the slider is trivially
-  // satisfiable by reserving the whole canvas: a band of 200 passes the row above
-  // on a phone and leaves a 50px plot.
   it('leaves the plot most of the phone canvas', () => {
     const { bottom, top } = optionFor(fourUnitRun, { width: 390 }).grid as {
       bottom: number;
@@ -313,8 +265,6 @@ describe('buildRunTimeSeriesOption bottom band', () => {
     expect(PHONE_HEIGHT - bottom - top).toBeGreaterThan(PHONE_HEIGHT / 2);
   });
 
-  // The export is a figure, not a control: it draws no slider, so it does not pay
-  // for one. `export-run-chart.test.ts` pins the rendered consequence.
   it('drops the slider band when the slider is not drawn', () => {
     const grid = buildRunTimeSeriesOption(
       fourUnitRun,
@@ -336,8 +286,6 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
       textStyle: { width: 120, overflow: 'truncate' },
       tooltip: { show: true },
     });
-    // No query: this one is the media default, applied whenever the narrow
-    // query does not match, which is what puts the whole labels back.
     expect(wide.query).toBeUndefined();
     expect(wide.option.legend).toMatchObject({
       textStyle: { width: undefined, overflow: 'none' },
@@ -345,10 +293,6 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
     });
   });
 
-  // A media unit is merged when its query starts matching and is not re-applied
-  // by a later setOption, so anything the theme decides has to stay out of them:
-  // a colour set here survived a toggle to light in the dark theme's foreground
-  // until the page was reloaded.
   it('leaves colour to the legend itself, which every rebuild replaces', () => {
     const option = optionFor(fourUnitRun);
     const [narrow, wide] = mediaUnits(option);
@@ -358,28 +302,14 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
     expect(option.legend).toMatchObject({ textStyle: { color: TEST_CHART_THEME.foreground } });
   });
 
-  // ECharts merges a matching media unit into the current option and never
-  // unmerges it, so a key only the narrow unit sets stays set after the canvas
-  // widens. Compared over the whole unit and to any depth, not over `legend` and
-  // one level: `tooltip.confine` was set narrow-only and survived a comparison
-  // that stopped a level short, and the next such key may not be in `legend` at
-  // all.
   it('gives the default every key path the narrow unit sets', () => {
     const [narrow, wide] = mediaUnits(optionFor(fourUnitRun));
 
     expect(keyPaths(narrow.option).sort()).toEqual(keyPaths(wide.option).sort());
   });
 
-  // The key-path comparison above is a proxy; this is the thing itself. ECharts
-  // applies the units, so only a real chart can show a narrow override surviving
-  // a widen.
-  //
-  // `NARROW_LEGEND_MAX_WIDTH_PX + 0.5` is the row that earns the query-less
-  // default. A second unit queried `minWidth: cutoff + 1` reverses a widen to
-  // 1200 just as well, and matches nothing at 600.5 -- where ECharts finds no
-  // default, applies nothing, and the truncation from the narrow unit simply
-  // stays. Fractional canvas widths are ordinary: browser zoom, a fractional
-  // `devicePixelRatio`, a dragged split.
+  // The `+ 0.5` row is the one a `minWidth: cutoff + 1` unit would miss: ECharts then
+  // applies nothing and the narrow truncation stays.
   it.each([
     ['a wide canvas', 1200],
     ['a canvas half a pixel past the cutoff', 600.5],
@@ -395,11 +325,6 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
   });
 });
 
-// The ported domains are figure fractions and neither Plotly nor ECharts
-// reserves room for an axis name, so before AXIS_NAME_ROOM_PX these rendered at
-// x=-17 (y1, at every axis count) and, on a 1200px canvas, at x=1230 for a
-// two-unit run and x=1205 for a three-unit one. Nothing in the option shows
-// that; only the rendered geometry does.
 describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
   it.each([2, 3, 4])('keeps every axis name inside a 1200px canvas with %i axes', (axisCount) => {
     const data = { ...fourUnitRun, variables: fourUnitRun.variables.slice(0, axisCount) };
@@ -414,10 +339,6 @@ describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
   });
 });
 
-// The single-axis branch kept the old '3%' margin, which was fine until the
-// axis gained a name: measured, that name clipped from about 800px down and sat
-// fully off-canvas below about 560px. A one-unit run is the common case, and
-// the chart's container is a full-width tab panel.
 describe('buildRunTimeSeriesOption single-axis names stay on the canvas', () => {
   it.each([320, 560, 800, 1200])('keeps the axis name inside a %ipx canvas', (width) => {
     const container = renderExpectingNoMissingModules(optionFor(singleUnitRun, { width }), width);
@@ -438,9 +359,6 @@ describe('buildRunTimeSeriesOption rendering', () => {
     expect(container.querySelectorAll('path').length).toBeGreaterThan(0);
   });
 
-  // #466: the data tab's Export menu is the only export path for the run chart. The toolbox's
-  // own save button wrote a canvas PNG at the on-screen size and theme, which is
-  // a different figure from the one the menu produces.
   it('leaves image saving to the export menu', () => {
     const toolbox = optionFor(fourUnitRun).toolbox as ToolboxComponentOption;
 
@@ -450,8 +368,6 @@ describe('buildRunTimeSeriesOption rendering', () => {
     });
   });
 
-  // The builder is pure in the theme, which is what lets the toggle recolour a
-  // mounted chart: nothing here reads the document.
   it('takes its axis colours from the theme it is handed', () => {
     const dark = optionFor(fourUnitRun, { theme: TEST_DARK_CHART_THEME });
 
@@ -465,9 +381,6 @@ describe('buildRunTimeSeriesOption rendering', () => {
 });
 
 describe('buildRunTimeSeriesOption hidden variables', () => {
-  // The series builder has always filtered `hidden`; an axis left behind would
-  // draw nothing and still claim gutter. (Filtering the `yAxis` list alone --
-  // rather than the layout both halves read -- is what would mis-index.)
   it('drops an axis whose every variable is hidden', () => {
     const layout = defaultAxisAssignment(fourUnitRun.variables);
     const option = buildRunTimeSeriesOption(
@@ -484,8 +397,7 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     expect(lineSeries(option).map((entry) => entry.yAxisIndex)).toEqual([0, 1, 2]);
   });
 
-  // Needs two variables on one axis *and* a second axis, or the single-axis
-  // branch serves the neutral colour and the assertion proves nothing.
+  // Needs a second axis, or the single-axis branch serves the neutral colour.
   it('colours an axis after the first variable still drawn on it', () => {
     const sharedAxis: RunDataResponse = {
       ...fourUnitRun,
@@ -506,16 +418,12 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
       { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
     );
 
-    // Colours stay indexed off data.variables, so CO2 keeps the second colour
-    // rather than inheriting the hidden DO's first one.
     expect(yAxes(option)[0].axisLine).toMatchObject({
       lineStyle: { color: TEST_CHART_THEME.series[1] },
     });
     expect(yAxes(option)[0].name).toBe('Off-gas CO2 (%)');
   });
 
-  // Losing axis 1 must not leave every survivor on the right: placement follows
-  // the drawn order, not the id the axis was stored under.
   it('re-anchors the first surviving axis on the left', () => {
     const layout = defaultAxisAssignment(fourUnitRun.variables);
     const option = buildRunTimeSeriesOption(
@@ -530,8 +438,6 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     );
   });
 
-  // Filtering introduced the only way to reach an empty axis array, which
-  // ECharts throws on rather than rendering.
   it('keeps the stored axes when every variable is hidden', () => {
     const layout = defaultAxisAssignment(fourUnitRun.variables);
     const option = buildRunTimeSeriesOption(
@@ -547,9 +453,6 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
 });
 
 describe('buildRunTimeSeriesOption axis colours', () => {
-  // colorByVariable is indexed off data.variables and must stay in lockstep
-  // with the series builder's colors[i % colors.length]; asserting both sides
-  // against each other is what makes a drift between them visible.
   it('takes each axis line colour from the first series drawn on it', () => {
     const option = optionFor(fourUnitRun, { width: RENDER_WIDTH });
     const seriesColors = lineSeries(option).map((entry) => entry.itemStyle.color);
@@ -560,8 +463,6 @@ describe('buildRunTimeSeriesOption axis colours', () => {
     );
   });
 
-  // With one axis there is nothing to tell apart, so the axis keeps the neutral
-  // theme colour it had before this branch.
   it('leaves a single axis the neutral theme colour', () => {
     expect(yAxes(optionFor(singleUnitRun))[0].axisLine).toMatchObject({
       lineStyle: { color: TEST_CHART_THEME.axis },
@@ -569,9 +470,6 @@ describe('buildRunTimeSeriesOption axis colours', () => {
   });
 });
 
-// AC1's second half. What must not move for a one-unit run, and the two things
-// that deliberately do: the axis gains a name, and series under the legacy
-// 50-point cutoff gain markers where the old code hardcoded showSymbol: false.
 describe('buildRunTimeSeriesOption single-unit runs', () => {
   it('keeps one left-hand axis at no offset', () => {
     const [axis, ...rest] = yAxes(optionFor(singleUnitRun, { width: RENDER_WIDTH }));
@@ -589,12 +487,8 @@ describe('buildRunTimeSeriesOption single-unit runs', () => {
   });
 });
 
-/**
- * The numbers on the left-hand value axis of a rendered chart.
- *
- * ECharts right-aligns a left-hand axis's tick labels and centres the x axis's,
- * so `text-anchor` is what separates the two on a single-axis chart.
- */
+// ECharts right-aligns a left-hand axis's tick labels and centres the x axis's, so
+// `text-anchor` separates them.
 function leftAxisTickLabels(container: HTMLElement): number[] {
   return [...container.querySelectorAll('text')]
     .filter((text) => text.getAttribute('text-anchor') === 'end')
@@ -602,10 +496,6 @@ function leftAxisTickLabels(container: HTMLElement): number[] {
     .filter((value) => Number.isFinite(value));
 }
 
-// Rule 2. `type: 'value'` with no `scale` anchors the axis at zero, so a curve
-// living between 0.2 and 0.9 was drawn as a near-flat line across the top of the
-// plot -- every sample inside the extent, and none of them readable. Only the
-// rendered ticks show it; the option looks the same either way.
 describe('buildRunTimeSeriesOption value extents', () => {
   it('scales the axis to the data rather than to zero', () => {
     const container = renderExpectingNoMissingModules(optionFor(narrowBandRun, { width: 1200 }));
@@ -614,7 +504,6 @@ describe('buildRunTimeSeriesOption value extents', () => {
     expect(ticks.length).toBeGreaterThan(0);
     expect(Math.min(...ticks)).toBeLessThanOrEqual(0.2);
     expect(Math.max(...ticks)).toBeGreaterThanOrEqual(0.9);
-    // The zero anchor this replaces: it would have put a 0 tick on the axis.
     expect(ticks).not.toContain(0);
   });
 
@@ -626,8 +515,6 @@ describe('buildRunTimeSeriesOption value extents', () => {
   });
 });
 
-// Rule 1. A monotone spline through decimated process data invents readings
-// between the samples, and an ease-in shows values the run never had.
 describe('buildRunTimeSeriesOption honesty', () => {
   it('never smooths a series, never bridges a null and never animates', () => {
     const option = optionFor(fourUnitRun, { width: 1200 });
@@ -679,7 +566,6 @@ describe('formatRunTooltip', () => {
     expect(html).toContain(`Dissolved Oxygen (%): ${NO_VALUE}`);
   });
 
-  // A series is named after a metric's display name, which is workspace data.
   it('escapes a series name', () => {
     const html = formatRunTooltip(
       [{ axisValue: 0, seriesName: '<img src=x onerror=alert(1)>', value: [0, 1] }],
@@ -691,7 +577,6 @@ describe('formatRunTooltip', () => {
   });
 });
 
-/** Every dashed path drawn in the event colour, i.e. rule 6's verticals. */
 function eventPaths(container: HTMLElement): SVGPathElement[] {
   return [...container.querySelectorAll('path')].filter(
     (path) =>
@@ -700,10 +585,6 @@ function eventPaths(container: HTMLElement): SVGPathElement[] {
   );
 }
 
-/**
- * The numeric text in the SVG, which on this chart is exactly the axis tick
- * labels -- axis names, legend entries and event labels are all words.
- */
 function tickLabels(container: HTMLElement): string[] {
   return [...container.querySelectorAll('text')]
     .map((text) => text.textContent ?? '')
@@ -714,18 +595,15 @@ const FOUR_EVENTS: RunEventSummary[] = ['inoculation', 'feed_start', 'induction'
   (event_type, index) => ({
     id: `e${index}`,
     event_type,
-    // fourUnitRun spans t = 0..3 h, so one event lands on each hour.
     event_ts_utc: `2026-01-01T0${index}:00:00Z`,
     time_source: 'synthetic' as const,
     created_at: '2026-01-01T00:00:00Z',
   })
 );
 
-/** What those types read as on the chart: the marker humanises the wire code. */
 const FOUR_EVENT_LABELS = ['Inoculation', 'Feed start', 'Induction', 'Harvest'];
 
-// The markLine component has to be registered where the chart is mounted or
-// ECharts drops the markers with a console note and draws the rest.
+// Without MarkLineComponent registered, ECharts drops the markers with a console note.
 describe('buildRunTimeSeriesOption event markers render', () => {
   function optionWithEvents(events: RunEventSummary[]): RunTimeSeriesOption {
     return buildRunTimeSeriesOption(fourUnitRun, defaultAxisAssignment(fourUnitRun.variables), {
@@ -740,7 +618,6 @@ describe('buildRunTimeSeriesOption event markers render', () => {
     const container = renderExpectingNoMissingModules(optionWithEvents([FOUR_EVENTS[2]]));
 
     expect(container.textContent).toContain('Induction');
-    // Rule 6's colour, drawn as a dash pattern rather than a solid rule.
     expect(eventPaths(container).length).toBeGreaterThan(0);
   });
 
@@ -751,10 +628,6 @@ describe('buildRunTimeSeriesOption event markers render', () => {
     for (const label of FOUR_EVENT_LABELS) expect(container.textContent).toContain(label);
   });
 
-  // The defect this replaced: the markLine hung on `series[0]`, and the ECharts
-  // legend hides a series without rebuilding the option, so muting the first
-  // variable took every event marker with it. Its own series is unaffected --
-  // and the legend cannot switch it off, because it has no entry there.
   it('keeps the markers when the first variable is hidden from the legend', () => {
     const option = optionWithEvents(FOUR_EVENTS);
     const firstName = (option.legend as { data: string[] }).data[0];
@@ -767,9 +640,6 @@ describe('buildRunTimeSeriesOption event markers render', () => {
     for (const label of FOUR_EVENT_LABELS) expect(container.textContent).toContain(label);
   });
 
-  // The annotation series is bound to y axis 0 so its markLine has a cartesian
-  // system to resolve against. It carries no data, and an empty series must not
-  // drag that axis' extent -- rule 2 is about what the axis contains.
   it('leaves every axis extent exactly where it was without the events', () => {
     const withEvents = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
     const without = renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: RENDER_WIDTH }));

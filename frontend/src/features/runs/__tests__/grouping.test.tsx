@@ -19,9 +19,7 @@ describe('Grouping Functionality', () => {
   let mockOnSelectionChange: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    // Generate runs with diverse properties for grouping
     mockRuns = generateTestRuns(12);
-    // Override some properties to ensure diverse grouping
     mockRuns[0].experimentId = 'exp-a';
     mockRuns[1].experimentId = 'exp-a';
     mockRuns[2].experimentId = 'exp-b';
@@ -43,26 +41,18 @@ describe('Grouping Functionality', () => {
         />
       );
 
-      // Every group starts open: a grouped list whose groups are all shut shows the
-      // reader a list of headings where they asked for their runs.
       expect(screen.getAllByRole('button', { expanded: true }).length).toBeGreaterThan(0);
       expect(dataRows()).toHaveLength(6);
 
-      // Test that grouping transformation works
       const expandedGroups = new Set<string>();
       const groupedData = groupByExperiment(mockRuns.slice(0, 6), expandedGroups);
 
-      // Should have group headers for experiments
       const groupHeaders = groupedData.filter((row) => row.rowType === 'group');
       expect(groupHeaders.length).toBeGreaterThan(0);
 
-      // Groups should be collapsed by default (no data rows visible)
       expect(groupedData.filter((row) => row.rowType === 'data')).toHaveLength(0);
     });
 
-    // The grouped table is the only consumer of `experimentNames`, so this renders through
-    // it: asserting on `groupByExperiment` alone would still pass if the table stopped
-    // forwarding the map at all.
     it('renders resolved experiment names in the group headers', async () => {
       const named = 'ffffffff-1111-4222-8333-444444444444';
       const unnamed = 'aaaaaaaa-2222-4333-8444-555555555555';
@@ -84,8 +74,6 @@ describe('Grouping Functionality', () => {
       expect(screen.queryByText(named)).toBeNull();
     });
 
-    // The header used to print the group key, which is a UUID. It now prints the name when
-    // the caller resolved one, and never the whole id.
     it('labels experiment headers with names and falls back to an id prefix', () => {
       const first = 'ffffffff-1111-4222-8333-444444444444';
       const second = 'aaaaaaaa-2222-4333-8444-555555555555';
@@ -119,12 +107,10 @@ describe('Grouping Functionality', () => {
       const expandedGroups = new Set<string>();
       const testRuns = mockRuns.slice(0, 4);
 
-      // Initially collapsed
       let groupedData = groupByExperiment(testRuns, expandedGroups);
       let dataRows = groupedData.filter((row) => row.rowType === 'data');
       expect(dataRows.length).toBe(0);
 
-      // Expand first group
       const firstGroup = groupedData.find((row) => row.rowType === 'group');
       expect(firstGroup).toBeDefined();
 
@@ -167,16 +153,13 @@ describe('Grouping Functionality', () => {
       const expandedGroups = new Set<string>();
       const testRuns = mockRuns.slice(0, 6);
 
-      // Test no grouping
       let result = groupData(testRuns, 'none', expandedGroups);
       expect(result.every((row) => row.rowType === 'data')).toBe(true);
       expect(result.length).toBe(6);
 
-      // Test experiment grouping
       result = groupData(testRuns, 'experiment', expandedGroups);
       expect(result.some((row) => row.rowType === 'group')).toBe(true);
 
-      // Test program grouping
       result = groupData(testRuns, 'program', expandedGroups);
       expect(result.some((row) => row.rowType === 'group')).toBe(true);
     });
@@ -197,12 +180,10 @@ describe('Grouping Functionality', () => {
     it('should toggle group expansion correctly', () => {
       const expandedGroups = new Set(['group1', 'group2']);
 
-      // Toggle existing group (should remove)
       let result = toggleGroupExpansion(expandedGroups, 'group1');
       expect(result.has('group1')).toBe(false);
       expect(result.has('group2')).toBe(true);
 
-      // Toggle non-existing group (should add)
       result = toggleGroupExpansion(expandedGroups, 'group3');
       expect(result.has('group3')).toBe(true);
       expect(result.has('group1')).toBe(true);
@@ -215,7 +196,6 @@ describe('Grouping Functionality', () => {
 
       const allExpanded = expandAllGroups(groupedData);
 
-      // Should contain all group keys
       const groupKeys = groupedData
         .filter((row) => row.rowType === 'group')
         .map((row) => row.groupKey)
@@ -278,8 +258,6 @@ describe('Grouping Functionality', () => {
       expect(onToggle).toHaveBeenCalledWith('test-group');
     });
 
-    // The renderer this replaces put a bare <button> inside a `gridcell` with no expanded
-    // state at all, so a screen reader announced a control and could not say what it did.
     it('announces its expansion state and the rows it controls', () => {
       const { unmount } = renderWithProviders(
         <table>
@@ -326,8 +304,6 @@ describe('Grouping Functionality', () => {
       const [firstGroup] = screen.getAllByRole('button', { expanded: true });
       const shown = dataRows();
       expect(shown.length).toBeGreaterThan(0);
-      // The rows it shows live in the region it names, which is what makes the
-      // `aria-controls` claim true rather than decorative.
       const region = document.getElementById(firstGroup.getAttribute('aria-controls') ?? '');
       expect(region).not.toBeNull();
 
@@ -370,10 +346,8 @@ describe('Grouping Functionality', () => {
 
       const processingTime = endTime - startTime;
 
-      // Should process within reasonable time (less than 100ms)
       expect(processingTime).toBeLessThan(100);
 
-      // Should produce valid grouped structure
       expect(groupedData.length).toBeGreaterThan(0);
       expect(groupedData.some((row) => row.rowType === 'group')).toBe(true);
     });
@@ -391,12 +365,10 @@ describe('Grouping Functionality', () => {
       const singleRun = generateTestRuns(1);
       const expandedGroups = new Set<string>();
 
-      // Test with no grouping
       let result = groupData(singleRun, 'none', expandedGroups);
       expect(result.length).toBe(1);
       expect(result[0].rowType).toBe('data');
 
-      // Test with grouping
       result = groupData(singleRun, 'experiment', expandedGroups);
       expect(result.length).toBe(1); // One group header, no data rows (collapsed)
       expect(result[0].rowType).toBe('group');
@@ -404,7 +376,6 @@ describe('Grouping Functionality', () => {
 
     it('should handle runs with same grouping values', () => {
       const identicalRuns = generateTestRuns(3);
-      // Make all runs have the same experiment
       identicalRuns.forEach((run) => {
         run.experimentId = 'same-experiment';
       });
@@ -412,7 +383,6 @@ describe('Grouping Functionality', () => {
       const expandedGroups = new Set<string>();
       const result = groupData(identicalRuns, 'experiment', expandedGroups);
 
-      // Should have one group header
       const groupHeaders = result.filter((row) => row.rowType === 'group');
       expect(groupHeaders.length).toBe(1);
       expect(groupHeaders[0].groupCount).toBe(3);
@@ -441,7 +411,6 @@ describe('Grouping Functionality', () => {
       );
 
       expect(dataRows()).toHaveLength(6);
-      // exp-a, exp-b and the two runs the beforeEach left on their generated experiments.
       expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(4);
     });
   });

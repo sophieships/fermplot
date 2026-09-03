@@ -6,26 +6,13 @@ import { metricNameWithoutUnit, type PlottableMetric } from '@/features/runs/lib
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 
-/**
- * Every metric this cohort carries, for the chip bar and the add-column picker.
- *
- * `POST /runs/compare` answers with a metric list *and* the series behind it, and the list
- * is all this needs — so the request asks for the smallest series the endpoint will send
- * (`max_points_per_series` bottoms out at 10). Without that, filling a picker would ship
- * every point of every metric of every run: seventeen metrics across six runs of the
- * corpus is a megabyte the reader never sees, fetched again on every cohort change.
- *
- * Category comes from the metrics reference, which is the only place that knows whether a
- * metric is an offline assay — a handful of points, drawn as markers and never decimated —
- * or a process variable.
- */
+// Only the metric list is needed, so the request asks for the smallest series the endpoint
+// sends (`max_points_per_series` floor 10); unfiltered, a cohort change fetched a megabyte.
 
-/** The endpoint's floor (`max_points_per_series: ge=10`), which is what makes this cheap. */
 const CATALOG_POINTS_PER_SERIES = 10;
 
 export interface CohortMetrics {
   metrics: PlottableMetric[];
-  /** Codes the reference files as offline assays: points, not curves. */
   offlineCodes: ReadonlySet<string>;
   loading: boolean;
 }
@@ -70,8 +57,7 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
         );
       } catch (error) {
         if (controller.signal.aborted) return;
-        // Quiet: the chip bar falls back to the metrics the comparison itself returned,
-        // and a picker that cannot be filled is not a reason to blank the charts.
+        // Quiet: the chip bar falls back to the metrics the comparison itself returned.
         logError(error, { operation: 'fetchCohortMetrics' });
         setMetrics([]);
       } finally {

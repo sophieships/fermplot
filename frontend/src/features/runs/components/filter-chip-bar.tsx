@@ -26,11 +26,9 @@ interface FilterChipBarProps {
   onFiltersChange: (patch: Partial<RunsFilterState>) => void;
   onClearAll: () => void;
   facets?: RunFacets;
-  /** The filtered experiment's name, when the list has fetched one. */
   experimentName?: string;
 }
 
-/** Which step of the builder the popover is showing. */
 type BuilderStep =
   | { name: 'attribute' }
   | { name: 'operator'; attribute: FilterAttribute }
@@ -38,27 +36,16 @@ type BuilderStep =
 
 const START_STEP: BuilderStep = { name: 'attribute' };
 
-/** The values a facet-backed attribute offers, as picker rows. */
 function facetItems(attribute: FilterAttribute, facets: RunFacets | undefined): PickerItem[] {
   if (!attribute.facet) return [];
   const buckets = facets?.[attribute.facet]?.buckets ?? [];
   return buckets.map((bucket) => ({
     id: String(bucket.value),
     label: attribute.unitSuffix ? `${bucket.value}${attribute.unitSuffix}` : String(bucket.value),
-    // The facet already counted the matches; saying so is what turns a list of values into
-    // a preview of what each one would do to the list.
     note: String(bucket.count),
   }));
 }
 
-/**
- * The applied filters, as removable chips, and the one way to add another.
- *
- * Replaces two dropdowns and a "More filters" popover whose contents vanished the moment it
- * closed: a filter you cannot see is a filter you cannot undo, and the list's own emptiness
- * was the only clue that one was on. Every chip reads `attribute · operator · value`, which
- * is also the order the builder asks for them in.
- */
 export function FilterChipBar({
   filters,
   onFiltersChange,
@@ -70,8 +57,8 @@ export function FilterChipBar({
   const [step, setStep] = useState<BuilderStep>(START_STEP);
   const chips = filterChips(filters, { experimentName });
 
-  // Only while the builder is actually asking for an experiment: the list is one request,
-  // and a "+ Filter" that never reaches this step must not cost it.
+  // Only at the experiment step: the list is one request, and a "+ Filter" that never
+  // reaches this step must not cost it.
   const atExperimentStep = step.name === 'value' && step.attribute.kind === 'experiment';
   const { experiments, status: experimentsStatus } = useWorkspaceExperiments(atExperimentStep);
   const experimentItems = useMemo<PickerItem[]>(
@@ -79,8 +66,7 @@ export function FilterChipBar({
       experiments.map((experiment) => ({
         id: experiment.id,
         label: experiment.name.trim() || experimentIdLabel(experiment.id),
-        // The id is searchable but never shown: a reader who arrived from a run page or a
-        // shared URL with an id in hand can still paste it, and everyone else reads names.
+        // The id is searchable but never shown: a reader holding one can still paste it.
         keywords: experiment.id,
         note: String(experiment.run_count),
       })),
@@ -100,7 +86,6 @@ export function FilterChipBar({
   const chooseAttribute = (id: string) => {
     const attribute = filterAttribute(id);
     if (!attribute) return;
-    // One operator is not a choice, so the step that would ask about it is skipped.
     setStep(
       attribute.operators.length === 1
         ? { name: 'value', attribute, operator: attribute.operators[0].id }
@@ -247,8 +232,6 @@ export function FilterChipBar({
                     ? 'No experiments in this workspace.'
                     : 'Reading experiments…'
               }
-              // The filter still travels as an id -- this step only stops the reader having
-              // to know one. The chip resolves the name back for display.
               onSelect={(value) => apply({ experimentId: value })}
               footnote="The 200 newest experiments; the count is how many runs each holds."
             />
@@ -292,7 +275,6 @@ export function FilterChipBar({
   );
 }
 
-/** The builder's value step for anything the workspace cannot enumerate. */
 function FreeTextStep({
   label,
   hint,
@@ -321,7 +303,6 @@ function FreeTextStep({
       </Label>
       <Input
         id={fieldId}
-        // Focus lands in the field because the popover opened for it.
         autoFocus
         type={type}
         value={value}

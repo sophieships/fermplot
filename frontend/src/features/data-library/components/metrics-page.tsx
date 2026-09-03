@@ -17,13 +17,6 @@ import { MetricsEmptyState } from './metrics-empty-state';
 import { MetricsList } from './metrics-list';
 import { MetricsSkeleton } from './metrics-skeleton';
 
-/**
- * The page heading.
- *
- * The route had none: it opened straight into two cards butted against both viewport
- * edges, with nothing naming the page or saying what the catalog is for. It is reachable
- * from the nav now, which makes the missing title the first thing a visitor notices.
- */
 function MetricsHeader(): React.ReactElement {
   return (
     <PageHeader
@@ -140,8 +133,6 @@ export function MetricsPage() {
     <>
       <PageContainer fill>
         <MetricsHeader />
-        {/* The two panels share the height the shell hands the page; each scrolls its own
-            body rather than the window. */}
         <div className="flex min-h-0 flex-1 gap-4">
           <div className="w-80 flex-shrink-0 overflow-hidden rounded-lg border bg-card">
             <div className="flex h-full flex-col">

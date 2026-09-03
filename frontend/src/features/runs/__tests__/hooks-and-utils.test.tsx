@@ -4,15 +4,12 @@ import type React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateTestRun, generateTestRuns, mockFileDownload } from './test-utils';
 
-// Set up DOM for tests
 beforeEach(() => {
-  // Ensure we have a DOM container for renderHook
   if (!document.body) {
     document.body = document.createElement('body');
   }
 });
 
-// Custom renderHook wrapper with providers
 function renderHookWithProviders<TProps, TResult>(
   hook: (props: TProps) => TResult,
   options?: { initialProps?: TProps }
@@ -32,7 +29,6 @@ import { useRunsSelection } from '../hooks/use-runs-selection';
 import { exportRuns, sanitizeCsvCell } from '../lib/export';
 import { type ExportOptions, RunStatus, type RunView } from '../types';
 
-// Mock Next.js router for useRunsFilters tests
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: vi.fn(),
@@ -50,11 +46,9 @@ describe('Hooks and Utilities Tests', () => {
   let mockRuns: RunView[];
 
   beforeEach(() => {
-    // Mock alert for export tests
     global.alert = vi.fn();
 
     mockRuns = generateTestRuns(20);
-    // Add diverse properties for filtering tests
     mockRuns[0].status = RunStatus.COMPLETED;
     mockRuns[1].status = RunStatus.RUNNING;
     mockRuns[2].status = RunStatus.FAILED;
@@ -116,7 +110,6 @@ describe('Hooks and Utilities Tests', () => {
     it('should handle clear selection', () => {
       const { result } = renderHookWithProviders(() => useRunsSelection(mockRuns));
 
-      // First select some runs
       act(() => {
         result.current.toggleRunSelection('test-run-1');
         result.current.toggleRunSelection('test-run-2');
@@ -124,7 +117,6 @@ describe('Hooks and Utilities Tests', () => {
 
       expect(result.current.selectionCount).toBe(2);
 
-      // Then clear selection
       act(() => {
         result.current.clearSelection();
       });
@@ -138,14 +130,12 @@ describe('Hooks and Utilities Tests', () => {
     it('should handle toggle run selection (select and unselect)', () => {
       const { result } = renderHookWithProviders(() => useRunsSelection(mockRuns));
 
-      // Select a run
       act(() => {
         result.current.toggleRunSelection('test-run-1');
       });
 
       expect(result.current.selectedRunIds.has('test-run-1')).toBe(true);
 
-      // Unselect the same run
       act(() => {
         result.current.toggleRunSelection('test-run-1');
       });
@@ -181,7 +171,6 @@ describe('Hooks and Utilities Tests', () => {
         initialProps: { runs: initialRuns },
       });
 
-      // Select some runs
       act(() => {
         result.current.toggleRunSelection('test-run-1');
         result.current.toggleRunSelection('test-run-2');
@@ -189,14 +178,11 @@ describe('Hooks and Utilities Tests', () => {
 
       expect(result.current.selectionCount).toBe(2);
 
-      // Change the runs array
       const newRuns = mockRuns.slice(2, 7);
       rerender({ runs: newRuns });
 
-      // Selection should be maintained for runs that still exist
       expect(result.current.selectedRunIds.has('test-run-1')).toBe(true);
       expect(result.current.selectedRunIds.has('test-run-2')).toBe(true);
-      // Selected run details remain cached when the visible server page changes.
       expect(result.current.selectedRuns).toHaveLength(2);
     });
 
@@ -253,7 +239,6 @@ describe('Hooks and Utilities Tests', () => {
     it('should clear filters', () => {
       const { result } = renderHookWithProviders(() => useRunsFilters());
 
-      // First apply some filters
       act(() => {
         result.current.updateFilters({
           status: [RunStatus.COMPLETED],
@@ -263,7 +248,6 @@ describe('Hooks and Utilities Tests', () => {
 
       expect(result.current.hasActiveFilters).toBe(true);
 
-      // Then clear them
       act(() => {
         result.current.clearFilters();
       });
@@ -277,7 +261,6 @@ describe('Hooks and Utilities Tests', () => {
 
   describe('Export Utilities', () => {
     beforeEach(() => {
-      // Reset all mocks before each test
       vi.clearAllMocks();
     });
 
@@ -362,8 +345,6 @@ describe('Hooks and Utilities Tests', () => {
       });
     });
 
-    // Mirrors `safe_cell` (backend/app/services/csv_safety.py), which the #184 bundle
-    // writes its CSVs through: the same cell has to come out the same way from either.
     describe('CSV formula-injection guard', () => {
       it.each([
         ["=cmd|'/c calc'!A1", "'=cmd|'/c calc'!A1"],
@@ -371,9 +352,7 @@ describe('Hooks and Utilities Tests', () => {
         ['-2+3', "'-2+3"],
         ['@SUM(A1)', "'@SUM(A1)"],
         ['\tSUM(A1)', "'\tSUM(A1)"],
-        // Quoted as well as prefixed: a bare CR would otherwise end the record.
         ['\rSUM(A1)', '"\'\rSUM(A1)"'],
-        // A leading space does not stop a spreadsheet evaluating what follows it.
         ['  =1+1', "'  =1+1"],
       ])('prefixes %j', (cell, expected) => {
         expect(sanitizeCsvCell(cell)).toBe(expected);
@@ -386,8 +365,6 @@ describe('Hooks and Utilities Tests', () => {
       it.each([
         'BPR-2024-001',
         'completed',
-        // Signed and exponent-bearing numbers are data: prefixing them would corrupt the
-        // value the guard exists to protect.
         '-5',
         '+1.5',
         '-1e-3',
@@ -399,7 +376,6 @@ describe('Hooks and Utilities Tests', () => {
         ['a,b', '"a,b"'],
         ['a"b', '"a""b"'],
         ['a\nb', '"a\nb"'],
-        // csv.writer quotes on either half of its \r\n line terminator; so must this.
         ['a\rb', '"a\rb"'],
       ])('still quotes %j, which needs no prefix', (cell, expected) => {
         expect(sanitizeCsvCell(cell)).toBe(expected);
@@ -409,8 +385,6 @@ describe('Hooks and Utilities Tests', () => {
         expect(sanitizeCsvCell('="a"')).toBe('"\'=""a"""');
       });
 
-      // The numeric exemption is deliberately strict: anything a spreadsheet would not read
-      // as a plain number keeps its tick. "-1,000" also earns quotes for its comma.
       it.each([
         ['-1,000', '"\'-1,000"'],
         ['-inf', "'-inf"],

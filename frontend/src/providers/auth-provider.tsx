@@ -40,9 +40,7 @@ interface CurrentUser {
   hasRole: (role: UserRole) => boolean;
   selectDevPersona: (personaKey: DevPersonaKey) => Promise<void>;
   selectWorkspace: (workspaceId: string) => Promise<void>;
-  /** Seed the provider with a principal the sign-in or invite flow just received. */
   signIn: (principal: Principal) => void;
-  /** End the session: clear the cookies server-side and every local trace, then go to /login. */
   signOut: () => Promise<void>;
   retry: () => void;
   error: Error | null;
@@ -93,16 +91,6 @@ function workspaceStorageKey(principalId: string): string {
   return `fermplot.workspace.${principalId}`;
 }
 
-/**
- * Which principal the per-principal entry above was last written for.
- *
- * The workspace is remembered per principal so one browser cannot carry a
- * workspace choice across accounts, but that keying alone forces two round
- * trips on every page load: ask /auth/me who you are, then ask it again with
- * the X-Workspace-ID it named. This pointer removes the first of those — the
- * mount-time load can put the header on its *first* request and let the server
- * be the judge, as it is for every other workspace-scoped call.
- */
 const LAST_PRINCIPAL_STORAGE_KEY = 'fermplot.workspace.last-principal';
 
 interface RememberedSession {
@@ -110,7 +98,6 @@ interface RememberedSession {
   workspaceId: string;
 }
 
-/** The principal and workspace last activated in this browser, if any. */
 function readRememberedSession(): RememberedSession | null {
   try {
     const principalId = localStorage.getItem(LAST_PRINCIPAL_STORAGE_KEY);
@@ -139,14 +126,6 @@ function rememberValidatedWorkspace(principal: Principal): void {
   }
 }
 
-/**
- * Drop the pointer, leaving the per-principal entries alone.
- *
- * For when the pointer turns out to name someone other than whoever the
- * cookies now sign in — a development-persona switch, or a second account in
- * the same browser. The pointer is wrong; the workspace the named principal
- * chose is still theirs and is still right when they come back.
- */
 function forgetLastPrincipal(): void {
   try {
     localStorage.removeItem(LAST_PRINCIPAL_STORAGE_KEY);
@@ -194,14 +173,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const scopeTransitionControllerRef = useRef<AbortController | null>(null);
   const currentRouteRef = useRef<ObservedRoute>({ pathname, href: pathname });
   const pendingScopeTransitionRef = useRef<PendingScopeTransition | null>(null);
-  // Read through a ref inside the identity-load effect so that effect keeps its
-  // original dependency list: a router whose identity changes per render (as
-  // some test doubles do) must not re-run the identity load.
+  // Read through a ref so the identity-load effect keeps its dependency list: a router
+  // whose identity changes per render (some test doubles) must not re-run the load.
   const routerRef = useRef(router);
   routerRef.current = router;
-  // The mount-time identity load, so signIn can cancel it: on /login that load
-  // 401s, and its rejection must not land after a sign-in has seeded the
-  // session and wipe the principal back out.
+  // Lets signIn cancel the mount-time load: on /login it 401s, and its rejection must
+  // not land after sign-in and wipe the principal back out.
   const identityLoadControllerRef = useRef<AbortController | null>(null);
 
   const applyPrincipal = useCallback((nextPrincipal: Principal) => {
@@ -295,19 +272,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   /**
-   * Resolve the signed-in principal, with its remembered workspace already active.
-   *
-   * One request in the settled case. The remembered choice goes out as
-   * `X-Workspace-ID` on the first `/auth/me`, and the answer is accepted only
-   * when the server confirms all three things that matter — same principal,
-   * that workspace active, that workspace in the memberships it just listed.
-   * The pair of requests this used to make (who am I, then who am I *there*)
-   * ran on every page load and asked the server to re-state, in its first
-   * answer, a membership rule it enforces on the second anyway.
-   *
-   * A stale pointer costs the second request, not correctness: an unknown or
-   * no-longer-member workspace is a 404 by the ownership contract and a
-   * malformed one a 422, and either is forgotten and retried without a header.
+   * Resolve the signed-in principal with its remembered workspace active, in one request.
+   * A stale pointer is a 404 (ownership contract) or 422; it is forgotten and the request
+   * retried without the header.
    */
   const resolvePrincipal = useCallback(async (signal: AbortSignal) => {
     const remembered = readRememberedSession();
@@ -356,12 +323,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         apiClient.setActiveWorkspace(null);
         setPrincipal(null);
         if (isAPIError(loadError) && loadError.status === 401) {
-          // Under cookie sessions a 401 here means "not signed in", and the
-          // only useful thing to do with that on a workspace route is to go and
-          // sign in — leaving a blank "Not signed in" shell was the pre-login
-          // behaviour. The API client usually gets there first with a hard
-          // navigation after a refused refresh; this covers the case where it
-          // did not. Other modes keep the quiet unauthenticated state.
+          // Under cookie sessions a 401 here is "not signed in". The API client usually
+          // redirects first after a refused refresh; this covers the case where it did not.
           const route = currentRouteRef.current;
           if (sessionAuthEnabled() && !isAuthRoute(route.pathname)) {
             routerRef.current.replace(loginHref(route.href));
@@ -394,9 +357,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback(
     (nextPrincipal: Principal) => {
-      // No /auth/me round trip: login and accept-invite already return the
-      // resolved principal, and the cookies they set are what the next request
-      // will carry.
       identityLoadControllerRef.current?.abort(
         new DOMException('Superseded by sign-in', 'AbortError')
       );
@@ -413,9 +373,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await authAPI.logout();
     } catch (logoutError) {
-      // Keep the session. Clearing local state while the cookies survive would
-      // leave the person "signed out" in the UI but signed in to the server —
-      // the next navigation would carry the cookie straight back in.
+      // Keep local state: clearing it while the cookies survive would show "signed out"
+      // in the UI while the next navigation carries the cookie straight back in.
       logError(logoutError, { context: 'auth', operation: 'signOut' });
       toast.error("Couldn't sign out — try again.");
       return;

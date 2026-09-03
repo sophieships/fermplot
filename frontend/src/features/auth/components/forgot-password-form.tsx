@@ -32,7 +32,6 @@ function messageForError(error: unknown): string {
   return 'Something went wrong. Try again.';
 }
 
-/** The forgot-password card: an address in, the same acknowledgement out whatever it was. */
 export function ForgotPasswordForm(): React.ReactElement {
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);

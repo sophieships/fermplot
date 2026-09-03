@@ -37,7 +37,6 @@ function getLatestCommit(branch?: string): string {
 
 function getBranchInfo(branch: string): { commit: string; isUpToDate: boolean } {
   try {
-    // Fetch latest from remote to ensure we have up-to-date info
     execSync('git fetch origin', { stdio: 'pipe' });
 
     const localCommit = getLatestCommit(branch);
@@ -58,7 +57,6 @@ function verifyMainBranchState(): { commit: string; verified: boolean } {
   console.log('='.repeat(50));
 
   try {
-    // Get local and remote main branch info
     const mainInfo = getBranchInfo('main');
 
     log(`📋 Local main commit: ${mainInfo.commit}`);
@@ -70,14 +68,12 @@ function verifyMainBranchState(): { commit: string; verified: boolean } {
       process.exit(1);
     }
 
-    // Additional verification: check recent commits to ensure we're on the expected main
     const recentCommits = execSync('git log main --oneline -5', { encoding: 'utf8' }).trim();
     log('\n📜 Recent main branch commits:');
     recentCommits.split('\n').forEach((commit) => {
       log(`   ${commit}`);
     });
 
-    // Verify this looks like the expected main branch structure
     if (!recentCommits.includes('Merge pull request') && !recentCommits.includes('feat:')) {
       console.log('\n⚠️  WARNING: Main branch commit history looks unusual');
       log('Please verify this is the correct main branch before proceeding');
@@ -121,7 +117,6 @@ function checkDevServerRunning(): boolean {
 function killDevServer(): void {
   try {
     execSync('pkill -f "next dev" || true', { stdio: 'inherit' });
-    // Wait a moment for processes to clean up
     execSync('sleep 2');
   } catch (_err) {
     // Ignore errors - the process might not be running
@@ -148,7 +143,6 @@ function startDevServer(): Promise<ChildProcess> {
     server.stdout?.on('data', handleData);
     server.stderr?.on('data', handleData);
 
-    // Timeout after 60 seconds
     setTimeout(() => {
       reject(new Error('Dev server startup timeout'));
     }, 60000);
@@ -187,7 +181,6 @@ function validateTestResults(branchName: string, expectedCommit: string): boolea
       .readdirSync(resultsDir)
       .filter((f) => f.endsWith('.json') && !f.includes('comparison'));
 
-    // Find the most recent test file for this branch
     const branchFiles = files
       .filter((f) => f.includes(branchName.replace('/', '-')))
       .map((f) => ({ name: f, time: fs.statSync(path.join(resultsDir, f)).mtime }))
@@ -202,7 +195,6 @@ function validateTestResults(branchName: string, expectedCommit: string): boolea
     const filePath = path.join(resultsDir, latestFile);
     const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
 
-    // Check if the file has version information
     if (data.version) {
       log(`📋 Test result verification for ${branchName}:`);
       log(`   🌿 Branch: ${data.version.branch}`);
@@ -235,7 +227,6 @@ function compareResults(currentBranch: string, _mainCommit: string): void {
       .readdirSync(resultsDir)
       .filter((f) => f.endsWith('.json') && !f.includes('comparison'));
 
-    // Find latest results for both branches
     const currentFiles = files
       .filter((f) => f.includes(currentBranch.replace('/', '-')))
       .map((f) => ({ name: f, time: fs.statSync(path.join(resultsDir, f)).mtime }))
@@ -259,7 +250,6 @@ function compareResults(currentBranch: string, _mainCommit: string): void {
     log('\n📊 PERFORMANCE COMPARISON RESULTS:');
     log('='.repeat(50));
 
-    // Simple performance comparison
     if (currentData.results && mainData.results) {
       log(`\n🚀 Average Load Times:`);
       const currentAvg =
@@ -297,7 +287,6 @@ async function main(): Promise<void> {
 
   checkForUncommittedChanges();
 
-  // Verify main branch state before starting
   const mainBranchInfo = verifyMainBranchState();
   const currentBranchCommit = getLatestCommit();
 
@@ -307,13 +296,10 @@ async function main(): Promise<void> {
   log(`   Main verified: ${mainBranchInfo.verified ? '✅ YES' : '❌ NO'}`);
 
   try {
-    // Kill any existing dev server
     killDevServer();
 
-    // Test current feature branch
     log(`\n1️⃣ Testing current branch: ${currentBranch}`);
 
-    // Install dependencies for current branch
     log('Installing dependencies...');
     execSync('npm install', { stdio: 'inherit' });
 
@@ -322,23 +308,19 @@ async function main(): Promise<void> {
 
     await runPerformanceTest(currentBranch);
 
-    // Validate feature branch test results
     if (!validateTestResults(currentBranch, currentBranchCommit)) {
       error('Feature branch test validation failed');
       process.exit(1);
     }
 
-    // Kill server
     if (featureServer.pid) {
       process.kill(-featureServer.pid, 'SIGTERM');
     }
     killDevServer();
 
-    // Switch to main
     log(`\n2️⃣ Switching to main branch...`);
     execSync('git checkout main', { stdio: 'inherit' });
 
-    // Verify we're on the correct main commit
     const actualMainCommit = getLatestCommit();
     if (actualMainCommit !== mainBranchInfo.commit) {
       error(
@@ -347,7 +329,6 @@ async function main(): Promise<void> {
       process.exit(1);
     }
 
-    // Install dependencies for main
     log('Installing dependencies for main...');
     execSync('npm install', { stdio: 'inherit' });
 
@@ -356,23 +337,19 @@ async function main(): Promise<void> {
 
     await runPerformanceTest('main');
 
-    // Validate main branch test results
     if (!validateTestResults('main', mainBranchInfo.commit)) {
       error('Main branch test validation failed');
       process.exit(1);
     }
 
-    // Kill server
     if (mainServer.pid) {
       process.kill(-mainServer.pid, 'SIGTERM');
     }
     killDevServer();
 
-    // Switch back to feature branch
     log(`\n3️⃣ Switching back to ${currentBranch}...`);
     execSync(`git checkout ${currentBranch}`, { stdio: 'inherit' });
 
-    // Run comparison
     log('\n4️⃣ Generating performance comparison...');
     compareResults(currentBranch, mainBranchInfo.commit);
 
@@ -387,7 +364,6 @@ async function main(): Promise<void> {
     const errorMessage = err instanceof Error ? err.message : 'Unknown error';
     error(`Performance comparison failed: ${errorMessage}`);
 
-    // Ensure we're back on the original branch
     try {
       execSync(`git checkout ${currentBranch}`, { stdio: 'inherit' });
     } catch (checkoutErr) {

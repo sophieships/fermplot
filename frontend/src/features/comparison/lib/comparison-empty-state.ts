@@ -6,7 +6,6 @@ import type {
 import { comparisonPlottedPointCount } from './comparison-chart-options';
 import { withRunNames } from './comparison-warnings';
 
-/** Human-readable name for every warning code the backend can return. */
 export const COMPARISON_WARNING_LABELS: Record<RunComparisonWarningCode, string> = {
   unit_mismatch: 'Mixed units',
   basis_mismatch: 'Mixed measurement basis',
@@ -27,13 +26,7 @@ export function comparisonWarningLabel(code: string): string {
   return COMPARISON_WARNING_LABELS[code as RunComparisonWarningCode] ?? code;
 }
 
-/**
- * Codes whose cause is a control the reader can change, mapped to that control.
- *
- * These are the warnings that can empty a chart while the underlying runs hold
- * perfectly good data, so the empty state has to name the knob rather than say
- * "no plottable points".
- */
+/** Warning codes caused by a control the reader can change, mapped to that control. */
 const FILTER_HINTS: Partial<Record<RunComparisonWarningCode, string>> = {
   missing_anchor: 'Clear the event anchor in Context, or add that event to these runs.',
   missing_phase: 'Clear the phase filter in Context, or define that phase on these runs.',
@@ -57,9 +50,8 @@ export type ComparisonEmptyCause = {
 
 export type ComparisonEmptyState = {
   /**
-   * `no-data` — the runs were never ingested, so there is nothing to filter.
-   * `filtered` — points exist but the alignment or a Context filter dropped them.
-   * `no-match` — neither applies; the selection simply returned nothing.
+   * `no-data`: nothing was ingested. `filtered`: points exist but the alignment or a
+   * filter dropped them. `no-match`: neither applies.
    */
   kind: 'no-data' | 'filtered' | 'no-match';
   title: string;
@@ -81,13 +73,7 @@ function toCause(
   };
 }
 
-/**
- * Explain an empty chart, or return null when there is something to plot.
- *
- * The three cases need different words and different next steps, and the old
- * single "No plottable points for the selected alignment" said the wrong thing
- * for two of them.
- */
+/** Why the chart is empty, or null when there is something to plot. */
 export function comparisonEmptyState(
   comparison: RunComparisonResponse,
   runNames?: Map<string, string>

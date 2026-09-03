@@ -61,7 +61,6 @@ export function ThemeToggle(): React.ReactElement | null {
   );
 }
 
-/** system -> light -> dark -> system. `theme` is the stored choice, so it is what cycles. */
 const THEME_CYCLE = ['system', 'light', 'dark'] as const;
 
 type ThemeChoice = (typeof THEME_CYCLE)[number];
@@ -84,11 +83,7 @@ export function ThemeToggleButton(): React.ReactElement {
   const { theme, resolvedTheme, setTheme } = useTheme();
   const mounted = useMounted();
 
-  // Three states, not two: the old toggle wrote only "light" or "dark", so the first
-  // click left System behind for good. The icon reads `resolvedTheme` -- what is
-  // actually on screen -- rather than the stored choice, which is why it used to lag a
-  // click behind: with System resolving to dark the moon was already showing, and
-  // clicking it stored "dark" for the same appearance and no visible response.
+  // The icon reads `resolvedTheme`; reading `theme` lagged a click behind under System.
   const current = mounted ? asThemeChoice(theme) : 'system';
   const upcoming = nextTheme(current);
   const isDark = mounted && resolvedTheme === 'dark';
@@ -97,8 +92,6 @@ export function ThemeToggleButton(): React.ReactElement {
     <Button
       variant="ghost"
       size="icon"
-      // A cycle rather than a menu: a header affordance used often and configured
-      // rarely, with the explicit three-way picker one click away in Settings.
       onClick={() => setTheme(upcoming)}
       aria-label={`Theme: ${THEME_LABELS[current]}. Switch to ${THEME_LABELS[upcoming]}`}
       title={`Theme: ${THEME_LABELS[current]}`}

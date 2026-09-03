@@ -37,14 +37,12 @@ function getLatestCommit(branch?: string): string {
 
 function getBranchInfo(branch: string): { commit: string; isUpToDate: boolean; exists: boolean } {
   try {
-    // Check if branch exists locally
     try {
       execSync(`git show-ref --verify --quiet refs/heads/${branch}`, { stdio: 'pipe' });
     } catch {
       return { commit: '', isUpToDate: false, exists: false };
     }
 
-    // Fetch latest from remote to ensure we have up-to-date info
     execSync('git fetch origin', { stdio: 'pipe' });
 
     const localCommit = getLatestCommit(branch);
@@ -55,7 +53,6 @@ function getBranchInfo(branch: string): { commit: string; isUpToDate: boolean; e
       remoteCommit = getLatestCommit(`origin/${branch}`);
       isUpToDate = localCommit === remoteCommit;
     } catch {
-      // Remote branch might not exist
       isUpToDate = false;
     }
 
@@ -87,14 +84,12 @@ function analyzeRecentHistory(): void {
   console.log('='.repeat(50));
 
   try {
-    // Get recent commits on main
     const mainCommits = execSync('git log main --oneline -5', { encoding: 'utf8' }).trim();
     log('Recent main branch commits:');
     mainCommits.split('\n').forEach((commit) => {
       log(`   ${commit}`);
     });
 
-    // Get recent commits on current branch if different from main
     const currentBranch = getCurrentBranch();
     if (currentBranch !== 'main') {
       log(`\nRecent ${currentBranch} commits:`);
@@ -105,7 +100,6 @@ function analyzeRecentHistory(): void {
         log(`   ${commit}`);
       });
 
-      // Show merge base
       try {
         const mergeBase = execSync(`git merge-base main ${currentBranch}`, { encoding: 'utf8' })
           .trim()
@@ -125,7 +119,6 @@ function analyzeRecentHistory(): void {
 
 function checkErrorBoundaryStatus(branch?: string): { exists: boolean; details: string } {
   try {
-    // If checking a different branch, temporarily switch
     const currentBranch = getCurrentBranch();
     let switchedBranch = false;
 
@@ -150,7 +143,6 @@ function checkErrorBoundaryStatus(branch?: string): { exists: boolean; details: 
     const layoutContent = fs.readFileSync(layoutPath, 'utf8');
     const hasErrorBoundary = layoutContent.includes('FeatureErrorBoundary');
 
-    // Switch back if needed
     if (switchedBranch) {
       execSync(`git checkout ${currentBranch}`, { stdio: 'pipe' });
     }
@@ -189,7 +181,6 @@ function checkPerformanceTestResults(): void {
 
   log(`Found ${files.length} performance test result files`);
 
-  // Check the 5 most recent files
   const recentFiles = files.slice(0, 5);
 
   log('\nMost recent test results:');
@@ -223,7 +214,6 @@ function main(): void {
   const currentBranch = getCurrentBranch();
   log(`Current branch: ${currentBranch}`);
 
-  // Check main branch state
   log('\n🏠 MAIN BRANCH VERIFICATION');
   console.log('-'.repeat(40));
 
@@ -244,7 +234,6 @@ function main(): void {
     }
   }
 
-  // Check current branch if different from main
   if (currentBranch !== 'main') {
     log(`\n🌿 CURRENT BRANCH (${currentBranch.toUpperCase()}) VERIFICATION`);
     console.log('-'.repeat(40));
@@ -262,7 +251,6 @@ function main(): void {
     }
   }
 
-  // Check error boundary status on different branches
   log('\n🛡️  ERROR BOUNDARY STATUS');
   console.log('-'.repeat(40));
 
@@ -285,10 +273,8 @@ function main(): void {
     }
   }
 
-  // Analyze git history
   analyzeRecentHistory();
 
-  // Check performance test results
   checkPerformanceTestResults();
 
   console.log('\n🎯 VERIFICATION SUMMARY');

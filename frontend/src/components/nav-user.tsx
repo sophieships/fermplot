@@ -88,8 +88,6 @@ export function NavUser(): React.ReactElement {
   }
 
   if (!isAuthenticated || !principal) {
-    // Under cookie sessions the remedy is one click away; in the other modes
-    // there is nothing a person can do from here, so the row stays inert.
     if (sessionAuthEnabled()) {
       return (
         <SidebarMenu>
@@ -158,11 +156,8 @@ export function NavUser(): React.ReactElement {
               <IconDotsVertical className="ml-auto size-4" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
-          {/* The trigger sits in the sidebar footer, so a menu anchored to its bottom
-              edge ran off the viewport and covered the trigger it belongs to. Anchored to
-              the trigger's start instead, kept a gutter away from the window edges, and
-              capped at the space Radix measured so a long workspace list scrolls inside
-              the menu rather than past the screen. */}
+          {/* align="start" plus the Radix available-height cap: anchored to its bottom edge, the
+              menu ran off the viewport from the sidebar footer. */}
           <DropdownMenuContent
             className="max-h-(--radix-dropdown-menu-content-available-height) w-(--radix-dropdown-menu-trigger-width) min-w-56 overflow-y-auto rounded-lg"
             side={isMobile ? 'top' : 'right'}

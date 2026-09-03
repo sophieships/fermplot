@@ -8,17 +8,10 @@ interface TablePaginationProps {
   limit: number;
   total: number;
   onOffsetChange: (offset: number) => void;
-  /** Accessible name for the nav landmark, e.g. "Run library pages" — more than one
-   * paged table can share a screen. */
   label: string;
 }
 
-/**
- * Previous/next paging for a server-paged table.
- *
- * Offsets rather than page numbers, because that is what the list endpoints take; callers
- * that put the page in the URL convert at their own edge.
- */
+/** Previous/next paging for a server-paged table, by offset. */
 export function TablePagination({
   offset,
   limit,
@@ -28,8 +21,7 @@ export function TablePagination({
 }: TablePaginationProps) {
   const page = Math.floor(offset / limit) + 1;
   const pageCount = Math.ceil(total / limit);
-  // Nothing to say when the whole listing is on screen — but an offset past a listing
-  // that has since shrunk still needs its way back.
+  // An offset past a listing that has since shrunk still needs its way back.
   if (pageCount <= 1 && offset === 0) return null;
 
   const hasPrevious = offset > 0;

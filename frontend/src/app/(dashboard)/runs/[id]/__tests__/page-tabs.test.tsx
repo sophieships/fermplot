@@ -30,7 +30,6 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     get: state.get,
-    // The run-detail hook reads conditionally; delegate to the `get` stub these tests drive.
     getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
       notModified: false as const,
       data: await state.get(id, config),
@@ -159,8 +158,6 @@ describe('run detail tab addressing', () => {
   });
 
   it('switches the rendered panel when the URL changes', async () => {
-    // The panel is driven by the URL, so this is the assertion that would fail if the active
-    // tab were frozen at mount: clicking writes `?tab=`, and the next render must follow it.
     const view = renderPage();
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
 
@@ -185,7 +182,6 @@ describe('run detail tab addressing', () => {
     const summary = await screen.findByTestId('latest-analysis-summary');
     expect(summary).toHaveTextContent('growth_rate');
     expect(summary).toHaveTextContent('completed');
-    // A real href, so the entry point can be opened in a new tab like any other link.
     expect(screen.getByTestId('open-analysis-tab')).toHaveAttribute(
       'href',
       `/runs/${runId}?tab=analysis`
@@ -193,7 +189,6 @@ describe('run detail tab addressing', () => {
   });
 
   it('reads one analysis run for the overview line, not a page of them', async () => {
-    // Every listed run carries its whole nested results tree, and this line renders one row.
     renderPage();
 
     await screen.findByTestId('latest-analysis-summary');
@@ -241,8 +236,6 @@ describe('run detail tab addressing', () => {
   });
 });
 
-// The corpus fields are what the runs table filters and sorts by; the Overview used to
-// leave them in the raw metadata dump, unlabelled (#539).
 describe('run detail overview corpus details', () => {
   const CORPUS_METADATA = {
     program: 'Upstream',
@@ -273,7 +266,6 @@ describe('run detail overview corpus details', () => {
     });
   });
 
-  /** The Details card's terms and values, as `Label: value` lines. */
   function detailEntries(): string[] {
     const terms = [...document.querySelectorAll('dt')];
     return terms.map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
@@ -316,12 +308,10 @@ describe('run detail overview corpus details', () => {
     await screen.findByTestId('run-detail-title');
 
     expect(detailEntries()).toEqual(expect.arrayContaining(['Program: Upstream', 'Site: --']));
-    // Nothing else was in the metadata, so the raw card has nothing left to show.
     expect(screen.queryByText('Metadata')).toBeNull();
   });
 
   it('shows nothing at all for a run that carries no corpus fields', async () => {
-    // A QA or hand-uploaded run: six dashes would be six rows of noise.
     state.get.mockResolvedValue({ ...run(), run_metadata: { source_file: 'qa.csv' } });
     renderPage();
     await screen.findByTestId('run-detail-title');

@@ -44,7 +44,6 @@ describe('Integration Tests', () => {
       const user = userEvent.setup();
 
       function IntegratedRunsInterface() {
-        // Mock filtering logic without router dependency
         const [filters, setFilters] = React.useState<RunsFilterState>(EMPTY_FILTERS);
 
         const filteredRuns = React.useMemo(() => {
@@ -100,27 +99,22 @@ describe('Integration Tests', () => {
 
       renderWithProviders(<IntegratedRunsInterface />);
 
-      // 1. Everything, ungrouped.
       expect(screen.getByTestId('filtered-count')).toHaveTextContent('100');
       expect(dataRows()).toHaveLength(100);
 
-      // 2. Filter down to the completed runs.
       await user.click(screen.getByRole('button', { name: 'Filter Completed' }));
       expect(screen.getByTestId('filtered-count')).toHaveTextContent('25');
       expect(dataRows()).toHaveLength(25);
 
-      // 3. Group them: the same rows, now under headers that can be folded away.
       await user.click(screen.getByRole('button', { name: 'Group by Experiment' }));
       expect(dataRows()).toHaveLength(25);
       expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(3);
 
-      // 4. Back to a flat list, and select two runs.
       await user.click(screen.getByRole('button', { name: 'No Grouping' }));
       await user.click(runCheckbox('BPR-2024-001'));
       await user.click(runCheckbox('BPR-2024-005'));
       expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('2 of 12 selected');
 
-      // 5. Export exports the selection, not the page.
       await user.click(screen.getByRole('button', { name: /export csv/i }));
       expect(screen.getByTestId('exported')).toHaveTextContent('BPR-2024-001,BPR-2024-005');
     });
@@ -143,9 +137,6 @@ describe('Integration Tests', () => {
       );
     }
 
-    // The default is Started descending and the header says so: "sort state is visible,
-    // never inferred". Clicking back onto it drops `?sort=` rather than writing the
-    // default out, so a shared link still says only what was chosen.
     it('cycles a column ascending, descending, then back to the default order', async () => {
       const user = userEvent.setup();
       renderWithProviders(<SortableTable />);
@@ -163,8 +154,6 @@ describe('Integration Tests', () => {
       expect(screen.getByTestId('sort')).toHaveTextContent('duration_hours:desc');
       expect(duration()).toHaveAttribute('aria-sort', 'descending');
 
-      // No third "unsorted" step: the list always has an order, so the cycle is asc/desc.
-      // Returning to the default is asking Started for descending again.
       await user.click(screen.getByRole('button', { name: 'Duration' }));
       expect(screen.getByTestId('sort')).toHaveTextContent('duration_hours:asc');
 
@@ -178,8 +167,6 @@ describe('Integration Tests', () => {
       const user = userEvent.setup();
       renderWithProviders(<SortableTable />);
 
-      // Started is already descending, so the first click is ascending and the second
-      // lands back on the default — which is "no order named" as far as the URL goes.
       await user.click(screen.getByRole('button', { name: 'Started' }));
       expect(screen.getByTestId('sort')).toHaveTextContent('start_time:asc');
 
@@ -220,8 +207,6 @@ describe('Integration Tests', () => {
       );
     });
 
-    // Server-side sorting is the point (#560): the table holds one page, so reordering
-    // the rows it already has could never surface the oldest run in the workspace.
     it('never reorders the rows it was given', async () => {
       const user = userEvent.setup();
       renderWithProviders(<SortableTable />);
@@ -267,16 +252,11 @@ describe('Integration Tests', () => {
       );
 
       const [row] = dataRows();
-      // The run's name is a link, never a button: it navigates. The row's own actions are
-      // buttons only where they act rather than navigate — Compare routes, so it is a
-      // link too, and the only button left in a row is its checkbox.
       const links = within(row).getAllByRole('link');
       expect(links.map((link) => link.getAttribute('href'))).toEqual([
         '/runs/test-run-1',
         '/runs/test-run-1',
       ]);
-      // Compare acts on the caller's behalf rather than navigating to a fixed href, so it
-      // is the one button in the row — and it is inside the row, not a menu beside it.
       expect(within(row).getAllByRole('button').map((button) => button.textContent)).toEqual([
         'Compare',
       ]);
@@ -284,30 +264,19 @@ describe('Integration Tests', () => {
   });
 
   describe('Layout', () => {
-    // What this can check is the containment contract, not the containment: happy-dom
-    // runs no layout, so `scrollWidth`, `clientHeight` and a sticky offset are all 0 here.
-    // The measurement that proves it -- the page not scrolling sideways at 1024 and 1440,
-    // the header holding its place after the container scrolls -- is the browser pass on
-    // the PR.
     it('sizes the table inside its own scrollport', () => {
       renderWithProviders(
         <RunsTable runs={mockRuns.slice(0, 3)} onSelectionChange={vi.fn()} groupBy="none" />
       );
 
       const table = screen.getByRole('table');
-      // Fixed layout plus a minimum width: the columns keep the widths the model gives
-      // them, and the overflow that creates has to land somewhere.
       expect(table).toHaveClass('table-fixed');
       expect(Number.parseInt(table.style.minWidth, 10)).toBeGreaterThan(0);
 
-      // Somewhere is the container, which scrolls in both axes and takes the height the
-      // page gives it -- the header sticks against this box, so it has to be the thing
-      // that scrolls.
       const container = table.parentElement;
       expect(container).toHaveAttribute('data-slot', 'table-container');
       expect(container).toHaveClass('h-full', 'overflow-auto');
 
-      // And the header is sticky against it.
       expect(screen.getAllByRole('columnheader')[0]).toHaveClass('sticky', 'top-0');
     });
   });
@@ -336,14 +305,11 @@ describe('Integration Tests', () => {
     it('should handle empty data gracefully', () => {
       renderWithProviders(<RunsTable runs={[]} onSelectionChange={vi.fn()} groupBy="none" />);
 
-      // The table keeps its header and its geometry; what the empty body says is the
-      // caller's, because "no matches" and "no runs at all" are different questions.
       expect(dataRows()).toHaveLength(0);
       expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
     });
 
     it('should handle invalid run data gracefully', () => {
-      // Runs with every optional field missing, which is what a CSV-only ingest produces.
       const invalidRuns = [
         { id: 'invalid-1', name: 'Run 1', status: 'pending', createdAt: new Date() },
         { id: 'invalid-2', name: 'Run 2', status: 'running', createdAt: new Date() },

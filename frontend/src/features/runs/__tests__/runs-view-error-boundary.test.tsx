@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunsViewErrorBoundary } from '../runs-view-error-boundary';
 import { renderWithProviders } from './test-utils';
 
-// Suppress console.error output for expected error boundary calls
 const originalError = console.error;
 beforeEach(() => {
   console.error = vi.fn();
@@ -58,7 +57,6 @@ describe('RunsViewErrorBoundary', () => {
         </RunsViewErrorBoundary>
       );
 
-      // Resetting cannot recover a memoized chunk rejection, so the retry is gone.
       expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: /reload/i }));
       expect(reload).toHaveBeenCalledOnce();
@@ -70,7 +68,6 @@ describe('RunsViewErrorBoundary', () => {
   it('resets error state when Try Again is clicked', async () => {
     const user = userEvent.setup();
 
-    // Use a ref-backed toggle so children stop throwing after reset
     let shouldThrow = true;
     function ToggleComponent() {
       if (shouldThrow) throw new Error('Crash');

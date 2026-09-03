@@ -7,7 +7,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { FacetBreakdown } from '@/features/analytics/components/facet-breakdown';
 import { RecentAnalyses } from '@/features/analytics/components/recent-analyses';
 
-/** Everything /analytics shows about the active workspace itself. */
 export function AnalyticsSummary(): React.ReactElement {
   return (
     <div className="space-y-8">

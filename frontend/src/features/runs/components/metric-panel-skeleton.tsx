@@ -2,21 +2,11 @@
 
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 
-/** A grey block. `--muted`, r 4, and deliberately no pulse. */
 function Block({ className, style }: { className?: string; style?: React.CSSProperties }) {
   return <span className={`block rounded bg-muted ${className ?? ''}`} style={style} />;
 }
 
-/**
- * The panel's own shape, before its data.
- *
- * Same card, same 24px header, same chart box, same footnote line — so nothing on the page
- * moves when the response lands. That is the whole point of it, and it is why the height
- * comes from the panel's constant rather than from a number typed twice.
- *
- * Static, no pulse: a grid of eight pulsing rectangles is a page that looks broken, and
- * the loading state is the one a slow run is looked at for longest.
- */
+// The real panel's height, from the panel's constant: nothing may move when the response lands.
 export function MetricPanelSkeleton() {
   return (
     <section
@@ -35,8 +25,6 @@ export function MetricPanelSkeleton() {
             <Block key={tick} className="h-[9px] w-5" />
           ))}
         </div>
-        {/* The plot block sits back from the tick labels, so the skeleton reads as a chart
-            rather than as one solid rectangle. */}
         <Block className="mb-5 flex-1 rounded-md opacity-[0.62]" />
       </div>
       <div className="mt-1.5 h-4">

@@ -19,9 +19,8 @@ import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-// One string for every credential failure. The backend answers 401 identically
-// for a wrong password, an unknown email and a deactivated account so sign-in
-// cannot enumerate accounts; distinguishing them here would undo that.
+// One string for every credential failure: the backend answers 401 identically so sign-in
+// cannot enumerate accounts, and distinguishing here would undo that.
 const INVALID_CREDENTIALS_MESSAGE = 'Email or password is incorrect.';
 const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many sign-in attempts. Wait a minute and try again.';
 const UNAVAILABLE_MESSAGE = 'Sign-in is not available right now. Try again in a moment.';
@@ -42,8 +41,6 @@ export function LoginForm(): React.ReactElement {
   const { signIn, isAuthenticated } = useCurrentUser();
   const next = safeNextPath(searchParams.get('next'));
 
-  // The provider still resolves identity on /login; a visitor whose session
-  // is alive has nothing to type here, so carry them to where they were going.
   useEffect(() => {
     if (isAuthenticated) router.replace(next);
   }, [isAuthenticated, next, router]);
@@ -62,8 +59,7 @@ export function LoginForm(): React.ReactElement {
       signIn(principal);
       router.replace(next);
     } catch (loginError) {
-      // Field values are left in place on purpose: a typo in the password
-      // should not cost the person their email address as well.
+      // Field values stay in place: a wrong password should not cost the email address too.
       setError(messageForError(loginError));
       setSubmitting(false);
     }

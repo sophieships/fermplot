@@ -28,7 +28,6 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     get: state.get,
-    // The run-detail hook reads conditionally; delegate to the `get` stub these tests drive.
     getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
       notModified: false as const,
       data: await state.get(id, config),
@@ -83,13 +82,8 @@ function renderPage(): RenderResult {
   });
 }
 
-/**
- * Wait until both experiment links read `label`.
- *
- * Two links, deliberately: the header line and the overview Details row both used to print
- * the raw UUID, and both have to become the same link. They are re-queried on every attempt
- * rather than captured once, because resolving the name replaces the anchor element.
- */
+// Re-queried on every attempt rather than captured once: resolving the name replaces the
+// anchor element.
 async function expectExperimentLinks(label: string): Promise<void> {
   await waitFor(() => {
     const links = screen.getAllByTestId('run-detail-experiment-link');
@@ -116,7 +110,6 @@ describe('run detail experiment link', () => {
 
     await expectExperimentLinks('Glucose feed screen');
     expect(state.getExperiment).toHaveBeenCalledWith(experimentId);
-    // One request for two links: both reads share the query key, so the name is fetched once.
     expect(state.getExperiment).toHaveBeenCalledTimes(1);
   });
 
@@ -132,8 +125,6 @@ describe('run detail experiment link', () => {
   });
 
   it('keeps the link when the experiment cannot be read', async () => {
-    // What a stale id gets: the experiment was deleted between reading the run and reading
-    // it, and a miss is one generic 404.
     state.getExperiment.mockRejectedValue(new APIError(404, 'Not Found'));
 
     renderPage();

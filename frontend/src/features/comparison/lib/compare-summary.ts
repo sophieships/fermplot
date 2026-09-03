@@ -1,15 +1,6 @@
 import { numericExtent } from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
 
-/**
- * The cohort summary's aggregation columns (#569).
- *
- * A column is a metric *and* a way of reducing it — "Titer g/L · last" is one question,
- * "Titer g/L · max" is another, and the July reference's `Titer [g/L] (Last)` spelt both
- * of them as chrome. The header is metric · mono unit · aggregation, the same naming the
- * add-column picker and the Runs list use, so a reader learns it once.
- */
-
 export const COMPARE_AGGREGATIONS = ['last', 'max', 'min', 'mean', 'at_t'] as const;
 export type CompareAggregation = (typeof COMPARE_AGGREGATIONS)[number];
 
@@ -24,24 +15,15 @@ export const AGGREGATION_LABEL: Record<CompareAggregation, string> = {
 export interface CompareColumn {
   metricCode: string;
   aggregation: CompareAggregation;
-  /** Elapsed hours the `at t` column reads, ignored by every other aggregation. */
   atHours?: number;
 }
 
-/** A sample as the summary reads it: one time, one value. */
 export interface CompareSample {
   hours: number;
   value: number | null;
 }
 
-/**
- * The aggregation's value, or null when the series cannot answer it.
- *
- * Nulls are gaps, not zeroes, and are skipped rather than counted: a mean over a series
- * with a two-hour outage would otherwise be pulled toward zero by hours that were never
- * measured. `at t` takes the nearest recorded sample rather than interpolating — rule 1
- * forbids inventing a reading between two the instrument took.
- */
+/** The aggregation's value, or null. Nulls are skipped, not counted; `at t` takes the nearest sample and never interpolates. */
 export function aggregateSamples(
   samples: readonly CompareSample[],
   column: CompareColumn
@@ -57,9 +39,7 @@ export function aggregateSamples(
       return values[values.length - 1];
     case 'max':
     case 'min': {
-      // Not `Math.max(...values)`: the spread passes every reading as an *argument*, and a
-      // long run logged at ten-second resolution clears the engine's argument cap — the
-      // throw `numericExtent` exists to avoid, here over a whole cohort's series.
+      // Not `Math.max(...values)`: a long series exceeds the engine's argument cap and throws.
       const extent = numericExtent(values);
       if (!extent) return null;
       return column.aggregation === 'max' ? extent[1] : extent[0];
@@ -84,15 +64,11 @@ export function aggregateSamples(
 }
 
 export interface ColumnHeaderParts {
-  /** The metric's name, in the UI face. */
   name: string;
-  /** Its unit, in mono — or null for a metric that has none by nature. */
   unit: string | null;
-  /** How the column reduces the series: `· last`. */
   aggregation: string;
 }
 
-/** `Titer` · `g/L` · `· last` — never `Titer [g/L] (Last)`. */
 export function columnHeaderParts(
   metricName: string,
   unit: string | null,
@@ -109,7 +85,6 @@ export function columnHeaderParts(
   };
 }
 
-/** The whole header as one string, for an `aria-label` and for a test. */
 export function columnHeaderText(
   metricName: string,
   unit: string | null,
@@ -119,20 +94,13 @@ export function columnHeaderText(
   return [parts.name, parts.unit, parts.aggregation].filter(Boolean).join(' ');
 }
 
-/** A column's identity in the table and in the URL. */
 export function columnKey(column: CompareColumn): string {
   return column.aggregation === 'at_t'
     ? `${column.metricCode}:at_t:${Math.round(column.atHours ?? 0)}`
     : `${column.metricCode}:${column.aggregation}`;
 }
 
-/**
- * The columns named in `?cols=`.
- *
- * `code:aggregation`, comma separated, with `at t` carrying its hour —
- * `product_concentration:last,od_600:max,ph:at_t:186`. Unparseable entries are dropped
- * rather than failing the page: a hand-edited or stale URL loses a column, not the table.
- */
+/** Columns from `?cols=`: `code:aggregation`, comma separated, `at_t` carrying its hour. Unparseable entries are dropped. */
 export function parseCompareColumns(value: string | null): CompareColumn[] {
   if (!value) return [];
   const columns: CompareColumn[] = [];
@@ -148,8 +116,6 @@ export function parseCompareColumns(value: string | null): CompareColumn[] {
       ...(known === 'at_t' && Number.isFinite(atHours) ? { atHours } : {}),
     });
   }
-  // De-duplicated on the same key the table renders under, so one column cannot be added
-  // twice by a link that names it twice.
   const seen = new Set<string>();
   return columns.filter((column) => {
     const key = columnKey(column);
@@ -163,10 +129,8 @@ export function serializeCompareColumns(columns: readonly CompareColumn[]): stri
   return columns.map(columnKey).join(',');
 }
 
-/** How many aggregation columns a cohort summary opens with, when the URL names none. */
 export const DEFAULT_SUMMARY_COLUMNS = 3;
 
-/** The opening columns: the first few plotted metrics, each read at its last value. */
 export function defaultSummaryColumns(metricCodes: readonly string[]): CompareColumn[] {
   return metricCodes.slice(0, DEFAULT_SUMMARY_COLUMNS).map((metricCode) => ({
     metricCode,

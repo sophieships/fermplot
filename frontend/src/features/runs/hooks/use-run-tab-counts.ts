@@ -11,22 +11,10 @@ export interface RunTabCounts {
   mappings?: number;
 }
 
-// Query keys embed scopeKey (`auth-provider.tsx`) for the same reason every other run key
-// does: these totals are workspace-owned, so a workspace switch must not serve the
-// previous workspace's numbers.
+// Query keys embed scopeKey so a workspace switch does not serve the previous workspace's numbers.
 
-/**
- * The totals the tab strip reports without being opened.
- *
- * `limit: 1` is the whole trick — both list endpoints return the unpaged `total` beside
- * the page, so a count costs one row rather than the tab's own full read. Only the counts
- * that can be bought that way are here: the Quality tab's flags come from
- * `/runs/{id}/curation-actions`, which has no limit parameter and would mean fetching
- * every action on the run to print a number above it.
- *
- * A failed count is simply absent — the tab label loses its number and nothing else. The
- * tab itself reports its own failures, with a retry.
- */
+// `limit: 1`: both list endpoints return the unpaged `total` beside the page. Quality is
+// absent because `/runs/{id}/curation-actions` has no limit parameter.
 export function useRunTabCounts(runId: string): RunTabCounts {
   const { scopeKey } = useCurrentUser();
 

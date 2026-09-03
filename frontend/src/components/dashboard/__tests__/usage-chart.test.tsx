@@ -17,7 +17,6 @@ import {
   type UsageChartOption,
 } from '../usage-chart';
 
-// What `GET /api/activity` hands over: dense UTC days, already counted server-side.
 const BUCKETS: UsageBucket[] = [
   { day: '2026-08-14', ingestions: 0, runs: 1 },
   { day: '2026-08-15', ingestions: 2, runs: 0 },
@@ -45,8 +44,7 @@ vi.mock('@/features/dashboard/hooks/use-dashboard-data', async (importOriginal) 
   useDashboardUsage: () => mocks.usage,
 }));
 
-// Standing in for the chart keeps the component test off happy-dom's unpaintable
-// canvas and exposes the option the component actually hands ECharts.
+// Mocked: happy-dom cannot paint a canvas, and the mock exposes the option handed to ECharts.
 vi.mock('echarts-for-react/lib/core', () => ({
   default: ({ option }: { option: UsageChartOption }) => {
     mocks.renderedOptions.push(option);
@@ -54,12 +52,9 @@ vi.mock('echarts-for-react/lib/core', () => ({
   },
 }));
 
-// These tests only prove anything while vitest gives each file its own module
-// registry: echarts.use() is process-wide, and several other chart modules
-// register supersets of what usage-chart.tsx does. Setting `isolate: false` or
-// sharing a pool in vitest.config.ts would make every assertion below vacuous.
-//
-// SVG rather than canvas because happy-dom cannot paint a 2d context.
+// echarts.use() is process-wide and other chart modules register supersets, so these
+// assertions only hold while vitest isolates module registries (`isolate: false` would
+// make them vacuous). SVG: happy-dom cannot paint a 2d context.
 echarts.use([SVGRenderer]);
 
 const charts: echarts.ECharts[] = [];
@@ -105,12 +100,8 @@ function newContainer(): HTMLElement {
   return container;
 }
 
-/**
- * ECharts reports each missing module once per process and never resets, so the
- * first render in this file is the only one that can observe the diagnostic.
- * Every render that reaches ECharts must go through this helper or that first one goes
- * unchecked. The component renders above are exempt only because the chart is mocked.
- */
+// ECharts reports each missing module once per process, so the first render is the only
+// one that can observe it: every render that reaches ECharts must go through this helper.
 function renderExpectingNoMissingModules(theme = TEST_CHART_THEME): HTMLElement {
   const errors: string[] = [];
   const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
@@ -168,8 +159,7 @@ describe('UsageChart states', () => {
 });
 
 describe('UsageChart ECharts registration', () => {
-  // An unregistered series still reaches the model, it just never draws, so the
-  // rendered markup -- not the option -- is what proves the module is installed.
+  // An unregistered series still reaches the model; only the rendered markup proves it draws.
   it.each([
     ['the light theme', TEST_CHART_THEME],
     ['the dark theme', TEST_DARK_CHART_THEME],
@@ -194,10 +184,8 @@ describe('UsageChart ECharts registration', () => {
     expect(option?.legend).toHaveLength(1);
   });
 
-  // The renderer is the one module the SVG-based tests above cannot exercise, and
-  // losing it breaks the browser build at init rather than degrading the chart.
-  // zrender quietly falls back to any other registered painter -- this file
-  // registers SVG -- so assert the painter, not that init survived.
+  // zrender falls back to any registered painter (this file registers SVG), so assert the
+  // painter, not that init survived.
   it('registers the canvas renderer the browser build uses', () => {
     const chart = echarts.init(newContainer(), undefined, { width: 600, height: 350 });
     charts.push(chart);
@@ -220,13 +208,8 @@ describe('UsageChart option', () => {
   });
 
   it('draws side-by-side bars, not an interpolated stack', () => {
-    // Ten events on a single day were drawn as a smooth stacked area, which read as a
-    // bell curve spanning the whole window. Daily counts are discrete, so they get bars,
-    // and they are not stacked: the card answers "how many runs, how many ingestions",
-    // not "what do the two add up to".
     const series = buildUsageChartOption(TEST_CHART_THEME, BUCKETS).series as BarSeriesOption[];
 
-    // The first two categorical slots, whatever the palette holds.
     expect(series.map((entry) => entry.itemStyle?.color)).toEqual(
       TEST_CHART_THEME.series.slice(0, 2)
     );
@@ -237,7 +220,6 @@ describe('UsageChart option', () => {
   });
 
   it('labels both series with a legend', () => {
-    // Two series carried by colour alone is the accessibility failure the audit found.
     const option = buildUsageChartOption(TEST_CHART_THEME, BUCKETS);
 
     expect(option.legend).toBeDefined();
@@ -254,16 +236,13 @@ describe('UsageChart option', () => {
   });
 
   it('ends the axis on the last day it plots', () => {
-    // The categories are exactly the days handed in, and `utcDayKeys` ends on today, so
-    // there is no room for a tick past the window.
     expect(buildUsageChartOption(TEST_CHART_THEME, BUCKETS).xAxis).toMatchObject({
       data: ['Aug 14', 'Aug 15'],
     });
   });
 
   it('plots the aggregate the API returned without re-bucketing it', () => {
-    // The chart used to receive raw timestamps and count them here, which capped a busy
-    // day at the 200-row page it sampled (#534). It now plots the server's counts as-is.
+    // Counting raw timestamps here capped a busy day at the 200-row page (#534).
     const option = buildUsageChartOption(TEST_CHART_THEME, [
       { day: '2026-08-24', ingestions: 619, runs: 609 },
     ]);
@@ -292,7 +271,6 @@ describe('UsageChart option', () => {
     expect(tooltip).toContain('Runs: 1');
     expect(tooltip).toContain('Ingestions: 0');
     expect(tooltip).toContain('Aug 14');
-    // The counts are complete now, so the tooltip no longer footnotes a sampling cap.
     expect(tooltip).not.toContain('most recent');
   });
 
@@ -318,11 +296,7 @@ describe('UsageChart option', () => {
     expect(buildUsageChartOption(TEST_CHART_THEME, BUCKETS).animation).toBe(false);
   });
 
-  // The default theme is 'system', so `theme` never reads 'dark' for anyone who
-  // never picked one -- only resolvedTheme carries the OS preference (#445). The
-  // colours are now the tokens the resolved theme puts on the document, so what
-  // each case shows is that the option is built from a read of those, including
-  // the first render where next-themes has nothing resolved yet.
+  // `theme` never reads 'dark' under the default 'system'; only resolvedTheme does (#445).
   it.each([
     ['system', 'dark'],
     ['system', 'light'],

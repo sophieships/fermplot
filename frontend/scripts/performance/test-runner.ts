@@ -24,12 +24,10 @@ function getVersionInfo(): {
   const branch = execSync('git branch --show-current', { encoding: 'utf8' }).trim();
   const commit = execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim().substring(0, 8);
 
-  // Check if layout.tsx contains error boundary
   const layoutPath = path.join(process.cwd(), 'src', 'app', 'layout.tsx');
   const layoutContent = fs.readFileSync(layoutPath, 'utf8');
   const errorBoundaryExists = layoutContent.includes('FeatureErrorBoundary');
 
-  // Simple checksum of layout file to detect changes
   const crypto = require('node:crypto');
   const layoutChecksum = crypto
     .createHash('md5')
@@ -48,7 +46,6 @@ function getVersionInfo(): {
 async function measurePageLoadTime(page: Page, url: string): Promise<PageTestResultWithMetrics> {
   const startTime = Date.now();
 
-  // Start measuring performance
   await page.goto(url, {
     waitUntil: 'networkidle2',
     timeout: 30000,
@@ -57,7 +54,6 @@ async function measurePageLoadTime(page: Page, url: string): Promise<PageTestRes
   const endTime = Date.now();
   const loadTime = endTime - startTime;
 
-  // Get additional performance metrics
   const performanceMetrics = await page.evaluate((): PerformanceMetrics => {
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
     return {
@@ -79,7 +75,6 @@ async function measurePageLoadTime(page: Page, url: string): Promise<PageTestRes
 export async function runPerformanceTest(
   version: string
 ): Promise<{ results: PageTestResultWithMetrics[]; filename: string }> {
-  // Get version information for verification
   const versionInfo = getVersionInfo();
 
   console.log(`\n🔍 VERSION VERIFICATION:`);
@@ -110,7 +105,6 @@ export async function runPerformanceTest(
     console.log(`📊 Testing ${url}...`);
 
     try {
-      // Run the test 3 times and take the average
       const measurements: PageTestResultWithMetrics[] = [];
       for (let i = 0; i < 3; i++) {
         const result = await measurePageLoadTime(page, url);
@@ -118,7 +112,6 @@ export async function runPerformanceTest(
         await new Promise((resolve) => setTimeout(resolve, 1000)); // Wait between measurements
       }
 
-      // Calculate averages
       const avgResult: PageTestResultWithMetrics = {
         url,
         totalLoadTime: Math.round(measurements.reduce((sum, m) => sum + m.totalLoadTime, 0) / 3),
@@ -151,13 +144,11 @@ export async function runPerformanceTest(
 
   await browser.close();
 
-  // Save results to file
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const sanitizedVersion = version.replace(/[/\\:*?"<>|]/g, '-');
   const filename = `performance-${sanitizedVersion}-${timestamp}.json`;
   const resultsDir = path.join(process.cwd(), 'scripts', 'performance', 'results');
 
-  // Ensure results directory exists
   if (!fs.existsSync(resultsDir)) {
     fs.mkdirSync(resultsDir, { recursive: true });
   }

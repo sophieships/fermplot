@@ -124,8 +124,6 @@ async function runPerformanceTestLegacy(versionName: string): Promise<void> {
   log(`Running legacy performance test for ${versionName}...`);
 
   try {
-    // For the baseline commit, we need to use a simple performance test
-    // since it doesn't have the full test runner
     await runSimplePuppeteerTest(versionName);
     success(`Performance test completed for ${versionName}`);
   } catch (err) {
@@ -176,7 +174,6 @@ async function runSimplePuppeteerTest(versionName: string): Promise<void> {
     log(`📊 Testing ${url}...`);
 
     try {
-      // Run the test 3 times and take the average
       const measurements: number[] = [];
       for (let i = 0; i < 3; i++) {
         const startTime = Date.now();
@@ -217,7 +214,6 @@ async function runSimplePuppeteerTest(versionName: string): Promise<void> {
 
   await browser.close();
 
-  // Save results to file
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const sanitizedVersion = versionName.replace(/[/\\:*?"<>|]/g, '-');
   const filename = `performance-${sanitizedVersion}-${timestamp}.json`;
@@ -255,7 +251,6 @@ async function main(): Promise<void> {
   try {
     killDevServer();
 
-    // Test 1: Baseline commit (d8211ff)
     log('\n1️⃣ Testing BASELINE (d8211ff - pure baseline, no perf testing)');
     log('='.repeat(50));
 
@@ -273,7 +268,6 @@ async function main(): Promise<void> {
     }
     killDevServer();
 
-    // Test 2: Main branch (24192bc)
     log('\n2️⃣ Testing MAIN BRANCH (24192bc - with perf testing, no error boundaries)');
     log('='.repeat(50));
 
@@ -291,7 +285,6 @@ async function main(): Promise<void> {
     }
     killDevServer();
 
-    // Test 3: Current error-boundaries branch
     log('\n3️⃣ Testing ERROR-BOUNDARIES BRANCH (current - with perf testing + error boundaries)');
     log('='.repeat(50));
 
@@ -309,7 +302,6 @@ async function main(): Promise<void> {
     }
     killDevServer();
 
-    // Generate three-way comparison
     log('\n4️⃣ Generating three-way comparison analysis...');
     log('='.repeat(50));
 
@@ -326,7 +318,6 @@ async function main(): Promise<void> {
     const errorMessage = err instanceof Error ? err.message : 'Unknown error';
     error(`Three-way comparison failed: ${errorMessage}`);
 
-    // Ensure we're back on the original branch
     try {
       execSync(`git checkout ${currentBranch}`, { stdio: 'inherit' });
     } catch {
@@ -343,7 +334,6 @@ async function generateThreeWayAnalysis(): Promise<void> {
     .readdirSync(resultsDir)
     .filter((f) => f.endsWith('.json') && !f.includes('comparison'));
 
-  // Find the latest test results for each version
   const baselineFile = files
     .filter((f) => f.includes('baseline-d8211ff'))
     .sort()
@@ -374,7 +364,6 @@ async function generateThreeWayAnalysis(): Promise<void> {
     fs.readFileSync(path.join(resultsDir, errorBoundariesFile), 'utf8')
   );
 
-  // Handle different formats
   const baseline = Array.isArray(baselineData) ? baselineData : baselineData.results;
   const main = Array.isArray(mainData) ? mainData : mainData.results;
   const errorBoundaries = Array.isArray(errorBoundariesData)
@@ -466,7 +455,6 @@ async function generateThreeWayAnalysis(): Promise<void> {
   console.log(`📊 Overall Impact (Baseline → Error-Boundaries):`);
   console.log(`   ${overallChange >= 0 ? '+' : ''}${overallChange}ms (${overallPercent}%)`);
 
-  // Save detailed analysis
   const analysis = {
     baseline: { total: totalBaseline, average: Math.round(totalBaseline / pageCount) },
     main: { total: totalMain, average: Math.round(totalMain / pageCount) },

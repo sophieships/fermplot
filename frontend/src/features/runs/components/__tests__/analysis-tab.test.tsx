@@ -115,7 +115,6 @@ beforeAll(() => {
 describe('AnalysisTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // The gate only applies when the server is enforcing roles; the dormant case is its own test.
     vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
     state.workspaceRole = 'scientist';
     listDerived.mockResolvedValue(derivedResponse([]));
@@ -125,8 +124,6 @@ describe('AnalysisTab', () => {
   it('reports a run with no analysis at all', async () => {
     renderTab();
 
-    // Not before the reads land: an empty state on first paint would claim the run has no
-    // analysis while the request was still in flight.
     expect(screen.queryByTestId('analysis-metrics-empty')).not.toBeInTheDocument();
     expect(await screen.findByTestId('analysis-metrics-empty')).toHaveTextContent(
       'No analysis yet for this run.'
@@ -145,7 +142,6 @@ describe('AnalysisTab', () => {
     const row = screen.getByTestId('analysis-metric-metric-1');
     expect(row).toHaveTextContent('0.4167');
     expect(row).toHaveTextContent('growth_rate.v2');
-    // Version 3 of this metric key.
     expect(within(row).getByText('3')).toBeInTheDocument();
   });
 
@@ -166,8 +162,6 @@ describe('AnalysisTab', () => {
   });
 
   it('explains an empty table when the run was computed under another filter', async () => {
-    // The risk the backend's latest_for_run creates: requesting `good` drops rows computed
-    // over good+suspect, so an empty list must not read as "no analysis".
     listDerived.mockResolvedValue(derivedResponse([], ['good']));
     listRuns.mockResolvedValue(runsResponse([analysisRun()]));
     renderTab();
@@ -189,12 +183,9 @@ describe('AnalysisTab', () => {
     const recomputeButton = screen.getByRole('button', { name: 'Recompute' });
     expect(run).toBeDisabled();
     expect(recomputeButton).toBeDisabled();
-    // The reason rides on a wrapper: a disabled button has `pointer-events: none`, so neither a
-    // native title nor a Radix trigger on the control itself would ever surface.
     const reason = 'Running analysis needs the scientist role in this workspace.';
     expect(screen.getAllByTitle(reason)).toHaveLength(2);
     expect(screen.getByText(reason)).toBeInTheDocument();
-    // Reading analysis is a viewer-level right; only the writes are gated.
     expect(await screen.findByText('OD 600')).toBeInTheDocument();
   });
 
@@ -216,14 +207,11 @@ describe('AnalysisTab', () => {
     const growth = await screen.findByTestId('analysis-metric-metric-1');
     expect(growth).toHaveTextContent('0.4167');
     expect(within(growth).getByText('1/h')).toBeInTheDocument();
-    // A row the server could not label shows the number alone rather than a guessed unit:
-    // the value cell's whole text, so a stray unit of any spelling fails this.
     const unlabelled = screen.getByTestId('analysis-metric-metric-yield');
     expect(unlabelled.querySelectorAll('td')[2]).toHaveTextContent(/^0\.82$/);
   });
 
   it('does not label a series-only row with a unit', async () => {
-    // `series` is not a quantity, so a unit beside it would describe nothing.
     listDerived.mockResolvedValue(
       derivedResponse([
         metric({
@@ -266,15 +254,12 @@ describe('AnalysisTab', () => {
     await userEvent.click(trigger);
     expect(await screen.findByText('growth_rate has too few points.')).toBeInTheDocument();
 
-    // A metric with no warnings gets no marker at all.
     const clean = screen.getByTestId('analysis-metric-metric-clean');
     expect(within(clean).queryByRole('button')).not.toBeInTheDocument();
     expect(clean).toHaveTextContent('None');
   });
 
   it('does not claim a row is clean when nothing recorded its warnings', async () => {
-    // A payload with no `warnings` key at all: nothing reported that this computation
-    // raised nothing, so the row must not be called clean.
     listDerived.mockResolvedValue(
       derivedResponse([metric({ value_json: { scalar_outputs: { growth_rate: 0.4 } } })])
     );
@@ -284,7 +269,6 @@ describe('AnalysisTab', () => {
     expect(row).not.toHaveTextContent('None');
     const cell = row.querySelectorAll('td')[6];
     expect(cell).toHaveTextContent('--');
-    // The dash alone is the table's generic "cannot say"; the reason has to be reachable.
     expect(within(cell as HTMLElement).getByTitle(/did not reach the client/)).toBeInTheDocument();
   });
 
@@ -361,11 +345,8 @@ describe('AnalysisTab', () => {
   });
 
   it('reports a rejected write as a permission toast', async () => {
-    // No workspace role resolved, so the controls stay live and the server has the last word.
     state.workspaceRole = null;
     recompute.mockRejectedValue(
-      // The workspace layer's real 403 body (authorization.py:73-76): an object, which is why
-      // the status is what the message mapping keys on.
       new APIError(403, 'Forbidden', { detail: { code: 'workspace_permission_denied' } })
     );
     renderTab();
@@ -399,7 +380,6 @@ describe('AnalysisTab', () => {
 
     expect(await screen.findByText('Analysis runs could not load.')).toBeInTheDocument();
     expect(screen.queryByText('No analysis runs recorded yet.')).not.toBeInTheDocument();
-    // The metrics that did load stay on screen.
     expect(screen.getByText('OD 600')).toBeInTheDocument();
   });
 
@@ -413,8 +393,6 @@ describe('AnalysisTab', () => {
   });
 
   it('points at Recompute when a run was analysed but nothing was materialized', async () => {
-    // POST /analysis-runs records a run without materializing metrics, so matching filters plus
-    // an empty table is not a data problem — it is a missing recompute.
     listRuns.mockResolvedValue(runsResponse([analysisRun()]));
     renderTab();
 
@@ -469,8 +447,6 @@ describe('AnalysisTab', () => {
   });
 
   it('keeps the writes live when the server is not enforcing roles', async () => {
-    // require_workspace_role passes everything through while enforcement is dormant, so a
-    // disabled button here would deny what the API accepts.
     vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'false');
     state.workspaceRole = 'technician';
     renderTab();
@@ -482,8 +458,6 @@ describe('AnalysisTab', () => {
   });
 
   it('keeps the writes live for a role the ladder has not heard of', async () => {
-    // A role added backend-side must not read as "below scientist" and lock out a principal the
-    // backend allows.
     state.workspaceRole = 'auditor';
     renderTab();
 

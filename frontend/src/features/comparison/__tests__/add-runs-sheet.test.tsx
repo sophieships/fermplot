@@ -16,14 +16,6 @@ import type { RunSummary } from '@/lib/validation/runs.schema';
 import { AddRunsSheet } from '../components/add-runs-sheet';
 import type { CohortRun } from '../components/cohort-strip';
 
-/**
- * The cap is never a hard stop.
- *
- * A full cohort could have disabled the list, which is the shape that makes a reader
- * count chips to work out why nothing responds. Instead the results stay live, every row
- * offers "Swap in", and picking one asks which run it should replace — so the answer to
- * "can I look at this run" is always yes, at the price of naming what it displaces.
- */
 const CAP = 3;
 
 function run(index: number): RunSummary {
@@ -110,7 +102,6 @@ describe('the cohort cap', () => {
     );
   });
 
-  // The list stays live: a disabled one leaves the reader working out why.
   it('keeps every result readable at the cap, each offering Swap in', async () => {
     renderSheet(cohortOf(CAP));
 
@@ -118,7 +109,6 @@ describe('the cohort cap', () => {
     expect(screen.getAllByRole('button', { name: 'Swap in' })).toHaveLength(LIBRARY.length - CAP);
   });
 
-  // The 13th cannot be added silently — the only way past the cap is naming what it drops.
   it('asks which run to drop rather than adding one over the cap', async () => {
     const user = userEvent.setup();
     const onApply = renderSheet(cohortOf(CAP));
@@ -128,7 +118,6 @@ describe('the cohort cap', () => {
 
     const picker = screen.getByTestId('swap-picker');
     expect(picker).toHaveTextContent('Which run should run_1004 replace?');
-    // Every run in the draft is offered, and nothing has been applied yet.
     expect(
       within(picker)
         .getAllByRole('button')
@@ -148,7 +137,6 @@ describe('the cohort cap', () => {
     );
     await user.click(screen.getByTestId('apply-cohort'));
 
-    // In place, not appended: the swapped-in run takes the slot the dropped one had.
     expect(onApply).toHaveBeenCalledWith(['run-1', 'run-4', 'run-3']);
   });
 
@@ -163,7 +151,6 @@ describe('the cohort cap', () => {
     );
 
     expect(screen.queryByTestId('swap-picker')).not.toBeInTheDocument();
-    // Nothing was staged, so there is nothing to apply — the cap line is back instead.
     expect(screen.getByTestId('apply-cohort')).toBeDisabled();
     expect(screen.getByTestId('cohort-cap-line')).toBeInTheDocument();
   });
@@ -178,7 +165,6 @@ describe('the run library behind the sheet', () => {
 
     await user.type(screen.getByTestId('add-runs-search'), 'clean');
 
-    // Five keystrokes are one question, once the reader stops typing.
     await waitFor(() =>
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeLessThanOrEqual(before + 1)
     );

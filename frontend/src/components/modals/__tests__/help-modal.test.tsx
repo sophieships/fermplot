@@ -54,8 +54,6 @@ describe('HelpModal', () => {
   });
 
   it('offers no documentation link until a deployment names one', () => {
-    // The repository defaults it used to fall back to are private, so they 404 for
-    // everyone outside the project. No link beats a broken one.
     render(<HelpModal />);
 
     expect(screen.queryByRole('link', { name: /Documentation/ })).not.toBeInTheDocument();
@@ -85,8 +83,6 @@ describe('HelpModal', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Show keyboard shortcuts' }));
 
-    // The registry holds one modal at a time, so opening the shortcut list is the
-    // whole handoff -- help does not have to close itself first.
     expect(shortcutMocks.openModal).toHaveBeenCalledWith('keyboardShortcuts');
   });
 });

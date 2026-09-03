@@ -6,9 +6,8 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { WorkspaceAppShell } from '@/components/workspace-app-shell';
 
-// The root not-found must live at the app root to catch unmatched URLs, which
-// puts it outside the (dashboard) group; wrapping it in the shell here keeps
-// the sidebar around the 404, as it was when the root layout owned the shell.
+// The root not-found must live at the app root, outside the (dashboard) group, so the
+// shell is wrapped here.
 export default function NotFound() {
   return (
     <WorkspaceAppShell>

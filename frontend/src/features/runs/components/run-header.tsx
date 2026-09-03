@@ -22,20 +22,11 @@ const MS_PER_HOUR = 3_600_000;
 
 interface RunHeaderProps {
   run: RunDetail;
-  /** The role on the active workspace, or undefined while it is unresolved. */
   workspaceRole: string | undefined;
-  /** Called with the server's run after a rename or a restore. */
   onRunUpdated: (run: RunDetail) => void;
   onArchived: () => void;
 }
 
-/**
- * How long the run lasted, as the header says it: `13 d · 312 h`.
- *
- * Both forms, because they answer different questions — a campaign is planned in days and
- * a curve is read in elapsed hours, which is the unit of the x axis below. Null when the
- * run carries no pair of absolute timestamps to measure between.
- */
 function runDuration(run: RunDetail): string | null {
   if (!run.run_start_ts_utc || !run.run_end_ts_utc) return null;
   const start = Date.parse(run.run_start_ts_utc);
@@ -45,7 +36,6 @@ function runDuration(run: RunDetail): string | null {
   return hours >= 24 ? `${formatDuration(hours)} · ${hours.toFixed(0)} h` : formatDuration(hours);
 }
 
-/** One fact in the row under the title. `mono` marks a code or a quantity, never prose. */
 interface RunFact {
   key: string;
   node: React.ReactNode;
@@ -62,8 +52,7 @@ function runFacts(run: RunDetail): RunFact[] {
       ? {
           key: 'experiment',
           node: <ExperimentLink experimentId={run.experiment_id} />,
-          // An experiment name is arbitrary and hyphen-free, so it breaks inside the fact
-          // row rather than widening it past the page.
+          // An experiment name is hyphen-free, so without this it widens the fact row past the page.
           className: 'min-w-0 max-w-full break-words [overflow-wrap:anywhere]',
           testId: 'run-detail-experiment-summary',
         }
@@ -73,23 +62,12 @@ function runFacts(run: RunDetail): RunFact[] {
     scale ? { key: 'scale', node: `${scale} L`, mono: true } : null,
     { key: 'organism', node: corpusValue(metadata, 'organism'), mono: true },
   ];
-  // A run that carries none of the corpus facets — a hand-uploaded CSV — gets no fact row
-  // at all rather than a line of separators.
   return candidates.filter((fact): fact is RunFact => fact !== null && fact.node !== null);
 }
 
-/**
- * The run's identity and the actions that operate on it.
- *
- * No orange: `--cta` is a screen's one campaign action, and everything here acts on a run
- * that already exists. The orange budget on this page is spent on the event rules, their
- * labels and the production phase band — all of them inside the chart frame.
- */
 export function RunHeader({ run, workspaceRole, onRunUpdated, onArchived }: RunHeaderProps) {
   const router = useRouter();
   const facts = runFacts(run);
-  // `title` carries the ISO 8601 instant with its offset; the visible value is the
-  // reader's own clock. A rendered date is a claim only an offset can settle.
   const meta = [
     {
       label: 'Started',
@@ -108,8 +86,6 @@ export function RunHeader({ run, workspaceRole, onRunUpdated, onArchived }: RunH
 
   return (
     <PageHeader
-      // 30/600, and never mono: a run name is a name, and setting it in the code face
-      // makes every run read as an identifier rather than as the thing it identifies.
       title={run.name}
       titleProps={{
         'data-testid': 'run-detail-title',

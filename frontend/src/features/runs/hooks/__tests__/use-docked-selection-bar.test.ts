@@ -91,7 +91,6 @@ describe('useDockedSelectionBar', () => {
     expect(result.current).toBe(true);
   });
 
-  // The bar's width is not a constant: the count is printed twice and Archive may be there.
   it('docks when the bar grows, in a column that held a narrower one', () => {
     const column = box();
     const bar = box();

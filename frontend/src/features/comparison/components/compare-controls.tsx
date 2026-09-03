@@ -21,12 +21,7 @@ import {
 } from '@/features/comparison/lib/compare-alignment';
 import { METRIC_PRESETS, type MetricPresetId } from '@/features/runs/lib/metric-presets';
 
-/**
- * Segmented control geometry, from the design: 30 outer, 24 inner, 2 padding, r 6 / 4.
- *
- * The same two class lists `data-tab-controls.tsx` uses, restated rather than imported so
- * one surface cannot silently restyle the other's controls.
- */
+// Restated from `data-tab-controls.tsx` rather than imported, so one surface cannot restyle the other.
 const SEGMENTED_CLASS = 'h-[30px] gap-0.5 rounded-md border bg-card p-0.5';
 const SEGMENTED_ITEM_CLASS = [
   'h-6 min-w-0 flex-none rounded-[4px] px-2 text-xs font-medium',
@@ -46,14 +41,6 @@ interface CompareControlsProps {
   onViewModeChange: (mode: ComparisonViewMode) => void;
 }
 
-/**
- * What the cohort is showing, and how it is read.
- *
- * Preset on the left because it is the question ("which metrics"); alignment, units and
- * layout on the right because they are the framing ("read against what"). Alignment is a
- * Select and not a segmented control: its three options are sentences, not labels, and the
- * choice is the one on this screen a reader most needs told rather than guessed.
- */
 export function CompareControls({
   preset,
   onPresetChange,
@@ -65,9 +52,6 @@ export function CompareControls({
   onViewModeChange,
 }: CompareControlsProps) {
   return (
-    // At 375 the row scrolls in its own container rather than wrapping — the same
-    // treatment the metric chip row gets, and for the same reason: four wrapped controls
-    // push the first panel off the screen on the width where it is hardest to see.
     <div
       className="flex min-w-0 flex-wrap items-center gap-2.5 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-0.5"
       data-testid="compare-controls"
@@ -75,9 +59,8 @@ export function CompareControls({
       <ToggleGroup
         type="single"
         value={preset}
-        // Radix reports "" when the pressed item is toggled off; a preset is always on.
-        // Custom is dropped here as well as disabled below: it is a reading of the chips,
-        // and "select Custom" has no meaning that could be honoured.
+        // Radix reports "" when the pressed item is toggled off; Custom is derived from the chips
+        // and cannot be chosen.
         onValueChange={(value) =>
           value && value !== 'custom' && onPresetChange(value as MetricPresetId)
         }
@@ -114,9 +97,8 @@ export function CompareControls({
           data-testid="alignment-select"
         >
           <IconClock aria-hidden="true" className="size-3.5 text-muted-foreground" />
-          {/* Explicit, because Radix renders the selected *item's* children into the
-              trigger — and each item carries its one-line explanation, which belongs in
-              the list and not in a 30px control. */}
+          {/* Explicit children: SelectValue otherwise renders the selected item's full children,
+              including its explanation line, into the trigger. */}
           <SelectValue>{compareAlignmentOption(alignment).label}</SelectValue>
         </SelectTrigger>
         <SelectContent>

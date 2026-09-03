@@ -1,11 +1,6 @@
 import Link from 'next/link';
 import { FermplotMark } from '@/components/brand/fermplot-mark';
 
-/**
- * Chrome for the unauthenticated surfaces: one centred column, the logo, and
- * nothing that reads a principal or a workspace. Anything workspace-aware here
- * would try to resolve context a visitor to /login does not have yet.
- */
 export default function AuthLayout({
   children,
 }: Readonly<{

@@ -10,7 +10,6 @@ import {
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun, singleUnitRun } from './fixtures/synthetic-runs';
 
-/** The default one-axis-per-unit assignment, which is what the chart passes. */
 function layoutFor(data: RunDataResponse) {
   return defaultAxisAssignment(data.variables);
 }
@@ -231,9 +230,6 @@ describe('axis assignment', () => {
     expect(series.map((entry) => 'symbol' in entry && entry.symbol)).toEqual(['circle', 'rect']);
   });
 
-  // Long by sample count, sparse by content: the legacy counted non-null values
-  // (`add_trace_with_mode.py:5`), so simplifying the reduce to `values.length`
-  // would flip this series to line-only.
   it('counts only non-null points towards the marker cutoff', () => {
     const sparse: RunDataResponse = {
       ...runData,

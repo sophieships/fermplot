@@ -15,7 +15,6 @@ import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import { valueAtHours } from '@/features/runs/lib/run-panel-data';
 
-/** One panel's worth of data, already resolved from the run's response. */
 export interface MetricPanelSpec {
   code: string;
   name: string;
@@ -27,7 +26,6 @@ export interface MetricPanelSpec {
 
 interface MetricPanelGridProps {
   panels: readonly MetricPanelSpec[];
-  /** The `echarts.connect` group; one per grid, so two run pages cannot link to each other. */
   groupId: string;
   xDomain: [number, number];
   xMode: RunTimeAxisMode;
@@ -36,40 +34,19 @@ interface MetricPanelGridProps {
   productionBand: MetricPanelPhaseBand | null;
   slotColor: (slot: number) => string;
   onExportPanel: (slot: number) => void;
-  /** Absent while the table sheet has nothing to show; the menu item disables itself. */
   onViewAsTable?: (slot: number) => void;
   onZoomChange?: (window: ChartWindow | null) => void;
 }
 
-/** The hover card's own width, and the margin it keeps from the grid's edges. */
 const HOVER_CARD_WIDTH_PX = 304;
 const HOVER_CARD_MARGIN_PX = 8;
 const HOVER_CARD_OFFSET_PX = 12;
 
-/**
- * Columns come from the *container*, not the viewport.
- *
- * The grid sits inside whatever the shell leaves it, and that is not a function of the
- * window alone — the sidebar is 240px at 1440 and an icon rail at 1024 (#577), and a
- * viewport-keyed breakpoint would put three panels in a 736px column the day the rail
- * lands. A container query asks the only question that matters: how wide is this box.
- *
- * The stops are 1080px → 3 columns, 700px → 2, below that 1 — deliberately under the
- * design's content widths (1152 / 920 / 343), because a container query measures the box
- * *before* the grid's own gutters and the page padding come out of it. A grid told to
- * break at 1152 would still be two columns inside the 1152px content column the design
- * draws three in. The numbers are the widths at which three and two panels stay at or
- * above the design's 313px plot, not the widths of the page.
- */
+// Container query, not a viewport breakpoint: the sidebar is 240px at 1440 and a rail at
+// 1024 (#577). The stops sit under the design's content widths (1152 / 920 / 343) because
+// the box is measured before its gutters and the page padding come out of it.
 export const PANEL_GRID_CLASS = 'grid gap-4 grid-cols-1 @[700px]:grid-cols-2 @[1080px]:grid-cols-3';
 
-/**
- * The panel grid, and the one cursor that runs across all of it.
- *
- * The panels are joined into an ECharts group, which is what makes the axis pointer and
- * the zoom follow from any one of them to the rest. The reading that goes with the cursor
- * is this component's, not each chart's: one card, positioned beside the pointer.
- */
 export function MetricPanelGrid({
   panels,
   groupId,
@@ -86,13 +63,9 @@ export function MetricPanelGrid({
   const containerRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
   const [pointer, setPointer] = useState<{ left: number; top: number } | null>(null);
-  // Which panels are currently showing their failure, so the banner above the grid can
-  // count them. A Set, because a panel can recover and the count has to fall.
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
-  // One token per metric code, not one for the grid. Remounting is what gives a broken
-  // panel a fresh chart instance, and a single grid-wide token remounted all twelve --
-  // throwing away every healthy panel's instance, and with it the reader's zoom and the
-  // cursor they were holding, to retry the one that broke.
+  // One token per metric code: a grid-wide token remounted all twelve panels, discarding
+  // every healthy panel's zoom and cursor to retry the one that broke.
   const [retryTokens, setRetryTokens] = useState<ReadonlyMap<string, number>>(new Map());
 
   const markFailed = useCallback((code: string, isFailed: boolean) => {
@@ -116,9 +89,8 @@ export function MetricPanelGrid({
     });
   }, [failed]);
 
-  // One object per panel, rebuilt only when the figure changes. Moving the cursor
-  // re-renders this grid, and a fresh `chart` prop each time would rebuild every panel's
-  // ECharts option — and, through `onEvents`, the instance itself.
+  // A fresh `chart` prop each render would rebuild every panel's ECharts option and,
+  // through `onEvents`, the instance itself.
   const charts = useMemo(
     () =>
       panels.map((panel, slot) => ({
@@ -155,8 +127,6 @@ export function MetricPanelGrid({
     cursorHours === null
       ? []
       : panels.map((panel, slot) => {
-          // An offline metric has no curve; its nearest recorded value is an assay point,
-          // and that one does carry a quality flag.
           const assay =
             panel.points.length === 0 ? nearestAssay(panel.assayPoints, cursorHours) : undefined;
           return {
@@ -202,10 +172,8 @@ export function MetricPanelGrid({
         <div className={PANEL_GRID_CLASS}>
           {panels.map((panel, slot) => (
             <MetricPanelBoundary
-              // The token is in the key so a retry remounts the boundary: an error boundary
-              // that has caught keeps its state until it is reset or replaced, and replacing
-              // it is also what gives the panel a fresh chart instance. Per code, so a
-              // panel that never failed keeps the instance it has.
+              // The token is in the key so a retry remounts the boundary: a boundary that has caught
+              // keeps its state until it is replaced, and replacing it gives the panel a fresh chart.
               key={`${panel.code}-${retryTokens.get(panel.code) ?? 0}`}
               metricName={panel.name}
               slotColor={slotColor(slot)}
@@ -238,7 +206,6 @@ export function MetricPanelGrid({
   );
 }
 
-/** The offline result nearest the cursor, for a metric that has no curve at all. */
 function nearestAssay(
   points: readonly MetricPanelAssayPoint[],
   hours: number

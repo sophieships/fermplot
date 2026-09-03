@@ -5,7 +5,6 @@ export interface RunDataSelection extends Omit<RunDataParams, 'rev'> {
   rev: DataRevision;
 }
 
-/** A stable private-cache identity for exactly one run-data representation. */
 export function runDataQueryKey(scopeKey: string, runId: string, selection: RunDataSelection) {
   return [
     'run-data',

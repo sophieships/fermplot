@@ -46,7 +46,6 @@ function verifyResults(): void {
 
       console.log(`\n📄 ${file}`);
 
-      // Check if this is new format with version info
       if ('version' in data && 'results' in data) {
         const newData = data as NewFormatData;
         console.log(`  🌿 Branch: ${newData.version.branch}`);
@@ -63,7 +62,6 @@ function verifyResults(): void {
         );
         console.log(`  ⏱️  Total load time: ${totalTime}ms`);
       } else {
-        // Old format - just array of results
         const legacyData = data as LegacyFormatData;
         console.log(`  ⚠️  Legacy format (no version info)`);
         console.log(`  📊 Pages tested: ${legacyData.length}`);
@@ -74,7 +72,6 @@ function verifyResults(): void {
         );
         console.log(`  ⏱️  Total load time: ${totalTime}ms`);
 
-        // Try to guess the version from filename
         if (file.includes('main')) {
           console.log(`  🤔 Likely version: main branch (inferred from filename)`);
         } else if (file.includes('error-boundaries')) {

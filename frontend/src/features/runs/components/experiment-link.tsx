@@ -5,13 +5,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useExperiment } from '@/features/runs/hooks/use-experiments';
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
 
-/**
- * The experiment this run belongs to, as the way into its sibling runs.
- *
- * The label is the experiment's name once it arrives. Until then — and if the read fails,
- * which a stale id does as a generic 404 — it falls back to a prefix of the id, because the
- * link is still the right destination even when the name is unavailable.
- */
 export function ExperimentLink({ experimentId }: { experimentId: string }) {
   const { data: experiment } = useExperiment(experimentId);
   const link = (
@@ -24,8 +17,6 @@ export function ExperimentLink({ experimentId }: { experimentId: string }) {
     </Link>
   );
 
-  // Nothing to put in a tooltip until the read lands: the description and the run count
-  // come from the same record as the name.
   if (!experiment) return link;
 
   return (

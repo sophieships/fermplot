@@ -26,7 +26,6 @@ export interface UseRunDetailResult {
   refreshData: (dataRevision?: DataRevision) => void;
 }
 
-/** One conditionally revalidated run record and its cross-tab scientific revision. */
 export function useRunDetail(runId: string): UseRunDetailResult {
   const { scopeKey } = useCurrentUser();
   const queryClient = useQueryClient();

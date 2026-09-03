@@ -65,7 +65,6 @@ function buildGroupedRows(
   return result;
 }
 
-/** The group key for runs that belong to no experiment; not an experiment id. */
 const NO_EXPERIMENT_KEY = 'no-experiment';
 
 const EMPTY_EXPERIMENT_NAMES: ReadonlyMap<string, string> = new Map();
@@ -78,8 +77,6 @@ export function groupByExperiment(
   return buildGroupedRows(runs, expandedGroups, {
     keyPrefix: 'experiment',
     getKey: (run) => run.experimentId ?? NO_EXPERIMENT_KEY,
-    // The key is a UUID, so the header is the experiment's name when the caller supplied
-    // one and a prefix of the id otherwise — the group key itself is never the label.
     formatName: (key) =>
       key === NO_EXPERIMENT_KEY
         ? 'No experiment'
@@ -87,18 +84,11 @@ export function groupByExperiment(
   });
 }
 
-/** The metadata fields the design's grouping menu offers beside Experiment. */
 const METADATA_GROUP_LABEL = {
   program: 'No program',
   site: 'No site',
 } as const;
 
-/**
- * Group by a run's program or site.
- *
- * Alphabetical, with the runs that carry no value last: an absent program is not a
- * program named the empty string, and sorting it into the As would say it was.
- */
 export function groupByMetadata(
   runs: RunView[],
   expandedGroups: Set<string>,

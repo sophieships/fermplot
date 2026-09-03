@@ -17,13 +17,11 @@ import { isAPIError } from '@/lib/api/errors';
 import { MIN_PASSWORD_LENGTH, type Principal } from '@/lib/validation/auth.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-/** Who a token is for — the same shape for an invite and a password reset. */
 export interface TokenPreview {
   email: string;
   display_name: string;
 }
 
-/** The strings that differ between "set your first password" and "replace it". */
 export interface SetPasswordCopy {
   checkingTitle: string;
   invalidTitle: string;
@@ -35,14 +33,10 @@ export interface SetPasswordCopy {
 }
 
 export interface SetPasswordFormProps {
-  /** Resolve the token to the account it names; reject with a 400 APIError when it is dead. */
   preview: (token: string) => Promise<TokenPreview>;
-  /** Exchange the token and the chosen password for a session. */
   submit: (input: { token: string; password: string }) => Promise<Principal>;
   copy: SetPasswordCopy;
-  /** Buttons shown under the invalid-token message (e.g. request access, back to sign in). */
   invalidActions: ReactNode;
-  /** Prefix for the input ids, so two cards on one test page never collide. */
   idPrefix: string;
 }
 
@@ -61,12 +55,8 @@ function policyMessage(error: unknown): string | null {
 }
 
 /**
- * The token → password → session card shared by invite acceptance and
- * password reset. Reads `?token=` from the URL, previews who it is for,
- * refuses a short or mismatched password before any round trip, and on
- * success seeds the auth provider and lands on /runs. A 400 from either call
- * means the link is dead, not that anything else is wrong, and is shown as
- * such; a 422 carries the server's own policy message.
+ * The token → password → session card shared by invite acceptance and password reset.
+ * A 400 from either call means the link is dead; a 422 carries the server's policy message.
  */
 export function SetPasswordForm({
   preview,
@@ -98,8 +88,7 @@ export function SetPasswordForm({
       })
       .catch((previewError: unknown) => {
         if (cancelled) return;
-        // 400 is the server's "not a usable link"; anything else is our
-        // problem, not the link's, and must not tell the person to start over.
+        // 400 is "not a usable link"; anything else is our problem and must not tell the person to start over.
         setState(
           isAPIError(previewError) && previewError.status === 400
             ? { kind: 'invalid' }

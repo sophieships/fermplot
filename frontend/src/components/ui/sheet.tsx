@@ -39,14 +39,9 @@ function SheetOverlay({
 }
 
 /**
- * A sheet's own width must carry the same variant prefix the base classes use.
- *
- * The per-side rules below are written as `data-[side=right]:w-3/4` and
- * `data-[side=right]:sm:max-w-sm`, and tailwind-merge only deduplicates utilities whose
- * *modifiers match*. A caller passing a bare `sm:max-w-[400px]` therefore does not replace
- * anything — both classes survive, and the narrower base wins the cascade — so every
- * caller below overrides with `data-[side=right]:` in front. Widths are set at the call
- * site rather than here because each sheet on this screen has its own from the design.
+ * A caller's width must carry the `data-[side=right]:` prefix: tailwind-merge only
+ * deduplicates utilities whose modifiers match, so a bare `sm:max-w-[400px]` does not
+ * replace the base `data-[side=right]:sm:max-w-sm` and the narrower one wins.
  */
 function SheetContent({
   className,

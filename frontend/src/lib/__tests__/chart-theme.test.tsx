@@ -53,8 +53,6 @@ describe('readChartTheme', () => {
     });
   });
 
-  // Colours the browser hands back as `rgb(...)` rather than the authored hex
-  // are passed through untouched; ECharts parses either.
   it('passes a computed colour through in whatever notation it arrives in', () => {
     setTokens({ '--chart-1': 'rgb(42, 120, 214)' });
 
@@ -76,11 +74,8 @@ describe('readChartTheme', () => {
 });
 
 describe('lightChartTheme', () => {
-  // What makes the light values win in the browser is the class matching the
-  // `:root, .chart-light` block on an element that is in the document, so that
-  // is what is asserted: happy-dom resolves no stylesheet and does not inherit
-  // custom properties, so the values it hands back here are the fallback ones
-  // and prove nothing about the palette.
+  // happy-dom resolves no stylesheet and does not inherit custom properties, so the values
+  // read here are the fallbacks; the assertion is on the class and the connection.
   it('reads a connected element carrying the light class', () => {
     setTokens(LIGHT_TOKENS);
     const original = window.getComputedStyle.bind(window);
@@ -101,7 +96,6 @@ describe('lightChartTheme', () => {
     }
 
     expect(probeWasConnected).toBe(true);
-    // ...and taken back out again, whatever the read did.
     expect(document.querySelector(`.${LIGHT_CHART_CLASS}`)).toBeNull();
   });
 });
@@ -119,11 +113,6 @@ describe('useChartTheme', () => {
     expect(screen.getByTestId('axis')).toHaveTextContent(LIGHT_TOKENS['--chart-axis']);
   });
 
-  // The toggle swaps the values behind the same variables and nothing re-mounts,
-  // so the re-read is what recolours a chart. It hangs off the document rather
-  // than next-themes' `resolvedTheme`: the provider writes the class in an
-  // effect of its own, which runs *after* this hook's, so reading on the theme
-  // name read the theme being left and left every chart a toggle behind.
   it('re-reads the tokens when the document theme changes', async () => {
     setTokens(LIGHT_TOKENS);
     render(<ThemeProbe />);
@@ -139,8 +128,6 @@ describe('useChartTheme', () => {
 
 describe('withAlpha', () => {
   it('re-expresses a hex token as rgba the canvas renderer can paint', () => {
-    // `color-mix(in srgb, var(--event) 4%, transparent)` is CSS zrender does not parse; a
-    // dropped colour is a phase band that never appears.
     expect(withAlpha('#db7028', 0.04)).toBe('rgba(219, 112, 40, 0.04)');
   });
 
@@ -149,14 +136,10 @@ describe('withAlpha', () => {
   });
 
   it('takes the channels out of an rgb() computed value', () => {
-    // `getComputedStyle` hands back `rgb(...)` in every browser, whatever the stylesheet
-    // wrote.
     expect(withAlpha('rgb(42, 120, 214)', 0.04)).toBe('rgba(42, 120, 214, 0.04)');
   });
 
   it('drops a colour it cannot take apart rather than painting it solid', () => {
-    // A 4% band drawn at full strength is an orange block across the plot. Invisible is
-    // the safer failure, and it is what the unstyled fallback theme gets.
     expect(withAlpha('darkorange', 0.04)).toBe('transparent');
   });
 });

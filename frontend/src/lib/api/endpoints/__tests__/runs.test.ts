@@ -265,7 +265,6 @@ describe('runsAPI.update', () => {
       `http://localhost:3100/api/runs/${runAId}`,
       expect.objectContaining({
         method: 'PATCH',
-        // The schema trims, so the server is never asked to store the padding.
         body: JSON.stringify({ name: 'Renamed run', description: 'A description' }),
       })
     );
@@ -294,15 +293,11 @@ describe('runsAPI.update', () => {
   });
 
   it('rejects a body whose only key is explicitly undefined', async () => {
-    // zod keeps the key, `JSON.stringify` drops it: counting keys instead of values would
-    // send the literal `{}` the server rejects.
     await expect(runsAPI.update(runAId, { name: undefined })).rejects.toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('measures the name the server will see, not the one that was typed', async () => {
-    // The parsed body is what ships, so the padding never reaches max_length: rejecting
-    // here would refuse a name the server accepts.
     mockFetch.mockResolvedValueOnce(
       new Response(JSON.stringify(runDetail), {
         status: 200,
@@ -331,7 +326,6 @@ describe('runsAPI.update', () => {
   });
 
   it('rejects a status the PATCH route does not accept', async () => {
-    // `archived` is the admin-gated DELETE, never a PATCH (backend/app/schemas/runs.py:38).
     await expect(
       runsAPI.update(runAId, { status: 'archived' } as unknown as { status: 'completed' })
     ).rejects.toThrow(ValidationError);
@@ -354,8 +348,6 @@ describe('runsAPI.get', () => {
   });
 
   it.each(['archived', 'draft'])('parses a run whose status is %s', async (status) => {
-    // RunDetailSchema is a `z.nativeEnum(RunStatus)`; a status the backend writes but the
-    // enum omits fails the parse and takes the whole response with it.
     mockFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -374,8 +366,6 @@ describe('runsAPI.get', () => {
   });
 
   it('exposes the wire `metadata` bag as run_metadata', async () => {
-    // The route emits `metadata` (server field `run_metadata`, `alias="metadata"`), so a
-    // client reading `run_metadata` off the raw body gets undefined every time (#539).
     mockFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({

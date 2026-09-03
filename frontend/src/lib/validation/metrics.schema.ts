@@ -1,11 +1,7 @@
 import { z } from 'zod';
 import { UuidSchema } from './common.schema';
 
-/**
- * Backend metric classification categories from database schema.
- * Used for API data validation, NOT for UI display grouping.
- * @see runs/types/index.ts MeasurementCategory for UI display categories
- */
+// Backend classification, not the UI grouping (`runs/types/index.ts` MeasurementCategory).
 export const MeasurementCategorySchema = z.enum([
   'process_variable',
   'offline_assay',
@@ -80,7 +76,6 @@ export const MetricResolveResponseSchema = z.object({
   ambiguous: z.record(z.string(), AmbiguousMetricSchema),
 });
 
-// Type exports
 export type MeasurementCategory = z.infer<typeof MeasurementCategorySchema>;
 export type SubMetric = z.infer<typeof SubMetricSchema>;
 export type Metric = z.infer<typeof MetricSchema>;

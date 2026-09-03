@@ -13,21 +13,11 @@ import type {
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { metricNameWithoutUnit, type PlottableMetric } from './plottable-metrics';
 
-/**
- * The pure part of the Data tab: what the run delivered, turned into what a panel needs.
- *
- * Separated from the component so the arithmetic — which point is under the cursor, what
- * the footnote may honestly claim, which metrics an overlay leaves behind — is testable
- * without a chart or a stylesheet.
- */
-
-/** The part of a reference entry a panel cares about. */
 export interface MetricCategoryEntry {
   code: string;
   measurement_category?: MeasurementCategory | null;
 }
 
-/** Every metric this run carries, enriched with the reference's category where known. */
 export function plottableMetrics(
   variables: readonly RunDataVariable[],
   catalog: readonly MetricCategoryEntry[] | undefined
@@ -43,13 +33,6 @@ export function plottableMetrics(
   }));
 }
 
-/**
- * The x span every panel shares.
- *
- * `unified_time` when the server sent one — it is the union of the variables' times and
- * therefore already the widest honest span — and otherwise the extent of the variables
- * themselves. Null when the run has no plottable point at all.
- */
 export function sharedXDomain(data: RunDataResponse): [number, number] | null {
   const times =
     data.unified_time.length > 0
@@ -58,13 +41,8 @@ export function sharedXDomain(data: RunDataResponse): [number, number] | null {
   return numericExtent(times);
 }
 
-/**
- * Offline results keyed by the metric they belong to.
- *
- * A result is only plottable when its sample carries an elapsed time: a sample timed by
- * wall clock alone cannot be placed on an elapsed-hours axis without the run's own start,
- * and guessing one would put the marker at the wrong point of the curve.
- */
+// A sample timed by wall clock alone cannot be placed on an elapsed-hours axis without the
+// run's own start.
 export function assayPointsByMetric(
   results: readonly AssayResultRead[],
   samples: readonly SampleRead[]
@@ -87,18 +65,10 @@ export function assayPointsByMetric(
   return byMetric;
 }
 
-/** `[hours, value]` pairs for a variable, in the order the server sent them. */
 export function variablePoints(variable: RunDataVariable): [number, number | null][] {
   return variable.times.map((time, index) => [time, variable.values[index] ?? null]);
 }
 
-/**
- * What the panel may honestly say about its own completeness.
- *
- * Three sentences, because there are three cases and they are not the same claim:
- * a decimated curve (the server says so, and says the extrema survived), an intact curve,
- * and an offline metric that was never a curve.
- */
 export function panelFootnote(
   variable: RunDataVariable | undefined,
   assayCount: number
@@ -114,18 +84,11 @@ export function panelFootnote(
   return `showing ${shown.toLocaleString()} points`;
 }
 
-/** Elapsed hours as the grid's footnote states them: `0–312 h`. */
 export function formatHourRange([from, to]: readonly [number, number]): string {
   return `${Math.round(from)}–${Math.round(to)} h`;
 }
 
-/**
- * The value a series carries at `hours`, for the hover card.
- *
- * Nearest sample rather than an interpolation: rule 1 forbids inventing readings between
- * the ones the instrument recorded, and a hover card is exactly where a made-up number
- * would be believed. Null when the nearest sample is itself a gap.
- */
+// Nearest sample, never interpolation: rule 1 forbids inventing readings between recorded ones.
 export function valueAtHours(
   points: readonly [number, number | null][],
   hours: number
@@ -144,20 +107,10 @@ export function valueAtHours(
 }
 
 export interface OverlayAxisGroup {
-  /** The variables on the left axis and, when there is one, the right. */
   axes: RunDataVariable[][];
-  /** Everything the one axis group could not take, which the footnote has to name. */
   leftBehind: RunDataVariable[];
 }
 
-/**
- * Overlay's one axis group: at most two units, at most two axes.
- *
- * Overlay is the exception on this page. Its whole value is that two curves can be read
- * against each other, and that stops being true the moment a third scale is stacked into
- * the right-hand gutter — which is what the single chart this grid replaced did with four.
- * So the group is the first two units in plot order, and the rest is named, not squeezed.
- */
 export function overlayAxisGroup(variables: readonly RunDataVariable[]): OverlayAxisGroup {
   const byUnit = new Map<string, RunDataVariable[]>();
   for (const variable of variables) {
@@ -172,10 +125,8 @@ export function overlayAxisGroup(variables: readonly RunDataVariable[]): Overlay
 
 const MS_PER_HOUR = 3_600_000;
 
-/** The phase the design bands. Batch is the run's ordinary state and stays `--card`. */
 export const BANDED_PHASE_TYPE = 'production';
 
-/** A phase boundary in elapsed hours, from whichever anchor the phase carries. */
 function phaseHours(
   hours: number | null | undefined,
   timestamp: string | null | undefined,
@@ -187,14 +138,8 @@ function phaseHours(
   return Number.isFinite(at) ? (at - runStartMs) / MS_PER_HOUR : null;
 }
 
-/**
- * The production window as a band, or null when the run does not declare one.
- *
- * Production only, and one band: the design spends the page's whole remaining orange
- * budget here, and shading the batch phase as well would tint the entire plot. A phase
- * anchored only by wall clock is converted against the run's own start, and dropped when
- * there is no start to convert against — a band at a guessed origin is worse than none.
- */
+// A phase anchored only by wall clock is converted against the run's start and dropped when
+// there is none.
 export function productionBand(
   phases: readonly ProcessPhase[] | undefined,
   runStartMs: number | null

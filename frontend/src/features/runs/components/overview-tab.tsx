@@ -16,12 +16,9 @@ import { CORPUS_DETAILS, corpusValue } from '@/features/runs/lib/run-corpus';
 import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 
-/** The newest analysis run's state, and the way into the tab that details it. */
 function LatestAnalysisSummary({ runId }: { runId: string }) {
-  // limit 1: every listed run carries its whole nested `results` tree, and this line reads one
-  // row. The tab asks for a page of them under its own key.
+  // limit 1: every listed run carries its whole nested `results` tree.
   const { data, isPending, isError, error } = useRunAnalysisRuns(runId, 1);
-  // The endpoint orders analysis runs created_at desc, so the newest is the first row.
   const latest = data?.analysis_runs[0];
   const warningCount = latest?.warnings?.length ?? 0;
 
@@ -29,10 +26,6 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
   if (isPending) {
     summary = <Skeleton className="mt-0.5 h-4 w-48" />;
   } else if (isError) {
-    // Named rather than hidden: an empty line here would read as "this run has no analysis".
-    // The reason is rendered, not hidden in a `title`: a title never appears on touch or
-    // keyboard focus, and cannot be copied into a bug report. "Open Analysis" is the retry
-    // path — the tab has a real error card with a Try again button.
     summary = (
       <span className="min-w-0 break-words text-muted-foreground">
         Could not load — {analysisErrorMessage(error, ANALYSIS_READ_DENIED)}
@@ -45,8 +38,6 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
       <span>
         {latest.analysis_type} &middot; {latest.status} &middot;{' '}
         {formatRunTimestamp(latest.created_at)}
-        {/* A run whose measurement types map to no analysis role still completes and produces
-            nothing, so "completed" alone would read as a clean bill of health. */}
         {warningCount > 0 && ` · ${warningCount} ${warningCount === 1 ? 'warning' : 'warnings'}`}
       </span>
     );
@@ -57,8 +48,6 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
       <dt className="min-w-0 max-w-full break-words text-muted-foreground">Latest analysis</dt>
       <dd className="mt-0.5 flex min-w-0 max-w-full flex-wrap items-center gap-2 break-words text-sm font-medium">
         {summary}
-        {/* A link, not a button: the tab has a URL now, so this is navigation — middle-click,
-            copy and open-in-new-tab all work. */}
         <Button asChild variant="link" size="sm" className="h-auto p-0">
           <Link href={`/runs/${runId}?tab=analysis`} data-testid="open-analysis-tab">
             Open Analysis
@@ -71,9 +60,6 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
 
 export function OverviewTab({ run }: { run: RunDetail }) {
   const metadata = run.run_metadata;
-  // QA and hand-uploaded runs carry none of these; the block stays off their Overview
-  // entirely rather than printing six dashes, and dashes only the gaps in a run that does
-  // carry some of them.
   const corpusDetails = CORPUS_DETAILS.map(
     ([key, label]) => [label, corpusValue(metadata, key)] as const
   );

@@ -19,7 +19,6 @@ import {
 } from '@/features/analytics/hooks/use-recent-analyses';
 import { getApiErrorMessage } from '@/lib/error-utils';
 
-/** The newest analysis runs in the active workspace, one row each. */
 export function RecentAnalyses(): React.ReactElement {
   const { analyses, runNames, runNamesError, isLoading, isError, error, refetch } =
     useRecentAnalyses();
@@ -89,9 +88,8 @@ export function RecentAnalyses(): React.ReactElement {
                       {runNames.get(analysis.run_id) ?? analysis.run_id}
                     </Link>
                   ) : (
-                    // Null when the analyzed measurements belong to no run, and on rows
-                    // whose run was deleted — analysis_runs_run_id_fkey is ON DELETE SET
-                    // NULL, so #472 retiring file analysis does not retire this branch.
+                    // Null when the measurements belong to no run or the run was deleted
+                    // (analysis_runs_run_id_fkey is ON DELETE SET NULL), so #472 does not retire this branch.
                     <span className="text-muted-foreground">Not linked to a run</span>
                   )}
                 </TableCell>

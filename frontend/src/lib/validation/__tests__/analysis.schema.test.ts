@@ -124,7 +124,6 @@ describe('derived metric schemas', () => {
 
     expect(parsed.metrics[0].unit).toBe('1/h');
     expect(parsed.metrics[0].value_json?.warnings?.[0].message).toBe('Too few points.');
-    // The shaped `warnings` key must not cost the tab the rest of the payload.
     expect(parsed.metrics[0].value_json?.scalar_outputs).toEqual({ growth_rate: 0.42 });
   });
 
@@ -140,7 +139,6 @@ describe('derived metric schemas', () => {
   });
 
   it('rejects a row warning without the message the tab renders', () => {
-    // Deliberately loud: one malformed diagnostic fails the read instead of vanishing.
     const result = DerivedMetricListResponseSchema.safeParse({
       run_id: runId,
       requested_quality_filter: ['good'],

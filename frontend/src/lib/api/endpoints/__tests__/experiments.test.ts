@@ -63,8 +63,6 @@ describe('experimentsAPI', () => {
     expect(result.description).toBe('Two-factor screen');
   });
 
-  // The run count is what the UI puts in front of a user as a fact about the group, so a
-  // response missing it is a failed read rather than an experiment silently shown as empty.
   it('rejects a response with no run count', async () => {
     const withoutRunCount: Record<string, unknown> = { ...experiment };
     delete withoutRunCount.run_count;
@@ -73,16 +71,12 @@ describe('experimentsAPI', () => {
     await expect(experimentsAPI.get(experimentId)).rejects.toThrow(ValidationError);
   });
 
-  // Rejecting the row would hide an experiment that exists: `status` has no CHECK
-  // constraint, so a value written outside this API is reachable data, not a broken read.
   it('accepts a status outside the two documented values', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ ...experiment, status: 'draft' }));
 
     await expect(experimentsAPI.get(experimentId)).resolves.toMatchObject({ status: 'draft' });
   });
 
-  // `experiments.name` is NOT NULL but has no non-empty constraint, so one blank name must
-  // not fail the page: the callers that render it fall back to an id prefix.
   it('accepts an experiment with a blank name', async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({ experiments: [{ ...experiment, name: '' }], total: 1, limit: 50, offset: 0 })

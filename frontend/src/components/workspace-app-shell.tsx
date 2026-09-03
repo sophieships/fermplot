@@ -74,25 +74,18 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
   }
 
   return (
-    // `h-svh` only while a `fill` page is mounted (`data-fill`, page-container.tsx). The
-    // shell's `min-h-0 flex-1` chain bounds nothing on its own: with the wrapper free to
-    // grow, a tall table stretches every box in the chain instead of scrolling inside one,
-    // which put the runs table's 64 rows on the window scrollbar and its sticky header out
-    // the top. An ordinary page still sizes to its content and scrolls the window, so the
-    // inset card keeps ending where the page does rather than at the fold.
+    // `h-svh` only while a `fill` page is mounted: a `min-h-0 flex-1` chain bounds nothing
+    // without a definite height, and unbounded it put the runs table on the window scrollbar.
     <SidebarProvider className="has-data-[fill=true]:h-svh">
       <KeyboardShortcutsProvider>
         <BreadcrumbTitleProvider>
           <AppSidebar variant="inset" />
-          {/* min-w-0: `<main>` is a flex item, so its automatic minimum is the widest
-              thing inside it. Without this a table wider than the viewport pushes the
-              whole inset past the right edge — the page scrolls sideways under the fixed
-              sidebar — instead of scrolling inside its own container. */}
+          {/* min-w-0: a flex item's automatic minimum is its widest child, so without it a wide
+              table scrolls the page sideways under the fixed sidebar. */}
           <SidebarInset className="min-w-0">
             <SiteHeader />
-            {/* min-h-0 so a page that wants to own the viewport -- the runs table, which
-                scrolls its own body and pins its pagination -- can size against this box
-                instead of overflowing it. */}
+            {/* min-h-0: lets a page that scrolls its own body (the runs table) size against this
+                box instead of overflowing it. */}
             <FeatureErrorBoundary key={scopeKey} featureName="Application">
               <div className="flex min-h-0 flex-1 flex-col">{content}</div>
             </FeatureErrorBoundary>

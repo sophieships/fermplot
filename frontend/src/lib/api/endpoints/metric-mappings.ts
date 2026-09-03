@@ -8,13 +8,7 @@ import {
 } from '@/lib/validation/metric-mappings.schema';
 import { apiClient } from '../client';
 
-/**
- * Body of PATCH /metric-mappings/{id}.
- *
- * Every field is optional and only what is sent is changed. Assigning a metric flips the
- * mapping's resolution_method to "manual" server-side, and `confirm` on the same request
- * is rejected unless the mapping ends up with a metric -- so the two travel together.
- */
+/** Only what is sent is changed. `confirm` is rejected unless the mapping ends up with a metric. */
 export interface MetricMappingUpdateBody {
   measurement_type_code?: string;
   unit_symbol?: string;

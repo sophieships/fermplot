@@ -21,16 +21,13 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ id: state.runId }),
   usePathname: () => `/runs/${state.runId}`,
   useRouter: () => ({ push: state.push, replace: state.replace }),
-  // The active tab lives in the URL, so a test that wants a tab open sets `state.search`
-  // instead of clicking: router.replace is mocked, so a click cannot move the real one.
+  // router.replace is mocked, so a test opens a tab by setting `state.search`, not by clicking.
   useSearchParams: () => new URLSearchParams(state.search),
 }));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     get: state.get,
-    // The run-detail hook reads conditionally; delegate to the `get` stub these tests drive,
-    // forwarding the abort signal so the request-ownership assertions still see it.
     getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
       notModified: false as const,
       data: await state.get(id, config),
@@ -40,8 +37,6 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
   },
 }));
 
-// The overview's latest-analysis line reads this; the request ownership under test belongs to
-// the run and event loads.
 vi.mock('@/lib/api/endpoints/analysis', () => ({
   analysisAPI: { list: state.listAnalysisRuns },
 }));

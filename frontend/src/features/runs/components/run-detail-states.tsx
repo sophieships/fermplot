@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { Skeleton } from '@/components/ui/skeleton';
 
-/** The page's shape while the run record is in flight. */
 export function RunDetailSkeleton() {
   return (
     <div className="space-y-6">
@@ -18,12 +17,7 @@ export function RunDetailSkeleton() {
   );
 }
 
-/**
- * A run id that does not resolve.
- *
- * Deliberately says nothing about why: a run in another workspace answers 404 exactly as a
- * deleted one does, and the page must not be the thing that tells them apart.
- */
+// Says nothing about why: a run in another workspace answers 404 exactly as a deleted one does.
 export function RunNotFound() {
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
@@ -38,7 +32,6 @@ export function RunNotFound() {
   );
 }
 
-/** Anything else that stopped the read, with the one action that can clear it. */
 export function RunLoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div className="flex flex-col items-center justify-center py-12 text-center">

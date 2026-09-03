@@ -11,8 +11,6 @@ import { ErrorBoundary } from './error-boundary';
 interface FeatureErrorBoundaryProps {
   children: React.ReactNode;
   featureName?: string;
-  /** Height the fallback reserves. Shrink it when the boundary guards a widget
-   * rather than a whole route, or the failure stretches its grid track. */
   minHeightClassName?: string;
 }
 
@@ -51,8 +49,7 @@ function FeatureErrorFallback({
   const router = useRouter();
   const pathname = usePathname();
   const staleChunk = isChunkLoadError(error);
-  // Offering "Dashboard" from the dashboard is a soft navigation to the route
-  // you are already on: the boundary keeps its error state and nothing happens.
+  // A soft navigation to the current route leaves the boundary in its error state.
   const canLeave = pathname !== '/';
 
   return (

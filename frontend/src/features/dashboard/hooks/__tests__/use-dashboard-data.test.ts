@@ -93,8 +93,7 @@ describe('useDashboardUsage', () => {
   });
 
   it('no longer samples the capped list endpoints for the chart', async () => {
-    // Bucketing `/api/runs?limit=200` and `/api/ingestions?limit=200` in the browser is
-    // exactly what clipped a busy day at 200 (#534); the chart must not fetch them.
+    // Bucketing the 200-row list pages in the browser clipped a busy day at 200 (#534); the chart must not fetch them.
     vi.mocked(activityAPI.get).mockResolvedValue({
       since: '2026-08-11T00:00:00Z',
       until: '2026-08-24T17:00:00Z',

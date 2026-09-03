@@ -4,8 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ throwFor: new Set<string>() }));
 
-// The real panel mounts ECharts on a canvas happy-dom cannot paint. This stub also gives
-// the suite the one thing it is here to test: a panel that throws while the others do not.
+// The real panel mounts ECharts on a canvas happy-dom cannot paint.
 vi.mock('@/components/charts/metric-panel', () => ({
   MetricPanel: ({ chart }: { chart: { metricName: string } }) => {
     if (state.throwFor.has(chart.metricName)) throw new Error('Chart engine failed');
@@ -42,8 +41,7 @@ function renderGrid(panels: MetricPanelSpec[]) {
       runStartMs={null}
       events={[]}
       productionBand={null}
-      // A real colour per slot: an invalid value is dropped from the style attribute,
-      // and a swatch that is never painted cannot be asserted on.
+      // A real colour per slot: an invalid value is dropped from the style attribute.
       slotColor={(slot) => `rgb(${slot}, 0, 0)`}
       onExportPanel={vi.fn()}
     />
@@ -52,7 +50,6 @@ function renderGrid(panels: MetricPanelSpec[]) {
 
 beforeEach(() => {
   state.throwFor = new Set();
-  // The boundary logs what it caught; the suite is asserting the recovery, not the noise.
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -60,8 +57,6 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('MetricPanelGrid partial failure', () => {
   it('keeps one panel’s failure inside that panel', async () => {
-    // The grid's whole value is that the other readings survive; a boundary around the
-    // grid would answer a broken pH panel by blanking the run.
     state.throwFor = new Set(['Titer']);
     renderGrid([panel('Glucose'), panel('Titer'), panel('Lactate')]);
 
@@ -71,10 +66,6 @@ describe('MetricPanelGrid partial failure', () => {
     expect(screen.getAllByTestId('metric-panel')).toHaveLength(2);
   });
 
-  // The verifier's browser produced "Cannot read properties of undefined (reading
-  // 'clearRect')", which reads as data loss to a scientist and is not something they can
-  // act on. The exception's own words stay reachable -- title attribute, and the console,
-  // which `ErrorBoundary` writes to for every error it catches.
   it('states what the reader can do, and keeps the exception on the title', async () => {
     state.throwFor = new Set(['Titer']);
     renderGrid([panel('Glucose'), panel('Titer')]);
@@ -95,16 +86,12 @@ describe('MetricPanelGrid partial failure', () => {
     );
   });
 
-  // The design's failed panel keeps a loaded panel's header row and changes only the
-  // body. Without the swatch and the unit, the reader has to find the missing reading by
-  // elimination against the chip bar.
   it('keeps the swatch and the unit a loaded panel would have shown', async () => {
     state.throwFor = new Set(['Titer']);
     renderGrid([panel('Glucose'), panel('Titer')]);
 
     const failed = await screen.findByTestId('metric-panel-failed');
     expect(failed).toHaveTextContent('g/L');
-    // Slot 1: the failure must not renumber the colours the surviving panels wear.
     expect(failed.querySelector('[style*="rgb(1, 0, 0)"]')).not.toBeNull();
   });
 
@@ -114,8 +101,6 @@ describe('MetricPanelGrid partial failure', () => {
     expect(screen.queryByTestId('panel-failure-banner')).not.toBeInTheDocument();
   });
 
-  // A single grid-wide token put every panel's key up, so retrying one broken panel
-  // remounted all twelve -- new ECharts instances, and the reader's zoom and cursor gone.
   it('leaves the healthy panels mounted while the failed ones are retried', async () => {
     state.throwFor = new Set(['Titer']);
     renderGrid([panel('Glucose'), panel('Titer')]);
@@ -129,8 +114,6 @@ describe('MetricPanelGrid partial failure', () => {
     await screen.findAllByTestId('metric-panel');
     const drawn = screen.getAllByTestId('metric-panel');
     expect(drawn).toHaveLength(2);
-    // The *same DOM node*, which is what "its chart instance was not thrown away" looks
-    // like from outside: a remount would have replaced it with a new one.
     expect(drawn).toContain(survivor);
   });
 
@@ -165,8 +148,6 @@ describe('MetricHoverCard', () => {
     );
   }
 
-  // The footer used to take the first flagged row's word for the whole list, so a suspect
-  // reading beside a bad one was reported as two suspects.
   it('gives each flagged reading its own quality, not the first one’s', () => {
     renderCard([
       { code: 'ph', name: 'Acidity', unit: null, value: 7, slot: 0, quality: 'suspect' },
@@ -185,15 +166,12 @@ describe('MetricHoverCard', () => {
     expect(screen.queryByText(/flagged by a quality rule/)).not.toBeInTheDocument();
   });
 
-  // Run detail's rows are metrics, so each one keeps the unit that belongs to its number.
   it('prints the unit beside every value by default', () => {
     renderCard([{ code: 'titer', name: 'Titer', unit: 'g/L', value: 1.427, slot: 0 }]);
 
     expect(screen.getByTestId('metric-hover-card')).toHaveTextContent('g/L');
   });
 
-  // Compare's rows are runs of one metric, and the subtitle already names its unit —
-  // six rows reading "1.427 g/L" would print one fact six more times.
   it('drops the row units when the card carries the unit in its subtitle', () => {
     renderCard(
       [
@@ -212,7 +190,6 @@ describe('MetricHoverCard', () => {
 
 describe('MetricTableSheet', () => {
   it('puts the unit in the header and never in a cell', () => {
-    // A column of "7.05 pH" three hundred times is three hundred copies of one fact.
     render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
 
     expect(screen.getByRole('columnheader', { name: 'Titer g/L' })).toBeInTheDocument();
@@ -221,8 +198,6 @@ describe('MetricTableSheet', () => {
     }
   });
 
-  // Same tailwind-merge trap as the Compare sheets: a bare `sm:max-w-lg` did not replace
-  // the variant-prefixed base, so this sheet rendered at 384 rather than 512.
   it('keeps its own width against the sheet default', () => {
     render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
 

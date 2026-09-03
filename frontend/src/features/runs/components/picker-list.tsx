@@ -5,20 +5,15 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CheckboxGlyph } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 
-/** One selectable row. `group` is the heading it files under. */
 export interface PickerItem {
   id: string;
   label: string;
   group?: string;
   icon?: Icon;
-  /** Right-aligned mono note — a unit in the metric picker. */
   note?: string;
-  /** Right-aligned plain note, for a type word like "text" or "list". */
   hint?: string;
-  /** Extra words the search box matches, beyond the label. */
   keywords?: string;
   selected?: boolean;
-  /** Offered but refused, with the sentence that says why. */
   disabledReason?: string;
 }
 
@@ -26,29 +21,13 @@ interface PickerListProps {
   items: readonly PickerItem[];
   onSelect: (id: string) => void;
   placeholder: string;
-  /** Sentence under the list explaining what selecting does. */
   footnote?: string;
-  /** Rendered instead of the list when nothing matches. */
   emptyLabel?: string;
-  /** Accessible name for the search box; the visible label is the placeholder. */
   searchLabel: string;
-  /**
-   * Rows are checkboxes: selecting one turns it on, selecting it again turns it off, and
-   * the list stays open through both. The caller keeps the popover open to match.
-   */
   multiple?: boolean;
   className?: string;
 }
 
-/**
- * The searchable, grouped list every "+ Filter" and "Add column" step is made of.
- *
- * A `combobox`/`listbox` pair driven from one search input, rather than cmdk: the product
- * needs three of these (filter attribute, filter value, metric column) and adding a
- * command-palette dependency to get a filtered list with arrow keys is a dependency for
- * one behaviour that is thirty lines. Focus never leaves the input, so typing and arrowing
- * are the same gesture and the popover's own focus trap stays simple.
- */
 export function PickerList({
   items,
   onSelect,
@@ -72,8 +51,7 @@ export function PickerList({
     );
   }, [items, query]);
 
-  // A shrinking list must not leave the highlight past its end, where Enter would select
-  // nothing and the reader would think the key was dead.
+  // A shrinking list must not leave the highlight past its end, where Enter selects nothing.
   useEffect(() => {
     setActiveIndex((index) => (index < matches.length ? index : 0));
   }, [matches.length]);
@@ -101,7 +79,6 @@ export function PickerList({
       <div className="flex items-center gap-2 border-b px-3 py-2">
         <IconSearch aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
         <input
-          // Focus lands in the search box because the popover opened for it.
           autoFocus
           type="text"
           role="combobox"
@@ -150,9 +127,7 @@ export function PickerList({
                     type="button"
                     role="option"
                     aria-selected={multiple ? Boolean(item.selected) : index === activeIndex}
-                    // `aria-disabled`, not `disabled`: a disabled button leaves the
-                    // accessibility tree, and an option that vanishes from its listbox is
-                    // a row the reader can see and a screen reader cannot count.
+                    // `aria-disabled`, not `disabled`: a disabled button leaves the accessibility tree.
                     aria-disabled={item.disabledReason ? true : undefined}
                     title={item.disabledReason}
                     data-active={index === activeIndex}
@@ -179,8 +154,6 @@ export function PickerList({
                     {item.hint ? (
                       <span className="text-muted-foreground ml-auto text-xs">{item.hint}</span>
                     ) : null}
-                    {/* A single-select list has no box, so a chosen row is marked where it
-                        ends. A multi-select one already says so in its checkbox. */}
                     {item.selected && !multiple ? (
                       <IconCheck
                         aria-hidden="true"

@@ -56,11 +56,8 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
     try {
       setAnalytesError(null);
       const response = await metricsAPI.list({ limit: METRICS_PAGE_LIMIT });
-      // Offline assays are discrete metrics, not continuous process variables,
-      // so we restrict the analyte picker to non-timeseries, active metrics.
-      // Consequence: manual entries are table-only; the chart scatter overlay
-      // fires only for assay results whose metric matches a continuous run
-      // variable (e.g. CSV-ingested results), never for these offline analytes.
+      // Offline assays are non-timeseries metrics, so manual entries are table-only: the chart
+      // scatter overlay fires only for results whose metric matches a continuous run variable.
       const offline = response.metrics
         .filter((metric) => metric.is_timeseries === false && metric.is_active)
         .sort((a, b) => a.display_name.localeCompare(b.display_name));
@@ -181,9 +178,6 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
             />
           </div>
           <div className="space-y-2">
-            {/* The design-system Select, like every other control on this form. Two of
-                these were bare <select> elements, which meant two different popups, two
-                focus rings and two heights in one row. */}
             <Label htmlFor="assay-analyte">Analyte</Label>
             <Select value={analyteCode} onValueChange={setAnalyteCode}>
               <SelectTrigger id="assay-analyte" className="w-full">

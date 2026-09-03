@@ -11,12 +11,8 @@ import {
 } from '@/components/ui/dialog';
 
 /**
- * Settings, opened from the sidebar.
- *
- * Owns its own Dialog through the shared modal registry rather than being handed to a
- * `<Dialog>` in the sidebar: a dialog rendered inside the sidebar tree opened as a second
- * modal layer alongside help and the palette, and only one of them can hold the body's
- * `pointer-events` at a time.
+ * Settings dialog, owned by the modal registry: a Dialog inside the sidebar tree opened
+ * as a second modal layer (see KeyboardShortcutsProvider).
  */
 export function SettingsModal(): React.ReactElement {
   const { isModalOpen, closeModal } = useKeyboardShortcuts();

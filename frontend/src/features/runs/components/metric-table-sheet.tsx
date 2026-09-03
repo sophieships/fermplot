@@ -16,13 +16,6 @@ import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 
-/**
- * The most rows the sheet lists.
- *
- * A decimated series is a thousand points and a table of a thousand rows is not read, it
- * is scrolled past. The cap is stated in the sheet rather than applied silently, and the
- * export is the way to get all of them.
- */
 const MAX_TABLE_ROWS = 500;
 
 interface MetricTableRow {
@@ -40,7 +33,6 @@ interface MetricTableSheetProps {
   onOpenChange: (open: boolean) => void;
 }
 
-/** The rows a panel's table shows: its curve, or its offline results when it has no curve. */
 function tableRows(panel: MetricPanelSpec): MetricTableRow[] {
   if (panel.points.length > 0) {
     return panel.points.map(([hours, value]) => ({ hours, value }));
@@ -52,32 +44,19 @@ function tableRows(panel: MetricPanelSpec): MetricTableRow[] {
   }));
 }
 
-/**
- * One panel's numbers, in a table.
- *
- * A right Sheet over the grid rather than a route of its own: the reader wants the figures
- * behind one curve while they keep looking at the others, which is the one case the design
- * keeps an inspector for.
- *
- * The unit lives in the value column's header, never in a cell — a column of `7.05 pH`
- * repeated three hundred times is three hundred copies of one fact.
- */
 export function MetricTableSheet({ panel, runStartMs, onOpenChange }: MetricTableSheetProps) {
   const rows = useMemo(() => (panel ? tableRows(panel).slice(0, MAX_TABLE_ROWS) : []), [panel]);
   const total = panel ? tableRows(panel).length : 0;
   const unit = formatUnitSymbol(panel?.unit ?? null);
   const showQuality = rows.some((row) => row.quality !== undefined);
 
-  // `helper.columns` rather than a bare array: the accessors return different types, and
-  // only the helper keeps that heterogeneous list assignable to the table.
+  // `helper.columns`, not a bare array: the accessors return different types and only the
+  // helper keeps that list assignable to the table.
   const columns = useMemo(
     () =>
       helper.columns([
       helper.accessor('hours', {
         id: 't',
-        // Mono, per the type scale: `t h` is a symbol and its unit, and the spec puts
-        // units in JetBrains Mono wherever they appear -- panel titles, chips, and a
-        // table's header. It also sits directly above a mono column of numbers.
         header: () => <span className="font-mono">t h</span>,
         cell: ({ getValue }) => getValue().toFixed(1),
       }),
@@ -92,8 +71,6 @@ export function MetricTableSheet({ panel, runStartMs, onOpenChange }: MetricTabl
         : []),
       helper.accessor('value', {
         id: 'value',
-        // The name in the UI face, the unit in mono beside it -- the same two slots the
-        // panel header uses, so the sheet and the card it opened from read alike.
         header: () => (
           <>
             {panel?.name ?? 'Value'}
@@ -111,7 +88,6 @@ export function MetricTableSheet({ panel, runStartMs, onOpenChange }: MetricTabl
                 const quality = getValue();
                 if (!quality) return NO_VALUE;
                 const meta = QUALITY_META[quality];
-                // Glyph and label, never colour alone.
                 return (
                   <span className={meta.textClass}>
                     <span aria-hidden="true" className="font-mono font-bold">

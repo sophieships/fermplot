@@ -37,8 +37,6 @@ describe('KeyboardShortcutsProvider', () => {
     expect(screen.getByText('palette closed')).toBeInTheDocument();
   });
 
-  // The palette input handles ⌘K and Esc itself precisely because the global handler
-  // stays out of the way while the user is typing.
   it('ignores shortcuts typed inside an input', () => {
     renderProvider();
 

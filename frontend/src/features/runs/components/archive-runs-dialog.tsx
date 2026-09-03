@@ -15,7 +15,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { RunView } from '../types';
 
-/** How many run names the dialog spells out before it starts counting. */
 export const ARCHIVE_NAMES_SHOWN = 10;
 
 interface ArchiveRunsDialogProps {
@@ -23,18 +22,10 @@ interface ArchiveRunsDialogProps {
   onOpenChange: (open: boolean) => void;
   runs: readonly RunView[];
   archiving: boolean;
-  /** Called with the reason the archiver typed, which the audit trail records. */
   onConfirm: (reason: string) => void;
 }
 
-/**
- * The bulk archive confirmation: what it affects, and why.
- *
- * Never "Delete" — `DELETE /runs/{id}` sets `status = 'archived'` and hard-deletes
- * nothing, so the label has to describe what actually happens. The reason is required
- * here rather than server-side because the route stays callable by clients that predate
- * the field; an archive with no recorded reason is an audit row nobody can act on.
- */
+// Never "Delete": `DELETE /runs/{id}` sets `status = 'archived'` and hard-deletes nothing.
 export function ArchiveRunsDialog({
   open,
   onOpenChange,
@@ -46,8 +37,6 @@ export function ArchiveRunsDialog({
   const reasonId = useId();
   const hintId = useId();
 
-  // A reason belongs to one archive, not to the dialog: reopening it over a different
-  // selection must not carry the last one's words along.
   useEffect(() => {
     if (open) setReason('');
   }, [open]);
@@ -99,8 +88,7 @@ export function ArchiveRunsDialog({
           <AlertDialogCancel disabled={archiving}>Cancel</AlertDialogCancel>
           <AlertDialogAction
             disabled={archiving || reason.trim().length === 0}
-            // The action closes the dialog by default; archiving is asynchronous and the
-            // dialog has to stay up while it runs, so the caller owns `open`.
+            // The action closes the dialog by default; archiving is asynchronous, so the caller owns `open`.
             onClick={(event) => {
               event.preventDefault();
               onConfirm(reason.trim());

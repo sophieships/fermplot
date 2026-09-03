@@ -299,8 +299,6 @@ describe('MappingReviewPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 
     expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(mapping.id);
-    // The confirmed row comes back in the response, so the table is not refetched: a
-    // reload would blank every other row's picker for no new information.
     expect(await screen.findByText('Confirmed')).toBeInTheDocument();
     expect(metricMappingsAPI.listForRun).toHaveBeenCalledTimes(1);
   });
@@ -329,7 +327,6 @@ describe('MappingReviewPanel', () => {
     expect(metricMappingsAPI.update).toHaveBeenCalledWith(unresolved.id, {
       measurement_type_code: 'glucose',
     });
-    // Assigned but not yet confirmed: the row offers the sign-off as its next step.
     expect(await screen.findByRole('button', { name: 'Confirm' })).toBeInTheDocument();
   });
 
@@ -343,7 +340,6 @@ describe('MappingReviewPanel', () => {
   });
 
   it('distinguishes a dimensionless column from one whose unit is unknown', async () => {
-    // Both used to render "--", which made a pH column look like missing data.
     vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
       mappings: [
         {

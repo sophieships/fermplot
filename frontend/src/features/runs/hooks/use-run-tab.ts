@@ -9,13 +9,7 @@ export interface UseRunTabResult {
   selectTab: (tab: RunTab) => void;
 }
 
-/**
- * The open tab, addressed by `?tab=`.
- *
- * `replace`, not `push`: switching tabs is not a step the back button should have to walk
- * through. Every other run-detail parameter — the plotted metrics, the x-axis mode —
- * survives the rewrite, so a link to one tab keeps the reader's view of it.
- */
+// `replace`, not `push`: switching tabs is not a step Back should walk through.
 export function useRunTab(runId: string): UseRunTabResult {
   const router = useRouter();
   const searchParams = useSearchParams();

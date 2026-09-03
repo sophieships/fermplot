@@ -101,7 +101,6 @@ function renderPalette(): HTMLInputElement {
   return screen.getByRole('combobox') as HTMLInputElement;
 }
 
-/** The history array of the most recent `localStorage.setItem`. */
 function lastStoredHistory(): unknown {
   const [, written] = vi.mocked(window.localStorage.setItem).mock.lastCall ?? [];
   return JSON.parse(String(written));
@@ -273,8 +272,6 @@ describe('SearchModal command palette', () => {
     expect(screen.getByText('Filter suggestions are unavailable.')).toBeInTheDocument();
   });
 
-  // A run request that never settles (offline, or still debouncing) must not be read as
-  // "this run does not exist".
   it('keeps searching rather than claiming no matches while the request is unsettled', async () => {
     listRuns.mockReturnValue(new Promise(() => {}));
     const input = renderPalette();
@@ -365,7 +362,6 @@ describe('SearchModal command palette', () => {
       { label: 'Run 5', href: '/runs/run-5' },
     ]);
 
-    // A destination that is not already stored evicts the oldest instead of growing.
     fireEvent.click(screen.getByRole('option', { name: 'Dashboard' }));
     expect(lastStoredHistory()).toEqual([
       { label: 'Dashboard', href: '/' },

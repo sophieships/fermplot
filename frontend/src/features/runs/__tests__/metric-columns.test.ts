@@ -14,8 +14,6 @@ describe('parseMetricColumns', () => {
     ]);
   });
 
-  // A hand-edited or stale URL must degrade to fewer columns, never to a 422 that would
-  // replace the whole list with an error card (#470's trap).
   it.each(['titer', 'titer:median', ':last', ''])('drops %s instead of failing', (value) => {
     expect(parseMetricColumns([value])).toEqual([]);
   });
@@ -40,16 +38,11 @@ describe('parseMetricColumns', () => {
   });
 });
 
-// Precision comes from the figures the instruments recorded, not from a table of metric
-// names: the design's titer column reads 14.82 / 4.02 and its VCD column reads 24.6 / 4.1
-// because that is the precision each was measured to, and "titer is 2 dp" would be wrong
-// for the third metric anyone adds.
 describe('decimalsForColumn', () => {
   it.each([
     [[14.82, 13.94, 9.12, 4.02], 2],
     [[24.6, 22.8, 18.4, 4.1], 1],
     [[0.117, 0.083], 3],
-    // Four significant figures are spent on the integer part first.
     [[1104.2, 980.1], 0],
     [[7, 12], 0],
   ])('gives %s %i decimals', (values, expected) => {

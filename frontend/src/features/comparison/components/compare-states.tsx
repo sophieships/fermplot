@@ -8,41 +8,18 @@ import { openedAgo, type RecentCohort } from '@/features/comparison/lib/recent-c
 import { MetricPanelSkeleton } from '@/features/runs/components/metric-panel-skeleton';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 
-/**
- * The panels the skeleton reserves before anything says how many there will be.
- *
- * Four is the design's Growth preset. On a corpus where Growth resolves to three, a fixed
- * four meant one block vanished the instant the real grid arrived — a skeleton that lies
- * about the shape it is holding is worse than one that is a beat late, so the caller
- * passes the resolved count as soon as the metric catalog knows it.
- */
+/** Skeleton panel count; the caller passes the resolved count so no block vanishes when the grid arrives. */
 const DEFAULT_SKELETON_PANELS = 4;
 
-/**
- * Placeholder keys.
- *
- * Index-derived, which is the one key React asks callers not to use — permissible only
- * because these are identical placeholders in a list that never reorders and only ever
- * changes length at its end.
- */
+// Index keys: identical placeholders in a list that never reorders.
 function skeletonPanelKeys(count: number): string[] {
   return Array.from({ length: Math.max(1, count) }, (_, index) => `panel-${index}`);
 }
 
-/**
- * The cohort's shape, before its data.
- *
- * The skeleton *is* the real grid — same class, same panel component, same heights — so
- * the columns the cohort lands in are the columns it is loading in, and nothing on the
- * page moves when the response arrives. Static, never a pulse: four pulsing rectangles is
- * a page that looks broken, and this is the state a slow cohort is looked at for longest.
- */
 export function CompareSkeleton({ panelCount }: { panelCount?: number } = {}) {
   return (
     <div aria-hidden="true" className="space-y-3" data-testid="compare-skeleton">
       <div className="flex flex-wrap items-center gap-1.5">
-        {/* Six chip-shaped blocks of the widths a cohort's run names come out at. Keyed by
-            width, which is the only thing that distinguishes one placeholder from another. */}
         {[168, 172, 164, 176, 158, 170].map((width) => (
           <span key={width} className="block h-[26px] rounded-sm bg-muted" style={{ width }} />
         ))}
@@ -77,14 +54,6 @@ interface CompareEmptyStateProps {
   slotColor: (slot: number) => string;
 }
 
-/**
- * Nothing picked yet: one sentence, one action, and the way back to last week's work.
- *
- * One treatment, not two — the screen this replaced offered "Open Data Library" and
- * "Upload data" beside a greyed chart, which is a menu the reader has to decide before
- * they have seen anything. Recent cohorts are not a second action: they are the same
- * action, already answered.
- */
 export function CompareEmptyState({
   onAddRuns,
   recent,

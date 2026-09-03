@@ -18,30 +18,12 @@ import {
   parseMetricPreset,
 } from '@/features/runs/lib/metric-presets';
 
-/**
- * What Compare is showing, addressed in the URL.
- *
- * A cohort is something people send each other — "these six runs, lined up at induction"
- * is a link — so every choice on the screen lives in the query string and every default
- * is written as absence. The shortest URL is the default view: six runs, Growth, Grid,
- * aligned to inoculation, strict units.
- */
-
-/** Grid is the default: one panel per metric is the reading, Overlay is the exception. */
 export type ComparisonViewMode = 'grid' | 'overlay';
 
-/**
- * How a metric whose runs disagree on the unit is handled.
- *
- * Strict is the default because a cohort's whole promise is that the panels are
- * comparable, and a run reporting cells/mL against a panel of 10⁶ cells/mL is a curve two
- * orders of magnitude off that would flatten every other run into the axis.
- */
 export type UnitReconciliation = 'strict' | 'warn';
 
 export interface ComparisonParams {
   selectedRunIds: string[];
-  /** Hand-picked metric codes, or null when the grid is following the preset. */
   selectedMetrics: string[] | null;
   preset: MetricPresetId;
   showAll: boolean;
@@ -81,10 +63,8 @@ function parseUnits(value: string | null): UnitReconciliation {
 }
 
 export interface ComparisonParamsApi extends ComparisonParams {
-  /** Replace the cohort wholesale — what the Add-runs sheet applies on Add. */
   setRuns: (runIds: readonly string[]) => void;
   removeRun: (runId: string) => void;
-  /** Pin an explicit metric set. Written whenever a chip is added or removed. */
   setMetrics: (codes: readonly string[]) => void;
   setPreset: (preset: MetricPresetId) => void;
   setShowAll: (showAll: boolean) => void;
@@ -92,7 +72,6 @@ export interface ComparisonParamsApi extends ComparisonParams {
   setViewMode: (mode: ComparisonViewMode) => void;
   setUnits: (units: UnitReconciliation) => void;
   setColumns: (columns: readonly CompareColumn[]) => void;
-  /** Reopen a saved cohort: runs, metrics and alignment in one history entry. */
   restore: (params: Partial<ComparisonParams>) => void;
 }
 
@@ -121,8 +100,7 @@ export function useComparisonParams(): ComparisonParamsApi {
         else next.set(key, value);
       }
       const query = next.toString();
-      // `replace`, not `push`: flicking between Grid and Overlay is not a history the
-      // reader wants to walk back one step at a time.
+      // `replace`, not `push`: switching Grid and Overlay is not a history step.
       router.replace(query ? `/analytics/compare?${query}` : '/analytics/compare');
     },
     [router, searchParams]

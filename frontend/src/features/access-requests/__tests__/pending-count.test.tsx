@@ -18,9 +18,7 @@ describe('usePendingAccessRequestCount', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    // staleTime 0, deliberately unlike lib/query-client.ts: the badge has to
-    // carry its own freshness window rather than borrow the app-wide default,
-    // which a future change to that default would take away without notice.
+    // staleTime 0, unlike lib/query-client.ts: the badge carries its own freshness window.
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: 0 } },
     });
@@ -47,8 +45,6 @@ describe('usePendingAccessRequestCount', () => {
 
     renderBadge();
 
-    // The badge is remounted by navigation between route groups; the poll is
-    // what keeps the number current, so arriving again must not re-ask.
     await waitFor(() => expect(screen.getByTestId('badge')).toHaveTextContent('3'));
     expect(accessRequestsAPI.list).toHaveBeenCalledTimes(1);
   });

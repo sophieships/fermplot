@@ -20,13 +20,6 @@ interface AddColumnPopoverProps {
   onAdd: (column: CompareColumn) => void;
 }
 
-/**
- * Metric, then aggregation — the two halves of a column, asked in that order.
- *
- * A flat list of every metric × every aggregation is sixty-odd rows, and a reader picking
- * "titer, at the end" has to scan the whole of it. Two steps is one screen each, and the
- * second step is what says `at t` needs an hour.
- */
 export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverProps) {
   const [open, setOpen] = useState(false);
   const [metricCode, setMetricCode] = useState<string | null>(null);
@@ -58,8 +51,6 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
       aggregation,
       ...(aggregation === 'at_t' && Number.isFinite(hours) ? { atHours: hours } : {}),
     };
-    // Already on the table: adding it again would be two identical columns with the same
-    // header, and no reader would be able to tell which one they sorted.
     if (columns.some((entry) => columnKey(entry) === columnKey(column))) {
       setOpen(false);
       return;
@@ -73,7 +64,6 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
       <PopoverTrigger asChild>
         <button
           type="button"
-          // Dashed, per the design's rule that a dashed border means "add".
           className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-sm border border-dashed border-border bg-transparent px-[7px] text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
           data-testid="add-column-button"
         >

@@ -10,14 +10,12 @@ export interface RunTimeSeriesSeries {
   name: string;
   type: 'line';
   data: [number, number | null][];
-  /** Rule 1: a process curve is a polyline through its samples, never a spline. */
   smooth: false;
   showSymbol: boolean;
   symbol: string;
   yAxisIndex: number;
   itemStyle: { color: string };
   emphasis: { focus: 'series' };
-  /** Rule 1: a null is a gap in the record, so it is drawn as one. */
   connectNulls: false;
 }
 
@@ -39,21 +37,11 @@ export interface RunAssayOverlay {
 }
 
 interface SeriesPlacement {
-  /** Index into `layout.axes`, which is also the ECharts `yAxisIndex`. */
   axisIndex: number;
-  /** Position among the variables on that axis, which drives the marker cycle. */
   seriesIndex: number;
 }
 
-/**
- * A variable no axis mentions falls back to the first axis.
- *
- * Unreachable through the one caller that builds a layout: Overlay
- * (`features/runs/components/run-overlay-chart.tsx`) hands the chart only the
- * variables its two axes mention, and names the rest in its footnote. It stays
- * as the guard for a producer that can drop a visible variable from every axis,
- * where the alternative to a possibly-wrong scale is not plotting it.
- */
+/** A variable no axis mentions falls back to axis 0. */
 function placementOf(layout: PlotLayout, variableName: string): SeriesPlacement {
   const axisIndex = layout.axes.findIndex((axis) => axis.variables.includes(variableName));
   if (axisIndex === -1) return { axisIndex: 0, seriesIndex: 0 };
@@ -65,11 +53,7 @@ export function hasRunTimeSeriesPoints(data: RunDataResponse): boolean {
   return data.variables.some((variable) => variable.times.length > 0);
 }
 
-/**
- * Build scatter series for offline assay results whose metric matches a
- * continuous variable in the run's time-series data. Non-matching analytes are
- * intentionally excluded here so they surface only in the assay table.
- */
+/** Scatter series for assay results matching a plotted variable; other analytes stay in the assay table. */
 export function buildRunAssayScatterSeries(
   data: RunDataResponse,
   theme: ChartTheme,
@@ -102,7 +86,6 @@ export function buildRunAssayScatterSeries(
       type: 'scatter',
       data: points,
       symbolSize: 10,
-      // The overlay only means anything read against its own variable's scale.
       yAxisIndex: placementOf(layout, variable.variable_name).axisIndex,
       itemStyle: { color: seriesColorFor(i, theme) },
       emphasis: { focus: 'series' },
@@ -134,8 +117,6 @@ export function buildRunTimeSeriesSeries(
       name: formatMetricLabel(variable.variable_display_name, variable.unit),
       type: 'line' as const,
       data: variable.times.map((time, idx) => [time, variable.values[idx]]),
-      // Legacy `add_trace_with_mode`: dense series drop their markers so the
-      // line stays legible.
       showSymbol: showMarkers(nonNullCount),
       symbol: markerSymbolFor(axisIndex, seriesIndex),
       yAxisIndex: axisIndex,

@@ -16,7 +16,6 @@ const helper = createColumnHelper<typeof runsTableFeatures, GroupedRow>();
 
 type SummaryRow = Row<typeof runsTableFeatures, GroupedRow>;
 
-/** The em dash a summary cell shows when it has no number. Never a bare `--`. */
 const NO_SUMMARY = '—';
 
 export interface SummaryColumnOptions {
@@ -24,25 +23,10 @@ export interface SummaryColumnOptions {
   byRun: ReadonlyMap<string, RunSummaryEntry>;
   loading: boolean;
   metricColumns: readonly MetricColumn[];
-  /** Absent where a column set is not the reader's to change — then no header carries an ×. */
   onRemoveColumn?: (column: MetricColumn) => void;
-  /**
-   * Size the metric columns by measuring their headers, rather than by character count.
-   * Only once the page's fonts are loaded — see `useFontGeneration`.
-   */
   measureWidths?: boolean;
 }
 
-/**
- * The columns that come from `GET /runs/summary`, in the two groups the table takes them.
- *
- * They are built outside the table so that the table itself stays about geometry,
- * selection and sort — and so a run list rendered without a summary (a test, a first
- * paint) simply has fewer columns rather than columns of placeholders.
- *
- * `runColumns` are quality and the trend, which sit among the run's own facts;
- * `metricTableColumns` are the reader's, which the spec puts after Duration.
- */
 export function buildSummaryColumns(options: SummaryColumnOptions) {
   const { summary, byRun, loading, metricColumns, onRemoveColumn, measureWidths = false } = options;
   const headline = summary?.sparkline_metric;
@@ -73,9 +57,6 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
       droppable: true,
       fullLabel: headline ? `${headline.name} trend` : undefined,
     },
-    // The header names the metric the column actually drew, which the server resolved
-    // once for the page. A column called "VCD trend" over a corpus with no cell counting
-    // would be a lie told fifty times.
     header: () => (headline ? `${shortMetricName(headline.name)} trend` : 'Trend'),
     cell: ({ row }: { row: SummaryRow }) => {
       const run = row.original.data;
@@ -85,8 +66,6 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
           sparkline={byRun.get(run.id)?.sparkline}
           loading={loading}
           metricName={headline?.name}
-          // The mark has no axis, so the unit only ever reaches a reader through its
-          // accessible name.
           unit={formatUnitSymbol(headline?.unit ?? null)}
         />
       );
@@ -97,7 +76,6 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
     const resolved = summary?.columns.find(
       (entry) => entry.code === column.code && entry.aggregation === column.aggregation
     );
-    // Decimals come from the figures on this page, not from a table of two metrics.
     const values = [...byRun.values()]
       .map((entry) => valueFor(entry, column))
       .filter((value): value is number => typeof value === 'number');
@@ -105,8 +83,6 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
     const name = shortMetricName(resolved?.name ?? humanizeCode(column.code));
     const unit = formatUnitSymbol(resolved?.unit ?? null) ?? undefined;
     const aggregation = AGGREGATION_LABEL[column.aggregation];
-    // Not a fixed width: `Titer g/L · last` and `VCD 10⁶ cells/mL · max` are the spec's
-    // own examples and they differ by 68px, so the column is as wide as its header needs.
     const width = metricColumnWidth({ name, unit, aggregation }, { measure: measureWidths });
     return helper.display({
       id: `metric:${metricColumnKey(column)}`,
@@ -116,9 +92,6 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
         align: 'right' as const,
         unit,
         aggregation,
-        // The whole header in one line, the way the DS writes it — `Titer g/L · last` —
-        // for the cell's `title` and the remove control's name. The short name, because
-        // the reference's parenthesised unit would print twice beside the symbol.
         fullLabel: `${unit ? `${name} ${unit}` : name} · ${aggregation}`,
         onRemove: onRemoveColumn ? () => onRemoveColumn(column) : undefined,
       },
@@ -145,9 +118,7 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
             </span>
           );
         }
-        // Fixed decimals inside the product's four-significant-figure policy, so a column
-        // of figures lines up rather than each cell choosing its own precision. Outside
-        // the decimal band the policy has already reached for exponent notation, and
+        // Outside the decimal band `formatMeasurementValue` has used exponent notation, and
         // re-expanding it would print a screenful of zeros.
         const text = formatMeasurementValue(value);
         if (text === NO_VALUE) return NO_SUMMARY;
@@ -156,9 +127,6 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
     });
   });
 
-  // Split, not one list: the spec's order is Select · Run · Status · Quality · Trend ·
-  // Started · Duration · the reader's metric columns · Row actions, and the table splices
-  // these in at two different points.
   return { runColumns: [quality, trend], metricTableColumns: metrics };
 }
 
@@ -168,17 +136,6 @@ function valueFor(entry: RunSummaryEntry, column: MetricColumn): number | null |
   )?.value;
 }
 
-/**
- * A metric's name, short enough for a 120px header.
- *
- * The summary answers with the reference's display name; until it does — an empty page,
- * a first paint — the header humanises the code rather than printing `glucose_delivered`
- * at the reader, which is the same rule every other surface follows.
- *
- * The reference's display names run to `Product Concentration (g/L)`; the column already
- * prints the unit on its own line, so the parenthesis is redundant and the header only has
- * room for the noun.
- */
 function shortMetricName(name: string): string {
   return name.replace(/\s*\([^()]*\)\s*$/, '').trim() || name;
 }

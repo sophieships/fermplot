@@ -4,22 +4,12 @@ import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { Button } from '@/components/ui/button';
 
 interface FailedRunBannerProps {
-  /** The names of the runs the response carried no series for. */
   failed: readonly string[];
   plotted: number;
   total: number;
   onRetry: () => void;
 }
 
-/**
- * A condition that spans every panel is a banner; a rendering fact is a footnote.
- *
- * That distinction is the whole reason this exists as its own component. The screen it
- * replaces put a "Series downsampled" card and a permanent Retry button above the charts —
- * decimation is something the server *did*, correctly, and saying so in a banner made the
- * loudest thing on the page a non-event. A run that did not load is the opposite: it
- * changes what every panel means, and the count says by how much.
- */
 export function FailedRunBanner({ failed, plotted, total, onRetry }: FailedRunBannerProps) {
   return (
     <div

@@ -23,7 +23,6 @@ describe('NavGroup', () => {
 
     expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs');
     expect(screen.getByRole('link', { name: 'Analytics' })).toHaveAttribute('href', '/analytics');
-    // Nothing to open: the group is flat, so no item is a disclosure.
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
@@ -47,7 +46,6 @@ describe('NavGroup', () => {
     renderGroup({ items: [{ ...items[0], badge: 3 }] });
 
     expect(screen.getByRole('status', { name: '3 pending' })).toHaveTextContent('3');
-    // The badge sits beside the link, not inside it: the link keeps its plain name.
     expect(screen.getByRole('link', { name: 'Runs' })).toBeInTheDocument();
   });
 

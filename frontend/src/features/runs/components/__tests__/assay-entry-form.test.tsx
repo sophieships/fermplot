@@ -57,9 +57,7 @@ const metricsResponse = {
   ],
 };
 
-// Radix builds its listbox on open, so the analyte options exist only while the trigger
-// is expanded. The old native <select> kept them all in the DOM, which is what the
-// assertions below used to lean on.
+// Radix builds its listbox on open, so the analyte options exist only while the trigger is expanded.
 async function openAnalytes(): Promise<void> {
   await userEvent.click(screen.getByLabelText('Analyte'));
   await screen.findByRole('option', { name: 'Glucose' });

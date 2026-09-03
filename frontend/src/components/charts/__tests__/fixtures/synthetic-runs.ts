@@ -1,8 +1,4 @@
-/**
- * Golden inputs for the multi-axis chart tests: one run per interesting axis
- * shape, so the axis count a test expects is readable from the fixture's name.
- * Reused by #465 and #466.
- */
+// Golden run inputs for the chart tests, one per axis shape.
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 
 function ramp(count: number, start: number, step: number): RunDataVariable['values'] {
@@ -13,7 +9,6 @@ function hours(count: number): number[] {
   return Array.from({ length: count }, (_, idx) => idx);
 }
 
-/** Four distinct units, so the default assignment fills all four axes. */
 export const fourUnitRun: RunDataResponse = {
   run_id: 'run-four-units',
   data_revision: '0',
@@ -52,12 +47,7 @@ export const fourUnitRun: RunDataResponse = {
   metadata: {},
 };
 
-/**
- * One unit, so the chart keeps the single-axis geometry it had before the
- * layout engine. The first series carries more than 50 non-null points -- the
- * legacy marker cutoff -- so the length rule is exercised alongside a short
- * series on the same axis.
- */
+/** One unit; the first series has more than 50 non-null points, the marker cutoff. */
 export const singleUnitRun: RunDataResponse = {
   run_id: 'run-single-unit',
   data_revision: '0',
@@ -135,12 +125,6 @@ export const sixUnitRun: RunDataResponse = {
   metadata: {},
 };
 
-/**
- * One series in a narrow band well away from zero, for the extent rule: a value
- * axis that anchors at zero drops the top of this curve into a flat line across
- * the top of the plot, and the rendered tick labels are the only place that
- * shows.
- */
 export const narrowBandRun: RunDataResponse = {
   run_id: 'run-narrow-band',
   data_revision: '0',

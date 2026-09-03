@@ -27,12 +27,9 @@ function RunDetailContent() {
   const workspaceRole = principal?.active_workspace?.role;
 
   const { run, loading, notFound, error, reload, setRun, refreshData } = useRunDetail(runId);
-  // Read on every tab now, not only Data: the same list is both the markers the panels
-  // draw and the count the tab strip prints, and a count that only appears once the tab
-  // has been opened is not a count.
+  // Read on every tab, not only Data: the tab strip prints the count.
   const chartEvents = useRunEvents(runId);
 
-  // The header breadcrumb would otherwise show the raw run id.
   usePublishBreadcrumbTitle(run?.name ?? null);
 
   if (loading) {

@@ -34,7 +34,6 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     get: state.get,
-    // The run-detail hook reads conditionally; delegate to the `get` stub these tests drive.
     getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
       notModified: false as const,
       data: await state.get(id, config),
@@ -92,7 +91,6 @@ async function openActionsMenu(): Promise<ReturnType<typeof userEvent.setup>> {
   return user;
 }
 
-/** Open the overflow menu, swap it for the archive form and fill in the required reason. */
 async function openArchiveForm(
   reason = 'Superseded by the _1004 re-run'
 ): Promise<ReturnType<typeof userEvent.setup>> {
@@ -103,8 +101,6 @@ async function openArchiveForm(
 }
 
 beforeEach(() => {
-  // Enforcement on is the only configuration where the role gate is meant to bite, so it
-  // is what these cases run under. The dormant direction is pinned by its own case below.
   vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
   state.role = 'admin';
   state.push.mockReset();
@@ -142,8 +138,6 @@ describe('rename from run detail', () => {
   });
 
   it('clears a description with null rather than an empty string', async () => {
-    // RunDetailSchema types description as `min(1) | null`, so "" is not a value the
-    // response could carry back.
     state.update.mockResolvedValue(run({ description: null }));
     renderPage();
     const user = await openActionsMenu();
@@ -170,8 +164,6 @@ describe('rename from run detail', () => {
   });
 
   it('does not blame permissions for a failure that is not a 403', async () => {
-    // The permission sentence is mapped from the status alone. Widening that condition
-    // would tell a user who already has the role to go ask for it.
     state.update.mockRejectedValue(new APIError(500, 'Server Error', { detail: 'boom' }));
     renderPage();
     const user = await openActionsMenu();
@@ -243,9 +235,7 @@ describe('archive from run detail', () => {
   });
 
   it('keeps the form usable inside the menu', async () => {
-    // Radix menu content prevents Tab and feeds every character to its own typeahead. The
-    // form stops keydown before it reaches the menu root, so what is typed lands in the
-    // field rather than moving focus.
+    // Radix menu content prevents Tab and feeds every character to its own typeahead.
     renderPage();
     await openArchiveForm('Probe drift');
 
@@ -295,8 +285,6 @@ describe('restore banner', () => {
   });
 
   it('disables restore for a viewer and says why', async () => {
-    // Scientist, not admin: restoring is an ordinary PATCH. Gating it at admin would lock
-    // scientists out of the only route back from the archive.
     state.role = 'viewer';
     state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
     renderPage();
@@ -337,8 +325,6 @@ describe('role gating', () => {
     expect(
       screen.getByText('Renaming a run needs the scientist role in this workspace.')
     ).toBeInTheDocument();
-    // Absent, not disabled: a viewer has no route to the admin role from this menu, so a
-    // permanently greyed row would only ever report a fact about someone else's account.
     expect(screen.queryByRole('menuitem', { name: 'Archive run…' })).not.toBeInTheDocument();
     expect(
       screen.queryByText('Archiving a run needs the admin role in this workspace.')
@@ -358,8 +344,6 @@ describe('role gating', () => {
   });
 
   it('permits both while enforcement is off, whatever the role says', async () => {
-    // The server returns the principal unchecked with the flag off, so a client gate
-    // there would block a write the API accepts.
     vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'false');
     state.role = 'viewer';
     renderPage();

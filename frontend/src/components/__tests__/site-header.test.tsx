@@ -35,7 +35,6 @@ describe('SiteHeader breadcrumbs', () => {
     render(<SiteHeader />);
 
     expect(within(trail()).getByText('Runs')).toHaveAttribute('aria-current', 'page');
-    // A single-crumb trail has nowhere to go: the only crumb is the page itself.
     expect(trail().querySelectorAll('a')).toHaveLength(0);
   });
 

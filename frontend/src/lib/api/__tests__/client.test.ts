@@ -4,10 +4,8 @@ import { z } from 'zod';
 import { APIClient, filenameFromContentDisposition } from '../client';
 import { APIError, isTimeoutError, NetworkError, ValidationError } from '../errors';
 
-// Mock fetch
 global.fetch = vi.fn();
 
-// Mock window.location.origin for URL construction
 Object.defineProperty(window, 'location', {
   value: {
     origin: 'http://localhost:3100',
@@ -553,16 +551,11 @@ describe('filenameFromContentDisposition', () => {
     ['attachment; filename="run-a.zip"', 'run-a.zip'],
     ['attachment; filename=run-a.zip', 'run-a.zip'],
     ["attachment; filename*=UTF-8''run%20a.zip", 'run a.zip'],
-    // The encoded form wins when a server sends both.
     ['attachment; filename="fallback.zip"; filename*=UTF-8\'\'run%20a.zip', 'run a.zip'],
-    // A server does not get to choose a directory for a file the browser saves.
     ['attachment; filename="../../etc/passwd"', 'passwd'],
     ['attachment', null],
     [null, null],
-    // A malformed percent-escape must not fail a download that otherwise arrived intact:
-    // the raw value still names the file.
     ["attachment; filename*=UTF-8''run%zz.zip", 'run%zz.zip'],
-    // Nothing but a directory reduces to empty, and the caller supplies a fallback.
     ['attachment; filename="dir/"', null],
   ])('reads %j as %j', (header, expected) => {
     expect(filenameFromContentDisposition(header)).toBe(expected);

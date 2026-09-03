@@ -18,8 +18,6 @@ const badgeVariants = cva(
         destructive:
           'border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60',
         outline: 'text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
-        // Shape only. The colour of a state is not a decision this file gets to make —
-        // StatusBadge/QualityBadge below read it from lib/status.ts, the one map.
         status: 'gap-1.5',
         quality: 'gap-1.5',
       },
@@ -43,17 +41,11 @@ function Badge({
   );
 }
 
-/** The border a state wears: dashed while it is not yet a real record, solid once it is. */
 function borderClass(meta: StatusMeta): string {
   return meta.border === 'dashed' ? 'border-dashed border-current/45' : 'border-current/25';
 }
 
-/**
- * A run status as a pill: always the human label, never the raw enum.
- *
- * Accepts a bare string because several render paths hold `run.status` before it has been
- * narrowed; an unrecognized value falls back to the neutral token rather than disappearing.
- */
+/** A run status pill. Accepts a bare string; an unknown value falls back to the neutral token. */
 function StatusBadge({
   status,
   className,
@@ -73,12 +65,7 @@ function StatusBadge({
   );
 }
 
-/**
- * A data-quality flag as a pill.
- *
- * The glyph is `aria-hidden` and the label carries the meaning, so the flag survives both
- * colour-blindness and a screen reader — colour is never the only encoding.
- */
+/** A data-quality flag pill; the label carries the meaning and the glyph is aria-hidden. */
 function QualityBadge({
   quality,
   className,

@@ -1,7 +1,6 @@
 import { PageContainer } from '@/components/page-container';
 import { Skeleton } from '@/components/ui/skeleton';
 
-/** Mirrors UploadView's heading, form and recent-uploads columns so nothing jumps. */
 export default function UploadViewSkeleton() {
   return (
     <PageContainer className="space-y-6">

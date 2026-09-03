@@ -47,7 +47,6 @@ describe('toRunView', () => {
   });
 
   it('returns undefined for startTime/endTime when date string is invalid', () => {
-    // Parse with a valid status, then override dates at the mapping layer
     const summary = RunSummarySchema.parse(BASE_SUMMARY);
     const invalidSummary = {
       ...summary,

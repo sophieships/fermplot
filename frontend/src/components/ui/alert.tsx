@@ -3,13 +3,6 @@ import type * as React from 'react';
 
 import { cn } from '@/lib/utils';
 
-/**
- * The four semantic tones, each on its own tint. Foreground and tint are a validated pair
- * (>= 4.5:1), so body copy inside an alert inherits `text-current` and stays readable.
- *
- * There is deliberately no orange tone: `--event` / `--cta` belong to run events and the one
- * primary CTA on a screen, never to a warning.
- */
 const alertVariants = cva(
   'relative grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 rounded-lg border px-4 py-3 text-sm has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-[>svg]:gap-x-3 [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current',
   {
@@ -28,14 +21,8 @@ const alertVariants = cva(
 );
 
 /**
- * A banner that announces itself.
- *
- * An error interrupts (`role="alert"`, assertive); every other tone waits for a pause
- * (`role="status"`, polite). Pass `role` explicitly to override — a purely decorative
- * restatement of visible text should not be announced twice.
- *
- * An icon is the optional first child: `<Alert variant="warning"><IconAlertTriangle />…</Alert>`
- * — the grid reserves its column only when one is present.
+ * The error tone uses `role="alert"`, the rest `role="status"`; pass `role` to override.
+ * An icon is the optional first child.
  */
 function Alert({
   className,

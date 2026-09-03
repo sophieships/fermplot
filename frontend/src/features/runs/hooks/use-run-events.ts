@@ -5,17 +5,6 @@ import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import type { RunEventSummary } from '@/lib/validation/runs.schema';
 
-/**
- * A run's events, for the chart that draws them as markers (#565).
- *
- * Read-only and failure-quiet on purpose: the markers are an annotation of the
- * time axis, so a failed fetch costs the chart its verticals and nothing else --
- * the events tab is where a reader is told the list could not be loaded, with
- * its own error state and retry.
- *
- * `enabled` keeps the request with the surface that needs it: the run page holds
- * seven tabs and only the data tab draws markers.
- */
 export function useRunEvents(
   runId: string,
   { enabled = true }: { enabled?: boolean } = {}
@@ -40,8 +29,7 @@ export function useRunEvents(
   }, [runId, enabled]);
 
   useEffect(() => {
-    // A run's events belong to that run: keeping the previous set while the new
-    // one loads would draw one run's markers on another's curves.
+    // Keeping the previous set while the new one loads would draw one run's markers on another's curves.
     setEvents(undefined);
     void load();
     return () => controllerRef.current?.abort();

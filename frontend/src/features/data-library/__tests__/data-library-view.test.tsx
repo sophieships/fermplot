@@ -50,7 +50,6 @@ function listing(
   return { jobs, total, limit: 25, offset, has_more: offset + jobs.length < total };
 }
 
-/** A full page of distinguishable jobs, so paging is visible in the rendered rows. */
 function pageOfJobs(startIndex: number): IngestionJobListItem[] {
   return Array.from({ length: 25 }, (_, i) =>
     job({
@@ -78,8 +77,6 @@ describe('DataLibraryView', () => {
   });
 
   it('names the page and reaches the metric library, instead of promising a feature', async () => {
-    // The route shipped a "Coming Soon" placeholder into a live beta, with the metric
-    // catalog reachable only through a button on it.
     listIngestions.mockResolvedValue(listing([job()]));
     renderView();
 
@@ -106,8 +103,6 @@ describe('DataLibraryView', () => {
   });
 
   it('sends a completed job that landed nothing to its mappings', async () => {
-    // "Completed" with zero rows means the columns never resolved to metrics, and the
-    // Mappings tab is where that is fixed.
     listIngestions.mockResolvedValue(listing([job({ row_count: 0 })]));
     renderView();
 
@@ -135,7 +130,6 @@ describe('DataLibraryView', () => {
 
   describe('paging the listing', () => {
     it('says how many ingestions there are, not just how many fit on a page', async () => {
-      // The page showed the newest 25 of 619 and said nothing about the rest (#535).
       listIngestions.mockResolvedValue(listing(pageOfJobs(1), { total: 619 }));
       renderView();
 
@@ -160,8 +154,6 @@ describe('DataLibraryView', () => {
       expect(screen.getByText('Page 3 of 25')).toBeInTheDocument();
     });
 
-    // Pushed, not replaced: the page has to be linkable *and* walkable with the back
-    // button, which a replaced entry is not (#538).
     it('pushes the page it moves to onto the URL, so it can be linked to and walked back', async () => {
       listIngestions.mockResolvedValue(listing(pageOfJobs(1), { total: 619 }));
       renderView();
@@ -185,8 +177,6 @@ describe('DataLibraryView', () => {
     });
 
     it('offers a way back when the URL asks for a page past the end', async () => {
-      // A stale or hand-edited ?page= returns no rows against a non-zero total; the
-      // "nothing ingested yet" copy would be a lie.
       mocks.searchParams = new URLSearchParams('page=99');
       listIngestions.mockResolvedValue(listing([], { total: 619, offset: 2450 }));
       renderView();
@@ -194,8 +184,6 @@ describe('DataLibraryView', () => {
       expect(await screen.findByText(/Page 99 is past the end/)).toBeInTheDocument();
       expect(screen.queryByText(/Nothing ingested yet/)).not.toBeInTheDocument();
 
-      // Recovery, not a page move: replaced, so Back does not lead straight back to the
-      // page that showed nothing.
       await userEvent.click(screen.getByRole('button', { name: 'Back to the first page' }));
       expect(mocks.replace).toHaveBeenCalledWith('/data-library');
       expect(mocks.push).not.toHaveBeenCalled();
