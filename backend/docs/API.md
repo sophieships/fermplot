@@ -1,977 +1,295 @@
-# FermPlot API Documentation
+# FermPlot API
 
-RESTful API for bioprocess data upload, processing, and analysis.
+REST API under `/api`. The generated OpenAPI UI (`/docs`, `/redoc` on the running server)
+is the reference for request and response schemas; this document records the behaviour
+the schema does not express: authentication, workspace scoping, rate limits, and the
+per-family rules. For a route scan, `bash scripts/discover.sh api`.
 
-## Base URL
-
-- **Development**: `http://localhost:8100`
-- **Production**: Depends on deployment configuration
+Base URL: `http://localhost:8100` on the compose stack, `http://localhost:8000` under
+native uvicorn. Examples below use 8100.
 
 ## Authentication
 
-Most `/api/*` endpoints require an authenticated principal resolved by `require_auth`
-(`backend/app/core/auth.py:196`). The resolved principal is a `Principal` model
-(`backend/app/schemas/auth.py`) representing either a user or a service principal and
-is used for audit attribution on writes.
+Every `/api/*` route requires an authenticated principal resolved by `require_auth`
+(`backend/app/core/auth.py`) except `POST /api/auth/login`, `/logout`, `/refresh`,
+`/request-access`, `/forgot-password`, `/password-reset`, `/accept-invite` and the two
+`GET` token previews (`/api/auth/invite`, `/api/auth/password-reset`), which authenticate a
+credential rather than requiring one. `GET /` and `GET /health` are public. The principal
+(`backend/app/schemas/auth.py`, `Principal`) is a user or a service principal and is
+recorded on every audited write.
 
-The following routes are currently public (no `require_auth` dependency):
+`AUTH_MODE` selects the credential:
 
-- `GET /` and `GET /health` — service status
-- `GET /api/metrics`, `GET /api/metrics/{code}`, `GET /api/metrics/{code}/history` —
-  read-only access to the canonical metric library
-- `POST /api/metrics/resolve` — column-header resolution, used by the frontend upload
-  flow to preview column mapping before the authenticated upload call
-- `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/refresh` — the
-  session endpoints; they authenticate a credential rather than requiring one
+- `api_key`: `X-API-Key: <key>` or `Authorization: Bearer <key>`; resolves to a service
+  principal. A missing key is `401 {"detail": "Missing API key"}`.
+- `jwt`: the `fermplot_access` cookie, or `Authorization: Bearer <token>` for clients
+  without cookies. A missing, expired, tampered, wrong-type or unknown-subject token is
+  `401` with `WWW-Authenticate: Bearer`; a deactivated account is `401 Principal deactivated`.
+  On a route whose authentication is optional an untrusted token degrades to the
+  anonymous principal; a deactivated account is still refused.
+- `disabled`: development only, with the `X-Dev-Persona` header selecting a seeded
+  persona (`docs/workspace-demo-runbook.md`).
 
-All other `/api/*` routes, and every mutating (`POST`/`PUT`/`DELETE`) route, require
-authentication.
+### Sessions
 
-### Credentials
+`POST /api/auth/login` verifies `{email, password}` and sets two `httpOnly`,
+`SameSite=Lax` cookies (`Secure` whenever `ENV` is not `development`): `fermplot_access`
+at `Path=/` with `JWT_ACCESS_TTL_SECONDS` (default 15 minutes) and `fermplot_refresh` at
+`Path=/api/auth` with `JWT_REFRESH_TTL_SECONDS` (default 14 days). Every refusal is the
+same `401 {"code": "invalid_credentials"}`, and the password check runs either way so
+timing does not distinguish an unknown email from a wrong password. Outside `AUTH_MODE=jwt`,
+`/login` and `/refresh` answer `503 {"code": "session_login_unavailable"}`; `/logout`
+always works and returns `204`.
 
-Authentication is API-key based. The key may be supplied via either header:
+`POST /api/auth/refresh` rotates both tokens against the persisted `user_sessions` family:
+only the family's current refresh token is accepted, and presenting a rotated-away token
+revokes the whole family. Any refusal is `401 {"code": "invalid_refresh_token"}` and
+clears both cookies. `/logout` clears the cookies and revokes the family its refresh cookie
+names. Access tokens stay stateless for their TTL; to cut an account off at once,
+`PATCH /api/users/{id}` with `is_active: false`, which principal resolution re-reads on
+every request and which also revokes the account's sessions.
 
-- `X-API-Key: <api-key>` — dedicated header
-- `Authorization: Bearer <api-key>` — Bearer-style header
+### Invites and password reset
 
-Either header resolves to a service principal (see `_extract_api_key` in
-`backend/app/core/auth.py`).
+Both hand the person a signed single-use link (`app/core/tokens.py`). The token carries a
+fingerprint of the account's current password hash, so setting the password retires the
+link and a replayed link is refused with `400`.
 
-When `AUTH_MODE=jwt`, credentials are a signed session token instead: the
-`fermplot_access` cookie, or `Authorization: Bearer <token>` for clients that cannot
-hold cookies. The token's subject resolves to that user's platform roles and workspace
-memberships. On a route that requires authentication, a missing, expired, tampered,
-wrong-type, or unknown-subject token returns `401` with `WWW-Authenticate: Bearer`; a
-deactivated account returns `401 Principal deactivated`. On a route whose
-authentication is optional, an untrusted token degrades to the anonymous principal
-instead, while a deactivated account is still refused.
+- Invite (`JWT_INVITE_TTL_SECONDS`, default 7 days): issued by approving an access request
+  (`POST /api/access-requests/{id}/approve`) or by `POST /api/users/{id}/invite`; previewed
+  with `GET /api/auth/invite?token=` and accepted with `POST /api/auth/accept-invite`
+  (page `/invite/accept?token=`).
+- Password reset (`JWT_PASSWORD_RESET_TTL_SECONDS`, default 1 hour):
+  `POST /api/auth/forgot-password` answers `202` for every well-formed address and mails a
+  link only when an active account matches. `GET /api/auth/password-reset?token=` previews
+  the account; `POST /api/auth/password-reset` sets the password and starts a session
+  (page `/reset-password?token=`).
+- `POST /api/auth/request-access` is the public sign-up form; it writes an
+  `access_requests` row and mails `ACCESS_REQUEST_NOTIFY_TO`.
 
-`POST /api/auth/login` issues those tokens. It sets two `httpOnly` cookies:
-`fermplot_access` at `Path=/` with the access TTL, and `fermplot_refresh` at
-`Path=/api/auth` with the refresh TTL, so the long-lived credential is not
-attached to every ordinary API call. Both are `SameSite=Lax`, and `Secure`
-whenever `ENV` is not `development`.
+Mail goes through `app/core/mail.py` (`EMAIL_BACKEND=console|ses|disabled`). In the SES
+sandbox only verified recipients receive anything.
 
-### Session cookies and CSRF
+### Cross-origin requests
 
-Because the browser credential is a cookie, the unsafe auth methods —
-`POST /api/auth/login`, `/api/auth/logout`, and `/api/auth/refresh` — also check
-where the request came from. `Origin` (falling back to `Referer`) must match
-either this deployment's own origin or one of `ALLOWED_ORIGINS`; anything else is
-`403 {"code": "untrusted_origin"}`, including the opaque `Origin: null` a
-sandboxed frame sends. A request that declares no origin at all is allowed: that
-is an API client holding a Bearer token, which carries no ambient cookie a
-foreign site could ride on.
+`TrustedOriginMiddleware` (`backend/app/main.py`) refuses every unsafe method on every
+router when `Origin` (falling back to `Referer`) matches neither the deployment's own
+origin nor `ALLOWED_ORIGINS`: `403 {"code": "untrusted_origin"}`, including `Origin: null`.
+A request with no origin header is allowed; that is an API client with a Bearer token,
+which carries no cookie a foreign site could use. `ALLOWED_ORIGINS` is also the CORS list.
 
-CORS is additionally configured via the `ALLOWED_ORIGINS` environment variable
-(see `backend/app/main.py`).
+### Workspaces
 
-Unauthenticated requests to protected routes return `401`:
+`X-Workspace-ID` is the only workspace selector; the server resolves context and a body
+never chooses an owner. Malformed UUID `422`; several active memberships and no header
+`409 workspace_context_required`; unknown, inactive, archived, quarantined, non-member or
+hidden objects a generic `404`; insufficient role on a visible object
+`403 workspace_permission_denied`. Roles: viewer < technician < scientist < admin. The
+route classification is `docs/contracts/workspace-route-permissions.json`; the boundary
+is `docs/contracts/workspace-ownership.md`.
 
-```json
-{ "detail": "Missing API key" }
-```
+## Rate limits
 
-## Rate Limiting
-
-Rate limiting is provided by `slowapi` (`backend/app/core/rate_limit.py`) keyed on the
-client IP (first entry of `X-Forwarded-For` when set, otherwise the remote address).
-Each constant is overridable via an environment variable:
-
-| Env var | Default | Intended for |
-| --- | --- | --- |
-| `RATE_LIMIT_UPLOAD` | `5/minute` | CSV uploads (`POST /api/upload`) |
-| `RATE_LIMIT_DATA` | `100/minute` | Read endpoints across `/api/data`, `/api/runs`, `/api/experiments`, `/api/metrics`, `/api/units`, `/api/settings`, `/api/audit-logs`, `/api/docs/*`, `/api/ingestions`, `/api/activity`, and `/api/users` |
-| `RATE_LIMIT_WRITE` | `30/minute` | Mutating writes on metrics, units, settings, run events, accounts and memberships under `/api/users`, `POST /api/ingestions/{id}/reprocess`, and `POST /api/docs/build` |
-| `RATE_LIMIT_AUTH` | `60/minute` | Auth introspection (`GET /api/auth/me`), plus `/api/auth/logout` and `/api/auth/refresh` |
-| `RATE_LIMIT_LOGIN` | `10/minute` | Password sign-in (`POST /api/auth/login`) and invite acceptance (`POST /api/auth/accept-invite`) |
-| `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | The public sign-up form (`POST /api/auth/request-access`) |
-| `RATE_LIMIT_QUERY` | `20/minute` | Expensive query endpoints — `POST /api/analyze/{file_id}` and `POST /api/metrics/resolve` |
-| `RATE_LIMIT_VERIFY` | `2/minute` | Audit log hash-chain verification (`GET /api/audit-logs/verify`) |
-
-For the authoritative per-route mapping, grep `@limiter.limit` under
+SlowAPI (`backend/app/core/rate_limit.py`), keyed on the client IP (first `X-Forwarded-For`
+entry when present). Each default is overridable by its environment variable; exceeding
+one returns `429` with `Retry-After: 60` and `{"detail": "Rate limit exceeded", "limit": ...}`.
+The per-route mapping is the `@limiter.limit` decorator on each handler under
 `backend/app/api/endpoints/`.
 
-When a limit is exceeded the API returns `429` with a `Retry-After: 60` header:
-
-```json
-{ "detail": "Rate limit exceeded", "limit": "5 per 1 minute" }
-```
-
-## Interactive Documentation
-
-When the server is running, interactive API documentation is available at:
-
-- **Swagger UI**: `http://localhost:8100/docs`
-- **ReDoc**: `http://localhost:8100/redoc`
-
-## Common Response Format
-
-### Success Response
-
-Most endpoints return JSON responses with appropriate HTTP status codes:
-
-- `200` - Success
-- `201` - Created
-- `400` - Bad Request (validation errors)
-- `401` - Unauthenticated
-- `404` - Not Found
-- `413` - Payload too large (uploads)
-- `429` - Rate limit exceeded
-- `500` - Internal Server Error
-
-### Error Response
-
-```json
-{
-  "detail": "Error message description"
-}
-```
-
-## Endpoints
-
-### Health Check
-
-#### `GET /health`
-
-Check API readiness and verify database connectivity.
-
-**Successful response (`200`):**
-
-```json
-{
-  "status": "healthy",
-  "database": "connected"
-}
-```
-
-**Database unavailable (`503`):**
-
-```json
-{
-  "status": "unhealthy",
-  "database": "disconnected"
-}
-```
-
-**Example:**
-```bash
-curl http://localhost:8100/health
-```
-
----
-
-## File Upload
-
-### `POST /api/upload`
-
-Upload and process a bioprocess CSV file.
-
-**Request:**
-
-- **Content-Type**: `multipart/form-data`
-- **Body**: Form data with `file` field containing CSV file
-
-**CSV File Requirements:**
-
-- File extension must be `.csv`
-- Must contain bioprocess data with time columns
-- Supports mixed sampling frequencies
-- Column headers may include units (e.g., "DO (%)", "OD 600")
-
-**Form fields (optional):**
-
-- `run_id` — attach this upload to an existing run. When omitted, a new run is created.
-- `force_reprocess` — reprocess an existing matching checksum in the target run.
-- `timezone` — IANA timezone (e.g. `America/New_York`) for data without explicit tz info.
-
-**Response Model**: `FileUploadResponse`
-
-```json
-{
-  "file_id": "string",
-  "data_source_id": "string",
-  "run_id": "string",
-  "filename": "string",
-  "status": "string",
-  "rows_processed": 0,
-  "columns_detected": ["string"],
-  "time_ranges": {
-    "variable_name": [0.0, 100.0]
-  },
-  "resolution_status": null,
-  "skipped_measurements": [],
-  "warnings": [],
-  "job_id": "string",
-  "is_duplicate": false
-}
-```
-
-`is_duplicate` is `true` when the upload's checksum matches an existing data source
-attached to the target run. In that case the server short-circuits and returns the
-existing IDs without re-ingesting (unless `force_reprocess=true`).
-
-**Example:**
-
-```bash
-curl -X POST "http://localhost:8100/api/upload" \
-  -H "X-API-Key: <api-key>" \
-  -F "file=@sample-data/synthetic_data_01.csv"
-```
-
----
-
-## Data Retrieval
-
-### `GET /api/data/{file_id}`
-
-Retrieve processed bioprocess data for a specific file.
-
-**Parameters:**
-
-- `file_id` (path, required): UUID of uploaded file
-
-**Response Model**: `BioprocessDataResponse`
-
-```json
-{
-  "file_id": "string",
-  "filename": "string",
-  "unified_time": [0.0],
-  "variables": [
-    {
-      "variable_name": "string",
-      "variable_display_name": "string", 
-      "unit": "string",
-      "times": [0.0],
-      "values": [0.0]
-    }
-  ],
-  "metadata": {}
-}
-```
-
-**Example:**
-
-```bash
-curl "http://localhost:8100/api/data/123e4567-e89b-12d3-a456-426614174000"
-```
-
-**Response:**
-```json
-{
-  "file_id": "123e4567-e89b-12d3-a456-426614174000",
-  "filename": "synthetic_data_01.csv",
-  "unified_time": [0.0, 0.02, 0.04, 4.0, 8.0, 96.0],
-  "variables": [
-    {
-      "variable_name": "do",
-      "variable_display_name": "DO (%)",
-      "unit": "%",
-      "times": [0.0, 0.02, 0.04, 0.06],
-      "values": [100.0, 98.5, 97.2, 96.1]
-    },
-    {
-      "variable_name": "od_600", 
-      "variable_display_name": "OD 600",
-      "unit": null,
-      "times": [0.0, 4.0, 8.0, 12.0],
-      "values": [0.1, 1.2, 2.8, 5.1]
-    }
-  ],
-  "metadata": {
-    "total_rows": 2500,
-    "original_columns": ["Time (h)", "DO (%)", "pH", "OD 600"],
-    "processing_info": "Processed with multiple time frequency detection"
-  }
-}
-```
-
----
-
-## Data Analysis
-
-### `POST /api/analyze/{file_id}`
-
-Perform statistical analysis on bioprocess data.
-
-**Parameters:**
-
-- `file_id` (path, required): UUID of uploaded file
-
-**Request Body:** Currently no body parameters required. Analysis is automatically performed on available data.
-
-**Response:**
-
-```json
-{
-  "file_id": "string",
-  "filename": "string", 
-  "analyses": {
-    "growth_rate": {
-      "max_growth_rate": 0.0,
-      "doubling_time": 0.0,
-      "exponential_phase": [0.0, 0.0],
-      "variable_used": "string"
-    },
-    "yield": {
-      "yield_coefficient": 0.0,
-      "max_yield": 0.0,
-      "product_variable": "string",
-      "substrate_variable": "string"
-    },
-    "peaks": {
-      "variable_name": {
-        "peak_times": [0.0],
-        "peak_values": [0.0],
-        "peak_count": 0
-      }
-    }
-  }
-}
-```
-
-**Example:**
-
-```bash
-curl -X POST "http://localhost:8100/api/analyze/123e4567-e89b-12d3-a456-426614174000" \
-  -H "Content-Type: application/json"
-```
-
-**Response:**
-```json
-{
-  "file_id": "123e4567-e89b-12d3-a456-426614174000",
-  "filename": "synthetic_data_01.csv",
-  "analyses": {
-    "growth_rate": {
-      "max_growth_rate": 0.285,
-      "doubling_time": 2.43,
-      "exponential_phase": [8.0, 24.0],
-      "r_squared": 0.987,
-      "variable_used": "OD 600"
-    },
-    "yield": {
-      "yield_coefficient": 0.42,
-      "max_yield": 0.48,
-      "efficiency": 0.875,
-      "product_variable": "Product (mg/L)",
-      "substrate_variable": "Glucose (g/L)"
-    },
-    "peaks": {
-      "DO (%)": {
-        "peak_times": [0.0, 48.2],
-        "peak_values": [100.0, 65.3],
-        "peak_count": 2
-      },
-      "OD 600": {
-        "peak_times": [72.5],
-        "peak_values": [8.9],
-        "peak_count": 1
-      }
-    }
-  }
-}
-```
-
----
-
-## Ingestion Pipeline
-
-### `GET /api/runs/{run_id}/ingestions`
-
-List ingestion jobs for a run (via DataSource join).
-
-**Parameters:**
-
-- `run_id` (path, required): UUID of the run
-
-**Response Model**: `RunIngestionHistoryResponse`
-
-```json
-{
-  "run_id": "string",
-  "jobs": [
-    {
-      "id": "string",
-      "data_source_id": "string",
-      "status": "completed",
-      "current_step": "curate",
-      "created_at": "2026-01-26T00:00:00Z",
-      "completed_at": "2026-01-26T00:00:05Z"
-    }
-  ]
-}
-```
-
-### `GET /api/ingestions/{job_id}`
-
-Get detailed status of a single ingestion job, including per-step timing and counts.
-
-**Parameters:**
-
-- `job_id` (path, required): UUID of the ingestion job
-
-**Response Model**: `IngestionJobDetail`
-
-```json
-{
-  "id": "string",
-  "data_source_id": "string",
-  "status": "completed",
-  "current_step": "curate",
-  "step_details": {
-    "intake": {"file_path": "/uploads/file.csv", "checksum": "abc123", "elapsed_seconds": 0.001},
-    "parse": {"rows_parsed": 500, "elapsed_seconds": 0.12},
-    "normalize": {"columns_resolved": 5, "rows_normalized": 500, "elapsed_seconds": 0.08},
-    "validate": {"rows_validated": 500, "rows_flagged": 2, "elapsed_seconds": 0.03},
-    "curate": {"rows_curated": 500, "elapsed_seconds": 0.05}
-  },
-  "error_message": null,
-  "error_detail": null,
-  "job_attempt": 1,
-  "last_error_at": null,
-  "last_error_type": null,
-  "last_error_message": null,
-  "started_at": "2026-01-26T00:00:00Z",
-  "completed_at": "2026-01-26T00:00:05Z",
-  "created_at": "2026-01-26T00:00:00Z",
-  "updated_at": "2026-01-26T00:00:05Z"
-}
-```
-
-### `POST /api/ingestions/{data_source_id}/reprocess`
-
-Trigger reprocessing of a data source through the full pipeline. Reprocessing
-preserves immutable historical raw rows by creating a fresh ingestion job and
-fresh raw, normalized, and curated rows while preserving confirmed metric
-mappings.
-
-**Parameters:**
-
-- `data_source_id` (path, required): UUID of the data source
-
-**Response Model**: `IngestionJobDetail` (same as above)
-
-If the retained source file is missing, the endpoint returns `404` with a
-structured detail payload:
-
-```json
-{
-  "code": "source_file_missing",
-  "data_source_id": "string",
-  "message": "Retained source file is missing",
-  "file_path": "string"
-}
-```
-
-**Example:**
-
-```bash
-curl -X POST "http://localhost:8100/api/ingestions/{data_source_id}/reprocess" \
-  -H "X-API-Key: <api-key>"
-```
-
----
-
-## Additional Endpoint Families
-
-The sections above cover the core upload → data → analyze flow. The live API also
-includes the following families, all served under the `/api` prefix. Routes are
-authenticated unless explicitly marked **public** (see the [Authentication](#authentication)
-section for the full list of public routes).
-
-For the authoritative list (with handler names and auth status per route), see
-[`docs/api-inventory.md`](../../docs/api-inventory.md). For request/response schemas
-with interactive examples, use the auto-generated Swagger UI at `http://localhost:8100/docs`
-while the server is running.
+| Variable | Default | Applies to |
+| --- | --- | --- |
+| `RATE_LIMIT_UPLOAD` | `5/minute` | `POST /api/upload` |
+| `RATE_LIMIT_DATA` | `100/minute` | Read routes: data, runs, experiments, metrics, units, settings, audit, docs, ingestions, activity, users |
+| `RATE_LIMIT_WRITE` | `30/minute` | Writes on metrics, units, settings, run events, users and memberships, ingestion reprocess/retry, `POST /api/docs/build` |
+| `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me`, `/logout`, `/refresh` |
+| `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/accept-invite` |
+| `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | `POST /api/auth/request-access` |
+| `RATE_LIMIT_PASSWORD_RESET` | `5/minute` | `POST /api/auth/forgot-password` |
+| `RATE_LIMIT_QUERY` | `20/minute` | `POST /api/analyze/{file_id}`, `POST /api/metrics/resolve` |
+| `RATE_LIMIT_VERIFY` | `2/minute` | `GET /api/audit-logs/verify` |
+
+## Errors
+
+Errors are `{"detail": ...}`; where a client needs to branch, `detail` is an object with a
+`code` (`workspace_context_required`, `invalid_credentials`, `source_file_missing`, ...).
+Status codes: `400` invalid input, `401` unauthenticated, `403` forbidden, `404` not
+found (also every hidden-object case), `409` conflict, `413` upload over the 50 MB
+limit (`GET /api/upload/limits` reports it), `422` validation, `429` rate limit.
+
+`GET /health` returns `{"status": "healthy", "database": "connected"}` after a database
+probe, or `503` with `"unhealthy"`. It is mounted at the app root, so through nginx it is
+not reachable; ask the container (`docker/README.md`).
+
+## Route families
+
+### Upload and file data
+
+`POST /api/upload` (multipart `file`, optional `run_id`, `force_reprocess`, `timezone`)
+validates the MIME type with libmagic (`_validate_mime_type`), stores the source file under
+`UPLOAD_STORAGE_DIR` (default `backend/storage/uploads`, one directory per data source, the
+sanitised original filename inside), attaches to `run_id` or creates a run, and enqueues
+an ingestion job. A checksum already attached to the target run short-circuits with
+`is_duplicate: true` and the existing ids unless `force_reprocess=true`. Response model
+`FileUploadResponse` (`backend/app/schemas/bioprocess.py`).
+
+`GET /api/data/{file_id}` returns the file's variables as sparse `times`/`values` arrays
+plus a `unified_time` array; `GET /api/data/normalized` queries normalized measurements
+across runs with quality, validation flags and metric-version lineage. Neither has a
+frontend client.
+
+### Ingestion
+
+`GET /api/ingestions` (workspace-wide, paginated, `since` and `status` filters),
+`GET /api/runs/{run_id}/ingestions`, `GET /api/ingestions/{job_id}` (per-step timings and
+counts, attempt and last-error fields), `POST /api/ingestions/{job_id}/retry`, and
+`POST /api/ingestions/{data_source_id}/reprocess`. Reprocessing creates a new job and new
+raw, normalized and curated rows, keeps the earlier raw rows, and preserves confirmed
+metric mappings. A missing retained source file is `404 {"code": "source_file_missing", ...}`.
+Lease, retry and replay rules: `docs/contracts/ingestion-worker.md`.
 
 ### Runs
 
-Run-centric views of ingested data and the events timeline.
-
 | Method | Path | Notes |
 | --- | --- | --- |
-| `GET` | `/api/runs` | List runs with filtering and pagination |
-| `POST` | `/api/runs/compare` | Sparse multi-run comparison payload |
-| `GET` | `/api/runs/{run_id}` | Run detail record |
-| `PATCH` | `/api/runs/{run_id}` | Rename, edit, or restore a run (workspace scientist) |
-| `DELETE` | `/api/runs/{run_id}` | Archive a run (workspace admin) |
-| `GET` | `/api/runs/{run_id}/data` | Run time-series with optional downsampling |
-| `GET` | `/api/runs/{run_id}/export` | Streamed ZIP bundle of everything held for the run |
-| `GET` | `/api/runs/{run_id}/events` | Persisted run events |
-| `POST` | `/api/runs/{run_id}/events` | Create a run event (writes an audit log entry) |
-| `GET` | `/api/runs/{run_id}/phases` | Explicit process phase intervals |
-| `POST` | `/api/runs/{run_id}/phases` | Create a process phase interval |
-| `PUT` | `/api/runs/{run_id}/phases/{phase_id}` | Update a process phase interval |
-| `GET` | `/api/runs/{run_id}/samples` | Samples collected for a run |
-| `GET` | `/api/runs/{run_id}/assay-results` | Offline assay results for a run |
+| `GET` | `/api/runs`, `/api/runs/facets`, `/api/runs/summary` | List with filters and pagination; facet counts; per-run quality counts, headline trend and metric columns for one page of runs |
+| `POST` | `/api/runs/compare` | Sparse multi-run comparison, `docs/contracts/run-comparison.md` |
+| `GET` | `/api/runs/{run_id}` | Detail |
+| `PATCH` | `/api/runs/{run_id}` | Scientist: `name`, `description`, `status` (`draft`, `running`, `completed`; never `archived`) |
+| `DELETE` | `/api/runs/{run_id}` | Admin: sets `status = archived`, `204`, idempotent |
+| `GET` | `/api/runs/{run_id}/data` | `docs/contracts/run-data.md`; `max_points` 10–10000 (default 1000), `quality` list |
+| `GET` | `/api/runs/{run_id}/export` | Streamed ZIP, see below |
+| `GET`/`POST` | `/api/runs/{run_id}/events` | Run events; `POST` writes an audit row |
+| `GET`/`POST`/`PUT` | `/api/runs/{run_id}/phases[/{phase_id}]` | Explicit process phases anchored by events, timestamps or relative time; never inferred |
 
-`PATCH /api/runs/{run_id}` accepts any of `name`, `description`, and `status`, and
-requires at least one. `status` accepts `draft`, `running`, and `completed` — never
-`archived`, because archiving is `DELETE`. `DELETE /api/runs/{run_id}` is a soft
-archive: it sets `status` to `archived`, returns `204`, and is idempotent. Archived
-runs disappear from `GET /api/runs` and `GET /api/runs/facets` unless the request
-passes `status=archived`, and stay readable through run detail, run data, and run
-comparison. Restore one with `PATCH {"status": "completed"}`. Both routes write an
-`audit_logs` row under target type `run` whenever the state actually changes; a
-request that changes nothing writes none.
+Archived runs are excluded from list and facets unless `status=archived` is requested,
+and stay readable through detail, data, export and comparison; restore one with
+`PATCH {"status": "completed"}`. `PATCH` and `DELETE` write an `audit_logs` row only when
+state changes.
 
-`GET /api/runs/{run_id}/data` accepts `max_points` (`10` to `10000`, default
-`1000`) and `quality` (comma-separated `good`, `suspect`, `bad`) query parameters.
-Its response includes a run-level `unified_time` array plus sparse per-variable
-`times` and `values` arrays. Pair `times[index]` with `values[index]`; do not assume
-every variable has a value for every `unified_time` entry. The source-backed details
-are locked in [`docs/contracts/run-data.md`](../../docs/contracts/run-data.md).
+`POST /api/runs/compare` takes `run_ids` (at most 12), optional `metrics`, `alignment`
+(`relative` on `time_hours`, `absolute` on `ts_utc` with warnings for points that only
+have relative time), `max_points_per_series`, `quality`, `event_anchor`, `phase_filter`,
+`requested_unit` and `compatibility_mode`. It does not interpolate, convert units or
+synthesise missing points.
 
-`GET /api/runs/{run_id}/export` streams a ZIP (`RATE_LIMIT_DATA`, no downsampling)
-containing `manifest.json`, `run.json`, `curation_actions.json`, `timeseries.csv`,
-`assays.csv`, `events.csv`, `phases.csv`, `sources/*`, and — for a workspace admin
-only — `audit.jsonl`. `include=` selects components from
-`timeseries,assays,metadata,events,phases,sources,audit`; an unknown or empty
-component is `422`. Anything a component cannot supply (a purged source file, the
-admin-gated audit rows) is recorded in `manifest.json` with a reason. Every CSV cell
-is rendered through `app/services/csv_safety.py`, which prefixes a cell a spreadsheet
-would read as a formula with an apostrophe.
-
-`POST /api/runs/compare` accepts a JSON body with `run_ids`, optional `metrics`,
-`alignment` (`relative` or `absolute`), `max_points_per_series` (`10` to `10000`,
-default `1000`), and optional `quality` values (`good`, `suspect`, `bad`). It returns
-persisted numeric measurements as sparse per-run/per-metric series. Relative alignment
-uses `time_hours`; absolute alignment exposes persisted `ts_utc` values and emits
-warnings when points only have relative time. The endpoint does not interpolate, convert
-units, compute statistical comparability, or synthesize missing measurements. The
-contract and sample payloads are in
-[`docs/contracts/run-comparison.md`](../../docs/contracts/run-comparison.md).
-
-Process phases are explicit run intervals with `phase_type`, optional start/end event
-anchors, optional absolute timestamps, optional relative time bounds, description, and
-metadata. They are not inferred from measurement data or run events.
-
-### Activity
-
-Server-side daily counts for the dashboard's activity chart.
-
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/activity` | Runs created and ingestion jobs started per UTC day |
-
-`GET /api/activity` accepts `since` and `until` as inclusive ISO-8601 instants. `until`
-defaults to now and `since` to midnight UTC 14 days back (counting today); a bound with
-no offset is read as UTC, and a window wider than 366 days is `422`. The response is
-`{"since", "until", "days"}` where `days` holds one `{"day", "runs", "ingestions"}` row
-for every UTC calendar day from `since` to `until` inclusive, zero-filled, so a caller
-plots it without knowing which days had activity. A partial day at either end counts only
-the rows inside the bounds.
-
-Both counts come from a `GROUP BY` per source, not from a page of rows: bucketing
-`GET /api/runs` and `GET /api/ingestions` responses client-side clipped a busy day at the
-200-row page cap and starved older days of a newest-first page. Archived runs are excluded,
-matching `GET /api/runs` and `GET /api/runs/facets`.
-
-### Samples and Assay Results
-
-Read-only offline sample and assay result surfaces.
-
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/runs/{run_id}/samples` | List samples with time/source provenance |
-| `GET` | `/api/samples/{sample_id}` | Sample detail record |
-| `GET` | `/api/runs/{run_id}/assay-results` | List assay results, optionally filtered by sample, metric, or quality |
-| `GET` | `/api/samples/{sample_id}/assay-results` | List assay results for one sample |
-
-Assay results identify metrics through `measurement_type_id`, `metric_code`, and
-`measurement_type_version`. If an assay result is later materialized into the curated
-`Measurement` read surface, `measurement_id` preserves that lineage. Sample phase is
-currently exposed as `phase_label`; a durable phase foreign key belongs with the
-`ProcessPhase` model work.
+`GET /api/runs/{run_id}/export` streams a ZIP with `manifest.json`, `run.json`,
+`curation_actions.json`, `timeseries.csv` (full resolution), `assays.csv`, `events.csv`,
+`phases.csv`, `sources/*`, and `audit.jsonl` for workspace admins. `include=` selects from
+`timeseries,assays,metadata,events,phases,sources,audit`; an unknown or empty component is
+`422`; anything a component cannot supply is listed in `manifest.json` with a reason.
+Every CSV cell passes through `app/services/csv_safety.py`, which prefixes a cell a
+spreadsheet would evaluate as a formula.
 
 ### Experiments
 
-Read-only view of the experiments runs are grouped under. Creating an experiment and
-assigning runs to one are not implemented.
+`GET /api/experiments` (`limit` 1–200, `offset`, `status` `active`|`archived`, `search`)
+and `GET /api/experiments/{id}`. `run_count` counts the runs `GET /api/runs?experiment_id=`
+would list, so archived runs are excluded from both. Creating experiments and assigning
+runs is not implemented (#185).
+
+### Samples and assay results
+
+`GET`/`POST /api/runs/{run_id}/samples`, `GET /api/samples/{sample_id}`,
+`GET`/`POST /api/samples/{sample_id}/assay-results`, `GET /api/runs/{run_id}/assay-results`
+(filter by sample, metric, quality). Assay results identify their metric by
+`measurement_type_id`, `metric_code` and `measurement_type_version`; `measurement_id` is
+set when a result has been materialised into the curated `Measurement` surface. Sample
+phase is the string `phase_label`.
+
+### Metrics and units
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| `GET` | `/api/experiments` | List workspace experiments, newest first, with their run counts |
-| `GET` | `/api/experiments/{experiment_id}` | Experiment detail record |
+| `GET`/`POST` | `/api/metrics` | List with filters; create (the server generates the code) |
+| `GET`/`PUT`/`DELETE` | `/api/metrics/{code}` | Detail with sub-metrics; update; soft-delete (inactive) |
+| `GET` | `/api/metrics/{code}/history` | `MetricRevision` history |
+| `POST` | `/api/metrics/{code}/review` | Mark reviewed |
+| `POST` | `/api/metrics/resolve` | Resolve CSV column headers to metrics; the upload page calls it before uploading |
+| `GET`/`PUT` | `/api/metric-types/{id}/quality-rules` | Ingestion quality rules; `PUT` audits and writes a revision |
+| `GET`, `GET`/`PUT` | `/api/units`, `/api/units/{unit_id}` | Units and conversion metadata |
 
-The list accepts `limit` (`1` to `200`, default `50`), `offset`, `status` (`active` or
-`archived`; anything else is a `422`), and `search` (case-insensitive substring of name or
-description). `run_count` counts only the runs in the same workspace that `GET /api/runs`
-would list for that experiment, so archived runs are excluded — the count and the
-`/api/runs?experiment_id=` page it is rendered next to always agree.
+Quality-rule entries are `{rule, params, severity}` and are validated on write:
+`impossible` needs at least one bound; `spike.window` and `flatline.min_consecutive` are
+positive integers; `spike.threshold_sigma` is positive; `flatline.epsilon` and
+`warmup.duration_hours` are non-negative; `range` takes no params; unknown keys and
+non-finite bounds are `422`. An empty list keeps the default `range` rule. Identity and
+versioning rules: `docs/contracts/metric-identity.md`.
 
-### Metrics
+### Metric mappings and curation
 
-Canonical metric library, including versioning and CSV column resolution.
+`GET /api/runs/{run_id}/metric-mappings`, `GET /api/data-sources/{id}/metric-mappings`,
+`PATCH /api/metric-mappings/{id}` (choose an existing `MeasurementType.code` and `Unit`),
+`POST /api/metric-mappings/{id}/confirm`. Confirmed mappings survive reprocessing.
 
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/metrics` | **Public.** List metrics with filtering and pagination |
-| `GET` | `/api/metrics/{code}` | **Public.** Single metric with its sub-metrics |
-| `GET` | `/api/metrics/{code}/history` | **Public.** Metric revision history |
-| `GET` | `/api/metric-types/{id}/quality-rules` | List ingestion quality-rule config for a metric type |
-| `PUT` | `/api/metric-types/{id}/quality-rules` | Replace quality-rule config, audit-log the change, and create a metric revision |
-| `POST` | `/api/metrics` | Create a metric (generates its code) |
-| `PUT` | `/api/metrics/{code}` | Update metric fields and sub-metric relationships |
-| `DELETE` | `/api/metrics/{code}` | Soft-delete by marking inactive |
-| `POST` | `/api/metrics/{code}/review` | Mark metric as reviewed |
-| `POST` | `/api/metrics/resolve` | **Public.** Resolve CSV column headers to canonical metrics |
+`/api/curation/measurements/{mark-invalid,mark-suspect,restore-quality,deviation-note}`,
+`/api/curation/measurements/{id}/edit-value`, `/api/curation/metric-mappings/{id}/remap`,
+`/api/curation/data-sources/{id}/columns/remap-metric`,
+`/api/curation/actions/{id}/reverse`, and `GET /api/runs/{run_id}/curation-actions`. All
+mutations go through `CorrectionService`; remaps update the mapping and reprocess the
+data source. Rules: `docs/contracts/measurement-rw.md`.
 
-Quality-rule entries use `{rule, params, severity}`. Semantic params are
-validated at write time: `impossible` requires at least one hard bound,
-`spike.window` and `flatline.min_consecutive` must be positive integers,
-`spike.threshold_sigma` must be positive, `flatline.epsilon` and
-`warmup.duration_hours` must be non-negative, and `range` does not accept custom
-params. Every rule rejects unsupported param keys and non-finite (`NaN`/`inf`)
-numeric bounds, returning a `422` so typos and malformed configs are caught at
-write time instead of surprising ingestion. An empty list preserves the legacy
-range-only validation behavior through the default `range` rule.
+### Analysis
 
-### Analysis Runs
+`POST /api/analysis-runs` (for a `run_id` or `file_id`), `GET /api/analysis-runs`
+(filter by `file_id`, `run_id`), `GET /api/analysis-runs/{id}`,
+`GET /api/runs/{run_id}/derived-metrics`, `POST /api/runs/{run_id}/derived-metrics/recompute`.
+`POST /api/analyze/{file_id}` is the older wrapper and returns the same result plus
+`analysis_run_id`.
 
-Persisted growth, yield, productivity, and peak analysis executions.
+An analysis run stores method version, parameters, input query and measurement ids,
+quality filter (default excludes `bad`), selected variables, warnings and
+scalar/series/window results. Derived metrics are append-only per run, keyed by result
+type, source variable, method version and version; reads and recomputes default to
+`good,suspect`, responses carry `requested_quality_filter` and each row
+`computed_quality_filter`; rows written before quality filters were captured have a `NULL`
+filter and never match a filtered read, so recompute the run to see them. Concurrent
+recomputes serialise version allocation with an advisory lock. Each row's `unit` is
+composed by the server from the parent run's `selected_variables` (growth rate `1/h`,
+productivity product-unit per hour, yield product over substrate) and is `null` when
+`value_numeric` is `null` or a role unit is missing; clients must not infer it. `stale:
+true` means the lineage hash of the curated inputs no longer matches. Run data and
+comparison never read derived metrics.
 
-| Method | Path | Notes |
-| --- | --- | --- |
-| `POST` | `/api/analyze/{file_id}` | Compatibility wrapper; runs analysis and returns the legacy response plus `analysis_run_id` |
-| `POST` | `/api/analysis-runs` | Run and persist analysis for a `run_id` or uploaded `file_id` |
-| `GET` | `/api/analysis-runs` | List persisted analysis runs |
-| `GET` | `/api/analysis-runs/{analysis_run_id}` | Fetch one analysis run with nested results |
-| `GET` | `/api/runs/{run_id}/derived-metrics` | List latest materialized derived metrics with freshness state |
-| `POST` | `/api/runs/{run_id}/derived-metrics/recompute` | Recompute run analysis and append derived metric versions |
+### Activity
 
-Analysis runs store method version, request parameters, input query, input measurement
-ids, quality filter, selected variables, structured warnings, and
-scalar/series/window outputs. Analysis excludes `bad` measurements by default unless
-callers explicitly include them in the quality filter.
+`GET /api/activity?since=&until=` returns `{since, until, days: [{day, runs, ingestions}]}`,
+one zero-filled row per UTC day, `since` defaulting to 14 days back and a window over 366
+days `422`. Counts come from `GROUP BY` queries, not from a page of rows; archived runs are
+excluded.
 
-Derived metrics reuse the analysis-run stack and store append-only run-scoped
-materializations keyed by result type, source variable, method version, and
-version. Omitted quality filters use the same default for reads and recomputes:
-`good,suspect`. List and recompute responses include
-`requested_quality_filter`; each metric includes `computed_quality_filter` so
-clients can distinguish the requested freshness context from the materialized
-artifact context. Legacy rows predating quality-filter capture store a `NULL`
-`quality_filter` (its `computed_quality_filter` is `null`); because that null
-never equals a requested filter, such rows are intentionally hidden from every
-filtered latest read rather than surfacing under an unrelated filter, and so do
-not appear in list responses. Recompute any affected run to materialize a
-current, filter-tagged version. Concurrent
-recomputes allocate versions under a PostgreSQL advisory transaction lock and
-retry once on uniqueness collisions. Recompute materialization is audit-logged
-with run id, analysis run id, derived metric ids, method version, quality
-filter, lineage hash, and count.
+### Settings, audit, docs
 
-Each row carries a `unit` describing its own value, composed by the server from the
-parent analysis run's `selected_variables` snapshot: a growth rate is `1/h` whatever
-the biomass unit is, productivity is the product unit per hour, and a yield is the
-product unit over the substrate unit. It is `null` whenever `value_numeric` is `null`
-— a series-only result type such as `peaks`, and a scalar the calculation could not
-produce — and for a composed unit whose run recorded no unit for one of its roles.
-Clients must not infer a unit from the source variable. The warnings one metric's computation raised
-travel with the row inside `value_json.warnings`; the analysis run's own warnings stay
-on the run.
+`GET /api/settings`, `GET`/`PUT /api/settings/{key}`, `GET /api/settings/timezone/default`.
+`GET /api/audit-logs` and `GET /api/audit-logs/verify` (platform admin; hash-chain check),
+`GET /api/workspace-audit-logs` (workspace-scoped). `GET /api/docs/schema`,
+`/api/docs/schema/tables`, `/api/docs/database[/{path}]` (built Sphinx HTML),
+`POST /api/docs/build`.
 
-Each row carries a lineage hash computed from the curated `Measurement` inputs
-used by the analysis. Reads compare that stored hash with current curated
-measurements for the requested quality filter and return `stale: true` when
-upstream curation, remaps, or reprocessing have changed the inputs. Run data and
-comparison endpoints continue to read sparse curated `Measurement` rows
-directly; cached derived metrics are not part of those public time-series
-contracts.
+### Users and access requests
 
-### Units
-
-Measurement units and unit conversion.
+Platform admin only, checked regardless of `WORKSPACE_ENFORCEMENT_ENABLED`; no response
+carries `password_hash`.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| `GET` | `/api/units` | List units |
-| `GET` | `/api/units/{unit_id}` | Unit detail with conversion info |
-| `PUT` | `/api/units/{unit_id}` | Update a unit |
+| `GET`/`POST` | `/api/users` | List with roles and memberships; create `{email, display_name, password, platform_roles}`, duplicate email `409 email_already_exists` |
+| `PATCH` | `/api/users/{id}` | `display_name`, `is_active`, `password`; deactivating or setting a password revokes sessions |
+| `POST` | `/api/users/{id}/invite` | Issue an invite link |
+| `POST`/`DELETE` | `/api/users/{id}/memberships[/{workspace_id}]` | Grant or re-role `{workspace_id, role}`; revoke by deactivating the row (re-granting reuses it) |
+| `GET` | `/api/access-requests` | Pending sign-up requests |
+| `POST` | `/api/access-requests/{id}/approve`, `/decline` | Approve (creates the account and mails an invite) or decline |
 
-### Settings
+Every write stages an `audit_logs` row in the same transaction. The first administrator on
+an empty database comes from `python -m app.db.bootstrap_admin`, which refuses to add an
+administrator to a database that already holds accounts unless `--force-add` is passed and
+never rewrites an existing password.
 
-System settings exposed through the API for frontend configuration.
-
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/settings` | List settings |
-| `GET` | `/api/settings/{key}` | Read a single setting |
-| `PUT` | `/api/settings/{key}` | Update a setting |
-| `GET` | `/api/settings/timezone/default` | Convenience endpoint for the upload flow |
-
-### Audit Logs
-
-Tamper-evident audit trail with a hash chain. The frozen schema baseline creates the
-partitioned audit log table, hash-chain functions, and chain-head row.
-
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/audit-logs` | List audit log entries with filtering |
-| `GET` | `/api/audit-logs/verify` | Verify the hash-chain integrity of the log |
-
-### Documentation & Schema
-
-Live database schema introspection and hosted Sphinx docs build.
-
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/docs/schema` | Introspect the live database schema |
-| `GET` | `/api/docs/schema/tables` | Table row counts and column counts |
-| `GET` | `/api/docs/database` | Serve built Sphinx database docs (or fallback HTML) |
-| `GET` | `/api/docs/database/{path:path}` | Serve Sphinx asset files with path-safety checks |
-| `POST` | `/api/docs/build` | Trigger a `sphinx-build` run and return the output |
-
-### Auth
-
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/auth/me` | Return the resolved `Principal` for the current request |
-| `POST` | `/api/auth/login` | Verify `{email, password}`, set both session cookies, return the `Principal` |
-| `POST` | `/api/auth/logout` | Clear both session cookies; `204` whether or not a session existed |
-| `POST` | `/api/auth/refresh` | Rotate both tokens from `fermplot_refresh` and return the refreshed `Principal` |
-
-`POST /api/auth/login` and `POST /api/auth/refresh` only work under
-`AUTH_MODE=jwt`; in any other mode they answer
-`503 {"code": "session_login_unavailable"}` rather than minting cookies nothing
-would read. `POST /api/auth/logout` has no such gate — clearing cookies is
-harmless in every mode, and refusing it would leave a client unable to discard a
-session it already holds.
-
-**Signing out clears the browser's cookies; it does not revoke the tokens.**
-There is no server-side session store (GitHub issue #510), so any copy of the
-access token an attacker already holds stays valid for its TTL — 15 minutes by
-default — and a copy of the refresh token for up to 14 days. To cut off an
-account immediately, use `PATCH /api/users/{user_id}` with `is_active: false`:
-principal resolution re-reads `is_active` on every request, so the next one is
-refused whatever token it carries.
-
-Sign-in refusals are a single generic `401 {"code": "invalid_credentials"}` for a
-wrong password, an unknown email, and a deactivated account alike — the endpoint
-runs the same password verification either way, so neither the body nor the
-timing distinguishes them. `POST /api/auth/login` carries its own
-`RATE_LIMIT_LOGIN` budget rather than the shared auth one.
-
-Refresh rotates: each call issues a new access *and* refresh token. Reuse
-detection is **not** implemented — without a persisted token store a rotated-away
-refresh token stays valid until its own expiry (GitHub issue #510). Any refusal
-answers `401 {"code": "invalid_refresh_token"}` and clears both cookies, so a
-client with a dead session redirects instead of looping.
-
-All three refuse a cross-origin browser request with
-`403 {"code": "untrusted_origin"}`, as do the `/api/users` routes. See "Session
-cookies and CSRF" above.
-
-### Users
-
-Platform-admin-only account management. Every route requires the platform
-`admin` role **regardless of `WORKSPACE_ENFORCEMENT_ENABLED`**, and no response
-ever carries `password_hash`.
-
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/users` | List accounts with their platform roles and workspace memberships |
-| `POST` | `/api/users` | Create `{email, display_name, password, platform_roles}`; `409 email_already_exists` on a duplicate |
-| `PATCH` | `/api/users/{user_id}` | Set `display_name`, `is_active`, or a new `password` |
-| `POST` | `/api/users/{user_id}/memberships` | Grant or re-role `{workspace_id, role}` |
-| `DELETE` | `/api/users/{user_id}/memberships/{workspace_id}` | Revoke by deactivating the membership row |
-
-Membership revocation deactivates rather than deletes: principal resolution
-already filters on `is_active`, and the row is what a later "who could see this
-workspace, when" question reads. Re-granting reuses the same row.
-
-The first administrator on an empty production database comes from the operator
-command `python -m app.db.bootstrap_admin`, not from these routes — there is no
-one to authenticate as yet. It refuses to grant administrator access on a
-database that already holds accounts unless `--force-add` is passed — including
-when the address given matches an existing ordinary account — and it never
-rewrites an existing password. Re-running it for an account that is already an
-administrator writes nothing.
-
-### Additional Data Endpoint
-
-| Method | Path | Notes |
-| --- | --- | --- |
-| `GET` | `/api/data/normalized` | Query normalized measurements across runs |
-
----
-
-## v0.1 Happy Path
-
-The release-readiness path is:
-
-1. Upload a CSV with `POST /api/upload`.
-2. Ingestion writes immutable raw rows, normalized rows, and curated
-   `Measurement` rows.
-3. Review or confirm metric mappings through the metric-mapping endpoints.
-4. Curate values, quality, notes, or remaps through `/api/curation/*`.
-5. Run file/run analysis through `/api/analyze/{file_id}` or `/api/analysis-runs`.
-6. Compare curated run measurements through `POST /api/runs/compare`.
-
-## Data Models
-
-### TimeSeriesData
-
-Individual variable time series data.
-
-```json
-{
-  "variable_name": "string",        // Internal name (e.g., "do", "od_600")
-  "variable_display_name": "string", // Display name (e.g., "DO (%)")
-  "unit": "string",                 // Unit of measurement (optional)
-  "times": [0.0],                  // Time points in hours
-  "values": [0.0]                  // Measurement values (may contain nulls)
-}
-```
-
-### BioprocessDataResponse
-
-Complete dataset response.
-
-```json
-{
-  "file_id": "string",
-  "filename": "string",
-  "unified_time": [0.0],           // All unique time points across variables
-  "variables": [TimeSeriesData],    // Array of time series data
-  "metadata": {                    // File processing metadata
-    "total_rows": 0,
-    "original_columns": ["string"],
-    "processing_info": "string"
-  }
-}
-```
-
-### FileUploadResponse
-
-Upload operation result. Source: `backend/app/schemas/bioprocess.py`.
-
-```json
-{
-  "file_id": "string",                 // UUID of the uploaded file (nullable on dedup short-circuit)
-  "data_source_id": "string",          // UUID of the DataSource record
-  "run_id": "string",                  // UUID of the run this upload is attached to
-  "filename": "string",                // Original filename
-  "status": "string",                  // Processing status
-  "rows_processed": 0,                 // Number of data rows processed
-  "columns_detected": ["string"],      // Original CSV columns
-  "time_ranges": {                     // Time range for each variable
-    "variable_name": [0.0, 100.0]      // [min_time, max_time]
-  },
-  "resolution_status": null,           // Optional column→metric resolution status
-  "skipped_measurements": [],          // Columns skipped during ingestion
-  "warnings": [],                      // Non-fatal warnings
-  "job_id": "string",                  // UUID of the ingestion pipeline job (nullable)
-  "is_duplicate": false                // True when checksum matched an existing data source
-}
-```
-
----
-
-## Error Handling
-
-### Common Errors
-
-#### 400 Bad Request
-
-**File Upload Errors:**
-```json
-{
-  "detail": "Only CSV files are supported"
-}
-```
-
-```json
-{
-  "detail": "Failed to process CSV: Invalid time column format"
-}
-```
-
-#### 404 Not Found
-
-**File Not Found:**
-```json
-{
-  "detail": "File not found"
-}
-```
-
-**No Data Found:**
-```json
-{
-  "detail": "No data found for file"
-}
-```
-
-### Handling Large Files
-
-- Files are processed asynchronously during upload
-- Large files may take additional time to process
-- Monitor the `status` field in responses
-- Consider implementing polling for status updates
-
-### Rate Limiting
-
-See the [Rate Limiting](#rate-limiting) section above for the current `slowapi`-based
-configuration. Exceeded limits return `429` with a `Retry-After` header of 60 seconds.
-
----
-
-## Sample Data
-
-Test the API with provided sample data files. These examples omit the auth header for
-brevity; supply one (e.g. `-H "X-API-Key: <api-key>"`) on every `/api/*` call
-or you will receive a `401`.
+## Example session
 
 ```bash
-# Upload sample file
-curl -X POST "http://localhost:8100/api/upload" \
-  -H "X-API-Key: <api-key>" \
+curl -X POST http://localhost:8100/api/upload -H "X-API-Key: <key>" \
   -F "file=@backend/sample-data/synthetic_data_01.csv"
-
-# Use returned file_id for subsequent operations
-export FILE_ID="123e4567-e89b-12d3-a456-426614174000"
-
-# Get processed data
-curl -H "X-API-Key: <api-key>" \
-  "http://localhost:8100/api/data/$FILE_ID"
-
-# Perform analysis
-curl -X POST -H "X-API-Key: <api-key>" \
-  "http://localhost:8100/api/analyze/$FILE_ID"
+export FILE_ID=<file_id from the response>
+curl -H "X-API-Key: <key>" "http://localhost:8100/api/data/$FILE_ID"
+curl -X POST -H "X-API-Key: <key>" "http://localhost:8100/api/analyze/$FILE_ID"
 ```
-
-## Development Notes
-
-### Database Storage
-
-- Data is stored in PostgreSQL database
-- File metadata and individual measurements are stored separately
-- Database managed via the v0.1 Alembic baseline in `backend/alembic/versions/`
-
-### File Storage
-
-- Uploaded files are persisted (not deleted after ingestion) and their location is
-  recorded on `uploaded_files.file_path`.
-- The upload root is configurable via the `UPLOAD_STORAGE_DIR` env var. When unset it
-  defaults to `backend/storage/uploads/` (resolved at `backend/app/api/endpoints/upload.py:49-64`).
-- Each data source gets its own subdirectory under the upload root, and source files
-  keep their sanitized original filename inside that per-data-source directory.
-
-### Performance Considerations
-
-- Large CSV files are processed in memory (consider streaming for very large files)
-- Database queries are optimized with appropriate indexes
-- Interpolation is limited by `max_points` parameter to prevent memory issues
-
-### Security Notes
-
-- File uploads are limited to CSV files and additionally gated by libmagic MIME sniffing
-  (`backend/app/api/endpoints/upload.py::_validate_mime_type`).
-- Filenames are sanitized to prevent directory traversal.
-- CORS is configured for specified origins only via `ALLOWED_ORIGINS`.
-- Authentication is required on all `/api/*` routes; see the [Authentication](#authentication) section.
-- Write operations emit audit log entries with a tamper-evident hash chain.

@@ -3,10 +3,11 @@
 `AGENTS.md` is the single source of agent guidance. Claude Code reads it via the
 `@AGENTS.md` import in `CLAUDE.md` — edit only this file, never `CLAUDE.md`.
 
-Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
-`README.md`, `backend/README.md`, `frontend/README.md`, `docker/README.md`.
+For current state run `bash scripts/discover.sh`. Setup lives in
+`README.md`, `backend/README.md`, `frontend/README.md`, `docker/README.md`; the docs
+index is `docs/README.md`.
 
-## Gates (run these, not raw sub-commands)
+## Gates
 
 - `make ci` — the whole gate, the same lanes as `.github/workflows/ci.yml`: backend
   unit + ruff + model-docstring validation, frontend static/test/build, Sphinx docs,
@@ -16,8 +17,8 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
   `.ci-timings/`), warm ≈ 1 minute on a 12-core host. Needs the compose database
   (`docker compose -f docker-compose.dev.yml up -d db`, port 5532) and the network;
   `make ci-fast` is the no-services subset, `make ci-serial` the same lanes one after
-  another. A green `make ci` is the merge evidence when the hosted run cannot be
-  bought (spending limit).
+  another. A green `make ci` is the merge evidence when the hosted run does not
+  start (Actions spending limit).
 - `make ci-changed BASE_REF=origin/main` — the branch-aware gate shared with hosted
   path classification. Unknown paths and empty or unresolvable diffs run everything.
   `make ci` remains the unconditional release/merge gate.
@@ -31,10 +32,10 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
   `ready_for_review` and reruns after later pushes to a ready PR; avoid using repeated
   pushes or manual dispatches as the inner test loop because every job rounds up.
 - `make acceptance` — guarded local acceptance, runs twice. Needs Bun plus both test DSNs.
-- `make help` lists every target. Do not hand-roll `cd frontend && ...` chains;
-  the Makefile is the contract.
+- Run Makefile targets, not the commands they wrap (`make help` lists them); do not
+  hand-roll `cd frontend && ...` chains.
 - The frontend production build goes through Node, not `bun run build`, so it matches
-  `docker/frontend/Dockerfile` (see #440, `Makefile:44-50`).
+  `docker/frontend/Dockerfile` (see #440, the `ci-frontend-build` target).
 
 ## Workspace model — read before touching any data path
 
@@ -42,14 +43,17 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
   Locked: `docs/contracts/workspace-ownership.md`; per-writer duties:
   `docs/contracts/workspace-writer-inventory.md`.
 - `X-Workspace-ID` is the **sole** request workspace selector. The server resolves
-  context; a request body can never choose an owner
-  (`backend/app/core/authorization.py:28-36`).
+  context; a request body can never choose an owner (`get_authorization_context` in
+  `backend/app/core/authorization.py`, which calls `resolve_workspace_context` in
+  `backend/app/core/auth.py`).
 - Fixed outcomes: malformed UUID `422`; multiple active memberships with no selection
   `409 workspace_context_required`; unknown / inactive / archived / quarantined /
   non-member workspace, and any hidden or mixed-workspace object, a **generic `404`** —
-  never leak existence (`backend/app/core/authorization.py:39-56`).
+  never leak existence (`_active_workspace` and `workspace_not_found` in
+  `backend/app/core/authorization.py`).
 - Insufficient permission on a *visible* object is `403 workspace_permission_denied`.
-  Ladder: viewer < technician < scientist < admin (`authorization.py:19-24`).
+  Order: viewer < technician < scientist < admin (`WORKSPACE_ROLE_LEVEL` in
+  `backend/app/core/authorization.py`).
 - Direct-owner columns are NON-NULL since the frozen schema baseline:
   experiments, runs, uploaded_files, data_sources, measurements, analysis_runs,
   curation_actions. A new writer without a workspace fails at insert.
@@ -60,19 +64,20 @@ Gotchas first. For current state run `bash scripts/discover.sh`. Setup lives in
   A schema change is a new revision file that preserves existing rows; the baseline
   files are hash-pinned and never edited, and the baseline refuses to downgrade.
 - Every OpenAPI operation must be classified in `workspace-route-permissions.json`;
-  a contract test fails when a route is added or removed without updating it.
+  a contract test fails when a route is added or removed without updating it
+  (`docs/contracts/workspace-route-permissions.json`).
 
 ## Test databases: two DSNs, always explicit
 
 - Both `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` are required. There is no
-  fallback to ambient `DATABASE_URL` (`backend/app/db/test_database.py:99-105`,
-  raising through `_required` at `:276-282`). The Makefile supplies the compose
+  fallback to ambient `DATABASE_URL` (`validate_test_database_environment` in
+  `backend/app/db/test_database.py`, raising through `_required`). The Makefile supplies the compose
   database (`…@localhost:5532/fermplot_test`) as the default for both when neither
   is exported — a test-named target, never the development one — and strips them
   from the unit lane so an exported pair cannot flip it into integration mode.
 - They must target the same host/port/database, and that target must not collide with
   a configured `DEVELOPMENT_DATABASE_URL` or `DEMO_DATABASE_URL`
-  (`backend/app/db/test_database.py:111-122`).
+  (the `_CONFIGURED_NON_TEST_URLS` check in `validate_test_database_environment`).
 - Use `make test-db-check` / `test-db-reset` / `test-db-migrate`. Never point the test
   lane at a product database.
 
@@ -94,7 +99,8 @@ adds a revision only needs `uv run alembic upgrade head`. Policy and how-to:
 
 `docs/contracts/` holds locked decisions. Read the relevant one before any metric,
 quality, curation, comparison, or ownership work. Amend by appending a dated section —
-never edit an original decision. Pattern: `docs/contracts/metric-identity.md:46-51`.
+never edit an original decision. Example: the "Workspace amendment (2026-07-17)"
+section of `docs/contracts/metric-identity.md`.
 
 That protects **decisions**, not delivery scaffolding. Framing that only says when or
 how a decision was shipped — future tense, PR numbers, migration revision IDs — is
@@ -106,5 +112,6 @@ still append-only.
 
 - TypeScript strict, no `any`, Zod-validate external data, Server Components by default.
 - Files: `component-name.tsx`, `use-hook-name.ts`, `[domain].types.ts`, `[domain].schema.ts`.
-- Comments explain WHY. Docstring tiers: `.claude/skills/docstring-tiers/SKILL.md`.
-- Conventional commits, one logical change per commit.
+- Comments and docstrings: `.claude/skills/code-comments/SKILL.md`.
+- Conventional commits (`type(scope): subject`, imperative, under 50 characters), one
+  logical change per commit.

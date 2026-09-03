@@ -116,22 +116,22 @@ a terminal state before consuming result counts or the new run revision.
 Three statements above assure properties that the implementation and its tests
 do not currently establish. Each correction below supersedes the assurance it
 names, states what **is** guaranteed today, and names the issue tracking the
-gap. When a fix lands, this contract is amended again rather than edited.
+gap. When a fix is merged, this contract is amended again rather than edited.
 
 ### Heartbeat visibility during the scientific transaction
 
 "Lease and claim" says the owner renews the lease through a separate database
 session "so a heartbeat is visible while the scientific transaction remains
-uncommitted". The separate session is real — `app/workers/ingestion.py:440`
-opens one through `_heartbeat_session_factory` — but the independent visibility
-it is supposed to buy does not follow.
+uncommitted". The separate session is real — `heartbeat` in
+`app/workers/ingestion.py` opens one through `_heartbeat_session_factory` — but
+the independent visibility it is supposed to provide does not follow.
 
-The renewal at `app/workers/ingestion.py:442-458` updates the `ingestion_jobs`
-row identified by `job_id`. The scientific transaction repeatedly updates that
-same row and holds its lock: `app/services/ingestion_pipeline.py` flushes
-`job.current_step` at `735-736`, `761-762`, `814-815`, `1010-1011`, `1086-1087`,
-and `1180-1181`, and the completion write at `388-399`, all inside the single
-transaction that commits only at `app/workers/ingestion.py:666`. PostgreSQL
+The renewal in `heartbeat` updates the `ingestion_jobs` row identified by
+`job_id`. The scientific transaction repeatedly updates that same row and holds
+its lock: every `_step_*` method of `IngestionPipeline` in
+`app/services/ingestion_pipeline.py` flushes `job.current_step`, and
+`_complete_job` writes the completion, all inside the single transaction that the
+worker commits only after `_publish_terminal_result`. PostgreSQL
 holds a row lock from an uncommitted `UPDATE` until commit or rollback, so the
 heartbeat's `UPDATE` blocks behind the scientific transaction instead of
 committing beside it. During a long pipeline run the lease is therefore **not**
@@ -149,12 +149,12 @@ transaction is open is a **target**, not a current property; it is tracked by
 "Crash boundary proof" says tests inject crashes after raw, normalized, curated,
 and audit writes. They do, but not into production writes. The crashes are
 injected into a substitute pipeline defined inside the test itself:
-`backend/tests/test_ingestion_worker_recovery.py:31-32` parametrizes the four
-boundaries, and the `CrashPipeline` class at lines `83-162` performs its own
+`backend/tests/test_ingestion_worker_recovery.py` parametrizes the four
+boundaries (`crash_after`), and its `CrashPipeline` class performs its own
 `MeasurementRaw`, `MeasurementNormalized`, `Measurement`, and audit writes and
-raises between them. It reaches the worker through the `pipeline_cls` injection
-point at lines `165-169`, replacing the production default
-`IngestionPipeline` (`app/workers/ingestion.py:377`).
+raises between them. It reaches the worker through the `pipeline_cls`
+constructor argument of the worker, replacing the production default
+`IngestionPipeline`.
 
 What is guaranteed: the **worker's** claim, lease-expiry, reap, replay, and
 generation-scoped cleanup behavior is proven at all four boundaries, as is the
@@ -170,18 +170,17 @@ tracked by `#651`.
 The asynchronous upload amendment says refresh or navigation cannot lose a job
 "because Recent uploads and the Data Library rediscover the same durable job
 resource", alongside queued and running uploads remaining on the upload page
-"with truthful progress". Rediscovery is narrower than that reads.
+"with truthful progress". Rediscovery is narrower than those sentences imply.
 
 The bounded exponential-backoff poll of `GET /ingestions/{job_id}` lives in
-`frontend/src/features/upload/components/file-upload.tsx:114-166` and is gated
-on the in-memory `acceptedUpload` state set by that component's own upload call.
+`frontend/src/features/upload/components/file-upload.tsx` and is gated on the
+in-memory `acceptedUpload` state set by that component's own upload call.
 Nothing persists it, so a full browser refresh clears it and the effect returns
-early. Recent uploads
-(`frontend/src/features/upload/upload-view.tsx:50-55`) and the Data Library
-(`frontend/src/features/data-library/hooks/use-ingestion-jobs.ts:29-33`) each
-issue a single `GET /ingestions` list read with no `refetchInterval`, under
+early. Recent uploads (`frontend/src/features/upload/upload-view.tsx`) and the
+Data Library (`frontend/src/features/data-library/hooks/use-ingestion-jobs.ts`)
+each issue a single `GET /ingestions` list read with no `refetchInterval`, under
 query defaults of a five-minute `staleTime` and `refetchOnWindowFocus: false`
-(`frontend/src/lib/query-client.ts:5-11`).
+(`frontend/src/lib/query-client.ts`).
 
 What is guaranteed: the job is durable and is never lost — after a refresh both
 surfaces re-read the same server-side resource and show that job's status as

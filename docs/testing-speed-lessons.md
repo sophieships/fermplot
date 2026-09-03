@@ -1,143 +1,84 @@
-# Why the test suite got 9× faster in an afternoon — general lessons
+# Test-suite speed: measured floor and open experiments
 
-Written after the 2026-08-30 run that took fermPlot's warm `make ci` from 415 s to ~47 s
-(PR #626). None of it needed new infrastructure. The lessons below are the transferable
-ones; the fermPlot-specific record is in `testing-ci-speed-plan.md` → Implementation status.
+Facts from the 2026-08-30 speed work (PR #626, `make ci` 415 s to about 47 s) that
+`AGENTS.md` and the Makefile do not carry. Commands and lane semantics are in
+`verification-commands.md`; the rules (scale lane, draft-PR loop, budgets) are in
+`AGENTS.md`.
 
-## 1. The slowest test is a symptom, never the diagnosis
+## Where the time goes
 
-The plan's premise was "one 200-second test serialises the lane; move it out". That was
-true and worth doing, but profiling *by span* first showed the test was not slow because it
-loaded 52k rows — it was slow because a database trigger's JOIN was being planned as a full
-rescan of a table that had no statistics yet. Fixing the trigger (a 60-line migration) made
-the *production* load path 3.7× faster and turned a 117–838 s test into a 33 s one. Had I
-moved the test first and stopped, the pathology would still be in production.
+Measured on the 12-core reference host with warm caches, Docker Desktop VM at 2 CPUs
+and 3.8 GiB. Raw records: `.ci-timings/lanes.ndjson` (`make ci-timing-report`).
 
-**Rule:** before moving, deleting or sharding a slow test, get a cumulative profile
-(`cProfile`, `pg_stat_statements`, `--durations=0`) and name the mechanism. "It's big" is not
-a mechanism. High variance (117–838 s for the same test) is a strong hint that the cost is
-environmental — planner state, cache state, contention — rather than inherent.
+- `make ci`: 415 s as a serial list, 46-48 s as the lane graph. The critical path is
+  the integration lane. About 450 CPU-seconds of lane work over 12 cores is 37 s if
+  perfectly packed; the rest is the database VM ceiling and scheduling slack.
+- `make ci-integration`: about 36 s with 6 workers. 4, 6 and 8 workers gave 49, 45 and
+  44 s before the COPY and fsync changes: a plateau, because the compose database runs
+  in the 2-CPU VM and sits at 160-195 % for the whole lane. Floor on this VM is about
+  DB CPU / 2, about 35 s, which is where the lane is. More pytest workers only queue.
+- Database time per integration run is 112 s: measurement-layer inserts 59 s, per-row
+  lineage trigger lookups 21.6 s (1.6 M nested statements), create/drop database
+  21.5 s. Each of the 191 per-case `DROP DATABASE`s forces a checkpoint, so disposable
+  databases run with `fsync`, `synchronous_commit` and `full_page_writes` off (dev
+  compose override plus a workflow step; the production compose file is untouched).
+  That was worth 11 % on the lane.
+- `make ci-scale` (eight-run sandbox): 100 s. The eight-run load went 163 s to 33.5 s
+  after revision `0005_planner_proof_lineage_triggers` and `app.db.bulk` COPY streaming.
+- Vitest: 21 s with 4 workers; node environment by default, `happy-dom` only for
+  `.test.tsx` and 17 opted-in `.test.ts` files (environment phase 14.5 s to 9.9 s).
 
-## 2. Measure the thing you're about to change, with the cheapest possible experiment
+## The 200-second test was planner-bound, not volume-bound
 
-Every accepted change had a ≤ 2-minute experiment behind it, run before writing any real
-code:
+`test_sandbox_reset_bootstrap_cycle_preserves_identity_and_audit` took 117-838 s per
+run, not because it loads 52,667 rows but because the curated-lineage constraint
+trigger's JOIN was planned as a rescan of `measurements_normalized` whenever that table
+had no statistics (every fresh clone). Bulk inserts ran at 767 rows/s and the `ts_utc`
+restamp re-fired the trigger per row. Revision 0005 (two primary-key lookups; triggers
+fire on `UPDATE OF` lineage columns only) fixed the production load path with unchanged
+enforcement. The semantic lifecycle test now runs on a two-run corpus built by the same
+manifest adapter (7.5 s) and shares one assertion helper with the scale-marked
+eight-run case.
 
-| Question | Experiment | Answer |
-| --- | --- | --- |
-| Is the trigger stats-sensitive? | `ANALYZE` after the batch, re-time | 163 s → 46 s: yes |
-| Is the driver the bottleneck? | 40k rows into a bare `LIKE` table, four strategies | COPY 4× faster than executemany… |
-| …then why 767 rows/s on the real table? | same rows, real table | triggers/indexes, not the driver |
-| Is per-test setup the clone? | time drop/create/terminate in a loop | 30 ms — no |
-| Is it the first connection to a fresh DB? | time first vs second connect | 12 ms — no |
-| Then what? | instrument the fixture, run 1 worker vs 6 | contention under 6 workers |
-| Contention on what? | `docker stats` during the lane | DB pegged at 190 % of 2 vCPUs |
-| Does fsync matter? | `ALTER SYSTEM SET fsync=off`, re-run, reset | −11 % |
+High variance for the same test means the cost is environmental (planner state,
+cache, contention), not inherent. Profile by span and name the mechanism before moving
+a slow test. Prefer a fix the production path gets too, and check production
+privileges before choosing a test-side workaround.
 
-Each answer either closed a hypothesis or opened the next one. Three rejections (threads
-pool, `FILE_COPY`, app-side `ANALYZE`) cost minutes and prevented shipping things that
-would not have worked or would not have worked in production.
+## Rejected, with reasons
 
-**Rule:** the experiment must isolate one variable and be reversible. If it can't be done in
-five minutes, find a smaller one first.
+- Vitest `pool: 'threads'`: 10 % faster, but one test fails under it.
+- `CREATE DATABASE ... STRATEGY FILE_COPY`: no difference, about 20 ms either way.
+- Application-side `ANALYZE` after bulk loads: works locally, but the production app
+  role has no `ANALYZE` privilege, so the schema-side trigger fix was chosen.
+- Vitest's built-in `related` mode: returned nothing for a direct relative import, so
+  `make test-changed` uses its own static import graphs (`scripts/test_changed.py`).
 
-## 3. Serial pipelines sum; graphs take the max
+## Budget governance
 
-The old `make ci` was six independent lanes run one after another: 415 s was a *sum*. The
-same lanes as a dependency graph ran in 56 s — the *max* — before any lane got faster. This
-is the single largest lever in most repos and it is pure orchestration: nothing about the
-tests changes. Two things make it safe: one dependency preparation per ecosystem before any
-lane starts (otherwise lanes install and uninstall each other's packages — which is exactly
-what corrupted my first profiling run), and grouped per-lane logs so a failure is still
-readable.
+`ci-budgets.json` is report-only and read by `scripts/ci_timing.py budget`; a budget
+becomes blocking only after 20 green samples establish a stable p95, and budgets are
+lowered after durable wins rather than raised when the suite grows. A speed change is
+accepted when the median improves by at least 10 % (or it removes material
+complexity), p95 does not regress, and the collected test count is unchanged. Record
+test counts beside durations so "faster" cannot mean "ran less".
 
-**Rule:** if your gate is a list of commands, draw the dependency graph. Most edges you
-think exist don't.
+## Next experiments, by expected payoff
 
-## 4. Parallelism is only real if the shared resource has headroom
-
-Four → six → eight pytest workers gave 49 → 45 → 44 s: a plateau. The reason was invisible
-from Python: the compose database lived in a 2-CPU Docker Desktop VM and was saturated.
-Adding workers past that point just queues them at the database. The next lever there is a
-settings dialog, not code.
-
-**Rule:** when scaling workers stops helping, find the shared resource (DB, disk, a VM's CPU
-quota, a lock) and measure *its* utilisation before touching anything else.
-
-## 5. Separate semantic coverage from volume coverage
-
-The 52k-row lifecycle test was three tests in one: "does reset preserve identity and
-audit?" (semantic), "does the shipped 8-run profile load?" (product), and "does it work at
-production size?" (scale). The semantic contract runs on a two-run corpus built by the
-*same* manifest adapter in 7.5 s on every change; the production-sized case still runs,
-under `make ci-scale`, sharing one assertion helper so the two can never drift. Nothing was
-deleted and nothing was moved "because it's slow" — it was moved because a smaller test
-proves the same contract and the volume scenario got its own named home.
-
-**Rule:** a scale test earns its place in the per-change gate only when no smaller
-deterministic test proves the same contract. Write the small one first.
-
-## 6. Stop paying twice
-
-Next's production build re-ran ESLint and TypeScript that a separate lane had just run.
-The fix was to make the standalone lane authoritative, disable the build's repeat pass only
-when invoked from the gate after that lane passed, and pin the dependency with a contract
-test. Same pattern: three `uv sync` variants across lanes → one union sync; an up-front
-`alembic upgrade` that every worker's template build already performed → removed; `uvx
-ruff` resolving its own version → pinned lint group.
-
-**Rule:** list every check the gate runs and ask "what other step already proves this?".
-Duplicates hide because each one is individually reasonable.
-
-## 7. Make time visible first, so every step can be judged
-
-A 40-line stdlib timing wrapper that appends one JSON line per lane, plus `report` for
-p50/p95, was the first thing written. Every later decision quotes those records; the
-accept/reject bar (≥ 10 % median, no p95 regression, inventory unchanged) could be applied
-mechanically. The test-count check caught a mistake I would otherwise have missed
-(a run that looked faster because a sync had removed packages mid-run).
-
-**Rule:** instrument before optimising; record test counts beside durations so "faster"
-can't mean "ran less".
-
-## 8. Fix the production path, not the test
-
-Three of the wins (planner-proof triggers, `COPY` bulk inserts, column-scoped `UPDATE OF`
-triggers) are product changes that happen to make tests faster. Test-only workarounds
-(`ANALYZE` from the test harness, smaller fixtures for the scale case) were available and
-would have looked identical on the scoreboard, but the app role in production can't
-`ANALYZE`, and the pathology would have shipped.
-
-**Rule:** when a test is slow because the code under test is slow, prefer the fix that
-users get too. Check the production privileges/environment before choosing a test-side
-workaround.
-
-## 9. Keep the inner loop and the merge gate as different tools
-
-`make test-changed` selects tests from a static import graph in ~1.5 s and fails open to
-the owning lane for anything it can't classify. It is deliberately *not* merge evidence;
-`make ci` stays exhaustive. Conflating the two is how impact selection becomes untrusted.
-(Vitest's built-in `related` mode returned nothing for a direct relative import — verify
-third-party impact tools against a case you know the answer to before trusting them.)
-
-## 10. Write down the floor and why, so the next person doesn't stop early
-
-The plan's "anti-premature-ceiling" rule was the right instinct: at 56 s the obvious story
-was "integration is the critical path, done". Decomposing it (setup vs call, DB time by
-statement family, VM CPU) found three more wins and a precise, *external* floor. The plan
-doc now carries the lower-bound model and the next five experiments ranked by payoff.
-
-**Rule:** a stopping point is a measured lower bound plus the rejected alternatives, not a
-feeling of diminishing returns.
-
-## Order of operations that worked
-
-1. Instrument (timing records + test counts).
-2. Profile the single worst item by span; name the mechanism; fix the mechanism.
-3. Split semantics from volume; give volume a named lane.
-4. Turn the serial list into a graph with one env prep per ecosystem.
-5. Raise worker counts with a measured grid; stop at the plateau and find its cause.
-6. Remove duplicated checks and redundant setup.
-7. Attack the shared resource (durability settings, bulk path, clone cost).
-8. Add the inner loop last, once the full gate is trustworthy and fast.
-9. Recompute the floor; write the next experiments down.
+1. More CPUs for the Docker Desktop VM (Settings > Resources, a human setting). 4-6
+   should put the integration lane near 25 s and the gate near 40 s with no code
+   change. Re-run the worker grid afterwards.
+2. Statement-level lineage triggers with transition tables: one set-based join per
+   INSERT instead of 1.6 M nested lookups per run. This changes `DEFERRABLE` semantics
+   that no code uses (`SET CONSTRAINTS` appears nowhere in `backend/`) but that
+   `contracts/workspace-ownership.md` describes, so it needs a contract amendment first.
+3. A transaction-backed fixture for cases that can bind to one connection (78 s of
+   clone setup per run). Keep clone isolation for multi-connection, DDL and worker tests.
+4. Vitest collection overhead (19 s of module import per run): smaller setup surface,
+   split the two largest files (`compare-view` 4.7 s, `search-modal` 3.1 s), fake timers
+   for the two 400 ms debounce waits in `use-runs-filters`.
+5. Unit lane CPU (60 CPU-s for 1,546 cases): app import per worker and `TestClient`
+   construction dominate; profile collection.
+6. Hosted: restore a baseline once Actions minutes exist, then A/B the consolidated
+   backend job against split unit/integration/security jobs. Split only if it cuts PR
+   wall time by at least 20 % within the runner-minute budget.

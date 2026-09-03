@@ -1,15 +1,15 @@
 # FermPlot Docker Operations
 
-Local Docker only. **Deploying is `docs/ops/deploy-production.md`** — the box, the
-images it pulls, TLS, backups, rollback and the bootstrap-admin command all live
-there and are not repeated here.
+Local Docker only. Deploying is `docs/ops/deploy-production.md`: the host, the images
+it pulls, TLS, backups, rollback and the bootstrap-admin command are there and not
+repeated here.
 
 ## Compose Modes
 
 - **Base + Dev**: hot reload, source bind mounts, ports published for development.
-- **Base + Prod**: the runner images, no bind mounts, nginx in front. This is the
-  overlay the deploy host runs; running it locally is a rehearsal of that shape,
-  not a deployment.
+- **Base + Prod**: the runner images, no bind mounts, nginx in front. The deploy host
+  runs this overlay; running it locally checks the same configuration, it is not a
+  deployment.
 
 ## Development Mode
 
@@ -66,7 +66,7 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
 # http://127.0.0.1:8080  (the nginx container publishes on loopback only)
 ```
 
-Three things this mode needs:
+This mode needs three things:
 
 - `--build` forces a build of your working tree. The prod overlay names the
   published GHCR images, so without it compose reuses whatever is tagged locally
@@ -78,13 +78,13 @@ Three things this mode needs:
   way they override what `.env.prod` sets.
 - One *exported* `IMAGE_TAG` for both commands: a command-prefix assignment would
   not survive to the second, and `up` would then run `:latest` from the registry
-  instead of what was just built. On the deploy host it is the opposite — never
-  export it there, because an exported value outranks `--env-file` and would
-  silently defeat a pinned rollback (`docs/ops/deploy-production.md`).
+  instead of what was just built. On the deploy host never export it: an exported
+  value overrides `--env-file` and would replace a pinned rollback tag
+  (`docs/ops/deploy-production.md`).
 
 A locally built frontend passes no `NEXT_PUBLIC_*` build args, so it compiles the
 in-app defaults. Published images get those values from `.env.publish` through
-`make publish-images`; see the runbook.
+`make publish-images` (`make help`, release targets).
 
 ### Preview the merged configuration
 
@@ -111,11 +111,11 @@ docker exec fermplot-backend python -c \
 (never `text/event-stream` — it would buffer SSE), a 50m body cap, `/` to the
 frontend and `/api/` to the backend with a 300s read timeout for the streaming
 export. `docker/nginx/entrypoint.sh` copies it into place and runs `nginx -t`
-before starting, so a broken config fails with the parse error in the log instead
-of as a restart loop.
+before starting, so a broken config fails with the parse error in the log rather
+than restarting repeatedly.
 
 `docker/nginx/app-vhost.example.conf` is not part of any compose stack: it is the
-*host* nginx server block for the deploy box, and it is installed by the runbook.
+host nginx server block for the deploy host, installed per `docs/ops/deploy-production.md`.
 
 Validate compression on a running prod-like stack:
 

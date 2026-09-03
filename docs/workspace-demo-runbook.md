@@ -10,7 +10,8 @@ There are two independent database lanes:
 
 - `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` name one disposable
   database used only by `make acceptance`. Its name must match
-  `^(test|fermplot_test)(_[a-z0-9]+)?$`.
+  `^(test|fermplot_test)(?:_[a-z0-9]+)*$` (`_ALLOWED_DATABASE_NAME` in
+  `backend/app/db/test_database.py`).
 - `DATABASE_URL` and `MIGRATION_DATABASE_URL` name the development database used
   by demo seed, bootstrap, reset, inventory, and backup commands.
 
@@ -49,13 +50,12 @@ The frontend profile covers workspace cache/state/URL clearing, request
 ownership and cancellation, late-response rejection, later-page comparison,
 and the 12-run comparison cap.
 
-Audit hash verification must use the database session's canonical UTC timezone;
-the version-2 format predates a timezone-independent timestamp encoding. Treat
-this as a production-rollout migration requirement rather than changing the
-format of already-hashed rows in place.
+Audit hash verification must run with the database session in UTC: the version-2
+hash format encodes timestamps in session time. Do not change the format of rows
+that are already hashed.
 
-This is intentionally a local command. It is not part of a workflow, schedule,
-matrix, nightly job, or required check.
+`make acceptance` is a local command only; no workflow, schedule or required check
+runs it.
 
 ## Inspect and Back Up the Development Database
 
@@ -173,8 +173,8 @@ full then preview is an idempotent no-op.
 For every successful load, require `failed=0`, confirm the printed corpus
 fingerprint/generator revision, and compare the post-load reset `--dry-run`
 inventory with the table above. For the full corpus, the ledger's expected
-measurement count and the loader output are the generated manifest's exact
-authority; do not substitute an estimate.
+measurement count and the loader output must equal the generated manifest's totals;
+do not substitute an estimate.
 
 ## Switch Personas and Review the UI
 
@@ -261,8 +261,6 @@ After `make acceptance` passes and the full company profile loads:
    [`company-scale-synthetic-data.md`](company-scale-synthetic-data.md);
 3. inspect discovery, filtering, comparison, charts, samples/assays, and
    representative anomalies at `localhost:3100`; and
-4. record the scientific/product review on GitHub issue #358, filing only valid
-   follow-up defects.
+4. file any defect found as its own GitHub issue.
 
-This human 1,000-run review is intentionally separate from the lightweight local
-acceptance command.
+This 1,000-run review is a manual step and is not part of `make acceptance`.

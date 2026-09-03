@@ -53,7 +53,7 @@ markers = [
     "acceptance: curated local cross-feature acceptance profile",
     "fault_injection: process-level ingestion crash and worker-race scenarios",
     "integration: marks tests that require Postgres (deselect with -m \"not integration\")",
-    "scale: production-sized data-volume scenarios; run by `make ci-scale`, excluded from `make ci-integration` (see docs/testing-ci-speed-plan.md)",
+    "scale: production-sized data-volume scenarios; run by `make ci-scale`, excluded from `make ci-integration` (see docs/testing-speed-lessons.md)",
 ]
 testpaths = ["tests"]
 asyncio_mode = "auto"

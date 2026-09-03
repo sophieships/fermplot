@@ -83,7 +83,7 @@ campaign recipes, and visual QA stay under `backend/scripts/`.
 
 On a deployment the corpus is therefore *generated on the operator's machine and copied to the
 host*, where `docker-compose.prod.yml` bind-mounts it read-only at `/corpus`. One command on the
-Mac does all three parts — generate, copy, load:
+operator's machine does all three parts — generate, copy, load:
 
 ```bash
 cd backend
@@ -92,8 +92,8 @@ uv run python -m app.db.seed_demo_corpus --profile company-full
 
 `--profile qa` (the default) is unchanged: it uploads the ten curated v2 CSVs over HTTPS.
 
-The container-side half is its own operator command, and the one to reach for when resuming or
-loading a corpus that is already on the box:
+The container-side half is its own operator command; use it to resume, or to load a corpus that
+is already on the host:
 
 ```bash
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
@@ -157,8 +157,8 @@ cumulative feeds, and missing family-specific signatures.
 
 ## Research Anchors
 
-The simulators are intentionally lightweight but encode recognizable signatures
-from published and public bioprocess examples: E. coli acetate/overflow behavior,
+The simulators are simple models that reproduce signatures from published bioprocess
+examples: E. coli acetate/overflow behavior,
 CHO lactate switching and ammonia stress, Pichia glycerol-to-methanol induction,
 yeast ethanol/glycerol fed-batch ranges, and IndPenSim-style golden-batch
 deviation analysis.

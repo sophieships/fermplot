@@ -69,8 +69,8 @@ command is the only supported full-corpus loader.
 - Global catalog creation is never a side effect of ordinary workspace
   ingestion.
 - Direct owners are non-null, and every row above carries dedicated positive
-  and cross-workspace negative coverage. A new writer earns its place here the
-  same way.
+  and cross-workspace negative coverage. A new writer is added here only with
+  the same coverage.
 
 All constraints and duties here are installed by the frozen baseline
 `pre_user_20260827_01`; see `docs/pre-v0-1-migration-policy.md`.
@@ -107,7 +107,7 @@ nothing the hash-chained audit rows already provide.
 
 ## Identity writers amendment (2026-08-22)
 
-Wave 1 of the sign-in run adds four sources that write identity rows, covering
+The 2026-08 sign-in work added four sources that write identity rows, covering
 five HTTP writers between them. They are recorded here rather than in the tables
 above because the tables are a locked decision.
 
@@ -142,8 +142,8 @@ How these sit with the "Required Writer Rules" that stay in force:
 
 These writes are **not** recorded in the audit chain. `TargetType` has no `user`
 or `workspace_membership` member and `audit_logs_target_type_check` constrains the
-column, so auditing them needs a schema change. That is a gap worth closing, not
-a decision that they should go unrecorded.
+column, so auditing them needs a schema change. That is a gap to close, not a
+decision that they should go unrecorded.
 
 ## Run data revision writer duties amendment (2026-08-29)
 
@@ -219,12 +219,11 @@ increment.
 
 **The table row is correct and this correction supersedes the file-level
 exclusion.** `backend/app/workers/ingestion.py` **is** a revision-increment
-owner. `_publish_terminal_result` (defined at `ingestion.py:671`) calls
-`bump_run_data_revisions` at `ingestion.py:684`, reached from
-`ingestion.py:662-663` after the pipeline's raw, normalized, and curated writes
-and before the single `self._commit()` at `ingestion.py:666`, so the increment
-commits atomically with the scientific rows, the completed job, and its terminal
-result — exactly the duty the table assigns it.
+owner. `_publish_terminal_result` in that file calls `bump_run_data_revisions`;
+the worker's processing path calls it after the pipeline's raw, normalized, and
+curated writes and before the single `self._commit()` that follows, so the
+increment commits atomically with the scientific rows, the completed job, and its
+terminal result — exactly the duty the table assigns it.
 
 The exclusion paragraph's remaining members are unchanged and stay in force.
 `app/services/ingestion_pipeline.py` contains no call to
@@ -241,3 +240,18 @@ reap, and dead-letter transactions do not: they commit queue and lifecycle state
 only, which the amendment already excludes as a contract-defined plot input. A
 retry that reconciles work already completed returns the current unchanged
 revision.
+
+## Identity audit correction (2026-09-02)
+
+The 2026-08-22 amendment says the identity writes "are **not** recorded in the
+audit chain" because `TargetType` had no `user` member. That is no longer the
+delivered state. `TargetType.USER` exists, `audit_logs_target_type_check` admits
+`user`, and `app/services/identity_audit.py` writes the rows: account creation
+and update, invite issue and acceptance, password reset, membership change, and
+access-request decisions, all under target type `user`. `app/api/endpoints/users.py`
+and `app/api/endpoints/auth.py` call it.
+
+Two writers in that amendment's table still write no audit row: the opportunistic
+password rehash on `POST /api/auth/login` (`_rehash_password_if_needed`) and the
+operator command `app/db/bootstrap_admin.py`. Every duty in the amendment is
+otherwise unchanged.

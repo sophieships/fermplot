@@ -241,7 +241,7 @@ shaped corpus remains necessary before choosing persisted plot tiers.
 ## 2026-08-29 — projected columns and a single filtered-set scan (#613)
 
 This section appends to, and does not rewrite, the 2026-08-28 record above. It
-measures the follow-up #604 left on the table: the retained *row count* was
+measures the follow-up #604 deferred: the retained *row count* was
 bounded, but every retained row still crossed the driver boundary as a full
 `Measurement` plus `MeasurementType` entity, and the per-series aggregate ran as
 a second full scan of the same filtered set.
