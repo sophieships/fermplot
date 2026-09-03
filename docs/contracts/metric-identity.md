@@ -173,3 +173,13 @@ sequence does this point belong to".
 - Reduction never crosses a series identity. Bucketing, extrema selection, and
   every other step of the reduction defined in `docs/contracts/run-data.md` apply
   within one series key and never span two.
+
+## Read-path uniqueness amendment (2026-09-02)
+
+Metric `code` is globally unique and is not scoped to a workspace. The read
+path's code-to-id resolution in `metric_filter` and `_summary_metric_reference`
+depends on that uniqueness. Workspace-scoping the metric catalog requires both
+call sites to resolve metric ids per workspace before filtering measurements.
+
+The read path does not consult `is_active` or `is_reviewed`. Deactivating a
+metric therefore does not hide its data, and that behavior is deliberate.
