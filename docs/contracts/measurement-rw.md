@@ -115,3 +115,58 @@ their public run-data and comparison reads. Regeneration must run the committed
 script through the real upload and ingestion pipeline against an explicitly
 selected test database. A change to `expected.json` is permitted only when the
 commit message cites the dated contract amendment that requires the new values.
+
+## Correction identity and replay-on-reprocess amendment (2026-09-02)
+
+Decided 2026-09-02 for issue #685. This section states the target behaviour. The
+schema revision, the replay step, and the fault-injection barrier that enforce it
+land in later commits; until they do, a reprocess still discards corrections and
+this section is the spec those commits must satisfy.
+
+### Stable correction identity
+
+- Every `CurationAction` that mutates curated rows records, at apply time, a
+  `target_identity` for each affected row that does not depend on the row's UUID.
+- The primary identity is `(data_source_id, row_index, column_name)`, taken from
+  the raw lineage of the affected curated row. It is unique within one generation
+  of a data source (`uq_measurements_raw_generation_row`).
+- For rows without raw lineage, the secondary identity is
+  `(measurement_type_id, ts_utc)`. When `ts_utc` is null it falls back to
+  `(measurement_type_id, time_hours)`.
+- `time_hours` is never the primary identity, because the strict-origin work
+  rebases it and an identity keyed on it would break on the next backfill.
+- The identity is persisted on the ledger row so that replay can resolve targets
+  after the original row UUIDs have been deleted. `affected_measurement_ids`
+  keeps naming the rows the action touched at apply time and is not rewritten.
+
+### Replay on reprocess
+
+- A reprocess replays every non-reversed action for the data source onto the new
+  generation inside the same scientific transaction, after the canonical
+  generation is replaced and before the job is completed. Rows are resolved
+  through `target_identity`, primary first, then secondary.
+- Each replayed action appends one `curation_replayed` audit event. The audit key
+  is `<job>:<attempt>:<event>`, so a retried attempt does not duplicate events.
+- `remap_metric` triggers this replay like any other reprocess and reports the
+  replay summary in its result.
+- Reversal of a replayed action resolves the current rows through
+  `target_identity`, so the ledger reverses cleanly across generations.
+
+### Orphans
+
+- An action whose target no longer exists in the new generation (the column or
+  row is gone from the re-uploaded file) is an orphan. Orphans are recorded with a
+  `curation_orphaned` audit event naming the action id, and the job result
+  carries a coded warning listing the orphaned action ids.
+- An orphan is never silently skipped, and a reprocess is never refused because
+  corrections exist. Refusing reprocess while corrections exist (a `409`) is an
+  acceptable interim guard only if replay cannot land before the stable-samples
+  work, and it must not be the end state.
+
+### Crash boundary
+
+- Replay is inside the science transaction, so a crash after replay and before
+  commit leaves the prior generation and its corrections canonical, and a retry
+  converges to the replayed state with one revision increment. The
+  fault-injection suite gains a barrier at that point when replay lands, and the
+  ingestion-worker contract's barrier count is amended in the same change.
