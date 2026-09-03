@@ -106,3 +106,12 @@ This keeps curated data as the public source of truth while still using normaliz
 - No second public read model for comparison based on normalized rows
 - No duplicate quality storage system
 - No standalone measurement-edit endpoint that bypasses the correction service
+
+## Value-fidelity oracle amendment (2026-09-02)
+
+[`fixtures/value-fidelity/`](fixtures/value-fidelity/) is the canonical
+value-fidelity oracle for the raw, normalized, and curated measurement layers and
+their public run-data and comparison reads. Regeneration must run the committed
+script through the real upload and ingestion pipeline against an explicitly
+selected test database. A change to `expected.json` is permitted only when the
+commit message cites the dated contract amendment that requires the new values.
