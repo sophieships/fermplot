@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,28 +13,43 @@ SERVER_CONNECTIONS = 100
 RESERVED_CONNECTIONS = 20
 
 
-def _render_compose() -> dict[str, object]:
-    command = [
-        "docker",
-        "compose",
-        "--env-file",
-        ".env.prod.example",
-        "-f",
-        "docker-compose.base.yml",
-        "-f",
-        "docker-compose.prod.yml",
-        "config",
-        "--no-env-resolution",
-        "--format",
-        "json",
-    ]
-    completed = subprocess.run(
-        command,
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+def _render_compose(
+    compose_command: tuple[str, ...] = ("docker", "compose"),
+) -> dict[str, object]:
+    # Compose 2.38 validates service env_file paths even when values are not resolved.
+    override = """services:
+  backend:
+    env_file: !reset []
+  worker:
+    env_file: !reset []
+  db:
+    env_file: !reset []
+"""
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        override_path = Path(temporary_directory) / "compose-structural-check.yml"
+        override_path.write_text(override, encoding="utf-8")
+        command = [
+            *compose_command,
+            "--env-file",
+            ".env.prod.example",
+            "-f",
+            "docker-compose.base.yml",
+            "-f",
+            "docker-compose.prod.yml",
+            "-f",
+            str(override_path),
+            "config",
+            "--no-env-resolution",
+            "--format",
+            "json",
+        ]
+        completed = subprocess.run(
+            command,
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
     return json.loads(completed.stdout)
 
 
