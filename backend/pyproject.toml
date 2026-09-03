@@ -27,6 +27,7 @@ dependencies = [
 
 [dependency-groups]
 test = [
+    "hypothesis==6.138.15",
     "pytest==8.4.2",
     "pytest-cov>=6.0",
     "pytest-asyncio>=0.24",
