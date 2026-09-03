@@ -75,3 +75,13 @@ start date from when the upload happened.
   `docs/contracts/workspace-writer-inventory.md`. A rebase that partially
   applies, or that increments the revision once per file or per batch, violates
   this contract.
+
+## Value-fidelity oracle
+
+Decided 2026-09-02.
+
+`docs/contracts/fixtures/value-fidelity/` is the value-fidelity oracle for
+timestamp interpretation and the `time_hours` origin. Regenerating
+`expected.json` is a deliberate contract change and the commit message must cite
+a dated amendment to this contract, `docs/contracts/run-data.md`, or
+`docs/contracts/measurement-rw.md` that authorizes the changed expectation.

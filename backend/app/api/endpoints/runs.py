@@ -114,7 +114,7 @@ from app.services.audit_snapshots import (
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
-from app.services.retained_measurements import select_retained_measurements
+from app.services.retained_measurements import retained_cte, select_retained_measurements
 from app.services.run_data_revisions import (
     RunDataRevision,
     bump_run_data_revisions,
@@ -1154,80 +1154,27 @@ def _summary_sparklines(
     measurement_type_ids: Iterable[UUID],
 ) -> dict:
     """Load SQL-decimated headline series for a page of runs in one statement."""
-    usable = (
+    filtered = (
         _summary_measurement_query(db, actor, run_ids, [code], measurement_type_ids)
         .add_columns(
             Measurement.id.label("measurement_id"),
+            literal(code).label("variable_name"),
             Measurement.time_hours.label("time_hours"),
-            Measurement.value_numeric.label("value"),
+            Measurement.value_numeric.label("value_numeric"),
         )
-        .filter(SUMMARY_USABLE_NUMERIC_VALUE)
-        .statement.cte("sparkline_usable")
+        .statement.cte("sparkline_filtered_measurements")
     )
-    ordered = select(
-        usable,
-        func.row_number()
-        .over(
-            partition_by=usable.c.run_id,
-            order_by=(usable.c.time_hours, usable.c.measurement_id),
-        )
-        .label("rn"),
-        func.count().over(partition_by=usable.c.run_id).label("original_point_count"),
-    ).cte("sparkline_ordered")
-    interior_count = ordered.c.original_point_count - 2
-    bucket_count = (SPARKLINE_MAX_POINTS - 2) // 2
-    bucket_numerator = (ordered.c.rn - 1) * bucket_count + interior_count - 1
-    bucket = (bucket_numerator // interior_count - 1).label("bucket")
-    bucketed = (
-        select(ordered, bucket)
-        .where(
-            ordered.c.original_point_count > SPARKLINE_MAX_POINTS,
-            ordered.c.rn > 1,
-            ordered.c.rn < ordered.c.original_point_count,
-        )
-        .cte("sparkline_bucketed")
-    )
-    ranked = select(
-        bucketed,
-        func.row_number()
-        .over(
-            partition_by=(bucketed.c.run_id, bucketed.c.bucket),
-            order_by=(bucketed.c.value, bucketed.c.rn),
-        )
-        .label("min_rank"),
-        func.row_number()
-        .over(
-            partition_by=(bucketed.c.run_id, bucketed.c.bucket),
-            order_by=(bucketed.c.value.desc(), bucketed.c.rn),
-        )
-        .label("max_rank"),
-    ).cte("sparkline_ranked")
-    point_columns = (
-        "run_id",
-        "measurement_id",
-        "time_hours",
-        "value",
-        "original_point_count",
-    )
-    points = union_all(
-        select(*(ordered.c[name] for name in point_columns)).where(
-            ordered.c.original_point_count <= SPARKLINE_MAX_POINTS
-        ),
-        select(*(ordered.c[name] for name in point_columns)).where(
-            ordered.c.original_point_count > SPARKLINE_MAX_POINTS,
-            or_(ordered.c.rn == 1, ordered.c.rn == ordered.c.original_point_count),
-        ),
-        select(*(ranked.c[name] for name in point_columns)).where(
-            or_(ranked.c.min_rank == 1, ranked.c.max_rank == 1)
-        ),
-    ).cte("sparkline_points")
+    points = retained_cte(filtered, SPARKLINE_MAX_POINTS)
     rows = db.execute(
         select(
             points.c.run_id,
             points.c.time_hours,
-            points.c.value,
+            Measurement.value_numeric.label("value"),
             points.c.original_point_count,
-        ).order_by(points.c.run_id, points.c.time_hours, points.c.measurement_id)
+        )
+        .select_from(points)
+        .join(Measurement, Measurement.id == points.c.measurement_id)
+        .order_by(points.c.run_id, points.c.time_hours, points.c.measurement_id)
     ).all()
 
     sparklines: dict[str, RunSummarySparkline] = {}

@@ -242,7 +242,7 @@ def _series_metadata_statement(filtered):
     ).group_by(filtered.c.run_id, filtered.c.variable_name)
 
 
-def _retained_cte(filtered, max_points: int):
+def retained_cte(filtered, max_points: int):
     """Select the exact retained measurement IDs from the shared filtered relation."""
     plottable = (
         select(
@@ -352,7 +352,7 @@ def _run_data_statement(filters, max_points: int):
     """
     filtered = _filtered_statement(filters).cte("filtered_measurements")
     metadata = _series_metadata_statement(filtered).cte("series_metadata")
-    retained = _retained_cte(filtered, max_points)
+    retained = retained_cte(filtered, max_points)
 
     metadata_payload = cast(
         select(

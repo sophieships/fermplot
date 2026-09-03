@@ -1,4 +1,7 @@
-"""Extrema-preserving decimation for measurement time series."""
+"""Reference oracle for retained-measurement SQL decimation.
+
+This module is test-only and must not gain production callers.
+"""
 
 from __future__ import annotations
 
@@ -9,8 +12,12 @@ __all__ = ["downsample_series"]
 
 
 def _is_finite(value: Optional[float]) -> bool:
-    """Report whether a value is finite; an infinity would always win its bucket's extremum."""
     return value is not None and not (isinstance(value, float) and not math.isfinite(value))
+
+
+def _is_usable_value(value: Optional[float]) -> bool:
+    """Match the SQL selector's NULL and NaN exclusions."""
+    return value is not None and not (isinstance(value, float) and math.isnan(value))
 
 
 def downsample_series(
@@ -20,9 +27,10 @@ def downsample_series(
 ) -> tuple[list[float], list[float], int]:
     """Reduce one series to at most ``max_points`` samples: bucket extrema plus first and last.
 
-    Pairs with a missing or non-finite time or value are dropped first. The
-    interior is split into ``(max_points - 2) // 2`` buckets because the pinned
-    first and last samples count against the budget.
+    Pairs with a non-finite time or missing/NaN value are dropped first;
+    infinite values remain to match PostgreSQL extrema ordering. The interior
+    uses ``(max_points - 2) // 2`` buckets because the pinned first and last
+    samples count against the budget.
 
     Returns:
         ``(times, values, original_count)`` where ``original_count`` is the
@@ -37,7 +45,7 @@ def downsample_series(
     usable = [
         (time, value)
         for time, value in zip(times, values)
-        if _is_finite(time) and _is_finite(value)
+        if _is_finite(time) and _is_usable_value(value)
     ]
     original_count = len(usable)
 

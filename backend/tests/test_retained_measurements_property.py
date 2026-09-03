@@ -1,0 +1,206 @@
+"""Property coverage for PostgreSQL retained-measurement selection.
+
+Set ``FERMPLOT_RETAINED_PROPERTY_MAX_EXAMPLES`` to override the deterministic
+200-example default for an explicit extended evidence run.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from uuid import UUID, uuid4
+
+import pytest
+from hypothesis import HealthCheck, given, settings, strategies as st
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.db.bulk import insert_models_in_batches
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.models.domain import Measurement, MeasurementType, Run
+from app.schemas.auth import Principal, WorkspaceAccess
+from app.services.downsample import downsample_series
+from app.services.retained_measurements import select_retained_measurements
+
+
+_DEFAULT_MAX_EXAMPLES = 200
+_MAX_EXAMPLES = int(
+    os.environ.get("FERMPLOT_RETAINED_PROPERTY_MAX_EXAMPLES", _DEFAULT_MAX_EXAMPLES)
+)
+
+
+class _MeasurementTime(float):
+    """Timestamp carrying the source measurement ID through the Python oracle."""
+
+    measurement_id: UUID
+
+    def __new__(cls, value: float, measurement_id: UUID):
+        instance = super().__new__(cls, value)
+        instance.measurement_id = measurement_id
+        return instance
+
+
+@dataclass(frozen=True)
+class _Series:
+    times: tuple[float, ...]
+    values: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class _PropertyDatabase:
+    db: Session
+    metric: MeasurementType
+
+
+@st.composite
+def _series(draw: st.DrawFn) -> _Series:
+    long_series = draw(st.sampled_from([False] * 49 + [True]))
+    length = draw(
+        st.integers(min_value=201, max_value=5_000)
+        if long_series
+        else st.integers(min_value=0, max_value=200)
+    )
+    duplicate_width = draw(st.integers(min_value=1, max_value=5))
+    time_offset = draw(st.integers(min_value=-10_000, max_value=10_000))
+    times = tuple(float(time_offset + index // duplicate_width) for index in range(length))
+
+    mode = draw(st.sampled_from(("repeats", "increasing", "decreasing", "single_spike")))
+    baseline = draw(st.integers(min_value=-1_000_000, max_value=1_000_000))
+    if mode == "repeats":
+        period = draw(st.integers(min_value=1, max_value=11))
+        values = tuple(float(baseline + index % period) for index in range(length))
+    elif mode == "increasing":
+        step = draw(st.integers(min_value=0, max_value=100))
+        values = tuple(float(baseline + index * step) for index in range(length))
+    elif mode == "decreasing":
+        step = draw(st.integers(min_value=0, max_value=100))
+        values = tuple(float(baseline - index * step) for index in range(length))
+    else:
+        values_list = [float(baseline)] * length
+        if length:
+            spike_index = draw(st.integers(min_value=0, max_value=length - 1))
+            spike_size = draw(st.integers(min_value=1, max_value=1_000_000))
+            spike_sign = draw(st.sampled_from((-1, 1)))
+            values_list[spike_index] = float(baseline + spike_sign * spike_size)
+        values = tuple(values_list)
+    return _Series(times=times, values=values)
+
+
+def _actor() -> Principal:
+    return Principal(
+        id=uuid4(),
+        display_name="retained-property-test",
+        principal_type="service",
+        roles=["viewer"],
+        active_workspace=WorkspaceAccess(
+            id=DEVELOPMENT_SANDBOX_ID,
+            slug="retained-property-test",
+            name="Retained Property Test",
+            role="viewer",
+        ),
+    )
+
+
+@pytest.fixture
+def retained_property_database(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+) -> _PropertyDatabase:
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(),
+                code="retained_property_metric",
+                name="Retained property metric",
+                current_version=1,
+            )
+            db.add(metric)
+            db.commit()
+            yield _PropertyDatabase(db=db, metric=metric)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+@given(series=_series(), max_points=st.integers(min_value=10, max_value=2_000))
+@settings(
+    max_examples=_MAX_EXAMPLES,
+    deadline=None,
+    derandomize=True,
+    suppress_health_check=(HealthCheck.function_scoped_fixture,),
+)
+def test_postgresql_selector_matches_python_oracle_for_generated_series(
+    retained_property_database: _PropertyDatabase,
+    series: _Series,
+    max_points: int,
+):
+    db = retained_property_database.db
+    metric = retained_property_database.metric
+    run = Run(
+        id=uuid4(),
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        name="Retained property run",
+        status="completed",
+    )
+    db.add(run)
+    db.flush()
+    measurement_ids = tuple(uuid4() for _ in series.times)
+    source_rows = sorted(
+        zip(measurement_ids, series.times, series.values, strict=True),
+        key=lambda row: (row[1], row[0]),
+    )
+    if source_rows:
+        insert_models_in_batches(
+            db,
+            [
+                Measurement(
+                    id=measurement_id,
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    time_hours=time_hours,
+                    quality="good",
+                    value_numeric=value,
+                )
+                for measurement_id, time_hours, value in reversed(source_rows)
+            ],
+        )
+    oracle_times = [
+        _MeasurementTime(time_hours, measurement_id)
+        for measurement_id, time_hours, _value in source_rows
+    ]
+    source_values = [value for _measurement_id, _time_hours, value in source_rows]
+    retained_times, _retained_values, original_count = downsample_series(
+        oracle_times,
+        source_values,
+        max_points,
+    )
+    expected_ids = [time.measurement_id for time in retained_times]
+
+    result = select_retained_measurements(
+        db,
+        _actor(),
+        run_ids=[run.id],
+        max_points=max_points,
+    )
+    retained_ids = [row.measurement_id for row in result.rows]
+    retained_hours = [row.time_hours for row in result.rows]
+    retained_sql_values = [row.value_numeric for row in result.rows]
+    input_ids = set(measurement_ids)
+
+    assert retained_ids == expected_ids
+    assert original_count == len(source_rows)
+    assert len(retained_ids) <= max_points
+    assert retained_hours == sorted(retained_hours)
+    assert set(retained_ids) <= input_ids
+    if source_rows:
+        assert retained_ids[0] == source_rows[0][0]
+        assert retained_ids[-1] == source_rows[-1][0]
+        assert min(source_values) in retained_sql_values
+        assert max(source_values) in retained_sql_values
