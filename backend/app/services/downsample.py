@@ -1,4 +1,7 @@
-"""Extrema-preserving decimation for measurement time series."""
+"""Reference oracle for retained-measurement SQL decimation.
+
+This module is test-only and must not gain production callers.
+"""
 
 from __future__ import annotations
 
