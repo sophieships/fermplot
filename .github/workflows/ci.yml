@@ -1,20 +1,14 @@
 name: CI
 
 on:
-  # No paths filter on pull_request, deliberately: "CI success" is the required
-  # status check on main, and a required check only resolves if the workflow
-  # actually runs. Jobs skip draft PRs below so iteration costs no runner time;
-  # ready_for_review starts the first gate, and synchronize keeps evidence fresh
-  # after later pushes to a ready PR.
+  # No paths filter on pull_request: "CI success" is the required check on main and
+  # only resolves if the workflow runs. Draft PRs are skipped per job instead.
   pull_request:
     types: [ opened, synchronize, reopened, ready_for_review ]
   push:
     branches: [ main ]
-    # Paths ARE safe on push: no required status check resolves against a push
-    # run, so a filtered-out push strands nothing. This keeps a docs-only merge
-    # from paying for detect-changes + CI success, which is the whole cost of
-    # the always-on design. The union below covers every area detect-changes
-    # classifies -- the docstyle and docs areas are all subsets of backend/**.
+    # Paths are safe on push: no required check resolves against a push run. The
+    # union must cover every area detect-changes classifies.
     paths:
       - 'backend/**'
       - 'docker/backend/**'
@@ -35,21 +29,16 @@ permissions:
   contents: read
 
 concurrency:
-  # PR runs supersede earlier runs on the same branch, as before. Push runs are
-  # keyed by SHA instead so a later merge never cancels an earlier merge's run:
-  # a push run classifies only its own `before..sha` diff, so a cancelled run's
-  # changes would never be revalidated.
+  # Push runs are keyed by SHA: a push run classifies only its own before..sha diff,
+  # so cancelling one would leave its changes unvalidated.
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'branch' }}
   cancel-in-progress: true
 
 jobs:
   detect-changes:
     name: Detect changed areas
-    # Draft PR events still create a zero-runner workflow record. No billable job
-    # starts until the PR is ready; push and manual runs are unaffected.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    # Every run pays for this job, and every other job waits on it.
     timeout-minutes: 5
     outputs:
       backend: ${{ steps.changes.outputs.backend }}
@@ -74,17 +63,10 @@ jobs:
         run: python3 scripts/ci_changed.py --github --format outputs | tee -a "$GITHUB_OUTPUT"
 
   backend:
-    # Unit tests, migrations, integration tests and the dependency audit in ONE
-    # job. As three jobs they paid for checkout + `uv sync` three times over and
-    # each rounded up to a full billable minute. Step granularity in the UI still
-    # shows exactly which check failed; the trade-off is that a unit-test failure
-    # now stops the job before integration runs.
     name: Backend (unit, integration, security)
     needs: detect-changes
     if: needs.detect-changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    # Sequential where the three old jobs were parallel, so this needs more than
-    # any one of their old caps (10/15/10). A full green run measures ~11 min.
     timeout-minutes: 25
     defaults:
       run:
@@ -103,12 +85,8 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-    # Disable uv run's implicit sync. The explicit
-    # `uv sync --locked --no-dev --group test` step below already installs the exact
-    # environment we need. Without this, subsequent `uv run` calls re-sync and
-    # default-include the `dev` group, which transitively pulls in `docs` →
-    # `eralchemy2` → `pygraphviz` — and pygraphviz fails to build without
-    # `libgraphviz-dev` on the runner.
+    # UV_NO_SYNC: an implicit `uv run` sync includes the dev group, whose docs deps
+    # (eralchemy2 -> pygraphviz) fail to build without libgraphviz-dev on the runner.
     env:
       UV_NO_SYNC: "1"
     steps:
@@ -125,14 +103,8 @@ jobs:
       - name: Install dependencies (base + test)
         run: uv sync --locked --no-dev --group test
 
-      # MUST stay above "Export integration database environment". conftest.py
-      # decides at import time whether the session is an integration session by
-      # looking for TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL; unit
-      # collection is required not to inherit either credential
-      # (backend/tests/conftest.py:38-43). Moving this step below the export
-      # would silently run the unit lane in integration mode.
-      # Two worksteal workers: ubuntu-latest has four cores and the integration
-      # lane below shares them with the Postgres service container.
+      # Must stay above "Export integration database environment": conftest.py switches
+      # to integration mode at import time when TEST_DATABASE_URL is set.
       - name: Run unit tests
         run: uv run pytest -n 2 --dist=worksteal tests -m "not integration"
 
@@ -169,8 +141,7 @@ jobs:
           uv run python - <<'PY'
           import os, time, sys
           import psycopg
-          # DATABASE_URL uses SQLAlchemy dialect (postgresql+psycopg://);
-          # strip the dialect suffix for raw psycopg.connect().
+          # psycopg.connect() rejects the SQLAlchemy dialect prefix.
           url = os.environ["TEST_DATABASE_URL"]
           url = url.replace("+psycopg", "")
           last_err = None
@@ -187,10 +158,8 @@ jobs:
           sys.exit(1)
           PY
 
-      # The service container is disposable: switching durability off removes the
-      # forced checkpoint + fsync that every per-case DROP DATABASE pays (191 per
-      # run). The same flags are on the dev compose database. `fsync` and
-      # `full_page_writes` only need a reload, not a restart.
+      # Durability off on the disposable service container: every per-case DROP DATABASE
+      # forces a checkpoint + fsync. fsync and full_page_writes only need a reload.
       - name: Relax durability on the disposable Postgres service
         run: |
           uv run python - <<'PY'
@@ -209,13 +178,10 @@ jobs:
         run: uv run python -m app.db.test_database run -- uv run alembic upgrade head
 
       - name: Run integration tests
-        # Scale-marked cases are excluded here as in `make ci-integration`; they run
-        # under `make ci-scale` before releases and after data-path changes.
         run: uv run python -m app.db.test_database run -- uv run pytest -n 2 --dist=worksteal --durations=20 tests -m "integration and not scale"
 
       - name: Audit dependencies
-        # Independent of the test lanes, as it was when it lived in its own job:
-        # a failing test should not hide a vulnerable dependency.
+        # always(): a failing test must not hide a vulnerable dependency.
         if: ${{ !cancelled() }}
         run: |
           uv export --locked --no-dev --no-emit-project -o /tmp/requirements.txt
@@ -240,18 +206,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      # Ahead of the slow steps, and from the repo root rather than the job's
-      # frontend/ default: the script resolves its own paths from its location.
-      # This job is what blocks a merge, so a NEXT_PUBLIC_* variable that no
-      # image build forwards has to fail here, not only under `make ci-frontend`.
+      # From the repo root: the script resolves its paths from its location. Runs in the
+      # merge-blocking job so an unforwarded NEXT_PUBLIC_* name cannot reach main.
       - name: Frontend build-arg guard
         working-directory: ${{ github.workspace }}
         run: bash scripts/check-next-public-args.sh
 
-      # Bun installs and runs the JS gates; Node runs the build. This mirrors
-      # docker/frontend/Dockerfile, where bun is copied into a node:22 base for
-      # `bun install` but the build is invoked through Node. Both versions are
-      # pinned to what that image resolves to, so CI cannot drift off the image.
+      # Bun installs and runs the JS gates; Node runs the build, matching
+      # docker/frontend/Dockerfile. Both versions are pinned to what that image resolves to.
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -272,8 +234,6 @@ jobs:
         run: bun run typecheck
 
       - name: Unit tests
-        # Two workers: the hosted runner is CPU-bound at four cores; the local
-        # default in frontend/vitest.config.ts is four.
         env:
           VITEST_MAX_WORKERS: "2"
         run: bun run test:run
@@ -334,9 +294,8 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    # The explicit sync step installs only runtime dependencies. Without this,
-    # `uv run` may re-sync the default dev group, pulling docs dependencies
-    # (`eralchemy2` -> `pygraphviz`) that need Graphviz system headers.
+    # UV_NO_SYNC: an implicit `uv run` sync includes the dev group, whose docs deps
+    # (eralchemy2 -> pygraphviz) fail to build without libgraphviz-dev on the runner.
     env:
       UV_NO_SYNC: "1"
     steps:
@@ -420,7 +379,6 @@ jobs:
       - name: Fix schema diagram path
         run: |
           cd docs/sphinx/_build/html
-          # Fix the incorrect path from _images to _static in database/index.html
           if [ -f database/index.html ]; then
             sed -i.bak 's|src="../_images/schema-diagram.png"|src="../_static/schema-diagram.png"|g' database/index.html
             rm database/index.html.bak
@@ -429,14 +387,12 @@ jobs:
 
       - name: Verify critical files
         run: |
-          # Ensure key files exist
           test -f docs/sphinx/_build/html/index.html
           test -f docs/sphinx/_build/html/database/models.html
           test -f docs/sphinx/_build/html/database/index.html
           test -f docs/sphinx/_build/html/_static/schema-diagram.png
           echo "✓ All critical documentation files generated"
 
-          # Verify the path was fixed
           if grep -q 'src="../_static/schema-diagram.png"' docs/sphinx/_build/html/database/index.html; then
             echo "✓ Schema diagram path correctly references _static directory"
           else
@@ -448,15 +404,11 @@ jobs:
         run: |
           cd docs/sphinx/_build
 
-          # Create minimal bundle directory
           mkdir -p minimal-docs
 
-          # Copy only essential files
-          # 1. All HTML files
           cp -r html/*.html minimal-docs/
           cp -r html/database minimal-docs/
 
-          # 2. Essential CSS and JS for functionality
           mkdir -p minimal-docs/_static/css
           mkdir -p minimal-docs/_static/js
           cp html/_static/css/theme.css minimal-docs/_static/css/
@@ -468,14 +420,11 @@ jobs:
           cp html/_static/sphinx_highlight.js minimal-docs/_static/
           cp html/_static/_sphinx_javascript_frameworks_compat.js minimal-docs/_static/
 
-          # 3. Search functionality
           cp html/searchindex.js minimal-docs/
           cp html/_static/searchtools.js minimal-docs/_static/
 
-          # 4. Essential images only
           cp html/_static/*.png minimal-docs/_static/
 
-          # 5. ER diagram if it exists
           [ -f html/_static/schema-diagram.png ] && cp html/_static/schema-diagram.png minimal-docs/_static/
 
           echo "✓ Minimal bundle created"
@@ -504,16 +453,10 @@ jobs:
             });
 
   ci-success:
-    # Single aggregation gate for branch protection. Because every job above is
-    # path-gated, a misclassification would leave them all "skipped" and the PR
-    # would look green with nothing validated. This job always runs and fails if
-    # change detection errored or any job actually failed or was cancelled
-    # (skips are allowed). Make this the sole required status check rather than
-    # the per-area job names, which cannot resolve on a diff that skips them.
     name: CI success
-    # EVERY job in this file must be listed here. The gate can only see jobs it
-    # needs; one added below without being added here can fail while this stays
-    # green, which is exactly the hole the gate exists to close.
+    # The sole required status check: the per-area jobs are path-gated and cannot
+    # resolve on a diff that skips them. EVERY job in this file must be listed in
+    # needs; one missing here can fail while this stays green.
     needs:
       - detect-changes
       - backend
@@ -521,8 +464,8 @@ jobs:
       - docstyle
       - docs-validate
       - docs-build
-    # always() so path-skipped upstream jobs do not skip the gate itself. Mirror
-    # detect-changes' draft guard so a draft update pays for zero hosted jobs.
+    # always(): path-skipped upstream jobs must not skip the gate. The draft guard
+    # mirrors detect-changes.
     if: >-
       always() &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)

@@ -1,15 +1,10 @@
 services:
   db:
-    # Expose Postgres to host for pgAdmin
     ports:
       - "5532:5432"
-    # Durability is switched off: this database holds disposable development data
-    # and the per-case clones of the integration lane, which drops and recreates a
-    # database 191 times per run. Each DROP DATABASE forces a checkpoint, and with
-    # fsync on inside the Docker Desktop VM those checkpoints serialised the six
-    # pytest workers (measured 45.5 s -> 40.6 s for the lane with these off). A
-    # crash can lose or corrupt this data; `make dev-db-rebuild` recreates it.
-    # random_page_cost is repeated because `command` replaces the base list.
+    # Durability off: the integration lane drops and recreates a database ~191 times per run
+    # and each DROP forces a checkpoint. random_page_cost is repeated because `command`
+    # replaces the base list.
     command:
       - postgres
       - -c
@@ -23,7 +18,6 @@ services:
     volumes:
       - ./docker/db/init-app-role.sql:/docker-entrypoint-initdb.d/01-init-app-role.sql:ro
   backend:
-    # Dev: expose port and mount source; overlay data/uploads as named volumes
     image: fermplot-backend:dev
     build:
       target: development
@@ -46,11 +40,10 @@ services:
       - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
       - MIGRATION_DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
     healthcheck:
-      # The eight-run sandbox ingestion can take several minutes on a cold start.
+      # Cold-start sandbox ingestion can take several minutes.
       start_period: 5m
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
-    # Development services should recover after Docker Desktop reclaims a
-    # process, including OOM exits that can be reported with status code 0.
+    # Docker Desktop OOM exits can report status 0.
     restart: unless-stopped
 
   worker:
@@ -75,35 +68,22 @@ services:
       target: development
     ports:
       - "3100:3000"
-    # Ceiling for the whole container. Left unbounded, the Next dev server grows
-    # until Docker Desktop reclaims it, and every reclaim costs a full cold
-    # recompile. 2g fits the observed ~1.2 GiB working set with room for the
-    # Turbopack native heap. memswap_limit pins swap to the same figure: Docker
-    # otherwise permits a total of 2x mem_limit, i.e. another 2 GiB in swap,
-    # which converts the bound into slow thrashing rather than enforcing it.
-    # The tradeoff is deliberate - a spike past 2 GiB is now a kill and a
-    # restart rather than a slowdown. If compiles get OOM-killed, check
-    # `docker stats` and raise these with max-old-space-size (see #439) rather
-    # than dropping the bound.
+    # Without a ceiling the Next dev server grows until Docker Desktop reclaims it (a full cold
+    # recompile). memswap_limit equal to mem_limit: Docker otherwise allows 2x in swap, which turns
+    # the bound into thrashing. Raise both with max-old-space-size (#439) rather than dropping the bound.
     mem_limit: 2g
     memswap_limit: 2g
     environment:
       - NODE_ENV=development
       - NEXT_PUBLIC_AUTH_MODE=disabled
       - NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED=true
-      # Empty falls back to the in-app default; NEXT_PUBLIC_* is read when the
-      # frontend is compiled, so this only takes effect from a dev-server start.
       - NEXT_PUBLIC_DOCS_URL=${NEXT_PUBLIC_DOCS_URL:-}
-      # Required alongside mem_limit, not merely defensive. Left unset, Next
-      # sizes the heap itself at os.totalmem()/2, and os.totalmem() reports the
-      # whole VM inside a container: 3919 MB here, so Next would pick a 1959 MB
-      # ceiling under a 2048 MB cgroup and get killed reaching it. The cap is
-      # per Node process (the CLI forks the dev server), so it is set well under
-      # mem_limit rather than just below it. Effective only because the dev
-      # command below runs real Node - Bun's JavaScriptCore ignores the flag.
+      # Required with mem_limit: Next otherwise sizes its heap at os.totalmem()/2, which is the whole
+      # VM inside a container, and gets killed reaching it. Per Node process (the CLI forks), so well
+      # under mem_limit. Bun's JavaScriptCore ignores the flag, hence the node command below.
       - NODE_OPTIONS=--max-old-space-size=1536
     volumes:
-      # Keep dependencies image-owned so native binaries match the container.
+      # No node_modules mount: native binaries must match the container.
       - ./frontend/src:/app/src
       - ./frontend/public:/app/public
       - ./frontend/next.config.ts:/app/next.config.ts

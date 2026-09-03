@@ -1,30 +1,12 @@
 #!/usr/bin/env bash
-# Nightly production database backup: pg_dump -> gzip -> S3.
-#
-# WHERE  On the deploy host (EC2 i-0ab27fa9e27c069f1), as root. It needs the
-#        instance profile `fermplot-beta-backup`, whose inline policy
-#        `fermplot-backups-write-only` grants s3:PutObject and s3:ListBucket on
-#        this bucket and nothing else - so this script can write and list, and
-#        cannot read a backup back. Restoring is a separate, deliberate act from
-#        a machine with full credentials: scripts/ops/pg-restore-rehearsal.sh.
-# WHEN   From root's crontab, nightly:
-#
-#          17 9 * * * /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh
-#
-#        09:17 UTC. Off the hour because every cron on every box fires at :00,
-#        and in the small hours of US Pacific, which is when this deployment is
-#        idle. One object per UTC day, overwritten if the script runs twice -
-#        bucket versioning keeps the earlier copy for 7 days, and the lifecycle
-#        rule expires current objects at 35 days.
-#
-# Failure is loud by cron's rules: a non-zero exit mails root, and every line of
-# output is appended to the log below either way.
-#
-# See docs/ops/deploy-production.md for install, restore, and the S3/IAM shape.
+# Nightly production backup: pg_dump -> gzip -> S3, from root's crontab on the deploy host
+# (docs/ops/deploy-production.md). The instance profile grants s3:PutObject and s3:ListBucket
+# only, so this box cannot read a backup back; restores run from a workstation via
+# scripts/ops/pg-restore-rehearsal.sh.
 
 set -euo pipefail
 
-# cron runs with a near-empty PATH; docker and aws are not on it.
+# cron's PATH lacks docker and aws.
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
@@ -34,8 +16,7 @@ BUCKET="${FERMPLOT_BACKUP_BUCKET:-fermplot-backups-695259538164}"
 PREFIX="${FERMPLOT_BACKUP_PREFIX:-beta}"
 LOG_FILE="${FERMPLOT_BACKUP_LOG:-/var/log/fermplot-backup.log}"
 
-# Everything from here on is logged. Appended, not truncated: this file is the
-# only evidence that last week's backups happened.
+# Appended, not truncated: this log is the only evidence that earlier backups ran.
 exec >>"$LOG_FILE" 2>&1
 
 log() {
@@ -47,15 +28,12 @@ fail() {
     exit 1
 }
 
-# Reads one name out of the env file without sourcing it. Sourcing would run
-# whatever the file contains as shell and would also drag POSTGRES_PASSWORD into
-# this process's environment, where it would be visible to anyone who can read
-# /proc. Only the last assignment of a name counts, matching how compose reads it.
+# Not sourced: sourcing would run the file as shell and put POSTGRES_PASSWORD in this
+# process's environment (visible via /proc). The last assignment wins, as compose reads it.
 env_value() {
     local name="$1" line
     line="$(grep -E "^[[:space:]]*${name}=" "$ENV_FILE" | tail -n 1)" || return 1
     line="${line#*=}"
-    # Strip one matched pair of surrounding quotes, the only quoting an env file uses.
     if [[ "$line" == \"*\" || "$line" == \'*\' ]]; then
         line="${line:1:${#line}-2}"
     fi
@@ -76,15 +54,9 @@ log "backing up database '$POSTGRES_DB' as role '$POSTGRES_USER' to $DESTINATION
 
 cd "$DEPLOY_DIR"
 
-# `exec -T`: no TTY under cron, and pg_dump's output is the payload of the pipe.
-# The dump goes over the container's unix socket, which the postgres image's
-# generated pg_hba.conf trusts, so no password crosses a command line or lands in
-# this process's environment.
-#
-# set -o pipefail is what makes this safe: without it a pg_dump that dies partway
-# still leaves aws uploading whatever gzip managed to produce, and the exit status
-# is aws's cheerful 0. The result would be a truncated dump that looks like a
-# backup until the day someone needs it.
+# `exec -T`: no TTY under cron and stdout is the pipe payload. The dump goes over the
+# container's unix socket (trusted by the image's pg_hba.conf), so no password is passed.
+# `set -o pipefail` is what makes a partial pg_dump fail instead of uploading a truncated dump under aws's exit 0.
 if ! docker compose --env-file "$ENV_FILE" \
         -f docker-compose.base.yml -f docker-compose.prod.yml \
         exec -T db pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" \
@@ -93,8 +65,7 @@ if ! docker compose --env-file "$ENV_FILE" \
     fail "pg_dump | gzip | aws s3 cp pipeline returned non-zero; $DESTINATION is not trustworthy"
 fi
 
-# Prove the object is really in the bucket rather than trusting the exit status
-# above: `aws s3 ls` on a key that does not exist exits non-zero.
+# `aws s3 ls` on a missing key exits non-zero, which proves the object landed.
 log "uploaded:"
 aws s3 ls "$DESTINATION" --human-readable || fail "$DESTINATION is not listed after upload"
 

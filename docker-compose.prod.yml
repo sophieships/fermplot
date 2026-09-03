@@ -1,12 +1,7 @@
 services:
   backend:
-    # The deploy host is expected to pull these images rather than build them - a
-    # 2 GB arm64 box should not be compiling Next - but nothing here enforces
-    # that: docker-compose.base.yml still carries the build: stanzas, which is
-    # what keeps a local prod-like `up --build` working (it just tags its results
-    # under these names). Those stanzas name no target, so they build the last
-    # stage of each Dockerfile; that is `runner` today, and a reordered Dockerfile
-    # would quietly turn local prod-like builds into something else.
+    # No build target: docker-compose.base.yml's build stanzas build the last Dockerfile
+    # stage (`runner` today), so reordering a Dockerfile changes what `up --build` produces.
     image: ghcr.io/sophieships/fermplot-backend:${IMAGE_TAG:-latest}
     depends_on:
       db:
@@ -18,86 +13,36 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - MIGRATION_DATABASE_URL=${MIGRATION_DATABASE_URL:-}
       - ENV=${ENV:-production}
-      # Defaults to the mode production actually runs: humans sign in with a
-      # password and carry session cookies. The api_key mode would need an
-      # API_KEY_HASH that nothing here supplies, so it is not a usable
-      # fallback - a deploy that forgets `--env-file` should land on the
-      # working configuration, not a box no one can sign in to.
+      # jwt, not api_key: api_key needs an API_KEY_HASH nothing here supplies, so a deploy
+      # that forgets `--env-file` must land on jwt.
       - AUTH_MODE=${AUTH_MODE:-jwt}
-      # Named here so `compose config` shows what the box runs instead of leaving
-      # it to a code default. Note that this overrides `.env.prod` rather than
-      # supplementing it - an `environment:` entry outranks `env_file:` - so the
-      # value that lands is the interpolated one, which means the deploy has to
-      # pass `--env-file .env.prod` for an operator's setting to win. The
-      # enforcement fallback is deliberately the strict one: an operator who
-      # never sets it gets workspace isolation rather than an open box.
+      # `environment:` outranks `env_file:`, so the deploy must pass `--env-file .env.prod`
+      # for an operator's value to win; the fallback is the strict one.
       - WORKSPACE_ENFORCEMENT_ENABLED=${WORKSPACE_ENFORCEMENT_ENABLED:-true}
       - UPLOAD_STORAGE_DIR=${UPLOAD_STORAGE_DIR:-/app/storage/uploads}
       - POOL_SIZE=${API_DB_POOL_SIZE:-5}
       - POOL_MAX_OVERFLOW=${API_DB_POOL_MAX_OVERFLOW:-5}
       - POOL_TIMEOUT=${API_DB_POOL_TIMEOUT:-30}
-      # Outbound email defaults to the backend production actually uses, for
-      # the same reason AUTH_MODE does: a deploy that forgets `--env-file` must
-      # not land on the console backend, where the administrator's only notice
-      # of a sign-up is a log line nobody reads. SES takes its credentials from
-      # the instance profile, so nothing secret is named here. The sender and
-      # the public URL are named so `compose config` shows where mail comes
-      # from and where its links point.
+      # ses, not console: a deploy that forgets `--env-file` must not drop sign-up notices
+      # into a log line. SES credentials come from the instance profile.
       - EMAIL_BACKEND=${EMAIL_BACKEND:-ses}
       - AWS_REGION=${AWS_REGION:-us-east-1}
       - EMAIL_FROM=${EMAIL_FROM:-FermPlot <noreply@fermplot.com>}
       - ACCESS_REQUEST_NOTIFY_TO=${ACCESS_REQUEST_NOTIFY_TO:-sophie@fermplot.com}
       - PUBLIC_APP_URL=${PUBLIC_APP_URL:-https://beta.fermplot.com}
-      # Defaulted on, unlike everywhere else, because production is the one place
-      # nothing else creates the least-privilege role. docker/db/init-app-role.sql
-      # runs from Postgres's initdb hook, and only docker-compose.dev.yml mounts it
-      # there - so on this box `fermplot_app`, which DATABASE_URL names, does not
-      # exist until the entrypoint runs `python -m app.db.app_role`
-      # (backend/docker-entrypoint.sh:87-90). Without it the first `up -d` fails in
-      # the readiness check with a password-authentication error for a role that was
-      # never created.
-      #
-      # The repair is idempotent and runs after migrations: it creates or re-ALTERs
-      # the role with exactly the password in DATABASE_URL, using
-      # MIGRATION_DATABASE_URL's owner role to do it, then re-grants the runtime
-      # privileges. Both DSNs must therefore be set, which the entrypoint also
-      # requires before it will run this at all.
+      # On, unlike elsewhere: docker/db/init-app-role.sql is mounted only by docker-compose.dev.yml,
+      # so here `fermplot_app` does not exist until the entrypoint runs `python -m app.db.app_role`.
+      # Without it the first `up -d` fails readiness with a password error. Needs both DSNs.
       - REPAIR_APP_DB_ROLE=${REPAIR_APP_DB_ROLE:-1}
     volumes:
-      # Bind mounts, not the named volumes docker-compose.base.yml declares: on the
-      # deploy host these three paths live on a separate EBS volume mounted at
-      # /srv/fermplot, so `docker compose down -v` or an instance replacement cannot
-      # take the database and the uploads with it. Docker's local-driver named
-      # volumes sit under /var/lib/docker on the root volume and would.
-      #
-      # Written as a service-level bind rather than a top-level volume with
-      # `driver_opts: {type: none, o: bind, device: ...}` because that form refuses to
-      # start when the device path is missing, while this one creates it - which is
-      # what keeps a workstation prod-like bring-up working with no host preparation.
-      # The cost is that a created directory is root-owned; see FERMPLOT_DATA_ROOT.
-      #
-      # FERMPLOT_DATA_ROOT defaults to the deploy host's mount point, because this
-      # overlay's job is that host. A prod-like run on a workstation sets it to
-      # something writable (FERMPLOT_DATA_ROOT=./.data in .env.prod) - macOS will not
-      # share /srv with Docker Desktop.
-      #
-      # The backend image runs as appuser, uid 999 (docker/backend/Dockerfile), and
-      # cannot chown a root-owned mount, so these two directories must be
-      # `chown 999:999` on the host before the first `up`. Postgres is different: its
-      # entrypoint starts as root and chowns PGDATA to uid 70 itself.
+      # Bind mounts, not the base file's named volumes: these paths are on a separate EBS volume,
+      # so `down -v` cannot delete the database. A service-level bind creates a missing path where
+      # a top-level `driver_opts` bind refuses to start. The image runs as uid 999 and cannot chown
+      # a root-owned mount: `chown 999:999` both on the host before the first `up`.
       - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/backend-data:/app/data
       - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/uploads:/app/storage/uploads
-      # Staging area for generated demo corpora, read by
-      # `python -m app.db.load_demo_corpus` inside this container. The corpus is
-      # produced on the Mac (backend/scripts/ is excluded from the image) and
-      # rsynced to the host path by `app.db.seed_demo_corpus --profile
-      # company-full`; the container only ever reads it, hence `:ro`.
-      #
-      # Same service-level-bind reasoning as the two above: this form creates the
-      # host directory when it is missing instead of refusing to start, so a box
-      # that has never loaded a corpus still comes up. Docker creates it
-      # root-owned, which is fine for a read-only mount but not for the rsync -
-      # `docs/ops/deploy-production.md` has the `mkdir -p` + `chown ubuntu` step.
+      # :ro: the corpus is produced outside the image and rsynced to the host path
+      # (docs/ops/deploy-production.md). Service-level bind so a box with no corpus still starts.
       - ${FERMPLOT_CORPUS_ROOT:-/srv/fermplot/corpus}:/corpus:ro
     entrypoint: ["/app/docker-entrypoint.sh"]
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
@@ -127,9 +72,8 @@ services:
     restart: unless-stopped
 
   frontend:
-    # Pulled, like the backend. The NEXT_PUBLIC_* values this bundle was compiled
-    # with came from .env.publish when `make publish-images` built it; nothing
-    # under `environment:` can change them after the fact.
+    # NEXT_PUBLIC_* values were compiled in by `make publish-images`; nothing under
+    # `environment:` changes them.
     image: ghcr.io/sophieships/fermplot-frontend:${IMAGE_TAG:-latest}
     environment:
       - NODE_ENV=production
@@ -143,9 +87,8 @@ services:
         condition: service_healthy
       frontend:
         condition: service_healthy
-    # Loopback only: the host nginx owns 80/443 and terminates TLS in front of
-    # this one (docker/nginx/app-vhost.example.conf). A 0.0.0.0 publish would
-    # serve the whole app in plaintext straight past it.
+    # Loopback only: the host nginx terminates TLS in front of this one
+    # (docker/nginx/app-vhost.example.conf); a 0.0.0.0 publish would serve the app in plaintext.
     ports:
       - "127.0.0.1:8080:80"
     volumes:
@@ -166,11 +109,8 @@ services:
       - POSTGRES_USER=${POSTGRES_USER}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
     volumes:
-      # Same EBS-backed bind as the backend's two paths above, and the reason this
-      # overlay exists: a named volume puts the production database on the root
-      # volume, where a `down -v` deletes it. Compose keys a service's volume list by
-      # container path, so this entry replaces docker-compose.base.yml's
-      # `fermplot_pgdata:` mount rather than adding a second mount at the same target.
+      # Replaces the base file's `fermplot_pgdata` mount (compose keys volumes by container
+      # path): a named volume sits on the root volume, where `down -v` deletes it.
       - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
