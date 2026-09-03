@@ -53,7 +53,11 @@ def _filtered_fixture_rows(case):
 
 
 def _fixture_value(value):
-    return float("nan") if value == "NaN" else value
+    if value == "NaN":
+        return float("nan")
+    if value == "Infinity":
+        return float("inf")
+    return value
 
 
 @pytest.mark.parametrize(
@@ -241,12 +245,8 @@ def test_max_points_below_two_is_rejected():
         downsample_series([0.0, 1.0], [1.0, 2.0], 1)
 
 
-def test_infinite_values_are_dropped_before_bucketing():
-    """An infinity must not be retained as a bucket extremum.
-
-    It is always the minimum or maximum of whichever bucket holds it, so a
-    NaN-only guard would guarantee its survival at the expense of real readings.
-    """
+def test_infinite_values_match_sql_extrema_ordering():
+    """Infinities compete as extrema in the test oracle, matching SQL."""
     times = [float(i) for i in range(600)]
     values: list[float | None] = [1.0] * 600
     values[100] = float("inf")
@@ -255,10 +255,11 @@ def test_infinite_values_are_dropped_before_bucketing():
 
     kept_times, kept_values, original_count = downsample_series(times, values, 50)
 
-    assert original_count == 598
-    assert 100.0 not in kept_times
-    assert 200.0 not in kept_times
-    assert all(math.isfinite(value) for value in kept_values)
+    assert original_count == 600
+    assert 100.0 in kept_times
+    assert 200.0 in kept_times
+    assert float("inf") in kept_values
+    assert float("-inf") in kept_values
     assert -4.0 in kept_values
 
 

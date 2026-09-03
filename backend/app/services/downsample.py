@@ -1,4 +1,7 @@
-"""Extrema-preserving decimation for measurement time series."""
+"""Reference oracle for retained-measurement SQL decimation.
+
+This module is test-only and must not gain production callers.
+"""
 
 from __future__ import annotations
 
@@ -9,13 +12,13 @@ __all__ = ["downsample_series"]
 
 
 def _is_finite(value: Optional[float]) -> bool:
-    """Report whether a value is a usable finite number.
-
-    Infinity has to be excluded, not just NaN: an infinite sample is always its
-    bucket's minimum or maximum, so extrema-preserving decimation would retain it
-    in preference to every real reading around it.
-    """
+    """Report whether a value is a usable finite number."""
     return value is not None and not (isinstance(value, float) and not math.isfinite(value))
+
+
+def _is_usable_value(value: Optional[float]) -> bool:
+    """Match the SQL selector's NULL and NaN exclusions."""
+    return value is not None and not (isinstance(value, float) and math.isnan(value))
 
 
 def downsample_series(
@@ -40,9 +43,10 @@ def downsample_series(
         times: Sample timestamps in ascending order. A pair whose time is
             missing or non-finite is dropped, because it has no place on the
             axis the decimation buckets by.
-        values: Sample values, positionally paired with ``times``. ``None``,
-            NaN, and infinite entries are dropped before bucketing rather than
-            treated as extrema.
+        values: Sample values, positionally paired with ``times``. ``None`` and
+            NaN entries are dropped before bucketing. Infinity participates as
+            an extremum to match the SQL selector, though production storage
+            rejects it before selection.
         max_points: Upper bound on returned points. Must be at least 2.
 
     Returns:
@@ -58,7 +62,7 @@ def downsample_series(
     usable = [
         (time, value)
         for time, value in zip(times, values)
-        if _is_finite(time) and _is_finite(value)
+        if _is_finite(time) and _is_usable_value(value)
     ]
     original_count = len(usable)
 

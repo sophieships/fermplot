@@ -374,3 +374,37 @@ storage to run-data and comparison responses. Regeneration must run the committe
 script through the real upload and ingestion pipeline against an explicitly
 selected test database. A change to `expected.json` is permitted only when the
 commit message cites the dated contract amendment that requires the new values.
+
+## Retained-selection enforcement amendment (2026-09-02)
+
+This amendment corrects the enforcement sites named by the per-variable min/max
+downsampling amendment without changing the selection rules. It supersedes these
+two enforcement-table lines:
+
+> | Downsampler | `backend/app/services/downsample.py` (`downsample_series`) |
+> Output is at most `max_points` real samples, sorted ascending, retaining the
+> first, last, global minimum and global maximum; missing values are dropped,
+> never interpolated. |
+>
+> | Backend endpoint | `backend/app/api/endpoints/runs.py`
+> (`/runs/{run_id}/data`) | Applies `max_points` per variable through
+> `downsample_series` and rebuilds `unified_time` from the kept timestamps. |
+
+The production enforcement site for `max_points` is
+`backend/app/services/retained_measurements.py`: `select_retained_measurements`
+builds the bounded query and `retained_cte` implements the exact retained-row
+algebra, including the guarded `bucket_count` branch. The run-data and comparison
+paths use that selector. The run-summary sparkline uses the same `retained_cte`
+SQL selector with `SPARKLINE_MAX_POINTS = 40`.
+
+`backend/app/services/downsample.py` (`downsample_series`) is the independent
+Python reference oracle for the SQL selector. It is test-only and must have no
+production caller.
+
+The selector excludes NULL and PostgreSQL NaN numeric values but does not filter
+positive or negative infinity. `downsample_series` follows that SQL rule and
+treats an infinity as a numeric extremum. Production measurement tables reject
+infinite values and times through their `not_infinite` CHECK constraints before
+the selector can receive them. The canonical infinity fixture tests the selector
+algebra outside that persisted input domain; its PostgreSQL fixture test removes
+only the value constraint in its disposable test database.
