@@ -355,6 +355,12 @@ class CSVProcessor:
             if not self.interpretation.is_current:
                 return self._unsupported_interpretation_result(raw=True)
             df = pd.read_csv(file_path, encoding="utf-8-sig")
+            source_text_df = pd.read_csv(
+                file_path,
+                dtype=str,
+                keep_default_na=False,
+                encoding="utf-8-sig",
+            )
             time_groups = self._identify_time_groups(df)
 
             raw_records: list[dict[str, Any]] = []
@@ -386,7 +392,7 @@ class CSVProcessor:
 
                     for row_idx, row in subset.iterrows():
                         time_cell = row.iloc[0]
-                        val_cell = row.iloc[1]
+                        val_cell = source_text_df.iat[int(row_idx), var_col_idx]
                         value_numeric = _parse_finite(
                             val_cell,
                             row_index=int(row_idx),
@@ -400,7 +406,7 @@ class CSVProcessor:
                         record: dict[str, Any] = {
                             "row_index": int(row_idx),
                             "column_name": var_col_name,
-                            "value_raw": str(val_cell),
+                            "value_raw": val_cell,
                             "value_numeric": value_numeric,
                             "unit_raw": unit,
                         }
