@@ -99,13 +99,13 @@ The per-route mapping is the `@limiter.limit` decorator on each handler under
 | Variable | Default | Applies to |
 | --- | --- | --- |
 | `RATE_LIMIT_UPLOAD` | `5/minute` | `POST /api/upload` |
-| `RATE_LIMIT_DATA` | `100/minute` | Read routes: data, runs, experiments, metrics, units, settings, audit, docs, ingestions, activity, users |
-| `RATE_LIMIT_WRITE` | `30/minute` | Writes on metrics, units, settings, run events, users and memberships, ingestion reprocess/retry, `POST /api/docs/build` |
-| `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me`, `/logout`, `/refresh` |
-| `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/accept-invite` |
+| `RATE_LIMIT_DATA` | `100/minute` | Ordinary authenticated reads across access requests, activity, analysis, assays, audit, curation, data, docs, experiments, ingestions, mappings, metrics, runs, samples, settings, units, upload limits and users; also `POST /api/runs/compare` |
+| `RATE_LIMIT_WRITE` | `30/minute` | Access-request decisions; curation; ingestion retry/reprocess; mapping, metric, unit and settings writes; run, event and phase writes; sample and assay writes; user, invite and membership writes; `POST /api/docs/build` |
+| `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me`, invite and password-reset token previews; `POST /api/auth/logout`, `/refresh` |
+| `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/accept-invite`, `/password-reset` |
 | `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | `POST /api/auth/request-access` |
 | `RATE_LIMIT_PASSWORD_RESET` | `5/minute` | `POST /api/auth/forgot-password` |
-| `RATE_LIMIT_QUERY` | `20/minute` | `POST /api/analyze/{file_id}`, `POST /api/metrics/resolve` |
+| `RATE_LIMIT_QUERY` | `20/minute` | `POST /api/analyze/{file_id}`, `/analysis-runs`, `/derived-metrics/recompute`, `/metrics/resolve` |
 | `RATE_LIMIT_VERIFY` | `2/minute` | `GET /api/audit-logs/verify` |
 
 ## Errors

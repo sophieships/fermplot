@@ -5,11 +5,12 @@ August 2026 (issues #563–#570).
 
 ## The design language
 
-The direction is called "Hybrid Instrument" (Direction C). The live token file is
-`frontend/src/app/globals.css`; its source of record is
-`claude-design-pack/tokens/hybrid-instrument-theme.css`, and the two carry the same values.
-`claude-design-pack/tokens/globals.css` is the pre-redesign shadcn scaffold that was attached
-to Claude Design as "the names to keep"; do not copy values from it.
+The direction is called "Hybrid Instrument" (Direction C). The implementation source of
+truth is `frontend/src/app/globals.css`. The delivered design reference is
+`claude-design-pack/tokens/hybrid-instrument-theme.css`; its colour, status, chart and radius
+values match the live file, while its font aliases remain literal stacks so the export works
+standalone. `claude-design-pack/tokens/globals.css` is the pre-redesign shadcn scaffold that
+was attached to Claude Design as "the names to keep"; do not copy values from it.
 
 Palette (light / dark):
 
