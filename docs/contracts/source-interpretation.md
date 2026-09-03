@@ -85,3 +85,10 @@ timestamp interpretation and the `time_hours` origin. Regenerating
 `expected.json` is a deliberate contract change and the commit message must cite
 a dated amendment to this contract, `docs/contracts/run-data.md`, or
 `docs/contracts/measurement-rw.md` that authorizes the changed expectation.
+
+## Raw value text amendment (2026-09-02)
+
+`measurements_raw.value_raw` is the source CSV cell text verbatim after
+`utf-8-sig` decoding, with no other transformation. `value_numeric` is parsed
+from that source cell text. This supersedes the pandas-formatted text that the
+value-fidelity fixture pinned on 2026-09-02.
