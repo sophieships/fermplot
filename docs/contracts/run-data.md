@@ -400,3 +400,11 @@ SQL selector with `SPARKLINE_MAX_POINTS = 40`.
 `backend/app/services/downsample.py` (`downsample_series`) is the independent
 Python reference oracle for the SQL selector. It is test-only and must have no
 production caller.
+
+The selector excludes NULL and PostgreSQL NaN numeric values but does not filter
+positive or negative infinity. `downsample_series` follows that SQL rule and
+treats an infinity as a numeric extremum. Production measurement tables reject
+infinite values and times through their `not_infinite` CHECK constraints before
+the selector can receive them. The canonical infinity fixture tests the selector
+algebra outside that persisted input domain; its PostgreSQL fixture test removes
+only the value constraint in its disposable test database.

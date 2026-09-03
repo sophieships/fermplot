@@ -55,6 +55,10 @@ def _measurement(
     ts_utc: datetime | None = None,
 ) -> Measurement:
     measurement_id, time_hours, value, quality = row
+    if value == "NaN":
+        value = float("nan")
+    elif value == "Infinity":
+        value = float("inf")
     return Measurement(
         id=UUID(measurement_id),
         workspace_id=run.workspace_id,
@@ -73,7 +77,7 @@ def _measurement(
         time_hours=time_hours,
         ts_utc=ts_utc,
         quality=quality,
-        value_numeric=float("nan") if value == "NaN" else value,
+        value_numeric=value,
         value_text="missing" if value is None else None,
     )
 
@@ -90,6 +94,18 @@ def test_postgresql_selector_matches_every_canonical_fixture_case(
     try:
         with Session(engine) as db:
             seed_development(db)
+            if any(
+                row[2] == "Infinity"
+                for case in _fixture_cases()
+                for row in case["rows"]
+            ):
+                # The fixture probes selector algebra outside the constrained storage domain.
+                db.execute(
+                    text(
+                        "ALTER TABLE measurements DROP CONSTRAINT "
+                        "chk_measurements_value_numeric_not_infinite"
+                    )
+                )
             seeded: list[tuple[dict, Run, MeasurementType]] = []
             for index, case in enumerate(_fixture_cases()):
                 metric = MeasurementType(
