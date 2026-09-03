@@ -2,10 +2,8 @@
 
 BIOPROCESS_METRICS: list[dict] = [
     {
-        # Sole owner of the resolver terms "ph" and "acidity": the resolver
-        # strips a trailing parenthesised unit and lowercases, so "pH" and
-        # "Acidity (pH)" both land here. A second entry claiming either term
-        # would make every pH column resolve ambiguously.
+        # Sole owner of the resolver terms "ph" and "acidity"; a second entry
+        # claiming either would make every pH column resolve ambiguously.
         "code": "ph",
         "name": "Acidity (pH)",
         "description": "Real-time pH measurement from inline sensor",
@@ -16,8 +14,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "valid_range_max": 14,
     },
     {
-        # Sole owner of the resolver term "do": "DO" and "DO (%)" normalize to
-        # it once the resolver removes the trailing unit suffix.
+        # Sole owner of the resolver term "do".
         "code": "do",
         "name": "Dissolved Oxygen",
         "description": "Dissolved oxygen saturation percentage",
@@ -54,8 +51,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "biomass",
     },
     {
-        # Sole owner of the resolver term "glucose": "Glucose" and
-        # "Glucose (g/L)" both normalize to it.
+        # Sole owner of the resolver term "glucose".
         "code": "glucose",
         "name": "Glucose Concentration",
         "description": "Glucose concentration in g/L",
@@ -65,8 +61,6 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "substrate",
     },
     {
-        # Product (kg) is cumulative mass, while product_concentration below is
-        # the concentration/titer identity.
         "code": "product",
         "name": "Cumulative Product Mass",
         "description": "Cumulative product mass",
@@ -236,9 +230,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "product",
     },
     {
-        # Sole owner of the resolver term "product concentration": both
-        # "Product Concentration" and "Product Concentration (g/L)" normalize
-        # to it.
+        # Sole owner of the resolver term "product concentration".
         "code": "product_concentration",
         "name": "Product Concentration",
         "description": "Product concentration in g/L",
@@ -352,8 +344,7 @@ BIOPROCESS_METRICS: list[dict] = [
         "analysis_role": "biomass",
     },
     {
-        # Sole owner of the resolver term "yield": "Yield" and "Yield (%)"
-        # both normalize to it.
+        # Sole owner of the resolver term "yield".
         "code": "yield",
         "name": "Yield",
         "description": "Process yield as a percentage",

@@ -15,12 +15,7 @@ import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun, singleUnitRun } from './fixtures/synthetic-runs';
 
-// Expected values read straight off the legacy Python
-// (`get_adjusted_domain_and_y3_position.py`) for the breakpoint table in
-// `constants.py`. `domainRight` is the Plotly x-domain's right edge and
-// `y3Position` the figure fraction y3 was pinned to. The gutter and the y3/y4
-// offsets are derived from those two and the width; the grid's left margin and
-// the y1/y2 placements are constants and are asserted separately.
+// Expected values read off the legacy Python (`get_adjusted_domain_and_y3_position.py`).
 const DOMAIN_CASES: Array<{
   name: string;
   width: number | null;
@@ -28,8 +23,7 @@ const DOMAIN_CASES: Array<{
   domainRight: number;
   y3Position: number;
 }> = [
-  // The breakpoint lookup is `width < bp.width`, so 1200 lands on the 1300 row
-  // and only a width below 1200 gets the 1200 row's 0.8 / 0.9.
+  // The lookup is `width < bp.width`, so 1200 lands on the 1300 row.
   {
     name: '1200px, four axes',
     width: 1200,
@@ -58,7 +52,6 @@ const DOMAIN_CASES: Array<{
     domainRight: 0.6,
     y3Position: 0.8,
   },
-  // Past the last row the legacy fell back to it rather than extrapolating.
   {
     name: 'beyond the table, four axes',
     width: 10000,
@@ -75,8 +68,6 @@ const DOMAIN_CASES: Array<{
   { name: '600px, y2 y3 y4', width: 600, usedAxes: [2, 3, 4], domainRight: 0.66, y3Position: 0.82 },
   { name: 'unmeasured, one axis', width: null, usedAxes: [1], domainRight: 1, y3Position: 1 },
   { name: 'unmeasured, y1 and y2', width: null, usedAxes: [1, 2], domainRight: 1, y3Position: 1 },
-  // Legacy quirk worth pinning: unmeasured, y2-without-y1 keeps the full width,
-  // where the same pair under a measured width shrinks to bp.domains[0].
   { name: 'unmeasured, y2 and y4', width: null, usedAxes: [2, 4], domainRight: 1, y3Position: 1 },
   {
     name: 'unmeasured, y3 and y4',
@@ -123,8 +114,6 @@ describe('axisLayout', () => {
     y3Position,
   }) => {
     const pixels = width ?? UNMEASURED_WIDTH_PX;
-    // The legacy fractions apply to what is left once both name reserves are
-    // taken out; the reserve is then added back as grid margin.
     const room = Math.min(AXIS_NAME_ROOM_PX, pixels / 4);
     const plotWidth = pixels - 2 * room;
     const layout = axisLayout(width, usedAxes);
@@ -135,8 +124,6 @@ describe('axisLayout', () => {
     expect(layout.positions[4].offset).toBeCloseTo((1 - domainRight) * plotWidth, 6);
   });
 
-  // The table above re-derives the pixel conversion, so it can only catch a
-  // changed fraction, never a changed formula. These literals pin the formula.
   it('converts the 1200px four-axis case to known pixel margins', () => {
     const layout = axisLayout(1200, [1, 2, 3, 4]);
 
@@ -155,20 +142,14 @@ describe('axisLayout', () => {
     expect(layout.positions[4].position).toBe('right');
   });
 
-  // A single axis has no gutter: its domain is the full width. What is left is
-  // the reserve, on both sides, because the formula is symmetric -- the right
-  // one is spare room rather than space any name needs.
   it('leaves no right gutter beyond the name reserve for a single axis', () => {
     expect(axisLayout(1200, [1]).gridRight).toBe(AXIS_NAME_ROOM_PX);
   });
 
-  // The legacy helpers returned None here; the port has to hand ECharts a grid.
   it('falls back to the full width when no axis is in use', () => {
     expect(axisLayout(1200, []).gridRight).toBe(AXIS_NAME_ROOM_PX);
   });
 
-  // ECharts computes its grid width as `container - left - right` and does not
-  // clamp it, so two fixed reserves would invert the plot on a narrow chart.
   it.each([40, 50, 100, 240, 1200])('keeps the grid margins inside a %ipx container', (width) => {
     const layout = axisLayout(width, [1, 2, 3, 4]);
 
@@ -196,8 +177,6 @@ describe('drawnAxes', () => {
     expect(axis.variables).toEqual(['CO2']);
   });
 
-  // ECharts throws on an empty `yAxis`, so this is the one case that keeps an
-  // axis nothing is drawn on.
   it('keeps the stored axes when every variable is hidden', () => {
     const layout = defaultAxisAssignment(fourUnitRun.variables);
     const hidden = fourUnitRun.variables.map((variable) => variable.variable_name);
@@ -207,8 +186,6 @@ describe('drawnAxes', () => {
 });
 
 describe('seriesColorFor', () => {
-  // The option builder colours its series through this same helper, so a swatch
-  // drawn from it matches the curve by construction.
   it('cycles the slots past the last one', () => {
     expect(seriesColorFor(0, TEST_CHART_THEME)).toBe(TEST_CHART_THEME.series[0]);
     expect(seriesColorFor(TEST_CHART_THEME.series.length, TEST_CHART_THEME)).toBe(
@@ -285,9 +262,6 @@ describe('axisTitle', () => {
   });
 });
 
-// The positive case is covered above via defaultAxisAssignment; these are the
-// constraints the schema exists to enforce where `usePlotLayout` parses a
-// stored layout.
 describe('PlotLayoutSchema', () => {
   const axis = { id: 1, unit: '%', variables: ['DO'] };
 

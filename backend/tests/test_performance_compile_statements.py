@@ -1,9 +1,4 @@
-"""Tests for the operator statement compiler behind the performance baselines.
-
-No database: the point of the helper is that it renders the product's own read
-statements without one, and that what it renders carries placeholders instead of
-identifiers and values.
-"""
+"""Tests for the operator statement compiler behind the performance baselines."""
 
 from __future__ import annotations
 
@@ -24,9 +19,8 @@ from scripts.performance.compile_statements import (
 UUID_PATTERN = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
-# A bare number. The lookarounds exclude the digits that belong to a bind name
-# (`run_id_1_10`), to a decimal inside one, and to an issue reference such as
-# `#613` in a provenance note, none of which is a bound value.
+# A bare number. The lookarounds exclude digits inside a bind name (`run_id_1_10`), a
+# decimal inside one, and an issue reference such as `#613` in a provenance note.
 NUMERIC_LITERAL = re.compile(r"(?<![\w.$#'\"-])\d+(?:\.\d+)?(?![\w.])")
 PLACEHOLDER = re.compile(r"%\(\w+\)s")
 
@@ -64,9 +58,8 @@ def test_listing_names_its_request_and_its_identifier_binds(shape):
 def test_run_data_shapes_come_from_the_live_selector(shape):
     statement = compile_shape(shape, _options())
 
-    # Only `_run_data_statement` names this CTE, so its presence is what proves the
-    # printed SQL was built by the selector both endpoints call rather than by a
-    # hand-maintained copy that can drift away from it.
+    # Only `_run_data_statement` names this CTE, so its presence proves the printed SQL came
+    # from the selector both endpoints call, not a hand-maintained copy.
     assert "filtered_measurements" in statement.sql
     assert "retained_plot_measurements" in statement.sql
     assert "%(workspace_id_1)s" in statement.sql

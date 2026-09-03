@@ -29,11 +29,8 @@ import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 interface RunActionsMenuProps {
   run: RunDetail;
-  /** Called with the server's run after a successful rename. */
   onRunUpdated: (run: RunDetail) => void;
-  /** Called after a successful archive, once the run is no longer worth showing. */
   onArchived: () => void;
-  /** The role on the active workspace, or undefined while it is unresolved. */
   workspaceRole: string | undefined;
 }
 
@@ -44,8 +41,6 @@ export function RunActionsMenu({
   workspaceRole,
 }: RunActionsMenuProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  // The menu has two contents, not two surfaces: archiving is a reversible edit, so it is
-  // confirmed where it was asked for rather than in a modal that stops the page.
   const [archiving, setArchiving] = useState(false);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
@@ -81,8 +76,7 @@ export function RunActionsMenu({
     setNameError(null);
     setSubmitting(true);
     try {
-      // An empty description clears the field, and the server is told so with null: it
-      // echoes back what it stored, and `""` would fail RunDetailSchema's `min(1)`.
+      // null, not "": the server echoes what it stored and `""` fails RunDetailSchema's `min(1)`.
       const updated = await runsAPI.update(run.id, {
         name: trimmed,
         description: description.trim() || null,
@@ -140,17 +134,15 @@ export function RunActionsMenu({
           <DropdownMenuContent
             align="end"
             className="w-[312px] p-0"
-            // Radix gives menu content `role="menu"`, which this is not once it holds a
-            // form; both attributes are declared before the caller's props, so passing
-            // them here replaces them.
+            // Radix gives menu content `role="menu"`, wrong once it holds a form; both attributes are
+            // declared before the caller's props, so these replace them.
             role="dialog"
             aria-orientation={undefined}
             aria-label={`Archive run ${run.name}`}
           >
-            {/* Keydown stops here: the menu root prevents Tab and feeds every character to
-                its typeahead, which would take the Reason field's keystrokes and its only
-                route to the buttons below. Escape is a document-level listener, so it
-                still closes the menu. */}
+            {/* stopPropagation: the Radix menu root prevents Tab and routes every character to its
+                typeahead, which would take the Reason field's keystrokes. Escape still closes the
+                menu through the document listener. */}
             <div
               className="px-3 py-2.5"
               onKeyDown={(event) => event.stopPropagation()}
@@ -178,8 +170,6 @@ export function RunActionsMenu({
                 <Button variant="ghost" size="sm" onClick={closeMenu} disabled={submitting}>
                   Cancel
                 </Button>
-                {/* Primary, never destructive: the run is not deleted, and the archive is
-                    reversed by a PATCH from the banner on its own page. */}
                 <Button size="sm" onClick={submitArchive} disabled={submitting}>
                   Archive run
                 </Button>
@@ -192,14 +182,9 @@ export function RunActionsMenu({
               <IconPencil aria-hidden="true" />
               Rename run
             </DropdownMenuItem>
-            {/* Absent rather than disabled: a scientist has no route to the admin role from
-                here, so a permanently greyed row is chrome that only ever reports a fact
-                about someone else's account. Rename stays visible because the role above it
-                is one step away and the sentence below says which. */}
             {canArchive && (
               <DropdownMenuItem
-                // The menu keeps this content open and swaps it for the form; the default
-                // select behaviour would close it.
+                // The default select behaviour would close the menu.
                 onSelect={(event) => {
                   event.preventDefault();
                   setArchiving(true);
@@ -210,10 +195,8 @@ export function RunActionsMenu({
               </DropdownMenuItem>
             )}
             {!canRename && (
-              // Spelled out rather than hung off the disabled item: a disabled menu item
-              // takes no pointer events, so neither a tooltip nor a `title` on one ever
-              // appears. DropdownMenuLabel rather than a bare <p> so the menu keeps its
-              // ARIA shape.
+              // Not hung off the disabled item: a disabled menu item takes no pointer events, so a
+              // tooltip or `title` on it never appears.
               <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
                 {RENAME_DENIED}
               </DropdownMenuLabel>

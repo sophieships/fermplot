@@ -34,39 +34,21 @@ const ANY = 'any';
 interface AddRunsSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The cohort as it stands, so the sheet can pre-check it and count what is left. */
   cohort: readonly CohortRun[];
   cap: number;
-  /** Applies the new cohort. One write, so adding four runs is one history entry. */
   onApply: (runIds: readonly string[]) => void;
 }
 
-/**
- * Where a cohort is built: search, the Runs list's own filters, and the cap in words.
- *
- * A Sheet rather than the rail it replaces, because adding runs is a burst and reading the
- * charts is the rest of the session — see `cohort-strip.tsx`. Nothing is applied until Add
- * is pressed: adding four runs one checkbox at a time would refetch the comparison four
- * times, and three of those results are figures nobody asked to see.
- *
- * At the cap the list stays live and every row offers "Swap in". A disabled list would be
- * right only if the reader's next move were to give up; it is to trade one run for
- * another, so the row starts that trade and the cohort below names what it will cost.
- */
 export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRunsSheetProps) {
   const cohortIds = useMemo(() => cohort.map((run) => run.id), [cohort]);
   const [status, setStatus] = useState<string>(ANY);
   const [site, setSite] = useState<string>(ANY);
   const [program, setProgram] = useState<string>(ANY);
   const [draft, setDraft] = useState<readonly string[]>(cohortIds);
-  /** The run a full cohort is being asked to make room for, until one is dropped for it. */
   const [pendingAdd, setPendingAdd] = useState<RunSummary | null>(null);
 
   const filters = useMemo(
     () => ({
-      // One selected status, sent as the one-element list `GET /runs` takes: the
-      // parameter is repeatable so the runs list can say "status is any of", and this
-      // sheet simply never spends more than one of those slots.
       ...(status === ANY ? {} : { status: [status] }),
       ...(site === ANY ? {} : { site }),
       ...(program === ANY ? {} : { program }),
@@ -76,8 +58,6 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
   const library = useRunLibrary(filters, { enabled: open });
   const facets = useRunFacetOptions({ enabled: open });
 
-  // The draft starts from what is on screen every time it opens, so a cancelled edit
-  // leaves nothing behind.
   const cohortKey = cohortIds.join(',');
   useEffect(() => {
     if (!open) return;
@@ -114,9 +94,8 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
       >
         <SheetHeader>
           <SheetTitle>Add runs to the cohort</SheetTitle>
-          {/* No manual `id` / `aria-describedby`: Radix generates the pair itself and
-              looks the description up by its own id, so setting one broke the lookup and
-              warned "Missing `Description`" on every open. */}
+          {/* No manual id / aria-describedby: Radix generates the pair, and setting one warned
+              "Missing `Description`" on every open. */}
           <SheetDescription>
             A cohort holds up to <span className="font-mono tabular-nums">{cap}</span> runs. Each
             added run takes the next colour slot.
@@ -159,8 +138,6 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
           </div>
 
           {atCap && !pendingAdd && (
-            // `--warning`, never orange: this is a limit, not an error, and orange on this
-            // screen is reserved for event bands.
             <p
               className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-bg px-2.5 py-[7px] text-xs text-balance text-warning"
               data-testid="cohort-cap-line"
@@ -318,8 +295,6 @@ function ResultRow({
           <span className="truncate">
             {[run.program, run.site].filter(Boolean).join(' · ') || 'No program'}
           </span>
-          {/* Its own span, and unshrinkable: how long a run lasted is the fact a reader
-              picks a cohort on, and appending it to a truncating site was where it went. */}
           {duration !== '--' && (
             <span className="shrink-0 font-mono tabular-nums">· {duration}</span>
           )}
@@ -344,8 +319,7 @@ function ResultRow({
   }
 
   return (
-    // The control is the Radix Checkbox inside it — a button with role="checkbox", which
-    // is not the <input> this rule looks for.
+    // The control is the Radix Checkbox, a button with role="checkbox", not the <input> this rule wants.
     // biome-ignore lint/a11y/noLabelWithoutControl: see above
     <label
       className="flex min-h-[50px] cursor-pointer items-center gap-2.5 border-b border-border/70 py-1.5 transition-colors hover:bg-accent"

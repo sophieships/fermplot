@@ -12,8 +12,6 @@ function metric(overrides: Partial<PlottableMetric> = {}): PlottableMetric {
 
 describe('metricNameWithoutUnit', () => {
   it('drops the unit the ingest wrote into the name', () => {
-    // The panel header puts the unit in its own mono slot, so the raw name would read
-    // "Product Concentration (g/L) g/L" — one fact, twice, in two typefaces.
     expect(metricNameWithoutUnit('Product Concentration (g/L)', 'g/L')).toBe(
       'Product Concentration'
     );
@@ -23,16 +21,12 @@ describe('metricNameWithoutUnit', () => {
     expect(metricNameWithoutUnit('Temperature (C)', 'C')).toBe('Temperature');
   });
 
-  // An ingest that headed the column with the unit and nothing else. Stripping it leaves
-  // no name at all, and an unnamed chip beside an unnamed panel is worse than one fact
-  // printed twice -- the raw name at least says which curve this is.
   it('keeps the raw name when the name is nothing but its unit', () => {
     expect(metricNameWithoutUnit('(g/L)', 'g/L')).toBe('(g/L)');
     expect(metricNameWithoutUnit('  (C)  ', 'C')).toBe('  (C)  ');
   });
 
   it('keeps a parenthesis that is not the unit', () => {
-    // 600nm is not what an optical density is measured in; it is part of what it is.
     expect(metricNameWithoutUnit('Optical Density (600nm)', null)).toBe('Optical Density (600nm)');
     expect(metricNameWithoutUnit('Optical Density (600nm)', 'AU')).toBe('Optical Density (600nm)');
   });
@@ -58,7 +52,6 @@ describe('groupMetricsByCategory', () => {
   });
 
   it('files a metric the catalog read did not cover under Other', () => {
-    // The catalog is a separate request; losing it must not empty the picker.
     const groups = groupMetricsByCategory([metric({ category: null })]);
 
     expect(groups).toEqual([{ label: 'Other', metrics: [metric({ category: null })] }]);

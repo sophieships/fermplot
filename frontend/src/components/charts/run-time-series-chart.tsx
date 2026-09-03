@@ -35,26 +35,16 @@ echarts.use([
   CanvasRenderer,
 ]);
 
-/**
- * Width granularity, in px.
- *
- * Once the grid margins are a function of the measured width, an un-stepped
- * observer rebuilds the option on every frame of a window drag and resets the
- * user's zoom each time. Flooring to a step makes a drag cost one
- * rebuild per step and small movements cost none; flooring rather than rounding
- * keeps the layout budgeting for no more width than the canvas actually has.
- */
+// Width granularity: every width change rebuilds the option, which resets the zoom, so
+// an un-stepped observer would reset it on every frame of a window drag.
 const WIDTH_STEP_PX = 50;
 
 interface RunTimeSeriesChartProps {
   data: RunDataResponse;
-  /** Which variables go on which axis; owned by the caller so it can be remembered. */
   layout: PlotLayout;
   assayResults?: AssayResultRead[];
   samples?: SampleRead[];
-  /** The run's events, drawn as markers on the time axis. */
   events?: readonly RunEventSummary[];
-  /** The run's wall-clock start; without it an event cannot be placed on elapsed time. */
   runStartTsUtc?: string | null;
   onZoomChange?: (window: ChartWindow | null) => void;
 }
@@ -83,31 +73,17 @@ export function RunTimeSeriesChart({
     datazoom: (event: DataZoomEvent) => zoomRef.current?.(dataZoomWindow(event, domainRef.current)),
   });
 
-  // A width the option spends costs the user their zoom: echarts-for-react
-  // deep-compares the option and calls setOption with notMerge, which snaps
-  // dataZoom back to 0-100%. A single axis has no gutter to size and no
-  // right-hand axis to place, so measuring it would trade the zoom away for
-  // margins that barely move -- only the name reserve, which is constant above
-  // a 240px container.
-  //
-  // Counted the way the option builder draws them, not the way the layout
-  // stores them: hiding every variable but one leaves a single-axis chart.
+  // A single axis is never measured: a rebuilt option resets the zoom, and its margins
+  // do not depend on the width. Counted as drawn, since `hidden` can leave one axis.
   const needsWidth = drawnAxes(layout).length > 1;
 
-  // The gutter the right-hand axes are offset into is a pixel budget, so the
-  // layout needs the real container width; until it arrives the engine falls
-  // back to the legacy no-width constants.
   useEffect(() => {
     const element = containerRef.current;
     if (!element || !needsWidth) return;
 
     const observer = new ResizeObserver(([entry]) => {
-      // A collapsed or hidden container reports 0, which is "not measured yet"
-      // rather than "no room".
       const measured = entry?.contentRect.width ?? 0;
-      // Under one step there is nothing honest to report: rounding up would
-      // hand the layout more width than the canvas has, which is the one thing
-      // the flooring below exists to prevent.
+      // Rounding up would give the layout more width than the canvas has.
       if (measured < WIDTH_STEP_PX) return;
 
       setWidth(Math.floor(measured / WIDTH_STEP_PX) * WIDTH_STEP_PX);
@@ -134,10 +110,8 @@ export function RunTimeSeriesChart({
   return (
     <div ref={containerRef}>
       {option ? (
-        // The height is the wrapper's, not the chart's: `echarts-for-react`
-        // always spreads its own `{ height: 300 }` into the inline style
-        // (`lib/core.js:161`), and an inline height beats a class, so a class on
-        // the chart element itself would be dead.
+        // On a wrapper: `echarts-for-react` spreads its own `{ height: 300 }` inline style
+        // (`lib/core.js:161`), which beats a class on the chart element.
         <div className={RUN_CHART_HEIGHT_CLASS}>
           <ReactEChartsCore
             echarts={echarts}

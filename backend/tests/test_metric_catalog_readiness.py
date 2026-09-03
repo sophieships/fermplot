@@ -23,7 +23,6 @@ def catalog_connection():
 
 
 def test_empty_catalog_is_fatal(catalog_connection):
-    """An empty catalog would let every ingestion normalize nothing."""
     with pytest.raises(WorkspaceReadinessError) as excinfo:
         assert_metric_catalog_seeded(catalog_connection)
 
@@ -31,7 +30,6 @@ def test_empty_catalog_is_fatal(catalog_connection):
 
 
 def test_seeded_catalog_reports_its_size(catalog_connection):
-    """The check returns the count so startup can log it."""
     catalog_connection.execute(
         text("INSERT INTO measurement_types (code) VALUES ('ph'), ('do')")
     )

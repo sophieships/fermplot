@@ -1,8 +1,6 @@
 """Fail when any mapped ORM model lacks a substantive class docstring.
 
-One implementation shared by ``make ci-backend-docs-validate`` and the hosted
-``docs-validate`` job; the inline one-liner it replaces had drifted into two
-copies that could disagree.
+Shared by ``make ci-backend-docs-validate`` and the hosted ``docs-validate`` job.
 """
 
 from __future__ import annotations

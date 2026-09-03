@@ -7,37 +7,18 @@ import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignme
 import type { CohortPanel } from '../lib/compare-cohort';
 import { downloadCohortBundleCsv, downloadCohortPanelCsv } from '../lib/compare-export';
 
-/**
- * Taking a cohort panel off the screen: a publication PNG, or its numbers as CSV.
- *
- * Both can fail — the PNG's renderer is a lazily-fetched chunk and the CSV is a blob the
- * browser may refuse — and both fail *silently* if nobody says so, which is the worst
- * shape for an action whose whole success signal is a file appearing somewhere else. One
- * message, held here, is what the view puts under the controls.
- */
 export interface CompareExportsInput {
   panels: readonly CohortPanel[];
   xDomain: [number, number] | null;
   eventBands: readonly MetricPanelEventBand[];
-  /**
-   * How the cohort is lined up, which is what a sample's `hours` *means*.
-   *
-   * The PNG needs it as an axis mode and the CSV needs it as the name of an origin, so
-   * the alignment itself is what crosses the boundary rather than either derivative: two
-   * arguments could disagree, and the CSV's column heading would then lie about its own
-   * numbers.
-   */
   alignment: CompareAlignment;
-  /** What the cohort is called, which is what its bundle is filed under. */
   cohortName: string;
 }
 
 export interface CompareExports {
   exportPanel: (code: string) => void;
   exportCsv: (code: string) => void;
-  /** Every panel as one file — see `downloadCohortBundleCsv` for why it is not several. */
   exportBundle: () => void;
-  /** What went wrong last, or null. Cleared on the next attempt. */
   exportError: string | null;
 }
 
@@ -58,12 +39,10 @@ export function useCompareExports({
       void (async () => {
         try {
           setExportError(null);
-          // Imported on demand: the export module pulls in its own ECharts instance, and a
-          // static value import would put it back in the page chunk.
+          // Imported on demand: a static import would put the export module's ECharts instance in the page chunk.
           const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
           exportMetricPanelChart({
-            // Just `cohort`: the builder appends the metric itself, and passing it here
-            // too filed the PNG as `cohort-product-concentration-product-concentration`.
+            // Just `cohort`: the builder appends the metric, and passing it here filed the PNG as `cohort-x-x`.
             runName: 'cohort',
             chart: {
               metricName: panel.name,

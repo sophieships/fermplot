@@ -14,18 +14,11 @@ import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { formatUnitSymbol } from '@/lib/units';
 
-/**
- * The most rows the sheet lists.
- *
- * A cohort panel is six decimated series; a table of every point across all of them is not
- * read, it is scrolled past. The cap is stated in the sheet rather than applied silently,
- * and the CSV export is the way to get all of them.
- */
+/** Row cap, stated in the sheet; the CSV export has the rest. */
 const MAX_TABLE_ROWS = 500;
 
 const features = tableFeatures({});
 
-/** One t, and every run's value at it — the same shape the hover card shows, frozen. */
 interface CohortTableRow {
   hours: number;
   values: Record<string, number | null>;
@@ -40,13 +33,6 @@ interface CohortTableSheetProps {
   onOpenChange: (open: boolean) => void;
 }
 
-/**
- * The rows a cohort panel's table shows: one per distinct t, one column per run.
- *
- * A row per (run, point) would be six thousand rows of one metric and would put the runs
- * *under* each other, which is the one arrangement that cannot be compared. The union of
- * the times, with a column per run, is the figure written down.
- */
 export function cohortTableRows(panel: CohortPanel): CohortTableRow[] {
   const byHour = new Map<number, Record<string, number | null>>();
   for (const entry of panel.series) {
@@ -61,15 +47,6 @@ export function cohortTableRows(panel: CohortPanel): CohortTableRow[] {
     .map(([hours, values]) => ({ hours, values }));
 }
 
-/**
- * One panel's numbers, in a table.
- *
- * A right Sheet over the grid rather than a route of its own: the reader wants the figures
- * behind one panel while they keep looking at the others.
- *
- * The unit lives in the sheet's title, never in a cell — a column of `7.05 pH` repeated
- * three hundred times is three hundred copies of one fact.
- */
 export function CohortTableSheet({
   panel,
   xMode,

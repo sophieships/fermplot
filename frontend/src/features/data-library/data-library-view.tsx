@@ -26,7 +26,6 @@ import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-job
 
 const NUMBER = new Intl.NumberFormat();
 
-/** Bytes as the unit a person would say out loud. */
 function formatFileSize(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) return '—';
   if (bytes < 1024) return `${bytes} B`;
@@ -41,13 +40,7 @@ function formatWhen(iso: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
 }
 
-/**
- * Rows landed by a job.
- *
- * Zero is spelled out rather than dashed: a completed job that produced no measurements
- * is the signal that its columns never resolved to metrics, and the Mappings tab on the
- * run is where that gets fixed.
- */
+/** Zero renders as a link, not a dash: a completed job with no rows has columns that never mapped. */
 function RowCount({ job }: { job: IngestionJobListItem }): React.ReactElement {
   if (job.row_count === null || job.row_count === undefined) {
     return <span className="text-muted-foreground">—</span>;
@@ -83,8 +76,6 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
           {jobs.map((job) => (
             <TableRow key={job.id}>
               <TableCell className="font-medium [overflow-wrap:anywhere]">
-                {/* A source with no uploaded file is an API or historian import, and its
-                    only name is the pipeline step it is on. */}
                 {job.filename || (
                   <span className="text-muted-foreground">
                     {job.current_step ? `Non-file source · ${job.current_step}` : 'Non-file source'}
@@ -119,7 +110,6 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
   );
 }
 
-/** The 1-based page the URL asks for; anything that is not a page number is page 1. */
 function pageFromParams(searchParams: URLSearchParams): number {
   const raw = searchParams.get('page');
   if (!raw) return 1;
@@ -127,20 +117,11 @@ function pageFromParams(searchParams: URLSearchParams): number {
   return Number.isInteger(page) && page >= 1 ? page : 1;
 }
 
-/**
- * What this workspace has ingested, and the way into the metric catalog.
- *
- * Replaces a "Coming Soon" placeholder that shipped in a live beta with the two things
- * the route is actually about: the files behind the runs, and the vocabulary those files
- * are mapped onto.
- */
 function DataLibraryContent(): React.ReactElement {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  // The page lives in the URL rather than in state so a row someone found on page 12 can
-  // be linked to, and so back/forward walks the pages.
   const page = pageFromParams(searchParams);
   const offset = (page - 1) * INGESTION_PAGE_SIZE;
 
@@ -168,18 +149,12 @@ function DataLibraryContent(): React.ReactElement {
     [pathname, router, searchParams]
   );
 
-  /** A page the reader asked for, which Back should return from (#538). */
   const goToOffset = useCallback(
     (nextOffset: number) => writeOffset(nextOffset, 'push'),
     [writeOffset]
   );
 
-  /**
-   * The way out of a `?page=` past the end of the listing.
-   *
-   * Replaces rather than pushes: the URL being left shows nothing, so a pushed entry would
-   * only give Back somewhere useless to land, one step after the reader escaped it.
-   */
+  /** The way out of a `?page=` past the end. Replaces rather than pushes, so Back does not return to the empty page (#538). */
   const recoverToFirstPage = useCallback(() => writeOffset(0, 'replace'), [writeOffset]);
 
   let sources: React.ReactNode;
@@ -196,8 +171,7 @@ function DataLibraryContent(): React.ReactElement {
   } else if (isPending) {
     sources = <Skeleton className="h-64 w-full" />;
   } else if (jobs.length === 0 && total > 0) {
-    // A hand-edited or stale `?page=` past the end: the workspace has ingestions, this
-    // page just holds none of them, and the empty state below would say the opposite.
+    // A stale `?page=` past the end: the workspace has ingestions, so the empty state below would be wrong.
     sources = (
       <EmptyState
         icon={IconDatabase}
@@ -254,8 +228,6 @@ function DataLibraryContent(): React.ReactElement {
                 Metric library
               </Link>
             </Button>
-            {/* Teal, not the orange cta: the one primary action on the way in lives on the
-                Upload screen itself, and this is a second door to it. */}
             <Button asChild size="sm">
               <Link href="/upload">
                 <IconUpload className="h-4 w-4" />
@@ -282,8 +254,7 @@ function DataLibraryContent(): React.ReactElement {
 }
 
 export default function DataLibraryView(): React.ReactElement {
-  // useSearchParams needs a boundary above it, or the whole route opts out of static
-  // rendering.
+  // useSearchParams needs a Suspense boundary above it, or the whole route opts out of static rendering.
   return (
     <Suspense fallback={<Skeleton className="h-64 w-full" />}>
       <DataLibraryContent />

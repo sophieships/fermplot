@@ -16,8 +16,7 @@ TIMESTAMP_NONEXISTENT_LOCAL_TIME = "timestamp_nonexistent_local_time"
 TIMESTAMP_AMBIGUOUS_LOCAL_TIME = "timestamp_ambiguous_local_time"
 SOURCE_INTERPRETATION_UNSUPPORTED = "source_interpretation_unsupported"
 
-# Accepted timestamp grammar. It deliberately excludes slash-separated and compact
-# numeric dates: those are locale-sensitive or difficult for a person to audit.
+# Slash-separated and compact numeric dates are excluded: they are locale-sensitive.
 _ISO_TIMESTAMP = re.compile(
     r"^(?P<date>\d{4}-\d{2}-\d{2})[T ]"
     r"(?P<hour>\d{2}):(?P<minute>\d{2})"

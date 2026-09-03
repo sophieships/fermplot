@@ -1,12 +1,6 @@
 import { z } from 'zod';
 import { UuidSchema } from './common.schema';
 
-/**
- * A unit of measure from the global reference (`GET /api/units`).
- *
- * Only the fields a reader needs: the symbol a header prints and the id a metric points
- * at. Conversion metadata is the backend's business — nothing on the client converts.
- */
 export const UnitSummarySchema = z.object({
   id: UuidSchema,
   symbol: z.string().min(1),

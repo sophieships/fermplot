@@ -90,8 +90,7 @@ class DerivedMetricRead(BaseModel):
     stale: bool
     unit: Optional[str] = Field(
         default=None,
-        # Never emitted empty: the composer strips and rejects blank units, and the client
-        # schema refuses an empty string, so the two contracts have to agree.
+        # Never an empty string: the client schema refuses one.
         min_length=1,
         description=(
             "Unit of value_numeric. A growth rate is 1/h whatever the biomass unit is; a "

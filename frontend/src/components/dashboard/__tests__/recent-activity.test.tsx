@@ -7,7 +7,6 @@ import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import { RecentActivity } from '../recent-activity';
 
-// Typed against the schemas so a contract change breaks these fixtures rather than the widget.
 function run(id: string, name: string, createdAt: string): RunSummary {
   return {
     id,
@@ -133,7 +132,6 @@ describe('RecentActivity', () => {
   });
 
   it('keeps the ten newest across sources rather than the first ten it merged', () => {
-    // Runs are the first source merged, so slicing before sorting would keep exactly these.
     mocks.activity.runs = Array.from({ length: 10 }, (_, index) =>
       run(`r${index}`, `Run ${index}`, `2026-08-${String(index + 1).padStart(2, '0')}T00:00:00Z`)
     );
@@ -148,7 +146,6 @@ describe('RecentActivity', () => {
 
     expect(timestamps).toHaveLength(10);
     expect(timestamps).toEqual([...timestamps].sort().reverse());
-    // The ingestions are the ten newest, so no run may have survived the cap.
     expect(timestamps.every((timestamp) => timestamp >= '2026-08-11')).toBe(true);
   });
 

@@ -38,7 +38,6 @@ def _mapped_response(exc: CurationError):
 
 
 def test_curation_not_found_error_preserves_legacy_detail(monkeypatch):
-    """Dormant workspace enforcement should preserve the old detail string."""
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
     response = _mapped_response(CurationNotFoundError("Measurement", "m-1"))
 
@@ -47,7 +46,6 @@ def test_curation_not_found_error_preserves_legacy_detail(monkeypatch):
 
 
 def test_curation_not_found_error_is_generic_when_enforced(monkeypatch):
-    """Enforced workspace routes should not enumerate hidden identifiers."""
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     response = _mapped_response(CurationNotFoundError("Measurement", "m-1"))
 
@@ -56,7 +54,6 @@ def test_curation_not_found_error_is_generic_when_enforced(monkeypatch):
 
 
 def test_curation_validation_error_maps_to_422():
-    """Invalid curation requests should return validation status."""
     response = _mapped_response(CurationValidationError("bad request"))
 
     assert response.status_code == 422
@@ -64,7 +61,6 @@ def test_curation_validation_error_maps_to_422():
 
 
 def test_curation_conflict_error_maps_to_409():
-    """State conflicts should return conflict status."""
     response = _mapped_response(CurationConflictError("already reversed"))
 
     assert response.status_code == 409
@@ -72,7 +68,6 @@ def test_curation_conflict_error_maps_to_409():
 
 
 def test_remap_metric_error_preserves_failed_action_payload():
-    """Remap failures should keep their traceable action metadata response."""
     action = SimpleNamespace(
         id=uuid4(),
         action_type="remap_metric",

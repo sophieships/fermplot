@@ -23,7 +23,6 @@ from app.core.mail import (
 def test_console_backend_logs_and_reports_success(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """Should log the whole message at INFO and never hand it to a network."""
     monkeypatch.delenv("EMAIL_BACKEND", raising=False)
     caplog.set_level(logging.INFO, logger="app.core.mail")
 
@@ -38,7 +37,6 @@ def test_console_backend_logs_and_reports_success(
 def test_disabled_backend_is_a_silent_success(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """Should accept the message without logging it at INFO or above."""
     monkeypatch.setenv("EMAIL_BACKEND", "disabled")
     caplog.set_level(logging.INFO, logger="app.core.mail")
 
@@ -47,7 +45,6 @@ def test_disabled_backend_is_a_silent_success(
 
 
 def test_unknown_backend_is_refused(monkeypatch: pytest.MonkeyPatch):
-    """Should raise rather than quietly fall back: a typo must not lose mail."""
     monkeypatch.setenv("EMAIL_BACKEND", "smtp")
 
     with pytest.raises(RuntimeError, match="EMAIL_BACKEND"):
@@ -57,7 +54,6 @@ def test_unknown_backend_is_refused(monkeypatch: pytest.MonkeyPatch):
 def test_send_with_an_unknown_backend_is_reported_not_raised(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """Should log and return False from a background task, never raise out of it."""
     monkeypatch.setenv("EMAIL_BACKEND", "sess")
     caplog.set_level(logging.ERROR, logger="app.core.mail")
 
@@ -66,7 +62,6 @@ def test_send_with_an_unknown_backend_is_reported_not_raised(
 
 
 def test_application_startup_refuses_an_unknown_backend(monkeypatch: pytest.MonkeyPatch):
-    """Should fail at start-up naming EMAIL_BACKEND, not on the first background send."""
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -97,7 +92,6 @@ def _install_fake_boto3(monkeypatch: pytest.MonkeyPatch, *, fail: bool = False) 
 
 
 def test_ses_backend_sends_through_sesv2(monkeypatch: pytest.MonkeyPatch):
-    """Should call sesv2.send_email with the configured From and region."""
     monkeypatch.setenv("EMAIL_BACKEND", "ses")
     monkeypatch.setenv("EMAIL_FROM", "FermPlot <noreply@fermplot.com>")
     monkeypatch.setenv("AWS_REGION", "eu-west-1")
@@ -117,7 +111,6 @@ def test_ses_backend_sends_through_sesv2(monkeypatch: pytest.MonkeyPatch):
 def test_ses_backend_names_the_configuration_set_when_configured(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should route the send through EMAIL_SES_CONFIGURATION_SET, and omit it when unset."""
     monkeypatch.setenv("EMAIL_BACKEND", "ses")
     monkeypatch.delenv("EMAIL_SES_CONFIGURATION_SET", raising=False)
     calls = _install_fake_boto3(monkeypatch)
@@ -133,7 +126,6 @@ def test_ses_backend_names_the_configuration_set_when_configured(
 def test_ses_failure_is_logged_and_reported_not_raised(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """Should return False and log the recipient so an operator can resend by hand."""
     monkeypatch.setenv("EMAIL_BACKEND", "ses")
     _install_fake_boto3(monkeypatch, fail=True)
     caplog.set_level(logging.ERROR, logger="app.core.mail")
@@ -146,7 +138,6 @@ def test_ses_failure_is_logged_and_reported_not_raised(
 
 
 def test_region_defaults_to_us_east_1(monkeypatch: pytest.MonkeyPatch):
-    """Should pick the SES region from AWS_REGION, then AWS_DEFAULT_REGION, then us-east-1."""
     monkeypatch.delenv("AWS_REGION", raising=False)
     monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
     assert mail._region() == "us-east-1"
@@ -157,7 +148,6 @@ def test_region_defaults_to_us_east_1(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_public_app_url_drops_a_trailing_slash(monkeypatch: pytest.MonkeyPatch):
-    """Should never produce a double slash in the links it builds."""
     monkeypatch.setenv("PUBLIC_APP_URL", "https://example.test/")
     assert public_app_url() == "https://example.test"
     assert invite_url_for("tok") == "https://example.test/invite/accept?token=tok"
@@ -165,7 +155,6 @@ def test_public_app_url_drops_a_trailing_slash(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_notification_names_the_requester_and_the_review_page(monkeypatch: pytest.MonkeyPatch):
-    """Should put every field an administrator needs in the body."""
     monkeypatch.setenv("PUBLIC_APP_URL", "https://beta.example")
 
     subject, body = access_request_notification(
@@ -183,7 +172,6 @@ def test_notification_names_the_requester_and_the_review_page(monkeypatch: pytes
 
 
 def test_notification_renders_missing_optional_fields_as_a_dash():
-    """Should not print 'None' for an organization or reason the requester skipped."""
     _subject, body = access_request_notification(
         display_name="Ada",
         email="ada@example.com",
@@ -197,7 +185,6 @@ def test_notification_renders_missing_optional_fields_as_a_dash():
 
 
 def test_invite_message_carries_the_link_and_the_expiry():
-    """Should tell the recipient where to go, how long they have, and that it is single-use."""
     subject, body = invite_message(
         display_name="Ada",
         invite_url="https://beta.example/invite/accept?token=abc",
@@ -211,7 +198,6 @@ def test_invite_message_carries_the_link_and_the_expiry():
 
 
 def test_password_reset_message_carries_the_link_the_expiry_and_the_ignore_line():
-    """Should name the link, the deadline, single use, and that an unasked-for mail is harmless."""
     subject, body = password_reset_message(
         display_name="Ada",
         reset_url="https://beta.example/reset-password?token=abc",

@@ -1,42 +1,53 @@
-# FermPlot Documentation Map
+# Docs index
 
-This directory is intentionally small.
+Rules for agents are in `../AGENTS.md`; setup in `../README.md`, `../frontend/README.md`,
+`../backend/README.md`, `../docker/README.md`. When a doc and the source disagree, the
+source is right; `bash scripts/discover.sh` prints the current state.
 
-## Current Docs
+## Top level
 
-- `api-inventory.md` - Current API surface orientation and planned/unavailable frontend surfaces.
-- `verification-commands.md` - Source-backed local and CI verification command matrix.
-- `company-scale-synthetic-data.md` - Generated company-history demo corpus and loader.
-- `workspace-demo-runbook.md` - Guarded local acceptance, demo rebuild, persona review,
-  orphan recovery, and baseline rebuild.
-- `v0-2-comparison-grid.md` - Overlay and small-multiples comparison views and their verification.
-- `pre-v0-1-migration-policy.md` - Schema migration policy: the frozen baseline and the append-only revisions after it.
-- `ops/deploy-production.md` - The deployment authority for `beta.fermplot.com`: topology,
-  host prep, image publishing, first and routine deploys, TLS, rollback, backups, cost checklist.
-- `ops/audit-partitions.md` - Audit partition maintenance: current shape and operational procedures.
-- `performance/run-discovery-explain.md` - Measured query plans for run discovery at 1,000 runs.
-- `performance/database-baseline.md` - Read-only database cost baseline, optional query
-  profiling, and representative plan workflow.
-- `performance/same-dataset-baseline.md` - Reproducible 12-run storage, API,
-  ingestion, plan, connection, and provisional budget evidence.
-- `performance/bounded-run-data.md` - Same-corpus bounded run-data and comparison
-  timings, retained-row query plans, and plot-tier gate evidence.
-- `contracts/metric-identity.md` - Locked metric identity, qualifier, versioning, and normalization decisions.
-- `contracts/measurement-rw.md` - Locked measurement read/write, quality, curation, and comparison read-surface decisions.
-- `contracts/run-data.md` - Run time-series response contract for sparse per-variable series.
-- `contracts/run-comparison.md` - `POST /api/runs/compare` request/response contract and fixtures.
-- `contracts/source-interpretation.md` - Locked source timestamp interpretation and run time-origin decisions.
-- `contracts/ingestion-worker.md` - Locked ingestion lease, retry, replay, and asynchronous upload decisions.
-- `contracts/workspace-ownership.md` - Locked workspace ownership and authorization boundary.
-- `contracts/workspace-writer-inventory.md` - Per-writer workspace ownership duties for every database writer.
+- `verification-commands.md` — every local and CI verification command, with the working
+  directory it runs from and what it checks.
+- `pre-v0-1-migration-policy.md` — the frozen schema baseline and the append-only
+  migration rules that follow from it.
+- `workspace-demo-runbook.md` — rebuilding and checking the local demo workspaces:
+  `make acceptance`, seed and reset commands, persona switching, quarantine, orphan files.
+- `company-scale-synthetic-data.md` — generating and loading the synthetic company-history
+  corpus (12-run preview, 1,000-run full), locally and on the deploy host.
+- `testing-speed-lessons.md` — what made `make ci` fast and what did not.
 
-## Canonical Setup Docs
+## `contracts/`
 
-- `../README.md` - Project overview and full-stack quick start.
-- `../frontend/README.md` - Frontend setup, commands, and current frontend surface.
-- `../backend/README.md` - Backend setup, commands, database policy, and API examples.
-- `../backend/docs/API.md` - Backend API documentation.
-- `../backend/docs/DATABASE.md` - Database schema overview and the migration workflow.
-- `../docker/README.md` - Local Docker operations (development and prod-like); points at `ops/deploy-production.md` for the deploy host.
+Locked decisions. Amend by appending a dated section; never edit an original decision
+(`../AGENTS.md`, "Contracts are locked").
 
-When in doubt, prefer current source and `bash scripts/discover.sh` over historical notes.
+- `metric-identity.md` — metric codes, qualifiers, versioning, unit normalisation.
+- `measurement-rw.md` — measurement read/write, quality, curation, comparison reads.
+- `run-data.md` — `GET /api/runs/{run_id}/data` sparse per-variable series.
+- `run-comparison.md` — `POST /api/runs/compare` request/response; fixtures in `fixtures/`.
+- `source-interpretation.md` — source timestamp interpretation and run time origin.
+- `ingestion-worker.md` — ingestion lease, retry, replay, asynchronous upload.
+- `workspace-ownership.md` — workspace ownership and authorisation boundary.
+- `workspace-writer-inventory.md` — per-writer workspace duties for every database writer.
+- `workspace-route-permissions.json`, `workspace-read-scopes.json` — the route
+  classification a contract test checks against the OpenAPI schema.
+
+## `ops/`
+
+- `deploy-production.md` — `beta.fermplot.com`: topology, host prep, image publishing,
+  first and routine deploys, TLS, rollback, backups, cost checklist, corpus load.
+- `audit-partitions.md` — audit-log partition maintenance.
+
+## `performance/`
+
+Measurement evidence. Do not restructure the data.
+
+- `run-discovery-explain.md` — query plans for run discovery at 1,000 runs.
+- `database-baseline.md` — read-only database cost baseline and plan workflow.
+- `same-dataset-baseline.md` — 12-run storage, API, ingestion, plan and connection numbers.
+- `bounded-run-data.md` — bounded run-data and comparison timings, retained-row plans.
+
+## `design/`
+
+`design/README.md` — the redesign's design system: exported tokens, brand assets, and the
+screen exports the implemented surfaces were built from.

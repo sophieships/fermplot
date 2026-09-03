@@ -118,7 +118,6 @@ def _assay_fixture():
 
 
 def test_list_run_assay_results_returns_metric_and_lineage_fields():
-    """Run assay results endpoint should expose metric identity and lineage."""
     run, sample, result, metric, unit = _assay_fixture()
     db = FakeAssayDB(run, sample, [(result, metric, unit)])
     app.dependency_overrides[require_auth] = _principal
@@ -146,7 +145,6 @@ def test_list_run_assay_results_returns_metric_and_lineage_fields():
 
 
 def test_list_run_assay_results_cursor_returns_stable_next_id():
-    """Cursor mode should page assay rows by immutable IDs."""
     run, sample, first, metric, unit = _assay_fixture()
     second = SimpleNamespace(**{**vars(first), "id": uuid4()})
     db = FakeAssayDB(run, sample, [(first, metric, unit), (second, metric, unit)])
@@ -171,7 +169,6 @@ def test_list_run_assay_results_cursor_returns_stable_next_id():
 
 
 def test_list_sample_assay_results_uses_sample_scope():
-    """Sample-scoped assay result endpoint should return linked results."""
     run, sample, result, metric, unit = _assay_fixture()
     db = FakeAssayDB(run, sample, [(result, metric, unit)])
     app.dependency_overrides[require_auth] = _principal
@@ -187,7 +184,6 @@ def test_list_sample_assay_results_uses_sample_scope():
 
 
 def test_list_run_assay_results_rejects_invalid_quality_filter():
-    """Assay result quality filters should use the locked quality vocabulary."""
     run, sample, result, metric, unit = _assay_fixture()
     db = FakeAssayDB(run, sample, [(result, metric, unit)])
     app.dependency_overrides[require_auth] = _principal
@@ -206,5 +202,4 @@ def test_list_run_assay_results_rejects_invalid_quality_filter():
 
 
 def test_assay_result_model_import_is_available():
-    """AssayResult should be importable for ORM and migration discovery."""
     assert AssayResult.__tablename__ == "assay_results"

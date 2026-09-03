@@ -1,8 +1,7 @@
 """Typed recipe and artifact models for synthetic bioprocess data.
 
-The manifest half of this vocabulary — everything the loader has to understand —
-lives in :mod:`app.db.corpus.manifest` so it ships in the production image, and
-is re-exported here so the generator keeps one import path.
+The manifest half lives in :mod:`app.db.corpus.manifest` (shipped in the image) and is
+re-exported here.
 """
 
 from __future__ import annotations

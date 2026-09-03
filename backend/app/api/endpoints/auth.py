@@ -101,8 +101,7 @@ router = APIRouter()
 
 JWT_REFRESH_COOKIE = "fermplot_refresh"
 ACCESS_COOKIE_PATH = "/"
-# The refresh token is scoped to the auth routes so the long-lived credential is
-# not attached to every ordinary API call.
+# Path-scoped so the long-lived refresh credential is not sent on every API call.
 REFRESH_COOKIE_PATH = "/api/auth"
 INVALID_CREDENTIALS_DETAIL = {"code": "invalid_credentials"}
 INVALID_REFRESH_DETAIL = {"code": "invalid_refresh_token"}
@@ -119,27 +118,16 @@ def _cookies_require_https() -> bool:
 def _set_session_cookies(response: Response, user_id: UUID, refresh_token: str) -> None:
     """Issue a fresh access token and attach it and ``refresh_token`` as httpOnly cookies.
 
-    The refresh token is minted by the session service, not here: it has to
-    carry the ``jti`` its ``user_sessions`` row records as current, or the next
-    refresh would read as a replay.
+    The refresh token comes from the session service: it must carry the ``jti`` its
+    ``user_sessions`` row records as current, or the next refresh is treated as a replay.
     """
     secure = _cookies_require_https()
     response.set_cookie(
         JWT_ACCESS_COOKIE,
         issue_access_token(user_id),
-        # The cookie deliberately outlives the token it carries. The frontend
-        # middleware decides "is there a session here" from this cookie's
-        # presence alone (frontend/src/middleware.ts) and cannot see the
-        # refresh cookie, which is path-scoped to /api/auth below. Expiring
-        # this one with its token therefore deleted the only evidence a
-        # signed-in visitor had, and every client-side navigation made after
-        # the access token lapsed was redirected to /login even though one
-        # refresh would have repaired the session silently.
-        #
-        # Nothing about the credential got longer-lived: the JWT inside still
-        # expires after access_ttl(), a request presenting a lapsed one still
-        # gets the 401 that drives the client's refresh-once-and-retry, and
-        # sign-out and a refused refresh still clear both cookies.
+        # max_age outlives the token on purpose: frontend/src/middleware.ts decides "signed
+        # in" from this cookie's presence alone and cannot see the path-scoped refresh
+        # cookie, so expiring it with the JWT sent every later navigation to /login.
         max_age=int(max(access_ttl(), refresh_ttl()).total_seconds()),
         path=ACCESS_COOKIE_PATH,
         httponly=True,
@@ -176,8 +164,7 @@ def _clear_session_cookies(response: Response) -> None:
 def _refused_refresh() -> JSONResponse:
     """Return the 401 that also clears both cookies.
 
-    A client whose refresh failed must stop resending it; leaving the dead
-    cookies in place is what turns one expired session into a redirect loop.
+    Dead cookies left in place turn one expired session into a redirect loop.
     """
     response = JSONResponse(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -192,9 +179,7 @@ def _require_session_mode() -> None:
     """Refuse to mint session cookies that this deployment would never read.
 
     Raises:
-        HTTPException: 503 when ``AUTH_MODE`` is not ``jwt``, where session
-            cookies are inert and issuing them would need a signing secret the
-            deployment has no reason to configure.
+        HTTPException: 503 when ``AUTH_MODE`` is not ``jwt``.
     """
     if get_auth_mode() != AuthMode.JWT:
         raise HTTPException(
@@ -222,8 +207,8 @@ def _find_user_by_email(db: Session, email: str) -> User | None:
 def _rehash_password_if_needed(db: Session, user: User, raw_password: str) -> None:
     """Replace a stored hash made with superseded parameters, best effort.
 
-    A sign-in that has already succeeded must not fail because the upgrade did,
-    so every failure here is logged and swallowed.
+    Every failure is logged and swallowed: a sign-in that already succeeded must not
+    fail because the upgrade did.
     """
     if not needs_rehash(user.password_hash):
         return
@@ -232,9 +217,6 @@ def _rehash_password_if_needed(db: Session, user: User, raw_password: str) -> No
         db.commit()
     except PasswordPolicyError:
         db.rollback()
-        # Permanent and recurring, not a one-off: this fires on every sign-in
-        # for that account until someone changes the password, so the log has to
-        # name the remedy.
         logger.warning(
             "Kept the existing hash for user %s: its password is below the current "
             "%d-character floor, so it cannot be rehashed. This recurs on every "
@@ -271,14 +253,10 @@ def login(
 ) -> Principal:
     """Verify a password and start a cookie session.
 
-    Returns the same principal shape as ``GET /api/auth/me`` so the client can
-    populate its state without a second round trip.
-
     Raises:
-        HTTPException: 401 ``invalid_credentials`` — identically for a wrong
-            password, an unknown email, and a deactivated account, so sign-in
-            cannot be used to enumerate accounts. 503 when session sign-in is
-            not configured or the identity store cannot be read.
+        HTTPException: 401 ``invalid_credentials``, identically for a wrong password, an
+            unknown email and a deactivated account, so sign-in cannot enumerate accounts.
+            503 when session sign-in is not configured or the identity store is unreadable.
     """
     _require_session_mode()
     user = _find_user_by_email(db, credentials.email)
@@ -286,14 +264,8 @@ def login(
     # against a dummy hash, so response timing does not reveal which emails exist.
     verified = verify_password(credentials.password, user.password_hash if user else None)
     if user is None or not verified or not user.is_active:
-        # Names the client using the limiter's own key, not the socket peer:
-        # behind nginx every request has the same peer, so the log would say
-        # nothing about who to block, and it would not agree with the entity the
-        # login limit actually throttles. The account is identified by ID once
-        # one is found, and the submitted address echoed only when none is —
-        # the case where an operator needs to see what was typed. `active`
-        # separates "correct password, deactivated account" from a wrong
-        # password, which the deliberately opaque 401 cannot.
+        # Keyed on the limiter's own key, not the socket peer: behind nginx every request
+        # has the same peer.
         logger.warning(
             "Sign-in refused from %s for %s (account_found=%s, verified=%s, active=%s)",
             _get_client_ip(request),
@@ -313,9 +285,8 @@ def login(
         session, refresh_token = start_session(db, user, request=request)
         db.commit()
     except SQLAlchemyError:
-        # A refresh token whose family was never written would be refused on
-        # its first refresh; say so now rather than hand out cookies that die
-        # in fifteen minutes.
+        # Fail now: a session whose family was never written would be refused on its
+        # first refresh, so cookies issued here would die in fifteen minutes.
         db.rollback()
         logger.exception("Failed to persist a session for user %s", user.id)
         raise HTTPException(
@@ -336,17 +307,9 @@ def login(
 def logout(request: Request, db: Session = Depends(get_db)) -> Response:
     """Clear both session cookies and revoke the refresh-token family behind them.
 
-    Succeeds whether or not the caller held a session, and in every
-    ``AUTH_MODE``: signing out must be idempotent, and reporting that there was
-    nothing to clear would tell an unauthenticated caller something it has no
-    business learning. The revoke is best effort for the same reason — a dead
-    or missing refresh cookie simply has no family to close.
-
-    What this does and does not revoke: the refresh token's family is closed,
-    so no copy of it can be renewed again. A copy of the *access* token already
-    taken stays valid for its short TTL (15 minutes by default) — access tokens
-    are deliberately stateless. To cut an account off at once, deactivate it:
-    principal resolution re-reads ``is_active`` on every request.
+    Succeeds whether or not the caller held a session, in every ``AUTH_MODE``: reporting
+    nothing-to-clear would leak session state to an unauthenticated caller. Access tokens
+    already issued stay valid until they expire; deactivate the account to cut it off.
     """
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     _clear_session_cookies(response)
@@ -357,8 +320,8 @@ def logout(request: Request, db: Session = Depends(get_db)) -> Response:
                 db.commit()
                 logger.info("Signed out user %s (session %s)", claims.subject, claims.session_id)
         except SQLAlchemyError:
-            # The cookies are cleared either way; a store that cannot be written
-            # must not turn a sign-out into an error the person has to retry.
+            # Cookies are cleared either way; a store that cannot be written must not turn
+            # a sign-out into an error.
             db.rollback()
             logger.exception("Failed to revoke session %s on logout", claims.session_id)
     return response
@@ -376,19 +339,13 @@ def refresh_session(
 ) -> Principal | JSONResponse:
     """Rotate the session cookies from a valid refresh token.
 
-    Issues a new access *and* refresh token and resets both cookies, returning
-    the refreshed principal.
-
-    Rotation is checked against the persisted ``user_sessions`` family (GitHub
-    issue #510): only the family's *current* refresh token is honoured. A
-    token that was rotated away and is presented again is a replay — the thief
-    or the victim holds a copy — and the whole family is revoked, so the holder
-    of the current token is signed out as well. Every refusal is the same
-    opaque 401; the operator log says which it was.
+    Only the family's current refresh token is honoured (#510): a token that was rotated
+    away and presented again is a replay, and the whole family is revoked. Every refusal
+    is the same opaque 401.
 
     Raises:
-        HTTPException: 503 when session sign-in is not configured for this
-            deployment, or when the identity store cannot be read.
+        HTTPException: 503 when session sign-in is not configured or the identity store
+            cannot be read.
     """
     _require_session_mode()
     raw_token = request.cookies.get(JWT_REFRESH_COOKIE)
@@ -399,16 +356,13 @@ def refresh_session(
     try:
         claims = decode_token(raw_token, TokenType.REFRESH)
     except InvalidToken as exc:
-        # Opaque to the client, legible to an operator: an expired session and a
-        # replayed access token are one line apart and look identical otherwise.
         logger.warning("Refresh refused: unusable refresh token (%s)", exc)
         return _refused_refresh()
 
     try:
         refresh_token = rotate_session(db, claims)
-        # Committed now, before the user lookup below can fail: a detected
-        # reuse must stay revoked, and a rotation must stay rotated, whatever
-        # else this request goes on to do.
+        # Committed before the user lookup below can fail: a detected reuse must stay
+        # revoked and a rotation must stay rotated.
         db.commit()
     except SessionError as exc:
         db.commit()
@@ -450,11 +404,8 @@ def request_access(
 ) -> AccessRequestReceived:
     """Record a sign-up request and tell an administrator about it.
 
-    Answers ``202 received`` for every well-formed body — when a request was
-    recorded, when the address already has a pending one, and when it already
-    has an account — so the form cannot be used to learn which addresses are
-    known. The notification goes out after the response and its failure is
-    logged, never surfaced: the row is the record, the mail is a courtesy.
+    Answers ``202 received`` for every well-formed body, including an address that
+    already has a request or an account, so the form cannot enumerate accounts.
 
     Raises:
         HTTPException: 503 if the identity store cannot be written.
@@ -477,8 +428,8 @@ def request_access(
         ) from None
 
     if access_request is not None:
-        # Rendered now, with plain values: the task runs after this session is
-        # closed and must not read the ORM row then.
+        # Rendered now, with plain values: the task runs after this session is closed and
+        # must not read the ORM row then.
         subject, text = mail.access_request_notification(
             display_name=access_request.display_name,
             email=access_request.email,
@@ -557,10 +508,9 @@ def accept_invite(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "password_policy", "message": str(exc)},
         ) from None
-    # The actor is the account itself: nobody else can know this password.
     record_invite_accepted(db, AuditContext.from_request(request, user), user)
-    # A new password ends every session that was opened under the old one —
-    # including, for an invite, any session a leaked earlier token started.
+    # A new password ends every session opened under the old one, including one a leaked
+    # earlier invite token started.
     revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
     session, refresh_token = start_session(db, user, request=request)
     db.commit()
@@ -585,22 +535,16 @@ def forgot_password(
 ) -> ForgotPasswordReceived:
     """Mail a one-hour, single-use reset link to an account, if there is one.
 
-    Answers ``202 received`` for every well-formed address — known, unknown,
-    or deactivated — so the form cannot be used to learn which addresses hold
-    an account. The mail goes out after the response and its failure is
-    logged, never surfaced: the person is told the same thing either way and
-    can simply ask again.
+    Answers ``202 received`` for every well-formed address, known or not, so the form
+    cannot enumerate accounts.
 
     Raises:
-        HTTPException: 503 when session sign-in is not configured, or when the
-            identity store cannot be read.
+        HTTPException: 503 when session sign-in is not configured, or when the identity
+            store cannot be read.
     """
     _require_session_mode()
     user = _find_user_by_email(db, payload.email)
     if user is None or not user.is_active:
-        # The address is echoed only when no account matched, the one case
-        # where an operator needs to see what was typed; a deactivated account
-        # is named by ID, like a refused sign-in.
         logger.info(
             "Password reset requested from %s for %s (account_found=%s, active=%s); nothing sent",
             _get_client_ip(request),
@@ -611,8 +555,8 @@ def forgot_password(
         return ForgotPasswordReceived()
 
     reset = issue_password_reset(user)
-    # Rendered now, with plain values: the task runs after this session is
-    # closed and must not read the ORM row then.
+    # Rendered now, with plain values: the task runs after this session is closed and
+    # must not read the ORM row then.
     subject, text = mail.password_reset_message(
         display_name=user.display_name,
         reset_url=mail.reset_url_for(reset.token),
@@ -663,14 +607,12 @@ def reset_password(
 ) -> Principal:
     """Replace the password a reset link allows and start a session with it.
 
-    Setting the password is what retires the link: the token was bound to the
-    old hash, so the same URL cannot be used a second time.
+    Setting the password retires the link: the token is bound to the old hash.
 
     Raises:
-        HTTPException: 400 ``invalid_password_reset`` for a token the account
-            can no longer honour; 422 ``password_policy`` when the chosen
-            password is below the floor; 503 when session sign-in is not
-            configured.
+        HTTPException: 400 ``invalid_password_reset`` for a token the account can no
+            longer honour; 422 ``password_policy`` when the chosen password is below the
+            floor; 503 when session sign-in is not configured.
     """
     _require_session_mode()
     try:
@@ -688,10 +630,8 @@ def reset_password(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "password_policy", "message": str(exc)},
         ) from None
-    # The actor is the account itself: only the holder of the mailbox got here.
     record_password_reset(db, AuditContext.from_request(request, user), user)
-    # A reset is the moment the account's holder says "someone else may hold
-    # my credential": every session under the old password ends here.
+    # A reset ends every session opened under the old password.
     revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
     session, refresh_token = start_session(db, user, request=request)
     db.commit()

@@ -49,9 +49,7 @@ logger = logging.getLogger(__name__)
 
 BUNDLE_FORMAT_VERSION = 1
 
-# Members each component contributes; `sources` resolves its members per run.
-# This dict fixes the manifest key order — archive write order is the sequence in
-# `iter_run_bundle`.
+# Dict order is the manifest key order; archive write order is `iter_run_bundle`'s.
 COMPONENT_MEMBERS: dict[str, tuple[str, ...]] = {
     "metadata": ("run.json", "curation_actions.json"),
     "timeseries": ("timeseries.csv",),
@@ -66,10 +64,7 @@ DEFAULT_COMPONENTS = ",".join(BUNDLE_COMPONENTS)
 SOURCES_PREFIX = "sources/"
 MANIFEST_MEMBER = "manifest.json"
 
-# Hand the client a chunk once this much compressed archive has accumulated, so
-# the archive side of the export stays bounded however large the run is.
 CHUNK_SIZE = 64 * 1024
-# Rows per server-side fetch: this is what keeps the *query* side bounded too.
 ROW_BATCH = 1000
 
 NOT_REQUESTED = "not requested"
@@ -149,11 +144,8 @@ CURATION_ACTION_FIELDS = (
 class _ChunkedBuffer(io.RawIOBase):
     """Unseekable sink that hands finished archive bytes to the caller.
 
-    Refusing to seek is deliberate: it makes ``zipfile`` emit data descriptors
-    instead of rewriting local headers, which is what allows the archive to be
-    streamed as it is produced. Never give this class a working ``seek``/``tell``
-    pair — ``zipfile`` would go back to patching headers whose bytes have already
-    left for the client, silently producing a corrupt archive.
+    Never add a working ``seek``/``tell`` pair: ``zipfile`` would then patch
+    headers whose bytes have already left for the client, producing a corrupt archive.
     """
 
     def __init__(self) -> None:
@@ -198,14 +190,7 @@ class _SourceSelection:
 
 
 def parse_bundle_components(include: str) -> frozenset[str]:
-    """Parse the ``include`` query value into known bundle components.
-
-    Args:
-        include: Comma-separated component names.
-
-    Returns:
-        The requested components, frozen so the archive cannot change shape
-        while it streams.
+    """Parse the comma-separated ``include`` query value into known bundle components.
 
     Raises:
         ValueError: If a component is empty or unknown.
@@ -234,21 +219,8 @@ def iter_run_bundle(
 ) -> Iterator[bytes]:
     """Yield a ZIP bundle of one run without buffering the whole archive.
 
-    Every query runs while the response streams, so the session must stay open
-    for the whole iteration; FastAPI's dependency exit stack closes after the
-    body is sent, which is what makes ``get_db`` safe here.
-
-    Args:
-        db: Session for the already-guarded run. Child reads are constrained by
-            ``run_id`` or by the run's own ``workspace_id``; measurements are
-            additionally scoped through ``scope_workspace_query``.
-        actor: Principal whose workspace role gates the audit member and scopes
-            the measurement read.
-        run: Run resolved through the workspace guard.
-        include: Components to write, from ``parse_bundle_components``.
-
-    Yields:
-        Archive byte chunks in write order.
+    Every query runs while the response streams, so ``db`` must stay open for
+    the whole iteration; ``get_db`` closes after the body is sent.
     """
     audit_included = "audit" in include and _is_workspace_admin(actor)
     sources = (
@@ -269,9 +241,7 @@ def iter_run_bundle(
             audit_included=audit_included,
         )
     except Exception:
-        # The status line went out with the first chunk, so a failure here
-        # reaches the client only as a truncated archive. Leave a server-side
-        # trace naming the run before it does.
+        # The status line already went out; the client sees only a truncated archive.
         logger.exception(
             "Run export bundle failed mid-stream",
             extra={"run_id": str(run.id), "actor": actor.display_name},
@@ -332,11 +302,7 @@ def _iter_members(
 
 
 def _is_workspace_admin(actor: Principal) -> bool:
-    """Report whether the actor holds at least admin where it is acting.
-
-    Read from the resolved workspace context, so a dormant enforcement rollout
-    withholds the audit member rather than handing it to everyone.
-    """
+    """Report whether the actor holds at least admin in the resolved workspace context."""
     workspace = actor.active_workspace
     if workspace is None:
         return False
@@ -356,8 +322,8 @@ def _write_json(archive: zipfile.ZipFile, member: str, payload: Any) -> None:
 
 def _open_text(archive: zipfile.ZipFile, member: str) -> io.TextIOWrapper:
     """Open a text-mode writer for one archive member."""
-    # force_zip64: on an unseekable sink zipfile cannot learn the size up front,
-    # so without this a member over 2 GiB aborts after gigabytes have shipped.
+    # force_zip64: the sink is unseekable, so without it a member over 2 GiB
+    # aborts after gigabytes have shipped.
     return io.TextIOWrapper(
         archive.open(member, "w", force_zip64=True),
         encoding="utf-8",
@@ -467,7 +433,6 @@ def _manifest(
         "bundle_format_version": BUNDLE_FORMAT_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "run": {"id": str(run.id), "name": run.name},
-        # Derived, not restated: the rule below is the one the writer applies.
         "csv_formula_escaping": {
             "prefix": ESCAPE_PREFIX,
             "triggers": sorted(FORMULA_TRIGGERS),
@@ -673,11 +638,7 @@ def _data_source_uploads(
     db: Session,
     run: Run,
 ) -> list[tuple[DataSource, UploadedFile | None]]:
-    """Load the run's data sources with their retained upload, if any.
-
-    Outer-joined on purpose: a source ingested without an upload, or one whose
-    upload row was purged, must appear as an omission rather than vanish.
-    """
+    """Load the run's data sources outer-joined to their upload, so sources without one show."""
     return (
         db.query(DataSource, UploadedFile)
         .outerjoin(UploadedFile, DataSource.uploaded_file_id == UploadedFile.id)
@@ -723,24 +684,18 @@ def _resolve_sources(db: Session, run: Run) -> _SourceSelection:
 
 
 def _source_status(uploaded: UploadedFile | None) -> tuple[Path | None, str | None]:
-    """Resolve one upload to a readable file, or say why it cannot travel.
-
-    Honours the historical rows that stored an absolute path, which is why the
-    resolution helper is the upload endpoint's rather than the storage service's.
-    """
+    """Resolve one upload to a readable file, or say why it cannot travel."""
     if uploaded is None:
         return None, NO_DURABLE_UPLOAD
     if not uploaded.file_path:
         return None, NO_SOURCE_PATH
-    # Imported here, as the ingestion pipeline does, to keep this service off the
-    # endpoint import path.
+    # Local import keeps this service off the endpoint import path.
     from app.api.endpoints.upload import resolve_upload_path
 
     try:
         path = resolve_upload_path(uploaded.file_path)
     except ValueError:
-        # The only ValueError this raises is a storage-root escape, which is a
-        # different fact from a deleted file and must not be reported as one.
+        # ValueError here is a storage-root escape, not a deleted file.
         return None, UNSAFE_SOURCE_PATH
     if not path.is_file():
         return None, MISSING_SOURCE_FILE
@@ -750,9 +705,8 @@ def _source_status(uploaded: UploadedFile | None) -> tuple[Path | None, str | No
 def _unique_member(used: set[str], filename: str) -> str:
     """Build one safe, unique archive member name for an upload.
 
-    ``Path().name`` strips POSIX separators only, so backslashes and control
-    characters are replaced here: some extractors read a backslash as a path
-    separator and would write outside the extraction directory.
+    Backslashes are replaced as well as ``/``: some extractors read a backslash
+    as a path separator and would write outside the extraction directory.
     """
     base = _CONTROL_OR_SEPARATOR.sub("_", Path(filename).name) or "source"
     candidate = base

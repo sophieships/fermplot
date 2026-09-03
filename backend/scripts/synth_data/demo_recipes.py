@@ -121,13 +121,7 @@ def build_sandbox_manifest(
     corpus_name: str = SANDBOX_CORPUS_NAME,
     sample_data_dir: Path = SAMPLE_DATA_DIR,
 ) -> list[SyntheticRunManifest]:
-    """Adapt curated fixtures into one canonical manifest.
-
-    The defaults produce the checked-in eight-run sandbox. Tests pass a subset
-    (see ``tests/test_demo_data.py``) to build a small deterministic corpus with
-    the same adapter, so the ordinary lifecycle test and the production-sized
-    scale scenario share one manifest recipe rather than two.
-    """
+    """Adapt curated fixtures into one manifest; the defaults are the checked-in sandbox."""
     manifests: list[SyntheticRunManifest] = []
     placeholder = "0" * 64
     parser = CSVProcessor(require_db=False)

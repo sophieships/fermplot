@@ -43,8 +43,6 @@ import { permitsWorkspaceWrite } from './lib/workspace-role';
 import { RunsViewErrorBoundary } from './runs-view-error-boundary';
 import type { GroupingOption, RunsDensity, RunView } from './types';
 
-// The table is the heaviest thing on this route; the boundary keeps it off every other
-// one, and the skeleton is what /runs shows until it arrives.
 const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
   ssr: false,
   loading: () => <RunsTableSkeleton />,
@@ -52,7 +50,6 @@ const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.
 
 const RUNS_PAGE_SIZE = 50;
 
-/** A capped, human-readable list of run names — a 50-run failure must not fill the screen. */
 function nameList(names: readonly string[]): string {
   const shown = names.slice(0, ARCHIVE_NAMES_SHOWN);
   const overflow = names.length - shown.length;
@@ -90,7 +87,6 @@ export function toRunView(summary: RunSummary): RunView {
   };
 }
 
-/** Where a reader's density choice lives between visits. Per browser, not per workspace. */
 const DENSITY_STORAGE_KEY = 'runs_density';
 
 function getDensityFromStorage(): RunsDensity {
@@ -108,7 +104,6 @@ function storeDensity(density: RunsDensity): void {
   try {
     localStorage.setItem(DENSITY_STORAGE_KEY, density);
   } catch (e) {
-    // A blocked or full localStorage is not a reason to refuse the choice for this visit.
     logError(e);
   }
 }
@@ -117,8 +112,6 @@ function RunsViewContent() {
   const [runs, setRuns] = useState<RunView[]>([]);
   const [facets, setFacets] = useState<RunFacets>();
   const [total, setTotal] = useState(0);
-  // The unfiltered count, for the fact row and the footer. Read once per mount rather than
-  // per keystroke: the number the workspace holds does not move while a filter is typed.
   const [workspaceTotal, setWorkspaceTotal] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -126,8 +119,6 @@ function RunsViewContent() {
   const [groupBy, setGroupBy] = useState<GroupingOption>('none');
   const requestControllerRef = useRef<AbortController | null>(null);
 
-  // The page lives in the URL beside the filters, so a page is shareable and the back
-  // button walks back through it (#538).
   const {
     filters,
     metricColumns,
@@ -155,8 +146,7 @@ function RunsViewContent() {
       ...(filters.startedBefore ? { started_before: filters.startedBefore } : {}),
       ...(filters.program ? { program: filters.program } : {}),
       ...(filters.site ? { site: filters.site } : {}),
-      // The facet reports the discrete scales the corpus holds; the list endpoint filters
-      // by range, so one bucket is a range of itself.
+      // The list endpoint filters by range; a facet bucket is sent as min == max.
       ...(Number.isFinite(scaleL) && scaleL > 0
         ? { scale_l_min: scaleL, scale_l_max: scaleL }
         : {}),
@@ -167,10 +157,8 @@ function RunsViewContent() {
       ...(filters.product ? { product: filters.product } : {}),
       ...(filters.campaign ? { campaign: filters.campaign } : {}),
       ...(filters.experimentId ? { experiment_id: filters.experimentId } : {}),
-      // Always sent, even when the URL names no order. The header paints Started
-      // descending as the list's default (`DEFAULT_RUNS_SORT`), and the server's own
-      // default is `created_at` -- so leaving it off made the header state an order the
-      // rows were not in. The URL still says only what was chosen.
+      // Always sent: the header paints `DEFAULT_RUNS_SORT` but the server's own default is
+      // `created_at`, so leaving it off shows a header order the rows are not in.
       sort: (sort ?? DEFAULT_RUNS_SORT).field,
       order: (sort ?? DEFAULT_RUNS_SORT).order,
     }),
@@ -204,8 +192,7 @@ function RunsViewContent() {
       const facetParams = { ...discoveryParams };
       delete facetParams.limit;
       delete facetParams.offset;
-      // Facets are counts; ordering them by a run column would be meaningless and the
-      // route does not take the params at all.
+      // The facets route does not take sort params.
       delete facetParams.sort;
       delete facetParams.order;
       const [response, facetResponse] = await Promise.all([
@@ -219,9 +206,8 @@ function RunsViewContent() {
       ]);
       if (controller.signal.aborted) return;
       if (response.total > 0 && offset >= response.total) {
-        // Nobody asked for this move -- the URL points past the end of the result set, so
-        // the list corrects itself onto the last real page. `correctPage`, not `setPage`:
-        // a pushed entry here would send Back to the unusable page, which corrects again.
+        // `correctPage`, not `setPage`: a pushed entry would send Back to the unusable page,
+        // which corrects again.
         correctPage(Math.floor((response.total - 1) / RUNS_PAGE_SIZE) + 1);
         return;
       }
@@ -247,8 +233,6 @@ function RunsViewContent() {
     return () => requestControllerRef.current?.abort();
   }, [loadData]);
 
-  // One unfiltered head request, for the two places the list has to say how much of the
-  // workspace it is showing. `limit: 1` because only `total` is read.
   useEffect(() => {
     const controller = new AbortController();
     runsAPI
@@ -284,10 +268,6 @@ function RunsViewContent() {
     [openCompare, selectedRunIds]
   );
 
-  // CSV only: the design's selection bar has four actions and JSON is not one of them, so
-  // nothing on this screen renders the other branch. `exportRuns` still takes a format --
-  // it is library code with its own tests, and deleting a capability nobody asked me to
-  // delete is not this PR's job.
   const handleExport = async () => {
     const runsToExport = selectionCount > 0 ? selectedRuns : runs;
     try {
@@ -298,10 +278,8 @@ function RunsViewContent() {
   };
 
   const { isSwitching, principal, selectWorkspace } = useCurrentUser();
-  // Advisory only — see `permitsWorkspaceWrite`. With enforcement off this permits
-  // everyone, which is correct: the server checks nothing then, so a client block would
-  // deny a write the API accepts. When enforcement is on, a 403 the gate misses still
-  // reaches the summary toast below.
+  // Advisory only: with enforcement off the server checks nothing, so a client block would
+  // deny a write the API accepts. A 403 the gate misses still reaches the summary toast.
   const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -310,9 +288,7 @@ function RunsViewContent() {
     async (reason: string) => {
       setArchiving(true);
       // Sequential, not Promise.all: the route is rate limited at WRITE_LIMIT (30/minute,
-      // `backend/app/core/rate_limit.py:41`), so a parallel burst over a large selection
-      // turns into 429s. The failures are collected instead of thrown so one rejection
-      // cannot hide the runs that did archive.
+      // `backend/app/core/rate_limit.py`), so a parallel burst over a large selection 429s.
       const failed: { id: string; name: string; reason: string }[] = [];
       for (const run of selectedRuns) {
         try {
@@ -330,9 +306,6 @@ function RunsViewContent() {
       setArchiveOpen(false);
       const archived = selectedRuns.length - failed.length;
       if (failed.length > 0) {
-        // Grouped by reason, not attributed to the first one: a sequential bulk loop mixes
-        // causes routinely — a 429 from the write limiter, then 403s — and naming one cause
-        // over ten runs would state confidently something true of only the first.
         const byReason = new Map<string, string[]>();
         for (const failure of failed) {
           const names = byReason.get(failure.reason);
@@ -346,14 +319,8 @@ function RunsViewContent() {
       } else {
         toast.success(`Archived ${archived} ${archived === 1 ? 'run' : 'runs'}.`);
       }
-      // The runs that archived leave the selection; the ones that failed stay in it, so the
-      // user can retry them without hunting them down again. (Re-archiving is free anyway —
-      // the route is idempotent, `runs.py:1285-1288` — so the risk is the lost retry path,
-      // not a double write.)
-      //
-      // `retainSelection`, not `updateSelection`: the latter is told the selection for the
-      // *current page*, so on a cross-page selection it would keep archived rows that happen
-      // to be off-page and drop failed ones that are.
+      // `retainSelection`, not `updateSelection`: the latter takes the current page's selection,
+      // so a cross-page selection would keep archived off-page rows and drop failed ones.
       retainSelection(new Set(failed.map((failure) => failure.id)));
       await loadData();
     },
@@ -366,8 +333,6 @@ function RunsViewContent() {
     storeDensity(next);
   }, []);
 
-  // Only fetched where a name would actually be shown, so the common case — an unfiltered,
-  // ungrouped list — costs no extra request.
   const experimentNames = useExperimentNames(
     Boolean(filters.experimentId) || groupBy === 'experiment'
   );
@@ -380,12 +345,9 @@ function RunsViewContent() {
     [metricColumns, setMetricColumns]
   );
 
-  // One summary call per page, behind the list rather than in front of it: the rows are
-  // readable as soon as `GET /runs` answers, and the measurement scans fill in after.
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   const summary = useRunsSummary(runIds, metricColumns);
-  // Widths are measured only once the fonts are in, and again whenever they change; the
-  // generation is what makes the column model rebuild when they do.
+  // The generation makes the column model rebuild once the fonts load.
   const fontGeneration = useFontGeneration();
   const summaryColumns = useMemo(
     () =>
@@ -407,9 +369,6 @@ function RunsViewContent() {
     ]
   );
 
-  // The selection bar floats over the content column where the column has room for it
-  // beside the footer's paging controls, and docks under the table where it does not.
-  // Both the column and the bar are measured — the bar's width is not a constant.
   const columnRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const dockedBar = useDockedSelectionBar(
@@ -419,8 +378,6 @@ function RunsViewContent() {
     selectionCount > 0
   );
 
-  // The picker offers the whole metrics reference: a column can name a metric no run on
-  // *this page* carries, and those cells honestly read as an em dash.
   const catalog = useMetricsCatalog();
   const unitSymbols = useUnitSymbols();
   const pickerMetrics = useMemo(
@@ -436,17 +393,10 @@ function RunsViewContent() {
     [catalog.data, unitSymbols]
   );
 
-  // Stable, because the table memoises its column model on it: a fresh closure each
-  // render would rebuild ten columns and hand `useTable` a new array every time.
+  // Stable: the table memoises its column model on it.
   const compareOneRun = useCallback((run: RunView) => openCompare([run.id]), [openCompare]);
 
-  /**
-   * On for a column the table does not have, off for one it does.
-   *
-   * A picker that could only add left a reader who added the wrong column with no way out
-   * of it: re-picking was a no-op and localStorage restored the set on the next bare
-   * `/runs` (#570).
-   */
+  // Toggles rather than adds: an add-only picker left a wrong column with no way out (#570).
   const toggleMetricColumn = useCallback(
     (column: MetricColumn) => {
       const key = metricColumnKey(column);
@@ -459,28 +409,14 @@ function RunsViewContent() {
     [metricColumns, removeMetricColumn, setMetricColumns]
   );
 
-  // The first load, before there is anything to show. The header still renders: the route
-  // knows its own name, and a title that appears a beat after the page did is a page that
-  // looks broken.
   const firstLoad = loading && !hasLoaded;
 
-  // No runs at all, and nothing filtering them out: an onboarding problem, not a search
-  // one. The table, the filters and the density control are all absent — there is nothing
-  // to filter — and the page's single `--cta` moves into the empty state.
   const onboarding = hasLoaded && total === 0 && !hasActiveFilters && workspaceTotal === 0;
 
-  // The product's demo is the seeded Demo Lab workspace, which approval can admit someone
-  // to alongside their own (`grant_demo_workspace`, `backend/app/services/access_requests.py`).
-  // There is no demo *route*: a link that filtered this workspace was pointing at the same
-  // empty list the reader is already looking at.
   const demoWorkspace = switchableDemoWorkspace(principal);
 
   return (
-    // A column that owns the height the shell gives it: the table scrolls inside it and
-    // the footer sits under the table, on screen.
-    //
-    // `relative`, because the selection bar pins to this content column rather than to
-    // the viewport -- a fixed overlay would sit over the sidebar and over any dialog.
+    // `relative`: the selection bar is positioned against this column, not the viewport.
     <div ref={columnRef} className="relative flex min-h-0 flex-1 flex-col gap-4">
       <PageHeader
         className="shrink-0"
@@ -488,18 +424,11 @@ function RunsViewContent() {
         titleProps={{ className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]' }}
         actions={
           onboarding ? (
-            // The onboarding state's one orange action lives in the empty state, so the
-            // header must not offer a second — a screen gets one `--cta`. And nothing at
-            // all for a reader with no demo membership: an action that leads nowhere is
-            // worse than the space it fills.
             demoWorkspace ? (
               <Button
                 variant="secondary"
                 disabled={isSwitching}
                 onClick={() => {
-                  // The same switch the profile menu makes (`components/nav-user.tsx`),
-                  // which lands on /runs by itself: `activatePrincipal` navigates to the
-                  // workspace-safe href for the current route before it swaps the scope.
                   void selectWorkspace(demoWorkspace.id).catch(() => {
                     toast.error(`Could not open ${demoWorkspace.name}. Try again.`);
                   });
@@ -509,8 +438,6 @@ function RunsViewContent() {
               </Button>
             ) : null
           ) : (
-            // Runs are created by upload -- there is no "new run" anywhere in the product
-            // -- so the one cta this screen is allowed is the way to bring data in.
             <Button variant="cta" asChild>
               <Link href="/upload">
                 <IconUpload aria-hidden="true" className="size-4" />
@@ -522,8 +449,6 @@ function RunsViewContent() {
       >
         <p className="text-muted-foreground mt-[7px] flex flex-wrap items-baseline gap-x-2 text-xs">
           {firstLoad && workspaceTotal === undefined ? (
-            // A count nobody has yet is worse than no count: "0 runs in this workspace"
-            // would be wrong for a beat on every load.
             <span className="bg-muted block h-3 w-40 rounded" aria-hidden="true" />
           ) : onboarding ? (
             <span>No runs yet in this workspace</span>
@@ -553,9 +478,8 @@ function RunsViewContent() {
         </p>
       </PageHeader>
 
-      {/* A failed reload keeps the rows it already had: throwing away a readable list
-          because the *next* request failed loses the reader more than the banner tells
-          them. Only a first load with nothing to keep gets the bare error. */}
+      {/* A failed reload keeps the rows already loaded; only a first load with nothing to show
+          gets the bare error. */}
       {error ? (
         <Alert variant="error" className="flex shrink-0 items-center gap-3">
           <AlertDescription className="flex-1">
@@ -610,8 +534,8 @@ function RunsViewContent() {
             onConfirm={archiveSelected}
           />
 
-          {/* min-h-0 is what lets the grid shrink: without it the flex item's automatic
-              minimum is its content height and the column overflows instead of scrolling. */}
+          {/* min-h-0: without it the flex item's automatic minimum is its content height and the
+              column overflows instead of scrolling. */}
           <div className="min-h-0 flex-1">
             <RunsTable
               runs={runs}
@@ -641,8 +565,7 @@ function RunsViewContent() {
             />
           </div>
 
-          {/* After the table in the flow, so that docked it lands under the table and in
-              the tab order after the rows it acts on. Floating, the order is only that. */}
+          {/* Placed after the table so that, docked, it follows the rows in the tab order. */}
           <SelectionToolbar
             ref={barRef}
             selectedCount={selectionCount}
@@ -651,8 +574,6 @@ function RunsViewContent() {
             onClearSelection={clearSelection}
             onExport={handleExport}
             onCompare={handleCompare}
-            // Absent, not disabled, for everyone below admin: the reason a scientist
-            // cannot archive is not something they can act on from this bar.
             onArchive={canArchive ? () => setArchiveOpen(true) : undefined}
           />
         </>

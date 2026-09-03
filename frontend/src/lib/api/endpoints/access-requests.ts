@@ -20,8 +20,7 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
   }
 }
 
-// Platform-admin surface: the directory is global, so no workspace header is
-// sent — a stale `X-Workspace-ID` would be meaningless here at best.
+// The directory is global, so no workspace header: a stale `X-Workspace-ID` is meaningless here.
 const noWorkspace = { workspaceId: null } as const;
 
 export const accessRequestsAPI = {

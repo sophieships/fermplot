@@ -7,8 +7,6 @@ import {
 } from '../format-measurement';
 
 describe('formatMeasurementValue', () => {
-  // The precision table from #565. Four significant figures, trailing zeros
-  // gone, and exponent notation only outside the band process data lives in.
   it.each([
     [0.00012, '1.2e-4'],
     [0.1234567, '0.1235'],
@@ -21,15 +19,11 @@ describe('formatMeasurementValue', () => {
 
   it.each([
     [0, '0'],
-    // The two ends of the decimal band: 1e-3 is inside it, 1e6 is not.
     [0.001, '0.001'],
-    // Rounded to four figures first, so the top of the band reads as a decimal
-    // rather than crossing into exponent form.
     [999999, '1000000'],
     [1e6, '1.0e6'],
     [-0.00012, '-1.2e-4'],
     [-18.425, '-18.43'],
-    // A float that arrived from the wire with its binary tail showing.
     [18.420000000000002, '18.42'],
     [100, '100'],
     [7, '7'],
@@ -53,8 +47,6 @@ describe('formatMeasurementValue', () => {
   });
 
   it('keeps at most four significant figures', () => {
-    // Not `12345`: four figures is the promise, so the fifth is rounded away
-    // rather than shown.
     expect(formatMeasurementValue(12345)).toBe('12350');
   });
 });

@@ -213,7 +213,7 @@ export default function AccessRequestsView(): React.ReactElement {
         </div>
       )}
 
-      {/* Keyed on the request so every open starts from that request's defaults. */}
+      {/* key: remounts the dialog per request so its form state resets. */}
       <ApproveDialog
         key={approving?.id ?? 'closed'}
         request={approving}

@@ -1,224 +1,62 @@
-# FermPlot Database Documentation
+# Database
 
-## Overview
+PostgreSQL 16, SQLAlchemy 2 declarative models in `app/models/`, Alembic migrations in
+`alembic/`. The model docstrings are rendered by Sphinx autodoc (`docs/sphinx/`), and
+`scripts/validate_model_docstrings.py` (CI job "Validate Docstring Quality",
+`make ci-backend-docs-validate`) rejects a class or module docstring under 50 characters in
+`app.models.base` and `app.models.domain`. Docstring rules: `.claude/skills/code-comments/SKILL.md`.
 
-FermPlot uses **PostgreSQL** with **SQLAlchemy ORM** for bioprocess data management. The database schema is automatically documented using **Sphinx Autodoc** to ensure documentation stays current with schema changes.
+## Building the docs
 
-## Database Technology Stack
-
-- **Database**: PostgreSQL 16 with UUID and JSONB extensions
-- **ORM**: SQLAlchemy 2.0+ with declarative models
-- **Migrations**: Alembic for schema version control
-- **Documentation**: Sphinx with autodoc for model documentation
-
-## Documentation Approach
-
-### Auto-Generated Documentation
-
-Database documentation is generated automatically from SQLAlchemy model docstrings using Sphinx. This ensures documentation never gets out of sync with the actual schema.
-
-**Key principle**: Write comprehensive docstrings in model code, get professional documentation for free.
-
-### Docstring Examples
-
-#### Module-Level Documentation
-```python
-"""Core domain models for FermPlot bioprocess data management.
-
-This module contains the main SQLAlchemy models that define the FermPlot database schema.
-The schema is designed to handle bioprocess time-series data with flexible metadata support.
-
-Key Features:
-    * Time-series measurement storage with multiple value types
-    * Flexible metadata using JSONB columns  
-    * Standardized units and measurement types
-"""
-```
-
-#### Class-Level Documentation
-```python
-class Measurement(Base):
-    \"\"\"Core time-series measurement data with flexible value types and rich metadata.
-    
-    The central table for storing all bioprocess measurement data. Designed to handle
-    diverse measurement types (numeric, text, JSON, binary) with precise time tracking
-    and extensive metadata support.
-    
-    Example:
-        Creating a dissolved oxygen measurement:
-        
-        >>> measurement = Measurement(
-        ...     time_hours=24.5,
-        ...     value_numeric=85.3,
-        ...     measurement_metadata={
-        ...         'variable_name': 'do_percent',
-        ...         'variable_display_name': 'DO (%)'
-        ...     }
-        ... )
-    \"\"\"
-```
-
-#### Attribute Documentation
-```python
-time_hours = Column(Float, nullable=False)
-\"\"\"Time point in hours since experiment start. Float allows sub-minute precision.\"\"\"
-
-measurement_metadata = Column(JSONB, nullable=True)  
-\"\"\"Flexible metadata including variable names, units, sensor info, processing details.\"\"\"
-```
-
-## Accessing Documentation
-
-### Generated HTML Documentation
 ```bash
-# Build documentation locally
 cd backend/docs/sphinx
-make html
-
-# View in browser
+make html                 # generates _static/schema-diagram.png (eralchemy2), then sphinx-build
 open _build/html/index.html
 ```
 
-### Live API Documentation
-```bash
-# Start backend server
-cd backend && uvicorn app.main:app --reload
+The running backend serves the built HTML at `GET /api/docs/database` and the live schema at
+`GET /api/docs/schema` and `GET /api/docs/schema/tables`.
 
-# Visit generated database docs (when endpoint is implemented)
-open http://localhost:8000/api/docs/database/
-```
+## Schema
 
-## Configuration
+The frozen baseline `backend/alembic/versions/0001_pre_user_baseline.py` (revision
+`pre_user_20260827_01`) replays `alembic/baseline/schema.sql` and `structural_rows.sql`,
+the schema beta was running on 2026-08-27 including the audit partitions, functions,
+triggers and column-list foreign keys SQLAlchemy cannot emit. Every later change is an
+appended revision. Policy: `docs/pre-v0-1-migration-policy.md`.
 
-### Sphinx Configuration
-- **Config file**: `backend/docs/sphinx/conf.py`
-- **Theme**: sphinx-rtd-theme for professional appearance  
-- **Extensions**: autodoc, napoleon, typehints for comprehensive model documentation
-- **Build output**: `backend/docs/sphinx/_build/html/`
+Table groups, by name in `schema.sql`:
 
-### Database Connection
-```python
-# Database URL pattern  
-DATABASE_URL = "postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/fermplot"
+- Identity and access: `users`, `user_roles`, `roles`, `user_sessions`, `access_requests`,
+  `service_principals`, `service_principal_roles`, `workspaces`, `workspace_memberships`.
+- Runs: `experiments`, `runs`, `run_events`, `process_phases`, `run_metrics`.
+- Sources and ingestion: `uploaded_files`, `data_sources`, `ingestion_jobs`,
+  `corpus_loads`, `corpus_load_items`.
+- Measurements: `measurements_raw` (immutable parsed cells), `measurements_normalized`
+  (resolved metric and unit, quality flags, metric-version lineage), `measurements`
+  (curated read surface), `samples`, `assay_results`, `curation_actions` (the correction
+  ledger; `remap_metric` actions reprocess the affected data source).
+- Metric catalog: `units`, `measurement_types` (with per-metric `quality_rules` JSONB),
+  `metric_revisions`, `metric_hierarchies`, `metric_mappings`.
+- Analysis: `analysis_runs`, `analysis_results`, `derived_metrics` (append-only run-scoped
+  materialisations with a lineage hash; version allocation is serialised per key).
+- Audit: `audit_logs` (partitioned), `audit_chain_head`; `system_settings`.
 
-# Migration directory
-backend/alembic/versions/
-```
+Workspace-owned tables carry a NOT NULL `workspace_id`; same-workspace lineage is enforced
+by composite foreign keys and deferrable constraint triggers (`docs/contracts/workspace-ownership.md`).
 
-## Schema Overview
+Read-path indexes on `measurements` (`idx_measurements_*` in `schema.sql`):
+`(run_id, measurement_type_id, time_hours DESC)` for run data and comparison,
+`(file_id, measurement_type_id, time_hours DESC)` for file reads, `(run_id, quality) INCLUDE
+(workspace_id)` for per-run quality counts, `(normalized_measurement_id)` for lineage
+joins. On `measurements_raw`: `(data_source_id, column_name, row_index)` and
+`(data_source_id, column_name, time_hours)`.
 
-### Core Tables
-- **units**: Measurement units with conversion factors
-- **measurement_types**: Standardized measurement categories with per-metric
-  `quality_rules` JSONB configuration for ingestion validation
-- **uploaded_files**: File upload tracking and metadata
-- **ingestion_jobs**: Queue and execution state for upload, reprocess, and
-  remap-driven ingestion work, including attempt and latest structured failure
-  metadata for worker retries
-- **measurements**: Core time-series data with flexible value types
-- **measurements_normalized**: Resolved ingestion rows with quality flags and
-  nullable metric-version lineage
-- **process_phases**: Explicit run intervals anchored by run events, absolute
-  timestamps, or relative time bounds for later comparison/analysis alignment
-- **analysis_runs**: Persisted analysis executions with method version, input
-  query, measurement ids, quality filter, selected variables, warnings, and actor
-- **analysis_results**: Scalar, series, and window outputs linked to an
-  `AnalysisRun` and optional `MeasurementType`
-- **derived_metrics**: Append-only run-scoped materializations of analysis
-  outputs with method version, input lineage hash, quality filter, and stale
-  freshness support. Version allocation is serialized per run/result/source
-  variable/method key during PostgreSQL recomputes.
-- **samples**: Offline or at-line sample records with run linkage, sample
-  identity, time/source provenance, optional event anchor, and phase label
-- **assay_results**: Offline assay result records linked to samples, runs,
-  `MeasurementType`, units, metric-version lineage, and optional curated
-  `Measurement` materialization
-- **curation_actions**: Correction ledger for curated measurement changes and
-  metric remaps (`remap_metric` actions reprocess affected data sources)
+## Changing the schema
 
-Metric-version lineage is intentionally narrow in v0.1. New normalized and
-curated measurement rows store the `MeasurementType.current_version` used by the
-ingestion pass in nullable `measurement_type_version` columns. Existing rows can
-remain `NULL`; `MeasurementType` plus `MetricRevision` remains the canonical
-metric identity and revision mechanism.
-
-Derived metrics are a cached reporting surface, not a replacement for curated
-time-series reads. Run data and comparison endpoints continue to query
-`measurements`; `derived_metrics` links back to `analysis_runs` /
-`analysis_results` and uses lineage hashes to report when cached values need
-recomputation.
-
-### Read-Path Indexes
-
-The v0.1 read surface relies on bounded, indexed queries rather than loading raw
-measurement tables into application memory. Key composite indexes include:
-
-- `measurements(run_id, measurement_type_id, time_hours DESC)` for run data and
-  comparison reads by metric identity.
-- `measurements(file_id, measurement_type_id, time_hours DESC)` for file-scoped
-  measurement reads.
-- `measurements(run_id, quality) INCLUDE (workspace_id)` for the per-run quality counts, index-only.
-- `measurements(normalized_measurement_id)` for curated-to-normalized lineage joins.
-- `measurements_raw(data_source_id, column_name, row_index)` for bounded metric
-  mapping source samples and raw-row aggregate summaries.
-
-### Key Relationships
-```text
-units (1) ←--→ (∞) measurement_types ←--→ (∞) measurements
-                                            ↑
-uploaded_files (1) ←--→ (∞) measurements
-```
-
-## Development Workflow
-
-### Frozen Baseline and Append-only Migrations
-
-New installs build from `backend/alembic/versions/0001_pre_user_baseline.py`, revision
-`pre_user_20260827_01`, which replays `backend/alembic/baseline/schema.sql` and
-`structural_rows.sql` — the schema beta was running when the baseline froze on
-2026-08-27, including the audit partitions, functions, triggers, and column-list
-foreign keys that SQLAlchemy cannot emit. Those two files are hash-pinned by
-`tests/test_schema_baseline.py` and are never edited.
-
-Every schema change since is a new revision that revises the current head and keeps
-existing rows valid. Downgrading the baseline is refused. Policy and rules:
-`docs/pre-v0-1-migration-policy.md`.
-
-### Adding New Models
-
-1. **Create model** with comprehensive docstring
-2. **Generate the revision**: `uv run alembic revision --autogenerate -m "..."`, then read
-   and trim it; add `op.execute` for functions, triggers, or partitions
-3. **Apply it**: `uv run alembic upgrade head` (or `make dev-db-rebuild` for a clean local state)
-4. **Verify**: `alembic check` reports no drift; `make ci-integration` replays the frozen
-   baseline through every revision
-5. **Rebuild docs**: `make html` (or let CI/CD handle it)
-
-### Documentation Best Practices
-
-- **Always include examples** in class docstrings
-- **Document the "why"** not just the "what" 
-- **Use standard Sphinx formats** for consistency
-- **Include usage patterns** for complex relationships
-- **Update docstrings when models change**
-
-## Quick Commands
-
-```bash
-# Build documentation
-cd backend/docs/sphinx && make html
-
-# Run migrations
-cd backend && uv run alembic upgrade head
-
-# Rebuild the guarded disposable development database from the repository root
-make dev-db-rebuild
-
-# Check current schema
-psql $DATABASE_URL -c "\dt"
-
-# View recent migrations
-cd backend && uv run alembic history
-```
-
-For detailed model documentation, see the generated Sphinx docs at `backend/docs/sphinx/_build/html/index.html` after running `make html`.
+1. Edit the models, then `uv run alembic revision --autogenerate -m "..."` from `backend/`
+   and read and trim the file. Functions, triggers and partitions go in `op.execute`.
+2. A new NOT NULL column ships with its backfill in the same revision.
+3. `uv run alembic upgrade head`, then `alembic check` must report no drift.
+4. `make ci-integration` replays the baseline through every revision on an empty database.
+5. Rebuild the docs (`make html`) if a model docstring changed.

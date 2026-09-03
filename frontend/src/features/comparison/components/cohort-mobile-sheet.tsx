@@ -23,18 +23,6 @@ interface CohortMobileSheetProps {
   onAddRuns: () => void;
 }
 
-/**
- * At 375, the cohort strip is a Sheet — but its colours stay on screen.
- *
- * Six chips is two wrapped rows on a phone, which is a third of the viewport spent on a
- * legend before a single panel is visible. Collapsing it costs nothing *only* if the
- * trigger still carries the slot colours: colour means the run here, so a trigger reading
- * "Cohort" alone would take the legend away and leave the panels unreadable.
- *
- * Add stays in the row beside it rather than inside the sheet: it is the primary action of
- * the screen at every width, and burying it one tap deeper on the width where the cohort
- * is hardest to see is the wrong way round.
- */
 export function CohortMobileSheet({
   runs,
   cap,

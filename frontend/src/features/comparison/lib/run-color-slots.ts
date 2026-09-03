@@ -1,31 +1,13 @@
 import { CHART_SLOT_COUNT, type ChartTheme } from '@/lib/chart-theme';
 
-/**
- * Per-run colour slots for a comparison (rule 4 of `lib/chart-rules.ts`).
- *
- * A run's colour has to hold still: the overlay, the small multiples, the
- * legend and the summary table are four views of the same comparison, and a
- * reader carries "Run B is the green one" between them. Colouring by position
- * in the filtered series array -- what shipped -- repainted every run whenever
- * the metric filter changed, and made every single-series small multiple slot
- * zero.
- *
- * A slot is a position in the chart, not an identity: it is assigned when a run
- * is selected and freed when it is deselected, so a fresh comparison of two runs
- * is always chart-1 and chart-2 rather than whatever the last session left.
- */
+// A run's slot holds still across the overlay, the panels, the legend and the table:
+// colouring by position in the filtered series array repainted every run when the metric
+// filter changed.
 
 /** More runs than slots wraps; the comparison cap is above the slot count. */
 export const RUN_COLOR_SLOT_COUNT = CHART_SLOT_COUNT;
 
-/**
- * The slot assignment for `runIds`, keeping what `previous` already gave a run
- * that is still selected and filling the gaps with the lowest free slot.
- *
- * Lowest free rather than next unused: deselecting the first of three runs frees
- * chart-1, and the next run selected should take it back rather than leave a
- * hole and reach for chart-4.
- */
+/** Slots for `runIds`: a still-selected run keeps its slot; gaps take the lowest free slot. */
 export function assignRunColorSlots(
   previous: ReadonlyMap<string, number>,
   runIds: readonly string[]
@@ -51,7 +33,6 @@ export function assignRunColorSlots(
   return assigned;
 }
 
-/** Whether two assignments would colour every run the same way. */
 export function sameRunColorSlots(
   left: ReadonlyMap<string, number>,
   right: ReadonlyMap<string, number>
@@ -63,12 +44,7 @@ export function sameRunColorSlots(
   return true;
 }
 
-/**
- * The colour a run is drawn in.
- *
- * A run the map has never heard of -- one the server returned that the view has
- * not assigned yet -- falls to the first slot rather than to no colour at all.
- */
+/** The run's colour; an unassigned run falls to the first slot rather than no colour. */
 export function runColor(
   theme: ChartTheme,
   slots: ReadonlyMap<string, number>,
@@ -78,14 +54,7 @@ export function runColor(
   return theme.series[slot % theme.series.length];
 }
 
-/**
- * Whether a run's line is drawn dashed.
- *
- * A cohort holds twelve runs and the palette holds eight slots, so runs 7–12 reuse the
- * eight colours. A repeated colour has to be told apart by something, and line style is
- * the one channel a chart has left once colour means the run: 1.5px dashed 6 3, with the
- * dash stated on the run's own chip because it is not readable from a 12×3 swatch.
- */
+/** Runs 7–12 reuse the eight colours and are drawn dashed so a repeated colour is distinguishable. */
 export function runSlotIsDashed(slot: number): boolean {
   return slot >= RUN_COLOR_SLOT_COUNT;
 }

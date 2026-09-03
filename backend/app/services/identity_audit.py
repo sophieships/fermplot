@@ -1,16 +1,7 @@
 """Audit rows for identity events: who was let in, by whom, and what changed.
 
-The data audit trail already records every measurement and curation write. Until
-now nothing recorded the decisions that decide *who may make those writes* — an
-approved access request, an issued invite, a password set through one, an
-account deactivated. For a product whose pitch includes the audit chain, "who
-let this user in" is exactly the event that belongs in it.
-
-Every helper here stages one ``audit_logs`` row through ``log_event`` in the
-caller's transaction, before the caller commits, so that under ``AUDIT_STRICT``
-an unauditable identity change is rolled back together with its audit failure.
-All rows are global (``workspace_id`` is null): accounts and sign-up requests are
-not owned by a workspace, even when approval creates one.
+Each helper stages one global (``workspace_id`` null) ``audit_logs`` row through
+``log_event`` in the caller's transaction, before the caller commits.
 """
 
 from __future__ import annotations
@@ -44,16 +35,7 @@ def record_user_created(
     platform_roles: list[str],
     via: str,
 ) -> None:
-    """Record a new account.
-
-    Args:
-        db: The caller's session; the row is staged, not committed.
-        ctx: Actor and request metadata.
-        user: The account just flushed.
-        platform_roles: Platform roles granted at creation.
-        via: ``"admin_create"`` or ``"access_request_approval"`` — the path
-            that created it.
-    """
+    """Record a new account; ``via`` is ``"admin_create"`` or ``"access_request_approval"``."""
     log_event(
         db,
         ctx=ctx,
@@ -134,16 +116,7 @@ def record_membership_changed(
     workspace_id: UUID,
     role: str | None,
 ) -> None:
-    """Record a workspace membership granted, re-roled, or revoked for an account.
-
-    Args:
-        db: The caller's session.
-        ctx: Actor and request metadata.
-        user: The account whose membership changed.
-        event: ``"membership_assigned"`` or ``"membership_revoked"``.
-        workspace_id: The workspace concerned.
-        role: The role granted, or ``None`` for a revocation.
-    """
+    """Record a membership_assigned or membership_revoked event; ``role`` is None when revoking."""
     log_event(
         db,
         ctx=ctx,
@@ -161,15 +134,7 @@ def record_access_request_decided(
     *,
     details: dict[str, Any] | None = None,
 ) -> None:
-    """Record an approval or a decline of a sign-up request.
-
-    Args:
-        db: The caller's session.
-        ctx: Actor and request metadata — the deciding administrator.
-        request: The request after ``_claim_pending`` set its status.
-        details: What approval created (user, workspace, grants); ``None``
-            for a decline.
-    """
+    """Record an approval or a decline of a sign-up request; ``details`` is None for a decline."""
     log_event(
         db,
         ctx=ctx,

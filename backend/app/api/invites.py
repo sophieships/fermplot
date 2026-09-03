@@ -13,8 +13,7 @@ from app.services.access_requests import IssuedInvite
 def queue_invite_email(background_tasks: BackgroundTasks, user: User, invite: IssuedInvite) -> None:
     """Send the invite after the response, so a slow mail hop never holds it.
 
-    Only plain values are captured: the task runs after the request's session
-    is closed, so it must not touch the ORM row.
+    Only plain values are captured: the task runs after the session is closed.
     """
     subject, text = mail.invite_message(
         display_name=user.display_name,

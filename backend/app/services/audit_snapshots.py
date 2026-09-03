@@ -374,8 +374,6 @@ def worker_failure_snapshot(
 ) -> WorkerFailureSnapshot:
     """Build the canonical worker failure payload for an ingestion job."""
     return {
-        # A coded refusal names itself, so an operator can tell a deliberate stop
-        # from a crash without parsing the message.
         "code": exc.code if isinstance(exc, CodedCurationError) else "ingestion_worker_failed",
         "error_type": type(exc).__name__,
         "message": str(exc),

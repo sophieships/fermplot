@@ -103,7 +103,6 @@ def test_run_data_metric_selector_matrix(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Selectors trim, deduplicate, match exactly, and never reorder the response."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -168,7 +167,6 @@ def test_run_data_window_validation_and_inclusive_boundaries(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Finite closed bounds filter in PostgreSQL before counts and downsampling."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -213,7 +211,6 @@ def test_run_data_filters_preserve_quality_workspace_and_empty_shape(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """New filters preserve quality semantics, generic 404s, and the empty contract."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")

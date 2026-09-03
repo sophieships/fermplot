@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.services.quality_rules import validate_rule_configs
 
-# Shared type for measurement categories
 MeasurementCategoryType = Literal["process_variable", "offline_assay", "calculated", "derived"]
 
 

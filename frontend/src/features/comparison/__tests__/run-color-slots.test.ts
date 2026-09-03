@@ -23,8 +23,6 @@ describe('assignRunColorSlots', () => {
     ]);
   });
 
-  // The rule the whole map exists for: deselecting one run must not repaint the
-  // others, which is what colouring by array position did.
   it('leaves the surviving runs their colours when one is deselected', () => {
     const three = assignRunColorSlots(new Map(), [RUN_A, RUN_B, RUN_C]);
     const two = assignRunColorSlots(three, [RUN_A, RUN_C]);
@@ -117,7 +115,6 @@ function panelsFor(runIds: string[], slots: ReadonlyMap<string, number>) {
   });
 }
 
-/** The colour of every line ECharts was told to draw, in series order. */
 function seriesColors(option: ReturnType<typeof buildMetricPanelOption>): string[] {
   return (option.series as Array<{ itemStyle?: { color?: string } }>)
     .map((entry) => entry.itemStyle?.color)
@@ -151,9 +148,6 @@ describe('comparison colours follow the run, not the panel', () => {
     expect(seriesColors(option)).toEqual([TEST_CHART_THEME.series[0], TEST_CHART_THEME.series[1]]);
   });
 
-  // The bug this replaces: colour came from the position of a series in the *filtered*
-  // array, so removing one run repainted the rest and a single-series panel was always
-  // slot zero.
   it('keeps a run its colour when the cohort in front of it shrinks', () => {
     const [both] = panelsFor([RUN_A, RUN_B], slots);
     const survivors = assignRunColorSlots(slots, [RUN_B]);
@@ -171,8 +165,6 @@ describe('runSlotIsDashed', () => {
     expect([0, 7].map(runSlotIsDashed)).toEqual([false, false]);
   });
 
-  // Twelve runs share eight colours, so the ninth reuses the first — and a repeated
-  // colour has to be told apart by something the chip can also state.
   it('dashes the runs that are reusing a colour', () => {
     expect([8, 11].map(runSlotIsDashed)).toEqual([true, true]);
   });

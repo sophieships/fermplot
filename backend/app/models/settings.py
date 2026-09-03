@@ -8,20 +8,11 @@ from app.models.base import Base
 
 
 class SystemSetting(Base):
-    """Key-value store for system-wide configuration settings.
-
-    Stores application configuration that can be modified by administrators
-    without code changes. Settings are stored as JSONB to support complex
-    values (objects, arrays, etc.).
-
-    Common settings:
-        - default_timezone: Default timezone for data without timezone info
-        - upload_max_size: Maximum file upload size in bytes
-        - retention_days: Data retention period
+    """Key-value store for administrator-editable system-wide configuration settings.
 
     Attributes:
         key: Unique setting identifier (e.g., 'default_timezone').
-        value: Setting value as JSONB (can be string, number, object, array).
+        value: Setting value as JSONB.
         description: Human-readable description of the setting.
         updated_at: Timestamp of last modification.
     """

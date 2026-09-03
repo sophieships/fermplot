@@ -13,22 +13,13 @@ import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 interface ArchivedRunBannerProps {
   run: RunDetail;
-  /** Called with the server's run once it is no longer archived. */
   onRestored: (run: RunDetail) => void;
-  /** The role on the active workspace, or undefined while it is unresolved. */
   workspaceRole: string | undefined;
 }
 
-/**
- * The only route back out of the archive.
- *
- * Restoring is an ordinary PATCH — `archived` is not a status the PATCH route accepts
- * (`backend/app/schemas/runs.py:33-38`), so the run has to be returned to a live one, and
- * the client picks which. `archive_run` overwrites `status` in place (`runs.py:1291`) and
- * the previous value survives only in the audit `before` payload, so there is nothing to
- * restore it to; `completed` is a choice, not a recovery. The button says so rather than
- * letting the user discover it from the badge afterwards.
- */
+// `archived` is not a status the PATCH route accepts (`backend/app/schemas/runs.py`), and
+// `archive_run` overwrites `status` in place, so there is no previous value to restore;
+// `completed` is a choice.
 export function ArchivedRunBanner({ run, onRestored, workspaceRole }: ArchivedRunBannerProps) {
   const [restoring, setRestoring] = useState(false);
   const canRestore = permitsWorkspaceWrite(workspaceRole, 'scientist');

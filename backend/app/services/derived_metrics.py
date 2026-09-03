@@ -47,46 +47,22 @@ def value_unit(
     *,
     analysis_run_id: UUID | None = None,
 ) -> str | None:
-    """Label the unit of a derived metric's own value, or ``None`` when unknowable.
+    """Compose a derived metric's display unit from the parent run's selected-variable snapshot.
 
-    A derived-metric row stores a bare number. The units of the series it was computed
-    from live on the parent analysis run's ``selected_variables`` snapshot, which each
-    analysis method keys by the role it consumed (``analysis_methods.py``, the
-    ``selected_variables=`` argument of each ``AnalysisMethodResult``), merged per run in
-    ``AnalysisService._run_analysis``. The metrics list alone cannot label its own numbers.
-
-    The label describes the *computed* value, which is not the source variable's unit: a
-    growth rate calculated from a ``g/L`` biomass series is a per-hour slope, not ``g/L``.
-    This composes display labels from units the ingest already recorded and never converts
-    a value, so it is not a second unit framework (``docs/contracts/metric-identity.md``,
-    "Unit normalization").
-
-    Args:
-        result_type: The metric's analysis output type.
-        selected_variables: The parent analysis run's selected-variable snapshot.
-        analysis_run_id: The run that snapshot came from, named in a damage warning.
+    Labels only; never converts a value (``docs/contracts/metric-identity.md``).
 
     Returns:
-        ``"1/h"`` for a growth rate, whatever the run recorded. For the composed types a
-        display unit, or ``None`` when the run recorded no unit for any role the label
-        composes from. ``None`` for a result type with no scalar value, and for a scalar
-        result type this function has no rule for.
+        ``"1/h"`` for a growth rate; a composed unit for productivity and yield;
+        ``None`` when a needed role has no unit or the type has no scalar value.
     """
     context = {"analysis_run_id": str(analysis_run_id) if analysis_run_id else None}
     if result_type == "growth_rate":
-        # The slope of ln(biomass) against time (`app/core/calculations.py`,
-        # `calculate_growth_rate`), and analysis reads time from `Measurement.time_hours`
-        # (`app/services/analysis_results.py`, `_group_measurements_by_variable`). Per-hour
-        # whatever the biomass unit is, so this branch never consults the snapshot.
+        # Slope of ln(biomass) against hours: per-hour whatever the biomass unit is.
         return "1/h"
     if result_type == "productivity":
-        # product_formed / elapsed_time_hours (`app/core/calculations.py`,
-        # `calculate_productivity`).
         product = _role_unit(selected_variables, "product", result_type=result_type, **context)
         return f"{product}/h" if product else None
     if result_type == "yield":
-        # product_formed / substrate_consumed (`app/core/calculations.py`,
-        # `calculate_yield`).
         product = _role_unit(selected_variables, "product", result_type=result_type, **context)
         substrate = _role_unit(
             selected_variables, "substrate", result_type=result_type, **context
@@ -95,16 +71,10 @@ def value_unit(
             return None
         return f"{product}/{_as_denominator(substrate)}"
     if result_type in PRIMARY_NUMERIC_KEYS:
-        # The branches above and PRIMARY_NUMERIC_KEYS enumerate the same scalar result
-        # types. A new scalar that reaches here would render as an unlabelled number, so
-        # the drift is reported rather than absorbed.
         logger.warning(
             "No unit rule for scalar result type",
             extra={"result_type": result_type},
         )
-    # Everything else — today only `peaks`, which is series-only and records no selected
-    # variable at all (`app/services/analysis_methods.py`, PeakMethod) — has no scalar
-    # value for a unit to describe.
     return None
 
 
@@ -115,16 +85,11 @@ def _role_unit(
     result_type: str,
     analysis_run_id: str | None,
 ) -> str | None:
-    # Silent: every list-read path that produces a non-Mapping snapshot has already been
-    # reported by `_SelectedVariablesCache._load`. The recompute endpoint skips that cache
-    # (it holds its own run), but it also just wrote the snapshot it is passing.
+    # No warning here: `_SelectedVariablesCache._load` already reported a non-Mapping snapshot.
     if not isinstance(selected_variables, Mapping):
         return None
     context = {"role": role, "result_type": result_type, "analysis_run_id": analysis_run_id}
     if role not in selected_variables:
-        # A method records the role it consumed on the same return that emits the result
-        # spec (`analysis_methods.py`, YieldMethod/ProductivityMethod), so a metric of this
-        # type whose run never named the role is damaged lineage, not a missing unit.
         logger.warning(
             "Analysis run has no %s variable for a %s metric",
             role,
@@ -134,8 +99,6 @@ def _role_unit(
         return None
     snapshot = selected_variables.get(role)
     if not isinstance(snapshot, Mapping):
-        # `analysis_variable_snapshot` always writes an object, so this is the same damage
-        # class as a non-object run snapshot rather than a variable without a unit.
         logger.warning(
             "Selected-variable snapshot for role %s is not an object",
             role,
@@ -143,8 +106,6 @@ def _role_unit(
         )
         return None
     unit = snapshot.get("unit")
-    # `AnalysisVariableSnapshot.unit` is `str | None`, so a null or blank one is an honest
-    # "the ingest recorded none", not a failure.
     if not isinstance(unit, str) or not unit.strip():
         return None
     return unit.strip()
@@ -153,15 +114,8 @@ def _role_unit(
 class _SelectedVariablesCache:
     """Resolve each metric's parent analysis-run variable snapshot at most once.
 
-    Every metric a recompute writes shares one analysis run, so the rows a later list read
-    returns normally do too and the per-row lookup collapses to a single fetch. (Recompute
-    itself never comes through here: it already holds the run it produced.)
-
-    The id is the metric row's own ``analysis_run_id`` FK and only a unit label is read
-    from it, so this deliberately does not re-scope by workspace: a derived metric whose
-    analysis run crosses runs or workspaces is rejected in the database by
-    ``fermplot_check_derived_metric_workspace`` (defined in the frozen baseline,
-    ``alembic/baseline/schema.sql``, until a later revision replaces it).
+    Not re-scoped by workspace: ``fermplot_check_derived_metric_workspace``
+    (``alembic/baseline/schema.sql``) already rejects a cross-workspace analysis run.
     """
 
     def __init__(self, db: Session):
@@ -170,9 +124,6 @@ class _SelectedVariablesCache:
 
     def get(self, analysis_run_id: UUID | None) -> Mapping[str, object] | None:
         """Return the selected-variable snapshot for one analysis run, if it has one."""
-        # Deleting an analysis run would null the FK (`ondelete="SET NULL"`), so a null id
-        # is an orphaned metric — nothing to report, and nothing this app can produce
-        # either: analysis runs are never deleted, only written.
         if analysis_run_id is None:
             return None
         if analysis_run_id not in self._by_analysis_run_id:
@@ -182,9 +133,6 @@ class _SelectedVariablesCache:
     def _load(self, analysis_run_id: UUID) -> Mapping[str, object] | None:
         analysis_run = self._db.get(AnalysisRun, analysis_run_id)
         if analysis_run is None:
-            # Nothing in the app deletes an analysis run, and a delete would null this FK
-            # rather than leave it dangling, so a non-null id with no row is referential
-            # damage — not "this metric has no unit". Degrade to unlabelled, but say so.
             logger.warning(
                 "Derived metric references a missing analysis run",
                 extra={"analysis_run_id": str(analysis_run_id)},
@@ -192,9 +140,6 @@ class _SelectedVariablesCache:
             return None
         snapshot = analysis_run.selected_variables
         if snapshot is None:
-            # `AnalysisService._persist` is the only writer and always stores an object —
-            # `{}` when no method matched a role — so a NULL is a run this service did not
-            # write, and every unit on it is silently lost.
             logger.warning(
                 "Analysis run recorded no selected_variables snapshot",
                 extra={"analysis_run_id": str(analysis_run_id)},
@@ -213,10 +158,7 @@ class _SelectedVariablesCache:
 
 
 def _as_denominator(unit: str) -> str:
-    # Division is left-associative, so an unparenthesised g/L/g/L keeps dividing —
-    # ((g/L)/g)/L, i.e. 1/L² — where the ratio means g/L/(g/L). Only `/`, a space and `*`
-    # are treated as compound, so a unit written with `·` or `^` would still slip through
-    # bare; the units this codebase records use `/`.
+    # Unparenthesised g/L/g/L parses as ((g/L)/g)/L; `/`, space and `*` mark a compound unit.
     return f"({unit})" if any(token in unit for token in ("/", " ", "*")) else unit
 
 
@@ -229,8 +171,7 @@ class DerivedMetricRead:
     current_lineage_hash: str
     requested_quality_filter: tuple[str, ...]
     computed_quality_filter: tuple[str, ...] | None
-    # Required, not defaulted: a read path that forgets to resolve a unit would otherwise be
-    # indistinguishable from one that resolved it to "unknown". `None` has to be written.
+    # No default: a read path that forgets to resolve a unit must fail, not read as unknown.
     unit: str | None
 
 
@@ -406,8 +347,6 @@ class DerivedMetricService:
     ) -> list[DerivedMetric]:
         """Append DerivedMetric rows for each persisted analysis result."""
         if analysis_run.run_id is None:
-            # Run-less analysis runs have nothing to materialize; retry exhaustion
-            # below re-raises instead of returning this empty result.
             return []
         if not commit:
             return self._materialize_with_savepoints(
@@ -437,7 +376,6 @@ class DerivedMetricService:
                     )
                 return metrics
             except IntegrityError:
-                # Fail loudly on a non-Session db instead of silently skipping rollback.
                 if not hasattr(db, "rollback"):
                     raise TypeError(
                         f"materialize_analysis_run requires a Session-like db with "
@@ -446,7 +384,6 @@ class DerivedMetricService:
                 db.rollback()
                 if attempt == max_attempts:
                     raise
-        # Unreachable: the loop always returns or re-raises on the final attempt.
         raise AssertionError("materialize_analysis_run retry loop exited without result")
 
     def _materialize_with_savepoints(

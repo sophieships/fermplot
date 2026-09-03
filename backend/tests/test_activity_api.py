@@ -29,14 +29,12 @@ from app.main import app
 from app.models.domain import DataSource, IngestionJob, Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 
-# A day the fixture owns outright, far from any seeded demo activity.
 BUSY_DAY = datetime(2026, 5, 14, tzinfo=timezone.utc)
 QUIET_DAY = BUSY_DAY + timedelta(days=1)
 # Above the 200-row page cap the dashboard used to bucket client-side (#534).
 BUSY_DAY_RUNS = 205
 BUSY_DAY_JOBS = 203
-# A deliberately different figure for the neighbouring workspace, so a leak shows up as
-# a wrong number rather than a plausible one.
+# A different figure for the neighbouring workspace, so a leak shows as a wrong number.
 COMPANY_BUSY_RUNS = 17
 
 
@@ -99,7 +97,6 @@ def test_window_wider_than_the_cap_is_rejected():
         _resolve_window(since, until)
 
     assert error.value.status_code == 422
-    # One day narrower is the widest window that is still served.
     assert _resolve_window(since + timedelta(days=1), until)[1] == until
 
 
@@ -152,8 +149,6 @@ def _seed_activity_rows(database_url: str) -> None:
                     )
                     for index in range(busy_runs)
                 ]
-                # Newest first, an archived run, and a quiet day: the three shapes the
-                # client-side bucketing got wrong.
                 runs.append(
                     Run(
                         id=uuid4(),
@@ -203,7 +198,6 @@ def test_activity_counts_a_whole_day_server_side_and_stays_workspace_local(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A day busier than one page must report its real count, not the page size."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     _seed_activity_rows(guarded_database.database_url)
@@ -223,14 +217,11 @@ def test_activity_counts_a_whole_day_server_side_and_stays_workspace_local(
                 BUSY_DAY.date().isoformat(),
                 QUIET_DAY.date().isoformat(),
             ]
-            # 205, not the 200 a single page could carry, and the archived run is out.
             assert response.days[0].runs == BUSY_DAY_RUNS
             assert response.days[0].ingestions == BUSY_DAY_JOBS
-            # The older day is not starved by a newest-first page either.
             assert response.days[1].runs == 1
             assert response.days[1].ingestions == 0
 
-            # A window with nothing in it is still dense, and zero-filled.
             empty = get_activity(
                 request=MagicMock(spec=Request),
                 since=BUSY_DAY - timedelta(days=3),
@@ -240,7 +231,6 @@ def test_activity_counts_a_whole_day_server_side_and_stays_workspace_local(
             )
             assert [(day.runs, day.ingestions) for day in empty.days] == [(0, 0)] * 3
 
-            # The other workspace's identical fixture never leaks into this one.
             company = get_activity(
                 request=MagicMock(spec=Request),
                 since=BUSY_DAY,

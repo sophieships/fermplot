@@ -17,11 +17,7 @@ const NullableDiscoveryNumberSchema = z
   .optional()
   .transform((value) => value ?? null);
 
-/**
- * The columns `GET /runs` will order by, mirroring the server's allowlist
- * (`backend/app/schemas/runs.py`, `RunSortField`). Anything else is a 422 there, so the
- * URL is parsed through this before it can reach a request.
- */
+/** Mirrors the server allowlist (`RunSortField`, `backend/app/schemas/runs.py`); anything else is a 422. */
 export const RunSortFieldSchema = z.enum([
   'name',
   'status',
@@ -68,30 +64,14 @@ export const RunSummarySchema = z.object({
     .nullable()
     .optional()
     .transform((value) => value ?? null),
-  // Elapsed hours, from the run's absolute timestamps when it has them and otherwise from
-  // the extent of its curated relative time axis. Null when neither is known.
-  //
-  // Left optional rather than normalised to null like `seed` and `tags` above: those are
-  // read as filter values, where undefined and null behave differently, while this is
-  // display-only. Optional also keeps the type tolerant of a server that predates the
-  // field, which every fixture and every deployed backend older than this release is.
+  // Optional, not normalised to null like `seed`: display-only, and fixtures and older
+  // servers omit it.
   duration_hours: z.number().nonnegative().finite().nullable().optional(),
 });
 
 /**
- * One run's detail response.
- *
- * The metadata bag arrives as `metadata`, not `run_metadata`: the server field is
- * `RunDetail.run_metadata` with `alias="metadata"` (`backend/app/schemas/runs.py:85`) and
- * FastAPI serializes response models by alias, so `run_metadata` is a name that only ever
- * exists on the server side of the wire. Reading it here left every consumer with
- * `undefined` -- the Overview tab's corpus Details block and its raw Metadata card both
- * rendered nothing at all (#539).
- *
- * The wire key is read and re-exposed under the internal name the UI already uses rather
- * than renamed through every consumer, so `metadata` stays the one place the alias is
- * known. `RunSummary` needs none of this: the list response carries the corpus fields as
- * real, unaliased columns.
+ * The wire key is `metadata`: `RunDetail.run_metadata` carries `alias="metadata"` and FastAPI
+ * serializes by alias, so reading `run_metadata` here yields `undefined` (#539).
  */
 export const RunDetailSchema = z
   .object({
@@ -110,40 +90,24 @@ export const RunDetailSchema = z
   })
   .transform(({ metadata, ...run }) => ({ ...run, run_metadata: metadata ?? null }));
 
-/**
- * The statuses a run PATCH may set.
- *
- * Mirrors `RunPatchStatus` (`backend/app/schemas/runs.py:38`), which deliberately omits
- * `archived`: archiving is the admin-gated DELETE, and restoring an archived run is an
- * ordinary PATCH back to one of these. Written as its own enum rather than reusing
- * `RunStatus`, because the two vocabularies are not the same set — `RunStatus` is every
- * status a run may *carry*, this is only the subset a PATCH may *set*.
- */
+/** Mirrors `RunPatchStatus` (`backend/app/schemas/runs.py`): `archived` is set by DELETE, not PATCH. */
 export const RunPatchStatusSchema = z.enum(['draft', 'running', 'completed']);
 
 /**
- * The run PATCH body, mirroring `RunUpdate` (`backend/app/schemas/runs.py:86-119`).
- *
- * `.strict()` mirrors the server's `extra: "forbid"`, and the refinement mirrors its
- * `_require_one_field` validator. `description` accepts `null` because that is how the
- * server is told to clear it — an empty string would come back as `""` and fail
- * `RunDetailSchema`'s `min(1)`.
+ * Mirrors `RunUpdate` (`backend/app/schemas/runs.py`). `description: null` clears the field;
+ * `""` would come back and fail `RunDetailSchema`'s `min(1)`.
  */
 export const RunUpdateSchema = z
   .object({
-    // Trim first, then measure: `runsAPI.update` sends the PARSED body, so the string the
-    // server applies `Field(max_length=255)` to is the trimmed one, not what was typed.
-    // Measuring before the trim would reject a 255-character name padded with spaces that
-    // the server would have accepted.
+    // Trim before measuring: the parsed body is what is sent, and the server applies
+    // `max_length=255` to the trimmed string.
     name: z.string().trim().max(255).min(1).optional(),
     description: z.string().min(1).nullable().optional(),
     status: RunPatchStatusSchema.optional(),
   })
   .strict()
-  // `Object.values`, not `Object.keys`: zod keeps an explicitly-present-but-undefined key
-  // in its output, while `JSON.stringify` drops it. Counting keys would pass
-  // `{ name: undefined }` — a natural shape for an edit form — and then PATCH the literal
-  // `{}` the server rejects.
+  // `Object.values`, not `Object.keys`: zod keeps an explicitly-undefined key and
+  // `JSON.stringify` drops it, so `{ name: undefined }` would PATCH `{}`.
   .refine((body) => Object.values(body).some((value) => value !== undefined), {
     message: 'at least one run field must be provided',
   });
@@ -155,18 +119,11 @@ export const RunListResponseSchema = z.object({
   offset: z.number().int().nonnegative(),
 });
 
-/**
- * How a metric column reduces a run's series to one figure.
- *
- * `last` is the value at the largest curated time -- the run's endpoint, which is what a
- * titer column is asked for -- not the largest value.
- */
+/** `last` is the value at the largest curated time, not the largest value. */
 export const RunSummaryAggregationSchema = z.enum(['last', 'mean', 'min', 'max']);
 
-/** The cap the summary route enforces; the list asks for one page at a time. */
+// Both mirror the summary route's caps; a larger request is a 422.
 export const MAX_SUMMARY_RUNS = 50;
-
-/** How many metric columns one request may carry. Each is a grouped scan server-side. */
 export const MAX_SUMMARY_COLUMNS = 6;
 
 export const RunSummaryQualitySchema = z.object({
@@ -210,7 +167,7 @@ export const RunSummaryColumnSchema = z.object({
   code: z.string().min(1),
   name: z.string().min(1),
   aggregation: RunSummaryAggregationSchema,
-  // Null when the runs on the page disagree, which the header must not paper over.
+  // Null when the runs on the page disagree on the unit.
   unit: z.string().min(1).nullable().optional(),
 });
 
@@ -223,8 +180,7 @@ export const RunSummaryMetricSchema = z.object({
 export const RunSummaryResponseSchema = z.object({
   sparkline_metric: RunSummaryMetricSchema.nullable().optional(),
   columns: z.array(RunSummaryColumnSchema).default([]),
-  // Runs the caller cannot see are absent rather than errors, so this can be shorter
-  // than the id list that was sent.
+  // Runs the caller cannot see are omitted, so this can be shorter than the ids sent.
   runs: z.array(RunSummaryEntrySchema).default([]),
 });
 
@@ -323,8 +279,7 @@ export const RunComparisonSeriesSchema = z
     unit: z.string().min(1).nullable().optional(),
     points: z.array(RunComparisonPointSchema),
     point_count: z.number().int().nonnegative(),
-    // Optional: a server predating the per-variable downsampling work sends no
-    // original count, and its responses must keep parsing.
+    // Optional: servers predating per-variable downsampling send none.
     original_point_count: z.number().int().nonnegative().optional(),
     downsampled: z.boolean(),
   })
@@ -552,12 +507,8 @@ export const RunEventsResponseSchema = z.object({
 });
 
 /**
- * One phase of a run, as `GET /runs/{id}/phases` returns it.
- *
- * A phase is an interval, and it may be anchored either way round: `start_time_hours` for
- * a run curated as elapsed hours, `start_ts_utc` for one curated by wall clock. Both are
- * optional on the wire, and the reader of this schema is expected to fall back
- * (`backend/app/schemas/runs.py`, `ProcessPhaseRead`).
+ * Anchored by `start_time_hours` (elapsed) or `start_ts_utc` (wall clock); both are optional
+ * on the wire and readers fall back between them (`ProcessPhaseRead`).
  */
 export const ProcessPhaseSchema = z.object({
   id: z.string().min(1),
@@ -576,7 +527,6 @@ export const ProcessPhaseListResponseSchema = z.object({
   total: z.number().int().nonnegative(),
 });
 
-// Type exports
 export type RunSummary = z.infer<typeof RunSummarySchema>;
 export type RunSummaryAggregation = z.infer<typeof RunSummaryAggregationSchema>;
 export type RunSummaryQuality = z.infer<typeof RunSummaryQualitySchema>;

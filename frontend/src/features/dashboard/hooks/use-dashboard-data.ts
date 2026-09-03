@@ -7,19 +7,14 @@ import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-// Every query key below embeds scopeKey (`${principal.id}:${active_workspace.id}`) so a
-// workspace switch cannot serve the previous workspace's cached runs or ingestions.
+// Every query key embeds scopeKey so a workspace switch cannot serve the previous workspace's cache.
 
-/** Rows pulled from each source before the feed merges and re-caps them (MAX_ITEMS). */
 export const ACTIVITY_SOURCE_LIMIT = 10;
 
-/** Window the "ingestions, last N days" KPI counts over. */
 export const STATS_WINDOW_DAYS = 7;
 
-/** Window the usage chart plots. */
 export const USAGE_WINDOW_DAYS = 14;
 
-/** The `days` UTC calendar days ending on `now`, oldest first, as `YYYY-MM-DD`. */
 export function utcDayKeys(now: Date, days: number): string[] {
   const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   return Array.from({ length: days }, (_, index) =>
@@ -27,22 +22,15 @@ export function utcDayKeys(now: Date, days: number): string[] {
   );
 }
 
-/**
- * Midnight UTC on the oldest of `dayKeys`. Because `utcDayKeys` aligns to whole UTC days,
- * this string — and therefore the react-query key holding it — changes only once a day.
- */
+/** Midnight UTC on the oldest of `dayKeys`; changes once a day, so the query key holding it does too. */
 export function windowStart(dayKeys: string[]): string {
   return `${dayKeys[0]}T00:00:00Z`;
 }
 
-// isPending rather than isLoading throughout: a query with no cached data that cannot run
-// (offline, so react-query pauses it) reports isLoading false, and the widgets would then
-// render their success branch and tell the user the workspace is empty.
+// isPending, not isLoading: a paused (offline) query reports isLoading false with data still
+// undefined, and the widgets would render their success branch and call the workspace empty.
 
-/**
- * Unfiltered run facets for the active workspace. Exported so the analytics breakdown
- * shares this cache entry with the runs KPI instead of repeating the request.
- */
+/** Exported so the analytics breakdown shares this cache entry with the runs KPI. */
 export function useWorkspaceRunFacets() {
   const { scopeKey } = useCurrentUser();
 
@@ -52,7 +40,6 @@ export function useWorkspaceRunFacets() {
   });
 }
 
-/** The three dashboard KPIs: runs, completed runs, and recent ingestions. */
 export function useDashboardStats() {
   const { scopeKey } = useCurrentUser();
   const since = windowStart(utcDayKeys(new Date(), STATS_WINDOW_DAYS));
@@ -81,7 +68,6 @@ export function useDashboardStats() {
   };
 }
 
-/** Newest rows from each activity source, left unmerged for the widget to interleave. */
 export function useDashboardActivity() {
   const { scopeKey } = useCurrentUser();
 
@@ -111,13 +97,7 @@ export function useDashboardActivity() {
   };
 }
 
-/**
- * Daily run and ingestion counts for the usage chart.
- *
- * The counts are aggregated by `GET /api/activity`, not bucketed here. Sampling the two
- * newest-first list endpoints at their 200-row page cap clipped a busy day at exactly 200
- * and left the days behind it empty (#534); a GROUP BY per source has no such ceiling.
- */
+/** Daily counts from `GET /api/activity`: sampling the 200-row list pages clipped a busy day at 200 (#534). */
 export function useDashboardUsage() {
   const { scopeKey } = useCurrentUser();
   const since = windowStart(utcDayKeys(new Date(), USAGE_WINDOW_DAYS));
@@ -128,7 +108,6 @@ export function useDashboardUsage() {
   });
 
   return {
-    // Already dense and zero-filled, ending on today: the chart plots it as it arrives.
     buckets: activity.data?.days ?? [],
     isLoading: activity.isPending,
     isError: activity.isError,

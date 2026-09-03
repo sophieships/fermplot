@@ -4,8 +4,7 @@ Revision ID: ingestion_job_leases_20260829_01
 Revises: run_data_revision_20260829_01
 Create Date: 2026-08-29
 
-The downgrade exists for disposable migration tests. A durable database is
-recovered from backup rather than rolled back through schema history.
+The downgrade exists for disposable migration tests, not for durable databases.
 """
 
 from alembic import op

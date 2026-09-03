@@ -66,7 +66,6 @@ def _fixture_value(value):
     ids=[case["name"] for case in _BOUNDED_SELECTION_CASES],
 )
 def test_bounded_selection_contract_fixture_matches_downsample_series(case):
-    """Every canonical fixture case retains its exact expected measurement IDs."""
     rows = _filtered_fixture_rows(case)
     times = [
         _MeasurementTime(row["time_hours"], row["measurement_id"])
@@ -107,7 +106,6 @@ def test_bounded_selection_contract_fixture_matches_downsample_series(case):
 
 
 def test_under_cap_series_is_returned_unchanged():
-    """A series at or below the cap keeps every sample and reports its size."""
     times = [0.0, 1.0, 2.0, 3.0]
     values = [10.0, 11.0, 12.0, 13.0]
 
@@ -119,7 +117,6 @@ def test_under_cap_series_is_returned_unchanged():
 
 
 def test_exactly_at_cap_is_returned_unchanged():
-    """The cap is inclusive: `len == max_points` is not decimated."""
     times = [float(i) for i in range(50)]
     values = [float(i) for i in range(50)]
 
@@ -131,7 +128,6 @@ def test_exactly_at_cap_is_returned_unchanged():
 
 
 def test_global_extrema_survive_decimation():
-    """The global minimum and maximum are never dropped."""
     times = [float(i) for i in range(1000)]
     values = [math.sin(i / 10) for i in range(1000)]
     values[371] = -99.0
@@ -147,7 +143,6 @@ def test_global_extrema_survive_decimation():
 
 
 def test_first_and_last_samples_survive():
-    """Series endpoints are pinned so the chart still spans the full run."""
     times = [float(i) for i in range(5000)]
     values = [float(i % 7) for i in range(5000)]
 
@@ -160,7 +155,6 @@ def test_first_and_last_samples_survive():
 
 
 def test_single_sample_spike_between_flat_regions_survives():
-    """A one-sample excursion — the DO crash case — is not decimated away."""
     values = [5.0] * 10_000
     values[6421] = 0.1
     times = [i * 0.01 for i in range(10_000)]
@@ -172,7 +166,6 @@ def test_single_sample_spike_between_flat_regions_survives():
 
 
 def test_output_is_sorted_and_within_cap():
-    """Output stays ascending and never exceeds the requested cap."""
     times = [float(i) for i in range(9_999)]
     values = [math.cos(i / 3) for i in range(9_999)]
 
@@ -185,7 +178,6 @@ def test_output_is_sorted_and_within_cap():
 
 
 def test_aggressive_cap_on_large_series():
-    """`max_points=10` over 100k samples still returns real, ordered samples."""
     times = [float(i) for i in range(100_000)]
     values = [float((i * 37) % 1000) for i in range(100_000)]
 
@@ -199,7 +191,6 @@ def test_aggressive_cap_on_large_series():
 
 
 def test_every_returned_point_is_a_real_sample():
-    """No returned value is interpolated or averaged."""
     times = [float(i) for i in range(2_000)]
     values = [float(i * i % 91) for i in range(2_000)]
 
@@ -211,7 +202,6 @@ def test_every_returned_point_is_a_real_sample():
 
 
 def test_missing_values_are_dropped_before_bucketing():
-    """NaN and None are removed rather than competing as bucket extrema."""
     times = [float(i) for i in range(600)]
     values: list[float | None] = [1.0] * 600
     values[100] = None
@@ -228,7 +218,6 @@ def test_missing_values_are_dropped_before_bucketing():
 
 
 def test_missing_values_shrink_the_series_below_the_cap():
-    """Dropping missing values can put a series under the cap entirely."""
     times = [0.0, 1.0, 2.0, 3.0]
     values = [1.0, None, float("nan"), 4.0]
 
@@ -240,7 +229,6 @@ def test_missing_values_shrink_the_series_below_the_cap():
 
 
 def test_max_points_below_two_is_rejected():
-    """A cap under two cannot even hold both endpoints."""
     with pytest.raises(ValueError, match="max_points must be at least 2"):
         downsample_series([0.0, 1.0], [1.0, 2.0], 1)
 
@@ -264,7 +252,6 @@ def test_infinite_values_match_sql_extrema_ordering():
 
 
 def test_non_finite_times_are_dropped_with_their_values():
-    """A sample with no usable position on the axis cannot be bucketed at all."""
     times = [0.0, float("inf"), float("nan"), 3.0]
     values = [1.0, 2.0, 3.0, 4.0]
 
@@ -276,7 +263,6 @@ def test_non_finite_times_are_dropped_with_their_values():
 
 
 def test_a_series_of_only_non_finite_samples_returns_nothing():
-    """Every sample being unusable is an empty series, not a crash."""
     kept_times, kept_values, original_count = downsample_series(
         [float("inf"), 1.0], [2.0, float("nan")], 2
     )

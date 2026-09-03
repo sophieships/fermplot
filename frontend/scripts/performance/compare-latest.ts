@@ -41,7 +41,6 @@ function loadLatestPerformanceData(): {
     .readdirSync(resultsDir)
     .filter((f) => f.endsWith('.json') && !f.includes('comparison'));
 
-  // Find latest main and error-boundaries files by modification time
   const mainFiles = files
     .filter((f) => f.includes('main'))
     .map((f) => ({ name: f, time: fs.statSync(path.join(resultsDir, f)).mtime }))
@@ -75,7 +74,6 @@ function loadLatestPerformanceData(): {
     fs.readFileSync(path.join(resultsDir, latestErrorBoundariesFile), 'utf8')
   );
 
-  // Handle both new format (with version) and legacy format (just array)
   const mainData = Array.isArray(mainFileData) ? mainFileData : mainFileData.results;
   const errorBoundariesData = Array.isArray(errorBoundariesFileData)
     ? errorBoundariesFileData
@@ -141,12 +139,10 @@ export function generateLatestComparison(): void {
     console.log(`   ⚠️  WARNING: No version information found in error-boundaries results`);
   }
 
-  // Enhanced verification warnings
   console.log('\n🔍 VERIFICATION CHECKS:');
   console.log('-'.repeat(40));
 
   if (mainVersion && errorBoundariesVersion) {
-    // Check if branches are correctly named
     if (mainVersion.branch !== 'main') {
       console.log(`⚠️  Main file contains branch: ${mainVersion.branch} (expected: main)`);
     } else {
@@ -161,7 +157,6 @@ export function generateLatestComparison(): void {
       console.log(`✅ Error-boundaries branch correctly identified`);
     }
 
-    // Check error boundary implementation
     if (mainVersion.errorBoundaryExists === errorBoundariesVersion.errorBoundaryExists) {
       console.log(
         `⚠️  Both versions have same error boundary status (${mainVersion.errorBoundaryExists ? 'present' : 'missing'})`
@@ -171,7 +166,6 @@ export function generateLatestComparison(): void {
       console.log(`✅ Error boundary status differs between versions as expected`);
     }
 
-    // Check if commits are different (they should be for meaningful comparison)
     if (mainVersion.commit === errorBoundariesVersion.commit) {
       console.log(`⚠️  Both versions have the same commit (${mainVersion.commit})`);
       console.log(`   This may indicate testing the same code twice`);
@@ -286,7 +280,6 @@ export function generateLatestComparison(): void {
 
   console.log(`📊 Average page load time difference: ${avgDiff.formatted}`);
 
-  // Save detailed comparison to file
   const comparisonData: PerformanceComparisonData = {
     summary: {
       totalBefore: totalMainTime,

@@ -1,15 +1,8 @@
 import { cn } from '@/lib/utils';
 
-/**
- * The loading state, which is the loaded grid with its text taken out.
- *
- * Static, and at the real row heights: the spec is explicit that nothing reflows when data
- * arrives, so a pulsing block of a different size is worse than no placeholder at all. The
- * column widths are the table's own, so the header does not jump sideways either.
- */
+// At the real row heights and the table's own column widths: nothing may reflow when data arrives.
 const COLUMN_WIDTHS = [36, 204, 92, 112, 88, 100] as const;
 
-/** What a bar in each column looks like: width in px, or `full` for the run name. */
 const CELL_WIDTHS = [16, 132, 72, 84, 62, 0] as const;
 
 function Bar({ className, width }: { className?: string; width: number }) {
@@ -62,13 +55,6 @@ export function RunsTableSkeleton({ rows = 12 }: { rows?: number }) {
   );
 }
 
-/**
- * The chrome and the grid, with their text taken out.
- *
- * Rendered under the real page header rather than instead of it: the route knows its own
- * name before any request answers, and a title that appears a beat after the page did is
- * a page that looks broken.
- */
 export function RunsSkeleton() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4" data-testid="runs-skeleton">

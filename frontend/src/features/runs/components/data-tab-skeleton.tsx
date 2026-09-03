@@ -8,14 +8,6 @@ function Block({ className, style }: { className?: string; style?: React.CSSProp
   return <span className={`block rounded bg-muted ${className ?? ''}`} style={style} />;
 }
 
-/**
- * The Data tab's shape, before its data.
- *
- * It reuses the grid's own class — same columns, same gap — and the panel's own skeleton,
- * so the columns a run will land in are the columns it is loading in. A skeleton with its
- * own layout is a second layout to keep in step, and it is wrong on the one width nobody
- * tested it at.
- */
 export function DataTabSkeleton() {
   return (
     <div aria-hidden="true" className="space-y-3" data-testid="data-tab-skeleton">

@@ -100,13 +100,7 @@ def denormalize_value(
     normalized_unit: Unit | None,
     original_unit: Unit | None,
 ) -> float | None:
-    """Convert a normalized value back into the original source unit.
-
-    Args:
-        value: The normalized numeric value to convert back.
-        normalized_unit: The unit the value is currently expressed in.
-        original_unit: The unit to convert back to.
-    """
+    """Convert a normalized value back into the original source unit."""
     numeric_value = _as_float(value)
     if numeric_value is None:
         return None

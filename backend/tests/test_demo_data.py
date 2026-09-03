@@ -51,7 +51,6 @@ from app.db.corpus.workspace_lock import workspace_corpus_lock
 
 
 def test_checked_in_sandbox_manifest_is_reproducible(tmp_path):
-    """The exact eight-run adapter stays byte-identical to its source inventory."""
     regenerated = tmp_path / "sandbox_manifest.jsonl"
 
     manifests = build_sandbox_manifest(regenerated)
@@ -121,7 +120,6 @@ def test_demo_profiles_are_fixed_to_stable_active_workspaces():
 
 
 def test_full_profile_dry_run_reports_generation_without_writing(monkeypatch, tmp_path):
-    """An absent full corpus dry-run checks policy but creates no artifacts."""
     full_dir = tmp_path / "company_history_1k"
     checked = []
     monkeypatch.setattr(demo_bootstrap, "FULL_CORPUS_DIR", full_dir)
@@ -156,7 +154,6 @@ def test_full_profile_dry_run_reports_generation_without_writing(monkeypatch, tm
 
 
 def test_full_profile_generation_is_forced_to_ignored_root(monkeypatch, tmp_path):
-    """The expensive generator cannot be redirected into a tracked path."""
     full_dir = tmp_path / "company_history_1k"
     manifest_path = full_dir / "manifest.jsonl"
     generated_at = []
@@ -190,12 +187,10 @@ def test_full_profile_generation_is_forced_to_ignored_root(monkeypatch, tmp_path
 
 
 def test_repository_full_corpus_root_is_ignored():
-    """The checked-in ignore policy protects generated company-scale artifacts."""
     demo_bootstrap._require_ignored_full_corpus_path()
 
 
 def test_company_bootstrap_refuses_nonignored_root(monkeypatch, tmp_path):
-    """A caller cannot weaken the generated-corpus git safety boundary."""
     monkeypatch.setattr(demo_bootstrap, "FULL_CORPUS_DIR", tmp_path / "tracked-output")
 
     with pytest.raises(RuntimeError, match="is not ignored by git"):
@@ -203,7 +198,6 @@ def test_company_bootstrap_refuses_nonignored_root(monkeypatch, tmp_path):
 
 
 def test_orphan_marker_must_match_its_directory(tmp_path):
-    """A forged or stale marker cannot authorize deletion of another path."""
     workspace_id = uuid4()
     directory = tmp_path / str(uuid4())
     directory.mkdir()
@@ -257,10 +251,8 @@ def test_reset_waits_for_active_workspace_corpus_lock(requires_postgres):
 
 
 MINI_SANDBOX_FIXTURES = (
-    # One clean run and one pathology so the small corpus still carries multiple
-    # metrics, raw/normalized/curated rows, phases, events, retained files, and
-    # an anomaly. Chosen from the checked-in adapter list so the mini corpus can
-    # never drift from what the sandbox profile itself loads.
+    # One clean run and one pathology, taken from the checked-in adapter list so the mini
+    # corpus cannot drift from what the sandbox profile loads.
     SANDBOX_FIXTURES[1],
     SANDBOX_FIXTURES[2],
 )
@@ -302,12 +294,7 @@ def _expected_reset_counts(manifest_path):
 
 
 def _assert_reset_bootstrap_cycle(db, *, workspace, load, expected_counts, retained_root):
-    """Prove one confirmed reset/bootstrap cycle keeps identity and audit rows.
-
-    Shared by the ordinary two-run lifecycle test and the production-sized
-    scale scenario so the two can never assert different contracts; ``load``
-    performs one corpus load into ``workspace`` and returns its summary.
-    """
+    """Prove one confirmed reset/bootstrap cycle keeps identity and audit rows."""
     run_count = expected_counts["runs"]
     role = db.query(Role).filter(Role.name == "scientist").one()
     user = User(
@@ -403,13 +390,6 @@ def test_sandbox_reset_bootstrap_cycle_preserves_identity_and_audit(
     requires_postgres,
     tmp_path,
 ):
-    """Confirmed reset is reproducible and leaves access/audit identity intact.
-
-    Runs against the deterministic two-run mini sandbox so the lifecycle
-    contract stays in the per-change integration gate; the production-sized
-    eight-run scenario is ``test_sandbox_scale_reset_bootstrap_cycle`` under
-    ``make ci-scale``.
-    """
     manifest_path = _mini_sandbox_manifest(tmp_path)
     expected_counts = _expected_reset_counts(manifest_path)
     assert expected_counts["runs"] == 2
@@ -448,14 +428,7 @@ def test_sandbox_scale_reset_bootstrap_cycle_preserves_identity_and_audit(
     requires_postgres,
     tmp_path,
 ):
-    """The shipped eight-run sandbox profile survives a full reset/bootstrap cycle.
-
-    Volume, not semantics, is under test here: the checked-in profile loads
-    52,667 measurements into each layer, and this is the only case that proves
-    the production-sized inventory, reset, retained-file cleanup, and repeat
-    load at that size. The lifecycle assertions are the same helper the mini
-    test runs on every change.
-    """
+    """Volume, not semantics: the only case that loads the 52,667-measurement profile (ci-scale)."""
     expected_counts = _expected_reset_counts(SANDBOX_MANIFEST)
     assert expected_counts["runs"] == 8
     assert expected_counts["measurements"] == 52667

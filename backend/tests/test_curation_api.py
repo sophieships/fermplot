@@ -159,7 +159,6 @@ def curation_client(monkeypatch):
 
 
 def test_mark_invalid_endpoint_calls_correction_service(curation_client):
-    """Correction endpoints should delegate mutation to CorrectionService."""
     client, db = curation_client
     measurement_id = uuid4()
 
@@ -191,7 +190,6 @@ def test_mark_invalid_endpoint_calls_correction_service(curation_client):
 
 
 def test_edit_value_endpoint_requires_exactly_one_value(curation_client):
-    """Edit value requests should reject ambiguous value payloads before service calls."""
     client, _ = curation_client
     measurement_id = uuid4()
 
@@ -209,7 +207,6 @@ def test_edit_value_endpoint_requires_exactly_one_value(curation_client):
 
 
 def test_reverse_endpoint_rolls_back_service_errors(curation_client, monkeypatch):
-    """Service errors should roll back and surface as API errors."""
     client, db = curation_client
 
     def fail_reverse(self, action_id, **kwargs):
@@ -228,7 +225,6 @@ def test_reverse_endpoint_rolls_back_service_errors(curation_client, monkeypatch
 
 
 def test_curation_routes_require_auth(client):
-    """Curation endpoints should use the normal auth dependency."""
     response = client.post(
         "/api/curation/measurements/mark-suspect",
         json={"measurement_ids": [str(uuid4())], "reason": "Review"},
@@ -290,7 +286,6 @@ class FakeDB:
 
 
 def test_list_run_curation_actions_returns_action_summaries():
-    """Run-scoped curation list should return action status and affected counts."""
     run_id = uuid4()
     measurement_id = uuid4()
     action = _action(affected_measurement_ids=[str(measurement_id)])

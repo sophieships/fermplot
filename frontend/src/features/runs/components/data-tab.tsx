@@ -45,22 +45,11 @@ import type { RunEventSummary } from '@/lib/validation/runs.schema';
 interface DataTabProps {
   runId: string;
   dataRevision: DataRevision;
-  /** The run's events; every panel draws them as rules on the shared time axis. */
   events?: readonly RunEventSummary[];
-  /** The run's wall-clock start, which is what places an event on elapsed time. */
   runStartTsUtc?: string | null;
-  /** Install a newer revision reported by a stale addressed read. */
   onDataRevisionObserved?: (dataRevision: DataRevision) => void;
 }
 
-/**
- * The run's measurements, as a grid of single-metric panels (#568).
- *
- * What it replaced drew every variable on one chart — up to 23 series over four stacked
- * y-axes with a paged legend — which is a picture of a run rather than a reading of one.
- * Here each metric gets its own axis and its own unit, the x domain is shared so the row
- * reads across, and the cursor and the zoom are linked so it reads as one figure.
- */
 export function DataTab({
   runId,
   dataRevision,
@@ -98,8 +87,6 @@ export function DataTab({
   );
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
 
-  // Precedence: an explicit list beats "show all", which beats the preset. Each of the
-  // three is a thing the reader last said, in the order they could have said it.
   const requestedCodes = useMemo(() => {
     if (plot.metrics !== null) {
       return plot.metrics.filter((code) => availableCodes.includes(code));
@@ -108,17 +95,14 @@ export function DataTab({
     return defaultSelection(plot.preset, availableCodes);
   }, [plot.metrics, plot.showAll, plot.preset, availableCodes]);
 
-  // The cap is applied in exactly one place, to whatever was asked for. `?metrics=` used
-  // to walk straight past it -- seventeen codes in the URL drew seventeen panels, which is
-  // the wall of charts the cap exists to prevent, and no reader chose it: a shared link
-  // and a browser back button both produce that URL.
+  // The cap applies to `?metrics=` too: seventeen codes in a shared link drew seventeen panels.
   const selectedCodes = useMemo(
     () => requestedCodes.slice(0, MAX_PLOTTED_METRICS),
     [requestedCodes]
   );
 
-  // Once the initial all-metric read has discovered this run's metric universe, every
-  // subsequent representation names only what the reader selected.
+  // After the initial all-metric read has found the run's metrics, every later read names
+  // only what the reader selected.
   useEffect(() => {
     const nextMetrics =
       selectedCodes.length > 0
@@ -131,8 +115,8 @@ export function DataTab({
     });
   }, [selectedCodes]);
 
-  // A wheel gesture can emit dozens of linked-panel events. The last one wins after a
-  // short quiet period, and changing the TanStack key aborts an obsolete in-flight read.
+  // A wheel gesture emits dozens of linked-panel events: the last wins after a quiet period,
+  // and changing the TanStack key aborts the in-flight read.
   useEffect(() => {
     const timeout = window.setTimeout(() => {
       setSelection((current) => ({
@@ -143,7 +127,6 @@ export function DataTab({
     }, 250);
     return () => window.clearTimeout(timeout);
   }, [visibleWindow]);
-  /** How many metrics the cap dropped. Never silently: the grid footnote says so. */
   const cappedOut = requestedCodes.length - selectedCodes.length;
 
   const selectedMetrics = useMemo(
@@ -178,8 +161,7 @@ export function DataTab({
 
   const band = useMemo(() => productionBand(phases, runStartMs), [phases, runStartMs]);
 
-  // Memoised because it reaches the panels: a fresh tuple on every render would rebuild
-  // every ECharts option under the cursor.
+  // Memoised: a fresh tuple each render would rebuild every ECharts option under the cursor.
   const domain = useMemo(
     () => visibleWindow ?? (data ? sharedXDomain(data) : null),
     [data, visibleWindow]
@@ -208,8 +190,8 @@ export function DataTab({
       if (!panel || !domain) return;
       try {
         setExportError(null);
-        // Imported on demand: the export module pulls in ECharts, and a static value
-        // import would put it back in the page chunk.
+        // Dynamic import: the export module pulls in ECharts, and a static import would put it
+        // back in the page chunk.
         const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
         exportMetricPanelChart({
           runName: data?.run_name ?? runId,
@@ -228,8 +210,7 @@ export function DataTab({
         });
       } catch (err) {
         logError(err, { runId, metric: panel.code, operation: 'exportPanel' });
-        // The chunk is fetched from a hashed URL a deploy has already replaced, so "try
-        // again" is advice that cannot work.
+        // The chunk URL is hashed and a deploy has replaced it, so "try again" cannot work.
         setExportError(
           isChunkLoadError(err)
             ? 'The export tools could not be loaded. Reload the page and try again.'
@@ -270,7 +251,6 @@ export function DataTab({
   const flaggedAssays = panels.some((panel) =>
     panel.assayPoints.some((point) => point.quality !== 'good')
   );
-  /** Whether the sentences that describe the *grid* have a grid to describe. */
   const gridNotes = plot.layoutMode === 'panels' && panels.length > 0;
 
   return (
@@ -343,10 +323,6 @@ export function DataTab({
         {exportError && <output className="block text-sm text-destructive">{exportError}</output>}
 
         {panels.length === 0 ? (
-          // The page's own empty-state vocabulary rather than a grey sentence: this is the
-          // same kind of event as "no measurements yet" two states over, and it read as a
-          // different one. No action -- the way out is the Add metric picker in the chip
-          // bar directly above, and a second button would be a second answer to that.
           <EmptyState
             className="rounded-lg border border-dashed bg-card"
             icon={IconChartLine}
@@ -402,8 +378,6 @@ export function DataTab({
                 {flaggedAssays && <span>Hollow markers are assay points flagged suspect.</span>}
               </>
             )}
-            {/* The cap is stated wherever it bites, Panels or Overlay -- a control that
-                says "show all" and a grid that shows twelve cannot both be right. */}
             {cappedOut > 0 && (
               <span data-testid="metric-cap-note">
                 Plotting the first{' '}

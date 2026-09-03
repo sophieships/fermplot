@@ -36,13 +36,7 @@ from app.schemas.auth import Principal
 
 @dataclass(frozen=True)
 class RetainedMeasurementRow:
-    """One retained measurement's projected columns and its pre-alignment series facts.
-
-    Only the columns both read paths actually publish are transferred. No
-    ``Measurement`` or ``MeasurementType`` entity is constructed, so the bytes
-    crossing the driver boundary are proportional to the response rather than to
-    the persisted row (including its JSONB ``measurement_metadata``).
-    """
+    """One retained measurement's published columns and series facts; no ORM entity is built."""
 
     measurement_id: UUID
     run_id: str
@@ -166,11 +160,7 @@ def _domain_filters(
 
 
 def _display_name_expression(variable_name):
-    """Public display name, matching `measurement_metric_identity`'s precedence.
-
-    `nullif` reproduces Python's truthiness fallback: an empty stored display name
-    or metric name falls through exactly as `"" or next` does in the ORM path.
-    """
+    """Public display name per `measurement_metric_identity`; `nullif` mirrors `"" or next`."""
     return func.coalesce(
         func.nullif(Measurement.measurement_metadata["variable_display_name"].astext, ""),
         func.nullif(MeasurementType.name, ""),
@@ -184,14 +174,11 @@ def _unit_expression():
 
 
 def _filtered_statement(filters):
-    """Project the filtered domain once, carrying what both later passes read.
+    """Project the filtered domain once for both the aggregates and the retained-row windows.
 
-    Both the per-series aggregates and the retained-row windows are computed from
-    this one relation, so PostgreSQL scans (and metric-joins) the filtered set a
-    single time instead of once per statement. It stays deliberately narrow:
-    ts_utc, quality, display name, and unit are re-read from the retained rows'
-    own heap tuples afterwards, which keeps this CTE's tuplestore — and the window
-    sorts fed from it — proportional to the columns the reduction actually needs.
+    Kept narrow on purpose: every extra column here grows the CTE tuplestore and
+    the window sorts fed from it; ts_utc, quality, name and unit are re-read from
+    the retained rows afterwards.
     """
     variable_name = metric_code_expression()
     return (
@@ -353,18 +340,15 @@ def retained_cte(filtered, max_points: int):
     return union_all(*retained_branches).cte("retained_plot_measurements")
 
 
-#: Discriminates the single aggregate row from the retained rows in one result set.
 METADATA_RESULT_KIND = 0
 ROW_RESULT_KIND = 1
 
 
 def _run_data_statement(filters, max_points: int):
-    """One statement returning the retained rows and the bounded series aggregates.
+    """One statement returning the retained rows and, as one JSON row, the series aggregates.
 
-    Both halves read the same `filtered_measurements` CTE. PostgreSQL materializes
-    a CTE referenced more than once, so the filtered set is scanned once for the
-    whole request rather than once per statement. The aggregates ride along as a
-    single JSON row so the retained rows carry one null column instead of eight.
+    Both halves read the same `filtered_measurements` CTE; PostgreSQL
+    materializes a CTE referenced twice, so the filtered set is scanned once.
     """
     filtered = _filtered_statement(filters).cte("filtered_measurements")
     metadata = _series_metadata_statement(filtered).cte("series_metadata")
@@ -421,8 +405,7 @@ def _run_data_statement(filters, max_points: int):
     )
 
     combined = union_all(metadata_branch, row_branch).subquery("run_data_rows")
-    # The aggregate row has no run_id, so NULLS LAST puts it after every retained
-    # row; retained rows keep the contract's source order within each series.
+    # The aggregate row has no run_id; NULLS LAST puts it after every retained row.
     return select(combined).order_by(
         combined.c.run_id.nullslast(),
         combined.c.variable_name,

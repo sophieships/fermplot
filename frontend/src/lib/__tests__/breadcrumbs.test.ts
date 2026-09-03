@@ -16,7 +16,6 @@ describe('buildBreadcrumbs', () => {
       '/data-library/metrics',
       [{ label: 'Data Library', href: '/data-library' }, { label: 'Metrics' }],
     ],
-    // `/admin` has no page of its own, so the grouping crumb is a label, not a link.
     ['/admin/access-requests', [{ label: 'Admin' }, { label: 'Access Requests' }]],
   ])('builds the trail for %s', (pathname, expected) => {
     expect(buildBreadcrumbs(pathname)).toEqual(expected);

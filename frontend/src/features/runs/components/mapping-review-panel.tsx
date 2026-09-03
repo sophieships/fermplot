@@ -45,12 +45,6 @@ function methodLabel(value: string): string {
   return value.replaceAll('_', ' ');
 }
 
-/**
- * What a column's unit is, and where that answer came from.
- *
- * Three different states used to render as `--`: no unit at all, a unit the ingestion
- * never resolved, and a genuinely dimensionless metric. Only the first is missing data.
- */
 function UnitCell({ mapping }: { mapping: MetricMapping }): React.ReactElement {
   const resolved = formatUnitSymbol(mapping.unit?.symbol);
   if (resolved) return <span>{resolved}</span>;
@@ -67,9 +61,6 @@ function UnitCell({ mapping }: { mapping: MetricMapping }): React.ReactElement {
     );
   }
 
-  // The file carried no unit for this column. For pH, an optical density or a ratio that
-  // is the correct and final answer, which is why it gets a dash with a name rather than
-  // the "--" this table uses for data it does not have.
   return (
     <span
       className="text-muted-foreground"
@@ -81,13 +72,6 @@ function UnitCell({ mapping }: { mapping: MetricMapping }): React.ReactElement {
   );
 }
 
-/**
- * The metric a column is mapped to, and the control that changes it.
- *
- * Before this the tab was a dead end: every row said "Needs mapping" and the only control
- * on the panel was Refresh, so an unresolved column could be seen and not fixed. The
- * backend has accepted `measurement_type_code` on PATCH /metric-mappings/{id} all along.
- */
 function MetricCell({
   mapping,
   metrics,
@@ -140,8 +124,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
     try {
       setLoading(true);
       setError(null);
-      // In parallel, and the catalog failure is not fatal: the table is still worth
-      // showing when only the picker's options are missing.
+      // The catalog failure is not fatal: the table is still shown without the picker's options.
       const [response, catalog] = await Promise.all([
         metricMappingsAPI.listForRun(runId, { limit: 200 }),
         metricsAPI
@@ -167,13 +150,8 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
     load();
   }, [load]);
 
-  /**
-   * Run one write against one mapping and put the server's answer back in the row.
-   *
-   * Both endpoints return the updated mapping, so the row is replaced from the response
-   * rather than the table being refetched: a reload would blank every other row's picker
-   * while it ran, for no new information.
-   */
+  // The row is replaced from the response, not refetched: a reload would blank every other
+  // row's picker while it ran.
   const applyToRow = useCallback(
     async (mapping: MetricMapping, write: () => Promise<MetricMapping>, done: string) => {
       try {
@@ -207,8 +185,6 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         {error && <p className="text-sm text-destructive">{error}</p>}
         {message && <p className="text-sm text-muted-foreground">{message}</p>}
         {emptyCatalog && (
-          // Without this the picker is an empty dropdown, which reads as a broken control
-          // rather than as a workspace that has no vocabulary to map onto yet.
           <Alert variant="warning" className="px-3 py-2">
             <AlertDescription className="block">
               The metric catalog is empty — an administrator must seed it before columns can be
@@ -271,9 +247,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                     ) : (
                       <Button
                         size="sm"
-                        // The dedicated confirm route, not PATCH's `confirm` flag: it
-                        // records a REVIEW in the audit log, which is what a person
-                        // signing off a mapping did.
+                        // The confirm route, not PATCH's `confirm` flag: it records a REVIEW in the audit log.
                         onClick={() =>
                           void applyToRow(
                             mapping,

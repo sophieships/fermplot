@@ -3,17 +3,7 @@
 import { usePathname } from 'next/navigation';
 import * as React from 'react';
 
-/**
- * A page-supplied label for the deepest header-breadcrumb segment.
- *
- * The header derives its trail from the pathname, which is the right default everywhere
- * except the routes whose last segment is an opaque id — `/runs/<uuid>` above all. Those
- * pages already resolve a human name for their own in-page breadcrumb, so rather than
- * re-fetching it in the header they publish it here.
- *
- * The pathname that set the title is stored with it: a stale title from the page being
- * navigated away from must never label the page being navigated to.
- */
+// The pathname is stored with the title, so a stale title never labels the next page.
 interface BreadcrumbTitleEntry {
   pathname: string;
   title: string;
@@ -42,13 +32,7 @@ export function BreadcrumbTitleProvider({
   );
 }
 
-/**
- * The title the current page published, or null.
- *
- * Scoped to the current pathname on read as well as on write, so a page that unmounts
- * without clearing (a hard error, a Suspense fallback swapping in) cannot leave its name
- * on someone else's trail.
- */
+/** The title the current page published, or null; scoped to the current pathname. */
 export function useBreadcrumbTitleOverride(): string | null {
   const pathname = usePathname();
   const context = React.useContext(BreadcrumbTitleContext);
@@ -57,11 +41,8 @@ export function useBreadcrumbTitleOverride(): string | null {
 }
 
 /**
- * Publish `title` as the header breadcrumb's last segment for as long as this page is
- * mounted. Pass null while the name is still loading — the header then falls back to the
- * pathname-derived label rather than flashing an empty crumb.
- *
- * A no-op outside the provider, so a page using it can still be unit-tested in isolation.
+ * Publish `title` as the header breadcrumb's last segment while mounted; pass null while
+ * it loads. A no-op outside the provider.
  */
 export function usePublishBreadcrumbTitle(title: string | null | undefined): void {
   const pathname = usePathname();

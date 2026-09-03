@@ -52,9 +52,8 @@ interface NavGroupSpec {
   items: NavItem[];
 }
 
-// Every secondary item opens a dialog through the shared registry. Settings used to be
-// an inline `<Dialog>` here instead, which meant two modal layers could be open at once
-// -- see KeyboardShortcutsProvider for what that cost.
+// Every secondary item opens a dialog through the registry: an inline Dialog here opened
+// two modal layers at once (see KeyboardShortcutsProvider).
 function NavSecondaryItemButton({
   item,
   openModal,
@@ -70,8 +69,6 @@ function NavSecondaryItemButton({
   );
 }
 
-// Surfaces that do not exist yet. They render "coming soon" pages, so they stay behind the
-// flag and sit with Dashboard rather than inside a working group.
 const plannedPrimary: NavItem[] = [
   { title: 'Projects', url: '/projects', icon: IconFolder },
   { title: 'Equipment', url: '/equipment', icon: IconFlask2 },
@@ -79,10 +76,6 @@ const plannedPrimary: NavItem[] = [
 ];
 const plannedData: NavItem[] = [{ title: 'Reports', url: '/reports', icon: IconReport }];
 
-// Analytics used to be a disclosure whose children were Overview (the same destination as
-// its parent) and Compare. Compare is a surface in its own right, so the three analysis
-// destinations are three siblings under one heading -- no disclosure to open, and no child
-// that leads where its parent already led.
 const analyzeItems: NavItem[] = [
   { title: 'Runs', url: '/runs', icon: IconRoute2 },
   { title: 'Compare', url: '/analytics/compare', icon: IconGitCompare },
@@ -92,8 +85,6 @@ const analyzeItems: NavItem[] = [
 const dataItems: NavItem[] = [
   { title: 'Upload', url: '/upload', icon: IconUpload },
   { title: 'Data Library', url: '/data-library', icon: IconDatabase },
-  // The metric catalog was previously reachable only through a button on the Data
-  // Library placeholder page.
   { title: 'Metrics', url: '/data-library/metrics', icon: IconRulerMeasure },
 ];
 
@@ -103,12 +94,7 @@ const navSecondary: NavSecondaryItem[] = [
   { title: 'Search', icon: IconSearch, modalId: 'search' },
 ];
 
-/**
- * The nav, in the order it is read.
- *
- * Operator surfaces are shown only to platform admins: the API refuses everyone else
- * anyway, and a link that 403s is just a confusing link.
- */
+/** The nav groups in reading order; operator surfaces only for platform admins. */
 function navGroups(isPlatformAdmin: boolean, pendingCount: number | null): NavGroupSpec[] {
   const groups: NavGroupSpec[] = [
     {
@@ -132,8 +118,6 @@ function navGroups(isPlatformAdmin: boolean, pendingCount: number | null): NavGr
       label: 'Admin',
       items: [
         {
-          // Title case, matching the breadcrumb the header builds for the same route:
-          // the two labels for one destination have to agree.
           title: 'Access Requests',
           url: '/admin/access-requests',
           icon: IconUserPlus,
@@ -151,8 +135,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
   const { principal } = useCurrentUser();
   const pathname = usePathname();
   const isPlatformAdmin = principal?.platform_roles.includes('admin') ?? false;
-  // Only asked for when the answer can be shown: for anyone else the request
-  // would just 403.
   const pendingCount = usePendingAccessRequestCount({ enabled: isPlatformAdmin });
   const groups = navGroups(isPlatformAdmin, pendingCount);
   const activeUrl = activeNavUrl(

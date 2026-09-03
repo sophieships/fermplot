@@ -24,7 +24,6 @@ def _client() -> TestClient:
 
 
 def test_client_ip_prefers_the_proxys_real_ip_header():
-    """Should record the visitor nginx vouched for, not the docker gateway peer."""
     response = _client().get(
         "/whoami",
         headers={"X-Real-IP": "203.0.113.9", "X-Forwarded-For": "198.51.100.1, 203.0.113.9"},
@@ -35,7 +34,6 @@ def test_client_ip_prefers_the_proxys_real_ip_header():
 
 
 def test_client_ip_falls_back_to_the_nearest_forwarded_hop():
-    """Should take the LAST X-Forwarded-For entry — the first is attacker-chosen."""
     response = _client().get(
         "/whoami", headers={"X-Forwarded-For": "198.51.100.1, 203.0.113.9"}
     )
@@ -44,7 +42,6 @@ def test_client_ip_falls_back_to_the_nearest_forwarded_hop():
 
 
 def test_client_ip_is_the_socket_peer_without_proxy_headers():
-    """Should keep working for a direct connection (development, the test client)."""
     response = _client().get("/whoami", headers={"User-Agent": "suite/1.0"})
 
     body = response.json()

@@ -15,8 +15,7 @@ import type {
 } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 
-// ECharts is 219 kB of the /runs/[id] first load; Overlay is the exception mode, so its
-// chart is fetched only when a reader asks for it.
+// Dynamic: ECharts is 219 kB of the /runs/[id] first load and Overlay is the exception mode.
 const RunTimeSeriesChart = dynamic(
   () => import('@/components/charts/run-time-series-chart').then((m) => m.RunTimeSeriesChart),
   { ssr: false, loading: () => <Skeleton className={`${RUN_CHART_HEIGHT_CLASS} w-full`} /> }
@@ -24,7 +23,6 @@ const RunTimeSeriesChart = dynamic(
 
 interface RunOverlayChartProps {
   data: RunDataResponse;
-  /** The plotted metrics, in chip order — which is also colour order. */
   variables: readonly RunDataVariable[];
   assayResults: AssayResultRead[];
   samples: SampleRead[];
@@ -34,18 +32,8 @@ interface RunOverlayChartProps {
   onZoomChange?: (window: ChartWindow | null) => void;
 }
 
-/** Left, then right. A third scale in the gutter is what the panel grid replaced. */
 const AXIS_SIDES = ['left', 'right'] as const;
 
-/**
- * Two curves against each other, and nothing more.
- *
- * Overlay exists for the one reading a panel grid cannot give — "did this rise while that
- * fell" — and its value collapses the moment a third scale is stacked into the right-hand
- * gutter, which is what the single chart this replaced did with four. So it plots one axis
- * group: the first two units in chip order, both named in the header with the side they
- * are on, and everything else named in the footnote rather than squeezed in.
- */
 export function RunOverlayChart({
   data,
   variables,
@@ -57,12 +45,9 @@ export function RunOverlayChart({
   onZoomChange,
 }: RunOverlayChartProps) {
   const { axes, leftBehind } = overlayAxisGroup(variables);
-  // Every selected variable stays in `data.variables`, in chip order, because that index
-  // *is* the colour slot (`seriesColorFor`). Handing the chart `axes.flat()` instead --
-  // the same variables grouped by unit -- renumbered them, so OD 600 wore its chip's green
-  // on the chip bar and Dry Cell Weight's pink on the curve. The axis group is expressed
-  // in the layout, which references variables by name and does not need them reordered,
-  // and the ones it could not take are hidden rather than dropped.
+  // Every selected variable stays in `data.variables` in chip order: that index is the
+  // colour slot (`seriesColorFor`), and handing the chart `axes.flat()` renumbered them. The
+  // axis group is expressed in the layout, which references variables by name.
   const plottedData: RunDataResponse = { ...data, variables: [...variables] };
   const layout: PlotLayout = {
     axes: axes.map((group, index) => ({

@@ -54,7 +54,6 @@ export default function DashboardPage() {
 
   return (
     <PageContainer className="space-y-4">
-      {/* No cta: the dashboard is where you look, not where you do something. */}
       <PageHeader
         title="Dashboard"
         description="This workspace at a glance — recent activity, usage and totals."

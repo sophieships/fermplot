@@ -172,7 +172,6 @@ export function generateComparison(): void {
 
   console.log(`📊 Average page load time difference: ${avgDiff.formatted}`);
 
-  // Save detailed comparison to file
   const comparisonData: PerformanceComparisonData = {
     summary: {
       totalBefore: totalPreTime,

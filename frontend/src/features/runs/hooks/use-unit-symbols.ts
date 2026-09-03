@@ -6,14 +6,7 @@ import { logError } from '@/lib/error-utils';
 
 const NO_SYMBOLS: ReadonlyMap<string, string> = new Map();
 
-/**
- * Unit symbols by unit id, for the one thing the metrics catalog cannot say.
- *
- * `GET /api/metrics` returns `default_unit_id` and no symbol, so a picker row that wants
- * to print `g/L` beside a metric has to resolve it here. No workspace in the key: units
- * are global (`docs/contracts/workspace-ownership.md`). A failure leaves the picker rows
- * without units rather than empty.
- */
+// No workspace in the key: units are global (`docs/contracts/workspace-ownership.md`).
 export function useUnitSymbols(): ReadonlyMap<string, string> {
   const { data } = useQuery({
     queryKey: ['units'],

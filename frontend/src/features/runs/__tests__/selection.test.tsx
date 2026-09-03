@@ -41,7 +41,6 @@ describe('Selection Functionality', () => {
       await user.click(runCheckbox('BPR-2024-001'));
       expect(mockOnSelectionChange).toHaveBeenLastCalledWith(new Set(['test-run-1', 'hidden-run']));
 
-      // The parent owns the selection, so the row only shows as checked once it comes back.
       rerender(
         <RunsTable
           runs={mockRuns.slice(0, 2)}
@@ -82,9 +81,6 @@ describe('Selection Functionality', () => {
 
       const link = screen.getByRole('link', { name: 'BPR-2024-002' });
       expect(link).toHaveAttribute('href', '/runs/test-run-2');
-      // next/link renders no `prefetch` attribute; what it does render is a plain anchor
-      // with no speculative fetch attached. The regression this guards is a link that
-      // starts prefetching a whole RSC payload per visible row (#546).
       expect(link).not.toHaveAttribute('data-prefetch');
     });
 
@@ -208,9 +204,6 @@ describe('Selection Functionality', () => {
       await user.keyboard(' ');
       expect(mockOnSelectionChange).toHaveBeenLastCalledWith(new Set(['test-run-1']));
 
-      // Tab leaves the checkbox for the row's own link, then its two row actions, then
-      // the next row's checkbox -- ordinary document order, because there is no roving
-      // focus to escape from.
       await user.tab();
       expect(screen.getByRole('link', { name: 'BPR-2024-001' })).toHaveFocus();
       await user.tab();
@@ -285,8 +278,6 @@ describe('Selection Functionality', () => {
       expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('3 of 12 selected');
     });
 
-    // The count is one sentence with the cap in it, at every size: two spans cost 110px
-    // the phone does not have, and a bar that outgrows its column scrolls the page.
     it('should say how many the cap allows even for a single selection', () => {
       renderToolbar({ selectedCount: 1 });
 
@@ -299,7 +290,6 @@ describe('Selection Functionality', () => {
       expect(screen.queryByTestId('runs-selection-toolbar')).not.toBeInTheDocument();
     });
 
-    // The cap is stated while there is still room, not only once Compare refuses.
     it('says how much of the compare cohort the selection has spent', () => {
       renderToolbar({ selectedCount: 4 });
 
@@ -318,8 +308,6 @@ describe('Selection Functionality', () => {
       expect(mockOnClearSelection).toHaveBeenCalledOnce();
     });
 
-    // "Compare 1 runs" is what the accessible name said while the visible text said
-    // "Compare 1 run"; a screen reader is owed the same grammar.
     it('names the one run in the singular, and more in the plural', () => {
       const { unmount } = renderToolbar({ selectedCount: 1 });
       expect(screen.getByTestId('compare-runs-button')).toHaveAccessibleName('Compare 1 run');
@@ -329,8 +317,6 @@ describe('Selection Functionality', () => {
       expect(screen.getByTestId('compare-runs-button')).toHaveAccessibleName('Compare 3 runs');
     });
 
-    // Floating, the bar is centred over the footer's empty middle; docked, it takes its
-    // own row under the table and covers nothing.
     it('floats over the content unless docked under it', () => {
       const { unmount } = renderToolbar();
       const floating = screen.getByTestId('runs-selection-toolbar');
@@ -355,8 +341,6 @@ describe('Selection Functionality', () => {
       ).toBeInTheDocument();
     });
 
-    // Absent, not disabled: a greyed-out Archive invites a reader to work out why, and
-    // "you are not an admin" is not something they can act on from this bar.
     it('offers no archive control at all without a handler', () => {
       renderToolbar();
 
@@ -368,8 +352,6 @@ describe('Selection Functionality', () => {
       const onArchive = vi.fn();
       renderToolbar({ selectedCount: 2, onArchive });
 
-      // "Archive", because DELETE /runs/{id} sets status='archived' and hard-deletes
-      // nothing — the label has to describe what the route actually does.
       await user.click(screen.getByRole('button', { name: 'Archive' }));
       expect(onArchive).toHaveBeenCalledOnce();
     });
@@ -381,7 +363,6 @@ describe('Selection Functionality', () => {
       renderToolbar({ selectedCount: 2, onExport: mockOnExport });
 
       await user.click(screen.getByRole('button', { name: 'Export CSV' }));
-      // No format argument: the bar exports CSV and there is no other button.
       expect(mockOnExport).toHaveBeenCalledOnce();
     });
   });
@@ -437,7 +418,6 @@ describe('Selection Functionality', () => {
       expect(screen.getByTestId('selected-ids')).toHaveTextContent('test-run-1');
       expect(screen.getByTestId('is-indeterminate')).toHaveTextContent('true');
 
-      // Toggle again to unselect
       await user.click(toggleButton);
 
       expect(screen.getByTestId('selection-count')).toHaveTextContent('0');
@@ -458,9 +438,6 @@ describe('Selection Functionality', () => {
     });
 
     it('retains only the named runs, wherever they were selected', async () => {
-      // Page-independent on purpose: `updateSelection` is told the selection for the
-      // current page, so narrowing a cross-page selection through it would keep off-page
-      // rows that should have gone and drop named ones that are off-page.
       const runs = generateTestRuns(3);
       const { result } = renderHook(() => useRunsSelection(runs));
 
@@ -479,13 +456,11 @@ describe('Selection Functionality', () => {
       });
 
       act(() => result.current.selectAll(pageOne.map((run) => run.id)));
-      // Paginate: the previously selected rows are no longer on screen.
       const pageTwo = generateTestRuns(2);
       rerender({ runs: pageTwo });
       act(() => result.current.retainSelection(new Set([pageOne[0].id])));
 
       expect(result.current.selectedRunIds).toEqual(new Set([pageOne[0].id]));
-      // The row survives too, rebuilt from the existing lookup rather than from `runs`.
       expect(result.current.selectedRuns.map((run) => run.id)).toEqual([pageOne[0].id]);
     });
 
@@ -493,11 +468,9 @@ describe('Selection Functionality', () => {
       const user = userEvent.setup();
       renderWithProviders(<TestComponent runs={mockRuns.slice(0, 3)} />);
 
-      // First select all
       await user.click(screen.getByTestId('select-all'));
       expect(screen.getByTestId('selection-count')).toHaveTextContent('3');
 
-      // Then clear
       await user.click(screen.getByTestId('clear-selection'));
       expect(screen.getByTestId('selection-count')).toHaveTextContent('0');
       expect(screen.getByTestId('is-all-selected')).toHaveTextContent('false');
@@ -507,7 +480,6 @@ describe('Selection Functionality', () => {
       const user = userEvent.setup();
       renderWithProviders(<TestComponent runs={mockRuns.slice(0, 3)} />);
 
-      // Select only one run
       await user.click(screen.getByTestId('toggle-run-1'));
 
       expect(screen.getByTestId('is-all-selected')).toHaveTextContent('false');
@@ -540,7 +512,6 @@ describe('Selection Functionality', () => {
 
       expect(dataRows()).toHaveLength(5);
       expect(screen.getByRole('link', { name: 'BPR-2024-006' })).toBeInTheDocument();
-      // The off-page run stays selected: the table never rewrites the set it was handed.
       expect(mockOnSelectionChange).not.toHaveBeenCalled();
     });
   });
@@ -556,16 +527,13 @@ describe('Selection Functionality', () => {
         />
       );
 
-      // Groups open by default, so the runs are there to be selected straight away.
       const [firstGroup] = screen.getAllByRole('button', { expanded: true });
       expect(runCheckbox('BPR-2024-001')).toBeInTheDocument();
 
       await user.click(firstGroup);
 
       expect(firstGroup).toHaveAttribute('aria-expanded', 'false');
-      // test-exp-1 holds runs 1 and 4; folding the group takes both out of reach.
       expect(screen.queryByRole('checkbox', { name: 'Select BPR-2024-001' })).toBeNull();
     });
   });
-
 });

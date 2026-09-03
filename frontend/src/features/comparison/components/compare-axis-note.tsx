@@ -10,25 +10,13 @@ interface CompareAxisNoteProps {
   alignment: CompareAlignment;
   xDomain: readonly [number, number];
   eventBands: readonly MetricPanelEventBand[];
-  /** Runs the alignment's anchor event could not be found on. */
   missingAnchorRunIds: ReadonlySet<string>;
-  /** The anchor the alignment asked for, or null in clock time. */
   eventAnchor: string | null;
   runNames: ReadonlyMap<string, string>;
   diagnostics: readonly ComparisonWarningGroup[];
-  /** How many metrics the twelve-panel cap left off. */
   cappedOut: number;
 }
 
-/**
- * Everything the grid is true *subject to*, in one line of caption under it.
- *
- * The screen this replaces put each of these in its own alert card above the charts — a
- * "Series downsampled" banner, a permanent Retry, a stack that pushed the figure below the
- * fold. None of them is a condition the reader has to act on: they are the terms the
- * picture is drawn under, which is what a footnote is for. The one thing that *is* a
- * condition — a run that failed to load — is a banner, and it is not here.
- */
 export function CompareAxisNote({
   alignment,
   xDomain,
@@ -51,14 +39,9 @@ export function CompareAxisNote({
         </span>{' '}
         — every panel holds the same domain and each run stops at its own duration.
       </span>
-      {/* Only where a band actually has width. A cohort aligned to induction agrees on
-          that moment exactly, so every band collapses to the rule it is — and a sentence
-          about spans over six coincident rules describes something not on screen. */}
       {eventBands.some((band) => band.to > band.from) && (
         <span>Event bands span the cohort’s earliest and latest.</span>
       )}
-      {/* An unaligned run is drawn on a different clock from the rest, so the sentence
-          names it rather than leaving the panels to imply it. */}
       {unaligned.length > 0 && eventAnchor && (
         <span data-testid="missing-anchor-note">
           {unaligned.join(', ')} {one ? 'has' : 'have'} no {eventAnchor} event and{' '}

@@ -17,16 +17,9 @@ import { buildMetricPanelOption, type MetricPanelInput } from './metric-panel-op
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import type { RunAssayOverlay } from './run-time-series-options';
 
-// Must stay a superset of what `run-time-series-chart.tsx` installs: both feed
-// the same option builder, so a component added there and not here is dropped
-// from the export with nothing but a console note. echarts.use() is
-// process-wide and idempotent, so the two registrations coexist.
-//
-// Deliberately `echarts.init` and not the React wrapper: an offscreen render has
-// no component to mount. `__tests__/echarts-render-props.test.ts` pins the number
-// of non-test files whose *source text* contains that wrapper's export name (see
-// that test for the current count), so writing the identifier here -- comment
-// included -- trips it.
+// Must stay a superset of what `run-time-series-chart.tsx` installs, or the export drops
+// a component with only a console note. `echarts.init`, not the React wrapper: nothing to
+// mount, and `echarts-render-props.test.ts` counts source files naming that wrapper.
 echarts.use([
   ToolboxComponent,
   TooltipComponent,
@@ -41,25 +34,11 @@ echarts.use([
   SVGRenderer,
 ]);
 
-/**
- * Publication canvas, in px. Verbatim from the legacy Dash app's
- * `toImageButtonOptions` (`archive/fermplot/app/src/update_graph/graph_config.py:7-13`);
- * #466 keeps the size so figures still drop into the report templates built
- * around the old export.
- */
+// Verbatim from the legacy Dash export; #466 keeps the size for the report templates.
 export const EXPORT_WIDTH_PX = 1200;
 export const EXPORT_HEIGHT_PX = 400;
 
-/** PNG is rasterised, so it ships at 2x -- 2400x800 -- to survive print. */
 export const EXPORT_PIXEL_RATIO = 2;
-
-/**
- * Publication output is white-backed and light-themed whatever the UI is set to:
- * a dark-theme figure pasted into a report is unreadable, and the on-screen
- * chart's `transparent` background would leave a PNG with none at all. The
- * background is the light `--card` token -- the surface the chart is drawn on in
- * the app -- so the figure and the app cannot drift apart.
- */
 
 export type RunChartExportFormat = 'svg' | 'png';
 
@@ -67,19 +46,12 @@ export interface ExportRunChartInput {
   data: RunDataResponse;
   layout: PlotLayout;
   format: RunChartExportFormat;
-  /** Names the downloaded file; slugged, so any run name is safe to pass. */
   runName: string;
-  /** The assay scatter the mounted chart draws. Omitted, the export loses it. */
   overlay?: RunAssayOverlay;
-  /** The event markers the mounted chart draws, for the same reason. */
   events?: readonly RunEventSummary[];
   runStartTsUtc?: string | null;
 }
 
-/**
- * Lowercase ASCII-and-dashes, so the filename survives every OS the app runs on;
- * a name with no ASCII left to keep falls back to `run`.
- */
 function slug(runName: string): string {
   return (
     runName
@@ -93,14 +65,7 @@ function exportFilename(runName: string, format: RunChartExportFormat): string {
   return `${slug(runName)}-${new Date().toISOString().slice(0, 10)}.${format}`;
 }
 
-/**
- * Grace period before an object URL is released, in ms.
- *
- * `click()` returns before the browser has necessarily read the blob, and a URL
- * revoked in the same task aborts the download outright on some browsers. A
- * later task is late enough to be safe and early enough that a few MB of SVG is
- * not held for the life of the page.
- */
+// Revoking the object URL in the same task as `click()` aborts the download on some browsers.
 const OBJECT_URL_GRACE_MS = 1000;
 
 function triggerDownload(href: string, filename: string): void {
@@ -115,17 +80,7 @@ function triggerDownload(href: string, filename: string): void {
   }
 }
 
-/**
- * Download the run chart as a publication-sized SVG or PNG.
- *
- * Renders offscreen rather than reusing the mounted chart: the export is a fixed
- * 1200x400 in light theme, which is neither the on-screen size nor necessarily
- * the on-screen theme, and `buildRunTimeSeriesOption` is pure so a second render
- * costs only the detached instance disposed below.
- *
- * That the figure is rebuilt from `data` also means it is exported at full range
- * -- an on-screen dataZoom is a reading aid, not part of the layout.
- */
+/** Download the run chart as a 1200x400 light-themed SVG or PNG, rendered offscreen at full range. */
 export function exportRunChart({
   data,
   layout,
@@ -135,8 +90,6 @@ export function exportRunChart({
   events,
   runStartTsUtc,
 }: ExportRunChartInput): void {
-  // One read for the whole export: the figure and its background have to come
-  // from the same snapshot of the tokens.
   const theme = lightChartTheme();
   const container = document.createElement('div');
   const chart = echarts.init(container, undefined, {
@@ -153,20 +106,13 @@ export function exportRunChart({
         overlay,
         events,
         runStartTsUtc,
-        // No slider on a published figure, and so no band reserved to clear one:
-        // asking for it here is what keeps those two together.
         drawsZoomSlider: false,
       }),
-      // `renderToSVGString` and `getDataURL` both read the instant setOption
-      // returns, so an animating chart would be captured mid-transition. The
-      // builder already sets this (rule 1); restated because the capture is the
-      // one place where it would be silently wrong.
+      // `renderToSVGString` and `getDataURL` read the instant setOption returns; an
+      // animating chart is captured mid-transition.
       animation: false,
       backgroundColor: theme.card,
-      // Interaction chrome, not figure: a save icon and a wheel-zoom binding baked
-      // into a published plot are noise. Overridden off rather than omitted -- the
-      // option is spread from the shared builder, which always declares both. The
-      // slider is gone a step earlier, with the space it would have needed.
+      // Overridden rather than omitted: the builder always declares both.
       toolbox: { show: false },
       dataZoom: [],
     });
@@ -175,8 +121,7 @@ export function exportRunChart({
       const url = URL.createObjectURL(
         new Blob([chart.renderToSVGString()], { type: 'image/svg+xml' })
       );
-      // Scheduled before the click, so the URL is released even if the click
-      // throws; a timer cannot run before the synchronous download it follows.
+      // Scheduled before the click so the URL is released even if the click throws.
       setTimeout(() => URL.revokeObjectURL(url), OBJECT_URL_GRACE_MS);
       triggerDownload(url, exportFilename(runName, format));
       return;
@@ -195,27 +140,15 @@ export function exportRunChart({
   }
 }
 
-/** Publication canvas for one panel: the same 2x PNG, in the panel's own aspect. */
 export const PANEL_EXPORT_WIDTH_PX = 900;
 export const PANEL_EXPORT_HEIGHT_PX = 420;
 
 export interface ExportMetricPanelInput {
-  /** The same input the on-screen panel builds its option from, minus the screen's theme. */
   chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx'>;
-  /** Names the downloaded file alongside the metric. */
   runName: string;
 }
 
-/**
- * Download one panel as a publication-sized PNG.
- *
- * The same path as {@link exportRunChart}: an offscreen instance, the light tokens
- * whatever the UI is set to, `--card` behind it, and the option rebuilt from the data —
- * so a panel exported while the grid is zoomed is still the whole run.
- *
- * Bigger than the 313x150 on screen, because a figure in a report is read at its own size
- * and a 2x capture of a thumbnail is a thumbnail.
- */
+/** Download one panel as a 900x420 light-themed PNG, rendered offscreen at full range. */
 export function exportMetricPanelChart({ chart, runName }: ExportMetricPanelInput): void {
   const theme = lightChartTheme();
   const container = document.createElement('div');
@@ -230,7 +163,6 @@ export function exportMetricPanelChart({ chart, runName }: ExportMetricPanelInpu
       ...buildMetricPanelOption({ ...chart, theme, plotWidthPx: PANEL_EXPORT_WIDTH_PX }),
       animation: false,
       backgroundColor: theme.card,
-      // A wheel binding baked into a published figure is noise.
       dataZoom: [],
     });
     triggerDownload(

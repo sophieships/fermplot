@@ -19,7 +19,6 @@ from app.main import app
 
 
 def test_no_route_is_a_coroutine_without_an_await():
-    """Reject route or dependency coroutines that cannot yield control."""
     routes = [route for route in app.routes if isinstance(route, APIRoute)]
     violators = []
     dependencies = {}
@@ -59,7 +58,6 @@ def test_no_route_is_a_coroutine_without_an_await():
 
 
 def test_slow_summary_route_does_not_block_health(monkeypatch: pytest.MonkeyPatch):
-    """Prove synchronous route work runs concurrently with health checks."""
     summary_started = threading.Event()
 
     def slow_parse_summary_columns(_columns):
@@ -100,7 +98,6 @@ def test_slow_summary_route_does_not_block_health(monkeypatch: pytest.MonkeyPatc
 
 
 def test_slow_auth_dependency_does_not_block_health(monkeypatch: pytest.MonkeyPatch):
-    """Prove synchronous authentication runs concurrently with health checks."""
     auth_started = threading.Event()
     resolve_disabled_principal = auth._resolve_disabled_principal
 

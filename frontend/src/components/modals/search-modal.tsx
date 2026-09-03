@@ -30,20 +30,14 @@ import { cn } from '@/lib/utils';
 import type { RunFacets } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-/** Runs pulled per query; the palette is a jump list, not the runs table. */
 const RUN_RESULT_LIMIT = 8;
-/** Facet actions shown at once, across every field. */
 const FILTER_RESULT_LIMIT = 5;
 const SEARCH_DEBOUNCE_MS = 250;
 const RECENT_STORAGE_KEY = 'fermplot.palette.recent';
 const RECENT_LIMIT = 5;
 
-/**
- * Jump targets, deliberately not derived from `app-sidebar.tsx`'s nav data: that
- * structure nests groups and hides feature-flagged surfaces, and flattening it would
- * offer half-built pages. The cost is that a new sidebar destination has to be added
- * here by hand — nothing enforces the two lists agreeing.
- */
+// Not derived from app-sidebar's nav data, which hides feature-flagged surfaces. A new
+// destination has to be added here by hand.
 const PAGES: ReadonlyArray<{ label: string; href: string; icon: Icon }> = [
   { label: 'Dashboard', href: '/', icon: IconLayoutDashboard },
   { label: 'Runs', href: '/runs', icon: IconRoute2 },
@@ -52,13 +46,8 @@ const PAGES: ReadonlyArray<{ label: string; href: string; icon: Icon }> = [
   { label: 'Compare', href: '/analytics/compare', icon: IconChartBar },
 ];
 
-/**
- * Facet fields offered as filter jumps, in display order. Restricted to fields whose
- * facet key is also the `/runs?<key>=` param, because the href reuses the key verbatim:
- * `model_key` (read as `?model`) and `anomaly_profile` (`?anomaly`) would produce a link
- * that navigates happily and filters nothing — see `initialFilters` in
- * `features/runs/hooks/use-runs-filters.ts`.
- */
+// Only fields whose facet key is also the `/runs?<key>=` param: `model_key` (`?model`) and
+// `anomaly_profile` (`?anomaly`) would link and filter nothing (use-runs-filters.ts).
 type FilterParam = Extract<
   keyof RunFacets,
   'program' | 'site' | 'organism' | 'product' | 'campaign'
@@ -71,17 +60,11 @@ const FILTER_FIELDS: readonly FilterParam[] = [
   'campaign',
 ];
 
-/**
- * localStorage is external, hand-editable input, so the history is parsed rather than
- * trusted. `href` must be an in-app path: it goes straight to `router.push`, and a stored
- * absolute URL would turn the palette into an off-site redirect.
- */
+// localStorage is hand-editable. `href` goes straight to `router.push`, so it must be an in-app path.
 const RecentSelectionSchema = z.object({
   label: z.string().min(1),
-  // A leading slash is not enough: `//host` and `/\host` are protocol-relative and
-  // resolve to a foreign origin, and the URL parser strips tab/CR/LF before deciding
-  // that — so `/<tab>/host` is one too. The first character that survives stripping has
-  // to be part of the path.
+  // `//host` and `/\host` are protocol-relative, and the URL parser strips tab/CR/LF
+  // before deciding, so `/<tab>/host` is one too.
   href: z.string().regex(/^\/(?![\t\n\r]*[/\\])/, 'must be an in-app path'),
 });
 const RecentSelectionsSchema = z.array(RecentSelectionSchema);
@@ -92,7 +75,6 @@ interface PaletteItem extends RecentSelection {
   id: string;
   hint?: string;
   icon: Icon;
-  /** Position in the flattened list; the roving highlight indexes on it. */
   index: number;
 }
 
@@ -102,11 +84,7 @@ interface PaletteSection {
   items: PaletteItem[];
 }
 
-/**
- * Stored jump history, in whatever order `rememberSelection` wrote it (newest first).
- * Total by construction: unreadable, unparseable, or malformed storage yields no history
- * rather than an exception, because the caller runs during render.
- */
+/** Stored jump history, newest first; malformed storage yields none rather than throwing. */
 function readRecentSelections(): RecentSelection[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -138,7 +116,6 @@ function optionDomId(index: number): string {
   return `palette-option-${index}`;
 }
 
-/** Non-selectable row: loading, error, and empty states all render through this. */
 function PaletteMessage({
   children,
   tone = 'muted',
@@ -164,14 +141,9 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
   const [query, setQuery] = React.useState('');
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [debouncedQuery] = useDebounce(query.trim(), SEARCH_DEBOUNCE_MS);
-  // Snapshot on mount, which the dialog makes once per open. localStorage is not
-  // reactive, and re-reading it after a selection would only churn the list on the way
-  // out.
   const [recent] = React.useState(readRecentSelections);
 
-  // staleTime overrides the app-wide 5 minutes (lib/query-client.ts) on both queries
-  // below: a palette opened to find something is answering a question about now, and a
-  // cached hit for a run since renamed or deleted 404s on selection.
+  // Overrides the app-wide staleTime: a cached hit for a renamed or deleted run 404s on selection.
   const runsQuery = useQuery({
     queryKey: ['palette', scopeKey, 'runs', debouncedQuery],
     queryFn: ({ signal }) =>
@@ -180,9 +152,6 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
     staleTime: 0,
   });
 
-  // Unconditional, and keyed without the query text: the whole palette unmounts with the
-  // dialog, so this runs once per open and the vocabulary stays fixed while the user
-  // types.
   const facetsQuery = useQuery({
     queryKey: ['palette', scopeKey, 'facets'],
     queryFn: ({ signal }) => runsAPI.facets(undefined, { signal }),
@@ -191,9 +160,6 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
 
   const runsData = runsQuery.data;
   const facetsData = facetsQuery.data;
-  // Everything except the Runs section matches on the text as typed — recents, facet
-  // buckets, and pages are all already in memory. Only Runs waits for the debounce, and
-  // while it lags it is suppressed rather than shown against the previous query.
   const needle = query.trim().toLowerCase();
   const runsAreStale = needle !== debouncedQuery.toLowerCase();
 
@@ -255,8 +221,6 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
     return { sections: indexed, items: indexed.flatMap((section) => section.items) };
   }, [facetsData, needle, recent, runsAreStale, runsData]);
 
-  // Results can shrink while a request settles, so the stored index is clamped rather
-  // than trusted; -1 means there is nothing to highlight.
   const highlighted = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
 
   React.useEffect(() => {
@@ -273,10 +237,7 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
     [onClose, router]
   );
 
-  // ⌘K has to be re-bound here: the global handler skips keydown from inputs
-  // (`isInputElement`), so a second ⌘K while typing would otherwise do nothing. Arrows
-  // and Enter are local by nature. Escape is also caught by Radix's dismissable layer;
-  // handling it here keeps the close path uniform.
+  // ⌘K is re-bound here: the global handler skips keydown from inputs (`isInputElement`).
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
@@ -302,16 +263,11 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
     }
   };
 
-  // isPending, not isFetching: react-query pauses a query it cannot run (offline) with
-  // isFetching false and no data, and reading that as "settled" would let the palette
-  // tell the user their run does not exist — the trap already documented in
-  // features/dashboard/hooks/use-dashboard-data.ts. Both queries feed results, so both
-  // count, as does a debounce that has not turned over yet.
+  // isPending, not isFetching: react-query pauses an offline query with isFetching false
+  // and no data, which would read as "no such run" (see use-dashboard-data.ts).
   const isSearching =
     needle.length > 0 && (runsAreStale || runsQuery.isPending || facetsQuery.isPending);
-  // Scoped to the query the message describes: the observer still holds the previous
-  // key while the debounce runs, so an unscoped check would report a failure against
-  // text the user has already replaced or cleared.
+  // Scoped to the current query: the observer holds the previous key while the debounce runs.
   const showRunsError = needle.length > 0 && !runsAreStale && runsQuery.isError;
 
   return (
@@ -336,17 +292,14 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
         />
       </div>
 
-      {/* A floor as well as a ceiling: the dialog is centred, so a list that grows from
-          one row to four moved the whole panel up the screen while the user was still
-          typing into it. */}
+      {/* min-h-56: the dialog is centred, so a list growing from one row to four moved the
+          panel while the user was typing. */}
       <div className="max-h-80 min-h-56 overflow-y-auto py-2">
         {facetsQuery.isError && (
           <PaletteMessage tone="error">Filter suggestions are unavailable.</PaletteMessage>
         )}
-        {/* Status rows live outside the listbox so it owns nothing but options, and so a
-            screen reader meets them as ordinary content rather than as a stray child of
-            a widget. At most one of them renders: an error must never be followed by a
-            "no matches" line claiming the search ran and found nothing. */}
+        {/* Status rows stay outside the listbox so it holds only options. At most one renders,
+            so an error is never followed by "no matches". */}
         {showRunsError ? (
           <PaletteMessage tone="error">Run search failed. Try again.</PaletteMessage>
         ) : isSearching ? (
@@ -362,8 +315,7 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
         )}
         <div aria-label="Command palette results" id="palette-results" role="listbox">
           {sections.map((section) => (
-            // A Fragment rather than a wrapper element: `role="listbox"` may only own
-            // `option` children, so anything else in here has to be presentational.
+            // A Fragment: `role="listbox"` may only own `option` children.
             <React.Fragment key={section.id}>
               <p
                 className="text-muted-foreground px-4 py-1 text-xs font-medium"
@@ -383,8 +335,7 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
                   onClick={() => select(item)}
                   onMouseMove={() => setActiveIndex(item.index)}
                   role="option"
-                  // Focus stays on the input, which is what aria-activedescendant means;
-                  // without this every result would also be a Tab stop inside the dialog.
+                  // Without this every result is also a Tab stop inside the dialog.
                   tabIndex={-1}
                   type="button"
                 >

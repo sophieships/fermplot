@@ -10,25 +10,15 @@ from sqlalchemy.orm import DeclarativeBase, Session
 
 ModelT = TypeVar("ModelT", bound=DeclarativeBase)
 
-# Rows are streamed to the server in COPY chunks of this many rows; it bounds the
-# memory held per chunk, not a statement's bind-parameter count.
 INSERT_BATCH_SIZE = 1_000
 
 
 def insert_models_in_batches(db: Session, rows: list[ModelT]) -> None:
-    """Insert transient ORM rows with one ``COPY`` per column pattern.
+    """Insert transient ORM rows with caller-assigned IDs, one ``COPY`` per column pattern.
 
-    Callers assign IDs before insertion so related batches retain exact lineage
-    without per-row ``RETURNING`` round trips. ``COPY`` runs inside the session's
-    transaction and executes every constraint, trigger and rollback that an
-    ``INSERT`` would, at a fraction of the per-row statement cost: the measurement
-    layers of one corpus run were 316k executemany statements before this.
-
-    A nullable ``None`` is left out of its row's column list so the column gets SQL
-    NULL (or its server default) rather than a bound value — binding Python None to
-    JSONB would produce JSON ``null``, which validation constraints deliberately
-    distinguish from SQL NULL — and rows omitting different columns therefore go
-    through separate ``COPY`` statements.
+    A nullable ``None`` is left out of its row's column list: binding Python None
+    to JSONB produces JSON ``null``, which the validation constraints reject as
+    distinct from SQL NULL.
     """
     if not rows:
         return

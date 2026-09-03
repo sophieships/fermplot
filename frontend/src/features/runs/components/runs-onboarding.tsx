@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 
-/** The path from a file to a plot, in the order it happens. */
 const STEPS = [
   {
     title: 'Upload a CSV',
@@ -21,15 +20,6 @@ const STEPS = [
   },
 ] as const;
 
-/**
- * What the runs library says to a workspace that has never ingested anything.
- *
- * Different from "no runs match these filters" in kind, not degree: filtered-to-nothing is
- * a search problem whose only useful action is to undo the filters, and an empty workspace
- * is an onboarding problem whose only useful action is to bring data in. This one replaces
- * the table — there is nothing to filter, so the filter bar and the density control are
- * not shown either.
- */
 export function RunsOnboarding() {
   return (
     <EmptyState
@@ -38,8 +28,6 @@ export function RunsOnboarding() {
       title="No runs yet"
       description="A run is one bioreactor or AMBR CSV export, ingested and mapped to metrics. Three steps from a file to a plot."
       action={
-        // The page's single `--cta`. In every other state the header owns it; here the
-        // header has nothing to point at, so the empty state does.
         <Button variant="cta" asChild>
           <Link href="/upload">
             <IconUpload aria-hidden="true" className="size-4" />

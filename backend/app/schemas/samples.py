@@ -9,9 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.services.run_data_revisions import DataRevision
 
 QualityValue = Literal["good", "suspect", "bad"]
-# Manual entry is a write path into the same columns ingestion fills, and the database
-# now refuses non-finite measurement numbers outright; rejecting them here turns a
-# constraint violation into a 422 that names the field (#649).
+# The database refuses non-finite measurement numbers; rejecting them here turns
+# the constraint violation into a 422 naming the field (#649).
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
@@ -45,11 +44,7 @@ class SampleMutationResponse(SampleRead):
 
 
 class SampleCreateRequest(BaseModel):
-    """Request body for creating one run-scoped sample via manual entry.
-
-    At least one time anchor (``sample_time_hours`` or ``sample_ts_utc``) is
-    required so the sample can be placed on the run timeline.
-    """
+    """Request body for one run-scoped sample; needs ``sample_time_hours`` or ``sample_ts_utc``."""
 
     sample_code: str = Field(..., min_length=1)
     sample_name: Optional[str] = None
@@ -116,13 +111,7 @@ class AssayResultMutationResponse(AssayResultRead):
 
 
 class AssayResultCreateRequest(BaseModel):
-    """Request body for creating one offline assay result via manual entry.
-
-    Exactly one value field (``value_numeric``, ``value_text``, or ``value_json``)
-    and exactly one unit selector (``unit_id`` or ``unit_symbol``) must be given.
-    The analyte is resolved from ``measurement_type_code`` against the metric
-    registry so results carry canonical metric identity.
-    """
+    """Request body for one offline assay result; exactly one value field and one unit selector."""
 
     measurement_type_code: str = Field(..., min_length=1)
     measurement_type_version: Optional[int] = Field(default=None, ge=1)

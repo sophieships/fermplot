@@ -2,28 +2,17 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { formatMetricLabel } from '@/lib/units';
 import type { AxisId, PlotLayout, PlotLayoutAxis } from '@/lib/validation/plot-layout.schema';
 
-/**
- * Multi-axis layout maths ported from the legacy Dash app
- * (`archive/fermplot/app/src/update_graph/`). Plotly positions axes with
- * fractions of the figure; ECharts uses pixel margins plus per-axis offsets, so
- * the domain table below is kept verbatim and translated at the end.
- *
- * Pure on purpose: no ECharts import, so the numbers can be asserted directly.
- */
+// Multi-axis layout ported from the legacy Dash app (`archive/fermplot/app/src/update_graph/`):
+// Plotly figure fractions, translated to ECharts pixel margins in `axisLayout`.
 
 interface Breakpoint {
   width: number;
-  /**
-   * The two shrunken x-domain right edges, verbatim from `constants.py`, which
-   * names the field only `domains`: `[0]` is used for two or three axes, `[1]`
-   * for three or four. The descriptive names below are this port's.
-   */
+  /** Plotly x-domain right edges: `[0]` for two or three axes, `[1]` for three or four. */
   domains: [number, number];
-  /** Figure-fraction position of y3. */
   position: number;
 }
 
-/** Verbatim copy of `WIDTH_BREAKPOINTS` (`update_graph/constants.py:8-30`). */
+/** Verbatim copy of the legacy `WIDTH_BREAKPOINTS` (`update_graph/constants.py:8-30`). */
 export const WIDTH_BREAKPOINTS: readonly Breakpoint[] = [
   { width: 100, domains: [0.79, 0.58], position: 0.79 },
   { width: 200, domains: [0.8, 0.6], position: 0.8 },
@@ -48,59 +37,19 @@ export const WIDTH_BREAKPOINTS: readonly Breakpoint[] = [
   { width: 5200, domains: [0.97, 0.94], position: 0.97 },
 ];
 
-/**
- * Stand-in width when the container has not been measured. Only the pixel
- * conversion uses it -- the domain fractions still come from the legacy
- * no-width branch -- so the margins land in the right ballpark for a desktop
- * container.
- *
- * For a multi-axis layout this covers the first paint and the ResizeObserver
- * replaces it on the next frame. A layout with one drawn axis never measures at
- * all (see `run-time-series-chart.tsx`), so this is permanent there -- unless
- * the user hid their way down to one axis after it had measured, which keeps
- * the last width and can still engage the reserve cap below.
- */
 export const UNMEASURED_WIDTH_PX = 800;
 
-/** Legacy `add_trace_with_mode.py:5-6`: `lines+markers` while the series stays sparse. */
 export const MAX_MARKER_POINTS = 50;
 
-/**
- * Pixels reserved on each side of the plot for a Y axis *name*.
- *
- * A deliberate divergence, not a reproduction. The legacy reserved nothing:
- * `margin.autoexpand` only lets legends, colorbars, sliders and the like push
- * the margins, and the per-axis `automargin` that would have grown them for
- * tick labels and titles defaults to off and is never set (`update_graph.py:87`
- * is the only live margin line -- `constants.py:42` defines another that
- * nothing imports), so its y-titles ran off the paper. ECharts is no more
- * generous -- `containLabel` subtracts the tick-label rect alone
- * (`Grid.js:148` -> `estimateLabelUnionRect` in `lib/coord/axisHelper.js`) --
- * so applying the fractions to the full width put y1's name at x=-17 for every
- * axis count, and the outermost right-hand name at x=1230 with two units and
- * x=1205 with three, on a 1200px canvas. Applying them to the width left after
- * this reserve is what puts the names back on it.
- */
+// ECharts' `containLabel` reserves only the tick-label rect, so without this reserve the
+// axis names render off-canvas (y1 at x=-17, the outer right name past x=1200).
 export const AXIS_NAME_ROOM_PX = 60;
 
-/**
- * Legacy `get_y_title` (`graph_styling.py:53-56`) printed at most three entries
- * before appending ", ...". Same number, different unit of counting: the legacy
- * counted name/unit *groups* after `group_by_name_and_units` had collapsed
- * `X_1`/`X_2` into one, whereas this counts variables.
- */
 export const MAX_TITLE_NAMES = 3;
 
 /**
- * The colour a variable's curve is drawn in, keyed by its index in
- * `data.variables`.
- *
- * Slot order within the chart, cycled past the last token (rule 4 of
- * `lib/chart-rules.ts`): the index is over *all* the run's variables, not the
- * drawn ones, so hiding a variable leaves every other curve the colour it
- * already had. It is a pure module of its own because the swatches beside a
- * chart -- the run-detail chip bar, the Overlay header -- have to land on the
- * same colour the curve does.
+ * Colour by index in `data.variables` (all of them, not the drawn ones), so hiding one
+ * leaves the others their colour. The chip bar and Overlay header use the same lookup.
  */
 export function seriesColorFor(variableIndex: number, theme: ChartTheme): string {
   return theme.series[variableIndex % theme.series.length];
@@ -110,7 +59,6 @@ const MARKER_SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'pin', 'arrow']
 
 export interface AxisPlacement {
   position: 'left' | 'right';
-  /** Pixels outward from the grid edge the axis is anchored to. */
   offset: number;
 }
 
@@ -121,21 +69,13 @@ export interface AxisLayout {
 }
 
 interface PlotlyDomain {
-  /** Right edge of the x domain as a figure fraction; the left edge is always 0. */
   domainRight: number;
   y3Position: number;
 }
 
 const FULL_WIDTH: PlotlyDomain = { domainRight: 1, y3Position: 1 };
 
-/**
- * `get_breakpoint_for_graph_width`: first breakpoint the width falls short of.
- *
- * One deliberate divergence: the legacy bucketed on the raw `window_width`
- * while sizing the figure to `window_width - GRAPH_PADDING`
- * (`update_graph.py:24,81`). A container-measured chart has no such padding to
- * subtract, so the same measurement feeds both here.
- */
+/** Legacy `get_breakpoint_for_graph_width`: the first breakpoint the width falls short of. */
 function breakpointForWidth(width: number): Breakpoint {
   return (
     WIDTH_BREAKPOINTS.find((bp) => width < bp.width) ??
@@ -143,7 +83,7 @@ function breakpointForWidth(width: number): Breakpoint {
   );
 }
 
-/** `handle_no_graph_width`. Legacy returned `None` outside 1-4 axes; full width is the safe stand-in. */
+/** Legacy `handle_no_graph_width`; full width where the legacy returned `None`. */
 function unmeasuredDomain(usedAxes: readonly AxisId[]): PlotlyDomain {
   const has = (id: AxisId) => usedAxes.includes(id);
 
@@ -163,12 +103,7 @@ function unmeasuredDomain(usedAxes: readonly AxisId[]): PlotlyDomain {
   }
 }
 
-/**
- * `handle_graph_width_within_breakpoints`. The legacy
- * `handle_graph_width_exceeds_breakpoints` branch is not ported separately: it
- * called this same function with the last breakpoint, which is exactly what
- * `breakpointForWidth` already returns once the width exceeds the table.
- */
+/** Legacy `handle_graph_width_within_breakpoints`. */
 function measuredDomain(usedAxes: readonly AxisId[], bp: Breakpoint): PlotlyDomain {
   const has = (id: AxisId) => usedAxes.includes(id);
 
@@ -190,33 +125,19 @@ function measuredDomain(usedAxes: readonly AxisId[], bp: Breakpoint): PlotlyDoma
   }
 }
 
-/**
- * Grid margins and axis placement for the axes in use.
- *
- * The Plotly domain `[0, d]` becomes a `(1 - d)` share of the width left after
- * {@link AXIS_NAME_ROOM_PX} is reserved at each edge. That share is the gutter
- * y3 and y4 are offset into: y2 stays at the plot edge, y3 lands on the legacy
- * `position`, y4 on the inner edge of the right-hand name reserve.
- */
+/** Grid margins and axis placement for the axes in use. */
 export function axisLayout(width: number | null, usedAxes: readonly AxisId[]): AxisLayout {
   const { domainRight, y3Position } =
     width == null
       ? unmeasuredDomain(usedAxes)
       : measuredDomain(usedAxes, breakpointForWidth(width));
   const pixels = width ?? UNMEASURED_WIDTH_PX;
-  // Capped at a quarter of the width the caller passed, so two reserves can
-  // never exceed it. That is the floor, not a guarantee of a usable plot: with
-  // containLabel ECharts subtracts each axis's tick labels on top, unclamped,
-  // so a four-axis run still runs out of room somewhere under 300px. The plot
-  // builder narrows that by drawing fewer axes, not different margins here. Note
-  // the cap is inert on the unmeasured path, where `pixels` is a constant.
+  // Capped so two reserves never exceed the width; ECharts does not clamp grid width.
   const room = Math.min(AXIS_NAME_ROOM_PX, pixels / 4);
   const plotWidth = pixels - 2 * room;
   const gutter = (1 - domainRight) * plotWidth;
 
   return {
-    // The legacy x domain always started at 0; containLabel then adds the
-    // tick-label inset, and the reserve leaves room for y1's name outside that.
     gridLeft: room,
     gridRight: gutter + room,
     positions: {
@@ -229,18 +150,8 @@ export function axisLayout(width: number | null, usedAxes: readonly AxisId[]): A
 }
 
 /**
- * The axes an option built from this layout actually draws.
- *
- * `hidden` is resolved away and an axis left with nothing is dropped: it would
- * otherwise still be titled, coloured and paid for in gutter while drawing
- * nothing. Hiding every variable would leave no axis at all, which ECharts
- * throws on, so that case keeps the stored axes -- an empty plot that still has
- * its scales beats a crash.
- *
- * Shared so the option builder and the chart's width measuring agree on how
- * many axes there are; a stored layout can hide the difference. The axes keep
- * the ids they were stored under -- `run-time-series-option.ts` renumbers by
- * drawn position, which is what `hidden` can shift.
+ * The axes the option draws, with `hidden` resolved. ECharts throws on an empty `yAxis`,
+ * so hiding every variable keeps the stored axes.
  */
 export function drawnAxes(layout: PlotLayout): PlotLayoutAxis[] {
   const hidden = new Set(layout.hidden);
@@ -254,41 +165,16 @@ export function drawnAxes(layout: PlotLayout): PlotLayoutAxis[] {
   return drawn.length > 0 ? drawn : layout.axes;
 }
 
-/**
- * Marker symbol for a series.
- *
- * The legacy app reset its symbol counter per axis
- * (`update_graph.py:29,58,63`), which gave every axis a circle for its first
- * series. Offsetting the cycle by the axis keeps the per-axis reset while
- * letting two axes' first series be told apart.
- *
- * `axisIndex` is the 0-based position in the rendered axis array -- the same
- * number ECharts calls `yAxisIndex` -- not the 1-based {@link AxisId}.
- */
+/** Marker symbol for a series. `axisIndex` is the 0-based `yAxisIndex`, not the 1-based `AxisId`. */
 export function markerSymbolFor(axisIndex: number, seriesIndexWithinAxis: number): string {
   return MARKER_SYMBOLS[(axisIndex + seriesIndexWithinAxis) % MARKER_SYMBOLS.length];
 }
 
-/** Legacy `add_trace_with_mode`: `lines+markers` while the non-null count stays small. */
 export function showMarkers(nonNullCount: number): boolean {
   return nonNullCount <= MAX_MARKER_POINTS;
 }
 
-/**
- * Axis title.
- *
- * The elision follows legacy `get_y_title`; the naming rule does not. The
- * legacy always printed `Name unit` per group and never named an axis by its
- * unit alone, which only makes sense now that an axis holds exactly one unit.
- *
- * A single-unit axis is named by its unit alone -- every series on it already
- * carries its own name in the legend -- except when it holds exactly one
- * variable, where `Name (unit)` reads better. A mixed or unitless axis falls
- * back to the variable names, elided after three.
- *
- * `displayNames` maps `variable_name` to its display name; the layout stores
- * identities, and the title should read the way the legend does.
- */
+/** Axis title: the unit alone, `Name (unit)` for a lone variable, else names elided after three. */
 export function axisTitle(
   axis: PlotLayoutAxis,
   displayNames?: ReadonlyMap<string, string>

@@ -5,7 +5,6 @@ import { useChartTheme } from '@/lib/chart-theme';
 import { numericExtent } from '@/lib/numeric-extent';
 import type { RunSummarySparkline } from '@/lib/validation/runs.schema';
 
-/** The mark's box, from the runs-list spec: 40 x 16, stroke 1.5. */
 const WIDTH = 40;
 const HEIGHT = 16;
 const STROKE = 1.5;
@@ -13,23 +12,12 @@ const STROKE = 1.5;
 interface RunSparklineProps {
   sparkline?: RunSummarySparkline | null;
   loading: boolean;
-  /** What the mark is a trend *of*, for the accessible summary. */
   metricName?: string;
-  /** The metric's unit, which a mark with no axis can only state in its name. */
   unit?: string | null;
 }
 
-/**
- * One run's headline metric as an inline `<svg>` polyline.
- *
- * Deliberately not a chart library: fifty rows would mean fifty ECharts instances, fifty
- * canvases and fifty resize observers, for a mark 40px wide with no axes, no tooltip and
- * no interaction. A test asserts the row count and the canvas count separately.
- *
- * Always `--chart-1`. One series means slot 1, and the colour never encodes run identity —
- * fifty differently coloured sparklines would claim a categorical scale that does not
- * exist. The metric columns beside it are the mark's text alternative.
- */
+// Not a chart library: fifty rows would be fifty ECharts instances and canvases for a
+// 40px mark. A test asserts the canvas count.
 export function RunSparkline({ sparkline, loading, metricName, unit }: RunSparklineProps) {
   const theme = useChartTheme();
 
@@ -39,13 +27,9 @@ export function RunSparkline({ sparkline, loading, metricName, unit }: RunSparkl
     const timeMin = times[0];
     const timeMax = times[times.length - 1];
     const timeSpan = timeMax - timeMin || 1;
-    // `numericExtent`, not `Math.min(...values)`: the spread passes every element as an
-    // argument, and this codebase takes an extent one way (`lib/numeric-extent.ts`).
     const extent = numericExtent(values);
     if (!extent) return null;
     const [valueMin, valueMax] = extent;
-    // A flat series is drawn on the middle line rather than on the floor: a run whose
-    // metric never moved has not bottomed out.
     const valueSpan = valueMax - valueMin || 1;
     const flat = valueMax === valueMin;
     return values

@@ -15,13 +15,11 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => mocks.searchParams,
 }));
 
-/** The params of the most recent `router.replace`, order-independently. */
 function lastReplacedParams(): URLSearchParams {
   const url = mocks.replace.mock.lastCall?.[0] as string;
   return new URLSearchParams(url.split('?')[1] ?? '');
 }
 
-/** The params of the most recent `router.push`, order-independently. */
 function lastPushedParams(): URLSearchParams {
   const url = mocks.push.mock.lastCall?.[0] as string;
   return new URLSearchParams(url.split('?')[1] ?? '');
@@ -80,8 +78,6 @@ describe('useRunsFilters facet passthrough', () => {
     expect(mocks.replace).toHaveBeenLastCalledWith('/runs');
   });
 
-  // The param name and the state key differ here, so a round trip is the only thing that
-  // proves the two halves of the mapping agree.
   it('round-trips experiment_id between the URL and the filter state', async () => {
     const experimentId = 'ffffffff-1111-4222-8333-444444444444';
     mocks.searchParams = new URLSearchParams(`experiment_id=${experimentId}`);
@@ -102,8 +98,6 @@ describe('useRunsFilters facet passthrough', () => {
     expect(mocks.replace).toHaveBeenLastCalledWith('/runs');
   });
 
-  // A value the backend declares a UUID would 422 the whole list, and the error card that
-  // replaces the view does not render the chip that would clear it.
   it.each([
     'not-a-uuid',
     'ffffffff-1111-4222-8333',
@@ -117,8 +111,6 @@ describe('useRunsFilters facet passthrough', () => {
     expect(result.current.hasActiveFilters).toBe(false);
   });
 
-  // A palette filter jump lands on /runs while /runs is already mounted, so the filters
-  // have to follow the URL rather than the state seeded at mount.
   it('re-reads the filters when the URL changes underneath a mounted view', () => {
     const { result, rerender } = renderHook(() => useRunsFilters());
     expect(result.current.filters.program).toBe('');
@@ -130,8 +122,6 @@ describe('useRunsFilters facet passthrough', () => {
     expect(result.current.hasActiveFilters).toBe(true);
   });
 
-  // An armed debounced write closes over pre-navigation filters; letting it land after
-  // an external navigation would silently undo that navigation.
   it('drops a pending URL write when the URL changes from outside', async () => {
     const { result, rerender } = renderHook(() => useRunsFilters());
 
@@ -144,8 +134,6 @@ describe('useRunsFilters facet passthrough', () => {
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 
-  // A scale bucket is a filter like any other, and one the URL has to carry: the runs
-  // table shows the column, so a filtered list is a link worth sending (#538).
   it('round-trips the scale filter between the URL and the filter state', async () => {
     mocks.searchParams = new URLSearchParams('scale_l=250');
 
@@ -158,9 +146,6 @@ describe('useRunsFilters facet passthrough', () => {
     expect(Object.fromEntries(lastReplacedParams())).toEqual({ scale_l: '2000' });
   });
 
-  // The value leaves as `scale_l_min`/`scale_l_max`, which the backend 422s unless both
-  // are finite numbers -- and the error card that replaces the list hides the chip that
-  // would clear it.
   it.each(['big', '0', '-5', ''])('ignores the non-numeric scale %o', (value) => {
     mocks.searchParams = new URLSearchParams(`scale_l=${value}`);
 
@@ -187,9 +172,6 @@ describe('useRunsFilters facet passthrough', () => {
       expect(result.current.page).toBe(1);
     });
 
-    // Pushed, not replaced: `?page=` alone makes a page linkable, but the acceptance for
-    // #538 is that the back button walks the pages, and a replaced entry leaves Back to
-    // exit the list entirely.
     it('pushes the page onto the URL beside the filters, and leaves page 1 unsaid', () => {
       mocks.searchParams = new URLSearchParams('program=Upstream');
       const { result } = renderHook(() => useRunsFilters());
@@ -208,8 +190,6 @@ describe('useRunsFilters facet passthrough', () => {
       expect(mocks.push).toHaveBeenLastCalledWith('/runs?program=Upstream');
     });
 
-    // The list correcting a `?page=` past the end is not a move the reader made. Pushing
-    // it would put the unusable page one Back away, where the correction fires again.
     it('replaces rather than pushes when the list corrects a page past the end', () => {
       mocks.searchParams = new URLSearchParams('page=99&program=Upstream');
       const { result } = renderHook(() => useRunsFilters());
@@ -224,8 +204,6 @@ describe('useRunsFilters facet passthrough', () => {
       expect(mocks.push).not.toHaveBeenCalled();
     });
 
-    // A filter edit replaces: it is debounced, and one history entry per keystroke would
-    // make Back a way to retype what was just typed rather than a way out of the list.
     it('starts the result set over when a filter changes, without a history entry', async () => {
       mocks.searchParams = new URLSearchParams('page=4');
       const { result } = renderHook(() => useRunsFilters());
@@ -271,8 +249,6 @@ describe('useRunsFilters facet passthrough', () => {
       expect(mocks.replace).not.toHaveBeenCalled();
     });
 
-    // The runs list reloads from an effect that depends on both of these, so either one
-    // rebuilt on every render would make the list refetch on every render.
     it('keeps both page callbacks stable across renders', () => {
       const { result, rerender } = renderHook(() => useRunsFilters());
       const { setPage, correctPage } = result.current;

@@ -30,21 +30,10 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
   }
 }
 
-// Every call here passes `workspaceId: null` so no stale `X-Workspace-ID` rides
-// along: a sign-in or a refresh must resolve the principal's own context, not
-// one remembered from a previous session.
-//
-// Cookie note: `apiClient` sets no `credentials` option, so fetch defaults to
-// `same-origin`. That is correct while `baseURL` is `/api` and the browser
-// reaches the backend through Next's rewrite or nginx on the same origin — the
-// session cookies are first-party and travel automatically. If
-// `NEXT_PUBLIC_API_URL` is ever pointed at a different origin, these calls need
-// `credentials: 'include'` AND the backend's ALLOWED_ORIGINS must list this
-// origin, or the cookies silently stop being sent.
-//
-// `retry: { times: 1 }` everywhere: the client's default retries 429 and 5xx
-// three times with backoff, which on these routes burns the login limit and
-// delays the "too many attempts" message by seconds. One attempt, one answer.
+// `workspaceId: null`: a sign-in or refresh must not carry a stale `X-Workspace-ID`.
+// `retry: { times: 1 }`: the default retries 429/5xx three times, which burns the login limit.
+// If `NEXT_PUBLIC_API_URL` ever points at another origin these calls need
+// `credentials: 'include'` and the backend's ALLOWED_ORIGINS must list this origin.
 const noWorkspace = { workspaceId: null, retry: { times: 1 } } as const;
 
 export const authAPI = {
@@ -62,7 +51,6 @@ export const authAPI = {
       schema: PrincipalSchema,
     }),
 
-  // 204 with no body: the client resolves to null.
   logout: () => apiClient.post<null>('/auth/logout', undefined, noWorkspace),
 
   refresh: () =>
@@ -94,8 +82,6 @@ export const authAPI = {
       }
     ),
 
-  // Always a 202: the server answers the same whether or not the address is
-  // known, so nothing here can tell the caller which.
   forgotPassword: (data: ForgotPassword) =>
     apiClient.post('/auth/forgot-password', parseRequest(ForgotPasswordSchema, data), {
       ...noWorkspace,

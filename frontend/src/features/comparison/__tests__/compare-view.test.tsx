@@ -101,8 +101,7 @@ function renderView(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) 
   return render(ui, { wrapper: Wrapper, ...options });
 }
 
-// Radix Select drives itself from pointer capture and scrolls its item into view; happy-dom
-// implements neither, and without them the listbox never opens.
+// Radix Select needs pointer capture and scrollIntoView, which happy-dom lacks; without them the listbox never opens.
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => undefined;
@@ -136,11 +135,7 @@ beforeEach(() => {
 });
 
 describe('CompareView', () => {
-  // A fixed four meant one block vanished the instant the real grid arrived, on a corpus
-  // where the preset resolves to fewer.
   it('reserves the panels the catalog resolved to, not a fixed four', async () => {
-    // The catalog read answers (it is the same endpoint, asked for ten points a series);
-    // the plotted request never does, which is the state the skeleton is drawn in.
     vi.mocked(runsAPI.compare).mockImplementation(((body: { max_points_per_series?: number }) =>
       body.max_points_per_series === 10
         ? Promise.resolve(comparison([series(RUN_A), series(RUN_B)]))
@@ -148,8 +143,7 @@ describe('CompareView', () => {
     renderView(<CompareView />);
 
     await screen.findByTestId('compare-skeleton');
-    // Re-queried each time: the skeleton is remounted when the resolved count arrives,
-    // so a node captured before that is a stale one still holding four.
+    // Re-queried: the skeleton remounts when the resolved count arrives.
     await waitFor(() =>
       expect(
         within(screen.getByTestId('compare-skeleton')).getAllByTestId('metric-panel-skeleton')
@@ -161,7 +155,6 @@ describe('CompareView', () => {
     renderView(<CompareView />);
 
     await screen.findByTestId('cohort-panel-grid');
-    // One panel, two runs — not one panel per run, which is what the small multiples did.
     expect(screen.getAllByTestId('metric-panel')).toHaveLength(1);
     expect(screen.getByTestId('metric-panel')).toHaveTextContent('2 runs');
   });
@@ -186,7 +179,6 @@ describe('CompareView', () => {
     expect(mockReplace).toHaveBeenCalledWith(`/analytics/compare?runs=${RUN_B}`);
   });
 
-  // The mapping is the point of the control, and it is not visible in what it draws.
   it('asks for relative time anchored on inoculation by default', async () => {
     renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
@@ -224,15 +216,11 @@ describe('CompareView', () => {
     renderView(<CompareView />);
     const table = await screen.findByTestId('cohort-summary-table');
 
-    // `Titer g/L · last`, never `Titer [g/L] (Last)`.
     expect(
       within(table).getByRole('columnheader', { name: /Product Concentration/ })
     ).toHaveTextContent(/Product Concentration\s*g\/L\s*· last/);
   });
 
-  // The handler was passed by reference rather than called, so React invoked
-  // `getToggleSortingHandler` *with the click event*; TanStack read `columnDef` off it and
-  // threw. Every header click was a TypeError and no sort ever ran.
   it('sorts on a numeric header, and says which way in aria-sort', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.compare).mockResolvedValue(
@@ -260,7 +248,6 @@ describe('CompareView', () => {
 
     await user.click(within(header).getByRole('button', { name: /Product Concentration/ }));
 
-    // Descending first: a numeric column answers "which run is highest".
     expect(order()).toEqual(['run_b', 'run_a']);
     expect(header).toHaveAttribute('aria-sort', 'descending');
 
@@ -290,7 +277,6 @@ describe('CompareView', () => {
     const banner = await screen.findByTestId('failed-run-banner');
     expect(banner).toHaveTextContent('run_b did not load.');
     expect(banner).toHaveTextContent('1 of 2 runs are plotted');
-    // Its chip goes dashed with an error glyph, and the others keep rendering.
     const chips = within(screen.getByTestId('cohort-strip')).getAllByTestId('cohort-chip');
     expect(chips.find((chip) => chip.dataset.runId === RUN_B)).toHaveAttribute(
       'data-failed',
@@ -323,8 +309,6 @@ describe('CompareView', () => {
 
     await user.click(screen.getByTestId('header-add-runs'));
     const sheet = await screen.findByTestId('add-runs-sheet');
-    // The row is the control: its label wraps the checkbox, so clicking either is the same
-    // gesture the reader makes.
     const rows = within(sheet).getAllByTestId('run-result-row');
     await user.click(rows[1]);
     await user.click(within(sheet).getByTestId('apply-cohort'));
@@ -332,9 +316,6 @@ describe('CompareView', () => {
     expect(mockReplace).toHaveBeenCalledTimes(1);
   });
 
-  // `SheetContent`'s own width rules are variant-prefixed, and tailwind-merge only
-  // deduplicates utilities whose modifiers match — a bare `sm:max-w-[400px]` left the base
-  // 384 in place and won nothing.
   it('opens Add runs at the design’s 400, not the sheet default', async () => {
     const user = userEvent.setup();
     renderView(<CompareView />);
@@ -348,8 +329,6 @@ describe('CompareView', () => {
     expect(sheet).not.toHaveClass('data-[side=right]:w-3/4');
   });
 
-  // A manual `aria-describedby` on the content and a matching `id` on the description
-  // broke Radix's own lookup, which warned twice on every open.
   it('opens Add runs without a Radix description warning', async () => {
     const user = userEvent.setup();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -360,7 +339,6 @@ describe('CompareView', () => {
     await user.click(screen.getByTestId('header-add-runs'));
     const sheet = await screen.findByTestId('add-runs-sheet');
 
-    // Radix still describes the dialog — it is doing the wiring, rather than nobody.
     expect(sheet).toHaveAttribute('aria-describedby');
     const said = [...warn.mock.calls, ...error.mock.calls].flat().join(' ');
     expect(said).not.toMatch(/Description|aria-describedby/);

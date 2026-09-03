@@ -26,7 +26,6 @@ def _operator(email=OPERATOR_EMAIL, is_active=True):
 
 
 def test_creates_the_workspace_and_the_admin_membership():
-    """Should build both rows the demo needs from an account that already exists."""
     user = _operator()
     db = FakeIdentityDB(users=[user])
 
@@ -50,7 +49,6 @@ def test_creates_the_workspace_and_the_admin_membership():
 
 
 def test_normalizes_the_operator_address():
-    """Should find the account under the form sign-in stores it in."""
     db = FakeIdentityDB(users=[_operator()])
 
     result = ensure_demo_workspace(db, email="  Operator@Example.COM ")
@@ -59,7 +57,6 @@ def test_normalizes_the_operator_address():
 
 
 def test_a_second_run_writes_nothing():
-    """Should adopt the existing workspace and membership rather than duplicating them."""
     db = FakeIdentityDB(users=[_operator()])
     first = ensure_demo_workspace(db, email=OPERATOR_EMAIL)
 
@@ -72,7 +69,6 @@ def test_a_second_run_writes_nothing():
 
 
 def test_repairs_a_demoted_membership():
-    """Should restore admin on a membership an earlier run left inactive."""
     user = _operator()
     workspace = Workspace(id=uuid4(), slug=DEMO_WORKSPACE_SLUG, name="Demo Lab", status="active")
     membership = WorkspaceMembership(
@@ -93,7 +89,6 @@ def test_repairs_a_demoted_membership():
 
 
 def test_refuses_an_address_with_no_account():
-    """Should send the operator to bootstrap_admin instead of seeding a workspace nobody can reach."""
     db = FakeIdentityDB()
 
     with pytest.raises(DemoWorkspaceError, match="bootstrap_admin"):
@@ -104,7 +99,6 @@ def test_refuses_an_address_with_no_account():
 
 
 def test_refuses_a_deactivated_account():
-    """Should not hand a demo workspace to an account that cannot sign in."""
     db = FakeIdentityDB(users=[_operator(is_active=False)])
 
     with pytest.raises(DemoWorkspaceError, match="deactivated"):
@@ -114,7 +108,6 @@ def test_refuses_a_deactivated_account():
 
 
 def test_refuses_a_value_that_is_not_an_address():
-    """Should refuse before writing anything, as an operator-facing error."""
     db = FakeIdentityDB(users=[_operator()])
 
     with pytest.raises(DemoWorkspaceError, match="Not an email address"):
@@ -124,7 +117,6 @@ def test_refuses_a_value_that_is_not_an_address():
 
 
 def test_refuses_an_archived_workspace_on_the_slug():
-    """Should not quietly reactivate a workspace somebody archived."""
     workspace = Workspace(
         id=uuid4(),
         slug=DEMO_WORKSPACE_SLUG,
@@ -141,7 +133,6 @@ def test_refuses_an_archived_workspace_on_the_slug():
 
 
 def test_refuses_an_unmigrated_database():
-    """Should say the schema baseline is missing rather than create a role."""
     db = FakeIdentityDB(users=[_operator()], roles=[])
 
     with pytest.raises(DemoWorkspaceError, match="schema baseline"):

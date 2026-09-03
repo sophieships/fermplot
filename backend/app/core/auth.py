@@ -42,11 +42,7 @@ INVALID_SESSION_TOKEN_DETAIL = "Invalid session token"
 
 
 class AuthMode(str, Enum):
-    """Supported authentication modes.
-
-    JWT resolves the session tokens ``POST /api/auth/login`` issues, from the
-    ``fermplot_access`` cookie or a Bearer header.
-    """
+    """Supported authentication modes."""
 
     API_KEY = "api_key"
     JWT = "jwt"
@@ -144,11 +140,7 @@ def _extract_api_key(
 
 
 def _extract_access_token(request: Request, authorization: Optional[str]) -> Optional[str]:
-    """Extract a session token from the access cookie, then from Bearer auth.
-
-    The cookie is the intended browser transport once a sign-in endpoint sets
-    it; the Bearer fallback is for API clients that cannot hold cookies.
-    """
+    """Extract a session token from the access cookie, then from Bearer auth."""
     cookie_token = request.cookies.get(JWT_ACCESS_COOKIE)
     if cookie_token:
         return cookie_token
@@ -158,12 +150,7 @@ def _extract_access_token(request: Request, authorization: Optional[str]) -> Opt
 
 
 def _load_token_user(db: Session, user_id: UUID) -> User | None:
-    """Load the user a validated session token names.
-
-    Returns:
-        The user row, or ``None`` when the token names a user that no longer
-        exists. Callers must treat ``None`` as an authentication failure, or as
-        anonymous only where the endpoint's auth is optional.
+    """Load the user a validated session token names, or ``None`` if it no longer exists.
 
     Raises:
         InactiveUserError: If the user exists but has been deactivated.
@@ -238,10 +225,8 @@ def _resolve_disabled_principal(db: Session, request: Request) -> Principal:
     """Resolve the development identity for ``AUTH_MODE=disabled``.
 
     Raises:
-        RuntimeError: If reached outside ``ENV=development``. ``get_auth_mode``
-            already refuses the disabled mode there, so this cannot fire today;
-            it exists so that a future change to that check cannot quietly
-            turn production into a box that trusts whoever reaches it.
+        RuntimeError: If reached outside ``ENV=development``, so a change to
+            ``get_auth_mode`` cannot make production trust whoever reaches it.
     """
     if os.getenv("ENV", "production") != "development":
         raise RuntimeError(
@@ -504,9 +489,6 @@ def require_auth(
         try:
             claims = decode_token(token, TokenType.ACCESS)
         except InvalidToken as exc:
-            # The response stays opaque; the log must not be. Expiry, a rotated
-            # secret, and a replayed refresh token are one line apart here and
-            # indistinguishable to an operator otherwise.
             logger.warning(
                 "Authentication failed: unusable session token from %s (%s)",
                 _request_client_host(request),

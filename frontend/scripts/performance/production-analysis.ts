@@ -59,7 +59,6 @@ function analyzeBuildOutput(): ProductionMetrics['bundleAnalysis'] {
 
   const results: ProductionMetrics['bundleAnalysis'] = [];
 
-  // Get shared chunk sizes
   const sharedChunks = manifest.pages['/'] || [];
   const sharedSize = sharedChunks.reduce((total: number, chunk: string) => {
     const chunkPath = path.join(buildDir, 'static', chunk);
@@ -74,7 +73,6 @@ function analyzeBuildOutput(): ProductionMetrics['bundleAnalysis'] {
   routes.forEach((route) => {
     const pageChunks = manifest.pages[route] || [];
     const pageSpecificSize = pageChunks.reduce((total: number, chunk: string) => {
-      // Skip shared chunks
       if (sharedChunks.includes(chunk)) return total;
 
       const chunkPath = path.join(buildDir, 'static', chunk);
@@ -109,7 +107,6 @@ function startProductionServer(): Promise<ChildProcess> {
       reject(new Error(`Failed to start production server: ${error.message}`));
     });
 
-    // Give the server a moment to start, then we'll check if it's accessible
     setTimeout(() => {
       resolve(server);
     }, 2000);
@@ -153,7 +150,6 @@ async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals'
     '/upload',
   ];
 
-  // Start production server and wait for it to be ready
   const server = await startProductionServer();
   await waitForServer();
 
@@ -170,15 +166,12 @@ async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals'
     try {
       log(`Measuring ${route}...`);
 
-      // Enable performance metrics
       await page.setCacheEnabled(false);
 
       const url = `http://localhost:3100${route}`;
 
-      // Navigate and wait for network idle
       await page.goto(url, { waitUntil: 'networkidle0' });
 
-      // Get Core Web Vitals
       const vitals = await page.evaluate(() => {
         return new Promise<{
           fcp: number;
@@ -187,18 +180,15 @@ async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals'
           fid: number;
           ttfb: number;
         }>((resolve) => {
-          // Get paint timings
           const paintEntries = performance.getEntriesByType('paint');
           const fcp =
             paintEntries.find((entry) => entry.name === 'first-contentful-paint')?.startTime || 0;
 
-          // Get navigation timing
           const navigation = performance.getEntriesByType(
             'navigation'
           )[0] as PerformanceNavigationTiming;
           const ttfb = navigation.responseStart - navigation.fetchStart;
 
-          // For LCP, we'll use a simple approximation
           const lcp = navigation.loadEventEnd - navigation.fetchStart;
 
           resolve({
@@ -228,11 +218,9 @@ async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals'
 
   await browser.close();
 
-  // Kill the server
   try {
     process.kill(server.pid!);
   } catch {
-    // Fallback to pkill
     try {
       execSync('pkill -f "next start"');
     } catch {
@@ -257,7 +245,6 @@ async function analyzeNetworkRequests(): Promise<ProductionMetrics['networkAnaly
     '/upload',
   ];
 
-  // Start production server and wait for it to be ready
   const server = await startProductionServer();
   await waitForServer();
 
@@ -293,7 +280,6 @@ async function analyzeNetworkRequests(): Promise<ProductionMetrics['networkAnaly
       const url = `http://localhost:3100${route}`;
       await page.goto(url, { waitUntil: 'networkidle0' });
 
-      // Analyze requests
       const totalRequests = requests.length;
       const totalSize = requests.reduce(
         (sum, req) => sum + parseInt(String(req.size || '0'), 10),
@@ -328,11 +314,9 @@ async function analyzeNetworkRequests(): Promise<ProductionMetrics['networkAnaly
 
   await browser.close();
 
-  // Kill the server
   try {
     process.kill(server.pid!);
   } catch {
-    // Fallback to pkill
     try {
       execSync('pkill -f "next start"');
     } catch {
@@ -412,7 +396,6 @@ function generateProductionAnalysisReport(metrics: ProductionMetrics): void {
   console.log('\n🎯 REAL-WORLD PERFORMANCE INSIGHTS:');
   console.log('='.repeat(50));
 
-  // Calculate averages
   const avgLCP =
     metrics.coreWebVitals.reduce((sum, m) => sum + m.lcp, 0) / metrics.coreWebVitals.length;
   const avgFCP =
@@ -424,7 +407,6 @@ function generateProductionAnalysisReport(metrics: ProductionMetrics): void {
   console.log(`📊 Average Largest Contentful Paint: ${avgLCP.toFixed(0)}ms`);
   console.log(`📊 Average Bundle Size: ${avgBundleSize.toFixed(1)}kB`);
 
-  // Performance recommendations
   console.log('\n💡 PERFORMANCE RECOMMENDATIONS:');
   if (avgLCP > 2500) {
     console.log('🔴 LCP is slow - Consider code splitting and lazy loading');
@@ -451,7 +433,6 @@ async function main(): Promise<void> {
   console.log('');
 
   try {
-    // Build the app first
     log('Building production version...');
     execSync('npm run build', { stdio: 'inherit' });
 
@@ -463,7 +444,6 @@ async function main(): Promise<void> {
 
     generateProductionAnalysisReport(metrics);
 
-    // Save detailed results
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const filename = `production-analysis-${timestamp}.json`;
     const filepath = path.join(process.cwd(), 'scripts', 'performance', 'results', filename);

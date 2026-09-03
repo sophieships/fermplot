@@ -20,9 +20,8 @@ class BarrierStepError(RuntimeError):
 class BarrierVisibilityError(RuntimeError):
     """An ``assert_step`` checkpoint saw state other than what was declared.
 
-    This is deliberately not an ``AssertionError``: a race test marks its one
-    symptom assertion ``xfail(raises=AssertionError)``, and harness checkpoints
-    must never satisfy that marker in its place.
+    Not an ``AssertionError``: a race test's ``xfail(raises=AssertionError)`` must be
+    satisfied only by its own symptom assertion.
     """
 
 
@@ -37,30 +36,11 @@ class SessionStep:
 class PostgresSessionBarrier:
     """Run a declared step order across N independent PostgreSQL sessions.
 
-    Entering the context checks out one distinct connection per name in
-    ``session_names`` and holds it for the whole context, so a session keeps the
-    same backend across commits and its transaction snapshot survives between
-    steps. Every session starts with no transaction in progress, exactly like a
-    request-scoped ``get_db`` session, so code under test may still choose its
-    isolation level (``barrier.connection(name).execution_options(
-    isolation_level="REPEATABLE READ")`` before that session's first statement).
-
-    The barrier is single-threaded: the test drives every step from one thread,
-    usually by injecting ``step`` calls into the code under test (monkeypatch a
-    loader to run the writer's step mid-request). ``step`` runs an operation
-    only when its session and label match the next declared ``SessionStep``;
-    ``assert_step`` also asserts the state visible to that session before a
-    later step may run. Nothing prevents one session's statement from blocking
-    on a lock another barrier session holds, so every held connection gets
-    ``lock_timeout`` and ``statement_timeout`` of ``timeout_seconds`` and a
-    blocked step fails instead of hanging the test run. Exiting rolls back
-    unfinished work and closes every session and connection.
-
-    Harness misuse (a step out of order, a plan left unfinished) raises
-    ``BarrierStepError`` and a failed checkpoint raises ``BarrierVisibilityError``,
-    both ``RuntimeError`` subclasses, so a test's strict
-    ``xfail(raises=AssertionError)`` can only be satisfied by the test's own
-    symptom assertion.
+    One connection per name is held for the whole context, starting with no transaction
+    in progress. Every held connection gets ``lock_timeout`` and ``statement_timeout`` of
+    ``timeout_seconds`` so a blocked step fails instead of hanging. Harness errors are
+    ``RuntimeError`` subclasses so a strict ``xfail(raises=AssertionError)`` cannot be
+    satisfied by them.
     """
 
     def __init__(
@@ -190,11 +170,7 @@ class PostgresSessionBarrier:
         return observed
 
     def _close_sessions(self) -> None:
-        """Roll back and close every session and connection, tolerating failures.
-
-        One session whose rollback raises (its backend was terminated, say) must
-        not leave the remaining connections checked out for the next test.
-        """
+        """Roll back and close every session and connection, tolerating failures."""
         errors: list[BaseException] = []
         for session in self._sessions.values():
             for action in (session.rollback, session.close):

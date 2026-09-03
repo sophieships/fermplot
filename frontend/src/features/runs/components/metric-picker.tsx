@@ -15,23 +15,14 @@ import {
 import { formatUnitSymbol } from '@/lib/units';
 
 interface MetricPickerProps {
-  /** Every metric this run carries, in the order the run delivered them. */
   metrics: readonly PlottableMetric[];
-  /** The codes currently plotted. */
   selected: readonly string[];
   onApply: (codes: string[]) => void;
-  /** What the search box is searching. Defaults to "Search N metrics". */
   searchLabel?: string;
 }
 
-/**
- * The way a metric is added to the grid.
- *
- * A Popover with a draft selection rather than a menu of instant toggles: adding four
- * metrics one at a time would rebuild the grid four times, and a menu cannot hold a search
- * box — Radix menu content prevents Tab and feeds every character to its own typeahead.
- * Nothing changes until "Plot selected".
- */
+// A Popover with a draft, not a menu of instant toggles: Radix menu content prevents Tab
+// and feeds every character to its own typeahead, so it cannot hold a search box.
 export function MetricPicker({ metrics, selected, onApply, searchLabel }: MetricPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -44,8 +35,6 @@ export function MetricPicker({ metrics, selected, onApply, searchLabel }: Metric
   const atCap = draft.length >= MAX_PLOTTED_METRICS;
 
   function openWith(next: boolean) {
-    // The draft starts from what is on screen every time it opens, so a cancelled edit
-    // leaves nothing behind.
     if (next) {
       setDraft(selected);
       setQuery('');
@@ -64,8 +53,6 @@ export function MetricPicker({ metrics, selected, onApply, searchLabel }: Metric
       <PopoverTrigger asChild>
         <button
           type="button"
-          // Dashed, per the design's rule that a dashed border means "add": the button is
-          // an invitation, not one more plotted metric.
           className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-sm border border-dashed border-border bg-transparent px-2 text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
           data-testid="add-metric-button"
         >
@@ -113,17 +100,11 @@ export function MetricPicker({ metrics, selected, onApply, searchLabel }: Metric
                   >
                     <Checkbox
                       checked={checked}
-                      // The cap is a property of the grid, so it stops new selections
-                      // rather than hiding metrics: an unchecked row past the cap says
-                      // "not while twelve are plotted", which is the true reason.
                       disabled={!checked && atCap}
                       onCheckedChange={(next) => toggle(metric.code, next === true)}
                     />
                     <span className="truncate">{metric.name}</span>
                     <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
-                      {/* Empty, not a dash: pH and OD are dimensionless by nature, which
-                          is not the same as a unit nobody recorded. The chip and the panel
-                          title print nothing for them, and this row is read beside both. */}
                       {unit}
                     </span>
                   </label>

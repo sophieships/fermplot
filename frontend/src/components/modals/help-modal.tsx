@@ -13,14 +13,8 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { ONBOARDING_STEPS } from '@/lib/onboarding';
 
-// There is no default documentation URL. The repository's docs are private, so the
-// previous default 404'd for everyone outside the project, and no public location exists
-// to substitute. A deployment that publishes its own documentation sets
-// NEXT_PUBLIC_DOCS_URL (Next inlines it at compile time) and the link appears; otherwise
-// the section is the database reference alone, which is served by this app.
-//
-// "Report an issue" pointed at the same private repository's issue tracker and is gone
-// for the same reason -- there is no public inbox to send someone to yet.
+// No default docs URL: the repository docs are private and the old default 404'd.
+// NEXT_PUBLIC_DOCS_URL (inlined at compile time) adds the link.
 const DATABASE_REFERENCE_URL = '/api/docs/database';
 
 interface HelpLinkProps {
@@ -78,7 +72,6 @@ export function HelpModal() {
           <Separator />
           <div>
             <h3 className="mb-2 text-sm font-medium text-muted-foreground">Keyboard shortcuts</h3>
-            {/* The registry holds one modal at a time, so this closes help by itself. */}
             <Button variant="outline" size="sm" onClick={() => openModal('keyboardShortcuts')}>
               <IconKeyboard className="h-4 w-4" />
               Show keyboard shortcuts

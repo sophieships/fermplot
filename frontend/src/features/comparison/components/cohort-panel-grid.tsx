@@ -19,14 +19,8 @@ import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import { formatUnitSymbol } from '@/lib/units';
 
-/**
- * Columns come from the *container*, not the viewport.
- *
- * Two at 1440 and at 1024, one at 375, which is the design's grid — Compare puts six
- * overlaid series on a panel and they need the width that Run detail's third column
- * spends. The stop is deliberately under the design's 920px content width, because a
- * container query measures the box before the grid's own gutter comes out of it.
- */
+// Container query, not viewport. The stop is under the design's 920px content width
+// because the container is measured before the grid's own gutter comes out of it.
 export const COHORT_GRID_CLASS = 'grid gap-4 grid-cols-1 @[700px]:grid-cols-2';
 
 const HOVER_CARD_WIDTH_PX = 304;
@@ -39,7 +33,6 @@ interface CohortPanelGridProps {
   groupId: string;
   xDomain: [number, number];
   xMode: RunTimeAxisMode;
-  /** Epoch ms of x = 0. Zero in clock mode, where x is already hours since the epoch. */
   runStartMs: number | null;
   eventBands: readonly MetricPanelEventBand[];
   units: UnitReconciliation;
@@ -50,16 +43,8 @@ interface CohortPanelGridProps {
 }
 
 /**
- * One panel per metric, every cohort run on each, and one cursor across all of it (#569).
- *
- * The panels are joined into an ECharts group, which is what makes the axis pointer and
- * the zoom follow from any one of them to the rest. The reading that goes with the cursor
- * is this component's and not each chart's: one card listing every run at that t, because
- * six ECharts tooltips for one cursor is six answers to one question.
- *
- * No virtualisation. The cohort caps at twelve metrics and the panels are fixed height, so
- * the worst case is twelve cards — and a virtualised grid would recycle exactly the chart
- * instances the connected group is holding the cursor and the zoom in.
+ * One panel per metric in one ECharts group. No virtualisation: a virtualised grid would
+ * recycle the chart instances the group holds the cursor and the zoom in.
  */
 export function CohortPanelGrid({
   panels,
@@ -77,11 +62,8 @@ export function CohortPanelGrid({
   const containerRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
   const [pointer, setPointer] = useState<{ left: number; top: number } | null>(null);
-  /** Which panel the pointer is over, so one card describes one metric. */
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
-  // One token per metric code, not one for the grid: remounting is what gives a broken
-  // panel a fresh chart instance, and a grid-wide token would throw away every healthy
-  // panel's instance — and the reader's zoom with it — to retry the one that broke.
+  // One token per metric code: a grid-wide token would remount every healthy panel and drop the reader's zoom.
   const [retryTokens, setRetryTokens] = useState<ReadonlyMap<string, number>>(new Map());
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
 
@@ -106,9 +88,8 @@ export function CohortPanelGrid({
     });
   }, [failed]);
 
-  // One object per panel, rebuilt only when the figure changes. Moving the cursor
-  // re-renders this grid, and a fresh `chart` prop each time would rebuild every panel's
-  // ECharts option — and, through `onEvents`, the instance itself.
+  // Rebuilt only when the figure changes: a fresh `chart` prop on every cursor move rebuilds
+  // every panel's ECharts option and, through `onEvents`, the instance.
   const charts = useMemo(
     () =>
       panels.map((panel) => ({
@@ -156,23 +137,19 @@ export function CohortPanelGrid({
       : hovered.series.map((entry) => {
           const sample = sampleAtHours(entry.samples, cursorHours);
           return {
-            // The run is the row here, so the run id is what keys it.
             code: entry.runId,
             name: entry.runName,
             unit: hovered.unit,
             value: sample?.value ?? null,
             slot: entry.slot,
-            // Compare's points carry the server's own per-point flag, unlike the run
-            // page's curated series — so the glyph here asserts a check that was run.
             quality: sample?.quality,
           };
         });
 
   return (
     <div className="@container">
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the handlers only place the
-          hover card the panels below already describe — the reading itself is reachable
-          from each panel's own "View as table", and every control inside is focusable. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the handlers only place the hover
+          card; every control inside is focusable. */}
       <div
         ref={containerRef}
         className="relative"
@@ -205,23 +182,18 @@ export function CohortPanelGrid({
             const unitNote = cohortUnitNote(panel, units);
             return (
               <MetricPanelBoundary
-                // The token is in the key so a retry remounts the boundary, which is also
-                // what gives the panel a fresh chart instance. Per code, so a panel that
-                // never failed keeps the one it has — and the reader's zoom with it.
                 key={`${panel.code}-${retryTokens.get(panel.code) ?? 0}`}
                 metricName={panel.name}
                 slotColor="transparent"
                 unit={panel.unit}
                 onErrorChange={(error) => markFailed(panel.code, error !== null)}
               >
-                {/* biome-ignore lint/a11y/noStaticElementInteractions: the handler only
-                    records which panel the pointer is over, for the card the grid renders;
-                    every control inside the panel is focusable in its own right. */}
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: the handler only records
+                    the hovered panel; every control inside is focusable. */}
                 <div onMouseEnter={() => setHoveredCode(panel.code)}>
                   <MetricPanel
                     groupId={groupId}
                     chart={charts[index]}
-                    // Colour is the run on this screen, so the panel header wears none.
                     showSlotSwatch={false}
                     titleMeta={
                       <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
@@ -254,8 +226,6 @@ export function CohortPanelGrid({
             hours={cursorHours}
             runStartMs={runStartMs}
             xMode={xMode}
-            // The subtitle below names the metric and its unit; a row is a run, and
-            // repeating the unit on each of them says the same thing six times.
             showRowUnits={false}
             subtitle={
               <>

@@ -281,7 +281,6 @@ def test_invalid_dev_persona_is_rejected(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_disabled_auth_mode_is_refused_outside_development(monkeypatch: pytest.MonkeyPatch):
-    """The mode itself is rejected before any principal is resolved."""
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("AUTH_MODE", "disabled")
 
@@ -293,11 +292,6 @@ def test_disabled_auth_mode_is_refused_outside_development(monkeypatch: pytest.M
 def test_disabled_principal_resolver_refuses_outside_development(
     monkeypatch: pytest.MonkeyPatch, env: str
 ):
-    """The resolver is its own last line: reached outside development, it raises.
-
-    ``get_auth_mode`` makes this unreachable today; the guard pins that as an
-    invariant rather than an emergent property of a check elsewhere.
-    """
     monkeypatch.setenv("ENV", env)
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -676,7 +670,6 @@ def test_session_token_resolves_a_persona_with_roles_and_workspaces(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A JWT-mode cookie must resolve exactly what a dev persona resolves."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "jwt")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")

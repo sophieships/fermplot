@@ -128,7 +128,6 @@ def _event(run_id, event_type="induction", event_ts_utc=None):
 
 
 def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
-    """Phase create endpoint should persist explicit interval anchors."""
     run = _run()
     start_event = _event(run.id, event_type="feed_start")
     db = FakePhaseDB(run, events=[start_event])
@@ -160,7 +159,6 @@ def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch):
 
 
 def test_list_run_phases_returns_intervals_in_run_scope():
-    """Phase list endpoint should return phases for the requested run."""
     run = _run()
     now = datetime.now(timezone.utc)
     phase = ProcessPhase(
@@ -191,7 +189,6 @@ def test_update_run_phase_hides_foreign_event_existence(
     monkeypatch,
     event_exists,
 ):
-    """Foreign and unknown event anchors should return the same response."""
     run = _run()
     other_run_id = uuid4()
     event = _event(other_run_id)
@@ -222,7 +219,6 @@ def test_update_run_phase_hides_foreign_event_existence(
 
 
 def test_update_run_phase_audits_description_and_metadata(monkeypatch):
-    """Phase update audit payloads should include descriptive fields."""
     run = _run()
     now = datetime.now(timezone.utc)
     phase = ProcessPhase(
@@ -262,7 +258,6 @@ def test_update_run_phase_audits_description_and_metadata(monkeypatch):
 
 
 def test_event_anchor_helper_reports_missing_anchors_deterministically():
-    """Event anchor helper should preserve input order and explicit missing states."""
     run_a = str(uuid4())
     run_b = str(uuid4())
     run_c = str(uuid4())
@@ -301,7 +296,6 @@ def test_event_anchor_helper_reports_missing_anchors_deterministically():
 
 
 def test_event_anchor_helper_prefers_timestamped_anchor_over_null_timestamp():
-    """A null timestamp event should not hide a usable event anchor."""
     run_id = str(uuid4())
     anchor_time = datetime.now(timezone.utc)
     null_event = SimpleNamespace(
@@ -328,7 +322,6 @@ def test_event_anchor_helper_prefers_timestamped_anchor_over_null_timestamp():
 
 
 def test_event_anchor_helper_matches_stored_event_type_case_insensitively():
-    """Mixed-case stored event types should resolve to the requested anchor."""
     run_id = str(uuid4())
     anchor_time = datetime.now(timezone.utc)
     event = SimpleNamespace(

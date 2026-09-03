@@ -33,8 +33,6 @@ from app.models.domain import (
     Workspace,
 )
 
-# What a corpus loaded before #533 looks like: the run sits on the calendar, its
-# events sit at the loader's old fixed epoch, and nothing else is absolute.
 STALE_EPOCH = datetime(2025, 1, 1, tzinfo=timezone.utc)
 RUN_START = datetime(2026, 8, 24, 9, 0, tzinfo=timezone.utc)
 DURATION_H = 336.0
@@ -42,14 +40,9 @@ FEED_START_H = 72.0
 INDUCTION_H = 74.16
 CORPUS_RUN_KEY = "company_history:0015"
 
-# #547: the same corpus as the loader left it, where every run starts at load
-# time. LOAD_ANCHOR is both the ledger's creation time and, wrongly, every
-# run's start — which is exactly the state the rebase has to undo.
 LOAD_ANCHOR = RUN_START
 CORPUS_NAME = "backfill-rebase-corpus"
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
-# (corpus_run_key, run_start_day, duration_hours) for a two-run company history
-# whose runs are more than a year apart.
 REBASE_SPECS = (
     ("company_history:0001", 0, DURATION_H),
     ("company_history:0002", 400, 72.0),
@@ -140,13 +133,7 @@ def _stale_corpus_run(
 
 
 def _corpus_manifest(tmp_path: Path, specs=REBASE_SPECS, *, corpus_name: str = CORPUS_NAME) -> Path:
-    """Write a manifest placing each run key at its own day offset.
-
-    Only corpus identity and the relative offsets matter here — nothing in the
-    rebase reads the CSV or truth artifacts — so the entries borrow a real
-    preview entry for every other field and recompute both fingerprints the way
-    the generator does.
-    """
+    """Write a manifest placing each run key at its own day offset."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     source = json.loads((PREVIEW_DIR / "manifest.jsonl").read_text().splitlines()[0])
     entries = []
@@ -263,7 +250,6 @@ def _phases(db: Session, run: Run) -> dict[str, ProcessPhase]:
 
 @pytest.mark.integration
 def test_dry_run_reports_the_repair_without_writing(requires_postgres):
-    """A preview counts every stale row and leaves the database untouched."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -290,7 +276,6 @@ def test_dry_run_reports_the_repair_without_writing(requires_postgres):
 
 @pytest.mark.integration
 def test_backfill_anchors_every_timestamp_to_the_run_start(requires_postgres):
-    """Measurements, events and phases all land inside the run's own window."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -319,7 +304,6 @@ def test_backfill_anchors_every_timestamp_to_the_run_start(requires_postgres):
         assert phases["batch"].start_ts_utc == RUN_START
         assert phases["production"].end_ts_utc == RUN_START + timedelta(hours=DURATION_H)
         feed = phases["feed"]
-        # The zero-length feed phase takes the run's own induction as its end.
         assert feed.end_time_hours == pytest.approx(INDUCTION_H)
         assert phases["production"].start_time_hours == pytest.approx(INDUCTION_H)
         assert feed.end_ts_utc > feed.start_ts_utc
@@ -329,7 +313,6 @@ def test_backfill_anchors_every_timestamp_to_the_run_start(requires_postgres):
 
 @pytest.mark.integration
 def test_second_sweep_writes_nothing(requires_postgres):
-    """The command is safe to re-run: a repaired corpus reports no work."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -351,7 +334,6 @@ def test_second_sweep_writes_nothing(requires_postgres):
 
 @pytest.mark.integration
 def test_runs_outside_the_corpus_are_left_alone(requires_postgres):
-    """An operator's own upload in the same workspace is not corpus data."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -370,7 +352,6 @@ def test_runs_outside_the_corpus_are_left_alone(requires_postgres):
 
 @pytest.mark.integration
 def test_unknown_workspace_is_refused(requires_postgres):
-    """A typo in the slug must not read as an empty, successful sweep."""
     db = _session()
     try:
         _workspace(db)
@@ -382,7 +363,6 @@ def test_unknown_workspace_is_refused(requires_postgres):
 
 @pytest.mark.integration
 def test_rebased_starts_match_the_loader_timeline(requires_postgres, tmp_path):
-    """The rebase puts each run exactly where a fresh load would put it."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -410,7 +390,6 @@ def test_rebased_starts_match_the_loader_timeline(requires_postgres, tmp_path):
 
 @pytest.mark.integration
 def test_rebase_restates_the_whole_run_from_its_new_start(requires_postgres, tmp_path):
-    """Measurements, events, phases and the run end follow the moved start."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -444,7 +423,6 @@ def test_rebase_spreads_the_corpus_over_distinct_days_inside_the_load(
     requires_postgres,
     tmp_path,
 ):
-    """A company history spans months and never ends after it was loaded."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -469,7 +447,6 @@ def test_rebase_spreads_the_corpus_over_distinct_days_inside_the_load(
 
 @pytest.mark.integration
 def test_rebase_dry_run_previews_the_real_run_without_writing(requires_postgres, tmp_path):
-    """The preview reports what the write reports, and changes nothing."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -507,7 +484,6 @@ def test_rebase_dry_run_previews_the_real_run_without_writing(requires_postgres,
 
 @pytest.mark.integration
 def test_second_rebase_writes_nothing(requires_postgres, tmp_path):
-    """Re-running against the same manifest is a no-op, not a second move."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -538,7 +514,6 @@ def test_second_rebase_writes_nothing(requires_postgres, tmp_path):
 
 @pytest.mark.integration
 def test_a_manifest_from_another_generation_is_refused(requires_postgres, tmp_path):
-    """A fingerprint the ledger does not carry would move runs to wrong dates."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -561,7 +536,6 @@ def test_a_manifest_from_another_generation_is_refused(requires_postgres, tmp_pa
 
 @pytest.mark.integration
 def test_a_corpus_run_the_manifest_omits_is_refused(requires_postgres, tmp_path):
-    """Rebasing part of a workspace's corpus would leave it half-moved."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -584,7 +558,6 @@ def test_a_corpus_run_the_manifest_omits_is_refused(requires_postgres, tmp_path)
 
 @pytest.mark.integration
 def test_a_corpus_the_workspace_never_loaded_is_refused(requires_postgres, tmp_path):
-    """Without a ledger there is no anchor, so there is nothing to rebase onto."""
     db = _session()
     try:
         workspace = _workspace(db)
@@ -603,7 +576,6 @@ def test_a_corpus_the_workspace_never_loaded_is_refused(requires_postgres, tmp_p
 
 @pytest.mark.integration
 def test_without_the_manifest_the_sweep_leaves_starts_alone(requires_postgres, tmp_path):
-    """The default mode is unchanged: it repairs around each run's own start."""
     db = _session()
     try:
         workspace = _workspace(db)

@@ -6,40 +6,22 @@ import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 
-/**
- * The runs a cohort can be built from: one server page, searched and filtered.
- *
- * Server-paged rather than loaded whole, because the corpus is a thousand runs and the
- * question the reader is asking ("which one is fp-mab-411_singapore_1001") is a search,
- * not a scroll. The cache is what lets a chip keep its name after the page it came from
- * has been paged away — the cohort lives in the URL, so a reloaded Compare knows its run
- * ids long before it knows what they are called.
- */
-
 export const RUN_LIBRARY_PAGE_SIZE = 50;
 
 export interface RunLibrary {
   runs: RunSummary[];
-  /** Every run this session has seen, keyed by id, for naming a chip off-page. */
   cache: ReadonlyMap<string, RunSummary>;
   total: number;
   offset: number;
   setOffset: (offset: number) => void;
   search: string;
   setSearch: (search: string) => void;
-  /** The search the current results answer, so a stale page is not read as a result. */
   settledSearch: string;
   loading: boolean;
   error: string | null;
   reload: () => void;
 }
 
-/**
- * @param filters extra `GET /runs` filters the caller wants applied — the Add-runs sheet
- * passes the same status/program/site vocabulary the runs list uses.
- * @param enabled whether to read at all. The sheet passes its own open state: it spends
- * most of a session closed, and a page load should not pay for a list nobody has opened.
- */
 export function useRunLibrary(
   filters: RunsListParams = {},
   { enabled = true }: { enabled?: boolean } = {}
@@ -54,8 +36,7 @@ export function useRunLibrary(
   const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
-  // Serialised, so an object literal rebuilt by the caller on every render does not
-  // re-arm the request. The values are scalars the URL already round-trips.
+  // Serialised so an object literal rebuilt on every render does not re-arm the request.
   const filterKey = JSON.stringify(filters);
 
   const load = useCallback(async () => {

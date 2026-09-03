@@ -10,9 +10,7 @@ from app.services.metric_resolver import ResolveResult
 
 
 def run_processor_on_df(df: pd.DataFrame):
-    """Helper to run CSVProcessor on an in-memory DataFrame.
-    Writes to a temporary CSV string buffer to exercise the file path API.
-    """
+    """Run CSVProcessor on an in-memory DataFrame through the file-path API."""
     import tempfile
     from pathlib import Path
 
@@ -24,7 +22,6 @@ def run_processor_on_df(df: pd.DataFrame):
 
 
 def test_align_when_time_has_nans():
-    # time has a NaN in the middle; values present for all rows
     df = pd.DataFrame(
         {
             "Time (h)": [0.0, np.nan, 2.0],
@@ -34,14 +31,12 @@ def test_align_when_time_has_nans():
 
     result = run_processor_on_df(df)
     assert result["success"] is True
-    # Expect pairs only where both present: (0, 0.1) and (2, 1.0)
     od_series = [v for v in result["variables"] if v["variable_name"] == "od_600"][0]
     assert od_series["times"] == [0.0, 2.0]
     assert od_series["values"] == [0.1, 1.0]
 
 
 def test_align_when_value_has_nans():
-    # value has a NaN in the middle; time present for all rows
     df = pd.DataFrame(
         {
             "Time (h)": [0.0, 1.0, 2.0],
@@ -57,9 +52,6 @@ def test_align_when_value_has_nans():
 
 
 def test_multiple_time_groups_and_assignment():
-    # Two time groups, each with its dependent variable to the right
-    # Group 1: Time (0, 1) with A (10, None) -> only (0,10)
-    # Group 2: Time (0.2, 0.4) with B (5, 7) -> (0.2,5) and (0.4,7)
     df = pd.DataFrame(
         {
             "Time (h)": [0.0, 1.0, np.nan, np.nan],
@@ -69,17 +61,13 @@ def test_multiple_time_groups_and_assignment():
         }
     )
 
-    # Rename second time col to exactly match how real CSVs look
     df.columns = ["Time (h)", "A", "Time (h)", "B"]
 
     result = run_processor_on_df(df)
     assert result["success"] is True
 
-    # Check unified time contains points from both groups where pairs exist
-    # A at t=1.0 is NaN, so only 0.0 from group 1 plus 0.2 and 0.4 from group 2
     assert set(result["unified_time"]) == {0.0, 0.2, 0.4}
 
-    # Find A and B series
     a_series = [v for v in result["variables"] if v["variable_name"] == "a"][0]
     b_series = [v for v in result["variables"] if v["variable_name"] == "b"][0]
 
@@ -101,11 +89,9 @@ def test_units_and_standardized_names():
     result = run_processor_on_df(df)
     assert result["success"] is True
 
-    # Product (kg) -> product, unit "kg"
     product = [v for v in result["variables"] if v["variable_name"] == "product"][0]
     assert product["unit"] == "kg"
 
-    # DO (%) -> do, unit "%"
     do_series = [v for v in result["variables"] if v["variable_name"] == "do"][0]
     assert do_series["unit"] == "%"
 
@@ -139,14 +125,12 @@ def test_no_time_columns_yields_empty_measurements():
 
 
 def test_time_header_case_insensitive_and_numeric_strings():
-    # Lower/upper case time header should be detected; numeric strings should parse
     df = pd.DataFrame(
         {
             "tImE (H)": ["0", "2"],
             "Dry Cell Weight (g/L)": ["0.1", "0.5"],
         }
     )
-    # Normalize columns to mimic CSV read (pandas won't auto-convert case)
     df.columns = ["tImE (H)", "Dry Cell Weight (g/L)"]
     result = run_processor_on_df(df)
     assert result["success"] is True
@@ -156,7 +140,6 @@ def test_time_header_case_insensitive_and_numeric_strings():
 
 
 def test_all_nan_variable_is_ignored():
-    # Variable present but entirely NaN -> no measurements for that variable
     df = pd.DataFrame(
         {
             "Time (h)": [0.0, 1.0, 2.0],
@@ -165,12 +148,10 @@ def test_all_nan_variable_is_ignored():
     )
     result = run_processor_on_df(df)
     assert result["success"] is True
-    # No variables should be produced since there are no valid pairs
     assert result["variables"] == []
 
 
 def test_grouping_sorts_times():
-    # Out-of-order rows; output times should be sorted per variable
     df = pd.DataFrame(
         {
             "Time (h)": [2.0, 0.0, 1.0],
@@ -291,7 +272,6 @@ def test_empty_standardized_name_returns_fallback():
         candidates=[],
     )
 
-    # Column "(kg)" standardizes to empty string
     code, status, _ = processor._resolve_variable("(kg)")
 
     assert status == "fallback"
@@ -310,7 +290,6 @@ def test_integrity_error_recovery_on_concurrent_create():
         candidates=[],
     )
 
-    # Simulate unique constraint violation inside begin_nested() savepoint
     nested_ctx = MagicMock()
     nested_ctx.__enter__ = MagicMock(return_value=nested_ctx)
     nested_ctx.__exit__ = MagicMock(return_value=False)
@@ -327,19 +306,14 @@ def test_integrity_error_recovery_on_concurrent_create():
 
     assert status == "resolved"
     assert code == "temperature"
-    # Savepoint rollback is handled by begin_nested() context manager, not explicit rollback
     processor.db.begin_nested.assert_called_once()
 
 
 def test_sparse_like_example_multi_time_blocks():
-    # Mimic a tiny version of the provided synthetic format:
-    # [Time, OD]  [Time, DO]
     df = pd.DataFrame(
         {
-            # Group 1 (OD)
             "Time (h)": [0.0, 4.0, 8.0, np.nan, np.nan],
             "OD 600": [0.13, 0.45, 1.54, np.nan, np.nan],
-            # Group 2 (DO)
             "Time (h).1": [np.nan, np.nan, np.nan, 0.28, 0.30],
             "DO (%)": [np.nan, np.nan, np.nan, 99.31, 99.22],
         }
@@ -357,7 +331,6 @@ def test_sparse_like_example_multi_time_blocks():
 
 
 def test_timestamp_columns_basic():
-    # Single timestamp group; times should be converted to hours relative to earliest
     df = pd.DataFrame(
         {
             "Timestamp": [
@@ -372,19 +345,15 @@ def test_timestamp_columns_basic():
     result = run_processor_on_df(df)
     assert result["success"] is True
     glucose = [v for v in result["variables"] if v["variable_name"] == "glucose"][0]
-    # Expect hours: 0.0, 2.0, 4.5
     assert glucose["times"] == [0.0, 2.0, 4.5]
     assert glucose["values"] == [13.0, 15.0, 18.0]
 
 
 def test_mixed_time_and_timestamp_columns():
-    # Mixed groups: hours for OD, timestamps for DO
     df = pd.DataFrame(
         {
-            # Hours group
             "Time (h)": [0.0, 4.0],
             "OD 600": [0.2, 0.8],
-            # Timestamp group
             "Timestamp": ["2025-01-01T08:00:00Z", "2025-01-01T09:00:00Z"],
             "DO (%)": [100.0, 98.5],
         }
@@ -436,13 +405,11 @@ def test_identify_time_groups_kinds():
     )
     proc = CSVProcessor()
     groups = proc._identify_time_groups(df)
-    # Expect two groups: one hours and one timestamp
     kinds = {g["kind"] for g in groups.values()}
     assert kinds == {"hours", "timestamp"}
 
 
 def test_fallback_warning_logged_for_empty_code(caplog):
-    """Verify warning is logged when column produces empty standardized code."""
     processor = CSVProcessor(db=MagicMock(), require_db=True)
     processor.resolver = MagicMock()
     processor.resolver.resolve.return_value = ResolveResult(
@@ -460,7 +427,6 @@ def test_fallback_warning_logged_for_empty_code(caplog):
 
 
 def test_non_unique_integrity_error_is_reraised():
-    """Verify non-unique IntegrityErrors are re-raised, not swallowed."""
     from sqlalchemy.exc import IntegrityError
 
     processor = CSVProcessor(db=MagicMock(), require_db=True)
@@ -471,7 +437,6 @@ def test_non_unique_integrity_error_is_reraised():
         candidates=[],
     )
 
-    # Simulate non-unique constraint violation inside begin_nested() savepoint
     nested_ctx = MagicMock()
     nested_ctx.__enter__ = MagicMock(return_value=nested_ctx)
     nested_ctx.__exit__ = MagicMock(return_value=False)
@@ -483,12 +448,10 @@ def test_non_unique_integrity_error_is_reraised():
     with pytest.raises(IntegrityError):
         processor._resolve_variable("Temperature (C)")
 
-    # Savepoint handles rollback via context manager
     processor.db.begin_nested.assert_called_once()
 
 
 def test_require_db_raises_runtime_error():
-    """Verify RuntimeError when require_db=True but db is None."""
     processor = CSVProcessor(db=None, require_db=True)
 
     with pytest.raises(RuntimeError, match="Database session required"):
@@ -529,11 +492,6 @@ def test_parse_to_raw_preserves_source_value_text(tmp_path):
 
 @pytest.mark.parametrize("bad_value", NON_FINITE_CELLS)
 def test_parse_to_raw_rejects_non_finite_value(tmp_path, bad_value):
-    """A value that parses to infinity must fail the file, not skip the row.
-
-    Unparseable text is a harmless export artifact; an infinity is a number the
-    process never produced, and one stored copy breaks the run's data endpoint.
-    """
     path = _write_csv(tmp_path, f"Time (h),OD 600\n0.0,0.1\n1.0,{bad_value}\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
@@ -552,7 +510,6 @@ def test_parse_to_raw_rejects_non_finite_value(tmp_path, bad_value):
 
 @pytest.mark.parametrize("bad_time", NON_FINITE_CELLS)
 def test_parse_to_raw_rejects_non_finite_time(tmp_path, bad_time):
-    """A non-finite relative time is as unusable as a non-finite value."""
     path = _write_csv(tmp_path, f"Time (h),OD 600\n0.0,0.1\n{bad_time},0.5\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
@@ -565,7 +522,6 @@ def test_parse_to_raw_rejects_non_finite_time(tmp_path, bad_time):
 
 
 def test_process_file_rejects_non_finite_value(tmp_path):
-    """The legacy single-pass parser applies the same rule as parse_to_raw."""
     path = _write_csv(tmp_path, "Time (h),OD 600\n0.0,0.1\n1.0,inf\n")
 
     result = CSVProcessor(db=None, require_db=False).process_file(path)
@@ -576,15 +532,7 @@ def test_process_file_rejects_non_finite_value(tmp_path):
 
 
 def test_parse_to_raw_treats_nan_text_as_a_missing_cell(tmp_path):
-    """`nan` is read as missing, like a blank cell, so no NaN ever reaches storage.
-
-    pandas resolves the default NA spellings before any numeric parsing, so a
-    `nan` cell is indistinguishable from an empty one in a sparse multi-frequency
-    export. It is dropped rather than failing the file. The finiteness guard still
-    covers NaN for any spelling that survives pandas' NA handling, which is why
-    ingestion cannot create one even though the database still admits legacy NaN
-    rows (see the run-data selection contract).
-    """
+    """pandas reads `nan` as NA before numeric parsing, so it is dropped, not a file failure."""
     path = _write_csv(tmp_path, "Time (h),OD 600\n0.0,0.1\n1.0,nan\n2.0,0.3\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
@@ -594,7 +542,6 @@ def test_parse_to_raw_treats_nan_text_as_a_missing_cell(tmp_path):
 
 
 def test_parse_to_raw_still_skips_unparseable_text(tmp_path):
-    """Text that is not a number at all stays a counted skip, not a file failure."""
     path = _write_csv(tmp_path, "Time (h),OD 600\n0.0,0.1\n1.0,sensor fault\n2.0,0.3\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)

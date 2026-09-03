@@ -27,9 +27,6 @@ def _flag(**overrides) -> dict:
     return flag
 
 
-# ---------------------------------------------------------------------------
-# validate_quality_value
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("value", QUALITY_VALUES)
@@ -47,9 +44,6 @@ def test_validate_quality_value_rejects_unknown_value():
         validate_quality_value("questionable")
 
 
-# ---------------------------------------------------------------------------
-# build_validation_flag / validate_validation_flag
-# ---------------------------------------------------------------------------
 
 
 def test_build_validation_flag_returns_contract_shape():
@@ -118,9 +112,6 @@ def test_validate_validation_flag_rejects_non_dict_params():
         validate_validation_flag(_flag(params=["not", "a", "dict"]))
 
 
-# ---------------------------------------------------------------------------
-# validate_validation_flags
-# ---------------------------------------------------------------------------
 
 
 def test_validate_validation_flags_passes_through_none():
@@ -136,9 +127,6 @@ def test_validate_validation_flags_rejects_string_payload():
         validate_validation_flags("above_range")
 
 
-# ---------------------------------------------------------------------------
-# parse_quality_filter
-# ---------------------------------------------------------------------------
 
 
 def test_parse_quality_filter_passes_through_none():
@@ -150,7 +138,6 @@ def test_parse_quality_filter_parses_multi_value_filter():
 
 
 def test_parse_quality_filter_normalizes_to_vocabulary_order():
-    # Input order is reversed; result must follow QUALITY_VALUES canonical order.
     assert parse_quality_filter("bad,good") == ("good", "bad")
 
 
@@ -173,9 +160,6 @@ def test_parse_quality_filter_rejects_invalid_token():
         parse_quality_filter("good,bogus")
 
 
-# ---------------------------------------------------------------------------
-# normalize_quality_filter
-# ---------------------------------------------------------------------------
 
 
 def test_normalize_quality_filter_returns_none_without_default():
@@ -200,9 +184,6 @@ def test_normalize_quality_filter_rejects_invalid_value():
         normalize_quality_filter(["good", "bogus"])
 
 
-# ---------------------------------------------------------------------------
-# quality_matches_filter
-# ---------------------------------------------------------------------------
 
 
 def test_quality_matches_filter_allows_all_when_filter_is_none():

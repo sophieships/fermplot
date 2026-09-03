@@ -11,13 +11,10 @@ import { bandsInDomain, cohortEventBands, runsMissingAnchor } from '../lib/compa
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';
 
-/** Epoch ms of an hour offset from a fixed origin, for readable fixtures. */
 const ORIGIN = Date.UTC(2026, 7, 18, 0, 0, 0);
 const at = (hours: number) => new Date(ORIGIN + hours * 3_600_000).toISOString();
 
 describe('alignmentRequestFields', () => {
-  // The mapping is the whole of what the control does, so it is pinned rather than
-  // trusted: `absolute` reads the untouched `ts_utc` back and would undo the anchor.
   it('asks for relative time anchored on the named event', () => {
     expect(alignmentRequestFields('inoculation')).toEqual({
       alignment: 'relative',
@@ -45,7 +42,6 @@ describe('parseCompareAlignment', () => {
     expect(parseCompareAlignment('nonsense')).toBe('inoculation');
   });
 
-  // A link someone already sent must still open on the axis it was asking for.
   it('reads the pre-redesign values as the alignment they meant', () => {
     expect(parseCompareAlignment('relative')).toBe('inoculation');
     expect(parseCompareAlignment('absolute')).toBe('clock');
@@ -79,8 +75,6 @@ describe('cohortEventBands', () => {
     ]);
   });
 
-  // Aligning to induction re-zeroes every run at its own, so the band has nothing to span
-  // — and a band of nothing is a rule.
   it('collapses to a rule when the cohort agrees on the event', () => {
     const bands = cohortEventBands(
       [
@@ -128,8 +122,6 @@ describe('bandsInDomain', () => {
 });
 
 describe('runsMissingAnchor', () => {
-  // The server already decided, per run, whether the anchor applied; asking a second
-  // source would put the bands on an origin the curves were not drawn against.
   it('reads the runs the server said it could not anchor', () => {
     const missing = runsMissingAnchor([
       { code: 'missing_anchor', detail: { run_id: RUN_A } },
@@ -146,8 +138,6 @@ describe('alignmentWindowLabel', () => {
     expect(alignmentWindowLabel('induction', [-12, 36])).toBe('-12–36 h');
   });
 
-  // Clock mode plots hours since the Unix epoch, so rounding them and appending "h" read
-  // "496395–496563 h" — fifty-six years, where the reader asked for two days in August.
   it('reads a clock window as two dates, never as epoch hours', () => {
     const start = Date.UTC(2026, 7, 18, 0, 0, 0) / 3_600_000;
     const label = alignmentWindowLabel('clock', [start, start + 48]);

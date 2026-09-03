@@ -1,14 +1,7 @@
-"""Reprocessing a corpus data source must not drop its absolute timestamps.
+"""Reprocessing a corpus data source must not drop its absolute timestamps (#546).
 
-Issue #546: corpus CSVs carry relative hours only, so a rerun rebuilds curated
-rows with ``ts_utc`` NULL and then lets the refreshed run boundaries slide onto
-the upload time. The sweep has to put the run back on the start the loader gave
-it and restate the absolute clock from there, without touching runs the loader
-never created.
-
-The only way a corpus data source reaches the workspace sweep is by being empty,
-so these cases reuse the empty-metric-catalog fault to produce one and then mark
-the run the way the corpus loader does.
+A corpus data source reaches the workspace sweep only by being empty, so these cases reuse
+the empty-metric-catalog fault to produce one.
 """
 
 from __future__ import annotations
@@ -33,18 +26,12 @@ QUARANTINE_SLUG = "legacy-quarantine"
 API_KEY = "test-reprocess-corpus-timestamps-key"
 SAMPLE_FILE = "run_1001_clean.csv"
 CORPUS_RUN_KEY = "company_history:0042"
-# Years away from the upload time, so a restamp that used the upload anchor
-# instead of the corpus start would be unmistakable.
+# Years from the upload time, so a restamp anchored on the upload would be unmistakable.
 CORPUS_START = datetime(2024, 3, 5, 6, 30, tzinfo=timezone.utc)
 
 
 def _empty_corpus_data_source(client, monkeypatch, *, corpus: bool) -> dict:
-    """Leave one empty data source in the quarantine workspace and mark its run.
-
-    Emptying the metric catalog is what makes the upload normalize nothing, which
-    is the only state the workspace sweep selects. The catalog is seeded again
-    afterwards so the rerun can succeed.
-    """
+    """Leave one empty data source in the quarantine workspace, mark its run, reseed the catalog."""
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
     with SessionLocal() as db:
         db.execute(text("DELETE FROM metric_mappings"))
@@ -86,7 +73,6 @@ def _curated(db, run_id: UUID) -> list[Measurement]:
 
 @pytest.mark.integration
 def test_reprocess_restamps_a_corpus_run(requires_postgres, client, monkeypatch):
-    """A reprocessed corpus run keeps its calendar position and its ts_utc."""
     payload = _empty_corpus_data_source(client, monkeypatch, corpus=True)
 
     with SessionLocal() as db:
@@ -101,8 +87,6 @@ def test_reprocess_restamps_a_corpus_run(requires_postgres, client, monkeypatch)
 
     with SessionLocal() as db:
         run = db.get(Run, UUID(payload["run_id"]))
-        # The rerun derives boundaries from curated rows that carry no absolute
-        # time, so without the restamp the run would sit at the upload time.
         assert run.run_start_ts_utc == CORPUS_START
         assert run.data_revision == 1
         measurements = _curated(db, run.id)
@@ -135,8 +119,6 @@ def test_reprocess_leaves_a_non_corpus_run_relative(requires_postgres, client, m
         run = db.get(Run, UUID(payload["run_id"]))
         measurements = _curated(db, run.id)
         assert measurements
-        # Relative-only measurements, and boundaries derived from the upload
-        # anchor: the behaviour the sweep has always had.
         assert [m for m in measurements if m.ts_utc is not None] == []
         assert run.run_start_ts_utc is not None
         assert run.run_start_ts_utc != CORPUS_START
@@ -145,7 +127,6 @@ def test_reprocess_leaves_a_non_corpus_run_relative(requires_postgres, client, m
 
 @pytest.mark.integration
 def test_dry_run_reports_the_restamp_without_writing(requires_postgres, client, monkeypatch):
-    """A preview says the corpus run would be restamped and writes nothing."""
     payload = _empty_corpus_data_source(client, monkeypatch, corpus=True)
 
     with SessionLocal() as db:

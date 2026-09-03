@@ -53,7 +53,6 @@ def _principal(name: str = "Curator") -> Principal:
 
 
 def test_from_request_resolves_actor_and_http_metadata():
-    """HTTP contexts should capture actor and middleware metadata."""
     ctx = AuditContext.from_request(_request(), _principal())
 
     assert ctx.actor_name == "Curator"
@@ -64,7 +63,6 @@ def test_from_request_resolves_actor_and_http_metadata():
 
 
 def test_from_worker_uses_actor_and_job_trace_id():
-    """Worker contexts should carry actor identity without FastAPI request state."""
     job_id = uuid4()
     ctx = AuditContext.from_worker("worker-user", job_id=job_id)
 
@@ -76,7 +74,6 @@ def test_from_worker_uses_actor_and_job_trace_id():
 
 
 def test_system_context_uses_system_actor():
-    """System contexts should not need an external actor."""
     ctx = AuditContext.system()
 
     assert ctx.actor_name == "system"
@@ -85,7 +82,6 @@ def test_system_context_uses_system_actor():
 
 
 def test_worker_audit_row_matches_http_business_payload_except_context_metadata():
-    """Worker audit rows should retain the same business payload shape as HTTP rows."""
     target_id = str(uuid4())
     http_ctx = AuditContext.from_request(_request(), _principal("same-actor"))
     worker_ctx = AuditContext.from_worker("same-actor", job_id=uuid4())

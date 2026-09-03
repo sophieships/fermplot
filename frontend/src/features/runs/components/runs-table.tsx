@@ -33,31 +33,20 @@ import { formatDuration, formatRunDate, runTimestampTitle } from '../lib/run-uti
 import type { GroupingOption, RunsDensity, RunView } from '../types';
 import { GroupRow } from './group-row';
 
-// Re-exported so callers that already import the table keep their one import; the type
-// itself lives beside the default order it describes.
 export type { RunsSort };
 
 interface RunsColumnMeta {
   align?: 'right';
-  /** The mono unit line under a metric column's name. */
   unit?: string;
-  /** The aggregation line under it — `last`, `max`. */
   aggregation?: string;
-  /** Pinned columns keep their own background so they cover the cells scrolling under. */
   pinned?: 'select' | 'name';
-  /** Fixed width in px, straight from the spec's column table. */
   width: number;
-  /** The untruncated header, for `title`, where the label can outrun its column. */
   fullLabel?: string;
-  /** Dropped first when the container narrows. */
   droppable?: boolean;
-  /** Present on the columns a reader added, and the one click that takes them away. */
   onRemove?: () => void;
 }
 
-// Only what this table uses. No sorted, filtered, grouped or paginated row model is
-// registered: the server does all four, so the core row model renders the page it sent,
-// in the order it sent it.
+// No sorted, filtered, grouped or paginated row model: the server does all four.
 export const runsTableFeatures = tableFeatures({
   rowSelectionFeature,
   rowSortingFeature,
@@ -65,16 +54,11 @@ export const runsTableFeatures = tableFeatures({
   columnMeta: {} as RunsColumnMeta,
 });
 
-// The alias keeps every `typeof features` below readable while the exported name
-// is the one other modules build columns against.
 const features = runsTableFeatures;
 
 const helper = createColumnHelper<typeof features, GroupedRow>();
 
-/**
- * Column ids are the server's sort field names, so a header knows what to ask for without
- * a second table mapping the two vocabularies onto each other.
- */
+// Column ids are the server's sort field names; a header sorts by its own id.
 const SORT_FIELDS: ReadonlySet<string> = new Set<RunSortField>([
   'name',
   'status',
@@ -87,7 +71,6 @@ const SORT_FIELDS: ReadonlySet<string> = new Set<RunSortField>([
   'scale_l',
 ]);
 
-/** The id the DOM gives a group's rows, so its toggle can name them in `aria-controls`. */
 function groupRegionId(groupKey: string): string {
   return `runs-group-${groupKey}`;
 }
@@ -104,21 +87,13 @@ export function mergeVisibleSelection(
   return merged;
 }
 
-/** Right-aligned figures, so two rows' digits line up under each other. */
 const NUMERIC_CELL = 'text-right font-variant-numeric tabular-nums';
 
-/**
- * The ten columns, in the spec's order and at the spec's widths.
- *
- * Built per render rather than declared once because the row actions need the caller's
- * navigation and the metric columns are chosen by the reader.
- */
 function buildColumns(options: {
   density: RunsDensity;
   onCompareRun: (run: RunView) => void;
   runColumns: readonly ReturnType<typeof helper.display>[];
   metricColumns: readonly ReturnType<typeof helper.display>[];
-  /** In a narrow container the droppable columns are not built at all. */
   narrow: boolean;
 }) {
   const { density, onCompareRun, runColumns, metricColumns, narrow } = options;
@@ -143,9 +118,8 @@ function buildColumns(options: {
           <>
             <Link
               href={`/runs/${run.id}`}
-              // No prefetch. There is no loading.tsx above /runs/[id], so Next prefetches
-              // the whole RSC payload for every row that scrolls into view — one page fired
-              // ten of them at once and the origin shed three with a 503.
+              // prefetch={false}: there is no loading.tsx above /runs/[id], so Next would fetch the
+              // whole RSC payload for every visible row and the origin sheds them with 503s.
               prefetch={false}
               className="block truncate leading-tight font-medium outline-none hover:underline focus-visible:underline"
               onClick={(event) => event.stopPropagation()}
@@ -171,7 +145,6 @@ function buildColumns(options: {
         return status ? <StatusBadge status={status} className="h-5 px-2 py-0" /> : null;
       },
     }),
-    // Quality and the trend belong among the run's own facts, before the dates.
     ...runColumns,
     helper.accessor((row) => row.data?.startTime, {
       id: 'start_time',
@@ -198,7 +171,6 @@ function buildColumns(options: {
         </span>
       ),
     }),
-    // The reader's own columns come after Duration, where the spec's table puts them.
     ...metricColumns,
     helper.display({
       id: 'actions',
@@ -209,8 +181,7 @@ function buildColumns(options: {
         const run = row.original.data;
         if (!run) return null;
         return (
-          // Revealed by hover *and* focus-within, never hover-only: a keyboard reader
-          // tabbing into the row has to be shown the same two actions a pointer gets.
+          // hover *and* focus-within, never hover-only: keyboard focus must reveal the actions too.
           <span className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
             <Link
               href={`/runs/${run.id}`}
@@ -235,25 +206,12 @@ function buildColumns(options: {
       },
     }),
   ]);
-  // Dropped rather than hidden: a column the table still counts is 80px of min-width the
-  // container has to scroll, which is the whole point of dropping it. The trend is the one
-  // column marked droppable — the sparkline is the only cell on the row whose meaning
-  // survives being read out of the run's other columns.
-  //
-  // Eight columns are 884 and seven are 804, four short of the 808 the spec names for 375.
-  // The spec's own widths do not add to 808 either; 804 is what its column table says.
+  // Dropped, not hidden: a hidden column still adds its min-width to the scroll width.
   return narrow ? columns.filter((column) => column.meta?.droppable !== true) : columns;
 }
 
-/**
- * The one or two lines a column header is made of.
- *
- * A metric column says three things — name, unit and aggregation — and the spec gives it
- * two lines inside 46px to say them in. Laid out as a single wrapping row they took three
- * lines and pushed the header row to 73 (#570), so the lines are explicit here: name and
- * mono unit on the first, `· aggregation` and the sort glyph on the second. Every other
- * column has nothing to put on a second line and keeps its glyph on the first.
- */
+// Explicit lines: a single wrapping row took three lines and pushed the header row to
+// 73px (#570).
 function headerLines(
   label: React.ReactNode,
   meta: RunsColumnMeta | undefined,
@@ -263,8 +221,6 @@ function headerLines(
   return (
     <>
       <span className={cn('flex w-full min-w-0 items-center gap-1 leading-4', right && 'justify-end')}>
-        {/* Truncated rather than wrapped: a metric called "Product Concentration" is wider
-            than any column the spec allows. The untruncated label is the cell's `title`. */}
         <span className="min-w-0 truncate">{label}</span>
         {meta?.unit ? (
           <span className="text-muted-foreground shrink-0 font-mono text-xs font-normal">
@@ -292,31 +248,21 @@ const DENSITY_ROW_CLASS = {
 
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 
-
-
 interface RunsTableProps {
   runs: RunView[];
   loading?: boolean;
   onRowClick?: (run: RunView) => void;
   selectedRunIds?: Set<string>;
   onSelectionChange: (selectedIds: Set<string>) => void;
-  /** Compare this one run, from its row. */
   onCompareRun?: (run: RunView) => void;
   groupBy: GroupingOption;
   density?: RunsDensity;
-  /** Experiment names by id, for the group headers when grouping by experiment. */
   experimentNames?: ReadonlyMap<string, string>;
-  /** The order the server applied, or `null` for the list's default. */
   sort?: RunsSort;
-  /** Absent, the headers are plain text: there is nowhere for a sort to be recorded. */
   onSortChange?: (sort: RunsSort) => void;
-  /** Quality and the trend, which sit among the run's own facts. */
   runColumns?: readonly ReturnType<typeof helper.display>[];
-  /** The metric columns the reader added, which follow Duration. */
   metricColumns?: readonly ReturnType<typeof helper.display>[];
-  /** Rendered in the table card's footer, under the scrollport. */
   footer?: React.ReactNode;
-  /** Rendered in place of the rows — the "no matches" message. */
   emptyBody?: React.ReactNode;
 }
 
@@ -337,8 +283,6 @@ export function RunsTable({
   footer,
   emptyBody,
 }: RunsTableProps) {
-  // Groups open by default: a grouped list whose groups are all shut shows the reader a
-  // list of headings where they asked for their runs.
   const [closedGroups, setClosedGroups] = useState<Set<string>>(() => new Set());
   const openGroups = useMemo(() => {
     const keys = new Set<string>();
@@ -373,10 +317,8 @@ export function RunsTable({
     [onCompareRun]
   );
 
-  // Asked of the card, not the viewport: beside the expanded sidebar an 800px viewport
-  // leaves it 500 wide, narrower than a 767px viewport leaves it once the sidebar has
-  // gone. The card rather than the scrollport inside it, because the scrollport's width
-  // moves with its own vertical scrollbar, and the columns decide how tall the table is.
+  // Measured on the card, not the scrollport: the scrollport's width moves with its own
+  // vertical scrollbar.
   const cardRef = useRef<HTMLDivElement>(null);
   const narrow = useNarrowContainer(cardRef, NARROW_CONTAINER_WIDTH);
   const columns = useMemo(
@@ -385,7 +327,7 @@ export function RunsTable({
   );
 
   // TanStack's `rowSelection` is the visible page only; the workspace-wide set lives in
-  // `useRunsSelection`, which is why a selection survives paging (#463).
+  // `useRunsSelection` (#463).
   const rowSelection = useMemo(() => {
     const selection: RowSelectionState = {};
     for (const runId of pageRunIds) {
@@ -408,8 +350,7 @@ export function RunsTable({
         onSortChange(null);
         return;
       }
-      // Asking for the default order again is asking for no order at all, so the URL stays
-      // clean and a shared link says only what was chosen.
+      // Re-selecting the default order clears the sort so it stays out of the URL.
       if (
         first.id === DEFAULT_RUNS_SORT.field &&
         (first.desc ? 'desc' : 'asc') === DEFAULT_RUNS_SORT.order
@@ -440,9 +381,7 @@ export function RunsTable({
     manualSorting: true,
     enableSorting: Boolean(onSortChange),
     sortDescFirst: false,
-    // No third "unsorted" step: the list always has an order and the header always says
-    // which, so a cycle through nothing would show a header pointing at no column while
-    // the rows were still sorted by Started.
+    // The rows are always sorted by something, so an "unsorted" header state would lie.
     enableSortingRemoval: false,
     enableMultiSort: false,
     enableRowSelection: (row: Row<typeof features, GroupedRow>) => row.original.rowType === 'data',
@@ -463,7 +402,6 @@ export function RunsTable({
   const allSelected = pageRunIds.length > 0 && pageRunIds.every((id) => selectedRunIds.has(id));
   const someSelected = !allSelected && pageRunIds.some((id) => selectedRunIds.has(id));
 
-  /** Pinned cells sit over the cells scrolling beneath, so they carry their own surface. */
   const cellClass = (meta: RunsColumnMeta | undefined, selected: boolean) =>
     cn(
       'h-inherit truncate border-b px-2.5 py-0 align-middle',
@@ -510,8 +448,8 @@ export function RunsTable({
       ref={cardRef}
       className="bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-lg border"
     >
-      {/* The scrollport: the table overflows here rather than on the page, and the sticky
-          header resolves against this box, so it has to be the thing that scrolls. */}
+      {/* overflow-auto here: the sticky header resolves against the nearest scroll container, so
+          this box must be the one that scrolls. */}
       <div data-slot="table-container" className="h-full min-h-0 flex-1 overflow-auto">
         <table
           aria-label="Run library"
@@ -541,19 +479,13 @@ export function RunsTable({
                     <th
                       key={header.id}
                       scope="col"
-                      // On the cell, so the untruncated label is offered wherever the
-                      // reader rests in it, not only over the clipped span. A `title`
-                      // here is also the header's accessible description, which repeats
-                      // the name whenever nothing is truncated; accepted over a tooltip
-                      // that would come and go with the column's width.
                       title={meta?.fullLabel}
                       aria-sort={
                         column.getCanSort() ? (sorted ? ARIA_SORT[sorted] : 'none') : undefined
                       }
                       className={cn(
                         'bg-card group/th sticky top-0 z-2 h-[46px] px-2.5 pt-0 pb-2 align-bottom text-xs font-medium',
-                        // A collapsed border would be lost under a sticky cell, so the
-                        // header draws its own rule inside itself.
+                        // A collapsed border is lost under a sticky cell, so the header draws its own rule.
                         'shadow-[inset_0_-1px_0_var(--border)]',
                         sorted ? 'text-foreground' : 'text-muted-foreground',
                         meta?.align === 'right' ? 'text-right' : 'text-left',
@@ -597,24 +529,14 @@ export function RunsTable({
                         </button>
                       ) : (
                         <span className="flex w-full min-w-0 flex-col">
-                          {/* No glyph: a display column has no server sort field, and an
-                              arrow on a header that cannot be clicked is an offer the
-                              table does not keep. The slot it would occupy is still in
-                              the column's width, as breathing room. */}
                           {headerLines(<table.FlexRender header={header} />, meta, null)}
                         </span>
                       )}
                       {meta?.onRemove ? (
-                        // Over the cell's right edge rather than beside the label: the
-                        // spec's 96px column has no room to spare, and this is the same
-                        // reveal the row actions use — hover *and* focus-within, so a
-                        // keyboard reader is shown it too.
                         <button
                           type="button"
                           onClick={meta.onRemove}
                           aria-label={`Remove the ${meta.fullLabel ?? 'metric'} column`}
-                          // Its own tooltip, or the cell's would name the column over
-                          // the one control that takes it away.
                           title="Remove column"
                           className="bg-card hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring absolute top-1.5 right-1 flex size-4 items-center justify-center rounded-[3px] opacity-0 outline-none group-hover/th:opacity-100 group-focus-within/th:opacity-100 focus-visible:opacity-100 focus-visible:ring-2"
                         >
@@ -671,13 +593,8 @@ interface GroupSection {
   rows: Row<typeof features, GroupedRow>[];
 }
 
-/**
- * Re-fold the flat `GroupedRow[]` into the sections it came from.
- *
- * `grouping.ts` emits a group row followed by its (expanded) data rows. A real `<table>`
- * wants one `<tbody>` per group so the group's toggle has a single element to name in
- * `aria-controls`, expanded or collapsed.
- */
+// One `<tbody>` per group, so the group's toggle has a single element to name in
+// `aria-controls`.
 function groupSections(rows: Row<typeof features, GroupedRow>[]): GroupSection[] {
   const sections: GroupSection[] = [];
   for (const row of rows) {

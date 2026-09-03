@@ -151,7 +151,6 @@ describe('samplesAPI / assayResultsAPI', () => {
 
   it('validates sample create payloads before sending them', async () => {
     await expect(
-      // Missing a time anchor (sample_time_hours / sample_ts_utc).
       samplesAPI.create(RUN_ID, { sample_code: 'S-001' })
     ).rejects.toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();

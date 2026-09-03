@@ -1,40 +1,10 @@
-r"""Repair absolute timestamps on synthetic corpus runs already loaded in a workspace.
+"""Repair absolute timestamps on corpus runs already loaded in a workspace (#533, #547).
 
-Corpus runs loaded before the loader learned to anchor them (#533) carry a
-correct ``run_start_ts_utc`` but nothing else absolute: measurements have
-``ts_utc`` NULL, events sit at the loader's old fixed epoch roughly eighteen
-months before their run, and phases have no timestamps at all. Reloading the
-corpus would fix it, but a thousand runs and six million measurements take hours
-to re-ingest, while every value needed here can be derived from the run's own
-start: measurements are ``run_start + time_hours``, events keep the spacing they
-were generated with, and phases follow their relative hours.
-
-The sweep also repairs the zero-length ``feed`` phase those corpora were
-generated with, using the same rule the generator now applies, so an existing
-corpus ends up saying what a freshly generated one would say.
-
-Only runs the corpus loader created are touched — an operator's own uploads in
-the same workspace are left alone — and each run is committed on its own, so an
-interrupted sweep keeps the runs it finished. Re-running writes nothing.
-
-A corpus loaded before the loader placed it on the calendar (#547) has a
-second problem the sweep alone cannot fix: every run starts at load time, so a
-generated company history reads as one morning and its completed runs end in
-the future. ``--rebase-starts --manifest PATH`` repairs that. The manifest is
-the only place a loaded run's ``run_start_day`` survives, so the mode reads it,
-recomputes the corpus timeline the loader would compute today — the same epoch,
-anchored on the load ledger's creation time — moves each run onto its own start,
-and then sweeps as usual so everything else restates from there. It refuses to
-run against a manifest that is not the one the workspace was loaded from.
-
-Usage, from the deploy directory on the host::
-
-    docker compose --env-file .env.prod -f docker-compose.base.yml \
-        -f docker-compose.prod.yml exec -T backend \
-        python -m app.db.backfill_corpus_timestamps --workspace demo-lab --dry-run
-
-Drop ``--dry-run`` to write. Add ``--rebase-starts --manifest
-/corpus/company_history_1k/manifest.jsonl`` to move the starts as well.
+Measurements become ``run_start + time_hours``, events keep their generated
+spacing, phases follow their relative hours, and a zero-length feed phase is
+given extent. ``--rebase-starts --manifest PATH`` first moves each run onto the
+corpus timeline the manifest implies. Only loader-created runs are touched, each
+run commits on its own, and re-running writes nothing.
 """
 
 from __future__ import annotations
@@ -66,19 +36,7 @@ class BackfillCorpusTimestampsError(RuntimeError):
 
 @dataclass(frozen=True)
 class RunOutcome:
-    """What one corpus run needed, or got.
-
-    Attributes:
-        run_id: The run swept.
-        run_name: Its human-readable name.
-        measurements: Measurement rows stamped, or that would be stamped.
-        events: Events re-anchored into the run window.
-        phases: Phases given start and end timestamps.
-        feed_phase_repaired: Whether a zero-length feed phase was given extent.
-        run_end_restated: Whether the run's end timestamp moved onto the anchor.
-        start_rebased: Whether the run's own start moved onto the corpus
-            timeline; only ``--rebase-starts`` ever sets it.
-    """
+    """Rows one corpus run needed, or got: counts per kind plus which repairs applied."""
 
     run_id: UUID
     run_name: str
@@ -104,18 +62,7 @@ class RunOutcome:
 
 @dataclass(frozen=True)
 class BackfillResult:
-    """What one sweep found and what it changed.
-
-    Attributes:
-        workspace_id: The workspace swept.
-        workspace_slug: Its stable slug.
-        corpus_runs: Corpus runs found in the workspace.
-        unanchored_runs: Corpus runs skipped for having no start timestamp.
-        outcomes: Per-run results for the runs that needed a change.
-        dry_run: Whether the sweep was a read-only preview.
-        timeline_epoch: Where the corpus timeline puts day zero, or None when
-            the sweep did not rebase starts.
-    """
+    """What one sweep found and changed; ``timeline_epoch`` is None unless starts were rebased."""
 
     workspace_id: UUID
     workspace_slug: str
@@ -167,11 +114,7 @@ def _workspace(db: Session, slug: str) -> Workspace:
 
 
 def find_corpus_runs(db: Session, workspace_id: UUID) -> list[Run]:
-    """Return the workspace's corpus-loaded runs, oldest first.
-
-    ``corpus_run_key`` in the run metadata is the loader's mark, and the only
-    thing that separates a generated run from an operator's own upload.
-    """
+    """Return the workspace's runs whose metadata carries ``corpus_run_key``, oldest first."""
     return (
         db.query(Run)
         .filter(
@@ -190,12 +133,7 @@ def _reanchor_events(
     *,
     dry_run: bool,
 ) -> int:
-    """Move a run's events onto its start, keeping the spacing they were given.
-
-    Events store absolute timestamps only, so the offsets are recovered from the
-    earliest event on the run — inoculation, at t=0 — and replayed onto the run
-    start.
-    """
+    """Move a run's events onto its start, keeping their spacing from the earliest event (t=0)."""
     events = [
         event
         for event in db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
@@ -239,13 +177,7 @@ def _repair_feed_phase(
     *,
     dry_run: bool,
 ) -> bool:
-    """Give a zero-length feed phase extent, as the generator now does.
-
-    The feed phase runs from feed start to the production transition, so a
-    corpus generated with production starting at feed start left it empty. The
-    transition moves to induction when the run has a later one, and otherwise to
-    a minimum feed ramp.
-    """
+    """Extend a zero-length feed phase to induction when the run has one, else to a minimum ramp."""
     by_type = {phase.phase_type: phase for phase in phases}
     feed = by_type.get("feed")
     production = by_type.get("production")
@@ -314,27 +246,16 @@ def backfill_run_timestamps(
     run_start: datetime | None = None,
     dry_run: bool = False,
 ) -> RunOutcome:
-    """Derive every absolute timestamp on one corpus run from its start.
+    """Derive every absolute timestamp on one corpus run from ``run_start``.
 
-    Args:
-        db: An open session. The caller decides when to commit.
-        run: A corpus run with a non-NULL ``run_start_ts_utc``, unless the
-            caller supplies the anchor.
-        run_start: Anchor to derive from, defaulting to the run's own start.
-            :func:`rebase_run_timestamps` passes the timeline's start for a run
-            it is moving; this function never writes the anchor itself.
-        dry_run: Count what would change and write nothing.
-
-    Returns:
-        What the run needed, or got.
+    ``run_start`` defaults to the run's own start and is never written here; the
+    caller commits.
     """
     run_start = run_start if run_start is not None else run.run_start_ts_utc
     assert run_start is not None, "caller must skip runs without a start timestamp"
     events = _reanchor_events(db, run, run_start, dry_run=dry_run)
     phases = db.query(ProcessPhase).filter(ProcessPhase.run_id == run.id).all()
     feed_repaired = _repair_feed_phase(db, run, phases, dry_run=dry_run)
-    # Dry runs leave the repaired hours unwritten, so the phase timestamps they
-    # report are the ones the un-repaired hours imply; the counts still match.
     phase_count = _timestamp_phases(phases, run_start, dry_run=dry_run)
     if dry_run:
         measurements = count_measurements_needing_timestamps(
@@ -368,18 +289,7 @@ def rebase_run_timestamps(
     run_start: datetime,
     dry_run: bool = False,
 ) -> RunOutcome:
-    """Move one corpus run onto ``run_start`` and restate everything from it.
-
-    Args:
-        db: An open session. The caller decides when to commit.
-        run: A corpus run the manifest places on the timeline.
-        run_start: Absolute t=0 the corpus timeline gives this run.
-        dry_run: Count what would change and write nothing.
-
-    Returns:
-        What the run needed, or got, with ``start_rebased`` set when the run
-        was not already sitting on that start.
-    """
+    """Move one corpus run onto ``run_start`` and restate everything from it; the caller commits."""
     moved = run.run_start_ts_utc != run_start
     if moved and not dry_run:
         run.run_start_ts_utc = run_start
@@ -389,12 +299,7 @@ def rebase_run_timestamps(
 
 @dataclass(frozen=True)
 class _RebasePlan:
-    """Where the corpus timeline puts each of a workspace's corpus runs.
-
-    Attributes:
-        epoch: The timeline's day zero, for the operator report.
-        starts: Absolute t=0 per ``corpus_run_key``.
-    """
+    """Absolute t=0 per ``corpus_run_key`` for a workspace's corpus runs, and the epoch."""
 
     epoch: datetime
     starts: dict[str, datetime]
@@ -439,18 +344,11 @@ def _rebase_plan(
 ) -> _RebasePlan:
     """Place every corpus run in the workspace on the manifest's timeline.
 
-    The manifest must be the one this workspace was loaded from: its corpus
-    fingerprint has to match the ledger, and every corpus run in the workspace
-    has to appear in it. Either mismatch means the offsets are somebody else's,
-    which would move the runs to plausible-looking wrong dates, so both refuse.
-
     Raises:
         BackfillCorpusTimestampsError: If the manifest is unreadable, names a
             corpus the workspace never loaded, disagrees with the ledger's
             fingerprint, or omits a corpus run the workspace holds.
     """
-    # Imported here, not at module scope: the loader pulls in the whole
-    # ingestion stack, and only this mode needs it.
     from app.db.corpus.loader import corpus_timeline, read_manifest
 
     try:
@@ -487,21 +385,11 @@ def backfill_workspace_corpus_timestamps(
     dry_run: bool = False,
     manifest_path: Path | None = None,
 ) -> BackfillResult:
-    """Repair absolute timestamps on every corpus run in one workspace.
+    """Repair absolute timestamps on every corpus run in one workspace, committing per changed run.
 
-    Args:
-        db: An open session. This function commits it, once per changed run.
-        workspace_slug: Slug of the workspace to sweep.
-        dry_run: Report what would change and write nothing.
-        manifest_path: The corpus manifest to rebase run starts from. Without
-            it the sweep derives everything from each run's existing start and
-            never moves it; with it, each run first moves onto the timeline the
-            manifest and the load ledger imply. A run with no start timestamp
-            is skipped in the first mode and repaired in the second, since the
-            manifest is what places it.
-
-    Returns:
-        What was found and what was written.
+    With ``manifest_path`` each run first moves onto the timeline the manifest
+    and load ledger imply; runs with no start timestamp are skipped without it
+    and repaired with it.
 
     Raises:
         BackfillCorpusTimestampsError: If the workspace does not exist, or the
@@ -525,7 +413,6 @@ def backfill_workspace_corpus_timestamps(
                 dry_run=dry_run,
             )
         elif run.run_start_ts_utc is None:
-            # Nothing local can place this run on the calendar; a manifest can.
             unanchored += 1
             logger.warning("Run %s has no start timestamp; skipping", run.id)
             continue

@@ -371,8 +371,6 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 assert db.query(AssayResult).count() == counts_before["assays"] + 1
                 assert db.get(Measurement, sandbox_measurement.id).quality == "good"
                 assert db.query(CurationAction).count() == counts_before["actions"] + 1
-                # A write-then-404 would satisfy the counts above, so pin the run
-                # fields the hidden PATCH probe tried to change.
                 probed_run = db.get(Run, UUID(company_run_id))
                 assert probed_run.name == company_run_name
                 assert probed_run.status == company_run_status
@@ -416,7 +414,6 @@ def test_run_rename_and_archive_stay_workspace_local(
         }
 
         with TestClient(app) as client:
-            # An admin whose selected workspace does not own the run learns nothing.
             hidden_archive = client.delete(
                 f"/api/runs/{run_id}",
                 headers=sandbox_admin,
@@ -430,7 +427,6 @@ def test_run_rename_and_archive_stay_workspace_local(
                 headers=COMPANY_HEADERS,
                 json={"name": "Probe"},
             )
-            # A hidden id and a malformed id must be one indistinguishable 404.
             for response in (hidden_archive, malformed_archive, malformed_patch):
                 assert response.status_code == 404, response.text
                 assert response.json() == {"detail": {"code": "not_found"}}
@@ -522,9 +518,6 @@ def test_run_rename_and_archive_stay_workspace_local(
                 .order_by(AuditLog.id)
                 .all()
             )
-            # Rename, archive, restore — in that order. The cross-workspace 404, the
-            # malformed ids, the 403 refusal, the idempotent repeat, and the no-op
-            # rename all changed nothing and must not appear here.
             assert [row.action for row in audit_rows] == ["update", "delete", "update"]
             assert {row.workspace_id for row in audit_rows} == {COMPANY_HISTORY_ID}
             # prev_hash is null only for the very first row in a fresh chain, so
@@ -717,7 +710,6 @@ def test_dormant_writes_inherit_existing_workspace_owners(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Dormant auth should preserve parent ownership across legacy write paths."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")

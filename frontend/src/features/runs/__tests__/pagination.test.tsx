@@ -6,7 +6,6 @@ import { formatDuration, formatRunDate } from '../lib/run-utils';
 import { RunStatus, type RunView } from '../types';
 import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 
-/** What the runs view asks the list endpoint for, and therefore what one page holds. */
 const RUNS_PAGE_SIZE = 50;
 
 describe('Paging the runs table', () => {
@@ -31,8 +30,6 @@ describe('Paging the runs table', () => {
       expect(dataRows()).toHaveLength(RUNS_PAGE_SIZE);
       expect(screen.getByRole('link', { name: 'BPR-2024-001' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'BPR-2024-050' })).toBeInTheDocument();
-      // The table never pages by itself: run 51 is on the server's next page, not hidden
-      // behind a client-side page control.
       expect(screen.queryByRole('link', { name: 'BPR-2024-051' })).toBeNull();
     });
 
@@ -106,8 +103,6 @@ describe('Paging the runs table', () => {
       await user.click(runCheckbox('BPR-2024-001'));
       expect(mockOnSelectionChange).toHaveBeenCalledWith(new Set(['test-run-1']));
 
-      // Page two: the selected run is off-screen, and selecting a row here must not
-      // discard it — that merge is the whole reason `mergeVisibleSelection` exists.
       rerender(
         <RunsTable
           runs={mockRuns.slice(20, 40)}
@@ -135,9 +130,6 @@ describe('Paging the runs table', () => {
   });
 
   describe('Cells', () => {
-    // Six columns, in the spec's order: select, Run, Status, Started, Duration, actions.
-    // Program and site are the Run cell's second line rather than columns of their own,
-    // which is what buys the width the quality and metric columns need.
     it('prints the columns the reader came for', () => {
       const run = generateTestRuns(1)[0];
       run.program = 'mAb-1';
@@ -243,8 +235,7 @@ describe('Paging the runs table', () => {
         />
       );
 
-      // A smoke signal, not a benchmark: shared CI runners are noisy. The point is that
-      // 50 rows of plain DOM is cheap enough that no virtualization is warranted (#567).
+      // A smoke signal, not a benchmark: shared CI runners are noisy (#567).
       expect(performance.now() - start).toBeLessThan(2000);
       expect(dataRows()).toHaveLength(RUNS_PAGE_SIZE);
     });

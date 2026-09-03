@@ -8,7 +8,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENDPOINTS_DIR = BACKEND_DIR / "app" / "api" / "endpoints"
 RATE_LIMIT_FILE = BACKEND_DIR / "app" / "core" / "rate_limit.py"
 ENV_EXAMPLE_FILE = BACKEND_DIR.parent / ".env.example"
-README_FILE = BACKEND_DIR / "README.md"
+API_DOC_FILE = BACKEND_DIR / "docs" / "API.md"
 
 ROUTER_METHODS = {"get", "post", "put", "patch", "delete"}
 RATE_LIMIT_CONSTANTS = {
@@ -126,11 +126,9 @@ def test_env_example_documents_all_rate_limit_variables():
         assert f"{env_name}=" in env_example
 
 
-def test_backend_readme_documents_rate_limiting():
-    readme = README_FILE.read_text(encoding="utf-8")
+def test_api_doc_documents_rate_limiting():
+    doc = API_DOC_FILE.read_text(encoding="utf-8")
 
-    assert "## Environment Configuration" in readme
-    assert "### Rate Limiting" in readme
-
+    assert "## Rate limits" in doc
     for env_name in RATE_LIMIT_CONSTANTS.values():
-        assert env_name in readme
+        assert env_name in doc

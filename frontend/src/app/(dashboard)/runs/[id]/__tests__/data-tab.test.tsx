@@ -10,8 +10,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(state.search),
 }));
 
-// The real panel mounts ECharts on a canvas happy-dom cannot paint. What the tab owes it
-// is the right data, so the stub reports exactly that.
+// ECharts mounts on a canvas happy-dom cannot paint; the stub reports the data it was given.
 vi.mock('@/components/charts/metric-panel', () => ({
   MetricPanel: ({
     chart,
@@ -80,7 +79,6 @@ import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
 
 const RUN_ID = 'run-1';
 
-/** A process run: five Process-preset metrics, one offline assay, one calculated. */
 const variables = [
   {
     variable_name: 'ph',
@@ -163,12 +161,7 @@ function runData(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/**
- * A run carrying more metrics than one grid may draw, for the cap.
- *
- * Seventeen, which is what the design's own screens show in "Show all 17 metrics" -- and
- * five more than `MAX_PLOTTED_METRICS`.
- */
+// Five more than `MAX_PLOTTED_METRICS`.
 const WIDE_METRIC_COUNT = 17;
 const wideVariables = Array.from({ length: WIDE_METRIC_COUNT }, (_, index) => {
   const code = `m${String(index + 1).padStart(2, '0')}`;
@@ -181,7 +174,6 @@ const wideVariables = Array.from({ length: WIDE_METRIC_COUNT }, (_, index) => {
   };
 });
 
-/** Point the mocks at a 17-metric run. Returns the codes, in the order the run lists them. */
 function useWideRun(): string[] {
   vi.mocked(runsAPI.getData).mockResolvedValue(runData({ variables: wideVariables }) as never);
   vi.mocked(metricsAPI.list).mockResolvedValue({
@@ -204,7 +196,6 @@ function renderTab(props: Partial<Parameters<typeof DataTab>[0]> = {}) {
   );
 }
 
-/** The metric name on each rendered panel, in grid order. */
 function panelMetrics(): string[] {
   return screen
     .getAllByTestId('metric-panel')
@@ -247,7 +238,6 @@ beforeEach(() => {
 
 describe('DataTab default view', () => {
   it('opens on a preset rather than on every metric', async () => {
-    // What this replaced ticked all 17 boxes and drew one chart with 17 series.
     renderTab();
 
     await screen.findAllByTestId('metric-panel');
@@ -446,8 +436,6 @@ describe('DataTab controls', () => {
     expect(panelMetrics()).toHaveLength(variables.length);
   });
 
-  // "Show all 17 metrics" over a grid that draws twelve is a label making a promise the
-  // control cannot keep, and the reader has no way to tell which five are missing.
   it('says how many it will plot when the run carries more than the cap', async () => {
     useWideRun();
     renderTab();
@@ -470,8 +458,6 @@ describe('DataTab controls', () => {
     );
   });
 
-  // A shared link and the browser's back button both produce a URL like this; nobody
-  // chose seventeen panels, and before this the URL walked straight past the cap.
   it('caps a hand-written ?metrics= list too, and says so', async () => {
     const codes = useWideRun();
     state.search = `metrics=${codes.join(',')}`;
@@ -489,9 +475,6 @@ describe('DataTab controls', () => {
     expect(screen.queryByTestId('metric-cap-note')).not.toBeInTheDocument();
   });
 
-  // Custom is what the control *reports* when the chips match no preset. Selecting it used
-  // to fall through to the fallback and replace the reader's chips with the run's first
-  // four metrics -- the one thing a reader who hand-picked chips cannot have wanted.
   it('offers Custom as a reading, never as a destination', async () => {
     renderTab();
     await screen.findAllByTestId('metric-panel');
@@ -515,8 +498,6 @@ describe('DataTab controls', () => {
   });
 
   it('offers Clock time only when the run has a start to convert against', async () => {
-    // Most runs arrive as a CSV of elapsed hours; without an origin a wall-clock label
-    // would be invented.
     renderTab();
     await screen.findAllByTestId('metric-panel');
 
@@ -575,16 +556,12 @@ describe('DataTab empty states', () => {
 
     expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
     expect(screen.getByText(/no measurement rows carrying a numeric value/)).toBeInTheDocument();
-    // One action, not three: this run's next step is the mapping review, and an empty
-    // state that offers a menu makes the reader decide before they have seen anything.
     expect(screen.getByRole('link', { name: 'Review column mapping' })).toHaveAttribute(
       'href',
       `/runs/${RUN_ID}?tab=mappings`
     );
   });
 
-  // Same vocabulary as the two states above it: a bare grey sentence read as a different
-  // kind of event from "no measurements yet", which it is not.
   it('uses the page’s empty state when every chip has been removed', async () => {
     state.search = 'metrics=';
     renderTab();
@@ -592,7 +569,6 @@ describe('DataTab empty states', () => {
     const empty = await screen.findByTestId('no-metrics-empty-state');
     expect(empty).toHaveTextContent('No metrics selected');
     expect(empty).toHaveTextContent('Add a metric from the chip bar above to plot it.');
-    // No action: the way out is the Add metric picker in the chip bar directly above.
     expect(within(empty).queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
   });
@@ -618,7 +594,6 @@ describe('DataTab assay overlay reads', () => {
   });
 
   it('keeps the curves when a paginated overlay request fails', async () => {
-    // The markers are an annotation of a chart worth drawing without them.
     vi.mocked(assayResultsAPI.listAllRun).mockRejectedValue(new Error('page 3 failed'));
     state.search = 'preset=process';
     renderTab();
@@ -668,8 +643,6 @@ describe('DataTab grid footnote', () => {
 
 describe('DataTab phase bands', () => {
   it('bands the production phase on every panel, and nothing else', async () => {
-    // Batch is the run's ordinary state; shading it too would tint the whole plot, and the
-    // band is the last of the page's orange budget.
     state.search = 'preset=process';
     renderTab();
 
@@ -715,8 +688,6 @@ describe('DataTab phase bands', () => {
 
 describe('DataTab loading state', () => {
   it('reserves the grid it is about to fill', async () => {
-    // The skeleton reuses the grid's own class and the panel's own height, so nothing on
-    // the page moves when the response lands.
     vi.mocked(runsAPI.getData).mockReturnValue(new Promise(() => {}) as never);
     renderTab();
 

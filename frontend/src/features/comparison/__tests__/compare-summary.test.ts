@@ -35,8 +35,6 @@ describe('aggregateSamples', () => {
     expect(aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'mean' })).toBe(5);
   });
 
-  // A gap is an hour nobody measured, not a zero — counting it would pull every mean on
-  // the table toward a number the instrument never recorded.
   it('skips gaps rather than counting them as zero', () => {
     expect(
       aggregateSamples(
@@ -52,7 +50,6 @@ describe('aggregateSamples', () => {
     ).toBe(4);
   });
 
-  // Rule 1: no reading is invented between two the instrument took.
   it('reads `at t` off the nearest recorded sample', () => {
     expect(
       aggregateSamples(SAMPLES, { metricCode: 'titer', aggregation: 'at_t', atHours: 14 })
@@ -65,7 +62,6 @@ describe('aggregateSamples', () => {
 });
 
 describe('columnHeaderText', () => {
-  // metric · mono unit · aggregation — never `Titer [g/L] (Last)`.
   it('names the aggregation after the unit', () => {
     expect(columnHeaderText('Titer', 'g/L', { metricCode: 'titer', aggregation: 'last' })).toBe(
       'Titer g/L · last'
@@ -93,7 +89,6 @@ describe('compare columns in the URL', () => {
     expect(parseCompareColumns(serializeCompareColumns(columns))).toEqual(columns);
   });
 
-  // A hand-edited or stale URL loses a column, never the table.
   it('drops an entry it cannot read rather than failing the page', () => {
     expect(parseCompareColumns('titer:last,ph:nonsense,,od_600:max')).toEqual([
       { metricCode: 'titer', aggregation: 'last' },
@@ -169,14 +164,11 @@ describe('cohortPanelCsv', () => {
     expect(rows[1]).toBe('0,1,3');
   });
 
-  // A run that stopped before this t has no reading here, and a 0 would be read as one.
   it('leaves a cell empty where a run had stopped, never zero', () => {
     expect(cohortPanelCsv(TITER_PANEL, 'inoculation').split('\n')[2]).toBe('12,2,');
   });
 });
 
-// A second panel, dimensionless and sampled at an hour the first one has no reading at:
-// together the two prove the join is on time across panels, not per panel.
 const ACIDITY_PANEL = {
   code: 'ph',
   name: 'Acidity',
@@ -205,8 +197,6 @@ const ACIDITY_PANEL = {
   offline: false,
 } satisfies CohortPanel;
 
-// Hours since the Unix epoch, which is what a Clock-time sample carries — the shape that
-// used to print `496012.5` under a column headed `t_hours`.
 const CLOCK_PANEL = {
   ...TITER_PANEL,
   series: [
@@ -224,7 +214,6 @@ const CLOCK_PANEL = {
 } satisfies CohortPanel;
 
 describe('the CSV time column', () => {
-  // A column of hours means nothing without its origin, and the origin is the alignment.
   it('names the anchor the hours are measured from', () => {
     expect(cohortPanelCsv(TITER_PANEL, 'induction').split('\n')[0]).toMatch(
       /^t_hours_from_induction,/
@@ -234,8 +223,6 @@ describe('the CSV time column', () => {
     );
   });
 
-  // Epoch hours are a true number under a name no reader can use. Clock time is a
-  // timestamp, so the column is one.
   it('writes clock time as an ISO timestamp, not as hours since the epoch', () => {
     const rows = cohortPanelCsv(CLOCK_PANEL, 'clock').split('\n');
 
@@ -248,12 +235,8 @@ describe('the CSV time column', () => {
 });
 
 describe('cohortBundleCsv', () => {
-  // The header is the whole contract of a bundle: a column names its metric, its unit and
-  // its run, because a cohort file mixes all three and a bare run name would not say
-  // which panel the numbers came off.
   it('heads every column with the metric, its unit and the run', () => {
     expect(cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL], 'inoculation').split('\n')[0]).toBe(
-      // Quoted where the run name holds a comma; no `(unit)` on the metric that has none.
       't_hours_from_inoculation,"Titer (g/L) — run_a, first",Titer (g/L) — run_b,"Acidity — run_a, first"'
     );
   });
@@ -261,28 +244,19 @@ describe('cohortBundleCsv', () => {
   it('keys rows by time across every panel, leaving the gaps empty', () => {
     const rows = cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL], 'inoculation').split('\n');
 
-    expect(rows.slice(1)).toEqual([
-      '0,1,3,7',
-      // An hour only the pH panel recorded: the titer columns are empty, not zero.
-      '6,,,6.9',
-      '12,2,,',
-    ]);
+    expect(rows.slice(1)).toEqual(['0,1,3,7', '6,,,6.9', '12,2,,']);
   });
 });
 
 describe('recent cohorts', () => {
   it('names a cohort after the experiment its runs share', () => {
-    // The count is the row's, not the label's, or a row reads "… · 2 runs   2 runs".
     expect(cohortLabel(['fp-mab-411_singapore_1000', 'fp-mab-411_singapore_1001'])).toBe(
       'fp-mab-411_singapore'
     );
-    // A prefix that already ends at a separator keeps the whole token before it.
     expect(cohortLabel(['run_1001_clean', 'run_1001_dropout'])).toBe('run_1001');
     expect(cohortLabel(['EXP-4411-A', 'EXP-4411-B'])).toBe('EXP-4411');
   });
 
-  // The corpus cohort: the shared characters are "run_100", which is a run number that
-  // does not exist. A count is the honest answer.
   it('never names a cohort after half a token', () => {
     expect(cohortLabel(['run_1001', 'run_1002', 'run_1006'])).toBe('3 runs');
   });
@@ -310,9 +284,7 @@ describe('recent cohorts in storage', () => {
     label: runIds.join('+'),
   });
 
-  // The shared setup replaces `localStorage` with stubs that store nothing — fine for a
-  // component that only has to not crash, useless for the module whose whole job is
-  // persistence. This block gets a real one.
+  // The shared setup stubs `localStorage` to store nothing; this module's job is persistence, so it gets a real one.
   beforeEach(() => {
     const store = new Map<string, string>();
     vi.spyOn(window.localStorage, 'getItem').mockImplementation((key) => store.get(key) ?? null);
@@ -333,8 +305,6 @@ describe('recent cohorts in storage', () => {
     expect(stored.at(-1)?.runIds).toEqual(['run-2', 'run-x']);
   });
 
-  // The same runs reopened is the same row, whatever order they were added in — otherwise
-  // one cohort visited twice fills the list on its own.
   it('treats the same run set as one row, however it is ordered', () => {
     rememberCohort(entry(['a', 'b']));
     rememberCohort(entry(['b', 'a']));
@@ -342,8 +312,6 @@ describe('recent cohorts in storage', () => {
     expect(readRecentCohorts()).toHaveLength(1);
   });
 
-  // The list is a convenience, so every read is total: a corrupt or foreign value is
-  // dropped rather than repaired, and the empty state simply shows no recent cohorts.
   it('drops a stored value it cannot read rather than throwing', () => {
     window.localStorage.setItem(STORAGE_KEY, 'not json at all');
     expect(readRecentCohorts()).toEqual([]);
@@ -363,9 +331,6 @@ describe('recent cohorts in storage', () => {
 describe('formatComparisonError', () => {
   const apiError = (status: number, body: unknown) => new APIError(status, 'Not Found', body);
 
-  // A 404 for an unreadable run carries `{code}` and no message. Falling through to the
-  // strict-compat default told the reader their units disagreed when the run was simply
-  // not there.
   it('humanises a bare code rather than claiming a compatibility failure', () => {
     expect(
       formatComparisonError(apiError(404, { detail: { code: 'comparison_runs_not_found' } }))
@@ -387,8 +352,6 @@ describe('formatComparisonError', () => {
     );
   });
 
-  // FastAPI's request validation answers with an *array* of errors, which is not the
-  // strict-compat check — so the prefix says the request was wrong, not the units.
   it('names a validation array as a bad request, not a compatibility failure', () => {
     expect(
       formatComparisonError(
@@ -415,8 +378,6 @@ describe('formatComparisonError', () => {
     );
   });
 
-  // An array of things none of which say anything is not a message; the caller falls back
-  // to the exception rather than printing an empty prefix.
   it('declines an array it cannot read a single word out of', () => {
     expect(
       formatStrictComparisonError(apiError(422, { detail: [{ loc: ['body'] }, 42, null] }))

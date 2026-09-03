@@ -26,17 +26,8 @@ class UserMembershipRead(BaseModel):
 class UserRead(BaseModel):
     """A user account as the platform-admin surface exposes it.
 
-    Every field is listed explicitly instead of reading the ORM model through
-    ``from_attributes``: that would put ``password_hash`` one forgotten
-    exclusion away from every response.
-
-    Attributes:
-        id: The account's stable UUID.
-        email: Lower-cased address used for sign-in.
-        display_name: Name shown in the UI and in audit views.
-        is_active: Whether the account can authenticate.
-        platform_roles: Global role names granted to the account.
-        memberships: Workspace memberships, active and revoked alike.
+    Fields are listed explicitly, not read through ``from_attributes``, so
+    ``password_hash`` is never one forgotten exclusion away from a response.
     """
 
     id: UUID
@@ -57,9 +48,8 @@ class UserListResponse(BaseModel):
 class UserCreateRequest(BaseModel):
     """A new account, with the password an admin sets for it."""
 
-    # Unknown keys are refused rather than dropped. This surface grants
-    # privileges, and silently ignoring a field an admin sent is the failure
-    # mode that ends with someone believing a role was assigned.
+    # extra="forbid": silently dropping a field on a privilege-granting surface
+    # ends with someone believing a role was assigned.
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(..., min_length=3, max_length=255)
@@ -84,11 +74,7 @@ class UserCreateRequest(BaseModel):
 
 
 class UserUpdateRequest(BaseModel):
-    """Editable account fields, including an administrative password set.
-
-    ``platform_roles`` is deliberately not here — role changes are not
-    implemented — so sending it is a 422 rather than a silently ignored key.
-    """
+    """Editable account fields, including a password set; role changes are not implemented."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -102,14 +88,7 @@ class UserUpdateRequest(BaseModel):
 
     @model_validator(mode="after")
     def reject_empty_update(self) -> Self:
-        """Refuse a request that would change nothing.
-
-        An explicit ``null`` is refused as well as an absent field. No field
-        here is semantically nullable — there is no "clear the display name"
-        operation — so ``None`` reaching the writer can only mean "untouched",
-        and accepting ``{"password": null}`` would answer 200 to a password
-        that was never set.
-        """
+        """Refuse a request that would change nothing; an explicit ``null`` counts as absent."""
         if not self.model_fields_set:
             raise ValueError("At least one field must be provided")
         nulled = sorted(name for name in self.model_fields_set if getattr(self, name) is None)

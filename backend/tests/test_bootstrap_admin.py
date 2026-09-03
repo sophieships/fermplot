@@ -34,7 +34,6 @@ def _refusing_password():
 
 
 def test_bootstrap_creates_workspace_user_role_and_membership():
-    """Should build the whole first-administrator chain on an empty database."""
     db = FakeIdentityDB()
 
     result = bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
@@ -59,7 +58,6 @@ def test_bootstrap_creates_workspace_user_role_and_membership():
 
 
 def test_bootstrap_normalizes_the_administrator_address():
-    """Should store the address in the form sign-in looks it up by."""
     db = FakeIdentityDB()
 
     result = bootstrap_admin(db, email="  Operator@Example.COM ", password_provider=_password)
@@ -69,7 +67,6 @@ def test_bootstrap_normalizes_the_administrator_address():
 
 
 def test_bootstrap_rejects_a_value_that_is_not_an_address():
-    """Should refuse before writing anything, as an operator-facing error."""
     db = FakeIdentityDB()
 
     with pytest.raises(BootstrapAdminError, match="Not an email address"):
@@ -80,7 +77,6 @@ def test_bootstrap_rejects_a_value_that_is_not_an_address():
 
 
 def test_a_second_run_is_a_no_op():
-    """Should find everything already in place and write nothing."""
     db = FakeIdentityDB()
     bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
 
@@ -95,7 +91,6 @@ def test_a_second_run_is_a_no_op():
 
 
 def test_a_second_run_never_resets_the_password():
-    """Should leave a live administrator's credentials alone."""
     db = FakeIdentityDB()
     bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
     original_hash = db.tables[User][0].password_hash
@@ -106,7 +101,6 @@ def test_a_second_run_never_resets_the_password():
 
 
 def test_bootstrap_refuses_when_other_accounts_exist():
-    """Should refuse rather than silently add an administrator to a live system."""
     db = FakeIdentityDB(
         users=[User(id=uuid4(), email="someone@example.com", display_name="Someone")]
     )
@@ -119,7 +113,6 @@ def test_bootstrap_refuses_when_other_accounts_exist():
 
 
 def test_force_add_creates_an_administrator_alongside_existing_accounts():
-    """Should add one when the operator says so explicitly."""
     db = FakeIdentityDB(
         users=[User(id=uuid4(), email="someone@example.com", display_name="Someone")]
     )
@@ -136,7 +129,6 @@ def test_force_add_creates_an_administrator_alongside_existing_accounts():
 
 
 def test_bootstrap_adopts_an_existing_workspace():
-    """Should reuse a workspace with that slug rather than making a second one."""
     workspace = Workspace(id=uuid4(), slug="default", name="Already Here", status="active")
     db = FakeIdentityDB(workspaces=[workspace])
 
@@ -148,7 +140,6 @@ def test_bootstrap_adopts_an_existing_workspace():
 
 
 def test_bootstrap_reactivates_a_revoked_membership():
-    """Should restore access rather than leaving the administrator locked out."""
     db = FakeIdentityDB()
     bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
     membership = db.tables[WorkspaceMembership][0]
@@ -161,7 +152,6 @@ def test_bootstrap_reactivates_a_revoked_membership():
 
 
 def test_bootstrap_refuses_an_unmigrated_database():
-    """Should say the schema is missing, not invent a role vocabulary."""
     db = FakeIdentityDB(roles=[])
 
     with pytest.raises(BootstrapAdminError, match="schema baseline"):
@@ -169,7 +159,6 @@ def test_bootstrap_refuses_an_unmigrated_database():
 
 
 def test_bootstrap_refuses_a_password_below_the_policy_floor():
-    """Should refuse a weak first password instead of storing its hash."""
     db = FakeIdentityDB()
 
     with pytest.raises(BootstrapAdminError, match="at least"):
@@ -183,12 +172,9 @@ def test_bootstrapped_admin_can_sign_in_and_sees_one_workspace(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should leave a real database in a state the sign-in path fully accepts."""
     monkeypatch.setenv("AUTH_MODE", "jwt")
-    # development, not production: the TestClient speaks plain HTTP, and a
-    # Secure cookie would never be sent back. AUTH_MODE stays jwt, so this is
-    # the real session path and not the dev-persona one, which needs
-    # AUTH_MODE=disabled.
+    # development, not production: the TestClient speaks plain HTTP and would never return a
+    # Secure cookie. AUTH_MODE stays jwt, so this is the real session path.
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("JWT_SECRET", "bootstrap-integration-secret-of-length")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -222,12 +208,6 @@ def test_bootstrapped_admin_can_sign_in_and_sees_one_workspace(
 
 
 def test_bootstrap_refuses_to_promote_an_existing_account():
-    """Should refuse to grant admin to an address that already has an account.
-
-    The refusal used to be nested inside the create branch, so a supplied
-    address that collided with an ordinary user skipped it entirely and that
-    person was silently granted platform admin on a live database.
-    """
     ordinary = User(id=uuid4(), email=ADMIN_EMAIL, display_name="Ordinary Person")
     db = FakeIdentityDB(users=[ordinary])
 
@@ -240,7 +220,6 @@ def test_bootstrap_refuses_to_promote_an_existing_account():
 
 
 def test_force_add_promotes_an_existing_account_without_touching_its_password():
-    """Should promote only when the operator says so, and never reset the password."""
     ordinary = User(
         id=uuid4(),
         email=ADMIN_EMAIL,

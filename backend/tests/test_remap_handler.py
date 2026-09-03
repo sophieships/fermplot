@@ -217,7 +217,6 @@ def _ctx() -> AuditContext:
 
 
 def test_remap_handler_apply_reprocesses_mapping():
-    """RemapHandler.apply should mutate mapping identity and record lineage."""
     fixture = _fixture()
     target = RemapTarget(
         measurement_type_code="new_metric",
@@ -244,7 +243,6 @@ def test_remap_handler_apply_reprocesses_mapping():
 
 
 def test_remap_handler_reverse_replays_previous_mapping():
-    """RemapHandler.reverse should restore the prior mapping and reprocess."""
     fixture = _fixture()
     handler = _handler(fixture.db)
     action = handler.apply(

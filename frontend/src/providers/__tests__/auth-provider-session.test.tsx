@@ -163,7 +163,6 @@ describe('AuthProvider sessions', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Seed' }));
     expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
 
-    // The mount-time load now fails, late — as a refused /auth/me on /login does.
     rejectLoad(new APIError(401, 'Unauthorized'));
     await new Promise((resolve) => setTimeout(resolve, 0));
 

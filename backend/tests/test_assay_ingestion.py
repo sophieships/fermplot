@@ -30,9 +30,6 @@ def _write_csv(content: str) -> str:
     return str(path)
 
 
-# ------------------------------------------------------------------
-# Worker routing
-# ------------------------------------------------------------------
 
 
 class _FakeQuery:
@@ -97,7 +94,6 @@ def _reset_recording_pipeline():
 
 
 def test_enqueue_assay_ingestion_job_sets_assay_payload():
-    """The assay enqueue helper should stamp an 'assay' worker payload."""
     db = _FakeDB()
     job = enqueue_assay_ingestion_job(
         db,
@@ -115,7 +111,6 @@ def test_enqueue_assay_ingestion_job_sets_assay_payload():
 
 
 def test_worker_routes_assay_job_to_run_assay():
-    """A claimed assay job should be routed to the pipeline's run_assay path."""
     db = _FakeDB()
     job = enqueue_assay_ingestion_job(
         db,
@@ -136,9 +131,6 @@ def test_worker_routes_assay_job_to_run_assay():
     assert _RecordingAssayPipeline.calls[0]["job"] is job
 
 
-# ------------------------------------------------------------------
-# Pipeline assay step
-# ------------------------------------------------------------------
 
 
 def _fake_creators(monkeypatch):
@@ -159,7 +151,6 @@ def _fake_creators(monkeypatch):
 
 
 def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch):
-    """Rows should collapse to one sample per code with one result each, fields intact."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,method,preparation,"
         "dilution_factor,deviation_note\n"
@@ -197,7 +188,6 @@ def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch):
 
 
 def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch):
-    """Sample creation should retain compatible metadata contributed by later rows."""
     path = _write_csv(
         "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
         "analyte,value,unit\n"
@@ -241,7 +231,6 @@ def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch):
 
 
 def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch):
-    """A timestamp-anchored row should carry ts/timezone/provenance onto the sample."""
     path = _write_csv(
         "sample_code,sample_timestamp,analyte,value,unit\n"
         "S-1,2025-01-01T08:00:00Z,glucose,4.2,g/L\n"
@@ -269,7 +258,6 @@ def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch):
 
 
 def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch):
-    """An hours-anchored row should not stamp a timezone onto the sample."""
     path = _write_csv("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n")
     glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=1)
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
@@ -290,7 +278,6 @@ def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch):
 
 
 def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch):
-    """An analyte missing from the registry should fail the job, not skip the row."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,mystery,4.2,g/L\n"
     )
@@ -310,7 +297,6 @@ def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch):
 
 
 def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch):
-    """A unit missing from the registry should fail the job with a row-scoped error."""
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,furlongs\n"
     )
@@ -332,7 +318,6 @@ def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch):
 
 
 def test_step_assay_ingest_invalid_csv_fails_job(monkeypatch):
-    """A structurally invalid assay CSV should fail the parse step clearly."""
     path = _write_csv("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
     pipeline = IngestionPipeline(MagicMock())
     _fake_creators(monkeypatch)
@@ -424,9 +409,6 @@ def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch):
     assert job.error_detail["actual_checksum"] != expected_checksum
 
 
-# ------------------------------------------------------------------
-# DB-backed round-trip
-# ------------------------------------------------------------------
 
 
 def _set_api_key(monkeypatch, api_key: str) -> None:
@@ -467,7 +449,6 @@ def _create_run(name: str) -> str:
 def test_assay_upload_creates_linked_samples_and_results(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """An assay upload should create run-linked, audited samples and results end-to-end."""
     from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
     from app.models.domain import AuditLog, MeasurementType, Unit
@@ -484,7 +465,6 @@ def test_assay_upload_creates_linked_samples_and_results(
         assert db.query(Unit).filter(Unit.symbol == "%").first()
 
     run_id = _create_run("assay-roundtrip-run")
-    # S-1 carries two analytes on a timestamp anchor; S-2 uses an hours anchor.
     csv_content = (
         "sample_code,sample_time_hours,sample_timestamp,analyte,value,unit,method,"
         "preparation,dilution_factor,deviation_note,quality\n"
@@ -516,7 +496,6 @@ def test_assay_upload_creates_linked_samples_and_results(
     sample_by_code = {s["sample_code"]: s for s in samples["samples"]}
     assert set(sample_by_code) == {"S-1", "S-2"}
 
-    # Timestamp anchor and ingest provenance round-trip onto the sample.
     s1 = sample_by_code["S-1"]
     assert s1["sample_ts_utc"] is not None
     assert s1["time_source"] == "export"
@@ -527,7 +506,6 @@ def test_assay_upload_creates_linked_samples_and_results(
     assert results["total"] == 3
     assert all(r["run_id"] == run_id for r in results["assay_results"])
 
-    # Both S-1 analytes link to the single S-1 sample.
     s1_results = [r for r in results["assay_results"] if r["sample_id"] == s1["id"]]
     assert len(s1_results) == 2
     assert {r["metric_code"] for r in s1_results} == {"glucose", "do"}
@@ -552,7 +530,6 @@ def test_assay_upload_creates_linked_samples_and_results(
     assert s2_results[0]["value_numeric"] == 3.1
     assert s2_results[0]["dilution_factor"] == 2.0
 
-    # Each ingested sample and result is CREATE-audited under the worker actor.
     sample_ids = [s["id"] for s in samples["samples"]]
     result_ids = [r["id"] for r in results["assay_results"]]
     with SessionLocal() as db:
@@ -576,7 +553,6 @@ def test_assay_upload_creates_linked_samples_and_results(
 def test_assay_upload_partial_failure_is_atomic(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """A later unknown analyte must roll back earlier valid rows and fail the job."""
     from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, DataSource, IngestionJob, Sample
@@ -587,7 +563,6 @@ def test_assay_upload_partial_failure_is_atomic(
     tmp_path.mkdir(exist_ok=True)
 
     run_id = _create_run("assay-atomic-run")
-    # Row 1 is valid and would create S-1; row 2 references an unknown analyte.
     csv_content = (
         "sample_code,sample_time_hours,analyte,value,unit\n"
         "S-1,8,glucose,4.2,g/L\n"

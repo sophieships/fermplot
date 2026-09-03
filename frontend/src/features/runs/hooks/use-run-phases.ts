@@ -5,14 +5,6 @@ import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-/**
- * A run's phases, for the band behind the curves.
- *
- * Failure-quiet, like the event markers it sits beside: the band is an annotation of the
- * time axis, so a failed read costs the panels their shading and nothing else. A run with
- * no phases and a run whose phases could not be read look the same on the chart, which is
- * why neither claims a phase that is not there.
- */
 export function useRunPhases(runId: string, { enabled = true }: { enabled?: boolean } = {}) {
   const { scopeKey } = useCurrentUser();
 

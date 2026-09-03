@@ -13,8 +13,6 @@ import type {
   RunSummary,
 } from '@/lib/validation/runs.schema';
 
-// AnalyticsView renders only the workspace summary.
-
 vi.mock('@/lib/api/endpoints/analysis', () => ({ analysisAPI: { list: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { list: vi.fn() } }));
 vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn(), facets: vi.fn() } }));
@@ -101,7 +99,6 @@ function renderSummary(): RenderResult {
   );
 }
 
-/** The KPI card carrying `title`, so a number is asserted against the card that owns it. */
 function kpiCard(title: string): HTMLElement {
   const card = screen.getByText(title).closest('a');
   if (!card) throw new Error(`No link wraps the "${title}" card`);
@@ -158,8 +155,6 @@ describe('analytics summary', () => {
     expect(within(kpiCard('Runs in workspace')).getByText('42')).toBeInTheDocument();
     expect(within(kpiCard('Completed runs')).getByText('17')).toBeInTheDocument();
     expect(within(kpiCard('Ingestions, last 7 days')).getByText('5')).toBeInTheDocument();
-    // The KPI and the breakdown read one shared cache entry, so only the unfiltered call
-    // and the completed-runs call reach the API.
     expect(getFacets).toHaveBeenCalledTimes(2);
   });
 
@@ -194,7 +189,6 @@ describe('analytics summary', () => {
       '2026-08-10T09:00:00Z'
     );
 
-    // A run outside the sampled page still links; only its label falls back to the id.
     expect(screen.getByRole('link', { name: 'run-unlisted' })).toHaveAttribute(
       'href',
       '/runs/run-unlisted'
@@ -242,8 +236,6 @@ describe('analytics summary', () => {
 
     await waitFor(() => {
       const bars = container.querySelectorAll<HTMLElement>('[data-testid="facet-bar"]');
-      // Site and product lead their own facets at 100% even though 25 and 20 are below
-      // the program leader's 30 — the facets are read column by column.
       expect([...bars].map((bar) => bar.style.width)).toEqual(['100%', '40%', '100%', '100%']);
     });
   });

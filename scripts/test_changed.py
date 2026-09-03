@@ -1,31 +1,9 @@
 #!/usr/bin/env python3
 """Run only the tests a diff can affect; fail open to the owning lane otherwise.
 
-The inner loop behind ``make test-changed [BASE_REF=origin/main]``. It never
-replaces ``make ci``: selection is a speed-up for edit/test cycles, and any
-input it cannot classify runs the complete owning lane instead of guessing.
-
-Backend: a static import graph. Every ``backend/tests/test_*.py`` is mapped to
-the ``app.*``/``scripts.*`` modules it imports, transitively, by parsing
-``import``/``from ... import`` statements. A changed ``backend/app/**.py`` or
-``backend/scripts/**.py`` selects every test file whose closure contains it; a
-changed test file selects itself. Anything else under ``backend/`` (conftest,
-fixtures, sample data, migrations, pyproject, the lock file) selects the whole
-backend lane. Selected files run in unit mode, and again in guarded
-integration mode when any of them carries the integration marker.
-
-Frontend: the same idea over ``frontend/src``: every ``*.test.ts(x)`` file is
-mapped to the modules it imports through relative and ``@/`` paths,
-transitively, and a changed source file selects every test whose closure
-contains it. (Vitest's own ``related`` mode was tried first and did not follow
-even a direct relative import here.) A change to the Vitest/TypeScript/package
-configuration or the shared test setup runs every frontend test.
-
-Changes outside those trees fall back to ``scripts/ci_changed.py``'s lane
-classification and run the lanes it names through ``scripts/ci_gate.py``.
-
-Uncommitted and untracked changes count: the inner loop is for work in
-progress, unlike ``ci-changed`` which classifies commits.
+Backend tests are selected through a static import graph over ``app.*``/``scripts.*``;
+frontend tests through relative and ``@/`` imports under ``frontend/src``. Anything the
+graphs cannot classify runs the whole owning lane. Uncommitted changes count.
 """
 
 from __future__ import annotations
@@ -52,7 +30,6 @@ FRONTEND_GLOBAL_INPUTS = (
 )
 
 
-# -- git ----------------------------------------------------------------------
 
 
 def changed_paths(base_ref: str) -> list[str] | None:
@@ -84,7 +61,6 @@ def changed_paths(base_ref: str) -> list[str] | None:
     return sorted({path for path in committed + untracked if path})
 
 
-# -- backend import graph ----------------------------------------------------
 
 
 def module_name(path: Path) -> str | None:
@@ -176,7 +152,6 @@ def has_integration_marker(paths: list[str]) -> bool:
     return any("pytest.mark.integration" in (REPO_ROOT / path).read_text() for path in paths)
 
 
-# -- frontend import graph ---------------------------------------------------
 
 _IMPORT_RE = re.compile(
     r"""(?:^|\n)\s*(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|"""
@@ -241,7 +216,6 @@ def select_frontend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple
     return sorted(selected), False
 
 
-# -- orchestration -----------------------------------------------------------
 
 
 def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> int:

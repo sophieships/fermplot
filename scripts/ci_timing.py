@@ -1,20 +1,8 @@
 #!/usr/bin/env python3
 """Record machine-readable wall-clock timings for local CI lanes.
 
-Two commands, standard library only so it runs before any dependency sync:
-
-    python3 scripts/ci_timing.py run --lane ci-backend-unit -- uv run pytest ...
-    python3 scripts/ci_timing.py report [--file .ci-timings/lanes.ndjson]
-
-``run`` executes the command, forwards SIGINT/SIGTERM to it, and appends one JSON
-line per invocation to the timing file (``CI_TIMING_FILE``, default
-``.ci-timings/lanes.ndjson`` at the repository root, git-ignored). The record is
-written on success, failure, and interruption so a broken lane still leaves
-evidence. ``report`` prints p50/p95/min/max per lane from that file.
-
-The optional ``--junit`` flag reads a JUnit XML file after the command finishes and
-records collected/failed/skipped counts, so a "faster" run that silently collected
-fewer tests is visible in the same record.
+``run`` executes a command and appends one JSON line to ``CI_TIMING_FILE`` (default
+``.ci-timings/lanes.ndjson``); ``report`` prints per-lane percentiles. Standard library only.
 """
 
 from __future__ import annotations

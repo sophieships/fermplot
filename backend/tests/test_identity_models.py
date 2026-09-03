@@ -13,7 +13,6 @@ def test_identity_baseline_runs_cleanly(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should apply the frozen baseline with identity tables."""
     db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
@@ -37,7 +36,6 @@ def test_identity_roles_seeded_by_baseline(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Should seed the locked identity roles during the frozen baseline."""
     db_url = guarded_database.migration_database_url
     engine = create_engine(db_url)
     monkeypatch.setenv("DATABASE_URL", db_url)
@@ -53,7 +51,6 @@ def test_identity_roles_seeded_by_baseline(
 
 
 def test_principal_schema_from_user_and_service_principal():
-    """Should build a common principal response shape for both actor types."""
     user = User(
         id=uuid4(),
         email="scientist@example.com",
@@ -79,7 +76,6 @@ def test_principal_schema_from_user_and_service_principal():
 
 
 def test_user_password_hash_is_optional_and_never_leaves_via_principal():
-    """Should model credentials as an optional column that no response schema exposes."""
     column = User.__table__.c.password_hash
 
     assert column.nullable is True

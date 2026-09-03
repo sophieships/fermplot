@@ -6,9 +6,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-# The only two values the model documents (`Experiment.status`,
-# `app/models/domain.py`). Constraining the *filter* to them turns a typo into a 422
-# instead of a silently empty page.
 ExperimentStatusFilter = Literal["active", "archived"]
 
 
@@ -18,9 +15,8 @@ class ExperimentRead(BaseModel):
     id: UUID
     name: str
     description: Optional[str] = None
-    # Read as a bare string, not the filter Literal: `experiments.status` is a
-    # `varchar(20)` with no CHECK constraint, so a row written outside this API can hold a
-    # value this release has not heard of, and serializing it must not 500.
+    # A bare str, not the filter Literal: `experiments.status` has no CHECK
+    # constraint, and serializing an unknown value must not 500.
     status: str
     run_count: int = Field(ge=0)
     created_at: datetime

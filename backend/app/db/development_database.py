@@ -177,8 +177,7 @@ def rebuild_development_database(
     _run([sys.executable, "-m", "alembic", "upgrade", "head"], environment)
     _run([sys.executable, "-m", "app.db.app_role"], environment)
 
-    # Readiness now refuses an empty metric catalog, so the catalog is seeded
-    # first — same order as docker-entrypoint.sh.
+    # Readiness refuses an empty metric catalog, so the catalog is seeded first.
     owner_environment = dict(environment)
     owner_environment["DATABASE_URL"] = config.migration_database_url
     _run([sys.executable, "-m", "app.db.seeds.runner", "metrics"], owner_environment)

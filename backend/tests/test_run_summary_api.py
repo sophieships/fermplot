@@ -31,8 +31,7 @@ from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import MAX_SUMMARY_COLUMNS, SPARKLINE_MAX_POINTS
 from app.services.downsample import downsample_series
 
-# How many points each seeded run carries for the headline metric. Comfortably past
-# SPARKLINE_MAX_POINTS, so the decimation is actually exercised.
+# Points per seeded run for the headline metric; past SPARKLINE_MAX_POINTS so decimation runs.
 SERIES_POINTS = 240
 
 
@@ -46,7 +45,6 @@ class TestSummaryColumnParsing:
         ]
 
     def test_drops_a_repeated_column(self):
-        """The same column twice is one column, not two identical ones."""
         assert _parse_summary_columns(["metric:titer:last", "metric:titer:last"]) == [
             ("titer", "last")
         ]
@@ -61,7 +59,6 @@ class TestSummaryColumnParsing:
         assert error.value.status_code == 422
 
     def test_rejects_more_columns_than_a_page_can_show(self):
-        """Every column is a grouped scan, so the count is a cost bound, not a style rule."""
         specs = [f"metric:metric_{index}:last" for index in range(MAX_SUMMARY_COLUMNS + 1)]
         with pytest.raises(HTTPException) as error:
             _parse_summary_columns(specs)
@@ -69,17 +66,12 @@ class TestSummaryColumnParsing:
 
 
 def _seed_summary_rows(database_url: str) -> dict[str, str]:
-    """One visible run with real measurements, and one hidden run that must not leak.
-
-    Plus an empty run, for the "why is this blank" cell, and a run whose rows are only
-    half united, for the unit the column refuses to guess.
-    """
+    """One visible run, one hidden run, one empty run, and one run with half-united rows."""
     engine = create_engine(database_url)
     try:
         with Session(engine) as db:
             seed_development(db)
 
-            # The reference seed already carries g/L, and `units.symbol` is unique.
             gram_per_litre = db.scalar(select(Unit).where(Unit.symbol == "g/L"))
             if gram_per_litre is None:
                 gram_per_litre = Unit(
@@ -153,8 +145,6 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
             )
             db.add(source)
             db.flush()
-            # Two unconfirmed mappings on the run with no measurements: the quality cell
-            # says why it is empty rather than showing a zero it does not have.
             db.add_all(
                 MetricMapping(
                     id=uuid4(),
@@ -173,7 +163,6 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
                 (hidden, COMPANY_HISTORY_ID, None),
             ):
                 for index in range(SERIES_POINTS):
-                    # One suspect and one bad row per run, so the counts are not all-good.
                     quality = "good"
                     if index == 3:
                         quality = "suspect"
@@ -389,13 +378,10 @@ def _read_statements(statements: list[str]) -> list[str]:
 
 
 def _vacuum_until_all_visible(connection, table: str, *, attempts: int = 40) -> None:
-    """VACUUM ``table`` until every heap page is marked all-visible.
+    """VACUUM ``table`` until every heap page is all-visible.
 
-    The covering-index assertion only holds when an Index Only Scan can skip heap
-    fetches. A concurrent backend holding an older snapshot (typically autoanalyze
-    triggered by the seed's bulk inserts) stops VACUUM from setting the visibility
-    map, and with ``relallvisible = 0`` the covering index costs the same as any
-    other ``run_id`` index, so the planner's choice becomes a tie.
+    With ``relallvisible = 0`` an Index Only Scan cannot skip heap fetches and the covering
+    index costs the same as any ``run_id`` index; a concurrent older snapshot blocks VACUUM.
     """
     relpages = relallvisible = 0
     for _ in range(attempts):
@@ -415,7 +401,6 @@ def test_run_summary_quality_counts_are_index_only(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The grouped quality count is covered by the run-quality index."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     ids = _seed_summary_rows(guarded_database.database_url)
@@ -476,7 +461,6 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The three things the runs list cannot read off a run row."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -496,8 +480,6 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
         assert response.status_code == 200, response.text
         payload = response.json()
 
-        # The headline metric is resolved once for the page, so the column has one
-        # honest header: the first candidate any requested run carries.
         assert payload["sparkline_metric"]["code"] == "summary_vcd"
         assert payload["columns"] == [
             {
@@ -518,18 +500,15 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
             "suspect": 1,
             "bad": 1,
         }
-        # `last` is the value at the largest curated time, not the largest value.
         assert visible["metrics"][0]["value"] == pytest.approx(14.82)
         assert visible["metrics"][0]["unit"] == "g/L"
         assert visible["metrics"][1]["value"] == pytest.approx(SERIES_POINTS - 1)
         sparkline = visible["sparkline"]
         assert sparkline["original_point_count"] == SERIES_POINTS
         assert len(sparkline["times"]) <= SPARKLINE_MAX_POINTS
-        # Extrema survive the decimation, which is the whole point of the min/max helper.
         assert sparkline["values"][0] == pytest.approx(0.0)
         assert sparkline["values"][-1] == pytest.approx(SERIES_POINTS - 1)
 
-        # A run with nothing ingested reports zeroes *and* the reason there are zeroes.
         empty = by_run[ids["empty"]]
         assert empty["quality"] == {"good": 0, "suspect": 0, "bad": 0}
         assert empty["mappings_to_review"] == 2
@@ -598,7 +577,6 @@ def test_summary_sparkline_matches_the_python_decimator(
     monkeypatch: pytest.MonkeyPatch,
     n: int,
 ):
-    """SQL buckets retain exactly the samples selected by the shared helper."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -635,11 +613,6 @@ def test_summary_sparkline_uses_hand_computed_41_point_buckets(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Thirty-nine interiors form eighteen 2-row buckets and one 3-row bucket.
-
-    Interior starts are 0, 2, 4, ..., 36. Equal values make the earliest row both
-    extrema, yielding full-series indices 0, 1, 3, 5, ..., 37, 40.
-    """
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -685,12 +658,6 @@ def test_summary_sparkline_uses_hand_computed_57_point_buckets(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Equal interiors use boundaries 0,2,5,8,11,14,17,20,23,26,28,31,34,
-    37,40,43,46,49,52,55.
-
-    The bucket sizes are 2, then eight 3s, then 2, then nine 3s. Earliest ties
-    therefore yield full-series indices 0,1,3,6,...,50,53,56.
-    """
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -809,7 +776,6 @@ def test_summary_sparkline_keeps_hand_computed_uncapped_series(
     monkeypatch: pytest.MonkeyPatch,
     expected_times: list[float],
 ):
-    """Two rows and exactly the point cap bypass buckets, retaining every index."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -835,10 +801,6 @@ def test_summary_sparkline_breaks_bucket_maximum_ties_early(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The final 3-row bucket spans indices 37-39 with maxima tied at 38 and 39.
-
-    Its minimum is index 37 and its earlier maximum is 38, so index 39 is omitted.
-    """
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -889,7 +851,6 @@ def test_summary_sparkline_keeps_a_short_series_whole(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A series under the point cap is returned intact and in order."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -917,7 +878,6 @@ def test_summary_sparkline_ignores_rows_without_a_number(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Text-only measurements do not enter counts or extrema buckets."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -947,9 +907,6 @@ def test_summary_sparkline_ignores_rows_without_a_number(
     assert sparkline["original_point_count"] == expected_count == 45
 
 
-# Two symbols under one metric is a mapping problem, and so is half the rows carrying
-# none — the aggregate would otherwise report the one unit it found and the column would
-# print a unit half its figures were never measured in.
 @pytest.mark.integration
 def test_run_summary_refuses_a_unit_only_half_the_rows_carry(
     guarded_database,
@@ -979,14 +936,13 @@ def test_run_summary_refuses_a_unit_only_half_the_rows_carry(
             "unit": None,
         }
     ]
-    # The figure is still reported: it is the unit that is unknown, not the value.
     metric = payload["runs"][0]["metrics"][0]
     assert metric["value"] == pytest.approx(2.5)
     assert metric["unit"] is None
 
 
-# The trend column's header prints the headline metric's unit, so the headline has to
-# reach the aggregation scan even when nobody asked for it as a column.
+# The trend column's header prints the headline metric's unit, so the headline has to reach
+# the aggregation scan even when nobody asked for it as a column.
 @pytest.mark.integration
 def test_run_summary_resolves_the_headline_unit_without_a_matching_column(
     guarded_database,
@@ -1018,7 +974,6 @@ def test_summary_headline_comes_from_the_aggregate_scan(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """The first candidate represented in aggregate keys becomes the headline."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -1042,7 +997,6 @@ def test_summary_headline_skips_a_nan_only_candidate(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """NaN-only rows neither establish presence nor produce aggregate values."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -1072,7 +1026,6 @@ def test_run_summary_omits_runs_the_caller_cannot_see(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A hidden run and a run that does not exist have to be indistinguishable."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -1094,7 +1047,6 @@ def test_run_summary_omits_runs_the_caller_cannot_see(
         assert hidden.json()["runs"] == []
         assert ids["hidden"] not in hidden.text
 
-        # And a mixed request answers for the visible half only, without saying so.
         mixed = client.get(
             "/api/runs/summary",
             params=[("ids", ids["visible"]), ("ids", ids["hidden"])],
@@ -1108,7 +1060,6 @@ def test_run_summary_cost_does_not_scale_with_the_page(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """One grouped scan per aggregation family, never one query per run."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
@@ -1142,7 +1093,6 @@ def test_run_summary_rejects_more_runs_than_a_page_holds(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Fifty is the list's page size; past it the route refuses rather than scans."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")

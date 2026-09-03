@@ -85,7 +85,6 @@ function panelsOf(
 
 describe('panelUnit', () => {
   it('draws the panel in the unit most of the cohort stores the metric in', () => {
-    // One mis-mapped run must not redraw the panel in its unit and exclude the other two.
     expect(panelUnit(['g/L', 'g/L', 'mg/L'])).toBe('g/L');
   });
 
@@ -100,7 +99,6 @@ describe('cohortPanels — unit reconciliation', () => {
 
     expect(panel.series.map((entry) => entry.runId)).toEqual([RUN_A, RUN_B]);
     expect(panel.excluded).toEqual([{ runId: RUN_C, runName: 'run_c', unit: 'cells/mL' }]);
-    // Named, not counted: "1 run excluded" leaves the reader checking every chip.
     expect(cohortUnitNote(panel, 'strict')).toContain('run_c reports cells/mL');
   });
 
@@ -112,7 +110,6 @@ describe('cohortPanels — unit reconciliation', () => {
 
     expect(panel.series).toHaveLength(3);
     expect(panel.excluded).toEqual([]);
-    // Nothing in fermPlot converts a unit, so warn may not claim it did.
     expect(cohortUnitNote(panel, 'warn')).toMatch(/plotted as stored, not converted/);
   });
 
@@ -145,8 +142,6 @@ describe('cohortPanels — the shared extent', () => {
     expect(panel.yDomain).toEqual([0, 10]);
   });
 
-  // A strict exclusion is not on the panel, and an extent that included it would leave
-  // every visible run squeezed into a sliver of the plot.
   it('ignores a run strict units kept off the panel', () => {
     const [panel] = panelsOf([
       series(RUN_A, {
@@ -245,8 +240,6 @@ describe('cohortPanelFootnote', () => {
     );
   });
 
-  // "per run" is a claim, and a cohort of runs of different lengths makes it false for
-  // every run but one.
   it('states a cohort total when the runs disagree', () => {
     const [panel] = panelsOf([
       series(RUN_A, { original: 5214, downsampled: true }),
@@ -268,7 +261,6 @@ describe('cohortPanelFootnote', () => {
 });
 
 describe('sampleAtHours', () => {
-  // Rule 1: a hover card is exactly where an invented number would be believed.
   it('takes the nearest recorded sample rather than interpolating', () => {
     const samples = [
       { hours: 0, value: 1, quality: 'good' as const },

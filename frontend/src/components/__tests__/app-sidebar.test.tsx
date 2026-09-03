@@ -127,7 +127,6 @@ describe('AppSidebar information architecture', () => {
   it('routes no secondary item to a link', () => {
     renderSidebar();
 
-    // Every secondary item opens a modal; none of them navigate.
     for (const title of ['Settings', 'Get Help', 'Search']) {
       expect(screen.queryByRole('link', { name: title })).not.toBeInTheDocument();
     }
@@ -153,8 +152,6 @@ describe('AppSidebar active item', () => {
     ['/runs', 'Runs'],
     ['/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Runs'],
     ['/analytics', 'Analytics'],
-    // The nested routes are the reason the active item is resolved by longest match: the
-    // parent destination must not light up alongside its child.
     ['/analytics/compare', 'Compare'],
     ['/data-library', 'Data Library'],
     ['/data-library/metrics', 'Metrics'],

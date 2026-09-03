@@ -55,20 +55,15 @@ from app.services.unit_conversion import normalize_value
 
 logger = logging.getLogger(__name__)
 
-# Error code for a parse that produced rows the metric catalog matched nothing in.
 EMPTY_NORMALIZATION_CODE = "no_columns_matched_metric_catalog"
-# Marks a run this pipeline demoted out of `completed`, so a later rerun that does
-# curate data can put it back rather than leaving a permanent draft behind.
 RUN_INGESTION_INCOMPLETE_KEY = "ingestion_incomplete"
 
 
 def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRaw]:
     """Every raw row one ingestion job parsed, read back by the normalize step.
 
-    Module level, not a method, so an operator can compile the exact statement the
-    pipeline issues without a session or a job row
-    (`scripts/performance/compile_statements.py`, the `raw-job-read` shape whose plan
-    `docs/performance/same-dataset-baseline.md` records).
+    Module level so `scripts/performance/compile_statements.py` can compile the
+    exact statement without a session.
     """
     return db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id)
 
@@ -122,21 +117,7 @@ class IngestionPipeline:
         job: IngestionJob | None = None,
         workspace_id: str | UUID | None = None,
     ) -> IngestionJob:
-        """Execute the full pipeline for a data source.
-
-        Args:
-            file_path: Path to the CSV file on disk.
-            data_source_id: UUID of the DataSource record.
-            run_id: UUID of the parent Run record.
-            timezone: IANA timezone for time interpretation.
-            actor: Authenticated user/key identifier.
-            ctx: Optional audit context carrying transport metadata.
-            job: Optional pending job row claimed by a worker.
-            workspace_id: Immutable workspace snapshot for the source and run.
-
-        Returns:
-            The completed (or failed) IngestionJob record.
-        """
+        """Execute the full pipeline for a data source and return the completed or failed job."""
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
@@ -147,10 +128,9 @@ class IngestionPipeline:
         )
         interpretation = stored_interpretation(data_source)
         ctx = ctx or AuditContext(actor_name=actor, source="system")
-        # Ensure pending DataSource INSERTs are materialized before child writes.
+        # Pending DataSource INSERTs must be flushed before child writes reference them.
         self._db.flush()
 
-        # Duplicate detection: if a completed job exists with matching checksum, return it
         short_circuit = self._short_circuit_completed_job(
             job, data_source, data_source_id, ctx, actor
         )
@@ -203,25 +183,7 @@ class IngestionPipeline:
         job: IngestionJob | None = None,
         workspace_id: str | UUID | None = None,
     ) -> IngestionJob:
-        """Ingest an assay-shaped CSV into linked Sample and AssayResult rows.
-
-        Mirrors :meth:`run` for job lifecycle and audit, but parses the
-        one-row-per-sample-x-analyte assay shape instead of the continuous
-        time-series export, and never materializes curated measurements.
-
-        Args:
-            file_path: Path to the assay CSV file on disk.
-            data_source_id: UUID of the DataSource record.
-            run_id: UUID of the parent Run record.
-            timezone: IANA timezone used to interpret sample timestamps.
-            actor: Authenticated user/key identifier.
-            ctx: Optional audit context carrying transport metadata.
-            job: Optional pending job row claimed by a worker.
-            workspace_id: Immutable workspace snapshot for the source and run.
-
-        Returns:
-            The completed (or failed) IngestionJob record.
-        """
+        """Ingest an assay-shaped CSV into Sample and AssayResult rows; return the finished job."""
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
@@ -439,17 +401,7 @@ class IngestionPipeline:
         self,
         job: IngestionJob,
     ) -> tuple[str, dict[str, Any]] | None:
-        """Describe a job that parsed rows but normalized none of them.
-
-        A file whose columns match nothing in the metric catalog used to run
-        every step without error and finish ``completed`` with zero curated
-        measurements, so the run looked ingested and the compare page had
-        nothing to plot. Returns ``None`` when the job produced data or when the
-        shape has no normalize step (assay ingestion).
-
-        Returns:
-            ``(error_message, error_detail)`` for the empty outcome, else None.
-        """
+        """Return ``(error_message, error_detail)`` for a job that normalized no rows, else None."""
         details = job.step_details or {}
         parse = details.get("parse")
         normalize = details.get("normalize")
@@ -505,8 +457,6 @@ class IngestionPipeline:
                 uploaded_file.upload_metadata = upload_metadata
 
         run = self._db.get(Run, data_source.run_id)
-        # Only a run this ingestion was supposed to fill gets demoted, and only
-        # when nothing else already curated data into it.
         if run is None or run.status != "completed":
             return
         curated_rows = (
@@ -628,21 +578,13 @@ class IngestionPipeline:
         }
         self._db.flush()
 
-    # ------------------------------------------------------------------
-    # Pipeline steps
-    # ------------------------------------------------------------------
-
     def _resolve_target_unit(
         self,
         measurement_type: MeasurementType,
         source_unit: Unit | None,
         units_by_id: dict[object, Unit],
     ) -> tuple[Unit | None, dict[str, Any] | None]:
-        """Choose the canonical normalized unit for a measurement.
-
-        Returns (target_unit, error_metadata). error_metadata is set when
-        resolution fails so the caller can record it on the normalized row.
-        """
+        """Return ``(target_unit, error_metadata)``, the latter set when resolution fails."""
         if measurement_type.default_unit_id is not None:
             resolved = units_by_id.get(measurement_type.default_unit_id)
             if resolved is None:
@@ -658,7 +600,7 @@ class IngestionPipeline:
                     ),
                 }
             return resolved, None
-        # Single-hop intentional: conversion service handles full chain from source to target
+        # Single hop only: the conversion service walks the full chain from source to target.
         if source_unit is not None and source_unit.base_unit is not None:
             return source_unit.base_unit, None
         return source_unit, None
@@ -722,7 +664,6 @@ class IngestionPipeline:
                     "unit_normalization_error": str(exc),
                 }
 
-        # Rows where normalization failed or was skipped get suspect quality
         normalization_failed = norm_metadata is not None and not norm_metadata.get(
             "unit_normalized", True
         )
@@ -875,12 +816,10 @@ class IngestionPipeline:
         units_by_id = {unit.id: unit for unit in all_units}
         units_by_symbol = {unit.symbol: unit for unit in all_units}
 
-        # Build metric mappings per unique column_name
         column_names = sorted({r.column_name for r in raw_rows})
         mapping_cache: dict[str, MetricMapping] = {}
 
         for col_name in column_names:
-            # Check for existing confirmed mapping
             existing = (
                 self._db.query(MetricMapping)
                 .filter(
@@ -894,10 +833,8 @@ class IngestionPipeline:
                 mapping_cache[col_name] = existing
                 continue
 
-            # Resolve via MetricResolver + auto-create
             var_name, status, candidates = processor._resolve_variable(col_name)
 
-            # Map resolution status to method name
             method_map = {
                 "resolved": "exact",
                 "auto_created": "auto_created",
@@ -924,7 +861,6 @@ class IngestionPipeline:
                     )
                     continue
 
-            # Look up unit from column header
             unit_raw = processor._extract_unit(col_name)
             unit_id = None
             if unit_raw:
@@ -933,7 +869,6 @@ class IngestionPipeline:
             if unit_id is None and mt is not None:
                 unit_id = mt.default_unit_id
 
-            # Resolve confidence from resolver
             resolve_result = resolver.resolve(col_name)
             confidence = resolve_result.confidence
 
@@ -955,11 +890,9 @@ class IngestionPipeline:
             self._db.add(mapping)
             mapping_cache[col_name] = mapping
 
-        # Materialize all new mappings in one flush before Core inserts reference
-        # them. Existing mappings are already persistent and are unaffected.
+        # New mappings must be flushed before the Core inserts reference them.
         self._db.flush()
 
-        # Create normalized rows
         measurement_type_ids = {
             mapping.measurement_type_id
             for mapping in mapping_cache.values()
@@ -1135,7 +1068,6 @@ class IngestionPipeline:
         job.current_step = step
         self._db.flush()
 
-        # Get the file_id from the data source
         data_source = self._db.get(DataSource, data_source_id)
         file_id = data_source.uploaded_file_id if data_source else None
 
@@ -1145,7 +1077,6 @@ class IngestionPipeline:
             .all()
         )
 
-        # Build display name lookup from raw rows
         raw_ids = [n.raw_measurement_id for n in norm_rows]
         raw_rows = (
             (self._db.query(MeasurementRaw).filter(MeasurementRaw.id.in_(raw_ids)).all())
@@ -1154,7 +1085,6 @@ class IngestionPipeline:
         )
         raw_map = {r.id: r for r in raw_rows}
 
-        # Build metric code lookup
         type_ids = {n.measurement_type_id for n in norm_rows}
         types = (
             (self._db.query(MeasurementType).filter(MeasurementType.id.in_(type_ids)).all())
@@ -1163,7 +1093,6 @@ class IngestionPipeline:
         )
         type_map = {t.id: t for t in types}
 
-        # Build unit symbol lookup
         unit_ids = {n.unit_id for n in norm_rows if n.unit_id}
         units = (self._db.query(Unit).filter(Unit.id.in_(unit_ids)).all()) if unit_ids else []
         unit_map = {u.id: u.symbol for u in units}
@@ -1366,10 +1295,6 @@ class IngestionPipeline:
             {unit.symbol: unit for unit in units},
         )
 
-    # ------------------------------------------------------------------
-    # Helpers
-    # ------------------------------------------------------------------
-
     def _resolve_file_path_for_data_source(self, data_source: DataSource) -> str:
         """Resolve the best available source-file path for ingestion or reprocessing."""
         if data_source.uploaded_file_id is not None:
@@ -1404,31 +1329,12 @@ class IngestionPipeline:
         job: IngestionJob | None = None,
         workspace_id: str | UUID | None = None,
     ) -> IngestionJob:
-        """Re-run the full pipeline for a data source, preserving confirmed mappings.
-
-        Creates a new IngestionJob, verifies the retained source file is readable,
-        and builds a complete replacement generation while the prior canonical rows
-        remain visible. The prior raw, normalized, and curated rows are replaced only
-        after every new step succeeds in the same transaction. Confirmed
-        MetricMappings are preserved; unconfirmed ones are re-resolved.
-
-        Args:
-            data_source_id: UUID of the DataSource to reprocess.
-            actor: Authenticated user/key identifier.
-            ctx: Optional audit context carrying transport metadata.
-            job: Optional pending job row claimed by a worker.
-            workspace_id: Immutable workspace snapshot for the source and run.
-
-        Returns:
-            The new IngestionJob record.
+        """Re-run the pipeline for a data source as a new generation, keeping confirmed mappings.
 
         Raises:
-            AssayReprocessUnsupportedError: When the source holds assay results.
-                This method runs the time-series pipeline, which parses an assay
-                file into an empty generation and then supersedes the generation
-                that owns the samples and results (#644). Callers guard this too;
-                the refusal lives here as well so no caller can lose the data by
-                forgetting to.
+            AssayReprocessUnsupportedError: When the source holds assay results;
+                the time-series pipeline would supersede the generation that
+                owns the samples and results (#644).
         """
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
@@ -1439,7 +1345,6 @@ class IngestionPipeline:
 
         file_path = self._resolve_file_path_for_data_source(data_source)
 
-        # Determine run_id from the data source
         run_id = str(data_source.run_id)
         resolved_workspace_id = self._validate_workspace_inputs(
             data_source,
@@ -1447,8 +1352,7 @@ class IngestionPipeline:
             workspace_id,
         )
 
-        # Reprocessing must reproduce the source's stored interpretation rather
-        # than inheriting mutable run metadata or a newer parser default.
+        # The stored interpretation, not run metadata or a newer parser default.
         interpretation = stored_interpretation(data_source)
         timezone = interpretation.timezone
 
@@ -1464,7 +1368,6 @@ class IngestionPipeline:
             self._step_intake(job, file_path, data_source)
             self._reset_generation(job)
 
-            # Delete unconfirmed metric mappings (preserve confirmed ones)
             self._db.query(MetricMapping).filter(
                 MetricMapping.data_source_id == data_source_id,
                 MetricMapping.is_confirmed.is_(False),
@@ -1586,7 +1489,7 @@ class IngestionPipeline:
             step_info.update(process_memory_bytes())
         if job.step_details is None:
             job.step_details = {}
-        # SQLAlchemy JSONB mutation detection
+        # Reassign rather than mutate in place: SQLAlchemy does not detect in-place JSONB changes.
         updated = dict(job.step_details)
         updated[step] = step_info
         job.step_details = updated

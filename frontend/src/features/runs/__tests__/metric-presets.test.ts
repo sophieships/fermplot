@@ -11,14 +11,8 @@ import {
   resolvePreset,
 } from '../lib/metric-presets';
 
-/**
- * Every metric code the reference actually defines.
- *
- * Read out of the seed rather than copied into a fixture: a hand-kept list of 43 codes
- * would go stale the first time a metric is renamed, and it would go stale silently —
- * which is the one failure this test exists to catch. The seed is the reference
- * (`backend/app/db/seeds/metrics.py`), so it is what a preset is checked against.
- */
+// Read out of the seed (`backend/app/db/seeds/metrics.py`), not copied into a fixture: a
+// hand-kept list of codes would go stale silently.
 const REFERENCE_CODES: ReadonlySet<string> = new Set(
   [
     ...readFileSync(
@@ -57,16 +51,12 @@ describe('metric presets', () => {
   });
 
   it('names no metric twice, within a preset or across them', () => {
-    // A metric in two presets would take two colour slots on one grid if both were ever
-    // merged, and it makes "which preset am I on" ambiguous.
     const all = METRIC_PRESETS.flatMap((preset) => preset.members);
 
     expect(all).toHaveLength(new Set(all).size);
   });
 
   it('skips a member the run does not carry rather than plotting nothing', () => {
-    // Most fermPlot runs are process variables plus a handful of offline assays; a preset
-    // that only resolved when every member was present would never resolve at all.
     expect(resolvePreset('growth', ['od_600', 'product_concentration', 'ph'])).toEqual([
       'product_concentration',
       'od_600',
@@ -74,14 +64,10 @@ describe('metric presets', () => {
   });
 
   it('orders panels by the preset, not by the run', () => {
-    // Panel order is colour order, so the same preset has to put the same metric in the
-    // same slot on two different runs.
     expect(resolvePreset('process', ['agitation', 'do', 'ph'])).toEqual(['ph', 'do', 'agitation']);
   });
 
   it('is written short enough that no preset can overflow the grid', () => {
-    // The cap is enforced in `resolvePreset` as a backstop; this is the reason it never
-    // has to fire, and the thing to re-read before adding a seventh member to one.
     for (const preset of METRIC_PRESETS) {
       expect(preset.members.length).toBeLessThanOrEqual(MAX_PLOTTED_METRICS);
     }
@@ -94,8 +80,6 @@ describe('defaultSelection', () => {
   });
 
   it('falls back to the run’s first metrics rather than an empty grid', () => {
-    // An empty grid under a selected preset reads as a failure, not as "this run has no
-    // growth metrics".
     const selection = defaultSelection('growth', ['ph', 'do', 'temperature', 'agitation', 'cer']);
 
     expect(selection).toEqual(['ph', 'do', 'temperature', 'agitation']);
@@ -110,8 +94,6 @@ describe('presetForSelection', () => {
   });
 
   it('matches on what the run resolved, not on the written list', () => {
-    // This run carries one of Growth's six. Showing that one *is* showing Growth, and
-    // calling it Custom would report a change the reader did not make.
     expect(presetForSelection(['od_600'], available)).toBe('growth');
   });
 

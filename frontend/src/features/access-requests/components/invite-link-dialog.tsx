@@ -25,14 +25,7 @@ function formatExpiry(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 }
 
-/**
- * Shows an invite link the admin can forward by hand.
- *
- * Always shown, even though the server also emails the link: while the mail
- * sender is in the SES sandbox the requester's copy may never arrive, and a
- * token that only ever lived in an email nobody received would strand the
- * approval.
- */
+/** Always shown even though the server emails the link: in the SES sandbox the email may never arrive. */
 export function InviteLinkDialog({
   invite,
   onClose,

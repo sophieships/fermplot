@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { DataRevisionSchema } from './common.schema';
 
-// Ingestion path selector: continuous time-series CSV vs one-row-per-analyte assay CSV.
 export const FileKindSchema = z.enum(['timeseries', 'assay']);
 
 export type FileKind = z.infer<typeof FileKindSchema>;
@@ -14,7 +13,6 @@ export const SourceInterpretationSchema = z.object({
   fingerprint: z.string().length(64),
 });
 
-// Resolution status schemas (match backend)
 export const AmbiguousResolutionSchema = z.object({
   selected: z.string(),
   candidates: z.array(z.string()),
@@ -28,15 +26,9 @@ export const ResolutionStatusSchema = z.object({
   unresolved: z.array(z.string()).default([]),
 });
 
-// Full file upload response from backend (CSV processing).
-// WHY the odd-looking nullability: this mirrors `FileUploadResponse` in
-// `backend/app/schemas/bioprocess.py` field by field, and that model is the source of
-// truth. Its `Optional[...]` fields serialize as an explicit `null` — the route sets no
-// `response_model_exclude_none` — so `file_id`, `job_id` and `resolution_status` each have
-// to accept one. The duplicate short-circuit answers 200 with `file_id: null` whenever the
-// deduped data source has no uploaded file behind it. `time_ranges` is
-// `dict[str, list[float]]`, not a fixed pair. Narrowing any of these rejects a response the
-// server considers a success (#490).
+// Mirrors `FileUploadResponse` (`backend/app/schemas/bioprocess.py`): its `Optional` fields
+// serialize as explicit `null`, and `time_ranges` is `dict[str, list[float]]`, not a pair.
+// Narrowing either rejects a response the server considers a success (#490).
 export const FileUploadResponseSchema = z.object({
   file_id: z.string().nullable().optional(),
   data_source_id: z.string(),

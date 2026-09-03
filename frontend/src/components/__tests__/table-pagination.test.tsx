@@ -21,8 +21,6 @@ describe('TablePagination', () => {
   });
 
   it('still shows a way back from an offset past a listing that shrank', () => {
-    // A filter can cut the total under one page while the caller is on page 3; hiding the
-    // control there would strand the table empty.
     render(
       <TablePagination offset={50} limit={25} total={10} onOffsetChange={vi.fn()} label="Pages" />
     );
@@ -68,7 +66,6 @@ describe('TablePagination', () => {
     await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
     expect(onOffsetChange).toHaveBeenLastCalledWith(0);
 
-    // An offset that is not a whole number of pages must still not walk off the front.
     rerender(
       <TablePagination
         offset={10}

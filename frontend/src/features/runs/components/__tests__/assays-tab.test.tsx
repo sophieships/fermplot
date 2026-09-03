@@ -67,11 +67,6 @@ const results = [
   },
 ];
 
-/**
- * A cell that comes off below `md`. Read through `classList` rather than matched
- * in the merged class string, which would pin the order the two classes happen to
- * be written in.
- */
 function isSecondaryColumn(cell: Element): boolean {
   return cell.classList.contains('hidden') && cell.classList.contains('md:table-cell');
 }
@@ -83,8 +78,7 @@ function dataRowTexts(): string[] {
     .map((row) => row.textContent ?? '');
 }
 
-// The analyte picker is the design-system Select now, which needs these under jsdom and
-// only renders its options while it is open.
+// The design-system Select needs these under jsdom and only renders its options while open.
 beforeAll(() => {
   Element.prototype.hasPointerCapture = vi.fn(() => false);
   Element.prototype.setPointerCapture = vi.fn();
@@ -117,10 +111,8 @@ describe('AssaysTab', () => {
     render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
-    // Lactate has no continuous counterpart but is still listed in the table.
     expect(screen.getByText('Lactate')).toBeInTheDocument();
 
-    // Default sort is by time ascending: S-001 (2h, Lactate) before S-002 (24h, Glucose).
     const texts = dataRowTexts();
     expect(texts[0]).toContain('Lactate');
     expect(texts[1]).toContain('Glucose');
@@ -142,7 +134,6 @@ describe('AssaysTab', () => {
 
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
     const timeHeader = screen.getByRole('button', { name: 'Sort by Time (h)' });
-    // Already sorted by time asc by default; a second toggle flips to desc.
     await userEvent.click(timeHeader);
 
     const texts = dataRowTexts();
@@ -184,8 +175,6 @@ describe('AssaysTab', () => {
     expect(row).toContain('clear');
   });
 
-  // "good ✓ / suspect ! / bad ✕ -- always glyph + label": the cell used to print
-  // the wire enum, which is neither a word nor readable without colour.
   it('renders each quality flag as a glyph and a label, never the raw enum', async () => {
     vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
       items: (['good', 'suspect', 'bad'] as const).map((quality, index) => ({
@@ -214,16 +203,12 @@ describe('AssaysTab', () => {
       .slice(1)
       .map((row) => Array.from(row.querySelectorAll('td'))[7]);
     expect(qualityCells.map((cell) => cell.textContent)).toEqual(['✓Good', '!Suspect', '✕Bad']);
-    // The glyph is decoration; the label is what a screen reader reads out.
     for (const cell of qualityCells) {
       expect(cell.querySelector('[aria-hidden="true"]')).not.toBeNull();
     }
     expect(screen.queryByText('suspect')).not.toBeInTheDocument();
   });
 
-  // #478: nine columns need roughly 900px, so below `md` the three read last come
-  // off. Head and cells have to go together -- hiding a head alone shifts every
-  // row one column left.
   it('drops the secondary columns below md, head and cells together', async () => {
     render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -237,11 +222,8 @@ describe('AssaysTab', () => {
       'Dilution',
       'Created',
     ]);
-    // Nine on a desktop; the six that stay below `md` are Sample, Time, Analyte,
-    // Value, Unit and Quality.
     expect(headers).toHaveLength(9);
 
-    // Method, Dilution and Created sit at 5, 6 and 8; Quality at 7 stays.
     for (const row of rows.slice(1)) {
       const cells = Array.from(row.querySelectorAll('td'));
       const hiddenCells = cells
@@ -251,8 +233,6 @@ describe('AssaysTab', () => {
     }
   });
 
-  // Only the inner Previous/Page/Next group: the row around it is already
-  // `flex-col` until `sm`, so it cannot overflow a phone by construction.
   it('keeps the pagination controls on as many lines as they need', async () => {
     render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -462,7 +442,6 @@ describe('AssaysTab', () => {
 
     render(<AssaysTab runId={RUN_ID} onAssaysChanged={onAssaysChanged} />);
 
-    // Manual entry is withheld until this run's samples have loaded.
     await userEvent.type(await screen.findByLabelText('Sample code'), 'S-100');
     await userEvent.type(screen.getByLabelText('Sample time (h)'), '48');
     await chooseAnalyte('Glucose');
@@ -471,7 +450,6 @@ describe('AssaysTab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 
     await waitFor(() => expect(onAssaysChanged).toHaveBeenCalledWith('11'));
-    // Initial load + reload after save.
     expect(vi.mocked(assayResultsAPI.listAllRun).mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 });

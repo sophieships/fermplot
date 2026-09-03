@@ -38,27 +38,12 @@ import {
   rememberCohort,
 } from './lib/recent-cohorts';
 
-// ECharts is the largest thing on this route and Overlay is the exception mode, so its
-// chart is fetched only when a reader asks for it.
+// Loaded on demand: ECharts is the largest thing on this route and Overlay is the exception mode.
 const CompareOverlay = dynamic(
   () => import('./components/compare-overlay').then((m) => m.CompareOverlay),
   { ssr: false, loading: () => <Skeleton className="h-[340px] w-full" /> }
 );
 
-/**
- * Compare: a cohort of runs, one panel per metric, one cursor across all of them (#569).
- *
- * The screen this replaced was a 700px canvas beside a 360px run rail that never collapsed,
- * with the run→colour mapping changing whenever the metric filter did. Three decisions
- * carry the redesign, and everything here follows from them:
- *
- * - **Colour is the run.** A run takes a `--chart-n` slot on entry and keeps it in its
- *   chip, in every panel, in the hover card and in the table. Metric chips carry no swatch.
- * - **The cohort strip is the legend**, so the rail is gone and the grid keeps the full
- *   content width at every breakpoint.
- * - **Alignment is named by meaning**, because "Absolute | Relative" said nothing about
- *   fermentation and defaulted to the one that renders six runs as six islands.
- */
 export default function CompareView() {
   const params = useComparisonParams();
   const { selectedRunIds, selectedMetrics, preset, showAll, alignment, viewMode, units, columns } =
@@ -70,9 +55,6 @@ export default function CompareView() {
   const [tableCode, setTableCode] = useState<string | null>(null);
   const [recent, setRecent] = useState<readonly RecentCohort[]>([]);
 
-  // One page of runs, for the names the cohort chips need *before* the comparison lands:
-  // the URL carries run ids, so a reloaded Compare knows which runs are in the cohort long
-  // before it knows what they are called, and a strip of UUIDs is not a legend.
   const library = useRunLibrary();
   const { event_anchor: eventAnchor } = alignmentRequestFields(alignment);
 
@@ -82,8 +64,6 @@ export default function CompareView() {
     [theme]
   );
 
-  // The whole chain from URL to panels: which metrics are plotted, what the server was
-  // asked, what came back, and what the panels and bands are once units have had their say.
   const cohortData = useCohortPanels({
     runIds: selectedRunIds,
     selectedMetrics,
@@ -125,32 +105,22 @@ export default function CompareView() {
     [columns, plottedCodes]
   );
 
-  // What the cohort is called: the row in the empty state's recent list, and the name its
-  // export bundle is filed under. One derivation, so a reader who saves a cohort and then
-  // exports it gets the same words twice.
   const cohortName = useMemo(
     () => cohortLabel(selectedRunIds.map((runId) => runNames.get(runId) ?? runId)),
     [selectedRunIds, runNames]
   );
 
-  // The list is read once on the client: `localStorage` is not available during the
-  // server render, and reading it in the body would make the first paint differ.
+  // Read on the client only: `localStorage` is not available during the server render.
   useEffect(() => setRecent(readRecentCohorts()), []);
 
-  // The label describes a cohort; it does not identify one. Names arrive with the runs and
-  // can arrive again from the run library, and re-running the effect below for each of
-  // those would keep re-writing the entry and bumping the recent list's order around. A
-  // ref, synced in its own effect declared first, keeps the current label out of the
-  // identity while still handing the effect the current one.
+  // The label is held in a ref, synced in its own effect declared first, so a name arriving
+  // later from the run library does not re-run the remember effect and reorder the list.
   const cohortNameRef = useRef(cohortName);
   useEffect(() => {
     cohortNameRef.current = cohortName;
   }, [cohortName]);
 
-  // A cohort is remembered once it has actually drawn something, not on every keystroke
-  // of the URL: a half-typed `?runs=` is not a cohort anyone will want back. The deps are
-  // the cohort's own — `useComparisonParams` memoises both arrays on the raw query
-  // strings, so their identity changes exactly when `?runs=` or `?metrics=` does.
+  // Remembered once something has drawn, not on every URL change; both arrays are memoised on the raw query strings.
   useEffect(() => {
     if (!comparison || selectedRunIds.length < 2) return;
     setRecent(
@@ -178,8 +148,7 @@ export default function CompareView() {
       params.restore({
         selectedRunIds: cohortEntry.runIds,
         selectedMetrics: cohortEntry.metrics,
-        // The stored value is a string; anything the presets no longer recognise falls
-        // back to the default rather than restoring a preset that does not exist.
+        // A stored preset the presets no longer recognise falls back to the default.
         preset: parseMetricPreset(cohortEntry.preset),
         alignment: cohortEntry.alignment,
       }),
@@ -225,8 +194,6 @@ export default function CompareView() {
       <div className="min-w-0 px-4 py-5 lg:px-6 2xl:px-8">
         {header}
 
-        {/* At 375 the strip becomes a sheet behind a trigger that still shows the slot
-            colours; at every other width the strip itself is the legend. */}
         <div className="max-sm:hidden">
           <CohortStrip
             runs={cohort}
@@ -272,7 +239,6 @@ export default function CompareView() {
             selected={plottedMetrics}
             slotColor={slotColor}
             onChange={params.setMetrics}
-            // Colour is the run here, so a metric chip carries no swatch.
             showSwatch={false}
             pickerLabel={`Search ${metrics.length} metrics in this cohort`}
           />
@@ -305,24 +271,16 @@ export default function CompareView() {
               </Button>
             </div>
           ) : (loading || metricsLoading) && !comparison ? (
-            // The resolved count as soon as the catalog has one, so the grid does not
-            // change shape under the reader when the response lands.
             <CompareSkeleton
               panelCount={plottedCodes.length > 0 ? plottedCodes.length : undefined}
             />
           ) : panels.length === 0 || !xDomain ? (
-            // Named, not "no data": the reasons a cohort comes back empty are the
-            // reader's own controls as often as they are the runs, and the state says
-            // which — the diagnostics the response carried are what tell them apart.
             <div className="rounded-lg border border-dashed">
               {availableCodes.length === 0 ? (
                 <p className="py-16 text-center text-sm text-muted-foreground">
                   These runs hold no curated measurements, so there is nothing to compare.
                 </p>
               ) : plottedCodes.length === 0 ? (
-                // No request was made and none is owed: the way out is the Add metric
-                // picker in the chip bar directly above, and a second button here would
-                // be a second answer to that.
                 <p className="py-16 text-center text-sm text-muted-foreground">
                   No metrics selected. Add one from the chip bar above to plot it.
                 </p>

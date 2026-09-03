@@ -33,43 +33,35 @@ class TestMetricSchemas:
     """Unit tests for Pydantic schema validators."""
 
     def test_molar_mass_must_be_positive(self):
-        """Should reject negative molar_mass."""
         with pytest.raises(ValueError, match="molar_mass must be positive"):
             MetricCreate(display_name="Test Metric", molar_mass=-1.0)
 
     def test_molar_mass_zero_rejected(self):
-        """Should reject zero molar_mass."""
         with pytest.raises(ValueError, match="molar_mass must be positive"):
             MetricCreate(display_name="Test Metric", molar_mass=0.0)
 
     def test_molar_mass_positive_allowed(self):
-        """Should accept positive molar_mass."""
         metric = MetricCreate(display_name="Test Metric", molar_mass=180.16)
         assert metric.molar_mass == 180.16
 
     def test_molar_mass_none_allowed(self):
-        """Should accept None molar_mass."""
         metric = MetricCreate(display_name="Test Metric")
         assert metric.molar_mass is None
 
     def test_validation_range_min_less_than_max(self):
-        """Should accept when validation_min < validation_max."""
         metric = MetricCreate(display_name="Test Metric", validation_min=0.0, validation_max=100.0)
         assert metric.validation_min == 0.0
         assert metric.validation_max == 100.0
 
     def test_validation_range_min_equals_max(self):
-        """Should accept when validation_min == validation_max."""
         metric = MetricCreate(display_name="Test Metric", validation_min=50.0, validation_max=50.0)
         assert metric.validation_min == 50.0
 
     def test_validation_range_min_greater_than_max_rejected(self):
-        """Should reject when validation_min > validation_max."""
         with pytest.raises(ValueError, match="validation_min must be <= validation_max"):
             MetricCreate(display_name="Test Metric", validation_min=100.0, validation_max=0.0)
 
     def test_validation_range_partial_values_allowed(self):
-        """Should accept when only one of min/max is set."""
         metric_min_only = MetricCreate(display_name="Test Metric", validation_min=0.0)
         assert metric_min_only.validation_min == 0.0
         assert metric_min_only.validation_max is None
@@ -79,7 +71,6 @@ class TestMetricSchemas:
         assert metric_max_only.validation_min is None
 
     def test_metric_create_accepts_qualifiers(self):
-        """Should accept optional qualifier fields on create."""
         metric = MetricCreate(
             display_name="Glucose",
             method="HPLC",
@@ -94,7 +85,6 @@ class TestMetricSchemas:
         assert metric.assay_type == "offline"
 
     def test_quality_rule_schema_rejects_unknown_rules(self):
-        """Quality rule config payloads should validate against the registry."""
         with pytest.raises(ValueError, match="Unknown quality rule"):
             QualityRuleConfigList(
                 quality_rules=[
@@ -103,7 +93,6 @@ class TestMetricSchemas:
             )
 
     def test_quality_rule_schema_rejects_invalid_params(self):
-        """Quality rule config payloads should validate rule-specific params."""
         with pytest.raises(ValueError, match="impossible rule requires hard_min"):
             QualityRuleConfigList(
                 quality_rules=[
@@ -116,17 +105,14 @@ class TestMetricUpdateSchema:
     """Unit tests for MetricUpdate validators."""
 
     def test_update_molar_mass_must_be_positive(self):
-        """Should reject negative molar_mass in updates."""
         with pytest.raises(ValueError, match="molar_mass must be positive"):
             MetricUpdate(molar_mass=-1.0)
 
     def test_update_validation_range_rejected(self):
-        """Should reject when validation_min > validation_max in updates."""
         with pytest.raises(ValueError, match="validation_min must be <= validation_max"):
             MetricUpdate(validation_min=100.0, validation_max=0.0)
 
     def test_update_partial_fields_allowed(self):
-        """Should accept partial updates with only some fields."""
         update = MetricUpdate(description="Updated description")
         assert update.description == "Updated description"
         assert update.display_name is None
@@ -136,20 +122,17 @@ class TestGenerateCode:
     """Unit tests for code generation from display_name."""
 
     def test_generate_code_lowercase(self):
-        """Should generate lowercase code from display name."""
         from app.api.endpoints.metrics import _generate_code
 
         assert _generate_code("Online pH") == "online_ph"
         assert _generate_code("Temperature") == "temperature"
 
     def test_generate_code_spaces_to_underscores(self):
-        """Should replace spaces with underscores."""
         from app.api.endpoints.metrics import _generate_code
 
         assert _generate_code("Viable Cell Density") == "viable_cell_density"
 
     def test_generate_code_includes_qualifiers(self):
-        """Should include qualifier labels so same-name metrics stay distinct."""
         from app.api.endpoints.metrics import _generate_code
 
         assert _generate_code(
@@ -174,14 +157,12 @@ class TestGenerateCode:
         ],
     )
     def test_generate_code_normalizes_edge_cases(self, display_name, expected_code):
-        """Should normalize punctuation, spacing, non-ASCII, and empty names."""
         from app.api.endpoints.metrics import _generate_code
 
         assert _generate_code(display_name) == expected_code
 
     @pytest.mark.parametrize("display_name", ["", "   ", "-"])
     def test_generate_code_raises_on_empty_slug(self, display_name):
-        """Should raise ValueError when display_name produces an empty code."""
         from app.api.endpoints.metrics import _generate_code
 
         with pytest.raises(ValueError, match="empty slug"):
@@ -224,7 +205,6 @@ class TestMetricsEndpointsWithMocks:
         return metric
 
     def test_list_metrics_returns_paginated(self):
-        """Should return paginated list of metrics."""
         from app.api.endpoints.metrics import list_metrics
 
         mock_db = MagicMock()
@@ -241,7 +221,6 @@ class TestMetricsEndpointsWithMocks:
         paged_query.all.return_value = mock_metrics
         mock_db.query.return_value = mock_query
 
-        # Pass explicit values to bypass FastAPI Query defaults
         result = list_metrics(
             request=make_request(),
             category=None,
@@ -257,7 +236,6 @@ class TestMetricsEndpointsWithMocks:
         assert len(result.metrics) == 2
 
     def test_list_metrics_includes_unreviewed_by_default(self):
-        """Should avoid filtering out unreviewed metrics when include_unreviewed=True."""
         from app.api.endpoints.metrics import list_metrics
 
         mock_db = MagicMock()
@@ -287,7 +265,6 @@ class TestMetricsEndpointsWithMocks:
         assert mock_query.filter.call_count == 1
 
     def test_list_metrics_allows_unreviewed_filter(self):
-        """Should allow listing with unreviewed metrics included."""
         from app.api.endpoints.metrics import list_metrics
 
         mock_db = MagicMock()
@@ -317,7 +294,6 @@ class TestMetricsEndpointsWithMocks:
         assert len(result.metrics) == 1
 
     def test_metric_responses_serialize_display_name(self):
-        """Should emit API field names instead of ORM aliases."""
         from fastapi.testclient import TestClient
 
         from app.core.auth import require_auth
@@ -395,7 +371,6 @@ class TestMetricsEndpointsWithMocks:
         assert "name" not in update_fields
 
     def test_get_metric_not_found_returns_404(self):
-        """Should return 404 when metric code not found."""
         from app.api.endpoints.metrics import get_metric
         from fastapi import HTTPException
 
@@ -414,7 +389,6 @@ class TestMetricsEndpointsWithMocks:
         assert exc_info.value.status_code == 404
 
     def test_create_metric_accepts_actor(self):
-        """Should accept create when actor is provided."""
         from app.api.endpoints.metrics import create_metric
 
         metric_data = MetricCreate(display_name="New Metric Type")
@@ -441,22 +415,19 @@ class TestMetricsEndpointsWithMocks:
         )
 
     def test_create_metric_generates_code(self):
-        """Should auto-generate code from display_name."""
         from app.api.endpoints.metrics import create_metric
 
         mock_db = MagicMock()
         mock_query = MagicMock()
-        mock_query.filter.return_value.first.return_value = None  # No existing
+        mock_query.filter.return_value.first.return_value = None
         mock_db.query.return_value = mock_query
 
-        # Mock the add and commit
         mock_db.add = MagicMock()
         mock_db.commit = MagicMock()
         mock_db.refresh = MagicMock()
 
         metric_data = MetricCreate(display_name="New Metric Type")
 
-        # We need to capture what's added
         added_metric = None
 
         def capture_add(obj):
@@ -480,7 +451,6 @@ class TestMetricsEndpointsWithMocks:
         assert added_metric.code == "new_metric_type"
 
     def test_create_metric_persists_qualifiers(self):
-        """Should persist qualifier fields and expose them in the response."""
         from app.api.endpoints.metrics import create_metric
 
         mock_db = MagicMock()
@@ -532,7 +502,6 @@ class TestMetricsEndpointsWithMocks:
         assert result.assay_type == "offline"
 
     def test_create_metric_same_name_different_qualifiers_stay_distinct(self):
-        """Should generate distinct codes for same-name qualifier variants."""
         from app.api.endpoints.metrics import create_metric
 
         mock_db = MagicMock()
@@ -575,13 +544,11 @@ class TestMetricsEndpointsWithMocks:
         ]
 
     def test_create_metric_duplicate_returns_409(self):
-        """Should return 409 when metric code already exists."""
         from app.api.endpoints.metrics import create_metric
         from fastapi import HTTPException
 
         mock_db = MagicMock()
         mock_query = MagicMock()
-        # Return existing metric
         mock_query.filter.return_value.first.return_value = self._create_mock_metric()
         mock_db.query.return_value = mock_query
 
@@ -598,7 +565,6 @@ class TestMetricsEndpointsWithMocks:
         assert exc_info.value.status_code == 409
 
     def test_get_metric_response_includes_qualifiers(self):
-        """Should include qualifier fields when reading a metric."""
         from app.api.endpoints.metrics import get_metric
 
         mock_db = MagicMock()
@@ -627,7 +593,6 @@ class TestMetricsEndpointsWithMocks:
         assert result.assay_type == "offline"
 
     def test_delete_metric_soft_deletes(self):
-        """Should set is_active=False instead of hard delete."""
         from app.api.endpoints.metrics import delete_metric
 
         mock_db = MagicMock()
@@ -647,7 +612,6 @@ class TestMetricsEndpointsWithMocks:
         mock_db.commit.assert_called_once()
 
     def test_review_metric_sets_flag(self):
-        """Should set is_reviewed=True."""
         from app.api.endpoints.metrics import review_metric
 
         mock_db = MagicMock()
@@ -667,7 +631,6 @@ class TestMetricsEndpointsWithMocks:
         mock_db.commit.assert_called_once()
 
     def test_update_metric_creates_pre_change_revision_snapshot(self):
-        """Should capture a pre-change snapshot and bump the metric version."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.auth import Principal
 
@@ -732,7 +695,6 @@ class TestMetricsEndpointsWithMocks:
         assert response.version == 2
 
     def test_quality_rule_endpoints_round_trip_config(self):
-        """Quality-rule endpoints should read, replace, audit, and version config."""
         from app.api.endpoints.metrics import (
             get_metric_quality_rules,
             update_metric_quality_rules,
@@ -797,7 +759,6 @@ class TestMetricsEndpointsWithMocks:
         mock_db.commit.assert_called_once()
 
     def test_quality_rule_endpoint_rejects_invalid_semantic_params(self):
-        """PUT quality-rule config should return 422 for invalid rule params."""
         from fastapi.testclient import TestClient
 
         from app.core.auth import require_auth
@@ -830,7 +791,6 @@ class TestMetricsEndpointsWithMocks:
         assert "spike.window must be a positive integer" in response.text
 
     def test_quality_rule_endpoint_rejects_unknown_params(self):
-        """PUT quality-rule config should return 422 for unsupported param keys."""
         from fastapi.testclient import TestClient
 
         from app.core.auth import require_auth
@@ -867,7 +827,6 @@ class TestMetricsEndpointsWithMocks:
         assert "spike rule does not accept params: windwo" in response.text
 
     def test_get_metric_history_returns_descending_versions(self):
-        """Should return paginated revisions ordered by version descending."""
         from app.api.endpoints.metrics import get_metric_history
 
         mock_db = MagicMock()
@@ -948,7 +907,6 @@ class TestResolveMetricsEndpoint:
         return metric
 
     def test_resolve_metrics_with_known_columns(self):
-        """Should return resolved metrics for known column names."""
         from app.api.endpoints.metrics import resolve_metrics
         from app.schemas.metrics import MetricResolveRequest
         from app.services.metric_resolver import ResolveResult
@@ -974,7 +932,6 @@ class TestResolveMetricsEndpoint:
             assert result.resolved["pH"].code == "ph_online"
 
     def test_resolve_metrics_with_unknown_columns(self):
-        """Should return unresolved for unknown column names."""
         from app.api.endpoints.metrics import resolve_metrics
         from app.schemas.metrics import MetricResolveRequest
         from app.services.metric_resolver import ResolveResult
@@ -999,7 +956,6 @@ class TestResolveMetricsEndpoint:
             assert len(result.resolved) == 0
 
     def test_update_metric_updates_display_name(self):
-        """Should map display_name to the model name field."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
 
@@ -1024,7 +980,6 @@ class TestResolveMetricsEndpoint:
         assert mock_metric.name == "Updated Name"
 
     def test_update_metric_applies_all_supported_fields(self):
-        """Should persist all update schema fields that map to model columns."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
 
@@ -1069,7 +1024,6 @@ class TestResolveMetricsEndpoint:
         assert mock_metric.valid_range_max == 100.0
 
     def test_update_metric_can_clear_qualifiers(self):
-        """Should allow qualifier fields to be explicitly cleared."""
         from app.api.endpoints.metrics import update_metric
 
         mock_db = MagicMock()
@@ -1102,7 +1056,6 @@ class TestResolveMetricsEndpoint:
         assert mock_metric.assay_type is None
 
     def test_update_metric_partial_update(self):
-        """Should only update specified fields."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
 
@@ -1114,7 +1067,6 @@ class TestResolveMetricsEndpoint:
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
 
-        # Only update display_name
         update_data = MetricUpdate(display_name="New Name")
 
         update_metric(
@@ -1130,7 +1082,6 @@ class TestResolveMetricsEndpoint:
         assert mock_metric.is_timeseries is True
 
     def test_update_metric_ignores_protected_fields(self):
-        """Should silently skip protected fields like code and is_active."""
         from app.api.endpoints.metrics import update_metric
         from app.schemas.metrics import MetricUpdate
 
@@ -1141,7 +1092,6 @@ class TestResolveMetricsEndpoint:
         mock_query.filter.return_value.first.return_value = mock_metric
         mock_db.query.return_value = mock_query
 
-        # Manually construct update_data that includes protected fields
         update_data = MetricUpdate(display_name="New Name")
 
         update_metric(
@@ -1161,21 +1111,18 @@ class TestSubMetricSchemas:
     """Unit tests for sub-metric schema validators."""
 
     def test_sub_metric_input_rejects_empty_code(self):
-        """Should reject sub-metric with empty code."""
         from app.schemas.metrics import SubMetricInput
 
         with pytest.raises(ValueError):
             SubMetricInput(code="", priority=1)
 
     def test_sub_metric_input_rejects_negative_priority(self):
-        """Should reject sub-metric with negative priority."""
         from app.schemas.metrics import SubMetricInput
 
         with pytest.raises(ValueError):
             SubMetricInput(code="valid_code", priority=-1)
 
     def test_sub_metric_input_accepts_valid_data(self):
-        """Should accept valid sub-metric input."""
         from app.schemas.metrics import SubMetricInput
 
         sub = SubMetricInput(code="valid_code", priority=0)
@@ -1183,7 +1130,6 @@ class TestSubMetricSchemas:
         assert sub.priority == 0
 
     def test_metric_create_rejects_duplicate_sub_metric_codes(self):
-        """Should reject create with duplicate sub-metric codes."""
         from app.schemas.metrics import SubMetricInput
 
         with pytest.raises(ValueError, match="unique"):
@@ -1196,7 +1142,6 @@ class TestSubMetricSchemas:
             )
 
     def test_metric_update_rejects_duplicate_sub_metric_codes(self):
-        """Should reject update with duplicate sub-metric codes."""
         from app.schemas.metrics import SubMetricInput
 
         with pytest.raises(ValueError, match="unique"):
@@ -1239,7 +1184,6 @@ class TestSubMetricsEndpoints:
         return metric
 
     def test_fetch_sub_metrics_filters_inactive_children(self):
-        """Should exclude inactive child metrics from sub-metric responses."""
         from app.api.endpoints.metrics import _fetch_sub_metrics
 
         mock_db = MagicMock()
@@ -1273,7 +1217,6 @@ class TestSubMetricsEndpoints:
         )
 
     def test_create_metric_with_self_reference_returns_422(self):
-        """Should reject sub_metrics containing the parent's own code."""
         from app.api.endpoints.metrics import create_metric
         from app.schemas.metrics import SubMetricInput
         from fastapi import HTTPException
@@ -1310,15 +1253,12 @@ class TestSubMetricsEndpoints:
         assert "own sub-metric" in exc_info.value.detail
 
     def test_create_metric_with_unknown_sub_metric_returns_422(self):
-        """Should reject sub_metrics referencing non-existent metric codes."""
         from app.api.endpoints.metrics import create_metric
         from app.schemas.metrics import SubMetricInput
         from fastapi import HTTPException
 
         mock_db = MagicMock()
 
-        # First call: check existing metric (returns None)
-        # Second call: fetch child metrics (returns empty list)
         def query_side_effect(model):
             result = MagicMock()
             result.filter.return_value.first.return_value = None
@@ -1354,11 +1294,6 @@ class TestSubMetricsEndpoints:
         assert "Unknown or inactive sub-metric codes" in exc_info.value.detail
 
     def test_create_metric_with_inactive_sub_metric_returns_422(self):
-        """Should reject sub_metrics referencing inactive metric codes.
-
-        The DB query filters is_active=True, so inactive metrics are excluded
-        from results and reported as unknown/inactive.
-        """
         from app.api.endpoints.metrics import create_metric
         from app.schemas.metrics import SubMetricInput
         from fastapi import HTTPException
@@ -1368,7 +1303,6 @@ class TestSubMetricsEndpoints:
         def query_side_effect(model):
             result = MagicMock()
             result.filter.return_value.first.return_value = None
-            # DB-level is_active filter excludes the inactive child
             result.filter.return_value.all.return_value = []
             return result
 

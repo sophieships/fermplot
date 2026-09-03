@@ -87,11 +87,9 @@ def default_events(recipe: RunRecipe, phase_times: dict[str, float]) -> list[Eve
 def default_phases(recipe: RunRecipe, production_start_h: float) -> list[Phase]:
     """Build relative process phases common to synthetic runs.
 
-    The three phases are contiguous, so the feed phase is whatever lies between
-    feed start and the production transition. Models that begin production at
-    feed start (CHO, yeast, Bacillus, Penicillium) would leave that interval
-    empty, which is what made corpus runs report a zero-length feed phase, so
-    the transition falls back to induction and then to a minimum feed ramp.
+    The feed phase is the interval between feed start and the production transition; models
+    that begin production at feed start would leave it empty, so the transition falls back to
+    induction and then to a minimum feed ramp.
     """
     harvest_h = recipe.duration_h
     feed_start_h = min(recipe.feed_start_h, harvest_h)

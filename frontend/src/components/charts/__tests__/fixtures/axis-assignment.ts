@@ -1,27 +1,12 @@
 import type { AxisId, PlotLayout, PlotLayoutAxis } from '@/lib/validation/plot-layout.schema';
 import type { RunDataVariable } from '@/lib/validation/runs.schema';
 
-/**
- * A plausible `PlotLayout` for a run, for the tests that need one.
- *
- * This was production code: `run-time-series-layout.ts` exported it, and the plot builder
- * called it to seed a reader's stored layout with one axis per unit. #568 deleted the plot
- * builder — the panel grid gives each metric its own axis, and Overlay states its axis
- * group explicitly — which left the function with no caller outside this folder.
- *
- * It is a fixture now rather than deleted, because the chart, the option builder and the
- * export are all still live and all take a layout: what the tests needed from it was never
- * "assert this assignment", it was "give me a layout for `fourUnitRun`". Kept here, that
- * is what it plainly is; kept in the module, it read as a rule the product still applies.
- */
+// Test-only: the legacy one-axis-per-unit assignment, a fixture since #568 removed its caller.
 
-/** Unit-group key for variables the backend delivers without a unit. */
 const NO_UNIT_KEY = '—';
 
-/** The legacy app had four y-axis pickers, and that cap is what carried over. */
 const MAX_AXES = 4;
 
-/** Groups variables by unit in first-seen order; a missing unit keys as {@link NO_UNIT_KEY}. */
 function groupVariablesByUnit(
   variables: readonly RunDataVariable[]
 ): Map<string, RunDataVariable[]> {

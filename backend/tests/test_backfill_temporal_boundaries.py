@@ -9,7 +9,6 @@ from scripts.backfill_temporal_boundaries import backfill_run_temporal_boundarie
 
 
 def test_backfill_temporal_boundaries_is_idempotent():
-    """Backfill should skip runs that already have populated boundaries."""
     run = Run(name="Run 1")
     run.id = uuid4()
 

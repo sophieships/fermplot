@@ -2,15 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// #449: `lazyUpdate` makes setOption park the work in PENDING_UPDATE and call
-// wakeUp() rather than run it (echarts/lib/core/echarts.js:396), so the render
-// depends on a frame arriving and completing. When it does not, the canvas keeps
-// showing an earlier frame -- axes and legend, no series.
-//
-// It bit four charts before anyone noticed, and the per-component prop
-// assertions cannot see the next one. Nothing in a built option or an isolated
-// setOption reproduces it -- the SVG tests bypass React and the prop entirely --
-// so a source scan is the only guard that scales to new call sites.
+// #449: `lazyUpdate` parks setOption until a frame arrives (echarts/lib/core/echarts.js:396);
+// when none does, the canvas keeps the previous frame. Only a source scan catches new call sites.
 const SRC = path.resolve(__dirname, '../../..');
 
 function sourceFiles(dir: string): string[] {
@@ -24,20 +17,15 @@ function sourceFiles(dir: string): string[] {
 describe('ECharts render props', () => {
   const files = sourceFiles(SRC);
 
-  // Four files hold the five chart components -- the fifth is `metric-panel.tsx`, one
-  // instance per panel of the run-detail grid (#568). Pinned rather than bounded so adding
-  // or deleting a chart trips this and the number gets re-examined.
+  // Pinned rather than bounded, so adding or deleting a chart trips this.
   it('finds the chart files it is meant to guard', () => {
     const charts = files.filter((f) => readFileSync(f, 'utf8').includes('ReactEChartsCore'));
 
     expect(charts).toHaveLength(4);
   });
 
-  // `[=:]` covers both spellings: the JSX prop and the object form that
-  // setOption(option, { lazyUpdate: true }) takes, which strands the paint the
-  // same way. Bare mentions still pass, so the comments explaining the ban --
-  // including the one above -- do not read as violations, which is also why the
-  // scan skips __tests__.
+  // `[=:]` covers the JSX prop and the setOption object form. Bare mentions pass, so a
+  // comment naming the ban is not a violation; the scan skips __tests__ for the same reason.
   it('never defers the render pass with lazyUpdate', () => {
     const offenders = files
       .filter((f) => /lazyUpdate\s*[=:]/.test(readFileSync(f, 'utf8')))

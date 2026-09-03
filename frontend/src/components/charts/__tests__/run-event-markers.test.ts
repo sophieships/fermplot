@@ -6,7 +6,6 @@ import { buildRunTimeSeriesOption } from '../run-time-series-option';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
-/** The run's data spans t=0..3 h, so events are placed against this start. */
 const RUN_START = '2026-01-01T00:00:00Z';
 
 function event(overrides: Partial<RunEventSummary> & { id: string }): RunEventSummary {
@@ -24,8 +23,6 @@ const EVENTS: RunEventSummary[] = [
 ];
 
 describe('runEventMarkers', () => {
-  // The label is the reader's word, not the wire's code: every chart that draws this
-  // run's events -- panels, Compare, Overlay -- takes it from here, so they agree.
   it('places each event at its elapsed hours, labelled as a word', () => {
     expect(runEventMarkers(fourUnitRun, EVENTS, RUN_START)).toEqual([
       { hours: 0, label: 'Inoculation' },
@@ -58,8 +55,7 @@ describe('runEventMarkers', () => {
     ).toEqual([]);
   });
 
-  // The span is read with a single pass, not `Math.min(...times)`: a spread past ~125k
-  // arguments throws RangeError, and this call sits above the per-panel boundary.
+  // `Math.min(...times)` throws RangeError past ~125k arguments.
   it('finds the plotted span of a run too long to spread onto the stack', () => {
     const unified_time = Array.from({ length: 200_000 }, (_, index) => index * 0.01);
     const longRun = { ...fourUnitRun, unified_time, variables: [] };
@@ -70,8 +66,6 @@ describe('runEventMarkers', () => {
     ]);
   });
 
-  // A marker outside the plotted span would rescale the whole chart to reach it,
-  // squeezing the run itself against one edge -- the events tab still lists it.
   it('drops an event outside the plotted time span', () => {
     const outside = event({ id: 'e4', event_ts_utc: '2025-01-01T00:00:00Z' });
 
@@ -100,7 +94,6 @@ describe('runEventMarkLine', () => {
   });
 });
 
-/** Every series in the option, whatever kind, as a plain record. */
 function seriesOf(option: ReturnType<typeof buildRunTimeSeriesOption>): Array<
   Record<string, unknown>
 > {
@@ -121,8 +114,6 @@ describe('buildRunTimeSeriesOption event markers', () => {
     });
   }
 
-  // Events annotate the run, not a variable: a markLine belongs to the series
-  // carrying it, so one hung on a curve is hidden with that curve.
   it('draws the markers on a dedicated annotation series and on no variable', () => {
     const series = seriesOf(optionWith(EVENTS));
     const annotation = series.filter((entry) => entry.id === RUN_EVENT_SERIES_ID);
@@ -145,7 +136,6 @@ describe('buildRunTimeSeriesOption event markers', () => {
     }
   });
 
-  // An "__fermplot_run_events__" legend entry would be meaningless and clickable.
   it('keeps the annotation series out of the legend and every variable in it', () => {
     const option = optionWith(EVENTS);
     const names = seriesOf(option)

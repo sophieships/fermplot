@@ -1,12 +1,11 @@
 events {}
 
 http {
-  # Enable gzip compression for text assets
   gzip on;
-  gzip_comp_level 2;           # balance CPU vs savings
-  gzip_min_length 1024;        # only compress payloads >= 1KB
-  gzip_vary on;                # add Vary: Accept-Encoding for caches
-  gzip_proxied any;            # allow compression for proxied responses
+  gzip_comp_level 2;
+  gzip_min_length 1024;
+  gzip_vary on;
+  gzip_proxied any;
   gzip_types
     text/plain
     text/css
@@ -20,9 +19,8 @@ http {
     application/rss+xml
     application/atom+xml
     image/svg+xml;
-  # Note: Do not include text/event-stream to avoid buffering SSE
+  # text/event-stream is excluded: gzip would buffer SSE.
 
-  # Structured upstream timing logs
   log_format upstream '$remote_addr - $remote_user [$time_local] "$request" '
                       '$status $body_bytes_sent "$http_referer" "$http_user_agent" '
                       'rt=$request_time uct=$upstream_connect_time uht=$upstream_header_time urt=$upstream_response_time';
@@ -30,42 +28,20 @@ http {
   access_log /var/log/nginx/access.log upstream;
   error_log  /var/log/nginx/error.log warn;
 
-  # Allow larger uploads (adjust as needed)
   client_max_body_size 50m;
 
-  # Two proxies stand in front of the backend: Cloudflare -> host nginx
-  # (docker/nginx/app-vhost.example.conf) -> this one, published on
-  # 127.0.0.1:8080. Without the directives below, $remote_addr here is the
-  # docker bridge gateway the host nginx dials in from - one address for every
-  # visitor on earth - and the `X-Real-IP $remote_addr` set further down would
-  # hand the backend's rate limiter (backend/app/core/rate_limit.py) a single
-  # bucket for the whole internet. Sign-in is 10/minute, so ten failed
-  # passwords anywhere would lock out everyone.
-  #
-  # The ranges are the private space a docker gateway can live in. Compose
-  # user-defined networks allocate out of 172.16.0.0/12 by default, but
-  # default-address-pools can be configured onto either of the other two, and
-  # the container cannot know which one this deployment picked.
+  # Two proxies front the backend (Cloudflare -> host nginx -> this one). Without these,
+  # $remote_addr is the docker bridge gateway for every visitor and the rate limiter
+  # (backend/app/core/rate_limit.py) gets one bucket for the whole internet.
   set_real_ip_from 172.16.0.0/12;
   set_real_ip_from 10.0.0.0/8;
   set_real_ip_from 192.168.0.0/16;
-  # X-Real-IP, not X-Forwarded-For. The host vhost sets X-Real-IP from the
-  # address Cloudflare vouched for and starts it fresh on every request, so it
-  # is exactly one address and cannot carry anything a client appended. Trusting
-  # X-Forwarded-For instead would mean honouring a header the peer is free to
-  # invent, which is the same spoofing hole this is closing.
+  # X-Real-IP, not X-Forwarded-For: the host vhost sets X-Real-IP fresh from the address
+  # Cloudflare vouched for; X-Forwarded-For is a header the peer can invent.
   real_ip_header X-Real-IP;
-  # real_ip_recursive stays off (the default): it only matters for a header
-  # holding a chain of addresses, and X-Real-IP holds one.
-  #
-  # nginx applies this only when the peer is inside a set_real_ip_from range; a
-  # request from anywhere else keeps its own $remote_addr and its X-Real-IP
-  # header is ignored. That is what keeps single-hop use honest - hit this
-  # server directly from an untrusted address and you are still charged to your
-  # own IP. It also marks the trust boundary: anything that can open a
-  # connection from the docker gateway can name its own client IP, so the
-  # loopback-only publish in docker-compose.prod.yml is load-bearing. Publishing
-  # this port on 0.0.0.0 would extend that privilege to the whole LAN.
+  # nginx applies this only to peers inside a set_real_ip_from range, so anything connecting
+  # from the docker gateway can name its own client IP: the loopback-only publish in
+  # docker-compose.prod.yml is what closes that.
 
   upstream frontend {
     server frontend:3000;
@@ -82,17 +58,11 @@ http {
     proxy_read_timeout 60s;
     proxy_send_timeout 60s;
 
-    # Proxy headers
     set $proxy_headers "";
 
     location /api/ {
-      # If adding SSE endpoints (e.g., /api/events), disable gzip to prevent buffering:
-      # location /api/events { gzip off; proxy_pass http://backend; }
-      #
-      # Longer than the server-level 60s above: the export bundle is assembled
-      # while it streams (GET /api/runs/{id}/export), and this is the hop that
-      # would cut it off first - the host vhost allowing 300s cannot help if the
-      # inner proxy gives up at 60.
+      # Longer than the server-level 60s: the export bundle streams while it is assembled
+      # (GET /api/runs/{id}/export) and this hop would cut it off first.
       proxy_read_timeout 300s;
       proxy_set_header Host $host;
       proxy_set_header X-Real-IP $remote_addr;

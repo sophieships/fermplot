@@ -3,9 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 
-// The real chart mounts ECharts on a canvas happy-dom cannot paint. What Overlay owes it
-// is the variables in the right order and the layout that groups them, so the stub reports
-// exactly those two things.
+// The real chart mounts ECharts on a canvas happy-dom cannot paint.
 vi.mock('@/components/charts/run-time-series-chart', () => ({
   RunTimeSeriesChart: ({ data, layout }: { data: RunDataResponse; layout: PlotLayout }) => (
     <div
@@ -31,7 +29,6 @@ function variable(name: string, unit: string | null): RunDataVariable {
   };
 }
 
-/** A stand-in palette whose slot is readable straight off the colour. */
 const slotColor = (slot: number) => `rgb(${slot}, 0, 0)`;
 
 function renderOverlay(variables: RunDataVariable[]) {
@@ -58,9 +55,6 @@ async function chart() {
 }
 
 describe('RunOverlayChart colour order', () => {
-  // The defect: Overlay handed the chart `axes.flat()` -- the same variables regrouped by
-  // unit -- and the chart colours by index in that array. So OD 600 wore its chip's green
-  // in the chip bar and Dry Cell Weight's pink on the curve, on the same screen.
   it('keeps the chip order the chart colours by, whatever the units do', async () => {
     renderOverlay([
       variable('od_600', null),
@@ -81,8 +75,6 @@ describe('RunOverlayChart colour order', () => {
     expect(await chart()).toHaveAttribute('data-axes', ':od_600+dry_cell_weight | g/L:titer');
   });
 
-  // Hidden rather than removed, for the same reason: dropping it from `data.variables`
-  // would renumber -- and so recolour -- every variable after it.
   it('hides what the one axis group could not take rather than dropping it', async () => {
     renderOverlay([
       variable('titer', 'g/L'),
@@ -97,8 +89,6 @@ describe('RunOverlayChart colour order', () => {
   });
 
   it('gives each axis the swatch its own first curve wears', async () => {
-    // Slot 0 is titer's, and viability is slot 1 -- its position among the chips, not its
-    // position in whichever unit group it landed in.
     renderOverlay([variable('titer', 'g/L'), variable('viability', '%')]);
     await chart();
 

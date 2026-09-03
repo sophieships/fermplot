@@ -8,62 +8,20 @@ import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 
 interface SelectionToolbarProps {
   selectedCount: number;
-  /** The cohort cap Compare enforces; the bar says how much of it is spent. */
   compareLimit?: number;
   onClearSelection: () => void;
-  /**
-   * CSV, and only CSV.
-   *
-   * The design's bar carries Compare, Export CSV, Archive and Clear; JSON is not one of
-   * them, and a format parameter with one caller and one value is a second format the
-   * screen has no button for.
-   */
   onExport: () => void;
   onCompare: () => void;
-  /**
-   * Archive, or nothing at all.
-   *
-   * Absent rather than disabled for a reader who cannot archive: a greyed-out control is a
-   * standing invitation to work out why, and the answer — "you are not an admin" — is not
-   * something they can act on from here.
-   */
   onArchive?: () => void;
-  /**
-   * In the flow under the content, rather than floating over it.
-   *
-   * The floating bar is centred in the content column with the pagination footer's two
-   * halves either side of it; in a column too narrow for all three the bar spans the
-   * width and sits on the footer, and the way to the next page is under it until the
-   * selection is cleared (#570). Docked, the bar takes its own row below the table and
-   * covers nothing.
-   */
   docked?: boolean;
-  /** The bar's root, for whoever has to measure it — see `useDockedSelectionBar`. */
   ref?: React.Ref<HTMLDivElement>;
   className?: string;
 }
 
-/**
- * What the selection can be turned into, pinned above the content while it exists.
- *
- * A Radix Toolbar rather than a row of buttons: one Tab stop with arrow keys inside it, so
- * a bar that appears under the reader's hands does not add five stops to every traversal
- * of the page. Non-modal and pinned to the content area, not the viewport, so it never
- * covers the sidebar or a dialog.
- *
- * The bar is bounded by the content column and wraps inside it. A bar that lays its seven
- * controls out on one unbreakable line is 601px wide with three runs selected, which at
- * 375 gave the *page* a horizontal scrollbar the moment a checkbox was ticked (#570) --
- * so the width is capped rather than left to the contents, and the height is a minimum
- * rather than a fixed 46 so a second row has somewhere to go.
- *
- * Centred with `inset-x-0 mx-auto`, not `left-1/2` and a transform: an absolutely
- * positioned box shrinks to fit the space from its `left` to the container's right edge,
- * so `left:50%` halved the width it was allowed to wrap into and stacked the bar four
- * rows high at 375. The transform is paint-time and never gave the width back.
- *
- * Floating only where there is room to float: see `docked`.
- */
+// Radix Toolbar: one Tab stop with arrow keys inside. Width capped and height a minimum:
+// one unbreakable line was 601px and gave the page a horizontal scrollbar at 375 (#570).
+// `inset-x-0 mx-auto`, not `left-1/2` + transform: `left:50%` halves the width the box may
+// wrap into, and the transform never gives it back.
 export function SelectionToolbar({
   selectedCount,
   compareLimit = MAX_COMPARISON_RUNS,
@@ -96,9 +54,6 @@ export function SelectionToolbar({
         className
       )}
     >
-      {/* The cap is stated before it is hit, not only when Compare refuses: a reader
-          selecting a thirteenth run should already know what it costs. One sentence
-          rather than two, because two cost 110px the phone does not have. */}
       <span className="text-sm font-medium whitespace-nowrap" title={capSentence}>
         <span className="font-mono text-[13px] tabular-nums">{selectedCount}</span> of{' '}
         <span className="font-mono text-[13px] tabular-nums">{compareLimit}</span> selected
@@ -116,8 +71,6 @@ export function SelectionToolbar({
       >
         <IconArrowsLeftRight aria-hidden="true" className="size-4" />
         Compare
-        {/* The count is already in the sentence to the left; repeating it is 40px a
-            phone spends on a number it can read twice. */}
         <span className="hidden sm:inline">{` ${selectedCount} ${runsWord}`}</span>
       </ToolbarPrimitive.Button>
 

@@ -1,12 +1,8 @@
 """Outbound email: the access-request notification, the invite link, and the reset link.
 
-Three backends, chosen by ``EMAIL_BACKEND``: ``console`` (the default — the
-message is logged, never sent, which is what development and the test suite
-want), ``ses`` (Amazon SES through boto3, credentials from the default chain,
-which on the deploy host is the instance profile), and ``disabled`` (silent
-no-op). Sending is best effort by design: a request that was recorded must not
-turn into a 500 because the mail hop failed, so ``send_email`` reports rather
-than raises.
+``EMAIL_BACKEND`` selects ``console`` (default: logged, never sent), ``ses`` (boto3,
+default credential chain) or ``disabled``. ``send_email`` reports failure rather than
+raising, so a recorded request never turns into a 500 because the mail hop failed.
 """
 
 from __future__ import annotations
@@ -41,10 +37,8 @@ def email_backend() -> str:
     """Return the configured backend name.
 
     Raises:
-        RuntimeError: If ``EMAIL_BACKEND`` names something this module cannot
-            do. A typo must not silently fall back to "console" in production,
-            where the symptom would be an administrator who never hears about
-            a request.
+        RuntimeError: If ``EMAIL_BACKEND`` names an unknown backend. A typo must not
+            fall back to "console" in production.
     """
     value = (os.getenv(BACKEND_ENV) or DEFAULT_BACKEND).strip().lower()
     if value not in KNOWN_BACKENDS:
@@ -70,13 +64,7 @@ def public_app_url() -> str:
 
 
 def ses_configuration_set() -> str | None:
-    """Return the SES configuration set sends are routed through, if one is named.
-
-    The set is where bounce, complaint and reject events are published from, so
-    a deployment that names it here keeps that reporting even if the sending
-    identity's default set is ever cleared. ``None`` leaves the choice to SES
-    (the identity's default, or no set at all).
-    """
+    """Return the SES configuration set sends are routed through, if one is named."""
     value = os.getenv(CONFIGURATION_SET_ENV, "").strip()
     return value or None
 
@@ -90,8 +78,7 @@ def _region() -> str:
 
 
 def _send_console(*, to: str, subject: str, text: str) -> bool:
-    # INFO, not DEBUG: in development this log line *is* the inbox, and the
-    # invite link inside it is how a developer finishes the flow locally.
+    # INFO, not DEBUG: in development this log line is the inbox.
     logger.info("Email (console backend, not sent) to=%s subject=%r\n%s", to, subject, text)
     return True
 
@@ -102,8 +89,7 @@ def _send_disabled(*, to: str, subject: str, text: str) -> bool:
 
 
 def _send_ses(*, to: str, subject: str, text: str) -> bool:
-    # Imported here so the console and disabled backends — and the unit suite —
-    # never pay for, or depend on, boto3's import.
+    # Imported here so the console and disabled backends never import boto3.
     import boto3
 
     client = boto3.client("sesv2", region_name=_region())
@@ -135,16 +121,11 @@ def send_email(*, to: str, subject: str, text: str) -> bool:
     """Send one plain-text message through the configured backend.
 
     Returns:
-        ``True`` if the backend accepted the message, ``False`` if it raised.
-        Never raises for a delivery failure: callers are recording something a
-        person did (a sign-up, an approval) and the record must stand whether
-        or not the notification got out. The failure is logged with the
-        recipient and subject so an operator can resend by hand.
+        ``True`` if the backend accepted the message, ``False`` if it raised. Never
+        raises for a delivery failure: the record the caller made must stand either way.
     """
-    # The backend lookup sits inside the guard too: this runs as a background
-    # task after the response has gone out, so a configuration fault raised
-    # here would surface nowhere at all. Start-up validates the name so this
-    # path is belt and braces, not the first line of defence.
+    # The backend lookup is inside the guard: this runs as a background task after the
+    # response, so a fault raised here would surface nowhere.
     backend = os.getenv(BACKEND_ENV) or DEFAULT_BACKEND
     try:
         backend = email_backend()
@@ -212,12 +193,7 @@ def password_reset_message(
     reset_url: str,
     expires_at: datetime,
 ) -> tuple[str, str]:
-    """Render the subject and body that carry a password-reset link to its recipient.
-
-    Says plainly that an unrequested mail can be ignored: the link does nothing
-    until it is used, and telling the person so is what keeps a stray request
-    from reading as a breach.
-    """
+    """Render the subject and body that carry a password-reset link to its recipient."""
     subject = "Reset your FermPlot password"
     lines = [
         f"Hi {display_name},",

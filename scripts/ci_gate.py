@@ -1,27 +1,7 @@
 #!/usr/bin/env python3
 """Run the local CI lanes as a resource-bounded dependency graph.
 
-``make ci`` calls this; the lanes themselves stay ordinary Make targets so any
-one of them can be rerun alone for diagnosis (``make ci-backend-unit``). The
-graph below is the single readable map of what depends on what:
-
-* one dependency preparation per ecosystem (``backend-env``, ``frontend-env``)
-  runs first, and every lane after it is invoked with ``CI_ENV_READY=1`` so no
-  lane re-syncs — the old serial gate installed and uninstalled dependency
-  groups between adjacent targets;
-* cheap deterministic checks are dispatched first so the first actionable
-  failure arrives early;
-* each lane declares the CPUs it saturates and the scheduler keeps the sum of
-  running weights within ``--cpu-budget`` (default: the machine's logical
-  cores), longest expected lane first among what is ready.
-
-Every lane's output is captured and printed as one grouped block when it
-finishes, prefixed with its name and exit status, so interleaved logs never hide
-which lane failed. SIGINT/SIGTERM is forwarded to every running lane's process
-group, remaining lanes are not started, and the exit status is non-zero. One
-timing record per lane and one for the whole gate are appended through
-scripts/ci_timing.py.
-
+``make ci`` calls this; the lanes stay ordinary Make targets so any one can be rerun alone.
 Standard library only: this runs before any dependency sync.
 """
 
@@ -49,12 +29,8 @@ class Lane:
     name: str
     deps: tuple[str, ...] = ()
     cpu: int = 1
-    # Expected warm seconds on the reference host; only used to order ready
-    # lanes (longest first). Wrong guesses cost scheduling efficiency, never
-    # correctness.
+    # Expected warm seconds; only orders ready lanes (longest first).
     expected: float = 5.0
-    # Environment lanes prepare dependencies and are always run when any lane
-    # that needs them is selected.
     env: bool = False
 
 
@@ -72,9 +48,8 @@ LANES: dict[str, Lane] = {
         Lane("ci-docs", deps=("backend-env",), cpu=2, expected=20),
         Lane("ci-frontend-static", deps=("frontend-env",), cpu=2, expected=12),
         Lane("ci-frontend-test", deps=("frontend-env",), cpu=4, expected=28),
-        # The production build runs with Next's own lint/type passes disabled
-        # (Phase 4); the static lane is therefore a hard dependency, and the
-        # Makefile only disables those passes when invoked from here.
+        # Hard dependency: the Makefile drops Next's own lint/type pass from the build only
+        # under CI_STATIC_CHECKED=1, which start() sets for this lane.
         Lane(
             "ci-frontend-build",
             deps=("frontend-env", "ci-frontend-static"),
@@ -84,7 +59,6 @@ LANES: dict[str, Lane] = {
     )
 }
 
-# Public gates expressed as lane sets. `ci` is the complete merge evidence.
 GATES: dict[str, tuple[str, ...]] = {
     "ci": tuple(name for name, lane in LANES.items() if not lane.env),
     "ci-fast": tuple(
@@ -94,8 +68,7 @@ GATES: dict[str, tuple[str, ...]] = {
     ),
 }
 
-# Aliases accepted from scripts/ci_changed.py --format targets, which names the
-# composite frontend target.
+# Aliases from scripts/ci_changed.py --format targets.
 ALIASES: dict[str, tuple[str, ...]] = {
     "ci-frontend": ("ci-frontend-static", "ci-frontend-test", "ci-frontend-build"),
     "ci-backend": ("ci-backend-unit", "ci-backend-docstyle", "ci-backend-docs-validate"),
@@ -152,13 +125,11 @@ class Gate:
         self.quiet = quiet
         self.cancelled: int | None = None
         self.log_dir = Path(tempfile.mkdtemp(prefix="fermplot-ci-gate-"))
-        # Signal handlers run on the main thread and may interrupt scheduling or
-        # reporting while this lock is already held. An RLock lets cancel() safely
-        # re-enter that critical section instead of deadlocking on Ctrl-C/SIGTERM.
+        # RLock: a signal handler on the main thread may call cancel() while this lock is
+        # already held; a plain Lock would deadlock on Ctrl-C/SIGTERM.
         self.lock = threading.RLock()
         self.wake = threading.Condition(self.lock)
 
-    # -- scheduling -----------------------------------------------------------
 
     def ready(self) -> list[Run]:
         return sorted(
@@ -198,9 +169,7 @@ class Gate:
     def start(self, run: Run) -> None:
         run.log = self.log_dir / f"{run.lane.name}.log"
         env = dict(os.environ, CI_ENV_READY="1", CI_TIMING_LABEL=self.label)
-        # Lanes invoked from the gate do not re-sync: the env lanes ran first.
-        # The frontend build may drop Next's duplicate lint/type pass because
-        # ci-frontend-static is a declared dependency above.
+        # CI_STATIC_CHECKED: ci-frontend-static is a declared dependency of the build.
         if run.lane.name == "ci-frontend-build":
             env["CI_STATIC_CHECKED"] = "1"
         run.started = time.monotonic()
@@ -292,7 +261,6 @@ class Gate:
                 signal.signal(sig, handler)
         return self.summary()
 
-    # -- reporting ------------------------------------------------------------
 
     def say(self, message: str) -> None:
         print(f"[ci-gate] {message}", file=sys.stderr, flush=True)

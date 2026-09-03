@@ -154,7 +154,6 @@ def update_unit(
     if "conversion_offset" in payload:
         unit.conversion_offset = payload["conversion_offset"]
 
-    # Post-update invariant: if base_unit_id is set, conversion_factor must be non-null
     if unit.base_unit_id is not None and unit.conversion_factor is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

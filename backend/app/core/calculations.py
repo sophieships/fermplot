@@ -25,7 +25,6 @@ class BioprocessCalculator:
             if window == max_growth_window:
                 continue
             r2_improvement = window["r2"] - max_growth_window["r2"]
-            # Prefer higher R² only if growth rate stays biologically meaningful
             if r2_improvement > R2_IMPROVEMENT_THRESHOLD:
                 if window["slope"] >= min_acceptable_growth:
                     return window["r2"], window["slope"], window["range"]
@@ -85,8 +84,6 @@ class BioprocessCalculator:
         x = np.array(x)
         log_x = np.log(x)
 
-        # Two-pass: first filters for significant growth (>MIN_GROWTH_RATE) with good fit,
-        # then selects window prioritizing max growth rate over R² alone
         window_size = min(5, len(t))
         MIN_GROWTH_RATE = 0.05
         MIN_R2 = 0.95

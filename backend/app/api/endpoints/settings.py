@@ -87,10 +87,7 @@ def get_default_timezone(
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Get the default timezone for data imports.
-
-    Convenience endpoint for the upload flow to get just the timezone value.
-    """
+    """Get the default timezone for data imports."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == "default_timezone").first()
     if not setting:
         return {"timezone": "UTC"}

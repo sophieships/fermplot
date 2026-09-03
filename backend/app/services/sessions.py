@@ -1,27 +1,10 @@
-"""Persisted refresh-token families: start, rotate, notice reuse, revoke.
+"""Persisted refresh-token families: start, rotate, detect reuse, revoke (#510).
 
-Rotation on its own revokes nothing (GitHub issue #510): a refresh token that
-has been rotated away still validates until its own ``exp``, so a thief's copy
-keeps working alongside the victim's. The ``user_sessions`` row is what rotation
-is compared against. Each family has exactly one *current* refresh ``jti``;
-presenting any other ``jti`` from the same family is the signal that the token
-leaked, and the answer is to revoke the whole family — the legitimate holder is
-signed out too, because a leak must not leave the thief signed in.
-
-One token back is tolerated for a moment. A browser with two tabs open can send
-two refreshes with the same token before either response's ``Set-Cookie`` has
-landed; the second arrives with a ``jti`` the family has just moved past. That
-is not a leak, and reading it as one would sign people out for opening a second
-tab. So the most recently retired ``jti`` is honoured for ``ROTATION_GRACE``
-after the rotation, and answered with the *current* token rather than a new
-one — the family still has exactly one current ``jti``. A thief who replays
-inside that window gets the same current token the victim holds, so the window
-is short; outside it, or two rotations back, a replay revokes the family.
-
-These helpers flush but never commit; the endpoint owns the transaction. They
-are also deliberately free of ``UPDATE ... WHERE`` bulk statements: the rows per
-user are few, and attribute writes are what the unit suite's in-memory doubles
-can evaluate with real operators.
+Each family has one current refresh ``jti``. Presenting the just-retired ``jti``
+within ``ROTATION_GRACE`` (two tabs racing) returns the current token; any other
+retired ``jti`` is a leak and revokes the whole family. Helpers flush but never
+commit, and use attribute writes rather than bulk UPDATEs so the unit suite's
+in-memory doubles can evaluate them.
 """
 
 from __future__ import annotations
@@ -45,9 +28,7 @@ from app.models.domain import User, UserSession
 
 logger = logging.getLogger(__name__)
 
-# How long the token a rotation just retired is still answered with the current
-# one. Long enough to cover two tabs racing the same refresh; short enough that
-# a replayed copy is useless minutes later.
+# Long enough for two tabs racing the same refresh; short enough that a replayed copy is useless.
 ROTATION_GRACE = timedelta(seconds=60)
 
 MAX_USER_AGENT_LENGTH = 255
@@ -86,17 +67,7 @@ def _truncate(value: str | None, limit: int) -> str | None:
 
 
 def start_session(db: Session, user: User, *, request: Request | None) -> tuple[UserSession, str]:
-    """Open a new session family for a sign-in and mint its first refresh token.
-
-    Args:
-        db: The caller's session; the row is flushed, not committed.
-        user: The account signing in.
-        request: The HTTP request, for the operator-facing user agent and
-            address; ``None`` for a non-HTTP caller.
-
-    Returns:
-        The new row and the encoded refresh token bound to it.
-    """
+    """Open a new session family for a sign-in; return the flushed row and first refresh token."""
     session = UserSession(
         id=uuid4(),
         user_id=user.id,
@@ -117,11 +88,7 @@ def start_session(db: Session, user: User, *, request: Request | None) -> tuple[
 
 
 def _mint_for(session: UserSession) -> str:
-    """Mint a refresh token whose jti is the family's current one.
-
-    The row's value is written first and the token signed to match it, so the
-    two can never disagree by a crash between them in the wrong order.
-    """
+    """Write the family's new current jti to the row, then mint the matching refresh token."""
     session.previous_token_id = session.current_token_id
     session.current_token_id = uuid4().hex
     return _sign_current(session)
@@ -141,24 +108,15 @@ def _load_session(db: Session, session_id: UUID) -> UserSession | None:
 def rotate_session(db: Session, claims: TokenClaims) -> str:
     """Exchange a presented refresh token for the family's next one.
 
-    Args:
-        db: The caller's session.
-        claims: The decoded refresh token.
-
     Returns:
-        The family's next encoded refresh token; the presented one is now dead.
-        When the presented token is the one retired by a rotation within
-        ``ROTATION_GRACE`` (two tabs racing), the *current* token is returned
-        instead and nothing rotates — see the module docstring.
+        The next encoded refresh token, or the current one without rotating
+        when the presented token was retired within ``ROTATION_GRACE``.
 
     Raises:
-        SessionUnknownError: If no row matches ``claims.session_id`` and the
-            token's subject.
-        SessionRevokedError: If the family was revoked before this call.
-        SessionReuseError: If the presented ``jti`` is neither the family's
-            current one nor the just-retired one inside the grace. The family
-            is revoked before this is raised — the next holder of the current
-            token is refused too.
+        SessionUnknownError: If no row matches ``claims.session_id`` and subject.
+        SessionRevokedError: If the family was already revoked.
+        SessionReuseError: If the ``jti`` is neither current nor inside the
+            grace; the family is revoked before this is raised.
     """
     session = _load_session(db, claims.session_id) if claims.session_id else None
     if session is None or session.user_id != claims.subject:
@@ -195,12 +153,7 @@ def rotate_session(db: Session, claims: TokenClaims) -> str:
 
 
 def revoke_session(db: Session, session_id: UUID, *, user_id: UUID, reason: str) -> bool:
-    """Revoke one family, if it exists, belongs to ``user_id``, and is still live.
-
-    Returns:
-        Whether a live session was revoked. ``False`` is not an error: a logout
-        presenting a dead token has nothing to do and still succeeds.
-    """
+    """Revoke one live family belonging to ``user_id``; return whether anything was revoked."""
     session = _load_session(db, session_id)
     if session is None or session.user_id != user_id or session.revoked_at is not None:
         return False
@@ -211,16 +164,7 @@ def revoke_session(db: Session, session_id: UUID, *, user_id: UUID, reason: str)
 
 
 def revoke_all_sessions_for_user(db: Session, user_id: UUID, *, reason: str) -> int:
-    """Revoke every live family an account holds — the "sign out everywhere".
-
-    Called when the password changes (by an admin, through an invite, or a
-    reset) and when the account is deactivated. Deactivation is already
-    enforced at every request by principal resolution; revoking here means the
-    refresh tokens stop being renewable rather than merely useless.
-
-    Returns:
-        How many live sessions were revoked.
-    """
+    """Revoke every live family an account holds and return how many were revoked."""
     revoked = 0
     now = _now()
     for session in db.query(UserSession).filter(UserSession.user_id == user_id).all():
@@ -235,11 +179,7 @@ def revoke_all_sessions_for_user(db: Session, user_id: UUID, *, reason: str) -> 
 
 
 def session_from_refresh_cookie(raw_token: str | None) -> TokenClaims | None:
-    """Decode a refresh cookie for a best-effort revoke, returning ``None`` for any dud.
-
-    Logout must succeed whatever cookie it was given; this only asks whether
-    there is a live family to close.
-    """
+    """Decode a refresh cookie for a best-effort revoke, returning ``None`` for any dud."""
     if not raw_token:
         return None
     try:

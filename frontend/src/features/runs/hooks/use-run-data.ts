@@ -33,7 +33,6 @@ export interface RunOverlayState {
 
 export interface UseRunDataResult {
   data: RunDataResponse | null;
-  /** Metric identities discovered by the initial unbounded read. */
   availableVariables: readonly RunDataVariable[];
   overlay: RunOverlayState;
   loading: boolean;
@@ -53,7 +52,6 @@ const NO_OVERLAY: RunOverlayState = {
   samplesUnavailable: false,
 };
 
-/** Whether any part of the assay overlay is missing or short. */
 export function overlayIsIncomplete(overlay: RunOverlayState): boolean {
   return (
     overlay.resultsTruncated ||
@@ -63,7 +61,6 @@ export function overlayIsIncomplete(overlay: RunOverlayState): boolean {
   );
 }
 
-/** Revision-addressed curated data plus the two fail-soft assay overlay reads. */
 export function useRunData(
   runId: string,
   dataRevision: DataRevision,

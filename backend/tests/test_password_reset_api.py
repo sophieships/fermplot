@@ -64,11 +64,9 @@ def _rate_limiter_disabled():
     limiter.enabled = previous
 
 
-# --- service -----------------------------------------------------------------
 
 
 def test_issue_password_reset_binds_the_current_credential_for_an_hour():
-    """Should mint a reset token whose fingerprint is the account's current hash."""
     user = _user()
 
     issued = issue_password_reset(user)
@@ -82,7 +80,6 @@ def test_issue_password_reset_binds_the_current_credential_for_an_hour():
 
 
 def test_resolve_password_reset_refuses_a_used_link():
-    """Should refuse a token once the password it was bound to has changed."""
     user = _user()
     issued = issue_password_reset(user)
     user.password_hash = hash_password(PASSWORD)
@@ -92,7 +89,6 @@ def test_resolve_password_reset_refuses_a_used_link():
 
 
 def test_resolve_password_reset_refuses_an_inactive_account():
-    """Should refuse a reset for a deactivated account even when the token is fresh."""
     user = _user(is_active=False)
     issued = issue_password_reset(user)
 
@@ -101,7 +97,6 @@ def test_resolve_password_reset_refuses_an_inactive_account():
 
 
 def test_resolve_password_reset_refuses_an_unknown_account():
-    """Should refuse a token that names no account at all."""
     token = issue_password_reset_token(uuid4(), password_fingerprint=password_fingerprint(None))
 
     with pytest.raises(InvalidPasswordResetError):
@@ -109,7 +104,6 @@ def test_resolve_password_reset_refuses_an_unknown_account():
 
 
 def test_resolve_password_reset_refuses_an_invite_token():
-    """Should not let an invite link complete a reset, or a reset link accept an invite."""
     user = _user(password_hash=None)
     invite = issue_invite_token(user.id, password_fingerprint=password_fingerprint(None))
 
@@ -118,7 +112,6 @@ def test_resolve_password_reset_refuses_an_invite_token():
 
 
 def test_resolve_password_reset_refuses_an_expired_token():
-    """Should refuse a token past its lifetime."""
     user = _user()
     token = issue_password_reset_token(
         user.id,
@@ -131,7 +124,6 @@ def test_resolve_password_reset_refuses_an_expired_token():
 
 
 def test_issue_password_reset_works_for_an_account_without_a_password():
-    """Should let someone who lost their invite recover through the reset door."""
     user = _user(password_hash=None)
 
     issued = issue_password_reset(user)
@@ -139,7 +131,6 @@ def test_issue_password_reset_works_for_an_account_without_a_password():
     assert resolve_password_reset(FakeIdentityDB(users=[user]), issued.token) is user
 
 
-# --- endpoints ---------------------------------------------------------------
 
 
 @pytest.fixture
@@ -154,7 +145,6 @@ def _as_public(db: FakeIdentityDB) -> None:
 
 
 def test_forgot_password_mails_a_link_to_a_known_active_account(client: TestClient):
-    """Should answer 202 and queue one mail to the account's own address."""
     user = _user()
     _as_public(FakeIdentityDB(users=[user]))
 
@@ -168,7 +158,6 @@ def test_forgot_password_mails_a_link_to_a_known_active_account(client: TestClie
     assert kwargs["to"] == "ada@example.com"
     assert kwargs["subject"] == "Reset your FermPlot password"
     assert "https://beta.example/reset-password?token=" in kwargs["text"]
-    # The link in the mail is a live reset for exactly this account.
     token = kwargs["text"].split("reset-password?token=")[1].split()[0]
     assert resolve_password_reset(FakeIdentityDB(users=[user]), token) is user
 
@@ -183,7 +172,6 @@ def test_forgot_password_mails_a_link_to_a_known_active_account(client: TestClie
 def test_forgot_password_answers_202_and_sends_nothing_for_unusable_addresses(
     client: TestClient, users: list[User]
 ):
-    """Should look identical to a hit from the outside, with no mail behind it."""
     _as_public(FakeIdentityDB(users=users))
 
     with patch(SENT, return_value=True) as send:
@@ -203,7 +191,6 @@ def test_forgot_password_answers_202_and_sends_nothing_for_unusable_addresses(
     ],
 )
 def test_forgot_password_refuses_a_malformed_body(client: TestClient, payload: dict):
-    """Should 422 before touching the identity store."""
     _as_public(FakeIdentityDB())
 
     with patch(SENT, return_value=True) as send:
@@ -214,7 +201,6 @@ def test_forgot_password_refuses_a_malformed_body(client: TestClient, payload: d
 
 
 def test_forgot_password_refuses_a_cross_origin_browser_request(client: TestClient):
-    """Should apply the same origin check as every other cookie-adjacent POST."""
     _as_public(FakeIdentityDB(users=[_user()]))
 
     response = client.post(
@@ -228,7 +214,6 @@ def test_forgot_password_refuses_a_cross_origin_browser_request(client: TestClie
 
 
 def test_get_password_reset_previews_the_account(client: TestClient):
-    """Should name the account a fresh reset link is for."""
     user = _user()
     _as_public(FakeIdentityDB(users=[user]))
     reset = issue_password_reset(user)
@@ -240,7 +225,6 @@ def test_get_password_reset_previews_the_account(client: TestClient):
 
 
 def test_get_password_reset_refuses_a_bad_token(client: TestClient):
-    """Should 400 invalid_password_reset for a token that is not a live reset."""
     user = _user()
     _as_public(FakeIdentityDB(users=[user]))
     invite = issue_invite_token(user.id, password_fingerprint=password_fingerprint(None))
@@ -252,7 +236,6 @@ def test_get_password_reset_refuses_a_bad_token(client: TestClient):
 
 
 def test_reset_password_sets_the_password_and_signs_in(client: TestClient):
-    """Should store a verifiable hash, set both cookies, return the principal, and retire the link."""
     user = _user()
     workspace = Workspace(id=uuid4(), slug="lab", name="Lab", status="active")
     db = FakeIdentityDB(
@@ -284,7 +267,6 @@ def test_reset_password_sets_the_password_and_signs_in(client: TestClient):
     assert body["active_workspace"]["slug"] == "lab"
     assert JWT_ACCESS_COOKIE in response.cookies
     assert JWT_REFRESH_COOKIE in response.cookies
-    # Recorded in the audit chain, by the person who did it, hash never included.
     [row] = db.audit_rows
     assert row["actor"] == "Ada Lovelace"
     assert (row["action"], row["target_type"], row["target_id"]) == (
@@ -295,7 +277,6 @@ def test_reset_password_sets_the_password_and_signs_in(client: TestClient):
     assert row["after_json"]["event"] == "password_reset"
     assert "password_hash" not in row["after_json"]
 
-    # The same link is dead now: the password it was bound to is gone.
     replay = client.post(
         "/api/auth/password-reset", json={"token": reset.token, "password": PASSWORD}
     )
@@ -304,7 +285,6 @@ def test_reset_password_sets_the_password_and_signs_in(client: TestClient):
 
 
 def test_reset_password_ends_every_older_session_and_starts_one(client: TestClient):
-    """Should revoke the families opened under the old password and sign in on a new one."""
     user = _user()
     stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
     db = FakeIdentityDB(users=[user])
@@ -325,7 +305,6 @@ def test_reset_password_ends_every_older_session_and_starts_one(client: TestClie
 
 
 def test_reset_password_refuses_a_weak_password_and_keeps_the_link_usable(client: TestClient):
-    """Should 422 password_policy and leave both the password and the link as they were."""
     user = _user()
     db = FakeIdentityDB(users=[user])
     _as_public(db)
@@ -343,7 +322,6 @@ def test_reset_password_refuses_a_weak_password_and_keeps_the_link_usable(client
 
 
 def test_reset_password_refuses_an_expired_token(client: TestClient):
-    """Should 400 for a link past its hour."""
     user = _user()
     _as_public(FakeIdentityDB(users=[user]))
     token = issue_password_reset_token(
@@ -360,7 +338,6 @@ def test_reset_password_refuses_an_expired_token(client: TestClient):
 
 
 def test_reset_password_refuses_a_cross_origin_browser_request(client: TestClient):
-    """Should refuse before reading the token."""
     user = _user()
     _as_public(FakeIdentityDB(users=[user]))
     reset = issue_password_reset(user)
@@ -376,7 +353,6 @@ def test_reset_password_refuses_a_cross_origin_browser_request(client: TestClien
 
 
 def test_password_reset_routes_need_session_mode(client: TestClient, monkeypatch: pytest.MonkeyPatch):
-    """Should 503 when the deployment could never read the cookies it would set."""
     monkeypatch.setenv("AUTH_MODE", "api_key")
     monkeypatch.setenv("API_KEY_HASH", "0" * 64)
     user = _user()

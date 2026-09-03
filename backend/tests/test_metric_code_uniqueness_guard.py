@@ -4,7 +4,6 @@ from sqlalchemy import create_engine, text
 
 @pytest.mark.integration
 def test_measurement_type_code_has_a_global_unique_index(guarded_database):
-    """The schema preserves the read path's global code-to-id assumption."""
     engine = create_engine(guarded_database.migration_database_url)
     try:
         with engine.connect() as connection:

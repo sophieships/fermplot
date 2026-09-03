@@ -1,5 +1,5 @@
 {
-  "$comment": "Report-only wall-clock budgets (seconds) per public gate on the 12-core reference workstation. Read by scripts/ci_timing.py budget; nothing blocks on them until 20 green samples establish a stable p95 (docs/testing-ci-speed-plan.md, Performance governance).",
+  "$comment": "Report-only wall-clock budgets (seconds) per public gate on the 12-core reference workstation. Read by scripts/ci_timing.py budget; nothing blocks on them until 20 green samples establish a stable p95 (docs/testing-speed-lessons.md, Performance governance).",
   "schema_version": 1,
   "mode": "report",
   "reference_machine": "12-logical-core workstation, warm caches",

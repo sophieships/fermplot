@@ -26,17 +26,11 @@ router = APIRouter()
 
 
 def _run_count_column():
-    """Count each experiment's runs as one correlated subquery.
+    """Count each experiment's non-archived runs as one correlated subquery.
 
-    Matched on both halves of the composite FK (`runs_experiment_id_fkey`) even though the
-    id half alone is sufficient today: `experiments.id` is the primary key, so the FK
-    already pins a run's workspace to its experiment's. Writing the constraint's full shape
-    keeps the count workspace-local if that FK is ever narrowed to one column.
-
-    Archived runs are left out for the same reason run discovery leaves them out
-    (`_apply_run_discovery_filters`, #473): this count is rendered next to a link to
-    ``/runs?experiment_id=``, so counting a row that list will not show would put a number
-    on screen that disagrees with the page it leads to.
+    Matched on both halves of the composite FK so the count stays workspace-local if the
+    FK is ever narrowed. Archived runs are excluded to match run discovery (#473): the
+    count sits next to a link to ``/runs?experiment_id=``.
     """
     return (
         select(func.count(Run.id))
@@ -83,9 +77,8 @@ def list_experiments(
     if status is not None:
         query = query.filter(Experiment.status == status)
     if search is not None:
-        # Same escaping and same two searched columns as run discovery
-        # (`_apply_run_discovery_filters` in `app/api/endpoints/runs.py`): a literal `%` or
-        # `_` in a name is a character, not a wildcard.
+        # Same escaping as run discovery: a literal `%` or `_` in a name is a character, not
+        # a wildcard.
         escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{escaped}%"
         query = query.filter(
@@ -95,8 +88,7 @@ def list_experiments(
             )
         )
 
-    # Taken before the per-experiment subquery column is added, so the COUNT never has to
-    # carry it. The two queries stay separate for that reason.
+    # Counted before the per-experiment subquery column is added, so COUNT never carries it.
     total = query.count()
     rows = (
         query.add_columns(_run_count_column())

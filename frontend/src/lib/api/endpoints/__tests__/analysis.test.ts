@@ -135,8 +135,6 @@ describe('analysis API client', () => {
   });
 
   it('attempts each write exactly once', async () => {
-    // The client retries 5xx up to three attempts by default, regardless of method. Every
-    // attempt at these two writes appends rows, so one click must mean one request.
     mockFetch.mockResolvedValue(
       new Response(JSON.stringify({ detail: 'boom' }), {
         status: 500,
@@ -152,8 +150,6 @@ describe('analysis API client', () => {
     await expect(analysisAPI.create({ run_id: runId })).rejects.toThrow();
     expect(mockFetch).toHaveBeenCalledTimes(1);
 
-    // And a caller cannot widen it: the guard is applied after the caller's config, the way
-    // `schema` already was.
     mockFetch.mockClear();
     await expect(
       analysisAPI.recompute(runId, { quality: 'good' }, { retry: { times: 3, delay: 1 } })

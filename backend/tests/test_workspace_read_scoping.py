@@ -407,7 +407,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             (job["run_id"], job["run_name"], job["filename"])
             for job in workspace_jobs
         ] == [(ids["sandbox_run"], "Sandbox Visible Run", "sandbox.csv")]
-        # The unit doubles never execute since/status as SQL; these do.
         filtered_jobs = client.get(
             "/api/ingestions?status=completed&since=2000-01-01T00:00:00Z"
         )
@@ -423,8 +422,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             "has_more": False,
         }
 
-        # Every workspace here seeded one run and one job at the same instant, so the
-        # daily aggregate has to answer 1 and 1 rather than 3 and 3.
         activity = client.get("/api/activity")
         assert activity.status_code == 200, activity.text
         assert sum(day["runs"] for day in activity.json()["days"]) == 1

@@ -24,7 +24,6 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
     list: vi.fn(),
     facets: vi.fn(),
     get: mockRunsGet,
-    // The run-detail hook reads conditionally; delegate to the `get` stub these tests drive.
     getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
       notModified: false as const,
       data: await mockRunsGet(id, config),
@@ -66,8 +65,6 @@ vi.mock('@/components/charts/run-time-series-chart', () => ({
   RunTimeSeriesChart: () => <div>chart</div>,
 }));
 
-// Run detail's overview summarizes the run's newest analysis; these entry-point assertions
-// are about the Compare button and the tab strip around it.
 vi.mock('@/lib/api/endpoints/analysis', () => ({
   analysisAPI: {
     list: vi.fn().mockResolvedValue({
@@ -124,8 +121,6 @@ describe('SelectionToolbar — Compare entry point', () => {
     expect(screen.getByTestId('compare-runs-button')).toBeInTheDocument();
   });
 
-  // Compare is the selection bar's reason to exist, so it is always there — what changes
-  // is whether the cohort cap lets it be pressed.
   it('disables Compare past the cohort cap', () => {
     renderWithProviders(
       <SelectionToolbar
@@ -202,11 +197,8 @@ describe('RunsView — Compare navigation', () => {
     });
   });
 
-  // The compare-navigation path itself is untested here — see #452; the runs table's own
-  // suites drive selection against the real DOM. What this covers is that RunsView mounts
-  // and resolves its list without throwing.
   it('renders the runs list once loading resolves', async () => {
-    // Import RunsView dynamically to ensure navigation mock is in place
+    // Imported after the navigation mock is in place.
     const { default: RunsView } = await import('@/features/runs/runs-view');
     renderWithProviders(<RunsView />);
 
@@ -273,8 +265,6 @@ describe('Run detail Compare button', () => {
       'max-w-full',
       '[overflow-wrap:anywhere]'
     );
-    // The page draws no breadcrumb of its own any more -- the app header owns the single
-    // trail, and a long run name truncates there rather than wrapping.
     expect(screen.queryByTestId('run-detail-breadcrumb-page')).not.toBeInTheDocument();
     expect(document.querySelectorAll('[data-slot="breadcrumb"]')).toHaveLength(0);
     expect(screen.getByTestId('run-detail-experiment-summary')).toHaveClass(

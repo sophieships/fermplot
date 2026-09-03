@@ -33,7 +33,6 @@ def test_crash_boundaries_replay_to_one_complete_generation(
     guarded_database,
     crash_after: str,
 ):
-    """Every staged crash rolls back, then the same generation replays exactly once."""
     engine = create_engine(guarded_database.database_url)
     run_id = uuid4()
     source_id = uuid4()

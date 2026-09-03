@@ -7,7 +7,6 @@ from app.services.run_temporal_boundaries import derive_run_temporal_boundaries
 
 
 def test_derive_run_temporal_boundaries_prefers_absolute_timestamps():
-    """Absolute measurement timestamps should define run boundaries directly."""
     measurements = [
         SimpleNamespace(
             ts_utc=datetime(2025, 1, 1, 10, 0, tzinfo=timezone.utc),
@@ -30,7 +29,6 @@ def test_derive_run_temporal_boundaries_prefers_absolute_timestamps():
 
 
 def test_derive_run_temporal_boundaries_falls_back_to_relative_offsets():
-    """Relative-only measurements should anchor to upload time."""
     upload_anchor = datetime(2025, 1, 1, 12, 0, tzinfo=timezone.utc)
     measurements = [
         SimpleNamespace(ts_utc=None, time_hours=6.0),
@@ -45,7 +43,6 @@ def test_derive_run_temporal_boundaries_falls_back_to_relative_offsets():
 
 
 def test_derive_run_temporal_boundaries_logs_empty_run_warning():
-    """Runs without usable measurements should stay NULL and warn."""
     messages: list[str] = []
 
     class _FakeLogger:

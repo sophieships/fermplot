@@ -20,7 +20,6 @@ const COPY: SetPasswordCopy = {
 const previewInvite = (token: string) => authAPI.invitePreview(token);
 const acceptInvite = (input: { token: string; password: string }) => authAPI.acceptInvite(input);
 
-/** The invite-acceptance card: an invite token in, a first password and a session out. */
 export function AcceptInviteForm(): React.ReactElement {
   return (
     <SetPasswordForm

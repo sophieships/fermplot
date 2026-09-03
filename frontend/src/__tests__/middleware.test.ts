@@ -1,8 +1,6 @@
 // @vitest-environment node
-//
-// happy-dom's Headers treats `cookie` as a forbidden request header and drops
-// it, which would make every "with cookie" case below look cookieless. The
-// middleware runs in Node/edge anyway.
+// happy-dom's Headers drops `cookie` as a forbidden request header, which would make every
+// "with cookie" case below look cookieless.
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCESS_COOKIE, middleware } from '../middleware';
@@ -41,19 +39,10 @@ describe('middleware', () => {
   });
 
   it('passes a client-side navigation through on the strength of the cookie alone', () => {
-    // The contract with backend/app/api/endpoints/auth.py `_set_session_cookies`:
-    // the access cookie's Max-Age comes from the *refresh* lifetime, so it is
-    // still here after the token inside it lapses. This check must therefore
-    // let the request reach the app — where one /auth/refresh repairs the
-    // session — instead of reading a lapsed token as a sign-out. The refresh
-    // cookie is scoped to /api/auth and is never sent with a request like this
-    // one, so it is not available to check as well.
     expect(redirectTarget('/runs/abc?tab=data&_rsc=1f2e3d', { cookie: true })).toBeNull();
   });
 
   it('keeps Next internals out of the next it hands the login page', () => {
-    // A client-side navigation asks for its destination with `_rsc` appended;
-    // returning to that URL after sign-in would serve a payload, not a page.
     expect(redirectTarget('/runs/abc?tab=data&_rsc=1f2e3d')).toBe(
       '/login?next=%2Fruns%2Fabc%3Ftab%3Ddata'
     );
@@ -61,8 +50,6 @@ describe('middleware', () => {
   });
 
   it('leaves a visitor with a cookie on /login alone (the page handles it)', () => {
-    // A dead cookie plus a middleware bounce to /runs would loop with the
-    // login page; the page itself moves a live session on and keeps ?next=.
     expect(redirectTarget('/login', { cookie: true })).toBeNull();
     expect(redirectTarget('/login?next=%2Fruns', { cookie: true })).toBeNull();
   });

@@ -5,21 +5,9 @@ import { Button } from '@/components/ui/button';
 
 interface RunsNoMatchesProps {
   onClearFilters: () => void;
-  /**
-   * The nearest thing the workspace does hold, when the list can name one — "the closest
-   * is 9.87 g/L, in fp-pen-820_basel_0996". Absent when nothing useful can be said, which
-   * is better than a guess.
-   */
   nearestMatch?: React.ReactNode;
 }
 
-/**
- * What the table's body says when the filters match nothing.
- *
- * Inside the table, not instead of it: the filters, the header and the column geometry
- * stay exactly where they were, so the reader can see which filter to loosen. Only the
- * body changes.
- */
 export function RunsNoMatches({ onClearFilters, nearestMatch }: RunsNoMatchesProps) {
   return (
     <div

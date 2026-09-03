@@ -165,10 +165,8 @@ def _build_company_history(name: str, run_count: int) -> CampaignRecipe:
         feed_start_h = program["feed_start_h"] * (0.94 + 0.012 * (idx % 9))
         induction_h = program["induction_h"] * (0.95 + 0.01 * ((idx + 3) % 9))
         if program["induction_h"] >= program["feed_start_h"]:
-            # The two jitters are independent, so programs whose base hours tie
-            # (72/72, 8/8, 10/10) could land induction before feed start (#549).
-            # Clamping keeps the program's own ordering without touching runs
-            # whose jittered hours were already ordered.
+            # Independent jitters can put induction before feed start when base hours tie
+            # (#549); clamp to keep the program's ordering.
             induction_h = max(induction_h, feed_start_h)
         overrides = {
             **program,

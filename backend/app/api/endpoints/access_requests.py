@@ -44,10 +44,8 @@ from app.services.users import DuplicateEmailError, UnknownRoleError, load_user_
 
 logger = logging.getLogger(__name__)
 
-# Same posture as the users router, for the same reason: these routes create
-# accounts and can grant platform admin, so they are platform-admin only
-# regardless of the rollout flag. The browser-origin check on their writes is
-# TrustedOriginMiddleware's, applied to every unsafe method.
+# Platform-admin only regardless of the rollout flag, as in users.py: these routes
+# create accounts and can grant platform admin.
 router = APIRouter(dependencies=[Depends(require_platform_admin_strict)])
 
 
@@ -104,8 +102,7 @@ def approve_request(
 ) -> AccessRequestApproved:
     """Create the account and its workspace, then email an invite.
 
-    The invite URL is always in the response as well: the mail hop is best
-    effort, and the admin may need to forward the link by hand.
+    The invite URL is also in the response: the mail hop is best effort.
 
     Raises:
         HTTPException: 404 ``access_request_not_found``; 409
@@ -140,23 +137,19 @@ def approve_request(
             detail={"code": "unknown_role", "message": str(exc)},
         ) from None
     except IntegrityError:
-        # What the service's own checks cannot see: a concurrent account create
-        # for the same address, or a concurrent slug collision. The rollback is
-        # here, not in the service, for the reason users.py gives.
+        # A concurrent create for the same address or slug. The rollback is here, not in
+        # the service: the endpoint owns the transaction.
         db.rollback()
         logger.warning("Approval of access request %s lost a concurrent write", request_id)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "access_request_conflict"},
         ) from None
-    # Minted before the commit: token issuance is pure and the user's id exists
-    # once flushed, so a signing-secret fault (JWT_SECRET unset in a
-    # disabled-mode deployment, say) cannot leave an approved account behind
-    # with no way to reach it.
+    # Minted before the commit so a signing-secret fault cannot leave an approved account
+    # behind with no way to reach it.
     invite = issue_invite(result.user)
-    # Staged before the commit so an unauditable approval (AUDIT_STRICT) rolls
-    # the whole decision back rather than leaving an account with no record of
-    # who let it in.
+    # Staged before the commit so an unauditable approval (AUDIT_STRICT) rolls the whole
+    # decision back.
     ctx = AuditContext.from_request(request, principal)
     record_user_created(
         db,

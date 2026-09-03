@@ -35,7 +35,6 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/endpoints/runs', () => ({
   runsAPI: {
     get: state.get,
-    // The run-detail hook reads conditionally; delegate to the `get` stub these tests drive.
     getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
       notModified: false as const,
       data: await state.get(id, config),
@@ -118,18 +117,14 @@ describe('export bundle dialog', () => {
 
     await waitFor(() =>
       expect(state.getBlob).toHaveBeenCalledWith(`/runs/${runId}/export`, {
-        // Asserted whole, not with objectContaining: the timeout and the retry cap are
-        // as much of the contract as the params. A streamed bundle outlives the client's
-        // 30s default, and the default three retries would rebuild the whole archive
-        // three times behind one unchanging progress line.
+        // Asserted whole, not with objectContaining: the timeout and the retry cap are part
+        // of the contract, since a retry would rebuild the whole archive.
         params: {
-          // One string: the route declares a single value and parse_bundle_components
-          // splits it; an array would reach it as repeated params.
+          // One string: an array would reach the route as repeated params.
           include: 'metadata,timeseries,assays,events,phases,sources,audit',
         },
         timeout: 120_000,
         retry: { times: 1 },
-        // Carried so dismissing the dialog can cancel the request rather than orphan it.
         signal: expect.any(AbortSignal),
       })
     );
@@ -165,8 +160,7 @@ describe('export bundle dialog', () => {
 
   it('refuses to request an empty bundle', async () => {
     const user = await openDialog();
-    // Scoped to the dialog: "Events" is also a tab on the page behind it. An empty
-    // `include` would reach the route as one blank token and come back a 422.
+    // Scoped to the dialog: "Events" is also a tab on the page behind it.
     const dialog = within(await screen.findByRole('dialog'));
 
     for (const checkbox of dialog.getAllByRole('checkbox')) {
@@ -178,8 +172,6 @@ describe('export bundle dialog', () => {
   });
 
   it('hides the audit component from a non-admin', async () => {
-    // Courtesy only: the server withholds audit.jsonl from a non-admin regardless
-    // (run_export.py:334-343), so offering it would promise a member that never arrives.
     state.role = 'scientist';
     const user = await openDialog();
 
@@ -198,9 +190,7 @@ describe('export bundle dialog', () => {
   });
 
   it('keeps every component ticked when the role resolves after mount', async () => {
-    // Rendered directly so the role can change under a mounted dialog, which is the
-    // ordering that used to leave an admin looking at an unticked Audit trail among six
-    // ticked siblings: `offered` recomputes, a once-seeded selection does not.
+    // Rendered directly so the role can change under a mounted dialog.
     const user = userEvent.setup();
     const { rerender } = render(<ExportBundleDialog run={run()} workspaceRole={undefined} />);
     await user.click(screen.getByTestId('export-bundle-button'));
@@ -223,8 +213,6 @@ describe('export bundle dialog', () => {
   });
 
   it('refuses to save a zero-byte archive as a file', async () => {
-    // A ZIP always carries an end-of-central-directory record; an empty 2xx is a failed
-    // build that would otherwise land in Downloads under the server's own filename.
     state.getBlob.mockResolvedValue({ blob: new Blob([]), filename: 'run-a.zip' });
     const user = await openDialog();
 
@@ -271,10 +259,7 @@ describe('export bundle dialog', () => {
         user.click(screen.getByRole('button', { name: 'Cancel' })),
     ],
   ])('cancels the download when dismissed with %s', async (_name, dismiss) => {
-    // Dismissing cancels rather than being refused. Refusing would either let a file arrive
-    // after the dialog was gone, or — since the body read sits outside the request timeout —
-    // strand the dialog with no way out when a stream stalls. The close button is its own
-    // case: it calls onOpenChange directly and bypasses the Radix handler props.
+    // The close button calls onOpenChange directly and bypasses the Radix handler props.
     let signal: AbortSignal | undefined;
     state.getBlob.mockImplementation((_endpoint: string, config: { signal?: AbortSignal }) => {
       signal = config.signal;
@@ -326,8 +311,6 @@ describe('export bundle dialog', () => {
       'The bundle took too long to build. Try exporting fewer components.',
     ],
   ])('turns %s into an actionable sentence', async (error, expected) => {
-    // A 5xx body is read as text, so an unguarded gateway page would reach the toast whole;
-    // and a dropped connection is not a slow build, so it must not suggest fewer components.
     state.getBlob.mockRejectedValue(error);
     const user = await openDialog();
 
@@ -357,7 +340,6 @@ describe('export bundle dialog', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Download' }));
 
-    // Indeterminate: the response streams, so there is no total to show a percentage of.
     expect(await screen.findByRole('status')).toHaveTextContent('Building the bundle');
     expect(screen.getByRole('button', { name: 'Preparing…' })).toBeDisabled();
 

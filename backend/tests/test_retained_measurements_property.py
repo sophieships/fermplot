@@ -43,16 +43,12 @@ class _MeasurementTime(float):
 
 @dataclass(frozen=True)
 class _Series:
-    """One generated, finite measurement series in insertion order."""
-
     times: tuple[float, ...]
     values: tuple[float, ...]
 
 
 @dataclass(frozen=True)
 class _PropertyDatabase:
-    """Reusable database state shared by generated examples."""
-
     db: Session
     metric: MeasurementType
 
@@ -143,7 +139,6 @@ def test_postgresql_selector_matches_python_oracle_for_generated_series(
     series: _Series,
     max_points: int,
 ):
-    """The SQL selector and independent oracle retain the same real samples."""
     db = retained_property_database.db
     metric = retained_property_database.metric
     run = Run(

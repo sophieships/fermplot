@@ -7,13 +7,7 @@ function Table({
   containerClassName,
   ...props
 }: React.ComponentProps<'table'> & {
-  /**
-   * Classes for the scroll container, not the table.
-   *
-   * The container is the scrollport, so a table that wants a sticky header or a bounded
-   * height has to reach it: `position: sticky` resolves against the nearest scrolling
-   * ancestor, and this div is it.
-   */
+  /** Classes for the scroll container; a sticky header resolves against it, not the table. */
   containerClassName?: string;
 }) {
   return (

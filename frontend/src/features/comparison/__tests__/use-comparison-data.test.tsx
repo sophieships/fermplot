@@ -12,14 +12,6 @@ import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { CLOCK_ALIGNMENT_FALLBACK_NOTICE, useComparisonData } from '../hooks/use-comparison-data';
 import { shouldFallbackToRelativeAlignment } from '../lib/comparison-chart-options';
 
-/**
- * The one genuinely stateful thing on Compare: an abort per selection change, a debounce,
- * and a silent retry on a different alignment.
- *
- * Each of these is a rule that is invisible in what the screen draws — a second request
- * that should not have been sent, or a first response that should not have been shown —
- * so none of them can be checked by looking at the panels.
- */
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';
 
@@ -36,7 +28,6 @@ function response(overrides: Partial<RunComparisonResponse> = {}): RunComparison
   } as RunComparisonResponse;
 }
 
-/** An absolute response whose points carry elapsed hours and no timestamp at all. */
 function unplottableClockResponse(): RunComparisonResponse {
   return response({
     alignment: { mode: 'absolute', x_field: 'ts_utc', sparse: true, interpolation: 'none' },
@@ -65,8 +56,6 @@ afterEach(() => {
 });
 
 describe('the first load', () => {
-  // A mount from a complete deep-link URL has nothing to debounce: the reader followed a
-  // link and is waiting on it.
   it('fetches immediately, without waiting out the debounce', async () => {
     renderHook(() =>
       useComparisonData({ runIds: [RUN_A], metrics: ['ph'], alignment: 'inoculation' }, vi.fn())
@@ -102,8 +91,6 @@ describe('the first load', () => {
 });
 
 describe('changing the selection', () => {
-  // Rapid add/remove walks through intermediate cohorts, and each one used to fire its own
-  // compare POST that the API can shed under load (#549).
   it('debounces a change by 300 ms, and sends only the last one', async () => {
     vi.useFakeTimers();
     const { rerender } = renderHook(
@@ -131,8 +118,6 @@ describe('changing the selection', () => {
     });
   });
 
-  // The response of a cohort the reader has already moved on from is not an answer to the
-  // question on screen; it is aborted rather than rendered and then replaced.
   it('aborts the request in flight when the cohort changes', async () => {
     const signals: (AbortSignal | undefined)[] = [];
     vi.mocked(runsAPI.compare).mockImplementation(((
@@ -140,8 +125,7 @@ describe('changing the selection', () => {
       options?: { signal?: AbortSignal }
     ) => {
       signals.push(options?.signal);
-      // The first request never settles, which is what "in flight" means. Without this
-      // it resolves before the rerender and there is nothing left to abort.
+      // The first request never settles; otherwise it resolves before the rerender and nothing is left to abort.
       return signals.length === 1 ? new Promise(() => undefined) : Promise.resolve(response());
     }) as never);
 
@@ -185,13 +169,11 @@ describe('the clock-time fallback', () => {
     await waitFor(() =>
       expect(result.current.fallbackNotice).toBe(CLOCK_ALIGNMENT_FALLBACK_NOTICE)
     );
-    // The retry is silent; the fallback is not.
     expect(vi.mocked(runsAPI.compare).mock.calls[0][0]).toMatchObject({ alignment: 'absolute' });
     expect(vi.mocked(runsAPI.compare).mock.calls[1][0]).toMatchObject({
       alignment: 'relative',
       event_anchor: 'inoculation',
     });
-    // Only the caller owns the URL, so the hook reports rather than writes.
     expect(onFallback).toHaveBeenCalledWith('inoculation');
   });
 
@@ -227,9 +209,6 @@ describe('the clock-time fallback', () => {
 });
 
 describe('shouldFallbackToRelativeAlignment', () => {
-  // The distinction is the whole point: a comparison with no numbers at all is a run
-  // problem the empty state explains, while one whose points all carry `time_hours` and no
-  // `ts_utc` is a question asked on the wrong axis, which the view can answer by asking again.
   it('is true only for an absolute response that has hours but no timestamps', () => {
     expect(shouldFallbackToRelativeAlignment(unplottableClockResponse())).toBe(true);
   });

@@ -1,8 +1,4 @@
-"""Integration tests for the staged ingestion pipeline.
-
-These tests exercise the full pipeline flow using mocked DB sessions
-to verify end-to-end behavior without requiring a live database.
-"""
+"""Integration tests for the staged ingestion pipeline on mocked DB sessions."""
 
 import tempfile
 from datetime import datetime, timezone
@@ -33,7 +29,6 @@ class TestFullPipelineFlow:
     """Test the complete pipeline from run() through all 5 steps."""
 
     def test_run_creates_job_and_completes(self):
-        """run() should create an IngestionJob that ends in completed status."""
         ds_id = uuid4()
         run_id = uuid4()
 
@@ -47,7 +42,6 @@ class TestFullPipelineFlow:
             ingested_at=datetime.now(timezone.utc),
         )
 
-        # Track added objects
         added_objects = []
 
         db = MagicMock()
@@ -60,7 +54,6 @@ class TestFullPipelineFlow:
             ),
         }.get(model)
 
-        # No existing completed job
         db.query.return_value.filter.return_value.first.return_value = None
 
         def track_add(obj):
@@ -73,7 +66,6 @@ class TestFullPipelineFlow:
 
         pipeline = IngestionPipeline(db)
 
-        # We need to patch the normalize step since it requires real DB queries
         with (
             patch.object(pipeline, "_step_normalize"),
             patch.object(pipeline, "_step_validate"),
@@ -92,7 +84,6 @@ class TestFullPipelineFlow:
         assert job.started_at is not None
 
     def test_run_returns_existing_on_duplicate(self):
-        """run() should return existing completed job for same data source."""
         ds_id = uuid4()
         existing_job = IngestionJob(
             id=uuid4(),
@@ -131,11 +122,9 @@ class TestFullPipelineFlow:
 
         assert result.id == existing_job.id
         assert result.status == "completed"
-        # Should not have created a new job
         db.add.assert_not_called()
 
     def test_run_marks_failed_on_error(self):
-        """run() should mark job as failed when a step raises."""
         ds_id = uuid4()
         run_id = uuid4()
         ds = DataSource(
@@ -159,7 +148,6 @@ class TestFullPipelineFlow:
 
         pipeline = IngestionPipeline(db)
 
-        # Intake will fail because the file doesn't exist
         with pytest.raises(FileNotFoundError):
             pipeline.run(
                 file_path="/nonexistent/file.csv",
@@ -169,7 +157,6 @@ class TestFullPipelineFlow:
                 actor="test",
             )
 
-        # Find the job that was added
         added_jobs = [
             call[0][0] for call in db.add.call_args_list if isinstance(call[0][0], IngestionJob)
         ]
@@ -177,7 +164,6 @@ class TestFullPipelineFlow:
         assert added_jobs[0].status == "failed"
 
     def test_run_raises_for_missing_data_source(self):
-        """run() should raise ValueError for nonexistent data source."""
         db = MagicMock()
         db.get.return_value = None
 
@@ -215,11 +201,9 @@ class TestParseToRawIntegration:
         ):
             pipeline._step_parse(job, file_path, str(uuid4()))
 
-        # Verify 3 MeasurementRaw rows were sent to the bulk seam as one batch.
         assert len(batches) == 1
         assert len(batches[0]) == 3
 
-        # Check the first inserted raw record.
         first_raw = batches[0][0]
         assert first_raw.column_name == "Temperature (°C)"
         assert first_raw.unit_raw == "°C"
@@ -271,7 +255,6 @@ class TestParseCsvProcessorMethod:
                 "DO (%)": [100.0, 99.0],
             }
         )
-        # Rename to simulate duplicate headers
         df.columns = ["Time (h)", "OD 600", "Time (h)", "DO (%)"]
         file_path = _write_csv(df)
 
@@ -279,7 +262,6 @@ class TestParseCsvProcessorMethod:
         result = processor.parse_to_raw(file_path)
 
         assert result["success"] is True
-        # 2 OD rows + 2 DO rows = 4
         assert len(result["raw_records"]) == 4
 
         columns = {r["column_name"] for r in result["raw_records"]}
@@ -306,7 +288,6 @@ class TestParseCsvProcessorMethod:
         assert result["success"] is True
         assert len(result["raw_records"]) == 2
 
-        # Check hours conversion (2 hours apart)
         hours = sorted(r["time_hours"] for r in result["raw_records"])
         assert hours == [0.0, 2.0]
 

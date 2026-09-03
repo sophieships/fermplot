@@ -50,10 +50,8 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => navigationMocks.searchParams,
 }));
 
-// RunsView gates its bulk archive on the workspace role. The gate is dormant here because
-// NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED is unset, and the admin role below permits it
-// either way -- these cases are about the archive flow, not the gate. The gate's own
-// restricting behaviour is pinned separately below.
+// The archive gate is dormant here (NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED unset) and
+// the admin role permits it either way.
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
@@ -219,7 +217,6 @@ describe('RunsViewContent bulk archive', () => {
       await user.click(await screen.findByRole('checkbox', { name: `Select ${name}` }));
     }
     await user.click(screen.getByTestId('archive-runs-button'));
-    // Every archive records why; the confirm button stays disabled until it has one.
     await user.type(await screen.findByLabelText('Reason'), 'Superseded');
     return user;
   }
@@ -241,7 +238,6 @@ describe('RunsViewContent bulk archive', () => {
   it('names the selected runs and archives nothing until confirmed', async () => {
     const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
 
-    // Scoped to the dialog: the same names are on the grid rows behind it.
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Archive 2 runs?')).toBeInTheDocument();
     expect(within(dialog).getByText('Run One')).toBeInTheDocument();
@@ -291,24 +287,16 @@ describe('RunsViewContent bulk archive', () => {
     await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
 
     await waitFor(() =>
-      // The reason travels with the names: a bare list cannot tell a permission problem
-      // from a dropped connection, and those want opposite responses.
       expect(toastMocks.error).toHaveBeenCalledWith('Archived 2 of 3 runs. boom (Run Two)')
     );
     expect(toastMocks.success).not.toHaveBeenCalled();
-    // The list is refetched even though some archives failed: the successful ones already
-    // left it, and rows that no longer exist invite a pointless second attempt.
     await waitFor(() =>
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
     );
-    // The failures stay selected so they can be retried without being hunted down again.
     expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 of 12 selected');
   });
 
   it('names every distinct failure cause instead of blaming the first', async () => {
-    // A sequential bulk loop mixes causes routinely: one 429 from the write limiter, then
-    // permission denials. Attributing the first reason to all of them states confidently
-    // something true of only one.
     vi.mocked(runsAPI.archive)
       .mockRejectedValueOnce(new APIError(403, 'Forbidden', { detail: { code: 'x' } }))
       .mockRejectedValueOnce(new APIError(500, 'Server Error', { detail: 'boom' }));
@@ -323,8 +311,6 @@ describe('RunsViewContent bulk archive', () => {
     );
   });
 
-  // Absent, not disabled: a greyed-out Archive is a standing invitation to work out why,
-  // and "you are not an admin" is not something a viewer can act on from this bar.
   it('offers a viewer no archive control at all once enforcement is on', async () => {
     vi.stubEnv('NEXT_PUBLIC_WORKSPACE_ENFORCEMENT_ENABLED', 'true');
     authMocks.role = 'viewer';
@@ -337,9 +323,6 @@ describe('RunsViewContent bulk archive', () => {
     expect(screen.queryByTestId('archive-runs-button')).not.toBeInTheDocument();
   });
 
-  // Where the content column cannot hold the bar centred beside the footer's paging
-  // controls, the bar docks under the table instead of sitting on the way to the next
-  // page. The bar is measured, so a wider bar docks in a column a narrower one floats in.
   it('docks the selection bar under the table where the column cannot hold it', async () => {
     type Entry = {
       target: Element;
@@ -395,7 +378,6 @@ describe('RunsViewContent bulk archive', () => {
     layout(966, 638);
     expect(placement()).toBe('floating');
 
-    // Two more digits in the count: the same column no longer holds the bar.
     layout(966, 670);
     expect(placement()).toBe('docked');
   });
@@ -413,7 +395,6 @@ describe('RunsViewContent bulk archive', () => {
     expect(screen.getByRole('button', { name: 'Archive run' })).toBeEnabled();
   });
 });
-
 
 describe('groupByExperiment with missing experimentId', () => {
   it('groups runs with undefined experimentId under no-experiment', () => {
@@ -456,9 +437,6 @@ describe('groupByExperiment with missing experimentId', () => {
   });
 });
 
-// The three states the list can be in when it has nothing to show, which are three
-// different problems: an empty workspace, a filter that matches nothing, and a load
-// that failed after the reader already had rows.
 describe('RunsView empty and failed states', () => {
   // happy-dom's localStorage does not round-trip, so the density test drives a real one.
   const store = new Map<string, string>();
@@ -486,15 +464,11 @@ describe('RunsView empty and failed states', () => {
     renderWithProviders(<RunsView />);
 
     expect(await screen.findByText('No runs yet')).toBeInTheDocument();
-    // Nothing to filter, so no filter bar and no density control — and the page's one
-    // orange action has moved into the empty state, so the header's cta goes with it.
     expect(screen.queryByTestId('runs-filter-chips')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
   });
 
-  // The demo is a workspace, not a route: the only honest "See a demo run" is the one that
-  // switches to a demo membership the reader actually holds.
   it('offers the demo workspace in the header when the reader is a member of it', async () => {
     const user = userEvent.setup();
     authMocks.workspaces = [
@@ -523,8 +497,6 @@ describe('RunsView empty and failed states', () => {
     expect(screen.queryByRole('link', { name: 'See a demo run' })).not.toBeInTheDocument();
   });
 
-  // The demo workspace is where the reader already is: switching would land them on the
-  // same empty list.
   it('omits the demo action when the empty workspace is itself the demo one', async () => {
     authMocks.workspaces = [
       { id: 'active-workspace', slug: 'demo-lab', name: 'Demo Lab', role: 'viewer' },
@@ -549,8 +521,6 @@ describe('RunsView empty and failed states', () => {
     expect(screen.queryByText('No runs yet')).not.toBeInTheDocument();
   });
 
-  // Throwing away a readable list because the *next* request failed loses the reader
-  // more than a banner does.
   it('keeps the last good rows when a reload fails, with a banner and Retry', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValueOnce({

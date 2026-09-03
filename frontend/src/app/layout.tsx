@@ -16,9 +16,6 @@ const geistMono = Geist_Mono({
   subsets: ['latin'],
 });
 
-// `--font-mono` resolves to this: JetBrains Mono carries the run IDs, hashes and unit
-// strings, where a slashed zero and unambiguous 1/l/I matter more than matching Geist.
-// 400 for body copy, 500 for the column headers that sit above tabular numerals.
 const jetBrainsMono = JetBrains_Mono({
   variable: '--font-jetbrains-mono',
   subsets: ['latin'],
@@ -44,9 +41,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   // The font variables must live on <html>, not <body>: Tailwind v4's preflight sets
-  // `font-family` on `html` from `--default-font-family` → `--font-sans` →
-  // `var(--font-geist-sans)`. Declared one level lower, that lookup misses and every
-  // element inherits the browser default instead of Geist.
+  // `font-family` on `html` from `--font-sans` → `var(--font-geist-sans)`, and one level
+  // lower that lookup misses.
   return (
     <html
       lang="en"
@@ -63,10 +59,8 @@ export default function RootLayout({
           <QueryProvider>
             <AuthProvider>
               {children}
-              {/* The host every toast() renders into — including the 403 explanation in
-                  use-run-analysis. The shell lives in (dashboard)/layout.tsx, so the toaster
-                  is its sibling by construction and none of the shell's early-return states
-                  can unmount it. */}
+              {/* Every toast() renders here. Keep it outside the (dashboard) shell so none of the
+                  shell's early-return states can unmount it. */}
               <Toaster />
             </AuthProvider>
           </QueryProvider>

@@ -22,20 +22,15 @@ export const PrincipalSchema = z.object({
 export type WorkspaceAccess = z.infer<typeof WorkspaceAccessSchema>;
 export type Principal = z.infer<typeof PrincipalSchema>;
 
-/**
- * Mirrors `MIN_PASSWORD_LENGTH` in `backend/app/core/passwords.py`. The server
- * enforces the floor when it hashes; this copy only lets the invite form refuse
- * a too-short password before a round trip.
- */
+/** Mirrors `MIN_PASSWORD_LENGTH` in `backend/app/core/passwords.py`; the server enforces it. */
 export const MIN_PASSWORD_LENGTH = 12;
 /** Mirrors `MAX_PASSWORD_LENGTH`: the server bounds the body before hashing. */
 export const MAX_PASSWORD_LENGTH = 1024;
 
 export const LoginRequestSchema = z.object({
   email: z.string().trim().email(),
-  // The minimum is 1, not the policy floor: a wrong password must look the same
-  // whatever its length, and refusing short ones client-side would tell an
-  // attacker the floor before the server ever does.
+  // `min(1)`, not the policy floor: refusing short passwords client-side would tell an
+  // attacker the floor before the server does.
   password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
 });
 

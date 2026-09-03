@@ -1,10 +1,4 @@
-"""Shared creation helpers for samples and assay results.
-
-These helpers centralize the INSERT-plus-audit logic so both the single-record
-write endpoints and the CSV assay ingestion path stage identical rows and audit
-events. Callers own the surrounding transaction (commit/rollback) and any HTTP
-error mapping; these helpers only build, flush, and audit one row.
-"""
+"""Shared build-flush-audit helpers for samples and assay results; callers own the transaction."""
 
 from __future__ import annotations
 

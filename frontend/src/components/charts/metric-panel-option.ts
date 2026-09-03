@@ -19,19 +19,7 @@ import {
 } from './event-label-placement';
 import { RUN_EVENT_SERIES_ID, type RunEventMarker, runEventMarkLine } from './run-event-markers';
 
-
-/**
- * One metric, one y axis, one panel (#568).
- *
- * The run page used to draw every variable on one chart: up to 23 series across four
- * stacked right-hand axes, mixed units sharing a scale, and a paged legend. A panel is the
- * opposite trade — it can only ever answer one question, so it answers it exactly: the
- * axis is the metric's own, the unit is in the card header above this canvas, and the x
- * domain is the grid's, identical on every panel so the row reads as one figure.
- *
- * Pure in `(data, width, ChartTheme)` like every other builder here (rule 5), so the
- * geometry and the colour assignment are unit-testable without a stylesheet.
- */
+/** The ECharts option for one metric panel: one metric on its own y axis (#568). */
 export type MetricPanelOption = ComposeOption<
   | DataZoomComponentOption
   | GridComponentOption
@@ -42,39 +30,26 @@ export type MetricPanelOption = ComposeOption<
   | TooltipComponentOption
 >;
 
-/** Plot height, in px. The design's panel geometry is the same at every breakpoint. */
 export const PANEL_PLOT_HEIGHT_PX = 150;
-/** Design desktop width, used until a live panel has measured its own canvas. */
+/** Design desktop panel width, used until the panel has measured its canvas. */
 export const PANEL_WIDTH = 313;
-/** Band below the plot for the x tick labels and the cursor chip. */
 export const PANEL_X_AXIS_BAND_PX = 18;
-/** Room above the plot, so a rotated event label is not clipped by the canvas edge. */
+// At 0 a rotated event label is clipped by the canvas edge.
 const PANEL_TOP_PX = 8;
 
-/** The canvas a panel gives ECharts. Skeleton and failed panels reserve the same box. */
+/** Canvas height; skeleton and failed panels reserve the same box. */
 export const PANEL_CHART_HEIGHT_PX = PANEL_TOP_PX + PANEL_PLOT_HEIGHT_PX + PANEL_X_AXIS_BAND_PX;
 
-/** Opacity of the production phase band: `--event` at 4%, and nothing else on the page. */
 const PHASE_BAND_ALPHA = 0.04;
-
-/**
- * Opacity of a Compare event band: `--event` at 6%.
- *
- * Two points above the phase band because it is the only band on that screen — Compare
- * drops phase bands, since phase boundaries differ per run and six shaded windows behind
- * six curves is not a reading.
- */
 const EVENT_BAND_ALPHA = 0.06;
 
-/** Assay marker radii, from the design: filled for good, hollow for anything flagged. */
 const ASSAY_GOOD_RADIUS_PX = 2.6;
 const ASSAY_FLAGGED_RADIUS_PX = 3.2;
 
-/** How the x axis is labelled. The domain is elapsed hours either way. */
+/** X axis label mode; the domain is elapsed hours either way. */
 export type RunTimeAxisMode = 'relative' | 'clock';
 
 export interface MetricPanelAssayPoint {
-  /** Elapsed hours from the run's start, the same axis the line is plotted on. */
   hours: number;
   value: number;
   quality: Quality;
@@ -85,94 +60,40 @@ export interface MetricPanelPhaseBand {
   to: number;
 }
 
-/**
- * One event across a whole cohort, as the span its members disagree over (#569).
- *
- * Compare plots six runs on one panel, and six inductions would be six orange rules on
- * every panel of the grid. The band is the cohort's min–max for that event type, with the
- * leading edge where the earliest run did it; a cohort that agrees exactly — every run
- * aligned to its own induction — collapses to `from === to`, which draws as the rule it is.
- */
+/** One event's min–max span across a cohort; `from === to` draws as a rule (#569). */
 export interface MetricPanelEventBand {
   label: string;
   from: number;
   to: number;
 }
 
-/** One curve on a panel. Compare gives a panel one of these per cohort run. */
 export interface MetricPanelSeriesInput {
-  /** Stable across renders and unique within the panel — the run id on Compare. */
   key: string;
-  /** What the series is called: the metric on Run detail, the run on Compare. */
   name: string;
-  /** Colour slot. On Compare this is the run's, and it is the same on every panel. */
   slot: number;
-  /**
-   * Drawn dashed rather than solid.
-   *
-   * Compare's palette holds eight slots and its cohort holds twelve, so runs 7–12 reuse
-   * the eight colours dashed — and the run's own chip states the dash, because a line
-   * style is not readable from a 12×3 swatch.
-   */
   dashed?: boolean;
-  /** `[hours, value]`, ascending. A null value is a gap and is drawn as one. */
+  /** Ascending by hours; a null value is drawn as a gap. */
   points: readonly [number, number | null][];
-  /** Offline results, drawn as discrete markers and never joined. */
   assayPoints?: readonly MetricPanelAssayPoint[];
 }
 
 export interface MetricPanelInput {
-  /** Display name. The visible title is the card header's; this reaches the axis pointer. */
   metricName: string;
   unit: string | null;
-  /**
-   * The single curve's points — the shorthand Run detail uses.
-   *
-   * Ignored when {@link MetricPanelInput.series} is given: a panel plots either one
-   * metric's curve or a named list of them, never both.
-   */
+  /** Single-curve shorthand; ignored when `series` is given. */
   points?: readonly [number, number | null][];
-  /** Offline results for the single curve, drawn as markers and never joined. */
   assayPoints?: readonly MetricPanelAssayPoint[];
-  /**
-   * Every curve on this panel, when there is more than one.
-   *
-   * Absent, the panel is the one series `points`/`assayPoints`/`slot` describe, which is
-   * how Run detail uses it. Present, it is the cohort — one series per run, each with its
-   * own colour slot, and the shared y extent below is what makes the panels comparable.
-   */
   series?: readonly MetricPanelSeriesInput[];
   events: readonly RunEventMarker[];
-  /**
-   * Event spans across a cohort, drawn as bands instead of per-run rules.
-   *
-   * Additive to `events`: a panel may have one or the other, and Compare has only these.
-   */
   eventBands?: readonly MetricPanelEventBand[];
-  /**
-   * The production window, or null when the run declares no phases.
-   *
-   * Production only: the batch phase is the run's ordinary state and banding it would
-   * shade the whole plot. The band is the third and last thing on this page allowed to be
-   * `--event` orange.
-   */
   productionBand: MetricPanelPhaseBand | null;
-  /** Shared by every panel in the grid, so one t means one place on all of them. */
   xDomain: [number, number];
-  /** Canvas width in px, used to place event labels against the rendered plot edges. */
   plotWidthPx: number;
-  /**
-   * The y extent every run on this metric shares, or null for the metric's own.
-   *
-   * Compare sets it to the union of the plotted runs so a panel can be read run to run;
-   * Run detail leaves it null, because one curve against a domain wider than itself is a
-   * flat line with empty space above it.
-   */
   yDomain?: [number, number] | null;
   xMode: RunTimeAxisMode;
-  /** Epoch ms of elapsed hour 0, for the clock-time labels. Null → hours, whatever the mode. */
+  /** Epoch ms of elapsed hour 0; null falls back to hour labels in either mode. */
   runStartMs: number | null;
-  /** Colour slot of the single curve. Ignored when `series` is given. */
+  /** Ignored when `series` is given. */
   slot?: number;
   theme: ChartTheme;
 }
@@ -193,12 +114,10 @@ export function metricPanelSeriesInputs(
   ];
 }
 
-/** `--chart-1..8`, cycling. Colour is plot order, never a metric's identity (rule 4). */
 export function panelSlotColor(slot: number, theme: ChartTheme): string {
   return theme.series[slot % theme.series.length];
 }
 
-/** Wall-clock text for an elapsed hour, in the reader's own zone. */
 export function clockLabel(hours: number, runStartMs: number): string {
   const at = new Date(runStartMs + hours * 3_600_000);
   return at.toLocaleString(undefined, {
@@ -209,36 +128,21 @@ export function clockLabel(hours: number, runStartMs: number): string {
   });
 }
 
-/**
- * The x tick label for `hours` under the current mode.
- *
- * Clock time is a label swap and not a second axis, which is what keeps the panels'
- * domains identical: every panel still plots elapsed hours, and only the words change.
- */
 export function panelXAxisLabel(
   hours: number,
   xMode: RunTimeAxisMode,
   runStartMs: number | null
 ): string {
   if (xMode === 'clock' && runStartMs !== null) return clockLabel(hours, runStartMs);
-  // Whole hours: a run's x axis is read as a duration, and a tick is a round number on it.
   return String(Math.round(hours));
 }
 
-/**
- * The annotation layer: event rules, and the production band behind them.
- *
- * Its own series, carrying no data, for the reason `run-event-markers.ts` gives — events
- * belong to the run, not to whichever curve happens to be drawn first, so hanging them off
- * `series[0]` loses them the moment that series is hidden. Here it also means a panel with
- * no line at all (an assay-only metric) still gets its rules and its band.
- */
+// Own data-less series: a markLine on `series[0]` disappears when that series is
+// hidden, and an assay-only panel has no line series at all.
 function panelAnnotationSeries(
   input: MetricPanelInput
 ): (LineSeriesOption & { id: string }) | undefined {
   const bands = input.eventBands ?? [];
-  // A cohort band is one event, so its leading edge is a rule with the event's own label —
-  // the same markLine the per-run events produce, from the earliest run in the cohort.
   const markers: RunEventMarker[] = [
     ...input.events,
     ...bands.map((band) => ({ hours: band.from, label: band.label })),
@@ -249,15 +153,12 @@ function panelAnnotationSeries(
 
   const shaded: { from: number; to: number; alpha: number }[] = [
     ...(phase ? [{ from: phase.from, to: phase.to, alpha: PHASE_BAND_ALPHA }] : []),
-    // Zero-width bands are left out rather than drawn: a cohort that agrees on an event —
-    // every run aligned to its own induction — has a rule at t, not a band of nothing.
     ...bands
       .filter((band) => band.to > band.from)
       .map((band) => ({ from: band.from, to: band.to, alpha: EVENT_BAND_ALPHA })),
   ];
-  // A pair per band, and the pair's *first* point carries the style: one markArea can hold
-  // both the phase window and the cohort's event bands only because ECharts reads the item
-  // style per datum rather than per component.
+  // ECharts reads a markArea item style from the pair's first point, which is what lets
+  // one markArea hold bands of different alpha.
   const areas: MarkAreaDatum[] = shaded.map((band) => [
     { xAxis: band.from, itemStyle: bandStyle(input.theme, band.alpha) },
     { xAxis: band.to },
@@ -278,8 +179,6 @@ function panelAnnotationSeries(
     tooltip: { show: false },
     xAxisIndex: 0,
     yAxisIndex: 0,
-    // 1px solid rather than the comparison chart's dashed 1.5: at 313x150 a dashed rule
-    // reads as a dotted series, and there are four of them on every panel of the grid.
     ...(markLine
       ? {
           markLine: {
@@ -299,15 +198,13 @@ function panelAnnotationSeries(
   };
 }
 
-/** One `markArea` entry. ECharts does not export the type, so it is named through the option. */
+/** ECharts does not export this type, so it is derived from the option. */
 type MarkAreaDatum = NonNullable<MarkAreaComponentOption['data']>[number];
 
-/** A band's fill, which is `--event` at the alpha its kind is allowed. */
 function bandStyle(theme: ChartTheme, alpha: number): { color: string } {
   return { color: withAlpha(theme.event, alpha) };
 }
 
-/** Offline results, split by quality so the flagged ones are a different mark, not a colour. */
 function assaySeries(entry: MetricPanelSeriesInput, theme: ChartTheme): ScatterSeriesOption[] {
   const points = entry.assayPoints ?? [];
   if (points.length === 0) return [];
@@ -323,7 +220,6 @@ function assaySeries(entry: MetricPanelSeriesInput, theme: ChartTheme): ScatterS
       data: good.map((point) => [point.hours, point.value]),
       symbolSize: ASSAY_GOOD_RADIUS_PX * 2,
       animation: CHART_ANIMATION,
-      // The `--card` ring is what keeps a marker readable where it sits on the line.
       itemStyle: { color, borderColor: theme.card, borderWidth: 1 },
     });
   }
@@ -334,18 +230,14 @@ function assaySeries(entry: MetricPanelSeriesInput, theme: ChartTheme): ScatterS
       data: flagged.map((point) => [point.hours, point.value]),
       symbolSize: ASSAY_FLAGGED_RADIUS_PX * 2,
       animation: CHART_ANIMATION,
-      // Hollow, not a second colour: the flag has to survive a greyscale print and a
-      // reader who cannot tell the two hues apart.
       itemStyle: { color: 'transparent', borderColor: color, borderWidth: 1.4 },
     });
   }
   return series;
 }
 
-/** How a run 7–12 line is dashed: 6 on, 3 off, at the same 1.5px weight. */
 const DASHED_SERIES_PATTERN: [number, number] = [6, 3];
 
-/** One curve, in its own slot colour. */
 function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSeriesOption {
   const color = panelSlotColor(entry.slot, theme);
   return {
@@ -353,28 +245,21 @@ function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSerie
     name: entry.name,
     type: 'line',
     data: entry.points.map(([hours, value]) => [hours, value]),
-    // A panel is ~313px wide and a decimated series still holds hundreds of samples;
-    // markers would be a band, not points. The one under the cursor is still drawn —
-    // that is the dot the design puts on the linked cursor — so it is sized here.
+    // With showSymbol false ECharts still draws the point under the axis pointer, so
+    // symbolSize is the cursor dot.
     showSymbol: false,
     symbol: 'circle',
     symbolSize: 6,
     lineStyle: entry.dashed ? { width: 1.5, type: DASHED_SERIES_PATTERN } : { width: 1.5 },
     itemStyle: { color },
     emphasis: {
-      // The cursor's dot: `--card` ringed, so it reads on top of its own line.
       scale: false,
       itemStyle: { color, borderColor: theme.card, borderWidth: 1.5 },
     },
   };
 }
 
-/**
- * The option for one panel.
- *
- * `group`-based linking (`echarts.connect`) is the caller's job: it is a property of the
- * instance, not of the option, and the grid is what knows which panels are siblings.
- */
+/** The option for one panel. Linking panels (`echarts.connect`) is the caller's job. */
 export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOption {
   const { theme } = input;
   const plotted = metricPanelSeriesInputs(input);
@@ -395,15 +280,12 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       bottom: PANEL_X_AXIS_BAND_PX,
       containLabel: false,
     },
-    // No content: one hover card serves the whole grid (the design's, rendered in React),
-    // and four ECharts tooltips for one cursor is four answers to one question. The axis
-    // pointer itself stays — it is the cursor.
+    // No content: the grid renders its own hover card in React.
     tooltip: {
       trigger: 'axis',
       showContent: false,
     },
-    // Zoom on one panel reaches the others through the connected group. Shift-scroll, not
-    // scroll: a wheel over a grid of panels is the reader scrolling the page.
+    // Shift-scroll only: a plain wheel over the grid must scroll the page.
     dataZoom: [
       {
         type: 'inside',
@@ -418,9 +300,8 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       type: 'value',
       min: input.xDomain[0],
       max: input.xDomain[1],
-      // The domain is the grid's, so the panel must not nice it away from its neighbours'.
+      // The domain is shared by the grid; nicing it would misalign the panels.
       scale: false,
-      // Two or three round hours: at 313px wide, more collide.
       splitNumber: 3,
       splitLine: { show: false },
       axisTick: { show: false },
@@ -428,23 +309,17 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       axisLabel: {
         ...labelStyle,
         hideOverlap: true,
-        // The domain end is a hard `max`, so ECharts draws its label *and* the last round
-        // tick, and at 313px they collide into `60 64`. The design labels neither the max
-        // nor anything past the last round hour; the min stays, because `0 h` is where
-        // every panel of the row starts and the shared axis is read from it.
+        // With a hard `max` ECharts labels the domain end as well as the last round tick,
+        // and at 313px they collide (`60 64`).
         showMaxLabel: false,
         formatter: (value: number) => panelXAxisLabel(value, input.xMode, input.runStartMs),
       },
-      // The cursor, declared on the axis rather than under `tooltip`: a pointer configured
-      // through the tooltip is only collected while that tooltip is a live component, and
-      // this one has no content to show. On the axis it is the axis's own pointer, and the
-      // group forwards it to every sibling panel.
+      // On the axis, not under `tooltip`: ECharts only collects a tooltip-configured
+      // pointer while that tooltip shows content, and this one shows none.
       axisPointer: {
         show: true,
         type: 'line',
         snap: true,
-        // Solid, per the design. ECharts' own default is dashed, which on a panel this
-        // size is hard to tell from a series drawn with a gap.
         lineStyle: { color: theme.primary, width: 1, type: 'solid' },
         label: {
           show: true,
@@ -461,11 +336,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       },
     },
     yAxis: {
-      // Rule 2: the extent is the metric's own. pH lives in 6.6-7.2 and a zero anchor
-      // would flatten it into a line across the top of the panel.
       ...baseValueAxis(),
-      // An explicit domain overrides `scale`, which is how a Compare panel is comparable
-      // run to run: every run on this metric is drawn against the cohort's own extent.
       ...(input.yDomain ? { min: input.yDomain[0], max: input.yDomain[1] } : {}),
       splitNumber: 3,
       splitLine: { lineStyle: { color: theme.grid } },
@@ -474,14 +345,12 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       axisLabel: {
         ...labelStyle,
         showMinLabel: false,
-        // Rule 3: four significant figures, so a raw float never reaches an axis. A label
-        // that still will not fit truncates visibly rather than being sliced by the canvas
-        // edge into a different number.
         formatter: (value: number) => formatMeasurementValue(value),
+        // A label wider than the gutter must truncate visibly; clipping at the canvas
+        // edge turns it into a different number.
         width: PANEL_Y_GUTTER_PX - 8,
         overflow: 'truncate',
       },
-      // One chip, on the axis the cursor is read against.
       axisPointer: { show: false },
     },
     series: [

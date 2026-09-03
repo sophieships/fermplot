@@ -1,15 +1,8 @@
 """Print the endpoint-equivalent read statements with placeholders, never values.
 
-The performance records name four representative query shapes and report an
-`EXPLAIN` plan for each. Re-running those plans used to require reconstructing the
-SQL by hand, which is how a record ends up with a `SELECT ...` ellipsis nobody can
-execute. This helper compiles each shape from the same code the request path builds
-it with, so the statement an operator explains is the statement the product issues.
-
-Nothing here opens a connection: the statements are compiled against the PostgreSQL
-dialect with `literal_binds=False`, so every bound value stays a placeholder. The
-printed listing therefore carries no workspace identifier, no run identifier, and no
-bound number, and is safe to paste into a performance record.
+Each shape is compiled from the same code the request path uses. Nothing opens a
+connection: ``literal_binds=False`` keeps every bound value a placeholder, so the listing
+carries no identifier and is safe to paste into a performance record.
 """
 
 from __future__ import annotations
@@ -28,9 +21,8 @@ from uuid import UUID
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
-# `app.db.database` builds its engine at import time and refuses to import without a
-# DSN. `create_engine` is lazy, so a placeholder connects to nothing: this module
-# never opens a session, and the address below is never dialled.
+# app.db.database builds its engine at import time and refuses to import without a DSN;
+# create_engine is lazy, so this placeholder never connects.
 PLACEHOLDER_DSN = "postgresql+psycopg://compile-only@127.0.0.1:1/compile-only"
 os.environ.setdefault("DATABASE_URL", PLACEHOLDER_DSN)
 
@@ -53,20 +45,16 @@ from app.services.retained_measurements import (  # noqa: E402
 
 #: Compilation targets, in the order the baseline record tabulates their plans.
 SHAPES = ("dense-run", "comparison", "run-list", "raw-job-read")
-#: The comparison record and the checked-in preview corpus both use twelve runs.
 DEFAULT_COMPARISON_RUNS = 12
-#: `GET /api/runs/{run_id}/data` and `ComparisonRequest.max_points_per_series`.
 DEFAULT_MAX_POINTS = 1000
-#: `GET /api/runs` pagination defaults.
 DEFAULT_LIMIT = 50
 DEFAULT_OFFSET = 0
 
 _DIALECT = postgresql.dialect()
 _PLACEHOLDER = re.compile(r"%\((?P<name>\w+)\)s")
 
-# Stand-in identifiers. They are bound, never rendered, so they cannot reach the
-# output; they are still deliberately shaped like real UUIDs so that the redaction
-# test fails loudly if a future change starts inlining bound values.
+# Stand-in identifiers: bound, never rendered, but shaped like real UUIDs so the redaction
+# test fails if a change starts inlining bound values.
 _STAND_IN_PRINCIPAL_ID = UUID(int=0x1)
 _STAND_IN_WORKSPACE_ID = UUID(int=0x2)
 _STAND_IN_JOB_ID = UUID(int=0x3)
@@ -74,12 +62,7 @@ _STAND_IN_RUN_ID_BASE = 0x100
 
 
 def _ordered(names) -> tuple[str, ...]:
-    """Sort bind names so `run_id_1_2` precedes `run_id_1_10`.
-
-    The suffixes SQLAlchemy appends are ordinals, and an operator reading twelve
-    prompts in a row needs them in the order the run ids were given, not in the
-    order a string sort produces.
-    """
+    """Sort bind names so `run_id_1_2` precedes `run_id_1_10` (the suffixes are ordinals)."""
     return tuple(
         sorted(names, key=lambda name: [
             int(part) if part.isdigit() else part
@@ -115,13 +98,7 @@ class CompiledStatement:
 
 @contextmanager
 def _workspace_enforced() -> Iterator[None]:
-    """Compile the deployed statement shape, whatever this shell has configured.
-
-    The workspace predicate is part of every deployed read (`.env.example`,
-    `docker-compose.dev.yml` and `docker-compose.prod.yml` all set enforcement on),
-    so a statement compiled without it would not be the statement being explained.
-    The variable is restored afterwards because product modules read it per call.
-    """
+    """Compile with workspace enforcement on, as every deployment runs it; restore afterwards."""
     previous = os.environ.get("WORKSPACE_ENFORCEMENT_ENABLED")
     os.environ["WORKSPACE_ENFORCEMENT_ENABLED"] = "true"
     try:
@@ -154,12 +131,10 @@ def _stand_in_run_ids(count: int) -> list[UUID]:
 
 
 def _compile(statement) -> tuple[str, Mapping[str, Any]]:
-    """Render one statement for PostgreSQL with every bound value left as a placeholder.
+    """Render for PostgreSQL with every bound value left as a placeholder.
 
-    `render_postcompile` expands the `IN (...)` list into one placeholder per member
-    rather than SQLAlchemy's internal `__[POSTCOMPILE_...]` marker, so the printed
-    text is the text the driver sends and stays executable once the placeholders are
-    substituted. It expands the list's *arity*, not its values.
+    `render_postcompile` expands `IN (...)` to one placeholder per member (the text the driver
+    sends) instead of the `__[POSTCOMPILE_...]` marker; it expands arity, not values.
     """
     compiled = statement.compile(
         dialect=_DIALECT,
@@ -355,7 +330,6 @@ def render_listing(statement: CompiledStatement) -> str:
     return "\n".join(lines)
 
 
-#: Bind values psql can substitute unquoted, keeping the operand's SQL type.
 _NUMERIC_TYPES = (int, float, Decimal)
 
 
@@ -397,12 +371,8 @@ EXPLAIN_PREFIX = "EXPLAIN (ANALYZE, BUFFERS, WAL, SETTINGS, FORMAT JSON)"
 def render_script(statement: CompiledStatement, *, wrap: str) -> str:
     r"""Render one shape as a runnable psql script.
 
-    Private identifiers are `\prompt`ed for, so they are supplied at the keyboard and
-    never written to the script, the shell history, or any saved evidence. The
-    remaining binds are the caller's own request knobs and the product's constants;
-    they are set in the script because a plan captured with different ones would not
-    be the plan the record describes. The script is operator input, not evidence:
-    a record gets the default listing and the captured plans, never this script.
+    Private identifiers are `\prompt`ed for so they never reach the script, shell history,
+    or saved evidence; the other binds are set in the script so the plan matches the record.
     """
     body = _psql_sql(statement)
     lines = [

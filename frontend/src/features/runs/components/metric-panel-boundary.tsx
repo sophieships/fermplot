@@ -7,27 +7,15 @@ import { Button } from '@/components/ui/button';
 import { formatUnitSymbol } from '@/lib/units';
 
 interface MetricPanelBoundaryProps {
-  /** Named in the failure, because "a panel failed" does not say which reading is missing. */
   metricName: string;
-  /** This panel's colour slot, resolved. The failed header wears the same swatch. */
   slotColor: string;
-  /** The metric's unit symbol, or null for a dimensionless one. */
   unit: string | null;
-  /** Called with what this panel is holding, so the grid counts the failures in one banner. */
   onErrorChange: (error: Error | null) => void;
   children: React.ReactNode;
 }
 
-/**
- * One panel's failure, kept to one panel.
- *
- * The grid's whole value is that eleven readings survive the twelfth going wrong, so the
- * boundary is per panel and not around the grid: a single boundary above it would answer a
- * broken pH panel by blanking the run.
- *
- * The failed panel keeps its frame and its exact height, so the grid does not reflow around
- * the hole — the reader's other panels stay where they were while they read them.
- */
+// Per panel, not around the grid: one boundary above it would answer a broken pH panel by
+// blanking the run. The failed panel keeps its exact height so the grid does not reflow.
 export function MetricPanelBoundary({
   metricName,
   slotColor,
@@ -53,14 +41,9 @@ export function MetricPanelBoundary({
   );
 }
 
-/**
- * Deliberately effect-free.
- *
- * The `fallback` prop above is written inline, so it is a new component type on every
- * render of the grid — including the render the failure itself causes. An effect here
- * would run on each of those, and reporting from it would re-render the grid, which would
- * remount this, which would report again.
- */
+// Effect-free: `fallback` is written inline, so it is a new component type on every grid
+// render. An effect that reported from here would re-render the grid, remount this, and
+// report again.
 function FailedPanel({
   metricName,
   slotColor,
@@ -82,9 +65,6 @@ function FailedPanel({
       data-testid="metric-panel-failed"
       data-metric={metricName}
     >
-      {/* The same header row a loaded panel draws — swatch, title, unit. Only the body
-          changes when a panel fails: the chip that names this metric wears this colour,
-          and dropping the swatch made the reader hunt for which reading went missing. */}
       <header className="flex h-6 items-center gap-1.5">
         <span
           aria-hidden="true"
@@ -102,11 +82,6 @@ function FailedPanel({
       >
         <IconAlertTriangle aria-hidden="true" className="size-5 text-error" />
         <p className="text-sm font-medium">{metricName} did not load</p>
-        {/* The exception's own words are a message to whoever wrote the chart, not to the
-            scientist reading the run: "Cannot read properties of undefined (reading
-            'clearRect')" tells them nothing they can act on, and reads as data loss when
-            it is a rendering fault. The raw text stays on the element's title and in the
-            console -- `ErrorBoundary` logs every error it catches. */}
         <p className="text-xs text-muted-foreground" title={error.message}>
           The chart could not be drawn. Retry, or reload the page.
         </p>

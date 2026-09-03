@@ -1,8 +1,5 @@
-# Not used for routine deploys — see `make publish-images`.
-# Images are published from a workstation so merges never spend the shared GitHub
-# Actions minute cap. This workflow runs only on a version tag or a deliberate
-# dispatch, never on a merge, and exists as a fallback for when no workstation is
-# available.
+# Fallback only: images are published by `make publish-images`. This runs on a
+# version tag or a manual dispatch, never on a merge.
 name: Build and Push Docker Images
 
 on:
@@ -46,9 +43,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/fermplot-backend
-          # `latest` is normally moved by `make publish-images`; a fallback run
-          # takes it over only when deliberately dispatched from main, so a v*
-          # tag build cannot move the tag the deploy host pulls.
+          # latest moves only on a manual dispatch from main: a v* tag build must not
+          # move the tag the deploy host pulls.
           tags: |
             type=sha
             type=ref,event=tag
@@ -69,8 +65,7 @@ jobs:
 
   frontend:
     name: Frontend image
-    # Serialised so a failed backend build cannot leave `latest` half-moved: each job
-    # pushes its own tags, and nothing here can update two repositories atomically.
+    # needs: backend so a failed backend build cannot leave `latest` half-moved.
     needs: backend
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -96,9 +91,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/fermplot-frontend
-          # `latest` is normally moved by `make publish-images`; a fallback run
-          # takes it over only when deliberately dispatched from main, so a v*
-          # tag build cannot move the tag the deploy host pulls.
+          # latest moves only on a manual dispatch from main: a v* tag build must not
+          # move the tag the deploy host pulls.
           tags: |
             type=sha
             type=ref,event=tag

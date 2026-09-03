@@ -3,30 +3,19 @@
 import { Button } from '@/components/ui/button';
 
 interface RunsTableFooterProps {
-  /** 1-based index of the first row on screen, or 0 when there are none. */
   rangeStart: number;
   rangeEnd: number;
-  /** How many runs match the current filters, across every page. */
   filteredTotal: number;
-  /** How many runs the workspace holds, unfiltered. Omitted when it is not yet known. */
   workspaceTotal?: number;
   page: number;
   pageCount: number;
   onPageChange: (page: number) => void;
 }
 
-/** Figures set in mono, so two of them in one sentence line up rather than drift. */
 function Figure({ children }: { children: React.ReactNode }) {
   return <span className="font-mono tabular-nums">{children}</span>;
 }
 
-/**
- * The table card's own footer: what is on screen, out of what, and the way to the rest.
- *
- * Inside the card rather than under it, because the sentence describes the rows above it —
- * and because a control that sits outside the card scrolled off the bottom of the window
- * whenever the filter bar grew.
- */
 export function RunsTableFooter({
   rangeStart,
   rangeEnd,
@@ -36,8 +25,6 @@ export function RunsTableFooter({
   pageCount,
   onPageChange,
 }: RunsTableFooterProps) {
-  // Only said when it differs: "137 filtered runs · 137 in the workspace" is a fact stated
-  // twice, and a reader who has applied no filter is not asking about a subset.
   const filtered = workspaceTotal !== undefined && workspaceTotal !== filteredTotal;
 
   return (

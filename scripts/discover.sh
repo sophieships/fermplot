@@ -1,8 +1,6 @@
 #!/bin/bash
 
-# FermPlot Discovery Script
-# Quick project exploration for Claude Code agents
-# Usage: bash scripts/discover.sh [section]
+# Project exploration for agents. Usage: bash scripts/discover.sh [section]
 
 set -e
 
@@ -12,7 +10,7 @@ GREEN='\033[0;32m'
 BLUE='\033[0;34m'
 YELLOW='\033[1;33m'
 CYAN='\033[0;36m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
 print_header() {
     echo -e "\n${BLUE}=== $1 ===${NC}"
@@ -34,12 +32,10 @@ print_error() {
     echo -e "${RED}✗${NC} $1"
 }
 
-# Check if command exists
 command_exists() {
     command -v "$1" >/dev/null 2>&1
 }
 
-# Project Overview
 discover_overview() {
     print_header "FermPlot Project Overview"
     
@@ -58,7 +54,6 @@ discover_overview() {
     fi
 }
 
-# Project Structure
 discover_structure() {
     print_header "Project Structure"
     
@@ -78,7 +73,6 @@ discover_structure() {
     fi
 }
 
-# Technology Stack
 discover_tech_stack() {
     print_header "Technology Stack Discovery"
     
@@ -119,7 +113,6 @@ discover_tech_stack() {
     fi
 }
 
-# API Discovery
 discover_api() {
     print_header "API Discovery"
     
@@ -127,15 +120,9 @@ discover_api() {
     if [ -d "backend/app/api/endpoints" ]; then
         print_success "API endpoints directory found"
         
-        # Find all router definitions. Uses a Python helper so multi-line
-        # decorators like `@router.post(\n    "/path", ...)` still surface
-        # their path (the previous grep+sed pipeline dropped those).
-        # Limitations: only recognises `@router.<method>` for the five
-        # standard verbs; `@router.api_route` / `@router.websocket` are
-        # skipped. The path literal is captured by matching the first
-        # string literal within 5 lines of the decorator — kwarg-first
-        # decorators like `@router.get(response_model=X, path="/y")`
-        # would be misread, but no such cases exist in the codebase.
+        # A Python helper, not grep: decorators span lines (`@router.post(\n    "/path")`).
+        # Only the five standard verbs; api_route/websocket are skipped; the first string
+        # literal within 5 lines of the decorator is taken as the path.
         if command_exists python3; then
             echo "Discovered endpoints:"
             _endpoint_err=$(mktemp)
@@ -156,8 +143,6 @@ for path in sorted(ENDPOINTS_DIR.glob("*.py")):
         if not match:
             continue
         method = match.group(1).upper()
-        # Look at the decorator line and up to the next few lines for the first
-        # string literal, which is the route path.
         route = None
         for probe in lines[idx : idx + 5]:
             path_match = PATH_LITERAL.search(probe)
@@ -201,7 +186,6 @@ PY
     fi
 }
 
-# Development Environment
 discover_dev_environment() {
     print_header "Development Environment"
     
@@ -268,7 +252,6 @@ discover_dev_environment() {
     fi
 }
 
-# Sample Data
 discover_sample_data() {
     print_header "Sample Data Discovery"
     
@@ -280,7 +263,6 @@ discover_sample_data() {
         echo ""
         echo "File count: $(ls backend/sample-data/*.csv 2>/dev/null | wc -l | tr -d ' ') CSV files"
         
-        # Show first few lines of a sample file if available
         sample_file=$(ls backend/sample-data/*.csv 2>/dev/null | head -1)
         if [ -n "$sample_file" ]; then
             echo ""
@@ -292,7 +274,6 @@ discover_sample_data() {
     fi
 }
 
-# Documentation Structure
 discover_docs() {
     print_header "Documentation Structure"
     
@@ -308,7 +289,6 @@ discover_docs() {
     [ -f "backend/docs/API.md" ] && docs_found+=("🔌 backend/docs/API.md - API documentation")
     [ -f "backend/docs/DATABASE.md" ] && docs_found+=("🗄️  backend/docs/DATABASE.md - Database and migration policy")
     [ -f "docker/README.md" ] && docs_found+=("🐳 docker/README.md - Docker operations")
-    [ -f "docs/api-inventory.md" ] && docs_found+=("🧭 docs/api-inventory.md - API surface inventory")
     [ -f "docs/verification-commands.md" ] && docs_found+=("✅ docs/verification-commands.md - Verification command matrix")
     [ -d "docs/contracts" ] && docs_found+=("📐 docs/contracts/ - Locked implementation contracts")
     
@@ -327,22 +307,18 @@ discover_docs() {
     fi
 }
 
-# Quick Health Check
 health_check() {
     print_header "Quick Health Check"
     
     print_subheader "Services Status"
     
-    # Check if development servers are running
     if command_exists curl; then
-        # Frontend check
         if curl --max-time 5 -f http://localhost:3100 >/dev/null 2>&1; then
             print_success "Frontend running on port 3100"
         else
             echo "Frontend not running on port 3100"
         fi
         
-        # Backend checks: Docker dev publishes 8100; local uvicorn commonly uses 8000.
         if curl --max-time 5 -f http://localhost:8100/health >/dev/null 2>&1; then
             print_success "Backend running on port 8100"
         elif curl --max-time 5 -f http://localhost:8000/health >/dev/null 2>&1; then
@@ -354,23 +330,19 @@ health_check() {
         print_warning "curl not available - cannot check running services"
     fi
     
-    # Check for common issues
     print_subheader "Common Issues Check"
     
-    # Check for large node_modules
     if [ -d "frontend/node_modules" ]; then
         size=$(du -sh frontend/node_modules 2>/dev/null | cut -f1)
         echo "Frontend node_modules size: $size"
     fi
     
-    # Check for Python cache
     pycache_count=$(find . -name "__pycache__" -type d 2>/dev/null | wc -l | tr -d ' ')
     if [ "$pycache_count" -gt 0 ]; then
         echo "Python cache directories found: $pycache_count (normal)"
     fi
 }
 
-# Show usage
 show_usage() {
     echo "FermPlot Discovery Script"
     echo ""
@@ -389,7 +361,6 @@ show_usage() {
     echo ""
 }
 
-# Main execution
 main() {
     local section=${1:-all}
     
@@ -443,5 +414,4 @@ main() {
     echo "📚 Check documentation files for detailed information"
 }
 
-# Run main function with all arguments
 main "$@"

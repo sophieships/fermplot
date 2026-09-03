@@ -2,18 +2,8 @@ import { z } from 'zod';
 import { UuidSchema } from './common.schema';
 
 /**
- * An experiment as the read API serves it, list item and detail alike: both routes
- * return the same record (`backend/app/schemas/experiments.py`).
- *
- * `status` stays an open string rather than an enum of the two documented values: the
- * column carries no CHECK constraint (see `backend/app/schemas/experiments.py`), so a row
- * written outside this API can hold a third value — and a Zod enum would turn that row
- * into a failed read of the whole page instead of a name this UI can still display.
- *
- * `name` is unconstrained past being a string for the same reason: the column is
- * `String(255)` NOT NULL with no non-empty check, so one seeded or hand-inserted blank
- * name would otherwise fail the whole list — every group header and the run-detail chip
- * with it. Callers fall back to an id prefix for a blank name (`experimentIdLabel`).
+ * `status` is an open string and `name` has no `min(1)`: neither column has a CHECK, and a
+ * Zod enum or `min(1)` would fail the whole list on one row written outside this API.
  */
 export const ExperimentSchema = z.object({
   id: UuidSchema,
@@ -25,13 +15,7 @@ export const ExperimentSchema = z.object({
   updated_at: z.string(),
 });
 
-/**
- * The statuses `GET /api/experiments` accepts as a filter.
- *
- * Narrower than the `status` a record can carry, deliberately: the server declares this
- * parameter a `Literal` and 422s anything else, so a typo should fail at the call site
- * rather than on the wire.
- */
+/** Narrower than a record's `status`: the server declares this filter a `Literal` and 422s anything else. */
 export const ExperimentStatusFilterSchema = z.enum(['active', 'archived']);
 
 export const ExperimentListResponseSchema = z.object({

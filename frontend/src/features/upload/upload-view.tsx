@@ -15,19 +15,12 @@ import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-/** Uploads shown under the form. Enough to confirm the last one landed, not a log. */
 const RECENT_UPLOAD_COUNT = 5;
 
 function megabytes(bytes: number): string {
   return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
 
-/**
- * What the server will accept, in the server's words.
- *
- * Rendered only once the limits arrive: an "up to 50 MB" the client made up would be a
- * promise nothing kept, and the page reads fine without it for the moment it takes.
- */
 function AcceptedFormats(): React.ReactElement | null {
   const { data } = useQuery({
     queryKey: ['upload', 'limits'],
@@ -46,7 +39,6 @@ function AcceptedFormats(): React.ReactElement | null {
   );
 }
 
-/** The last few ingestions, so an upload's outcome is visible without leaving the page. */
 function RecentUploads({ refreshKey }: { refreshKey: number }): React.ReactElement {
   const { scopeKey } = useCurrentUser();
   const { data, isPending, isError } = useQuery({

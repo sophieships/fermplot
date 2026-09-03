@@ -4,21 +4,10 @@ Revision ID: lineage_triggers_20260830_01
 Revises: ingestion_lineage_20260829_01
 Create Date: 2026-08-30
 
-Two changes to the lineage constraint triggers on the three measurement tables,
-neither of which alters what they enforce:
-
-1. ``fermplot_check_curated_measurement_lineage`` looked up the normalized row and
-   its data source with one JOIN. On a table that has never been analyzed —
-   every freshly cloned test database, and any table right after its first bulk
-   load — the planner treats ``measurements_normalized`` as tiny and picks a plan
-   that rescans it for every curated row, so a 38k-row corpus insert became
-   quadratic (measured 767 rows/s, versus 5,700 rows/s once statistics existed).
-   Two primary-key lookups have only one sensible plan regardless of statistics.
-2. The triggers fired on every UPDATE, so restamping ``ts_utc`` re-ran the
-   lineage lookup for every measurement. Lineage can only change when a lineage
-   column changes, so the triggers now fire on ``UPDATE OF`` those columns.
-
-The downgrade restores the baseline definitions for disposable migration tests.
+The curated lineage trigger uses two primary-key lookups instead of one JOIN,
+which the planner rescans per row on an unanalyzed table, and all three
+triggers fire on ``UPDATE OF`` the lineage columns only. What they enforce is
+unchanged. The downgrade exists for disposable migration tests.
 """
 
 from alembic import op

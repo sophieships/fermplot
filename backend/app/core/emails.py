@@ -1,8 +1,6 @@
 """One rule for the address an account is stored and matched under.
 
-Sign-in looks an account up by exactly the form this produces, so the rule has
-to be the same everywhere an address enters the system: the sign-in request, the
-admin create request, and the bootstrap command.
+Sign-in looks an account up by exactly this form, so every entry point must use it.
 """
 
 from __future__ import annotations
@@ -11,19 +9,11 @@ MAX_EMAIL_LENGTH = 255
 
 
 def normalize_email(raw: str) -> str:
-    """Fold an address to the single stored form, refusing what cannot be one.
-
-    Args:
-        raw: The submitted address.
-
-    Returns:
-        The trimmed, lower-cased address.
+    """Fold an address to the single stored form: trimmed and lower-cased.
 
     Raises:
-        ValueError: If the value cannot be an account address at all — empty,
-            over length, lacking an ``@``, or carrying whitespace. Refusing
-            these tells a sender nothing it does not already know about its own
-            input, and it keeps an interior newline out of the sign-in log.
+        ValueError: If the value is empty, over length, lacks an ``@``, or carries
+            whitespace (which keeps an interior newline out of the sign-in log).
     """
     email = raw.strip().lower()
     if not email:

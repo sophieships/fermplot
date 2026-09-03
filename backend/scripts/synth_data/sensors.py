@@ -39,10 +39,8 @@ def sample_metric(
 
 def _cannot_be_negative(metric: str) -> bool:
     """Return True for metrics where sensor noise should not cross below zero."""
-    # Heuristic substring match: every physically non-negative metric the
-    # simulators emit contains one of these tokens. Broad tokens like "od" also
-    # catch "Product"/"Productivity" (also non-negative), which is intended. Add
-    # a token when introducing a new metric that must stay >= 0.
+    # Substring match: add a token here for any new metric that must stay >= 0. Broad tokens
+    # like "od" also catch "Product"/"Productivity", which are non-negative too.
     lower = metric.lower()
     tokens = [
         "od",

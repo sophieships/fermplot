@@ -14,8 +14,6 @@ describe('formatUnitSymbol', () => {
   });
 
   it('leaves anything else exactly as the file wrote it', () => {
-    // Units are created from CSV headers, not seeded from a catalog. Rewriting g/L/h into
-    // some canonical form would state a unit the upload never claimed.
     expect(formatUnitSymbol('g/L/h')).toBe('g/L/h');
     expect(formatUnitSymbol('AU')).toBe('AU');
   });
@@ -44,16 +42,12 @@ describe('formatMetricLabel', () => {
   });
 
   it('does not repeat a unit the CSV header already put in the name', () => {
-    // #537: `Agitation (RPM) (RPM)` in the run-detail legend, the compare chips and the
-    // compare grid subtitles.
     expect(formatMetricLabel('Agitation (RPM)', 'RPM')).toBe('Agitation (RPM)');
     expect(formatMetricLabel('Ammonia (mM)', 'mM')).toBe('Ammonia (mM)');
     expect(formatMetricLabel('Cell Diameter (um)', 'um')).toBe('Cell Diameter (um)');
   });
 
   it('matches the trailing group regardless of case or spacing', () => {
-    // The mapped unit is the one that gets printed: it is what the metric is stored as,
-    // where the name's parenthetical is only how one CSV header happened to spell it.
     expect(formatMetricLabel('Cell Diameter (uM)', 'um')).toBe('Cell Diameter (um)');
     expect(formatMetricLabel('Feed Rate ( mL/h )', 'mL/h')).toBe('Feed Rate (mL/h)');
   });

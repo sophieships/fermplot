@@ -10,7 +10,6 @@ import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
 export interface IngestionsListParams {
-  /** ISO-8601 lower bound on `created_at`. */
   since?: string;
   status?: string;
   limit?: number;

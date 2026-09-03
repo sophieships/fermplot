@@ -6,32 +6,14 @@ import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
 import { formatUnitSymbol } from '@/lib/units';
 
 interface MetricChipBarProps {
-  /** Every metric this run carries, for the picker. */
   metrics: readonly PlottableMetric[];
-  /** The plotted codes, in panel order — which is also colour order. */
   selected: readonly PlottableMetric[];
-  /** The colour of the panel each chip stands for. */
   slotColor: (slot: number) => string;
   onChange: (codes: string[]) => void;
-  /**
-   * Whether a chip wears its panel's colour.
-   *
-   * True on Run detail, where a panel *is* a metric and the chip is the panel's handle.
-   * False on Compare, where colour means the run: a swatch on a metric chip there would be
-   * a second claim on the same channel, and the reader would have to learn which one wins.
-   */
   showSwatch?: boolean;
-  /** What the picker's trigger says. Compare's metrics are the cohort's, not one run's. */
   pickerLabel?: string;
 }
 
-/**
- * One chip per plotted metric, and the way to add another.
- *
- * The chips replace a card of 17 checkboxes: they say what is on screen rather than what
- * could be, they carry the panel's colour so a chip and its panel are the same object, and
- * removing one is one click instead of unchecking sixteen.
- */
 export function MetricChipBar({
   metrics,
   selected,

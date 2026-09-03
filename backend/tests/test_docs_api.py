@@ -65,7 +65,6 @@ class TestBuildDocumentation:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
     ) -> None:
-        """Should invoke sphinx-build directly and return sanitized stdout."""
         set_docs_paths(monkeypatch, tmp_path)
         request = make_request()
 
@@ -102,7 +101,6 @@ class TestBuildDocumentation:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
     ) -> None:
-        """Should redact paths and env values and cap output size."""
         set_docs_paths(monkeypatch, tmp_path)
         monkeypatch.setattr(docs, "DOCS_BUILD_OUTPUT_LIMIT", 80)
         request = make_request()
@@ -139,7 +137,6 @@ class TestBuildDocumentation:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
     ) -> None:
-        """Should surface subprocess timeouts as HTTP 408."""
         set_docs_paths(monkeypatch, tmp_path)
         request = make_request()
 
@@ -169,7 +166,6 @@ def authenticated_client(client):
 
 
 def test_get_table_summary_quotes_table_identifiers(monkeypatch):
-    """Should safely query row counts for table names requiring quoting."""
     table_name = "metrics; DROP TABLE runs--"
     engine = create_engine(
         "sqlite+pysqlite://",
@@ -201,7 +197,6 @@ def test_database_docs_assets_serves_file_within_build_dir(
     monkeypatch,
     tmp_path,
 ):
-    """Should serve files that stay within the generated docs directory."""
     build_dir = tmp_path / "html"
     asset_path = build_dir / "_static" / "app.css"
     asset_path.parent.mkdir(parents=True)
@@ -219,7 +214,6 @@ def test_database_docs_assets_blocks_path_traversal(
     monkeypatch,
     tmp_path,
 ):
-    """Should reject traversal attempts that resolve outside the docs build dir."""
     build_dir = tmp_path / "html"
     build_dir.mkdir()
     (tmp_path / "outside.txt").write_text("should not be served", encoding="utf-8")
@@ -236,7 +230,6 @@ def test_database_docs_assets_blocks_symlink_escape(
     monkeypatch,
     tmp_path,
 ):
-    """Should reject symlink escapes that point outside the docs build dir."""
     build_dir = tmp_path / "html"
     build_static_dir = build_dir / "_static"
     build_static_dir.mkdir(parents=True)

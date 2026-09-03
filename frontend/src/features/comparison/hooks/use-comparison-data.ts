@@ -9,14 +9,6 @@ import type { CompareAlignment } from '../lib/compare-alignment';
 import { alignmentRequestFields } from '../lib/compare-alignment';
 import { shouldFallbackToRelativeAlignment } from '../lib/comparison-chart-options';
 
-/**
- * The comparison request, and everything it can come back as.
- *
- * Lifted out of the view because it is the one genuinely stateful thing on this screen —
- * an abort per selection change, a debounce, and a silent retry on a different alignment —
- * and none of it is presentation.
- */
-
 // Rapid add/remove of runs walks through intermediate selections, and each one used to
 // fire its own compare POST that the API can shed under load (#549).
 const COMPARISON_FETCH_DEBOUNCE_MS = 300;
@@ -26,17 +18,9 @@ export const CLOCK_ALIGNMENT_FALLBACK_NOTICE =
 
 export interface ComparisonRequestParams {
   runIds: readonly string[];
-  /** The plotted metric codes. Empty asks the server for every metric these runs carry. */
   metrics: readonly string[];
   alignment: CompareAlignment;
-  /**
-   * Whether there is a question to ask yet.
-   *
-   * The plotted codes come from a catalog read that settles a beat after the first render,
-   * and firing before it would send an *unfiltered* request — every metric of every run,
-   * seventeen of them across a corpus cohort — for a figure that is replaced a moment
-   * later by the filtered one.
-   */
+  /** False until the plotted codes are known; firing earlier sends an unfiltered request for every metric. */
   enabled?: boolean;
 }
 
@@ -44,19 +28,11 @@ export interface ComparisonData {
   comparison: RunComparisonResponse | null;
   loading: boolean;
   error: string | null;
-  /** Set when a clock-time request came back unplottable and was retried on elapsed hours. */
   fallbackNotice: string | null;
-  /** Refetch now, skipping the debounce — the banner's Retry and the error state's. */
   reload: () => void;
 }
 
-/**
- * Load the comparison for the current cohort.
- *
- * `onAlignmentFallback` is called when a clock-time request returns nothing plottable and
- * the elapsed-hours retry does: the alignment lives in the URL, so only the caller can
- * write it back.
- */
+/** `onAlignmentFallback` fires when the clock-time request was empty and the elapsed-hours retry was not; the caller owns the URL. */
 export function useComparisonData(
   params: ComparisonRequestParams,
   onAlignmentFallback: (alignment: CompareAlignment) => void
@@ -110,9 +86,7 @@ export function useComparisonData(
       let response = await fetchFor(alignment);
       if (controller.signal.aborted) return;
 
-      // Clock time is the one alignment a run can be unable to answer: most runs arrive as
-      // a CSV of elapsed hours with no `ts_utc` at all, and an axis of nothing is not a
-      // reading. The retry is silent, the fallback is not.
+      // Most runs carry no `ts_utc`, so clock time is the one alignment that can return nothing plottable.
       if (alignment === 'clock' && shouldFallbackToRelativeAlignment(response)) {
         response = await fetchFor('inoculation');
         if (controller.signal.aborted) return;
@@ -135,8 +109,7 @@ export function useComparisonData(
     }
   }, [runKey, metricKey, alignment, enabled]);
 
-  // Only parameter *changes* wait out the debounce; the first load — a mount from a
-  // complete deep-link URL — fetches immediately.
+  // Only parameter changes wait out the debounce; the first load fetches immediately.
   const fetchedOnceRef = useRef(false);
   useEffect(() => {
     const abortInFlight = () => controllerRef.current?.abort();

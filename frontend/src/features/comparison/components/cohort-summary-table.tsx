@@ -27,30 +27,22 @@ import type { RunSummary } from '@/lib/validation/runs.schema';
 import { AddColumnPopover } from './add-column-popover';
 import type { CohortRun } from './cohort-strip';
 
-/** What a column needs beyond its cell: how to align it, and how to unpick it. */
 interface SummaryColumnMeta {
   align?: 'right';
-  /** Present on an aggregation column, which is the only kind a reader added. */
   onRemove?: () => void;
 }
 
-// Sorting and pinning only. There is no server page here — the cohort is at most twelve
-// rows, already in hand — so the sorted row model runs locally, and the run column is
-// pinned left because it is the row's identity and the numbers are read against it.
 const features = tableFeatures({
   rowSortingFeature,
   columnPinningFeature,
   columnMeta: {} as SummaryColumnMeta,
   sortFns: { alphanumeric: sortFn_alphanumeric },
-  // The row model belongs on the feature set, not on `useTable`: the cohort is at most
-  // twelve rows, already in hand, so the sort runs here rather than as another request.
+  // The sorted row model belongs on the feature set, not on `useTable`.
   sortedRowModel: createSortedRowModel(),
 });
 
-/** One cell: a number to sort by, and the words that stand in when there is none. */
 interface SummaryCell {
   value: number | null;
-  /** Why there is no number — the run's own stored unit, or that it did not load. */
   note: string | null;
 }
 
@@ -66,31 +58,15 @@ const helper = createColumnHelper<typeof features, SummaryRow>();
 
 interface CohortSummaryTableProps {
   cohort: readonly CohortRun[];
-  /** Run metadata for the fixed columns, keyed by id. */
   runsById: ReadonlyMap<string, RunSummary>;
-  /** The plotted panels, which is where every aggregation reads its numbers from. */
   panels: readonly CohortPanel[];
-  /** Every metric the cohort carries, so a column can be added for one not plotted. */
   metricOptions: readonly { code: string; name: string; unit: string | null }[];
   columns: readonly CompareColumn[];
   onColumnsChange: (columns: readonly CompareColumn[]) => void;
   slotColor: (slot: number) => string;
-  /** Runs whose series did not load: their cells read "not loaded", never a dash. */
   failedRunIds: ReadonlySet<string>;
 }
 
-/**
- * The cohort, as numbers (#569).
- *
- * One row per run, the run column pinned, and one column per *aggregation* — because
- * "titer" is not a question and "titer at the end of the run" is. Headers read
- * `Titer g/L · last`: metric, then the unit in mono, then how the column reduced the
- * series. The July reference's `Titer [g/L] (Last)` spelt the same three things as
- * punctuation, and a reader had to parse brackets to find out which was which.
- *
- * The container scrolls; the page never does. A summary that pushes the charts off screen
- * to show its eighth column has stopped being a summary of them.
- */
 export function CohortSummaryTable({
   cohort,
   runsById,
@@ -115,8 +91,6 @@ export function CohortSummaryTable({
           if (failedRunIds.has(run.id)) {
             cells[columnKey(column)] = { value: null, note: 'not loaded' };
           } else if (!series) {
-            // Strict units keep a run off a panel; the cell says what that run *does*
-            // report rather than printing a dash, which would read as "no data".
             const excluded = panel?.excluded.find((entry) => entry.runId === run.id);
             cells[columnKey(column)] = {
               value: null,
@@ -136,8 +110,7 @@ export function CohortSummaryTable({
           durationHours: summary?.duration_hours ?? null,
           rawPoints: panels.reduce((total, panel) => {
             const series = panel.series.find((entry) => entry.runId === run.id);
-            // `original_point_count` — what the run holds, not what the response carried
-            // after decimation (#563).
+            // `original_point_count`: what the run holds, not the decimated count (#563).
             return total + (series?.originalPointCount ?? 0);
           }, 0),
           cells,
@@ -172,9 +145,7 @@ export function CohortSummaryTable({
         }),
         helper.accessor((row) => row.summary?.program ?? null, {
           id: 'program',
-          // `program`, and named for it: the corpus's experiment link is `experiment_id`,
-          // which the list response leaves null for every corpus run. A column headed
-          // Experiment over a column of programs is a wrong label, not a loose one.
+          // `program`, not `experiment_id`: the list response leaves `experiment_id` null for every corpus run.
           header: 'Program',
           enableSorting: false,
           cell: ({ getValue }) => (
@@ -217,8 +188,7 @@ export function CohortSummaryTable({
               align: 'right' as const,
               onRemove: () => onColumnsChange(columns.filter((entry) => columnKey(entry) !== key)),
             },
-            // A run with no number for this column sorts last either way: it is not a
-            // small value, it is an absent one, and a descending sort would bury it.
+            // A run with no number sorts last in both directions.
             sortUndefined: 'last',
             header: () => (
               <>
@@ -246,12 +216,9 @@ export function CohortSummaryTable({
     columns: tableColumns,
     data,
     getRowId: (row) => row.run.id,
-    // First click descending: the question a numeric column answers is "which run is
-    // highest", and asking for the lowest is one more click rather than the default.
     sortDescFirst: true,
     enableMultiSort: false,
-    // `start`, not `left`: v9 names the regions logically, so an RTL layout pins the
-    // run column where that reader's rows begin.
+    // `start`, not `left`: v9 names pin regions logically.
     initialState: { columnPinning: { start: ['run'], end: [] } },
     state: { sorting },
     onSortingChange: setSorting,
@@ -265,9 +232,6 @@ export function CohortSummaryTable({
     >
       <header className="flex h-10 items-center gap-2 border-b px-3">
         <h2 className="shrink-0 text-sm font-medium">Cohort summary</h2>
-        {/* Hidden at 375, where a 40px header cannot hold it: the sentence wrapped to
-            three lines and pushed the table down the screen to explain what "last" means
-            in a column header that is already on screen. */}
         <span className="truncate text-xs text-muted-foreground max-sm:hidden">
           · <span className="font-mono tabular-nums">{cohort.length}</span>{' '}
           {cohort.length === 1 ? 'run' : 'runs'} · aggregations computed over each run’s own window
@@ -279,7 +243,6 @@ export function CohortSummaryTable({
           onAdd={(column) => onColumnsChange([...columns, column])}
         />
       </header>
-      {/* The container scrolls; the page never does. */}
       <div className="overflow-auto">
         <table className="w-full border-separate border-spacing-0 text-sm">
           <thead>
@@ -309,10 +272,8 @@ export function CohortSummaryTable({
                           <button
                             type="button"
                             className="inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                            // Called, not passed: `getToggleSortingHandler` *returns* the
-                            // handler. Handed to React directly it was invoked with the
-                            // click event, and TanStack read `event.columnDef` off it —
-                            // a TypeError on every header click, and no sort ever ran.
+                            // Called, not passed: `getToggleSortingHandler` returns the handler. Passed directly, React
+                            // invoked it with the click event and TanStack threw reading `event.columnDef`.
                             onClick={header.column.getToggleSortingHandler()}
                           >
                             <table.FlexRender header={header} />

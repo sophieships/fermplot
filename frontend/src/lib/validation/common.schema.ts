@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-// Primitive schemas for reuse
 export const UuidSchema = z.string().uuid();
 const POSTGRES_BIGINT_MAX_DECIMAL = '9223372036854775807';
 export const DataRevisionSchema = z

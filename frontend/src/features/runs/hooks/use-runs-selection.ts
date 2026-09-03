@@ -70,15 +70,9 @@ export function useRunsSelection(runs: RunView[]) {
     [runs]
   );
 
-  /**
-   * Keep only `keepIds`, wherever they live.
-   *
-   * `updatePageSelection` cannot express this: it is told the selection *for the current
-   * page*, so it preserves every previously-selected id that is off-page and discards any
-   * argument id that is. Narrowing a cross-page selection through it would keep rows that
-   * should have gone and drop ones that should have stayed. The lookup is rebuilt from the
-   * existing lookup rather than from `runs`, so off-page rows keep their names.
-   */
+  // `updatePageSelection` cannot express this: it is told the selection for the current
+  // page and preserves every off-page id. Rebuilt from the existing lookup, not `runs`, so
+  // off-page rows keep their names.
   const retainSelection = useCallback((keepIds: ReadonlySet<string>) => {
     setSelectedRunIds((previous) => new Set([...previous].filter((id) => keepIds.has(id))));
     setSelectedRunLookup((previous) => {

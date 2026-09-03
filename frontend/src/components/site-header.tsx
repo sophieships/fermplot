@@ -21,10 +21,7 @@ import { SidebarTrigger } from '@/components/ui/sidebar';
 import { buildBreadcrumbs } from '@/lib/breadcrumbs';
 import { formatShortcutKey } from '@/lib/keyboard-shortcuts';
 
-/**
- * The route's trail. The single breadcrumb in the app — a page that needs one renders
- * nothing of its own, or the reader gets two answers to the same question.
- */
+/** The app's single breadcrumb trail. */
 function HeaderBreadcrumbs(): React.ReactElement {
   const pathname = usePathname();
   const resolvedIdLabel = useBreadcrumbTitleOverride();
@@ -32,8 +29,6 @@ function HeaderBreadcrumbs(): React.ReactElement {
 
   return (
     <Breadcrumb className="min-w-0">
-      {/* No wrapping: the header is a fixed height, so a long run name truncates on the
-          last crumb instead of pushing the search trigger off the right edge. */}
       <BreadcrumbList className="flex-nowrap sm:gap-2">
         {crumbs.map((crumb, index) => {
           const isLast = index === crumbs.length - 1;

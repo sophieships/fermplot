@@ -21,23 +21,10 @@ def _validate_rate_limit(value: str) -> None:
 def _get_client_ip(request: Request) -> str:
     """Return the peer address to charge a request to, behind a proxy or not.
 
-    Every value here is a request header, so the only question that matters is
-    which one the deployment's own proxy overwrites. Both nginx hops set
-    ``X-Real-IP $remote_addr``, which *replaces* anything the client sent, so it
-    is preferred. Production runs two of them: the host vhost
-    (``docker/nginx/app-vhost.example.conf``) resolves ``$remote_addr`` to the
-    address Cloudflare vouched for, and the compose nginx
-    (``docker/nginx/nginx.conf.template``) trusts that hop's ``X-Real-IP``
-    through ``set_real_ip_from`` rather than overwriting it with the docker
-    gateway address, which would charge every visitor to one bucket.
-
-    ``X-Forwarded-For`` is the fallback, and the LAST entry is the one to use —
-    not the first. nginx forwards it as ``$proxy_add_x_forwarded_for``, which
-    appends the real peer to whatever the client supplied, so the first entry is
-    attacker-chosen. Keying on it let a single host rotate the header and buy
-    itself an unbounded password-guessing budget against ``/api/auth/login``.
-    With more than one proxy in front, the last entry over-aggregates onto the
-    nearest hop, which throttles too much rather than too little.
+    ``X-Real-IP`` is preferred: both nginx hops set it from ``$remote_addr``, replacing
+    anything the client sent. ``X-Forwarded-For`` is the fallback and its LAST entry is
+    used: nginx appends the real peer, so the first entry is attacker-chosen, and keying
+    on it gave one host an unbounded password-guessing budget against ``/api/auth/login``.
     """
     real_ip = request.headers.get("X-Real-IP")
     if real_ip and real_ip.strip():
@@ -52,24 +39,19 @@ def _get_client_ip(request: Request) -> str:
 
 limiter = Limiter(key_func=_get_client_ip)
 
-# Rate limit configurations (validated at startup)
 UPLOAD_LIMIT = os.getenv("RATE_LIMIT_UPLOAD", "5/minute")
 DATA_LIMIT = os.getenv("RATE_LIMIT_DATA", "100/minute")
 WRITE_LIMIT = os.getenv("RATE_LIMIT_WRITE", "30/minute")
 AUTH_LIMIT = os.getenv("RATE_LIMIT_AUTH", "60/minute")
-# Sign-in is the one auth route where every request is a password guess, so it
-# gets its own budget instead of sharing the identity-introspection one.
+# Every login request is a password guess, so it has its own budget.
 LOGIN_LIMIT = os.getenv("RATE_LIMIT_LOGIN", "10/minute")
-# The public sign-up form: every request writes a row and mails an
-# administrator, so one host gets a small budget rather than the data one.
+# Each sign-up request writes a row and mails an administrator.
 ACCESS_REQUEST_LIMIT = os.getenv("RATE_LIMIT_ACCESS_REQUEST", "5/minute")
-# The public forgot-password form: every request may send a mail, and a host
-# that can ask freely can flood one inbox, so it gets the sign-up form's budget.
+# Each forgot-password request may send a mail; a free budget floods one inbox.
 PASSWORD_RESET_LIMIT = os.getenv("RATE_LIMIT_PASSWORD_RESET", "5/minute")
 QUERY_LIMIT = os.getenv("RATE_LIMIT_QUERY", "20/minute")
 VERIFY_LIMIT = os.getenv("RATE_LIMIT_VERIFY", "2/minute")
 
-# Validate all rate limit constants at module load time
 for name, value in [
     ("RATE_LIMIT_UPLOAD", UPLOAD_LIMIT),
     ("RATE_LIMIT_DATA", DATA_LIMIT),

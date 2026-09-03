@@ -5,14 +5,7 @@ import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import type { RunEventSummary } from '@/lib/validation/runs.schema';
 
-/**
- * The cohort's run events, for the bands every panel draws.
- *
- * `POST /runs/compare` returns measurements and no events, so they are fetched per run —
- * at most twelve small reads, and only when the cohort changes. Failure-quiet on purpose,
- * exactly like the run page's own marker fetch: the bands annotate the time axis, so a
- * failed read costs the grid its orange and nothing else.
- */
+// Fetched per run: `POST /runs/compare` returns no events. Failure-quiet: the bands only annotate the axis.
 export function useCohortEvents(
   runIds: readonly string[]
 ): ReadonlyMap<string, readonly RunEventSummary[]> {

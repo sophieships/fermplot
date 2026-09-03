@@ -1,14 +1,8 @@
 import type { SVGProps } from 'react';
 
 /**
- * The fermPlot mark: a stirred bioreactor whose impeller and sampled data
- * points share one accent colour.
- *
- * Inline rather than an <img> so it follows the theme: the vessel takes
- * `currentColor`, the accent takes `--brand`, the single token the palette
- * decision sets (see globals.css). Recolouring the brand never means
- * redrawing the mark. Static copies for favicons and external use live in
- * public/brand/.
+ * The fermPlot mark, inline so the vessel takes `currentColor` and the accent takes
+ * `--brand`. Static copies for favicons live in public/brand/.
  */
 export function FermplotMark({ title, ...props }: SVGProps<SVGSVGElement> & { title?: string }) {
   return (

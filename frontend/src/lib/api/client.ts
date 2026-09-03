@@ -25,10 +25,8 @@ function combineSignals(
   return AbortSignal.any(availableSignals);
 }
 
-/** A downloaded file and the name the server asked it be saved under. */
 export interface BlobDownload {
   blob: Blob;
-  /** The `Content-Disposition` filename, or null when the header carries none. */
   filename: string | null;
 }
 
@@ -37,12 +35,8 @@ export type ConditionalGetResult<T> =
   | { notModified: false; data: T; etag: string | null };
 
 /**
- * The filename a `Content-Disposition` header names, or null.
- *
- * `filename*` (RFC 5987) is read first because it is the encoded form a server sends when
- * the name is not plain ASCII, and it takes precedence over `filename` when both are
- * present. A path separator in either is dropped: the value names a file to save, and a
- * server should not get to choose a directory.
+ * `filename*` (RFC 5987) takes precedence over `filename` when both are present. Path
+ * separators are dropped: a server must not get to choose a directory.
  */
 export function filenameFromContentDisposition(header: string | null): string | null {
   if (!header) return null;
@@ -56,8 +50,7 @@ export function filenameFromContentDisposition(header: string | null): string | 
     try {
       value = decodeURIComponent(value);
     } catch {
-      // A malformed percent-escape is not worth failing a download over: the raw value
-      // still names the file well enough to save it.
+      // A malformed percent-escape falls back to the raw value rather than failing the download.
     }
   }
   const name = value.split(/[/\\]/).pop()?.trim();
@@ -248,14 +241,8 @@ class APIClient {
   }
 
   /**
-   * One attempt, plus a single refresh-and-retry when the session cookie has expired.
-   *
-   * Lives here rather than in an error interceptor because the interceptor manager can
-   * only transform an error, not re-issue the request. A 401 on a refreshable endpoint
-   * triggers one shared `refreshSession()`; success retries the original request once,
-   * and a 401 on that retry — or a refused refresh — sends the browser to /login. The
-   * retry is not counted against `retry.times`: the default `shouldRetry` already
-   * declines 401, so this is the only actor that ever re-sends after one.
+   * One attempt plus a single refresh-and-retry on 401. Lives here, not in an error
+   * interceptor: the interceptor manager can only transform an error, not re-issue the request.
    */
   private async attemptWithSessionRefresh(
     url: string,
@@ -284,15 +271,8 @@ class APIClient {
   }
 
   /**
-   * Run one request through the retry loop and hand the response to `readBody`.
-   *
-   * `readBody` runs inside the loop, not after it, so the workspace-request tracking still
-   * covers the read. Note what that does NOT buy: the retry classification happens inside
-   * `attemptRequest`, so a connection drop during the body read arrives here as a bare
-   * `TypeError` that the default `shouldRetry` declines.
-   *
-   * The config is schema-free by type. `send` spreads whatever it does not destructure
-   * straight into `fetch`, and a response schema is not a fetch option.
+   * Run one request through the retry loop and hand the response to `readBody`, inside the
+   * loop so the workspace-request tracking covers the read.
    */
   private async send<T>(
     endpoint: string,
@@ -366,8 +346,6 @@ class APIClient {
   }
 
   async request<T = unknown>(endpoint: string, config: RequestConfig = {}): Promise<T> {
-    // Split out here rather than inside `send`: a response schema describes the JSON body
-    // this reader parses, and it is not a fetch option, so it must not reach `fetch`.
     const { schema, ...rest } = config;
     return this.send<T>(endpoint, rest, async (response) => {
       const contentLength = response.headers.get('content-length');
@@ -393,19 +371,11 @@ class APIClient {
   }
 
   /**
-   * GET a file, with the workspace header and abort tracking every other request gets.
-   *
-   * Separate from `request` because a bundle is streamed and may be large: reading it as
-   * text to hand a string to a schema would buffer the whole archive for nothing, and no
-   * response schema could describe it anyway. The filename comes off
-   * `Content-Disposition`, which the export route sets (`runs.py:1467-1469`).
-   *
-   * The caller owns emptiness: a zero-byte 2xx is returned as such, because what counts as
-   * a degenerate body depends on what was asked for.
+   * GET a file with the workspace header and abort tracking. A zero-byte 2xx is returned as
+   * such; the caller decides what counts as empty.
    */
   async getBlob(
     endpoint: string,
-    // No `schema`: there is no JSON body for one to describe.
     config: Omit<RequestConfig, 'schema'> = {}
   ): Promise<BlobDownload> {
     return this.send<BlobDownload>(endpoint, { ...config, method: 'GET' }, async (response) => ({

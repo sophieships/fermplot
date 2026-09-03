@@ -331,7 +331,6 @@ def test_forced_duplicate_with_different_interpretation_creates_new_source(
     requested_timezone,
     expected_job_kind,
 ):
-    """Force never reinterprets an old source when kind or timezone differs."""
     content = b"Time (h),OD 600\n0,0.1\n"
     _prepare(monkeypatch, tmp_path)
     run = Run(id=uuid4(), name="Existing", status="completed", timezone="UTC")

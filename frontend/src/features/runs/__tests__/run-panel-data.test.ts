@@ -58,9 +58,6 @@ describe('sharedXDomain', () => {
     expect(sharedXDomain(response({ unified_time: [], variables: [] }))).toBeNull();
   });
 
-  // This used to be `Math.min(...times)`, which throws RangeError past ~125k arguments --
-  // above the per-panel boundary, so the whole tab went, for exactly the runs with the
-  // most data in them.
   it('reads the domain of a run too long to spread onto the stack', () => {
     const unified_time = Array.from({ length: 200_000 }, (_, index) => index * 0.01);
 
@@ -86,8 +83,6 @@ describe('panelFootnote', () => {
   });
 
   it('says an offline metric was never a curve', () => {
-    // An assay panel has no continuous series to decimate, so "extrema preserved" would be
-    // a claim about a process that never ran.
     expect(panelFootnote(undefined, 14)).toBe(
       'showing 14 assay points · offline, no downsampling'
     );
@@ -102,8 +97,6 @@ describe('valueAtHours', () => {
   ];
 
   it('takes the nearest recorded sample, never an interpolation', () => {
-    // Rule 1: a hover card is exactly where a made-up number between two readings would
-    // be believed.
     expect(valueAtHours(points, 6.4)).toBe(20);
     expect(valueAtHours(points, 11)).toBe(30);
   });
@@ -140,8 +133,6 @@ describe('assayPointsByMetric', () => {
   });
 
   it('drops a result whose sample has no elapsed time', () => {
-    // A sample timed by wall clock alone cannot be placed on an elapsed-hours axis, and a
-    // guessed position is a marker on the wrong part of the curve.
     const byMetric = assayPointsByMetric([result({ sample_id: 's2' })], [untimed]);
 
     expect(byMetric.size).toBe(0);
@@ -210,8 +201,6 @@ describe('overlayAxisGroup', () => {
   });
 
   it('names what the one axis group could not take', () => {
-    // Overlay's whole value is two curves read against each other; a third scale in the
-    // gutter is what the panel grid replaced.
     const group = overlayAxisGroup([ph, dissolvedOxygen, weight]);
 
     expect(group.leftBehind.map((v) => v.variable_name)).toEqual(['vessel_weight']);

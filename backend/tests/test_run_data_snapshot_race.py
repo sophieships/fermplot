@@ -95,7 +95,6 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A writer between revision and row reads must yield revision N rows or 409."""
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     wire_response = Response()

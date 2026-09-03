@@ -4,17 +4,9 @@ import { CohortMobileSheet } from '../components/cohort-mobile-sheet';
 import { CohortTableSheet } from '../components/cohort-table-sheet';
 import type { CohortPanel } from '../lib/compare-cohort';
 
-/**
- * The sheets on this screen each have their own width from the design, and each of them
- * silently lost it.
- *
- * `SheetContent` writes its per-side rules with a variant prefix
- * (`data-[side=right]:w-3/4`, `data-[side=right]:sm:max-w-sm`), and tailwind-merge only
- * deduplicates utilities whose modifiers match — so a caller's bare `sm:max-w-3xl` did not
- * replace anything, both classes survived, and the narrower base won the cascade. These
- * assert the resolved class list, because that is where the bug was visible and the
- * rendered width in happy-dom is not.
- */
+// tailwind-merge only deduplicates utilities whose modifiers match, so a bare `sm:max-w-3xl`
+// did not replace `SheetContent`'s `data-[side=right]:sm:max-w-sm`. The class list is
+// asserted because happy-dom has no rendered width.
 function widthClasses(element: HTMLElement): string[] {
   return [...element.classList].filter((name) => /w-|max-w-/.test(name));
 }
@@ -60,7 +52,6 @@ describe('sheet widths survive tailwind-merge', () => {
 
     const classes = widthClasses(screen.getByTestId('cohort-sheet'));
     expect(classes).toContain('data-[side=right]:max-w-[343px]');
-    // The base rules are gone rather than merely outranked.
     expect(classes).not.toContain('data-[side=right]:w-3/4');
     expect(classes).not.toContain('data-[side=right]:sm:max-w-sm');
   });

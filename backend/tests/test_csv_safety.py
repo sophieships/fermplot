@@ -33,7 +33,6 @@ from app.services.csv_safety import SafeCsvWriter, safe_cell
     ],
 )
 def test_formula_triggering_cells_are_prefixed(value):
-    """Anything a spreadsheet would evaluate must be quoted out."""
     rendered = safe_cell(value)
 
     assert rendered == f"'{value}"
@@ -60,12 +59,10 @@ def test_formula_triggering_cells_are_prefixed(value):
     ],
 )
 def test_legitimate_cells_are_untouched(value):
-    """Negative numbers and plain text must survive escaping unchanged."""
     assert safe_cell(value) == value
 
 
 def test_non_string_values_are_rendered_without_escaping():
-    """Numbers, JSON payloads, and None render without a spurious prefix."""
     assert safe_cell(None) == ""
     assert safe_cell(-42) == "-42"
     assert safe_cell(-4.5) == "-4.5"
@@ -74,7 +71,6 @@ def test_non_string_values_are_rendered_without_escaping():
 
 
 def test_safe_csv_writer_escapes_every_field():
-    """Every field of every row goes through the escaping rule."""
     buffer = StringIO()
     writer = SafeCsvWriter(buffer)
 
@@ -110,7 +106,6 @@ def _audit_log(**overrides):
 
 
 def test_audit_csv_export_escapes_formula_cells():
-    """The audit CSV export must not hand a spreadsheet an executable actor name."""
     payload = _serialize_csv([_audit_log()])
 
     header, row = payload.splitlines()[:2]
@@ -120,7 +115,6 @@ def test_audit_csv_export_escapes_formula_cells():
 
 
 def test_audit_csv_export_keeps_empty_and_numeric_columns_plain():
-    """Escaping must not add characters to blank or numeric audit columns."""
     payload = _serialize_csv([_audit_log(actor="operator", target_id="-1")])
 
     row = payload.splitlines()[1]

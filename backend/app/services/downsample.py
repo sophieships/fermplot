@@ -12,7 +12,6 @@ __all__ = ["downsample_series"]
 
 
 def _is_finite(value: Optional[float]) -> bool:
-    """Report whether a value is a usable finite number."""
     return value is not None and not (isinstance(value, float) and not math.isfinite(value))
 
 
@@ -26,31 +25,15 @@ def downsample_series(
     values: Sequence[Optional[float]],
     max_points: int,
 ) -> tuple[list[float], list[float], int]:
-    """Reduce one series to at most ``max_points`` real samples.
+    """Reduce one series to at most ``max_points`` samples: bucket extrema plus first and last.
 
-    Splits the series into equal-count buckets and keeps the minimum and the
-    maximum of each bucket, so a single-sample spike or dip survives decimation.
-    The first and last samples are always kept, output stays sorted ascending,
-    and no value is ever interpolated or averaged.
-
-    The first and last samples are pinned out of the point budget, so the
-    interior is split into ``(max_points - 2) // 2`` buckets rather than
-    ``max_points // 2``: budgeting the pinned pair is what keeps the output at
-    or under ``max_points``. Global extrema therefore survive for any
-    ``max_points`` of 4 or more; below that only the first and last samples fit.
-
-    Args:
-        times: Sample timestamps in ascending order. A pair whose time is
-            missing or non-finite is dropped, because it has no place on the
-            axis the decimation buckets by.
-        values: Sample values, positionally paired with ``times``. ``None`` and
-            NaN entries are dropped before bucketing. Infinity participates as
-            an extremum to match the SQL selector, though production storage
-            rejects it before selection.
-        max_points: Upper bound on returned points. Must be at least 2.
+    Pairs with a non-finite time or missing/NaN value are dropped first;
+    infinite values remain to match PostgreSQL extrema ordering. The interior
+    uses ``(max_points - 2) // 2`` buckets because the pinned first and last
+    samples count against the budget.
 
     Returns:
-        Tuple of (times, values, original_count) where ``original_count`` is the
+        ``(times, values, original_count)`` where ``original_count`` is the
         number of usable samples before decimation.
 
     Raises:

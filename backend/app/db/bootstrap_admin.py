@@ -1,13 +1,7 @@
 """Create the first platform administrator on an empty production database.
 
-An explicit operator command, deliberately not part of the container's automatic
-start-up::
-
-    docker compose -f docker-compose.prod.yml exec backend python -m app.db.bootstrap_admin
-
-``docker-entrypoint.sh`` seeds personas only when ``ENV=development``; in
-production it runs migrations and the readiness check and stops. Without this
-command a fresh deployment ships a sign-in screen over an empty ``users`` table.
+An explicit operator command; ``docker-entrypoint.sh`` seeds personas only when
+``ENV=development``.
 """
 
 from __future__ import annotations
@@ -46,18 +40,7 @@ class BootstrapAdminError(RuntimeError):
 
 @dataclass(frozen=True)
 class BootstrapResult:
-    """What one bootstrap run found and what it changed.
-
-    Attributes:
-        user_id: The administrator account, created or already present.
-        workspace_id: The workspace the administrator now administers.
-        email: The normalized address the account is stored under.
-        workspace_slug: The workspace's stable slug.
-        created_user: Whether this run created the account. False means the
-            account was already there and its password was left untouched.
-        changes: Human-readable names of the rows this run wrote, empty when
-            the run was a no-op.
-    """
+    """What one bootstrap run found and what it changed."""
 
     user_id: UUID
     workspace_id: UUID
@@ -83,8 +66,7 @@ def _admin_role(db: Session) -> Role:
     """Return the platform ``admin`` role installed by the schema baseline.
 
     Raises:
-        BootstrapAdminError: If the row is absent, which means the database was
-            never migrated rather than that a role needs creating here.
+        BootstrapAdminError: If the row is absent (the database was never migrated).
     """
     role = db.query(Role).filter(Role.name == ADMIN_ROLE_NAME).first()
     if role is None:
@@ -105,25 +87,10 @@ def bootstrap_admin(
     workspace_name: str = DEFAULT_WORKSPACE_NAME,
     force_add: bool = False,
 ) -> BootstrapResult:
-    """Create one workspace, one admin account, and the grants that link them.
+    """Create one workspace, one admin account, and the grants that link them, then commit.
 
-    Idempotent: a second run with the same email finds the account and only
-    fills in whatever is missing. It never rewrites the password, so the command
-    cannot quietly reset a live administrator's credentials, and
-    ``password_provider`` is called only on the run that actually creates the
-    account.
-
-    Args:
-        db: An open session. This function commits it.
-        email: The administrator's address; normalized before use.
-        password_provider: Called for the password only when creating.
-        display_name: Name shown in the UI for the new account.
-        workspace_slug: Slug of the workspace to create or adopt.
-        workspace_name: Name used only when the workspace is created.
-        force_add: Add an administrator even though other accounts exist.
-
-    Returns:
-        What was found and what was written.
+    Idempotent: a re-run fills in only what is missing and never rewrites the
+    password; ``password_provider`` is called only when the account is created.
 
     Raises:
         BootstrapAdminError: If the run would grant administrator access on a
@@ -142,12 +109,9 @@ def bootstrap_admin(
         .filter(UserRole.user_id == user.id, UserRole.role_id == role.id)
         .first()
     )
-    # The guard is on "would this run grant administrator access", not on
-    # "would it create a user". Gating on creation let a supplied address that
-    # collided with an ordinary account silently promote that person to platform
-    # admin on a live database — the exact outcome the refusal exists to prevent.
-    # A re-run for an account that is already an administrator is the idempotent
-    # case and passes through.
+    # Guard on "would this grant administrator access", not "would it create a
+    # user": gating on creation let an address that collided with an ordinary
+    # account silently promote that person to platform admin on a live database.
     if not force_add and platform_grant is None and db.query(User).first() is not None:
         detail = (
             "This database already has user accounts. Bootstrapping is for an "
@@ -241,8 +205,8 @@ def _prompt_password() -> str:
     """Read the password from the environment, or prompt for it twice.
 
     Raises:
-        BootstrapAdminError: If the two entries differ, or if there is no
-            terminal to prompt on and the environment carries no password.
+        BootstrapAdminError: If the two entries differ, or there is no terminal
+            and no password in the environment.
     """
     from_environment = os.getenv(PASSWORD_ENV)
     if from_environment:

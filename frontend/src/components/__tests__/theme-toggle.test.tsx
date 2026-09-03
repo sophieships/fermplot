@@ -27,7 +27,6 @@ describe('ThemeToggleButton', () => {
   it.each([
     ['system', 'light'],
     ['light', 'dark'],
-    // The step the two-state toggle never had: System was unreachable once left.
     ['dark', 'system'],
   ])('advances %s to %s', async (from, to) => {
     themeMock.theme = from;
@@ -47,8 +46,6 @@ describe('ThemeToggleButton', () => {
   });
 
   it('shows what is on screen, not the stored choice, once the setting is explicit', () => {
-    // The old icon read `theme`: with System resolving to dark it already showed a moon,
-    // so the first click stored "dark" and changed nothing visible.
     themeMock.theme = 'dark';
     themeMock.resolvedTheme = 'dark';
     const { container, unmount } = render(<ThemeToggleButton />);

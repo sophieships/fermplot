@@ -37,7 +37,6 @@ def measurement_rows_query(rows):
 
 
 def test_get_file_data_filters_by_quality():
-    """Curated data reads should honor comma-separated quality filters."""
     file_record = SimpleNamespace(
         id="file-1",
         filename="example.csv",
@@ -91,7 +90,6 @@ def test_get_file_data_filters_by_quality():
 
 
 def test_get_normalized_data_exposes_validation_flags_and_filters_quality():
-    """Normalized diagnostics should return structured flags from the authoritative layer."""
     run = SimpleNamespace(id="run-1")
     normalized_rows = [
         (
@@ -171,7 +169,6 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality():
 
 
 def test_get_normalized_data_rejects_invalid_quality_filter():
-    """Normalized diagnostics should reject legacy quality vocabulary."""
     db = MagicMock()
 
     with pytest.raises(HTTPException) as exc:

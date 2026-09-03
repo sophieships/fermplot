@@ -86,10 +86,6 @@ function companyScientistPrincipal(): Principal {
   };
 }
 
-/**
- * Seed the two localStorage entries a returning browser carries: the workspace
- * remembered for a principal, and the pointer naming which principal that was.
- */
 function rememberWorkspace(forPrincipalId: string, workspaceId: string): void {
   const entries: Record<string, string> = {
     'fermplot.workspace.last-principal': forPrincipalId,
@@ -204,8 +200,6 @@ describe('AuthProvider workspace resolution', () => {
     renderProvider();
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
-    // The remembered choice rides the first request; there is no "who am I"
-    // round trip in front of it.
     expect(authAPI.me).toHaveBeenCalledTimes(1);
     expect(authAPI.me).toHaveBeenNthCalledWith(
       1,
@@ -260,8 +254,6 @@ describe('AuthProvider workspace resolution', () => {
 
     expect(await screen.findByText('choose')).toBeInTheDocument();
     expect(authAPI.me).toHaveBeenCalledTimes(2);
-    // Only the pointer goes: the workspace the named principal chose is still
-    // theirs, and is still right when they sign back in.
     expect(localStorage.removeItem).toHaveBeenCalledWith('fermplot.workspace.last-principal');
     expect(localStorage.removeItem).not.toHaveBeenCalledWith(`fermplot.workspace.${principalId}`);
   });

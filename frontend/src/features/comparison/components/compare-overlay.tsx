@@ -34,7 +34,6 @@ echarts.use([
   CanvasRenderer,
 ]);
 
-/** The axis-pointer event ECharts emits; only the x value is of interest here. */
 interface UpdateAxisPointerEvent {
   axesInfo?: { axisDim: string; value: number }[];
 }
@@ -53,13 +52,6 @@ interface CompareOverlayProps {
   slotColor: (slot: number) => string;
 }
 
-/**
- * The cohort on one axis group.
- *
- * Colour stays the run and line style separates the metric, so the cohort strip is still
- * the legend here — which is why this chart has none of its own. The footnote names what
- * the two-axis limit left in Grid view rather than squeezing a third scale in beside them.
- */
 export function CompareOverlay({
   panels,
   xDomain,

@@ -520,10 +520,6 @@ describe('RunComparisonResponseSchema', () => {
 });
 
 describe('RunDetailSchema', () => {
-  // Exactly what `GET /api/runs/{id}` puts on the wire: the metadata bag is keyed
-  // `metadata`, because the server field carries `alias="metadata"` and FastAPI
-  // serializes by alias. Parsing a hand-written `run_metadata` shape instead is what let
-  // the Overview ship with an always-undefined metadata bag (#539).
   const wireRunWithoutMetadata = {
     id: 'run-a',
     name: 'Run A',

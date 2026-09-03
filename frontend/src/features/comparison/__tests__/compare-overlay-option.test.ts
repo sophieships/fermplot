@@ -7,13 +7,6 @@ import {
   overlayAxisGroup,
 } from '../lib/compare-overlay-option';
 
-/**
- * Overlay's builder, which is the one place on Compare where two metrics share a chart.
- *
- * The rules it has to keep are the ones colour cannot express here: colour is the *run*,
- * so the metric is line style, and there are exactly two line styles — which is why the
- * axis group is capped at two metrics and the rest are named in a footnote instead.
- */
 function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
   const points: [number, number | null][] = overrides.points ?? [
     [0, 1],
@@ -60,15 +53,12 @@ function optionFor(panels: CohortPanel[]) {
   });
 }
 
-/** The run series only — the event series is chrome and carries no cohort data. */
 function runSeriesOf(option: ReturnType<typeof optionFor>) {
   const series = Array.isArray(option.series) ? option.series : [];
   return series.filter((entry) => !String(entry.name ?? '').startsWith('__fermplot'));
 }
 
 describe('overlayAxisGroup', () => {
-  // The reading Overlay exists for — "did this rise while that fell" — is only a question
-  // against a common scale.
   it('puts two metrics of one unit on one axis', () => {
     const { axes, leftBehind } = overlayAxisGroup([
       panel(),
@@ -89,8 +79,6 @@ describe('overlayAxisGroup', () => {
     expect(axes.map((group) => group.map((entry) => entry.code))).toEqual([['titer'], ['ph']]);
   });
 
-  // A third metric would have to reuse a line style already spoken for, and the reader
-  // would be looking at two indistinguishable curves in the same colour.
   it('takes the first two metrics and leaves the rest to the footnote', () => {
     const { axes, leftBehind } = overlayAxisGroup([
       panel(),
@@ -121,7 +109,6 @@ describe('buildCompareOverlayOption', () => {
     ]);
   });
 
-  // Line style separates the metric, because colour is spoken for.
   it('dashes the second metric and leaves the first solid', () => {
     const option = optionFor([panel(), panel({ code: 'dcw', name: 'Dry Cell Weight' })]);
     const [first, second] = runSeriesOf(option);
@@ -130,16 +117,12 @@ describe('buildCompareOverlayOption', () => {
     expect(second.lineStyle?.type).toEqual([3, 2.5]);
   });
 
-  // A reused colour slot has its own longer dash, which the chip states; it must survive
-  // being on the first metric, where the metric dash is absent.
   it('keeps a reused slot’s dash on the first metric', () => {
     const option = optionFor([panel({ series: [runSeries({ slot: 8, dashed: true })] })]);
 
     expect(runSeriesOf(option)[0].lineStyle?.type).toEqual([6, 3]);
   });
 
-  // A line needs two points: a one-reading run drew a zero-length line, and with symbols
-  // off that is nothing at all — the run was in the strip and the table but not the chart.
   it('shows a symbol for a series with a single plottable point', () => {
     const option = optionFor([panel({ series: [runSeries({ points: [[6, 3]] })] })]);
 

@@ -86,7 +86,6 @@ describe('QualityBadge', () => {
 
     const meta = QUALITY_META[quality];
     expect(screen.getByText(meta.label)).toBeInTheDocument();
-    // The glyph is decorative: the label, not the colour or the mark, carries the meaning.
     expect(container.querySelector('[aria-hidden="true"]')).toHaveTextContent(meta.glyph);
   });
 });

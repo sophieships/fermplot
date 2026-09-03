@@ -92,7 +92,7 @@ Use these checks from the documented working directory:
 cd backend && uv run pytest tests/test_runs_api.py
 cd frontend && bun run test:run -- src/lib/validation/__tests__/runs.schema.test.ts
 cd frontend && bun run test:run -- src/lib/api/endpoints/__tests__/runs.test.ts
-cd frontend && bun run test:run -- src/features/comparison/__tests__/comparison-view.test.tsx
+cd frontend && bun run test:run -- src/features/comparison/__tests__/compare-view.test.tsx
 ```
 
 Broader PR validation should also run the repository's backend and frontend check
@@ -161,7 +161,7 @@ work must satisfy, **not** current behavior. The Contract Summary above still
 describes what ships today: an event-anchored request retains points that lack
 `ts_utc` by falling back to persisted run-relative `time_hours` and emitting
 `missing_absolute_timestamps`. That per-point fallback is what this amendment
-removes, and it removes it only when `#638` lands.
+removes, and it removes it only when `#638` is merged.
 
 - An aligned series has exactly one coordinate frame. Every point in it is
   expressed in the same frame — anchor-relative, run-relative, or absolute — and

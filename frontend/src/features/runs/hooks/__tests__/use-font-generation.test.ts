@@ -9,8 +9,6 @@ vi.mock('../../lib/metric-column-width', async (importOriginal) => ({
   clearMetricColumnWidthCache: vi.fn(),
 }));
 
-/** A stand-in for `document.fonts`: `ready` resolves when the test says, and `loadingdone`
- * fires when the test says. The test DOM has no FontFaceSet of its own. */
 function installFonts() {
   let resolveReady: () => void = () => {};
   const ready = new Promise<void>((resolve) => {
@@ -54,7 +52,6 @@ describe('useFontGeneration', () => {
     expect(clearMetricColumnWidthCache).not.toHaveBeenCalled();
   });
 
-  // A face arriving later was not the face the cache was measured against.
   it('empties the width cache and advances when more fonts finish loading', async () => {
     const { fonts, resolveReady } = installFonts();
     const { result } = renderHook(() => useFontGeneration());

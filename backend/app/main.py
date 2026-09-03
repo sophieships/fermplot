@@ -61,10 +61,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Warm slow first uses, and refuse a mail configuration that would fail later.
 
     Raises:
-        RuntimeError: If ``EMAIL_BACKEND`` names no known backend. The first
-            send runs as a background task after a 202 has gone out, so a typo
-            found there loses the notification with no one watching; here it
-            stops the process with the variable named.
+        RuntimeError: If ``EMAIL_BACKEND`` names no known backend. The first send runs
+            as a background task after a 202, where a typo would lose the notification
+            silently.
     """
     email_backend()
     warm_password_hasher()
@@ -90,19 +89,13 @@ def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSON
             "detail": "Rate limit exceeded",
             "limit": exc.detail,
         },
-        headers={"Retry-After": "60"},  # Suggest retry after 60 seconds
+        headers={"Retry-After": "60"},
     )
 
 
-# Pydantic reports the rejected value back to the sender. For a password that
-# means the plaintext leaves the server in an HTTP body and lands wherever
-# bodies land — proxy error capture, HAR files, frontend error reporting.
-#
-# Matched as substrings, not exact names: the request schemas refuse unknown
-# keys, so a client that posts `confirm_password` alongside `password` gets a
-# 422 that quotes the confirmation field — a value identical to the password.
-# `password` and `password_hash` are the only names anywhere in the schema and
-# model surface that contain any of these, so nothing legitimate is masked.
+# Pydantic echoes the rejected value to the sender, so a password in a 422 body would
+# leave the server. Matched as substrings: a client that posts `confirm_password` beside
+# `password` gets a 422 quoting the confirmation field, whose value is the password.
 SECRET_FIELD_NEEDLES = ("password", "passwd", "pwd", "secret", "credential")
 
 
@@ -118,17 +111,10 @@ REDACTED = "<redacted>"
 def _redacted_input(value: object, *, whole_body: bool) -> object:
     """Return a rejected input with any secret masked.
 
-    A *model*-level validator reports ``loc == ("body",)`` and hands back the
-    entire request body, so the field path alone does not say whether a secret is
-    in there. Mappings are masked by key. A whole body that arrived as a raw
-    string — a form-encoded sign-in post, say — has no key structure to mask and
-    can contain anything, so it goes entirely; a string one level down is an
-    ordinary field value and is kept, because that is what makes a 422
-    actionable.
-
-    A non-finite float becomes its text form. JSON has no literal for infinity
-    or NaN, so echoing the number itself would fail serialization and turn the
-    422 into a 500 -- the same failure the finiteness rules exist to stop (#649).
+    A model-level validator reports ``loc == ("body",)`` with the whole body, so
+    mappings are masked by key and a whole-body raw string is dropped entirely. A
+    non-finite float becomes its text form: JSON has no literal for it, and echoing it
+    would turn the 422 into a 500 (#649).
     """
     if isinstance(value, float) and not math.isfinite(value):
         return repr(value)
@@ -194,7 +180,6 @@ def _curation_error_handler(request: Request, exc: CurationError) -> JSONRespons
     return JSONResponse(status_code=status_code, content={"detail": str(exc)})
 
 
-# Rate limiting
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
 app.add_exception_handler(RequestValidationError, _validation_error_handler)
@@ -202,13 +187,11 @@ app.add_exception_handler(CurationError, _curation_error_handler)
 if performance_timing_enabled():
     app.add_middleware(PerformanceTimingMiddleware)
 app.add_middleware(AuditContextMiddleware)
-# Added before CORS so CORS stays outermost: a preflight OPTIONS is answered by
-# CORSMiddleware and never reaches this check, and a refused POST still carries
-# CORS headers on its 403.
+# Added before CORS so CORS stays outermost: the preflight OPTIONS is answered by
+# CORSMiddleware, and a refused POST still carries CORS headers on its 403.
 app.add_middleware(TrustedOriginMiddleware)
 
-# CORS for frontend (configurable via env). The same list is the CSRF check's
-# trusted set, so both read it through one parser.
+# The same list is the CSRF check's trusted set (app.core.origins).
 cors_origins = allowed_origins()
 env = os.getenv("ENV", "production")
 

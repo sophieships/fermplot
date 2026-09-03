@@ -1,18 +1,7 @@
-r"""Create the ``Demo Lab`` workspace and admit an operator account to it.
+"""Create the ``Demo Lab`` workspace and admit an operator account to it, from inside the container.
 
-The database half of demo seeding, and the only half that has to run inside the
-backend container: there is no workspace-create endpoint, so the row and the
-membership are written directly, exactly as ``bootstrap_admin`` writes the
-default workspace. The corpus itself is uploaded over HTTP by
-``app.db.seed_demo_corpus``, which calls this module over ``ssh`` and never
-touches the database.
-
-Run it on its own only when the upload half is being re-run separately, from
-the deploy directory on the host::
-
-    docker compose --env-file .env.prod -f docker-compose.base.yml \\
-        -f docker-compose.prod.yml exec -T backend \\
-        python -m app.db.ensure_demo_workspace --email you@example.com
+``app.db.seed_demo_corpus`` calls this over ``ssh``; there is no
+workspace-create endpoint.
 """
 
 from __future__ import annotations
@@ -40,16 +29,7 @@ class DemoWorkspaceError(RuntimeError):
 
 @dataclass(frozen=True)
 class DemoWorkspaceResult:
-    """What one run found and what it changed.
-
-    Attributes:
-        workspace_id: The demo workspace, created or already present.
-        workspace_slug: The workspace's stable slug.
-        user_id: The account that now administers it.
-        email: The normalized address that account is stored under.
-        changes: Human-readable names of the rows this run wrote, empty when
-            the run was a no-op.
-    """
+    """What one run found and what it changed."""
 
     workspace_id: UUID
     workspace_slug: str
@@ -74,8 +54,7 @@ def _admin_role(db: Session) -> Role:
     """Return the ``admin`` role row installed by the schema baseline.
 
     Raises:
-        DemoWorkspaceError: If the row is absent, which means the database was
-            never migrated rather than that a role needs creating here.
+        DemoWorkspaceError: If the row is absent (the database was never migrated).
     """
     role = db.query(Role).filter(Role.name == ADMIN_ROLE_NAME).first()
     if role is None:
@@ -87,13 +66,10 @@ def _admin_role(db: Session) -> Role:
 
 
 def _operator_account(db: Session, email: str) -> User:
-    """Return the account the demo workspace will be granted to.
+    """Return the account the demo workspace will be granted to; never creates or revives one.
 
     Raises:
         DemoWorkspaceError: If no such account exists, or it is deactivated.
-            This command grants access; it never creates or revives an account,
-            so a typo must fail loudly instead of seeding a workspace nobody
-            can reach.
     """
     user = db.query(User).filter(User.email == email).first()
     if user is None:
@@ -113,20 +89,10 @@ def ensure_demo_workspace(
     workspace_slug: str = DEMO_WORKSPACE_SLUG,
     workspace_name: str = DEMO_WORKSPACE_NAME,
 ) -> DemoWorkspaceResult:
-    """Create the demo workspace and make one existing account its administrator.
+    """Create the demo workspace, make one existing account its administrator, and commit.
 
-    Idempotent: a second run finds the workspace and the membership and writes
-    nothing. It reactivates or re-grants a membership that was demoted, so a
-    half-applied earlier run can be repaired by re-running.
-
-    Args:
-        db: An open session. This function commits it.
-        email: Address of the account to admit; normalized before use.
-        workspace_slug: Slug of the workspace to create or adopt.
-        workspace_name: Name used only when the workspace is created.
-
-    Returns:
-        What was found and what was written.
+    Idempotent: a re-run writes nothing, except to reactivate or re-grant a
+    demoted membership.
 
     Raises:
         DemoWorkspaceError: If the address is unusable, the account is missing
@@ -145,9 +111,8 @@ def ensure_demo_workspace(
         db.flush()
         changes.append(f"workspace {workspace_slug}")
     elif workspace.status != ACTIVE_STATUS:
-        # An archived or quarantined workspace is invisible to every read path,
-        # so uploads would land somewhere the demo can never show. Reactivating
-        # it here would silently undo whoever archived it.
+        # An archived or quarantined workspace is invisible to every read path;
+        # reactivating it here would silently undo whoever archived it.
         raise DemoWorkspaceError(
             f"Workspace {workspace_slug!r} exists with status {workspace.status!r}. "
             "Reactivate it deliberately, or seed under a different --workspace-slug."
@@ -190,8 +155,7 @@ def _resolve_email(explicit: str | None) -> str:
     """Resolve the operator address from the flag, the environment, or a prompt.
 
     Raises:
-        DemoWorkspaceError: If nothing supplies an address and there is no
-            terminal to prompt on.
+        DemoWorkspaceError: If nothing supplies an address and there is no terminal.
     """
     if explicit:
         return explicit

@@ -4,8 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { RunsNoMatches } from '../runs-empty-state';
 import { RunsOnboarding } from '../runs-onboarding';
 
-// The two empty states answer different questions, and the split is the point: an empty
-// workspace has nothing to filter, and a filtered-to-nothing list has nothing to upload.
 describe('RunsOnboarding', () => {
   it('offers exactly one way out: the upload page', () => {
     render(<RunsOnboarding />);
@@ -42,8 +40,6 @@ describe('RunsNoMatches', () => {
     expect(onClearFilters).toHaveBeenCalledTimes(1);
   });
 
-  // A dead end that says only "nothing found" leaves the reader guessing which of five
-  // chips to loosen; naming the nearest thing the workspace does hold points at one.
   it('names the nearest match when the list can find one', () => {
     render(
       <RunsNoMatches

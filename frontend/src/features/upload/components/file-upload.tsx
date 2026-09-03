@@ -16,13 +16,7 @@ import {
 } from '@/lib/validation/file-upload.schema';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
 
-/**
- * The file picker's id.
- *
- * Exported because the page header's "Upload files" action is a `<label>` for this input:
- * the button that actually starts an upload lives at the bottom of this form, behind a
- * file selection, so the screen's one primary action is the thing that gets you there.
- */
+/** Exported: the page header's "Upload files" action is a `<label>` for this input. */
 export const FILE_BROWSE_INPUT_ID = 'file-browse-input';
 
 const FILE_KINDS: { value: FileKind; label: string }[] = [
@@ -55,9 +49,7 @@ const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'dead_letter', 'su
 const INITIAL_POLL_DELAY_MS = 1000;
 const MAX_POLL_DELAY_MS = 5000;
 
-// A time range is a plain array on the wire, not a pair — see file-upload.schema.ts for
-// why. A malformed one should cost this row of the summary, not blank the success panel
-// after an upload that landed.
+// A time range is a plain array on the wire (see file-upload.schema.ts); a malformed one drops this row, not the success panel.
 function formatTimeRange(range: number[]): string {
   if (range.length < 2) {
     return 'unavailable';
@@ -166,7 +158,6 @@ export default function FileUpload({
     };
   }, [acceptedUpload, scopeKey]);
 
-  // Fetch default timezone from server settings
   useEffect(() => {
     let cancelled = false;
 
@@ -181,8 +172,7 @@ export default function FileUpload({
       } catch (error: unknown) {
         logError(error, { operation: 'fetchDefaultTimezone' });
         if (cancelled) return;
-        // UTC is a valid choice, but it is not a safe implicit fallback. Clearing the
-        // field makes the user choose it (or another timezone) before upload can proceed.
+        // UTC is not a safe implicit fallback: clearing the field makes the user choose before upload.
         setSelectedTimezone('');
         setTimezoneStatus('error');
       }
@@ -327,8 +317,7 @@ export default function FileUpload({
         onDragLeave={handleDragLeave}
         className={`rounded-md border-2 border-dashed p-8 text-center transition-colors duration-200 ease-in-out ${dropZoneClasses}`}
       >
-        {/* sr-only, not hidden: `display: none` takes the input out of the tab order, so
-            the label that used to be the only affordance had no keyboard path behind it. */}
+        {/* sr-only, not hidden: `display: none` removes the input from the tab order. */}
         <input
           type="file"
           multiple
@@ -339,8 +328,6 @@ export default function FileUpload({
         <p className="text-muted-foreground">
           {isDragOver ? 'Release to drop files' : 'Drag and drop a file here'}
         </p>
-        {/* A real button, not a line of blue text: the only affordance on the page was
-            styled as prose and read as a caption. */}
         <label
           htmlFor={FILE_BROWSE_INPUT_ID}
           className="bg-primary text-primary-foreground hover:bg-primary/90 focus-within:ring-ring mt-3 inline-flex h-9 cursor-pointer items-center justify-center rounded-md px-4 text-sm font-medium shadow-xs transition-colors focus-within:ring-2 focus-within:ring-offset-2"
@@ -440,8 +427,7 @@ export default function FileUpload({
               <Alert
                 id="timezone-status"
                 variant="warning"
-                // Kept assertive: this fires while the user is mid-form, and the select it
-                // describes cannot be used correctly until it is read.
+                // assertive: this fires mid-form, and the select it describes cannot be used correctly until read.
                 role="alert"
                 className="mt-2 px-3 py-2 text-xs"
               >
