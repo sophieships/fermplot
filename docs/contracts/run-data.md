@@ -365,3 +365,12 @@ increment, while the response is served as immutable for a year.
 - This is a general rule, not a two-field patch: any future field added to a
   revision-addressed response must either be owned by that revision counter or
   be moved out of the immutable body.
+
+## Value-fidelity oracle amendment (2026-09-02)
+
+[`fixtures/value-fidelity/`](fixtures/value-fidelity/) is the canonical
+value-fidelity oracle from CSV source cells through raw, normalized, and curated
+storage to run-data and comparison responses. Regeneration must run the committed
+script through the real upload and ingestion pipeline against an explicitly
+selected test database. A change to `expected.json` is permitted only when the
+commit message cites the dated contract amendment that requires the new values.
