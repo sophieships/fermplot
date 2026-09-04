@@ -278,6 +278,8 @@ export const RunComparisonSeriesSchema = z
     variable_display_name: z.string().min(1),
     unit: z.string().min(1).nullable().optional(),
     points: z.array(RunComparisonPointSchema),
+    median_interval_hours: z.number().finite().positive().nullable(),
+    gap_after: z.array(z.boolean()),
     point_count: z.number().int().nonnegative(),
     // Optional: servers predating per-variable downsampling send none.
     original_point_count: z.number().int().nonnegative().optional(),
@@ -289,6 +291,13 @@ export const RunComparisonSeriesSchema = z
         code: z.ZodIssueCode.custom,
         path: ['point_count'],
         message: `point_count (${series.point_count}) must match points length (${series.points.length})`,
+      });
+    }
+    if (series.gap_after.length !== series.points.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['gap_after'],
+        message: `Length (${series.gap_after.length}) must match points length (${series.points.length})`,
       });
     }
 
@@ -429,6 +438,8 @@ export const RunDataVariableSchema = z
     unit: z.string().min(1).nullable().optional(),
     times: z.array(z.number()),
     values: z.array(z.number().nullable()),
+    median_interval_hours: z.number().finite().positive().nullable(),
+    gap_after: z.array(z.boolean()),
     // Optional for the same reason as `RunComparisonSeriesSchema.original_point_count`.
     original_point_count: z.number().int().nonnegative().optional(),
     downsampled: z.boolean().optional(),
@@ -439,6 +450,13 @@ export const RunDataVariableSchema = z
         code: z.ZodIssueCode.custom,
         path: ['values'],
         message: `Length (${variable.values.length}) must match times length (${variable.times.length})`,
+      });
+    }
+    if (variable.times.length !== variable.gap_after.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['gap_after'],
+        message: `Length (${variable.gap_after.length}) must match times length (${variable.times.length})`,
       });
     }
     variable.times.forEach((time, idx) => {

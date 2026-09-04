@@ -66,6 +66,24 @@ def make_mock_request():
     return MagicMock(spec=Request)
 
 
+def _run_data_variable(**fields) -> RunDataVariable:
+    times = fields.get("times", [])
+    return RunDataVariable(
+        median_interval_hours=None,
+        gap_after=[False] * len(times),
+        **fields,
+    )
+
+
+def _run_comparison_series(**fields) -> RunComparisonSeries:
+    points = fields.get("points", [])
+    return RunComparisonSeries(
+        median_interval_hours=None,
+        gap_after=[False] * len(points),
+        **fields,
+    )
+
+
 class TestAuthMode:
     """Tests for AuthMode enum and get_auth_mode function."""
 
@@ -255,7 +273,7 @@ class TestRunSchemas:
             data_revision=0,
             unified_time=[0.0, 1.0, 2.0],
             variables=[
-                RunDataVariable(
+                _run_data_variable(
                     variable_name="OD600",
                     variable_display_name="OD600",
                     times=[0.0, 1.0, 2.0],
@@ -281,7 +299,7 @@ class TestRunSchemas:
             data_revision=0,
             unified_time=[0.0, 2.0],
             variables=[
-                RunDataVariable(
+                _run_data_variable(
                     variable_name="OD600",
                     variable_display_name="OD600",
                     times=[0.0, 2.0],
@@ -300,7 +318,7 @@ class TestRunSchemas:
 
     def test_run_data_variable_rejects_untruthful_downsample_flag(self):
         with pytest.raises(ValidationError, match="downsampled must reflect"):
-            RunDataVariable(
+            _run_data_variable(
                 variable_name="OD600",
                 variable_display_name="OD600",
                 times=[0.0, 1.0],
@@ -311,7 +329,7 @@ class TestRunSchemas:
 
     def test_run_data_variable_rejects_original_count_below_returned(self):
         with pytest.raises(ValidationError, match="original_point_count cannot be smaller"):
-            RunDataVariable(
+            _run_data_variable(
                 variable_name="OD600",
                 variable_display_name="OD600",
                 times=[0.0, 1.0],
@@ -327,7 +345,7 @@ class TestRunSchemas:
                 data_revision=0,
                 unified_time=[0.0, 2.0],
                 variables=[
-                    RunDataVariable(
+                    _run_data_variable(
                         variable_name="OD600",
                         variable_display_name="OD600",
                         times=[0.0, 2.0],
@@ -341,7 +359,7 @@ class TestRunSchemas:
 
     def test_run_data_variable_rejects_mismatched_series_lengths(self):
         with pytest.raises(ValidationError, match="times and values"):
-            RunDataVariable(
+            _run_data_variable(
                 variable_name="OD600",
                 variable_display_name="OD600",
                 times=[0.0, 1.0],
@@ -351,7 +369,7 @@ class TestRunSchemas:
 
     def test_run_data_variable_rejects_unsorted_times(self):
         with pytest.raises(ValidationError, match="times must be sorted"):
-            RunDataVariable(
+            _run_data_variable(
                 variable_name="OD600",
                 variable_display_name="OD600",
                 times=[1.0, 0.0],
@@ -363,7 +381,7 @@ class TestRunSchemas:
     def test_run_data_variable_rejects_non_finite_values(self, bad):
         """Starlette's `allow_nan=False` turns an infinity at the encoder into a bare 500 (#649)."""
         with pytest.raises(ValidationError, match="finite"):
-            RunDataVariable(
+            _run_data_variable(
                 variable_name="OD600",
                 variable_display_name="OD600",
                 times=[0.0, 1.0],
@@ -374,7 +392,7 @@ class TestRunSchemas:
     @pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
     def test_run_data_variable_rejects_non_finite_times(self, bad):
         with pytest.raises(ValidationError, match="finite"):
-            RunDataVariable(
+            _run_data_variable(
                 variable_name="OD600",
                 variable_display_name="OD600",
                 times=[0.0, bad],
@@ -405,7 +423,7 @@ class TestRunSchemas:
                 data_revision=0,
                 unified_time=[0.0, 1.0],
                 variables=[
-                    RunDataVariable(
+                    _run_data_variable(
                         variable_name="OD600",
                         variable_display_name="OD600",
                         times=[0.0, 2.0],
@@ -518,7 +536,7 @@ class TestRunSchemas:
 
     def test_run_comparison_series_validates_point_count_and_sorting(self):
         with pytest.raises(ValidationError, match="point_count"):
-            RunComparisonSeries(
+            _run_comparison_series(
                 run_id=RUN_A_ID,
                 variable_name="OD600",
                 variable_display_name="OD600",
@@ -534,7 +552,7 @@ class TestRunSchemas:
             )
 
         with pytest.raises(ValidationError, match="sorted"):
-            RunComparisonSeries(
+            _run_comparison_series(
                 run_id=RUN_A_ID,
                 variable_name="OD600",
                 variable_display_name="OD600",
@@ -555,7 +573,7 @@ class TestRunSchemas:
             )
 
     def test_run_comparison_series_reports_pre_decimation_count(self):
-        series = RunComparisonSeries(
+        series = _run_comparison_series(
             run_id=RUN_A_ID,
             variable_name="OD600",
             variable_display_name="OD600",
@@ -569,7 +587,7 @@ class TestRunSchemas:
         assert series.original_point_count == 900
 
         with pytest.raises(ValidationError, match="original_point_count cannot be smaller"):
-            RunComparisonSeries(
+            _run_comparison_series(
                 run_id=RUN_A_ID,
                 variable_name="OD600",
                 variable_display_name="OD600",

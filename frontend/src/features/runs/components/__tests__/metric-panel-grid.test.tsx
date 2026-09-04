@@ -1,14 +1,52 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ throwFor: new Set<string>() }));
+const state = vi.hoisted(() => ({
+  throwFor: new Set<string>(),
+  cursorHours: 50,
+  nearestCalls: [] as unknown[][],
+}));
+
+vi.mock('@/lib/temporal-nearest', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/temporal-nearest')>();
+  return {
+    ...actual,
+    nearestTemporalObservation: <T,>(
+      observations: readonly T[],
+      cursorHours: number,
+      toleranceHours: number,
+      hoursOf: (observation: T) => number
+    ) => {
+      state.nearestCalls.push([observations, cursorHours, toleranceHours, hoursOf]);
+      return actual.nearestTemporalObservation(
+        observations,
+        cursorHours,
+        toleranceHours,
+        hoursOf
+      );
+    },
+  };
+});
 
 // The real panel mounts ECharts on a canvas happy-dom cannot paint.
 vi.mock('@/components/charts/metric-panel', () => ({
-  MetricPanel: ({ chart }: { chart: { metricName: string } }) => {
+  MetricPanel: ({
+    chart,
+    onCursorChange,
+  }: {
+    chart: { metricName: string };
+    onCursorChange?: (hours: number | null) => void;
+  }) => {
     if (state.throwFor.has(chart.metricName)) throw new Error('Chart engine failed');
-    return <div data-testid="metric-panel" data-metric={chart.metricName} />;
+    return (
+      <button
+        type="button"
+        data-testid="metric-panel"
+        data-metric={chart.metricName}
+        onClick={() => onCursorChange?.(state.cursorHours)}
+      />
+    );
   },
 }));
 
@@ -17,15 +55,19 @@ import { MetricPanelGrid, type MetricPanelSpec } from '../metric-panel-grid';
 import { MetricTableSheet } from '../metric-table-sheet';
 
 function panel(name: string, overrides: Partial<MetricPanelSpec> = {}): MetricPanelSpec {
+  const points: [number, number | null][] = overrides.points ?? [
+    [0, 1],
+    [6, 2],
+  ];
   return {
     code: name.toLowerCase(),
     name,
     unit: 'g/L',
-    points: [
-      [0, 1],
-      [6, 2],
-    ],
+    points,
+    chartPoints: overrides.chartPoints ?? points,
+    gapSpans: [],
     assayPoints: [],
+    toleranceHours: 3,
     footnote: 'showing 2 points',
     ...overrides,
   };
@@ -50,6 +92,8 @@ function renderGrid(panels: MetricPanelSpec[]) {
 
 beforeEach(() => {
   state.throwFor = new Set();
+  state.cursorHours = 50;
+  state.nearestCalls = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -150,8 +194,26 @@ describe('MetricHoverCard', () => {
 
   it('gives each flagged reading its own quality, not the first one’s', () => {
     renderCard([
-      { code: 'ph', name: 'Acidity', unit: null, value: 7, slot: 0, quality: 'suspect' },
-      { code: 'titer', name: 'Titer', unit: 'g/L', value: 2, slot: 1, quality: 'bad' },
+      {
+        code: 'ph',
+        name: 'Acidity',
+        unit: null,
+        value: 7,
+        observationHours: 6,
+        nearby: true,
+        slot: 0,
+        quality: 'suspect',
+      },
+      {
+        code: 'titer',
+        name: 'Titer',
+        unit: 'g/L',
+        value: 2,
+        observationHours: 6,
+        nearby: true,
+        slot: 1,
+        quality: 'bad',
+      },
     ]);
 
     const footer = screen.getByTestId('metric-hover-card').lastElementChild;
@@ -161,13 +223,33 @@ describe('MetricHoverCard', () => {
   });
 
   it('says nothing about quality when nothing is flagged', () => {
-    renderCard([{ code: 'ph', name: 'Acidity', unit: null, value: 7, slot: 0 }]);
+    renderCard([
+      {
+        code: 'ph',
+        name: 'Acidity',
+        unit: null,
+        value: 7,
+        observationHours: 6,
+        nearby: true,
+        slot: 0,
+      },
+    ]);
 
     expect(screen.queryByText(/flagged by a quality rule/)).not.toBeInTheDocument();
   });
 
   it('prints the unit beside every value by default', () => {
-    renderCard([{ code: 'titer', name: 'Titer', unit: 'g/L', value: 1.427, slot: 0 }]);
+    renderCard([
+      {
+        code: 'titer',
+        name: 'Titer',
+        unit: 'g/L',
+        value: 1.427,
+        observationHours: 6,
+        nearby: true,
+        slot: 0,
+      },
+    ]);
 
     expect(screen.getByTestId('metric-hover-card')).toHaveTextContent('g/L');
   });
@@ -175,8 +257,24 @@ describe('MetricHoverCard', () => {
   it('drops the row units when the card carries the unit in its subtitle', () => {
     renderCard(
       [
-        { code: 'a', name: 'run_a', unit: 'g/L', value: 1.427, slot: 0 },
-        { code: 'b', name: 'run_b', unit: 'g/L', value: 2.1, slot: 1 },
+        {
+          code: 'a',
+          name: 'run_a',
+          unit: 'g/L',
+          value: 1.427,
+          observationHours: 6,
+          nearby: true,
+          slot: 0,
+        },
+        {
+          code: 'b',
+          name: 'run_b',
+          unit: 'g/L',
+          value: 2.1,
+          observationHours: 6,
+          nearby: true,
+          slot: 1,
+        },
       ],
       { showRowUnits: false, subtitle: 'Product Concentration g/L' }
     );
@@ -185,6 +283,47 @@ describe('MetricHoverCard', () => {
     for (const row of ['1.427', '2.1']) {
       expect(screen.getByText(row).textContent).toBe(row);
     }
+  });
+
+  it('keeps the unit and appends the observation time in the value row', async () => {
+    const user = userEvent.setup();
+    renderGrid([
+      panel('Titer', {
+        points: [
+          [48, 4.2],
+          [54, 5.1],
+        ],
+      }),
+    ]);
+
+    fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
+    await user.click(screen.getByTestId('metric-panel'));
+
+    expect(screen.getByTestId('hover-row-value-titer')).toHaveTextContent('4.2 g/L @ 48.0 h');
+  });
+
+  it('resolves sibling decimated series at their own kept timestamps', async () => {
+    const user = userEvent.setup();
+    renderGrid([
+      panel('Titer', { points: [[50, 4.2]], toleranceHours: 10 }),
+      panel('Acidity', { points: [[56, 6.9]], toleranceHours: 10 }),
+    ]);
+
+    fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
+    await user.click(screen.getAllByTestId('metric-panel')[0]);
+
+    expect(screen.getByTestId('hover-row-value-titer')).toHaveTextContent('4.2 g/L');
+    expect(screen.getByTestId('hover-row-value-acidity')).toHaveTextContent('6.9 g/L @ 56.0 h');
+  });
+
+  it('passes the memoised panel tolerance into the linear nearest search', async () => {
+    const user = userEvent.setup();
+    renderGrid([panel('Titer', { points: [[48, 4.2]], toleranceHours: 2.75 })]);
+
+    fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
+    await user.click(screen.getByTestId('metric-panel'));
+
+    expect(state.nearestCalls).toContainEqual([[[48, 4.2]], 50, 2.75, expect.any(Function)]);
   });
 });
 

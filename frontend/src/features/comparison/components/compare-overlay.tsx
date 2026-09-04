@@ -14,7 +14,7 @@ import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
-import { type CohortPanel, sampleAtHours } from '@/features/comparison/lib/compare-cohort';
+import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import {
   buildCompareOverlayOption,
   OVERLAY_CHART_HEIGHT_PX,
@@ -23,6 +23,7 @@ import {
 import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
 import { useChartTheme } from '@/lib/chart-theme';
 import { formatUnitSymbol } from '@/lib/units';
+import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 
 echarts.use([
   TooltipComponent,
@@ -102,14 +103,22 @@ export function CompareOverlay({
       ? []
       : plotted.flatMap((panel) =>
           panel.series.map((entry): MetricHoverRow => {
-            const sample = sampleAtHours(entry.samples, cursorHours);
+            const match = nearestTemporalObservation(
+              entry.samples,
+              cursorHours,
+              entry.toleranceHours,
+              (sample) => sample.hours
+            );
+            const sample = match.observation;
             return {
               code: `${panel.code}:${entry.runId}`,
               name: `${entry.runName} · ${panel.name}`,
               unit: panel.unit,
-              value: sample?.value ?? null,
+              value: match.withinTolerance ? (sample?.value ?? null) : null,
+              observationHours: match.observationHours,
+              nearby: match.withinTolerance,
               slot: entry.slot,
-              quality: sample?.quality,
+              quality: match.withinTolerance ? sample?.quality : undefined,
             };
           })
         );

@@ -13,11 +13,11 @@ import {
   type CohortPanel,
   cohortPanelFootnote,
   cohortUnitNote,
-  sampleAtHours,
 } from '@/features/comparison/lib/compare-cohort';
 import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import { formatUnitSymbol } from '@/lib/units';
+import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 
 // Container query, not viewport. The stop is under the design's 920px content width
 // because the container is measured before the grid's own gutter comes out of it.
@@ -101,6 +101,7 @@ export function CohortPanelGrid({
           slot: entry.slot,
           dashed: entry.dashed,
           points: entry.points,
+          gapSpans: entry.gapSpans,
           assayPoints: entry.assayPoints,
         })),
         events: [],
@@ -135,14 +136,22 @@ export function CohortPanelGrid({
     hovered === null || cursorHours === null
       ? []
       : hovered.series.map((entry) => {
-          const sample = sampleAtHours(entry.samples, cursorHours);
+          const match = nearestTemporalObservation(
+            entry.samples,
+            cursorHours,
+            entry.toleranceHours,
+            (sample) => sample.hours
+          );
+          const sample = match.observation;
           return {
             code: entry.runId,
             name: entry.runName,
             unit: hovered.unit,
-            value: sample?.value ?? null,
+            value: match.withinTolerance ? (sample?.value ?? null) : null,
+            observationHours: match.observationHours,
+            nearby: match.withinTolerance,
             slot: entry.slot,
-            quality: sample?.quality,
+            quality: match.withinTolerance ? sample?.quality : undefined,
           };
         });
 

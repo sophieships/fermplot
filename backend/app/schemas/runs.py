@@ -328,6 +328,8 @@ class RunDataVariable(BaseModel):
     unit: Optional[str] = None
     times: list[FiniteFloat]
     values: list[Optional[FiniteFloat]]
+    median_interval_hours: Optional[FiniteFloat]
+    gap_after: list[bool]
     original_point_count: int
     downsampled: bool = False
 
@@ -335,6 +337,8 @@ class RunDataVariable(BaseModel):
     def _validate_series_lengths(self) -> "RunDataVariable":
         if len(self.times) != len(self.values):
             raise ValueError("times and values must have the same length")
+        if len(self.times) != len(self.gap_after):
+            raise ValueError("times and gap_after must have the same length")
         if self.times != sorted(self.times):
             raise ValueError("times must be sorted in ascending order")
         if self.original_point_count < len(self.times):
@@ -410,6 +414,8 @@ class RunComparisonSeries(BaseModel):
     variable_display_name: str
     unit: Optional[str] = None
     points: list[RunComparisonPoint]
+    median_interval_hours: Optional[FiniteFloat]
+    gap_after: list[bool]
     point_count: int
     original_point_count: int
     downsampled: bool = False
@@ -418,6 +424,8 @@ class RunComparisonSeries(BaseModel):
     def _validate_points(self) -> "RunComparisonSeries":
         if self.point_count != len(self.points):
             raise ValueError("point_count must match points length")
+        if self.point_count != len(self.gap_after):
+            raise ValueError("point_count must match gap_after length")
         if self.original_point_count < self.point_count:
             raise ValueError("original_point_count cannot be smaller than point_count")
         if self.downsampled != (self.original_point_count > self.point_count):

@@ -26,6 +26,8 @@ const runData: RunDataResponse = {
       unit: 'AU',
       times: [0, 2],
       values: [0.1, 0.8],
+      median_interval_hours: 2,
+      gap_after: [false, false],
     },
   ],
   metadata: {},
@@ -84,6 +86,8 @@ describe('run time-series chart options', () => {
           unit: 'RPM',
           times: [0, 2],
           values: [100, 200],
+          median_interval_hours: 2,
+          gap_after: [false, false],
         },
       ],
     };
@@ -99,6 +103,60 @@ describe('run time-series chart options', () => {
         variables: [{ ...runData.variables[0], times: [], values: [] }],
       })
     ).toBe(false);
+  });
+
+  it('breaks and shades a server-marked gap in the run overlay', () => {
+    const withGap: RunDataResponse = {
+      ...runData,
+      unified_time: [0, 1, 7, 8],
+      variables: [
+        {
+          ...runData.variables[0],
+          times: [0, 1, 7, 8],
+          values: [1, 2, 3, 4],
+          median_interval_hours: 1,
+          gap_after: [false, true, false, false],
+        },
+      ],
+    };
+
+    const [series] = buildRunTimeSeriesSeries(withGap, TEST_CHART_THEME, layoutFor(withGap));
+
+    expect(series).toMatchObject({
+      data: [
+        [0, 1],
+        [1, 2],
+        [7, null],
+        [7, 3],
+        [8, 4],
+      ],
+      markArea: { data: [[{ xAxis: 1 }, { xAxis: 7 }]] },
+    });
+  });
+
+  it('adds no break or span to an irregular continuous run overlay', () => {
+    const continuous: RunDataResponse = {
+      ...runData,
+      unified_time: [0, 1, 3, 6],
+      variables: [
+        {
+          ...runData.variables[0],
+          times: [0, 1, 3, 6],
+          values: [1, 2, 3, 4],
+          median_interval_hours: 1.5,
+          gap_after: [false, false, false, false],
+        },
+      ],
+    };
+
+    const [series] = buildRunTimeSeriesSeries(
+      continuous,
+      TEST_CHART_THEME,
+      layoutFor(continuous)
+    );
+
+    expect(series.data).not.toContainEqual([expect.any(Number), null]);
+    expect('markArea' in series).toBe(false);
   });
 });
 
@@ -172,8 +230,22 @@ describe('assay scatter overlay', () => {
     const twoVariableData: RunDataResponse = {
       ...runData,
       variables: [
-        { variable_name: 'OD600', variable_display_name: 'OD600', times: [0], values: [0.1] },
-        { variable_name: 'pH', variable_display_name: 'pH', times: [0], values: [7] },
+        {
+          variable_name: 'OD600',
+          variable_display_name: 'OD600',
+          times: [0],
+          values: [0.1],
+          median_interval_hours: null,
+          gap_after: [false],
+        },
+        {
+          variable_name: 'pH',
+          variable_display_name: 'pH',
+          times: [0],
+          values: [7],
+          median_interval_hours: null,
+          gap_after: [false],
+        },
       ],
     };
 
@@ -241,6 +313,8 @@ describe('axis assignment', () => {
           unit: 'AU',
           times: Array.from({ length: 60 }, (_, index) => index),
           values: Array.from({ length: 60 }, (_, index) => (index % 3 === 0 ? null : index / 10)),
+          median_interval_hours: 1,
+          gap_after: Array.from({ length: 60 }, () => false),
         },
       ],
     };

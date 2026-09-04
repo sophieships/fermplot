@@ -13,14 +13,18 @@ import type { RunEventMarker } from '@/components/charts/run-event-markers';
 import { Button } from '@/components/ui/button';
 import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
-import { valueAtHours } from '@/features/runs/lib/run-panel-data';
+import type { ChartGapSpan } from '@/lib/chart-rules';
+import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 
 export interface MetricPanelSpec {
   code: string;
   name: string;
   unit: string | null;
   points: [number, number | null][];
+  chartPoints: [number, number | null][];
+  gapSpans: ChartGapSpan[];
   assayPoints: MetricPanelAssayPoint[];
+  toleranceHours: number;
   footnote: string;
 }
 
@@ -96,7 +100,8 @@ export function MetricPanelGrid({
       panels.map((panel, slot) => ({
         metricName: panel.name,
         unit: panel.unit,
-        points: panel.points,
+        points: panel.chartPoints,
+        gapSpans: panel.gapSpans,
         assayPoints: panel.assayPoints,
         events,
         productionBand,
@@ -127,15 +132,35 @@ export function MetricPanelGrid({
     cursorHours === null
       ? []
       : panels.map((panel, slot) => {
-          const assay =
-            panel.points.length === 0 ? nearestAssay(panel.assayPoints, cursorHours) : undefined;
+          const match =
+            panel.points.length === 0
+              ? nearestTemporalObservation(
+                  panel.assayPoints,
+                  cursorHours,
+                  panel.toleranceHours,
+                  (point) => point.hours
+                )
+              : nearestTemporalObservation(
+                  panel.points,
+                  cursorHours,
+                  panel.toleranceHours,
+                  (point) => point[0]
+                );
+          const observation = match.observation;
+          const isAssay = observation !== null && 'quality' in observation;
           return {
             code: panel.code,
             name: panel.name,
             unit: panel.unit,
-            value: assay ? assay.value : valueAtHours(panel.points, cursorHours),
+            value: match.withinTolerance
+              ? isAssay
+                ? observation.value
+                : observation?.[1] ?? null
+              : null,
+            observationHours: match.observationHours,
+            nearby: match.withinTolerance,
             slot,
-            quality: assay?.quality,
+            quality: match.withinTolerance && isAssay ? observation.quality : undefined,
           };
         });
 
@@ -204,20 +229,4 @@ export function MetricPanelGrid({
       </div>
     </div>
   );
-}
-
-function nearestAssay(
-  points: readonly MetricPanelAssayPoint[],
-  hours: number
-): MetricPanelAssayPoint | undefined {
-  let best: MetricPanelAssayPoint | undefined;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const point of points) {
-    const distance = Math.abs(point.hours - hours);
-    if (distance < bestDistance) {
-      best = point;
-      bestDistance = distance;
-    }
-  }
-  return best;
 }

@@ -5,6 +5,17 @@ function ramp(count: number, start: number, step: number): RunDataVariable['valu
   return Array.from({ length: count }, (_, idx) => start + idx * step);
 }
 
+/** Hourly cadence with no gaps: the server's cadence fields for a synthetic fixture. */
+function continuous(
+  variable: Omit<RunDataVariable, 'median_interval_hours' | 'gap_after'>
+): RunDataVariable {
+  return {
+    ...variable,
+    median_interval_hours: 1,
+    gap_after: variable.times.map(() => false),
+  };
+}
+
 function hours(count: number): number[] {
   return Array.from({ length: count }, (_, idx) => idx);
 }
@@ -43,7 +54,7 @@ export const fourUnitRun: RunDataResponse = {
       times: [0, 1, 2, 3],
       values: [37, 37.1, 37, 36.9],
     },
-  ],
+  ].map(continuous),
   metadata: {},
 };
 
@@ -68,7 +79,7 @@ export const singleUnitRun: RunDataResponse = {
       times: [0, 1, 2, 3],
       values: [0.1, 0.5, 1.4, 2.0],
     },
-  ],
+  ].map(continuous),
   metadata: {},
 };
 
@@ -121,7 +132,7 @@ export const sixUnitRun: RunDataResponse = {
       times: [0, 1, 2],
       values: [200, 400, 600],
     },
-  ],
+  ].map(continuous),
   metadata: {},
 };
 
@@ -138,7 +149,7 @@ export const narrowBandRun: RunDataResponse = {
       times: [0, 1, 2, 3],
       values: [0.2, 0.5, 0.7, 0.9],
     },
-  ],
+  ].map(continuous),
   metadata: {},
 };
 

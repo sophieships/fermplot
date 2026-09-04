@@ -53,6 +53,7 @@ export function useCompareExports({
                 slot: entry.slot,
                 dashed: entry.dashed,
                 points: entry.points,
+                gapSpans: entry.gapSpans,
                 assayPoints: entry.assayPoints,
               })),
               events: [],

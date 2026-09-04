@@ -20,7 +20,7 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import Measurement, MeasurementType, Run
 from app.schemas.auth import Principal, WorkspaceAccess
-from app.services.downsample import downsample_series
+from app.services.downsample import downsample_series, gap_after_flags
 from app.services.retained_measurements import select_retained_measurements
 
 
@@ -63,7 +63,16 @@ def _series(draw: st.DrawFn) -> _Series:
     )
     duplicate_width = draw(st.integers(min_value=1, max_value=5))
     time_offset = draw(st.integers(min_value=-10_000, max_value=10_000))
-    times = tuple(float(time_offset + index // duplicate_width) for index in range(length))
+    base_times = [float(time_offset + index // duplicate_width) for index in range(length)]
+    if length >= 2 and draw(st.booleans()):
+        gap_index = draw(st.integers(min_value=1, max_value=length - 1))
+        gap_width = draw(st.integers(min_value=5, max_value=100))
+        times = tuple(
+            time_hours + (gap_width if index >= gap_index else 0)
+            for index, time_hours in enumerate(base_times)
+        )
+    else:
+        times = tuple(base_times)
 
     mode = draw(st.sampled_from(("repeats", "increasing", "decreasing", "single_spike")))
     baseline = draw(st.integers(min_value=-1_000_000, max_value=1_000_000))
@@ -190,11 +199,22 @@ def test_postgresql_selector_matches_python_oracle_for_generated_series(
         max_points=max_points,
     )
     retained_ids = [row.measurement_id for row in result.rows]
+    retained_gap_after = [row.gap_after for row in result.rows]
     retained_hours = [row.time_hours for row in result.rows]
     retained_sql_values = [row.value_numeric for row in result.rows]
     input_ids = set(measurement_ids)
 
+    index_by_id = {
+        measurement_id: index
+        for index, (measurement_id, _time_hours, _value) in enumerate(source_rows)
+    }
+    expected_gap_after = gap_after_flags(
+        [time_hours for _measurement_id, time_hours, _value in source_rows],
+        [index_by_id[measurement_id] for measurement_id in expected_ids],
+    )
+
     assert retained_ids == expected_ids
+    assert retained_gap_after == expected_gap_after
     assert original_count == len(source_rows)
     assert len(retained_ids) <= max_points
     assert retained_hours == sorted(retained_hours)

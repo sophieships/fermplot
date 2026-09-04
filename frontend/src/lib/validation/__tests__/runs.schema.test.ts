@@ -22,6 +22,8 @@ const baseRunData = {
       unit: 'AU',
       times: [0, 1, 2],
       values: [0.1, 0.4, 0.8],
+      median_interval_hours: 1,
+      gap_after: [false, false, false],
     },
   ],
   metadata: {},
@@ -105,6 +107,8 @@ const baseComparisonResponse = {
       ],
       point_count: 2,
       downsampled: false,
+      median_interval_hours: 2,
+      gap_after: [false, false],
     },
     {
       run_id: runBId,
@@ -121,6 +125,8 @@ const baseComparisonResponse = {
       ],
       point_count: 1,
       downsampled: false,
+      median_interval_hours: null,
+      gap_after: [false],
     },
   ],
   missing_series: [
@@ -155,6 +161,8 @@ describe('RunDataResponseSchema', () => {
             unit: 'C',
             times: [0, 2],
             values: [37, 36.8],
+            median_interval_hours: 2,
+            gap_after: [false, false],
           },
         ],
       })
@@ -172,10 +180,22 @@ describe('RunDataResponseSchema', () => {
             unit: 'AU',
             times: [0, 1],
             values: [0.1],
+            median_interval_hours: 1,
+            gap_after: [false, false],
           },
         ],
       })
     ).toThrow(/must match times length/);
+  });
+
+  it('rejects a variable without the cadence fields rather than blanking every hover row', () => {
+    const withoutCadence: Record<string, unknown> = { ...baseRunData.variables[0] };
+    delete withoutCadence.median_interval_hours;
+    delete withoutCadence.gap_after;
+
+    expect(() =>
+      RunDataResponseSchema.parse({ ...baseRunData, variables: [withoutCadence] })
+    ).toThrow();
   });
 
   it('rejects variable timestamps outside the unified run timeline', () => {
@@ -189,6 +209,8 @@ describe('RunDataResponseSchema', () => {
             unit: 'AU',
             times: [0, 3],
             values: [0.1, 1.1],
+            median_interval_hours: 3,
+            gap_after: [false, false],
           },
         ],
       })
@@ -206,6 +228,8 @@ describe('RunDataResponseSchema', () => {
             unit: 'AU',
             times: [1, 0],
             values: [0.4, 0.1],
+            median_interval_hours: 1,
+            gap_after: [false, false],
           },
         ],
       })
@@ -237,6 +261,34 @@ describe('RunDataResponseSchema', () => {
     expect(parsed.downsample_method).toBe('minmax');
     expect(parsed.variables[0].original_point_count).toBe(50_000);
     expect(parsed.variables[0].downsampled).toBe(true);
+  });
+
+  it('requires server gap flags to align with the variable timestamps', () => {
+    const parsed = RunDataResponseSchema.parse({
+      ...baseRunData,
+      variables: [
+        {
+          ...baseRunData.variables[0],
+          median_interval_hours: 1 / 60,
+          gap_after: [false, true, false],
+        },
+      ],
+    });
+
+    expect(parsed.variables[0].median_interval_hours).toBe(1 / 60);
+    expect(parsed.variables[0].gap_after).toEqual([false, true, false]);
+    expect(() =>
+      RunDataResponseSchema.parse({
+        ...baseRunData,
+        variables: [
+          {
+            ...baseRunData.variables[0],
+            median_interval_hours: 1 / 60,
+            gap_after: [false],
+          },
+        ],
+      })
+    ).toThrow(/must match times length/);
   });
 
   it('rejects a downsample_method the client cannot render', () => {

@@ -9,7 +9,7 @@ import {
   plottableMetrics,
   productionBand,
   sharedXDomain,
-  valueAtHours,
+  variableChartSeries,
   variablePoints,
 } from '../lib/run-panel-data';
 
@@ -20,6 +20,8 @@ function variable(overrides: Partial<RunDataVariable> = {}): RunDataVariable {
     unit: null,
     times: [0, 6, 12],
     values: [7.1, 7, 6.9],
+    median_interval_hours: 6,
+    gap_after: [false, false, false],
     ...overrides,
   } as RunDataVariable;
 }
@@ -89,24 +91,28 @@ describe('panelFootnote', () => {
   });
 });
 
-describe('valueAtHours', () => {
-  const points: [number, number | null][] = [
-    [0, 10],
-    [6, 20],
-    [12, 30],
-  ];
+describe('variableChartSeries', () => {
+  it('keeps stored observations separate from its null break and gap span', () => {
+    const series = variableChartSeries(
+      variable({
+        times: [0, 1, 7],
+        values: [1, 2, 3],
+        gap_after: [false, true, false],
+      })
+    );
 
-  it('takes the nearest recorded sample, never an interpolation', () => {
-    expect(valueAtHours(points, 6.4)).toBe(20);
-    expect(valueAtHours(points, 11)).toBe(30);
-  });
-
-  it('reports a gap as a gap', () => {
-    expect(valueAtHours([[0, null]], 0)).toBeNull();
-  });
-
-  it('has nothing to report for an empty series', () => {
-    expect(valueAtHours([], 5)).toBeNull();
+    expect(series.points).toEqual([
+      [0, 1],
+      [1, 2],
+      [7, null],
+      [7, 3],
+    ]);
+    expect(series.gapSpans).toEqual([{ from: 1, to: 7 }]);
+    expect(variablePoints(variable({ times: [0, 1, 7], values: [1, 2, 3] }))).toEqual([
+      [0, 1],
+      [1, 2],
+      [7, 3],
+    ]);
   });
 });
 

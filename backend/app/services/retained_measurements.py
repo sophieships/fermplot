@@ -10,10 +10,12 @@ from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     Float,
     Integer,
     Text,
     and_,
+    case,
     cast,
     false,
     func,
@@ -22,6 +24,7 @@ from sqlalchemy import (
     null,
     or_,
     select,
+    union,
     union_all,
 )
 from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID as PostgresUUID, aggregate_order_by
@@ -32,6 +35,8 @@ from app.core.authorization import active_workspace
 from app.core.measurement_identity import metric_code_expression, metric_filter
 from app.models.domain import Measurement, MeasurementType, ProcessPhase
 from app.schemas.auth import Principal
+
+GAP_FACTOR = 4
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,8 @@ class RetainedMeasurementRow:
     value_numeric: float
     quality: str | None
     original_point_count: int
+    median_interval_hours: float | None = None
+    gap_after: bool = False
 
 
 @dataclass(frozen=True)
@@ -242,8 +249,109 @@ def _series_metadata_statement(filtered):
     ).group_by(filtered.c.run_id, filtered.c.variable_name)
 
 
-def retained_cte(filtered, max_points: int):
-    """Select the exact retained measurement IDs from the shared filtered relation."""
+BASE_POINT_COLUMNS = (
+    "measurement_id",
+    "run_id",
+    "variable_name",
+    "time_hours",
+    "original_point_count",
+)
+CADENCE_POINT_COLUMNS = ("median_interval_hours", "preceding_gap_count")
+
+
+def _cadenced_cte(ordered):
+    """Annotate every stored point with its series median interval and gap history."""
+    interval_hours = (ordered.c.time_hours - ordered.c.previous_time_hours).label(
+        "interval_hours"
+    )
+    intervals = select(ordered, interval_hours).cte("plot_measurement_intervals")
+    positive_intervals = (
+        select(
+            intervals.c.run_id,
+            intervals.c.variable_name,
+            intervals.c.interval_hours,
+        )
+        .where(intervals.c.interval_hours > 0)
+        .subquery("positive_plot_intervals")
+    )
+    # MATERIALIZED is load-bearing: inlined, this single-reference CTE lands its
+    # percentile_cont GroupAggregate on the inner side of a nested loop and the
+    # median is re-sorted once per retained row (50k loops on a dense run).
+    cadence = (
+        select(
+            positive_intervals.c.run_id,
+            positive_intervals.c.variable_name,
+            cast(
+                func.percentile_cont(0.5).within_group(
+                    positive_intervals.c.interval_hours
+                ),
+                Float,
+            ).label("median_interval_hours"),
+        )
+        .group_by(
+            positive_intervals.c.run_id,
+            positive_intervals.c.variable_name,
+        )
+        .cte("plot_series_cadence")
+        .prefix_with("MATERIALIZED")
+    )
+    # Running count of stored gaps, so a gap between two retained points is the
+    # difference of their counts. Decimation therefore cannot hide a gap, and
+    # nothing has to be retained to carry the flag.
+    preceding_gap_count = func.sum(
+        case(
+            (
+                intervals.c.interval_hours
+                > GAP_FACTOR * cadence.c.median_interval_hours,
+                1,
+            ),
+            else_=0,
+        )
+    ).over(
+        partition_by=(intervals.c.run_id, intervals.c.variable_name),
+        order_by=intervals.c.source_rank,
+    )
+    return (
+        select(
+            intervals,
+            cadence.c.median_interval_hours,
+            preceding_gap_count.label("preceding_gap_count"),
+        )
+        .outerjoin(
+            cadence,
+            and_(
+                cadence.c.run_id == intervals.c.run_id,
+                cadence.c.variable_name == intervals.c.variable_name,
+            ),
+        )
+        .cte("cadenced_plot_measurements")
+    )
+
+
+def _gap_flagged_cte(decimated):
+    """Flag each retained point that a stored gap separates from the next retained one."""
+    next_gap_count = func.lead(decimated.c.preceding_gap_count).over(
+        partition_by=(decimated.c.run_id, decimated.c.variable_name),
+        order_by=(decimated.c.time_hours, decimated.c.measurement_id),
+    )
+    return select(
+        *(decimated.c[name] for name in BASE_POINT_COLUMNS),
+        decimated.c.median_interval_hours,
+        # The last retained point has no successor, so lead() is null and no gap
+        # is claimed past the end of the series.
+        func.coalesce(
+            next_gap_count > decimated.c.preceding_gap_count, false()
+        ).label("gap_after"),
+    ).cte("retained_plot_measurements")
+
+
+def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
+    """Select the exact retained measurement IDs from the shared filtered relation.
+
+    `with_cadence` adds `median_interval_hours` and `gap_after` to the retained
+    rows. The run-summary sparkline publishes neither and reads a page of runs in
+    one statement, so it opts out rather than pay for the median.
+    """
     plottable = (
         select(
             filtered.c.measurement_id,
@@ -261,42 +369,46 @@ def retained_cte(filtered, max_points: int):
         .cte("plot_measurements")
     )
     series_partition = (plottable.c.run_id, plottable.c.variable_name)
+    source_order = (plottable.c.time_hours, plottable.c.measurement_id)
     ordered = select(
         plottable,
         func.row_number()
-        .over(
-            partition_by=series_partition,
-            order_by=(plottable.c.time_hours, plottable.c.measurement_id),
-        )
+        .over(partition_by=series_partition, order_by=source_order)
         .label("source_rank"),
         func.count().over(partition_by=series_partition).label("original_point_count"),
+        # Shares the window sort with the rank above; a later CTE would resort.
+        *(
+            (
+                func.lag(plottable.c.time_hours)
+                .over(partition_by=series_partition, order_by=source_order)
+                .label("previous_time_hours"),
+            )
+            if with_cadence
+            else ()
+        ),
     ).cte("ordered_plot_measurements")
 
+    points = _cadenced_cte(ordered) if with_cadence else ordered
+    point_columns = BASE_POINT_COLUMNS + (CADENCE_POINT_COLUMNS if with_cadence else ())
+
     bucket_count = (max_points - 2) // 2
-    point_columns = (
-        "measurement_id",
-        "run_id",
-        "variable_name",
-        "time_hours",
-        "original_point_count",
-    )
     retained_branches = [
-        select(*(ordered.c[name] for name in point_columns)).where(
-            ordered.c.original_point_count <= max_points
+        select(*(points.c[name] for name in point_columns)).where(
+            points.c.original_point_count <= max_points
         ),
-        select(*(ordered.c[name] for name in point_columns)).where(
-            ordered.c.original_point_count > max_points,
+        select(*(points.c[name] for name in point_columns)).where(
+            points.c.original_point_count > max_points,
             or_(
-                ordered.c.source_rank == 1,
-                ordered.c.source_rank == ordered.c.original_point_count,
+                points.c.source_rank == 1,
+                points.c.source_rank == points.c.original_point_count,
             ),
         ),
     ]
     if bucket_count:
-        interior_count = ordered.c.original_point_count - 2
+        interior_count = points.c.original_point_count - 2
         bucket = (
             (
-                (ordered.c.source_rank - 1) * bucket_count
+                (points.c.source_rank - 1) * bucket_count
                 + interior_count
                 - 1
             )
@@ -304,11 +416,11 @@ def retained_cte(filtered, max_points: int):
             - 1
         ).label("bucket")
         bucketed = (
-            select(ordered, bucket)
+            select(points, bucket)
             .where(
-                ordered.c.original_point_count > max_points,
-                ordered.c.source_rank > 1,
-                ordered.c.source_rank < ordered.c.original_point_count,
+                points.c.original_point_count > max_points,
+                points.c.source_rank > 1,
+                points.c.source_rank < points.c.original_point_count,
             )
             .cte("bucketed_plot_measurements")
         )
@@ -337,7 +449,10 @@ def retained_cte(filtered, max_points: int):
                 or_(ranked.c.min_rank == 1, ranked.c.max_rank == 1)
             )
         )
-    return union_all(*retained_branches).cte("retained_plot_measurements")
+    if not with_cadence:
+        return union(*retained_branches).cte("retained_plot_measurements")
+    decimated = union(*retained_branches).cte("decimated_plot_measurements")
+    return _gap_flagged_cte(decimated)
 
 
 METADATA_RESULT_KIND = 0
@@ -381,6 +496,8 @@ def _run_data_statement(filters, max_points: int):
         cast(null(), Float).label("value_numeric"),
         cast(null(), Text).label("quality"),
         cast(null(), BigInteger).label("original_point_count"),
+        cast(null(), Float).label("median_interval_hours"),
+        cast(null(), Boolean).label("gap_after"),
         metadata_payload.label("series_metadata"),
     )
 
@@ -397,6 +514,8 @@ def _run_data_statement(filters, max_points: int):
             Measurement.value_numeric,
             Measurement.quality,
             retained.c.original_point_count,
+            retained.c.median_interval_hours,
+            retained.c.gap_after,
             cast(null(), Text),
         )
         .select_from(Measurement)
@@ -457,6 +576,8 @@ def select_retained_measurements(
                     value_numeric=row.value_numeric,
                     quality=row.quality,
                     original_point_count=int(row.original_point_count),
+                    median_interval_hours=row.median_interval_hours,
+                    gap_after=bool(row.gap_after),
                 )
             )
             continue

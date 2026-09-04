@@ -122,7 +122,12 @@ const variables = [
     times: [0, 12],
     values: [0.4, 8.2],
   },
-];
+  // Six-hourly and continuous, as the server reports every fixture series here.
+].map((entry) => ({
+  ...entry,
+  median_interval_hours: 6,
+  gap_after: entry.times.map(() => false),
+}));
 
 const catalog = [
   { code: 'ph', display_name: 'Acidity (pH)', measurement_category: 'process_variable' },
@@ -171,6 +176,8 @@ const wideVariables = Array.from({ length: WIDE_METRIC_COUNT }, (_, index) => {
     unit: 'g/L',
     times: [0, 6, 12],
     values: [1, 2, 3],
+    median_interval_hours: 6,
+    gap_after: [false, false, false],
   };
 });
 

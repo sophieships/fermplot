@@ -27,7 +27,10 @@ import {
   MAX_PLOTTED_METRICS,
   presetForSelection,
 } from '@/features/runs/lib/metric-presets';
-import type { RunDataSelection } from '@/features/runs/lib/run-data-query';
+import {
+  DEFAULT_RUN_DATA_MAX_POINTS,
+  type RunDataSelection,
+} from '@/features/runs/lib/run-data-query';
 import {
   assayPointsByMetric,
   formatHourRange,
@@ -35,10 +38,12 @@ import {
   plottableMetrics,
   productionBand,
   sharedXDomain,
+  variableChartSeries,
   variablePoints,
 } from '@/features/runs/lib/run-panel-data';
 import { useChartTheme } from '@/lib/chart-theme';
 import { isChunkLoadError, logError } from '@/lib/error-utils';
+import { temporalToleranceHours } from '@/lib/temporal-nearest';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunEventSummary } from '@/lib/validation/runs.schema';
 
@@ -172,17 +177,31 @@ export function DataTab({
     return selectedMetrics.map((metric) => {
       const variable = data.variables.find((entry) => entry.variable_name === metric.code);
       const points = variable ? variablePoints(variable) : [];
+      const chartSeries = variable
+        ? variableChartSeries(variable)
+        : { points: [], gapSpans: [] };
       const assays = assayPoints.get(metric.code) ?? [];
+      const toleranceHours = variable
+        ? temporalToleranceHours({
+            medianIntervalHours: variable.median_interval_hours,
+            downsampled: variable.downsampled ?? false,
+            hours: variable.times,
+            maxPoints: selection.max_points ?? DEFAULT_RUN_DATA_MAX_POINTS,
+          })
+        : 0;
       return {
         code: metric.code,
         name: metric.name,
         unit: metric.unit,
         points,
+        chartPoints: chartSeries.points,
+        gapSpans: chartSeries.gapSpans,
         assayPoints: assays,
+        toleranceHours,
         footnote: panelFootnote(variable, assays.length),
       };
     });
-  }, [data, selectedMetrics, assayPoints]);
+  }, [data, selectedMetrics, assayPoints, selection.max_points]);
 
   const exportPanel = useCallback(
     async (slot: number) => {
@@ -198,7 +217,8 @@ export function DataTab({
           chart: {
             metricName: panel.name,
             unit: panel.unit,
-            points: panel.points,
+            points: panel.chartPoints,
+            gapSpans: panel.gapSpans,
             assayPoints: panel.assayPoints,
             events: markers,
             productionBand: band,

@@ -1164,7 +1164,7 @@ def _summary_sparklines(
         )
         .statement.cte("sparkline_filtered_measurements")
     )
-    points = retained_cte(filtered, SPARKLINE_MAX_POINTS)
+    points = retained_cte(filtered, SPARKLINE_MAX_POINTS, with_cadence=False)
     rows = db.execute(
         select(
             points.c.run_id,
@@ -1575,21 +1575,25 @@ def compare_runs(
     ):
         first_row = variable_rows[0]
         original_point_count = first_row.original_point_count
-        downsampled = original_point_count > comparison.max_points_per_series
-        points = [
+        downsampled = original_point_count > len(variable_rows)
+        point_records = [
             {
-                "time_hours": (
-                    (row.ts_utc - anchor_by_run[run_id]).total_seconds() / 3600
-                    if run_id in anchor_by_run and row.ts_utc is not None
-                    else row.time_hours
-                ),
-                "ts_utc": row.ts_utc,
-                "value": row.value_numeric,
-                "quality": row.quality,
+                "point": {
+                    "time_hours": (
+                        (row.ts_utc - anchor_by_run[run_id]).total_seconds() / 3600
+                        if run_id in anchor_by_run and row.ts_utc is not None
+                        else row.time_hours
+                    ),
+                    "ts_utc": row.ts_utc,
+                    "value": row.value_numeric,
+                    "quality": row.quality,
+                },
+                "gap_after": row.gap_after,
             }
             for row in variable_rows
         ]
-        points.sort(key=lambda point: point["time_hours"])
+        point_records.sort(key=lambda record: record["point"]["time_hours"])
+        points = [record["point"] for record in point_records]
 
         series.append(
             RunComparisonSeries(
@@ -1598,6 +1602,8 @@ def compare_runs(
                 variable_display_name=first_row.variable_display_name or variable_name,
                 unit=first_row.unit,
                 points=points,
+                median_interval_hours=first_row.median_interval_hours,
+                gap_after=[record["gap_after"] for record in point_records],
                 point_count=len(variable_rows),
                 original_point_count=original_point_count,
                 downsampled=downsampled,
@@ -1995,10 +2001,13 @@ def get_run_data(
                 "unit": row.unit,
                 "times": [],
                 "values": [],
+                "median_interval_hours": row.median_interval_hours,
+                "gap_after": [],
                 "original_point_count": row.original_point_count,
             }
         variables_dict[var_name]["times"].append(row.time_hours)
         variables_dict[var_name]["values"].append(row.value_numeric)
+        variables_dict[var_name]["gap_after"].append(row.gap_after)
 
     variables: list[RunDataVariable] = []
     time_set: set[float] = set()
@@ -2011,8 +2020,10 @@ def get_run_data(
                 unit=v["unit"],
                 times=v["times"],
                 values=v["values"],
+                median_interval_hours=v["median_interval_hours"],
+                gap_after=v["gap_after"],
                 original_point_count=v["original_point_count"],
-                downsampled=v["original_point_count"] > max_points,
+                downsampled=v["original_point_count"] > len(v["times"]),
             )
         )
 

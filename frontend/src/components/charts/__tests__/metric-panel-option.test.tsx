@@ -228,6 +228,28 @@ describe('buildMetricPanelOption', () => {
     expect(annotationSeries(option)).toBeUndefined();
   });
 
+  it('breaks and shades a server-marked gap in a metric panel', () => {
+    const option = buildMetricPanelOption(
+      input({
+        points: [
+          [0, 1],
+          [1, 2],
+          [7, null],
+          [7, 3],
+        ],
+        gapSpans: [{ from: 1, to: 7 }],
+        events: [],
+        productionBand: null,
+        theme: { ...TEST_CHART_THEME, mutedForeground: '#57646f' },
+      })
+    );
+
+    expect(lineSeries(option).data).toContainEqual([7, null]);
+    expect(annotationSeries(option)?.markArea?.data).toEqual([
+      [{ xAxis: 1, itemStyle: { color: 'rgba(87, 100, 111, 0.08)' } }, { xAxis: 7 }],
+    ]);
+  });
+
   it('splits assay points by quality into a filled and a hollow mark', () => {
     const option = buildMetricPanelOption(
       input({
@@ -532,6 +554,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
         [0, 1],
         [24, 3],
       ],
+      gapSpans: [],
     },
     {
       key: 'run-b',
@@ -541,8 +564,16 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
         [0, 2],
         [24, 9],
       ],
+      gapSpans: [],
     },
-    { key: 'run-c', name: 'run_1003_ph_probe_flatline', slot: 8, dashed: true, points: [[0, 4]] },
+    {
+      key: 'run-c',
+      name: 'run_1003_ph_probe_flatline',
+      slot: 8,
+      dashed: true,
+      points: [[0, 4]],
+      gapSpans: [],
+    },
   ];
 
   it("draws one line per run, each in the run's own slot colour", () => {

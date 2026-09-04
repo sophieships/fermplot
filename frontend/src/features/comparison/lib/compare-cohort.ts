@@ -1,7 +1,9 @@
 import type { MetricPanelAssayPoint } from '@/components/charts/metric-panel-option';
 import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import { numericExtent } from '@/lib/numeric-extent';
+import { gapAwareSeries, type ChartGapSpan } from '@/lib/chart-rules';
 import { formatUnitSymbol } from '@/lib/units';
+import { temporalToleranceHours } from '@/lib/temporal-nearest';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/validation/runs.schema';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
@@ -13,6 +15,7 @@ export interface CohortSample {
   hours: number;
   value: number | null;
   quality: Quality;
+  gapAfter: boolean;
 }
 
 export interface CohortRunSeries {
@@ -22,11 +25,13 @@ export interface CohortRunSeries {
   dashed: boolean;
   samples: CohortSample[];
   points: [number, number | null][];
+  gapSpans: ChartGapSpan[];
   assayPoints: MetricPanelAssayPoint[];
   unit: string | null;
   pointCount: number;
   originalPointCount: number;
   downsampled: boolean;
+  toleranceHours: number;
 }
 
 export interface CohortExclusion {
@@ -60,11 +65,16 @@ function clockHours(timestamp: string | null | undefined): number | null {
 
 function seriesSamples(series: RunComparisonSeries, mode: CohortAxisMode): CohortSample[] {
   const samples: CohortSample[] = [];
-  for (const point of series.points) {
+  for (const [index, point] of series.points.entries()) {
     const hours = mode === 'clock' ? clockHours(point.ts_utc) : point.time_hours;
     // No timestamp: drop the point rather than plot it at hour zero; the alignment fallback counts the drops.
     if (hours === null || !Number.isFinite(hours)) continue;
-    samples.push({ hours, value: point.value, quality: point.quality });
+    samples.push({
+      hours,
+      value: point.value,
+      quality: point.quality,
+      gapAfter: series.gap_after[index],
+    });
   }
   return samples;
 }
@@ -157,6 +167,10 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
       if (!matches) converted.push({ runId: entry.run_id, runName, unit: entry.unit ?? null });
       const slot = runSlots.get(entry.run_id) ?? 0;
       const samples = seriesSamples(entry, mode);
+      const chartSeries = gapAwareSeries(
+        samples.map((sample) => [sample.hours, sample.value]),
+        samples.map((sample) => sample.gapAfter)
+      );
       const offline = input.offlineCodes.has(code);
       series.push({
         runId: entry.run_id,
@@ -164,7 +178,8 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
         slot,
         dashed: runSlotIsDashed(slot),
         samples,
-        points: samples.map((sample) => [sample.hours, sample.value]),
+        points: chartSeries.points,
+        gapSpans: chartSeries.gapSpans,
         assayPoints: offline
           ? samples.flatMap((sample) =>
               sample.value === null || !Number.isFinite(sample.value)
@@ -176,6 +191,12 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
         pointCount: samples.length,
         originalPointCount: entry.original_point_count ?? entry.point_count,
         downsampled: entry.downsampled,
+        toleranceHours: temporalToleranceHours({
+          medianIntervalHours: entry.median_interval_hours,
+          downsampled: entry.downsampled,
+          hours: samples.map((sample) => sample.hours),
+          maxPoints: comparison.request.max_points_per_series,
+        }),
       });
     }
 
@@ -241,21 +262,4 @@ export function cohortUnitNote(panel: CohortPanel, units: UnitReconciliation): s
     ? `${affected.length} run${affected.length === 1 ? '' : 's'} excluded: ${named}`
     : // Nothing is converted: the endpoint refuses (`unsafe_conversion`), so warn plots values as stored.
       `plotted as stored, not converted: ${named}`;
-}
-
-export function sampleAtHours(
-  samples: readonly CohortSample[],
-  hours: number
-): CohortSample | null {
-  if (samples.length === 0) return null;
-  let best = samples[0];
-  let bestDistance = Math.abs(samples[0].hours - hours);
-  for (const sample of samples) {
-    const distance = Math.abs(sample.hours - hours);
-    if (distance < bestDistance) {
-      best = sample;
-      bestDistance = distance;
-    }
-  }
-  return best;
 }

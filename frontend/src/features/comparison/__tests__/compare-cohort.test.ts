@@ -8,7 +8,6 @@ import {
   cohortXDomain,
   niceExtent,
   panelUnit,
-  sampleAtHours,
 } from '../lib/compare-cohort';
 
 const RUN_A = 'run-a';
@@ -23,6 +22,8 @@ function series(
     original?: number;
     downsampled?: boolean;
     variable?: string;
+    gapAfter?: boolean[];
+    medianInterval?: number | null;
   } = {}
 ) {
   const points = overrides.points ?? [
@@ -41,6 +42,8 @@ function series(
       quality: 'good' as const,
     })),
     point_count: points.length,
+    median_interval_hours: overrides.medianInterval === undefined ? 1 : overrides.medianInterval,
+    gap_after: overrides.gapAfter ?? points.map(() => false),
     original_point_count: overrides.original ?? points.length,
     downsampled: overrides.downsampled ?? false,
   };
@@ -48,6 +51,11 @@ function series(
 
 function comparisonOf(entries: ReturnType<typeof series>[]): RunComparisonResponse {
   return {
+    request: {
+      run_ids: [...new Set(entries.map((entry) => entry.run_id))],
+      alignment: 'relative',
+      max_points_per_series: 10,
+    },
     runs: [...new Set(entries.map((entry) => entry.run_id))].map((id) => ({ id, name: id })),
     metrics: [
       { variable_name: 'titer', variable_display_name: 'Titer (g/L)', units: ['g/L'], run_ids: [] },
@@ -228,6 +236,48 @@ describe('cohortPanels — clock time', () => {
   });
 });
 
+describe('cohortPanels — server-marked gaps', () => {
+  it('keeps observations separate from the comparison chart break and span', () => {
+    const [panel] = panelsOf([
+      series(RUN_A, {
+        points: [
+          { time_hours: 0, value: 1 },
+          { time_hours: 1, value: 2 },
+          { time_hours: 7, value: 3 },
+        ],
+        gapAfter: [false, true, false],
+      }),
+    ]);
+
+    expect(panel.series[0].samples.map((sample) => sample.hours)).toEqual([0, 1, 7]);
+    expect(panel.series[0].points).toEqual([
+      [0, 1],
+      [1, 2],
+      [7, null],
+      [7, 3],
+    ]);
+    expect(panel.series[0].gapSpans).toEqual([{ from: 1, to: 7 }]);
+  });
+});
+
+describe('cohortPanels — hover tolerance', () => {
+  it('precomputes the downsample bucket tolerance from server cadence', () => {
+    const [panel] = panelsOf([
+      series(RUN_A, {
+        points: [
+          { time_hours: 0, value: 1 },
+          { time_hours: 100, value: 2 },
+        ],
+        medianInterval: 1,
+        original: 1_000,
+        downsampled: true,
+      }),
+    ]);
+
+    expect(panel.series[0].toleranceHours).toBe(12.5);
+  });
+});
+
 describe('cohortPanelFootnote', () => {
   it('uses the design’s per-run sentence when the cohort agrees on the counts', () => {
     const [panel] = panelsOf([
@@ -257,21 +307,5 @@ describe('cohortPanelFootnote', () => {
     expect(cohortPanelFootnote(panel)).toBe(
       'showing 5 of 6,114 points across 2 runs · extrema preserved'
     );
-  });
-});
-
-describe('sampleAtHours', () => {
-  it('takes the nearest recorded sample rather than interpolating', () => {
-    const samples = [
-      { hours: 0, value: 1, quality: 'good' as const },
-      { hours: 10, value: 9, quality: 'suspect' as const },
-    ];
-
-    expect(sampleAtHours(samples, 7)).toEqual(samples[1]);
-    expect(sampleAtHours(samples, 4)).toEqual(samples[0]);
-  });
-
-  it('has no reading for a series with no samples', () => {
-    expect(sampleAtHours([], 7)).toBeNull();
   });
 });

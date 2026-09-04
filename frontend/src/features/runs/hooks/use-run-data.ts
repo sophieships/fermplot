@@ -3,7 +3,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
-import { type RunDataSelection, runDataQueryKey } from '@/features/runs/lib/run-data-query';
+import {
+  DEFAULT_RUN_DATA_MAX_POINTS,
+  type RunDataSelection,
+  runDataQueryKey,
+} from '@/features/runs/lib/run-data-query';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/endpoints/samples';
@@ -69,7 +73,7 @@ export function useRunData(
 ): UseRunDataResult {
   const { scopeKey } = useCurrentUser();
   const selection: RunDataSelection = {
-    max_points: 1000,
+    max_points: DEFAULT_RUN_DATA_MAX_POINTS,
     ...params,
     rev: dataRevision,
   };

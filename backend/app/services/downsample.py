@@ -6,9 +6,12 @@ This module is test-only and must not gain production callers.
 from __future__ import annotations
 
 import math
+import statistics
 from typing import Optional, Sequence
 
-__all__ = ["downsample_series"]
+__all__ = ["downsample_series", "gap_after_flags"]
+
+GAP_FACTOR = 4
 
 
 def _is_finite(value: Optional[float]) -> bool:
@@ -68,3 +71,31 @@ def downsample_series(
 
     kept = [usable[index] for index in sorted(kept_indices)]
     return [time for time, _ in kept], [value for _, value in kept], original_count
+
+
+def gap_after_flags(
+    times: Sequence[float],
+    retained_indices: Sequence[int],
+) -> list[bool]:
+    """Flag the retained points that a stored gap follows, mirroring the SQL rule.
+
+    A gap is a stored interval wider than ``GAP_FACTOR`` times the median positive
+    interval of the whole series. The flag sits on the retained point that precedes
+    it, which is why it is computed after decimation: the two stored points either
+    side of the gap need not survive for the client to break the line there.
+    """
+    positive = [
+        times[index] - times[index - 1]
+        for index in range(1, len(times))
+        if times[index] - times[index - 1] > 0
+    ]
+    if not positive:
+        return [False] * len(retained_indices)
+    threshold = GAP_FACTOR * statistics.median(positive)
+    return [
+        any(
+            times[index] - times[index - 1] > threshold
+            for index in range(start + 1, end + 1)
+        )
+        for start, end in zip(retained_indices, retained_indices[1:], strict=False)
+    ] + ([False] if retained_indices else [])

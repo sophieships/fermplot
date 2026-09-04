@@ -3,6 +3,7 @@ import type {
   MetricPanelPhaseBand,
 } from '@/components/charts/metric-panel-option';
 import { numericExtent } from '@/lib/numeric-extent';
+import { gapAwareSeries, type GapAwareSeries } from '@/lib/chart-rules';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
 import type {
@@ -69,6 +70,10 @@ export function variablePoints(variable: RunDataVariable): [number, number | nul
   return variable.times.map((time, index) => [time, variable.values[index] ?? null]);
 }
 
+export function variableChartSeries(variable: RunDataVariable): GapAwareSeries {
+  return gapAwareSeries(variablePoints(variable), variable.gap_after);
+}
+
 export function panelFootnote(
   variable: RunDataVariable | undefined,
   assayCount: number
@@ -86,24 +91,6 @@ export function panelFootnote(
 
 export function formatHourRange([from, to]: readonly [number, number]): string {
   return `${Math.round(from)}–${Math.round(to)} h`;
-}
-
-// Nearest sample, never interpolation: rule 1 forbids inventing readings between recorded ones.
-export function valueAtHours(
-  points: readonly [number, number | null][],
-  hours: number
-): number | null {
-  if (points.length === 0) return null;
-  let best = points[0];
-  let bestDistance = Math.abs(points[0][0] - hours);
-  for (const point of points) {
-    const distance = Math.abs(point[0] - hours);
-    if (distance < bestDistance) {
-      best = point;
-      bestDistance = distance;
-    }
-  }
-  return best[1];
 }
 
 export interface OverlayAxisGroup {

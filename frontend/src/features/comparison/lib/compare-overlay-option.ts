@@ -9,7 +9,13 @@ import type {
 import type { ComposeOption } from 'echarts/core';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { panelSlotColor, panelXAxisLabel } from '@/components/charts/metric-panel-option';
-import { baseSeries, baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
+import {
+  baseSeries,
+  baseValueAxis,
+  CHART_ANIMATION,
+  type ChartGapSpan,
+  GAP_SPAN_ALPHA,
+} from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { formatUnitSymbol } from '@/lib/units';
@@ -120,6 +126,24 @@ function overlayEventSeries(
   };
 }
 
+/** Gap spans belong to their own run's series so the tint attributes the outage. */
+function gapMarkArea(
+  gapSpans: readonly ChartGapSpan[],
+  color: string
+): Pick<LineSeriesOption, 'markArea'> {
+  if (gapSpans.length === 0) return {};
+  return {
+    markArea: {
+      silent: true,
+      animation: CHART_ANIMATION,
+      data: gapSpans.map((gap) => [
+        { xAxis: gap.from, itemStyle: { color: withAlpha(color, GAP_SPAN_ALPHA) } },
+        { xAxis: gap.to },
+      ]),
+    },
+  };
+}
+
 export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOverlayOption {
   const { theme } = input;
   const { axes } = overlayAxisGroup(input.panels);
@@ -159,6 +183,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
             scale: false,
             itemStyle: { color, borderColor: theme.card, borderWidth: 1.5 },
           },
+          ...gapMarkArea(entry.gapSpans, color),
         };
       })
     )
