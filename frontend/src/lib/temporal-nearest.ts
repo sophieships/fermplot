@@ -51,14 +51,20 @@ export function nearestTemporalObservation<T>(
   }
 
   let effectiveTolerance = toleranceHours;
-  if (toleranceHours > 0 && observationHours !== null && observationIndex > 0) {
-    const previousHours = hoursOf(observations[observationIndex - 1]);
+  if (toleranceHours > 0 && observationHours !== null) {
+    const previous = observations[observationIndex - 1];
     const next = observations[observationIndex + 1];
-    const nextHours = next === undefined ? null : hoursOf(next);
-    const previousInterval = observationHours - previousHours;
-    const nextInterval = nextHours === null ? 0 : nextHours - observationHours;
-    if (previousInterval > toleranceHours && nextInterval > toleranceHours) {
-      effectiveTolerance = Math.min(previousInterval, nextInterval) / 2;
+    const previousInterval =
+      previous === undefined ? null : observationHours - hoursOf(previous);
+    const nextInterval = next === undefined ? null : hoursOf(next) - observationHours;
+    // The first and last observations have one neighbour, so one interval is the
+    // whole local cadence there; treating the missing side as zero blanked the
+    // band before a dense-then-sparse plan's final assay.
+    const adjacent = [previousInterval, nextInterval].filter(
+      (interval): interval is number => interval !== null
+    );
+    if (adjacent.length > 0 && adjacent.every((interval) => interval > toleranceHours)) {
+      effectiveTolerance = Math.min(...adjacent) / 2;
     }
   }
 

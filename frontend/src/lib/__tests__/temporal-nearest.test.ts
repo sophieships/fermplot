@@ -57,6 +57,30 @@ describe('nearestTemporalObservation', () => {
     );
   });
 
+  it('resolves the band before a final assay from its one adjacent interval', () => {
+    const observations = [0, 1, 2, 26, 50, 74].map((hours) => ({ hours }));
+
+    expect(nearestTemporalObservation(observations, 68, 0.5, (point) => point.hours)).toMatchObject(
+      {
+        observationHours: 74,
+        toleranceHours: 12,
+        withinTolerance: true,
+      }
+    );
+  });
+
+  it('resolves the band after a first observation from its one adjacent interval', () => {
+    const observations = [0, 24, 48].map((hours) => ({ hours }));
+
+    expect(nearestTemporalObservation(observations, 10, 0.5, (point) => point.hours)).toMatchObject(
+      {
+        observationHours: 0,
+        toleranceHours: 12,
+        withinTolerance: true,
+      }
+    );
+  });
+
   it('does not widen beside a one-sided outage', () => {
     const observations = [0, 1, 7].map((hours) => ({ hours }));
 
