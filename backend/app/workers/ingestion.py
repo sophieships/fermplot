@@ -747,6 +747,16 @@ class IngestionWorker:
             warnings.append(
                 f"Left {len(unresolved)} columns unresolved for mapping review"
             )
+        replay = (
+            details.get("curation_replay")
+            if isinstance(details.get("curation_replay"), dict)
+            else {}
+        )
+        orphaned_action_ids = replay.get("orphaned_action_ids")
+        if isinstance(orphaned_action_ids, list) and orphaned_action_ids:
+            warnings.append(
+                "curation_orphaned: " + ",".join(str(value) for value in orphaned_action_ids)
+            )
         rows_processed = int(
             assay.get("rows_parsed")
             or parse.get("total_rows")

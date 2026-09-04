@@ -27,7 +27,7 @@ from app.services.audit_snapshots import (
     measurement_snapshot,
 )
 from app.services.curation.actions import record_curation_action
-from app.services.curation.target_identity import measurement_target_identities
+from app.services.curation_target_identity import measurement_target_identities
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,

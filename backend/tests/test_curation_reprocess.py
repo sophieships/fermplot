@@ -1,0 +1,337 @@
+"""PostgreSQL coverage for correction replay across ingestion generations."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy.orm import Session
+from starlette.requests import Request
+
+from app.api.endpoints import upload as upload_endpoint
+from app.api.endpoints.audit import verify_audit_logs
+from app.db.database import SessionLocal
+from app.db.seeds.runner import seed_metrics
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+from app.models.domain import (
+    AuditLog,
+    IngestionJob,
+    Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
+)
+from app.schemas.auth import Principal
+from app.services.audit_context import AuditContext
+from app.services.correction_service import CorrectionService
+from app.services.ingestion_pipeline import IngestionPipeline
+from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+
+
+def _ctx() -> AuditContext:
+    return AuditContext(actor_name="curation-reprocess-test", source="test")
+
+
+def _upload_and_ingest(client, monkeypatch, tmp_path: Path) -> dict:
+    api_key = f"curation-reprocess-{uuid4()}"
+    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+    with SessionLocal() as db:
+        seed_metrics(db)
+
+    response = client.post(
+        "/api/upload",
+        data={"timezone": "UTC"},
+        files={
+            "file": (
+                "curation-reprocess.csv",
+                io.BytesIO(b"Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n2,15.0,0.25,6.8\n"),
+                "text/csv",
+            )
+        },
+        headers={"X-Api-Key": api_key},
+    )
+    assert response.status_code == 202, response.text
+    payload = response.json()
+    with SessionLocal() as db:
+        result = IngestionWorker(
+            db,
+            heartbeat_session_factory=None,
+        ).run_once()
+        assert isinstance(result, IngestionJob)
+    return payload
+
+
+def _measurement_for_source_cell(
+    db: Session,
+    *,
+    source_id: str | UUID,
+    column_name: str,
+    row_index: int,
+) -> Measurement:
+    return (
+        db.query(Measurement)
+        .join(
+            MeasurementNormalized,
+            Measurement.normalized_measurement_id == MeasurementNormalized.id,
+        )
+        .join(
+            MeasurementRaw,
+            MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
+        )
+        .filter(
+            MeasurementRaw.data_source_id == source_id,
+            MeasurementRaw.column_name == column_name,
+            MeasurementRaw.row_index == row_index,
+        )
+        .one()
+    )
+
+
+def _enqueue_reprocess(source_id: str | UUID) -> UUID:
+    with SessionLocal() as db:
+        job = enqueue_reprocess_job(
+            db,
+            data_source_id=str(source_id),
+            actor="curation-reprocess-test",
+            workspace_id=LEGACY_QUARANTINE_ID,
+        )
+        job_id = job.id
+        db.commit()
+    return job_id
+
+
+def _run_reprocess(
+    *,
+    pipeline_cls: type[IngestionPipeline] = IngestionPipeline,
+) -> IngestionJob:
+    with SessionLocal() as db:
+        result = IngestionWorker(
+            db,
+            pipeline_cls=pipeline_cls,
+            heartbeat_session_factory=None,
+        ).run_once()
+        assert isinstance(result, IngestionJob)
+        db.refresh(result)
+        db.expunge(result)
+        return result
+
+
+def _audit_request() -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/audit-logs/verify",
+            "headers": [],
+            "query_string": b"",
+            "client": ("127.0.0.1", 1),
+            "server": ("testserver", 80),
+            "scheme": "http",
+        }
+    )
+
+
+@pytest.mark.integration
+def test_reprocess_replays_quality_and_value_actions_and_keeps_audit_chain_valid(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        service = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
+        invalid_target = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        edit_target = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="OD 600",
+            row_index=1,
+        )
+        invalid_action = service.mark_invalid(
+            [invalid_target.id],
+            ctx=_ctx(),
+            reason="Confirmed glucose probe fault",
+        )
+        edit_action = service.edit_value(
+            edit_target.id,
+            ctx=_ctx(),
+            reason="Corrected OD transcription",
+            value_numeric=0.5,
+        )
+        action_ids = [str(invalid_action.id), str(edit_action.id)]
+        old_measurement_ids = {invalid_target.id, edit_target.id}
+        db.commit()
+
+    replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
+    completed = _run_reprocess()
+    assert completed.id == replacement_job_id
+    assert completed.status == "completed"
+
+    with SessionLocal() as db:
+        replayed_invalid = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        replayed_edit = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="OD 600",
+            row_index=1,
+        )
+        job = db.get(IngestionJob, replacement_job_id)
+        replay_events = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.after_json["event"].astext == "curation_replayed",
+                AuditLog.target_id.in_(action_ids),
+            )
+            .all()
+        )
+        verification = verify_audit_logs(
+            request=_audit_request(),
+            from_id=None,
+            limit=10000,
+            actor=Principal(
+                id=uuid4(),
+                display_name="audit-verifier",
+                principal_type="service",
+                roles=["admin"],
+            ),
+            db=db,
+        )
+
+        assert replayed_invalid.id not in old_measurement_ids
+        assert replayed_edit.id not in old_measurement_ids
+        assert replayed_invalid.quality == "bad"
+        assert replayed_edit.value_numeric == 0.5
+        assert job.step_details["curation_replay"] == {
+            "replayed_action_ids": action_ids,
+            "orphaned_action_ids": [],
+        }
+        assert {event.target_id for event in replay_events} == set(action_ids)
+        assert verification.valid is True
+
+
+@pytest.mark.integration
+def test_removed_target_column_completes_with_orphan_warning_and_audit(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        target = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        action = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).mark_invalid(
+            [target.id],
+            ctx=_ctx(),
+            reason="Confirmed glucose probe fault",
+        )
+        action_id = str(action.id)
+        db.commit()
+
+    stored_path = upload_endpoint.resolve_upload_path(
+        f"{payload['data_source_id']}/curation-reprocess.csv"
+    )
+    stored_path.write_text("Time (h),OD 600,pH\n0,0.10,7.0\n2,0.25,6.8\n")
+    replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
+    completed = _run_reprocess()
+    assert completed.id == replacement_job_id
+    assert completed.status == "completed"
+
+    with SessionLocal() as db:
+        job = db.get(IngestionJob, replacement_job_id)
+        result = job.step_details["result"]
+        orphan_events = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.after_json["event"].astext == "curation_orphaned",
+                AuditLog.target_id == action_id,
+            )
+            .all()
+        )
+        assert job.step_details["curation_replay"] == {
+            "replayed_action_ids": [],
+            "orphaned_action_ids": [action_id],
+        }
+        assert result["warnings"] == [f"curation_orphaned: {action_id}"]
+        assert len(orphan_events) == 1
+
+
+@pytest.mark.integration
+def test_replay_twice_after_partial_flush_is_idempotent(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        target = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="OD 600",
+            row_index=1,
+        )
+        action = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).edit_value(
+            target.id,
+            ctx=_ctx(),
+            reason="Corrected OD transcription",
+            value_numeric=0.5,
+        )
+        action_id = str(action.id)
+        db.commit()
+
+    class DoubleReplayPipeline(IngestionPipeline):
+        states: list[list[tuple[str, str, float | None]]] = []
+
+        def _replay_curation_actions(self, job, data_source, actions, ctx):
+            for _ in range(2):
+                super()._replay_curation_actions(job, data_source, actions, ctx)
+                self._db.flush()
+                rows = (
+                    self._db.query(Measurement)
+                    .filter(Measurement.ingestion_job_id == job.id)
+                    .order_by(Measurement.id)
+                    .all()
+                )
+                self.states.append([(str(row.id), row.quality, row.value_numeric) for row in rows])
+
+    _enqueue_reprocess(payload["data_source_id"])
+    completed = _run_reprocess(pipeline_cls=DoubleReplayPipeline)
+    assert completed.status == "completed"
+
+    with SessionLocal() as db:
+        replay_events = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.after_json["event"].astext == "curation_replayed",
+                AuditLog.target_id == action_id,
+            )
+            .all()
+        )
+        assert DoubleReplayPipeline.states[0] == DoubleReplayPipeline.states[1]
+        assert len(replay_events) == 1

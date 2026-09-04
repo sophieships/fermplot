@@ -15,7 +15,7 @@ from app.services.audit_snapshots import (
     CurationBeforeState,
     JsonValue,
 )
-from app.services.curation.target_identity import TargetIdentity
+from app.services.curation_target_identity import TargetIdentity
 
 
 def record_curation_action(

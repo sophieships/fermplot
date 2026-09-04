@@ -23,6 +23,7 @@ from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
     AssayResult,
     AuditAction,
+    CurationAction,
     DataSource,
     IngestionJob,
     Measurement,
@@ -46,6 +47,7 @@ from app.services.assay_csv import (
 from app.services.audit import _is_strict, log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
+from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
@@ -1385,7 +1387,17 @@ class IngestionPipeline:
                 data_source_id,
                 resolved_workspace_id,
             )
+            replay_actions = load_replay_actions(
+                self._db,
+                data_source=data_source,
+            )
             self._replace_canonical_generation(job, data_source)
+            self._replay_curation_actions(
+                job,
+                data_source,
+                replay_actions,
+                ctx,
+            )
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             job.status = "failed"
@@ -1399,6 +1411,26 @@ class IngestionPipeline:
             raise
 
         return job
+
+    def _replay_curation_actions(
+        self,
+        job: IngestionJob,
+        data_source: DataSource,
+        actions: Sequence[CurationAction],
+        ctx: AuditContext,
+    ) -> None:
+        """Replay stable corrections and record their action-level outcome."""
+        summary = replay_curation_actions(
+            self._db,
+            job=job,
+            data_source=data_source,
+            actions=actions,
+            ctx=ctx,
+        )
+        details = dict(job.step_details or {})
+        details["curation_replay"] = summary
+        job.step_details = details
+        self._db.flush()
 
     def _replace_canonical_generation(
         self,

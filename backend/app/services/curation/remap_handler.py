@@ -42,7 +42,7 @@ from app.services.audit_snapshots import (
     restore_mapping_state,
 )
 from app.services.curation.actions import record_curation_action
-from app.services.curation.target_identity import column_target_identity
+from app.services.curation_target_identity import column_target_identity
 from app.services.curation_errors import (
     CurationNotFoundError,
     CurationValidationError,
