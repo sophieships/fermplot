@@ -12,11 +12,15 @@ from pathlib import Path
 import pytest
 from psycopg import sql
 
+from app.db import test_database
 from app.db.test_database import (
     TestDatabaseSafetyError as DatabaseSafetyError,
     clone_test_database,
     create_test_database,
     derive_worker_database_configs,
+    list_disposable_databases,
+    prune_sibling_databases,
+    sibling_database_names,
     validate_test_database_environment,
     validate_test_upload_storage_path,
 )
@@ -404,3 +408,116 @@ def test_acceptance_upload_storage_is_limited_to_owned_temp_directory(tmp_path):
         validate_test_upload_storage_path("fermplot-acceptance-uploads-relative")
     with pytest.raises(DatabaseSafetyError, match="system temp root"):
         validate_test_upload_storage_path(str(tmp_path / "fermplot-acceptance-uploads-nested"))
+
+
+def test_prune_claims_only_the_configured_base_siblings():
+    config = validate_test_database_environment(_environment())
+
+    siblings = sibling_database_names(
+        config,
+        [
+            "fermplot",
+            "fermplot_dev",
+            "postgres",
+            "template1",
+            "Fermplot_Test_gw0",
+            "fermplot_test",
+            "fermplot_test_template",
+            "fermplot_test_gw0",
+            "fermplot_test_gw0_template",
+            "fermplot_test_gw1_stale",
+            "fermplot_test_gw1_forward",
+            "fermplot_test_other",
+            "fermplot_test_other_gw0",
+            "fermplot_test_other_gw0_template",
+        ],
+    )
+
+    assert siblings == (
+        "fermplot_test_gw0",
+        "fermplot_test_gw0_template",
+        "fermplot_test_gw1_forward",
+        "fermplot_test_gw1_stale",
+        "fermplot_test_template",
+    )
+
+
+@pytest.mark.parametrize(
+    "database_name",
+    [
+        "fermplot",
+        "fermplot_dev",
+        "postgres",
+        "template0",
+        "template1",
+        "fermplot_test_gw0-drop",
+        "fermplot_test_GW0",
+        "fermplot_testing_gw0",
+        "fermplot_test_other_gw0",
+        "fermplot_test",
+    ],
+)
+def test_prune_never_claims_a_foreign_or_guard_failing_name(database_name):
+    config = validate_test_database_environment(_environment())
+
+    assert sibling_database_names(config, [database_name]) == ()
+
+
+def test_all_test_databases_lists_without_dropping_unless_confirmed(
+    monkeypatch, capsys
+):
+    monkeypatch.setenv("TEST_DATABASE_URL", APP_URL)
+    monkeypatch.setenv("TEST_MIGRATION_DATABASE_URL", OWNER_URL)
+    monkeypatch.delenv("DEVELOPMENT_DATABASE_URL", raising=False)
+    monkeypatch.delenv("DEMO_DATABASE_URL", raising=False)
+    listed = (("fermplot_test", "7583 kB"), ("fermplot_test_other_gw0", "10 MB"))
+    dropped = []
+    monkeypatch.setattr(
+        test_database, "list_disposable_databases", lambda config: listed
+    )
+    monkeypatch.setattr(
+        test_database,
+        "drop_disposable_databases",
+        lambda config, names: dropped.append(list(names)),
+    )
+
+    assert test_database.main(["prune", "--all-test-databases"]) == 0
+
+    assert dropped == []
+    output = capsys.readouterr().out
+    assert "fermplot_test_other_gw0 10 MB" in output
+    assert "nothing dropped" in output
+
+    assert test_database.main(["prune", "--all-test-databases", "--yes"]) == 0
+
+    assert dropped == [["fermplot_test", "fermplot_test_other_gw0"]]
+
+
+@pytest.mark.integration
+def test_prune_drops_the_bases_siblings_and_keeps_everything_else(guarded_database):
+    base = guarded_database.for_sibling_database(
+        f"{guarded_database.target.database}_pruned"
+    )
+    siblings = [
+        base.for_sibling_database(f"{base.target.database}_gw0"),
+        base.for_sibling_database(f"{base.target.database}_gw0_template"),
+    ]
+    for config in [base, *siblings]:
+        create_test_database(config)
+
+    try:
+        dropped = prune_sibling_databases(base)
+
+        assert [name for name, _ in dropped] == [
+            config.target.database for config in siblings
+        ]
+        remaining = {name for name, _ in list_disposable_databases(base)}
+        assert base.target.database in remaining
+        assert guarded_database.target.database in remaining
+        assert remaining.isdisjoint(
+            config.target.database for config in siblings
+        )
+    finally:
+        test_database.drop_disposable_databases(
+            base, [config.target.database for config in [base, *siblings]]
+        )

@@ -1,4 +1,4 @@
-.PHONY: help acceptance ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate dev-db-rebuild db-inventory db-performance-baseline db-compile-statements db-backup publish-images
+.PHONY: help acceptance ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-performance-baseline db-compile-statements db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
@@ -35,6 +35,9 @@ help:
 	@echo "  make test-db-create        Create the validated test database"
 	@echo "  make test-db-reset         Recreate only the validated test database"
 	@echo "  make test-db-migrate       Migrate only the validated test database"
+	@echo "  make test-db-prune         Drop the validated test database's leftover siblings"
+	@echo "                             (worker and template databases; keeps the base)"
+	@echo "                             PRUNE_ARGS='--all-test-databases' lists every test database"
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-performance-baseline  Redacted read-only storage/query/connection report"
@@ -165,10 +168,13 @@ INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durat
 
 # No up-front migration: each pytest worker migrates its own template from the
 # frozen baseline (backend/tests/conftest.py).
+# The closing prune is its own recipe line, so make stops before it when pytest
+# fails and a failed run keeps its worker databases for a post-mortem.
 ci-integration: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale"
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
 
 ci-fault-injection: test-db-check
 	$(BACKEND_SYNC)
@@ -199,6 +205,12 @@ test-db-reset:
 
 test-db-migrate:
 	cd backend && uv run python -m app.db.test_database run -- uv run alembic upgrade head
+
+# PRUNE_ARGS='--all-test-databases --yes' sweeps every disposable test database
+# on the server, including bases other worktrees are still using.
+PRUNE_ARGS ?=
+test-db-prune:
+	cd backend && uv run python -m app.db.test_database prune $(PRUNE_ARGS)
 
 dev-db-rebuild:
 	cd backend && uv run python -m app.db.development_database rebuild
