@@ -762,3 +762,67 @@ def test_correction_waiting_behind_reprocess_is_refused_as_stale(
     finally:
         release_commit.set()
         engine.dispose()
+
+
+@pytest.mark.integration
+def test_reverse_remap_marks_original_reversed_before_reprocess(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        remap = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).remap_data_source_column(
+            payload["data_source_id"],
+            "pH",
+            ctx=_ctx(),
+            reason="The column is a temperature probe",
+            measurement_type_code="temperature",
+        )
+        remap_id = remap.id
+        db.commit()
+
+    with SessionLocal() as db:
+        reversal = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).reverse_action(
+            remap_id,
+            ctx=_ctx(),
+            reason="Restore the original pH mapping",
+        )
+        reverse_job_id = UUID(reversal.after_state["reprocess_job"]["id"])
+        assert reversal.after_state["reprocess_job"]["curation_replay"] == {
+            "replayed_action_ids": [],
+            "orphaned_action_ids": [],
+        }
+        db.commit()
+
+    with SessionLocal() as db:
+        original = db.get(CurationAction, remap_id)
+        restored = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="pH",
+            row_index=0,
+        )
+        replay_events = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.target_id == str(remap_id),
+                AuditLog.after_json["event"].astext == "curation_replayed",
+            )
+            .all()
+        )
+        job = db.get(IngestionJob, reverse_job_id)
+        assert original.status == "reversed"
+        assert db.get(MeasurementType, restored.measurement_type_id).code == "ph"
+        assert job.step_details["curation_replay"] == {
+            "replayed_action_ids": [],
+            "orphaned_action_ids": [],
+        }
+        assert replay_events == []

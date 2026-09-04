@@ -235,9 +235,12 @@ class RemapHandler:
         mapping = self._load_mapping(before_mapping["id"])
 
         current_mapping = mapping_state(self._db, mapping)
+        original_status = action.status
+        original_reversed_by_action_id = action.reversed_by_action_id
         try:
             with self._transaction():
                 restore_mapping_state(mapping, before_mapping)
+                action.status = "reversed"
                 self._db.flush()
                 job = self._reprocess(mapping, ctx=ctx, job=job)
                 restored_mapping = mapping_state(self._db, mapping)
@@ -268,7 +271,6 @@ class RemapHandler:
                     workspace_id=self._workspace_id,
                     log_event_fn=self._log_event,
                 )
-                action.status = "reversed"
                 action.reversed_by_action_id = reversal.id
                 self._db.flush()
                 return reversal
@@ -276,6 +278,8 @@ class RemapHandler:
             if job is None:
                 self._db.rollback()
             restore_mapping_state(mapping, current_mapping)
+            action.status = original_status
+            action.reversed_by_action_id = original_reversed_by_action_id
             failed_job = self._record_failed_reprocess_job(
                 mapping,
                 ctx=ctx,

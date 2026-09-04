@@ -52,18 +52,6 @@ def load_replay_actions(
     data_source: DataSource,
 ) -> list[CurationAction]:
     """Return ordered applied corrections associated with one data source."""
-    source_measurement_ids = {
-        str(row[0])
-        for row in (
-            db.query(Measurement.id)
-            .join(
-                MeasurementNormalized,
-                Measurement.normalized_measurement_id == MeasurementNormalized.id,
-            )
-            .filter(MeasurementNormalized.data_source_id == data_source.id)
-            .all()
-        )
-    }
     actions = (
         db.query(CurationAction)
         .join(
@@ -85,7 +73,7 @@ def load_replay_actions(
     return [
         action
         for action in actions
-        if _action_targets_source(action, data_source, source_measurement_ids)
+        if _action_targets_source(action, data_source)
     ]
 
 
@@ -230,7 +218,6 @@ def _lock_identity_data_sources(
 def _action_targets_source(
     action: CurationAction,
     data_source: DataSource,
-    source_measurement_ids: set[str],
 ) -> bool:
     source_id = str(data_source.id)
     for identity in action.target_identity or []:
@@ -241,15 +228,7 @@ def _action_targets_source(
         primary = identity.get("primary")
         if isinstance(primary, Mapping) and primary.get("data_source_id") == source_id:
             return True
-
-    affected_ids = {str(measurement_id) for measurement_id in action.affected_measurement_ids or []}
-    if affected_ids & source_measurement_ids:
-        return True
-    metadata = action.audit_target_metadata or {}
-    file_ids = {str(file_id) for file_id in metadata.get("file_ids", [])}
-    return (
-        data_source.uploaded_file_id is not None and str(data_source.uploaded_file_id) in file_ids
-    )
+    return False
 
 
 def _generation_measurement_indexes(

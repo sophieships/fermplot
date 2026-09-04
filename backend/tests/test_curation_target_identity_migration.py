@@ -30,7 +30,7 @@ def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.integration
-def test_existing_actions_backfill_primary_secondary_and_unresolved_identities(
+def test_existing_actions_backfill_measurement_and_remap_identities(
     guarded_database,
 ):
     target = guarded_database.for_sibling_database(
@@ -169,6 +169,28 @@ def test_existing_actions_backfill_primary_secondary_and_unresolved_identities(
                     "affected_ids": json.dumps(affected_ids),
                 },
             ).scalar_one()
+            remap_action_id = connection.execute(
+                text(
+                    """
+                    INSERT INTO curation_actions
+                        (workspace_id, action_type, actor,
+                         affected_measurement_ids, audit_target_metadata)
+                    VALUES
+                        (:workspace_id, 'remap_metric', 'migration-test', '[]'::jsonb,
+                         CAST(:metadata AS jsonb))
+                    RETURNING id
+                    """
+                ),
+                {
+                    "workspace_id": workspace_id,
+                    "metadata": json.dumps(
+                        {
+                            "data_source_id": str(source_id),
+                            "column_name": "Glucose (g/L)",
+                        }
+                    ),
+                },
+            ).scalar_one()
 
         upgraded = _alembic(target, "upgrade", IDENTITY_REVISION)
         assert upgraded.returncode == 0, upgraded.stderr
@@ -176,6 +198,10 @@ def test_existing_actions_backfill_primary_secondary_and_unresolved_identities(
             identities = connection.execute(
                 text("SELECT target_identity FROM curation_actions WHERE id = :action_id"),
                 {"action_id": action_id},
+            ).scalar_one()
+            remap_identity = connection.execute(
+                text("SELECT target_identity FROM curation_actions WHERE id = :action_id"),
+                {"action_id": remap_action_id},
             ).scalar_one()
 
         assert identities == [
@@ -199,6 +225,13 @@ def test_existing_actions_backfill_primary_secondary_and_unresolved_identities(
                 },
             },
             {"kind": "unresolved"},
+        ]
+        assert remap_identity == [
+            {
+                "kind": "column",
+                "data_source_id": str(source_id),
+                "column_name": "Glucose (g/L)",
+            }
         ]
     finally:
         engine.dispose()

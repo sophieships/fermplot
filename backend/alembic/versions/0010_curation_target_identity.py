@@ -107,6 +107,23 @@ def upgrade() -> None:
         WHERE action.id = identities.action_id
         """
     )
+    op.execute(
+        """
+        UPDATE curation_actions
+        SET target_identity = jsonb_build_array(
+            jsonb_build_object(
+                'kind', 'column',
+                'data_source_id', audit_target_metadata->>'data_source_id',
+                'column_name', audit_target_metadata->>'column_name'
+            )
+        )
+        WHERE action_type = 'remap_metric'
+          AND target_identity IS NULL
+          AND jsonb_typeof(audit_target_metadata) = 'object'
+          AND NULLIF(audit_target_metadata->>'data_source_id', '') IS NOT NULL
+          AND NULLIF(audit_target_metadata->>'column_name', '') IS NOT NULL
+        """
+    )
 
 
 def downgrade() -> None:
