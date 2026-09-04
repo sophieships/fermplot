@@ -284,16 +284,14 @@ def project_relative_frame_timestamps(
                     MeasurementNormalized.time_hours, origin_ts_utc
                 )
             ),
-            # A curated row with no normalized lineage predates the ingestion
-            # pipeline that now writes every one of them, and its elapsed hours
-            # are the only time it has; it belongs to the run's relative frame.
+            # Selected through lineage, never by a NULL normalized_measurement_id:
+            # that foreign key is ON DELETE SET NULL, so NULL means the lineage
+            # was cut, not that the row stands in a relative frame. A row with no
+            # lineage is touched by neither the projection nor the rebase.
             update(Measurement)
             .where(
                 Measurement.run_id == run.id,
-                or_(
-                    Measurement.normalized_measurement_id.is_(None),
-                    Measurement.normalized_measurement_id.in_(relative_normalized),
-                ),
+                Measurement.normalized_measurement_id.in_(relative_normalized),
             )
             .values(ts_utc=_projected_ts_utc(Measurement.time_hours, origin_ts_utc)),
         ),

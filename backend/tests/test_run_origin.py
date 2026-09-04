@@ -397,3 +397,43 @@ def _run_time_frame(db, run_id: UUID) -> tuple:
             for row in db.query(Measurement).filter(Measurement.run_id == run_id)
         ),
     )
+
+
+@pytest.mark.integration
+def test_a_curated_row_without_lineage_is_left_alone(requires_postgres, client, monkeypatch):
+    """`normalized_measurement_id` is ON DELETE SET NULL, so NULL is a cut lineage, not a frame."""
+    _authorize(monkeypatch)
+    run_id = _create_run("orphaned curated row")
+    _upload(
+        client,
+        run_id=run_id,
+        filename="orphan-origin.csv",
+        content=_timestamp_csv(24),
+    )
+    _run_next_job()
+
+    orphan_ts = datetime(2025, 6, 1, 12, tzinfo=UTC)
+    with SessionLocal() as db:
+        metric_id = db.query(Measurement.measurement_type_id).limit(1).scalar()
+        orphan = Measurement(
+            workspace_id=LEGACY_QUARANTINE_ID,
+            run_id=run_id,
+            measurement_type_id=metric_id,
+            time_hours=99.0,
+            ts_utc=orphan_ts,
+            value_numeric=1.0,
+        )
+        db.add(orphan)
+        db.commit()
+        orphan_id = orphan.id
+
+    response = client.patch(
+        f"/api/runs/{run_id}",
+        json={"origin_ts_utc": datetime(2025, 1, 1, 0, tzinfo=UTC).isoformat()},
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert response.status_code == 200, response.text
+
+    with SessionLocal() as db:
+        orphan = db.get(Measurement, orphan_id)
+        assert (orphan.ts_utc, orphan.time_hours) == (orphan_ts, 99.0)

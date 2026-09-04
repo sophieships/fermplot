@@ -25,7 +25,12 @@ from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
     CorpusLoad,
+    DataSource,
+    DataSourceOriginProvenance,
+    IngestionJob,
     Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
     MeasurementType,
     ProcessPhase,
     Run,
@@ -87,18 +92,7 @@ def _stale_corpus_run(
     db.flush()
 
     metric = db.query(MeasurementType).filter(MeasurementType.code == "ph").one()
-    for index in range(4):
-        db.add(
-            Measurement(
-                workspace_id=workspace.id,
-                run_id=run.id,
-                measurement_type_id=metric.id,
-                time_hours=index * duration_h / 3,
-                ts_utc=None,
-                value_numeric=7.0,
-                quality="good",
-            )
-        )
+    _relative_frame_measurements(db, workspace, run, metric, duration_h)
     for event_type, time_hours in (
         ("inoculation", 0.0),
         ("feed_start", feed_start_h),
@@ -130,6 +124,64 @@ def _stale_corpus_run(
         )
     db.commit()
     return run
+
+
+def _relative_frame_measurements(
+    db: Session,
+    workspace: Workspace,
+    run: Run,
+    metric: MeasurementType,
+    duration_h: float,
+) -> None:
+    """Give the run the lineage a corpus load leaves: a relative-frame source in three layers."""
+    source = DataSource(
+        workspace_id=workspace.id,
+        run_id=run.id,
+        source_type="csv_upload",
+        source_name=run.name,
+        origin_provenance=DataSourceOriginProvenance.RELATIVE_FRAME,
+    )
+    db.add(source)
+    db.flush()
+    job = IngestionJob(data_source_id=source.id, status="completed")
+    db.add(job)
+    db.flush()
+    for index in range(4):
+        time_hours = index * duration_h / 3
+        raw = MeasurementRaw(
+            job_id=job.id,
+            data_source_id=source.id,
+            row_index=index,
+            column_name="pH",
+            time_hours=time_hours,
+            value_raw="7.0",
+            value_numeric=7.0,
+        )
+        db.add(raw)
+        db.flush()
+        normalized = MeasurementNormalized(
+            raw_measurement_id=raw.id,
+            job_id=job.id,
+            data_source_id=source.id,
+            measurement_type_id=metric.id,
+            time_hours=time_hours,
+            value_numeric=7.0,
+        )
+        db.add(normalized)
+        db.flush()
+        db.add(
+            Measurement(
+                workspace_id=workspace.id,
+                run_id=run.id,
+                measurement_type_id=metric.id,
+                time_hours=time_hours,
+                ts_utc=None,
+                value_numeric=7.0,
+                quality="good",
+                normalized_measurement_id=normalized.id,
+                ingestion_job_id=job.id,
+            )
+        )
 
 
 def _corpus_manifest(tmp_path: Path, specs=REBASE_SPECS, *, corpus_name: str = CORPUS_NAME) -> Path:
