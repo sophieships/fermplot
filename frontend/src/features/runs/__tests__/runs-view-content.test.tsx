@@ -194,6 +194,133 @@ describe('RunsViewContent', () => {
   });
 });
 
+describe('RunsViewContent filtered export', () => {
+  const EXPORT_LIMIT = 200;
+  // The screen request answers with three rows out of the matching total, so the case pays for
+  // the export walk rather than for rendering a full page of the table.
+  const SCREEN_ROWS = 3;
+
+  function filteredRuns(count: number) {
+    return Array.from({ length: count }, (_, index) => ({
+      id: `filtered-${index}`,
+      name: `Filtered Run ${index}`,
+      status: RunStatus.COMPLETED,
+      created_at: '2026-01-01T00:00:00Z',
+    }));
+  }
+
+  function pageOf(runs: ReturnType<typeof filteredRuns>, limit: number, offset: number) {
+    return { runs: runs.slice(offset, offset + limit), total: runs.length, limit, offset } as never;
+  }
+
+  function captureExportedBlob() {
+    const captured: { blob: Blob | null } = { blob: null };
+    vi.mocked(URL.createObjectURL).mockImplementationOnce((blob) => {
+      captured.blob = blob as Blob;
+      return 'mock-object-url';
+    });
+    return captured;
+  }
+
+  function exportPageCalls() {
+    return vi
+      .mocked(runsAPI.list)
+      .mock.calls.map(([params]) => params)
+      .filter((params) => params?.limit === EXPORT_LIMIT);
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    navigationMocks.searchParams = new URLSearchParams('status=completed');
+    authMocks.role = 'admin';
+    authMocks.workspaces = [];
+    vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
+    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
+  });
+
+  afterEach(() => {
+    navigationMocks.searchParams = new URLSearchParams();
+  });
+
+  it('writes every row of a three-page filter to one CSV', async () => {
+    const user = userEvent.setup();
+    const matching = filteredRuns(401);
+    let releaseLastPage: ((response: never) => void) | undefined;
+    const lastPage = new Promise<never>((resolve) => {
+      releaseLastPage = resolve;
+    });
+
+    vi.mocked(runsAPI.list).mockImplementation(async (params) => {
+      if (params?.limit !== EXPORT_LIMIT) return pageOf(matching, SCREEN_ROWS, 0);
+      const offset = params.offset ?? 0;
+      return offset === 400 ? lastPage : pageOf(matching, EXPORT_LIMIT, offset);
+    });
+    const captured = captureExportedBlob();
+
+    renderWithProviders(<RunsView />);
+    const exportButton = await screen.findByRole('button', { name: 'Export CSV' });
+    expect(exportButton).toHaveAttribute(
+      'title',
+      'Exports every run matching the current filters to one CSV file.'
+    );
+
+    await user.click(exportButton);
+
+    await waitFor(() => expect(exportPageCalls()).toHaveLength(3));
+    expect(screen.getByRole('button', { name: 'Exporting CSV…' })).toBeDisabled();
+    const filterParams = { status: [RunStatus.COMPLETED], sort: 'start_time', order: 'desc' };
+    expect(exportPageCalls()).toEqual([
+      expect.objectContaining({ ...filterParams, offset: 0 }),
+      expect.objectContaining({ ...filterParams, offset: 200 }),
+      expect.objectContaining({ ...filterParams, offset: 400 }),
+    ]);
+
+    releaseLastPage?.(pageOf(matching, EXPORT_LIMIT, 400));
+
+    await waitFor(() => expect(captured.blob).not.toBeNull());
+    const csv = await (captured.blob as unknown as Blob).text();
+    expect(csv.split('\n')).toHaveLength(402);
+    expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();
+  });
+
+  it('writes no file and re-enables the button when a page fails', async () => {
+    const user = userEvent.setup();
+    const matching = filteredRuns(201);
+
+    vi.mocked(runsAPI.list).mockImplementation(async (params) => {
+      if (params?.limit !== EXPORT_LIMIT) return pageOf(matching, SCREEN_ROWS, 0);
+      if (params.offset === 200) throw new Error('second page failed');
+      return pageOf(matching, EXPORT_LIMIT, params.offset ?? 0);
+    });
+
+    renderWithProviders(<RunsView />);
+    await user.click(await screen.findByRole('button', { name: 'Export CSV' }));
+
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith('Could not export runs: second page failed')
+    );
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();
+  });
+
+  it('exports only the selected runs, without walking the filter', async () => {
+    const user = userEvent.setup();
+    const matching = filteredRuns(120);
+    vi.mocked(runsAPI.list).mockImplementation(async () => pageOf(matching, SCREEN_ROWS, 0));
+    const captured = captureExportedBlob();
+
+    renderWithProviders(<RunsView />);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 1' }));
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    await waitFor(() => expect(captured.blob).not.toBeNull());
+    const csv = await (captured.blob as unknown as Blob).text();
+    expect(csv.split('\n')).toHaveLength(2);
+    expect(csv).toContain('Filtered Run 1');
+    expect(exportPageCalls()).toHaveLength(0);
+  });
+});
+
 describe('RunsViewContent bulk archive', () => {
   function listOf(names: string[]) {
     return {
