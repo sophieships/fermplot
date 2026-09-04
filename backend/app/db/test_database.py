@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping, MutableMapping, Sequence
+from collections.abc import Iterable, Mapping, MutableMapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -244,6 +244,90 @@ def clone_test_database(
                 )
 
 
+def sibling_database_names(
+    config: TestDatabaseConfig,
+    existing_names: Iterable[str],
+) -> tuple[str, ...]:
+    """Return the disposable siblings of the validated base, never the base itself.
+
+    A sibling is a database the runner derives from this base: the master
+    template from ``derive_worker_database_configs``, a worker database, or any
+    database a test derived from a worker database through
+    ``for_sibling_database`` (``_template``, ``_stale``, ``_forward``, and the
+    other per-test suffixes). Names outside that set — another base such as
+    ``fermplot_test_other_gw0``, and anything failing the name guard — are never
+    returned.
+    """
+    base = config.target.database
+    _, master_template = derive_worker_database_configs(config, None)
+    template_name = master_template.target.database
+    siblings = []
+    for name in sorted(set(existing_names)):
+        if name == base or not _is_disposable_database_name(name):
+            continue
+        if name == template_name or _is_worker_sibling_name(config, name):
+            siblings.append(name)
+    return tuple(siblings)
+
+
+def list_disposable_databases(
+    config: TestDatabaseConfig,
+) -> tuple[tuple[str, str], ...]:
+    """Return every guard-passing disposable database with its printable size."""
+    with without_libpq_routing_environment():
+        with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT datname, pg_size_pretty(pg_database_size(oid))
+                    FROM pg_database
+                    WHERE datallowconn AND NOT datistemplate
+                    ORDER BY datname
+                    """
+                )
+                rows = cursor.fetchall()
+    return tuple(
+        (name, size) for name, size in rows if _is_disposable_database_name(name)
+    )
+
+
+def drop_disposable_databases(
+    config: TestDatabaseConfig,
+    database_names: Sequence[str],
+) -> None:
+    """Terminate connections and drop each named disposable database."""
+    targets = [
+        config.for_sibling_database(name).target.database for name in database_names
+    ]
+    if not targets:
+        return
+    with without_libpq_routing_environment():
+        with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
+            with connection.cursor() as cursor:
+                for database_name in targets:
+                    _terminate_connections(cursor, database_name)
+                    cursor.execute(
+                        sql.SQL("DROP DATABASE IF EXISTS {}").format(
+                            sql.Identifier(database_name)
+                        )
+                    )
+
+
+def prune_sibling_databases(
+    config: TestDatabaseConfig,
+) -> tuple[tuple[str, str], ...]:
+    """Drop the base's disposable siblings, keeping the base, and report them.
+
+    The base survives because ``make test-db-reset`` already owns it; only the
+    siblings the runner leaves behind have no other exit path.
+    """
+    listed = list_disposable_databases(config)
+    sizes = dict(listed)
+    names = sibling_database_names(config, sizes)
+    drop_disposable_databases(config, names)
+    return tuple((name, sizes[name]) for name in names)
+
+
 def run_guarded(
     command: Sequence[str],
     config: TestDatabaseConfig,
@@ -299,6 +383,26 @@ def _validate_disposable_database_name(variable_name: str, database: str) -> Non
             f"{variable_name} database must be a PostgreSQL-safe disposable name "
             "beginning with test or fermplot_test"
         )
+
+
+def _is_disposable_database_name(database: str) -> bool:
+    try:
+        _validate_disposable_database_name("candidate database", database)
+    except TestDatabaseSafetyError:
+        return False
+    return True
+
+
+def _is_worker_sibling_name(config: TestDatabaseConfig, name: str) -> bool:
+    prefix = f"{config.target.database}_"
+    if not name.startswith(prefix):
+        return False
+    worker_id = name[len(prefix) :].split("_", 1)[0]
+    if not _PYTEST_WORKER_ID.fullmatch(worker_id):
+        return False
+    working, _ = derive_worker_database_configs(config, worker_id)
+    working_name = working.target.database
+    return name == working_name or name.startswith(f"{working_name}_")
 
 
 def _parse_target(variable_name: str, value: str) -> tuple[URL, DatabaseTarget]:
@@ -390,6 +494,40 @@ def without_libpq_routing_environment():
         os.environ.update(saved)
 
 
+def _run_prune(
+    config: TestDatabaseConfig,
+    all_test_databases: bool,
+    confirmed: bool,
+) -> int:
+    if all_test_databases:
+        listed = list_disposable_databases(config)
+        _print_databases("Disposable test databases", listed)
+        if not confirmed:
+            print(
+                f"Listed {len(listed)} disposable test database(s); "
+                "nothing dropped. Pass --yes to drop them."
+            )
+            return 0
+        drop_disposable_databases(config, [name for name, _ in listed])
+        print(f"Dropped {len(listed)} disposable test database(s).")
+        return 0
+    dropped = prune_sibling_databases(config)
+    _print_databases(
+        f"Disposable siblings of {config.target.database}", dropped
+    )
+    print(
+        f"Dropped {len(dropped)} disposable sibling database(s); "
+        f"kept the base {config.target.database}."
+    )
+    return 0
+
+
+def _print_databases(heading: str, databases: Sequence[tuple[str, str]]) -> None:
+    print(f"{heading}:")
+    for name, size in databases:
+        print(f"  {name} {size}")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the guarded test-database command-line interface."""
     import argparse
@@ -399,6 +537,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     subparsers.add_parser("check", help="validate and print the target name")
     subparsers.add_parser("create", help="create the test database if absent")
     subparsers.add_parser("reset", help="drop and recreate the test database")
+    prune_parser = subparsers.add_parser(
+        "prune", help="drop the disposable siblings of the test database"
+    )
+    prune_parser.add_argument(
+        "--all-test-databases",
+        action="store_true",
+        help="act on every disposable test database, not only this base's siblings",
+    )
+    prune_parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="required to drop with --all-test-databases, which lists by default",
+    )
     run_parser = subparsers.add_parser("run", help="run a command with guarded URLs")
     run_parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
@@ -419,6 +570,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             reset_test_database(config)
             print(f"Reset disposable test database: {config.target.database}")
             return 0
+        if args.action == "prune":
+            return _run_prune(config, args.all_test_databases, args.yes)
         command = args.command
         if command[:1] == ["--"]:
             command = command[1:]
