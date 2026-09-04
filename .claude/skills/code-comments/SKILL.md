@@ -1,6 +1,6 @@
 ---
 name: code-comments
-description: fermPlot rule for code comments and docstrings. Use when writing or reviewing Python, TypeScript, Makefile, YAML, shell or SQL in this repo, when the Docstring style (ruff) or Validate Docstring Quality CI jobs fail, and when culling comments.
+description: fermPlot rule for code comments and docstrings. Use when writing or reviewing Python, TypeScript, Makefile, YAML, shell or SQL in this repo, when the Docstring style (ruff) or Validate model docstrings CI steps fail, and when culling comments.
 ---
 
 # Code comments

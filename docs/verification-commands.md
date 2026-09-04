@@ -82,13 +82,18 @@ gate and later pushes rerun it. `detect-changes` classifies the diff, each job r
 when it owns a changed area, and `CI success` is the one required status check. A change
 under `.github/workflows/` runs every job.
 
+Jobs run on the self-hosted `fleet` runners on the runner host, selected by the `CI_RUNNER`
+repository variable. Self-hosted minutes are free. If the host is down, move CI back to
+GitHub-hosted runners with
+`gh variable set CI_RUNNER -R sophieships/fermplot-redesign --body ubuntu-latest`.
+
 | Job | Runs when the diff touches | Commands |
 | --- | --- | --- |
-| Backend (unit, integration, security) | `backend/**`, `docker/backend/**` | `uv run pytest tests -m "not integration"`, guarded integration pytest, `uvx pip-audit` |
+| Backend (unit, integration, security, docs) | `backend/**`, `docker/backend/**` | `uv run pytest tests -m "not integration"`, guarded integration pytest, `uvx pip-audit` |
+| Backend step: Docstring style (ruff) | `backend/app/**`, `backend/pyproject.toml` | `uvx ruff check app/` |
+| Backend step: Validate model docstrings | `backend/app/models/**` | `uv run python -m scripts.validate_model_docstrings` |
+| Backend steps: Sphinx documentation | `backend/docs/**`, `backend/app/models/**`, `backend/app/db/**`, `backend/alembic/versions/**`, `backend/pyproject.toml`, `backend/uv.lock` | `python generate_diagram.py`, `make html` (both via `uv run --project ../..`) |
 | Frontend (lint, typecheck, unit tests, build) | `frontend/**`, `docker/frontend/**` | `bun run lint`, `bun run typecheck`, `bun run test:run`, `node node_modules/next/dist/bin/next build` |
-| Docstring style (ruff) | `backend/app/**`, `backend/pyproject.toml` | `uvx ruff check app/` |
-| Validate Docstring Quality | `backend/app/models/**` | `uv run python -m scripts.validate_model_docstrings` |
-| Build Sphinx Documentation | `backend/docs/**`, `backend/app/models/**`, `backend/app/db/**`, `backend/alembic/versions/**`, `backend/pyproject.toml`, `backend/uv.lock` | `python generate_diagram.py`, `make html` (both via `uv run --project ../..`) |
 
 A green `make ci` is the merge evidence when the hosted run does not start (Actions
 spending limit).
