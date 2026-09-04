@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/api/endpoints/metrics.py
+# hypothesis_version: 6.138.15
+
+[100, 200, 400, '%', ', ', '/metrics', '/metrics/resolve', '/metrics/{code}', 'Marked as reviewed', '[^a-z0-9_]+', '\\', '\\%', '\\_', '_', '_+', 'alternative_names', 'analysis_role', 'code', 'created_at', 'data_type', 'default_unit_id', 'description', 'display_name', 'g', 'is_active', 'is_reviewed', 'is_timeseries', 'measurement_category', 'metric revision', 'molar_mass', 'name', 'quality_rules', 'sub_metrics', 'updated_at', 'valid_range_max', 'valid_range_min', 'validation_max', 'validation_min']

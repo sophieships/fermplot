@@ -398,6 +398,16 @@ def test_unit_update_rejects_unusable_ratios(value, message):
         UnitUpdate(conversion_factor=value)
 
 
+def test_unit_update_keeps_a_json_integer_exact_and_rejects_booleans():
+    assert UnitUpdate(conversion_factor=9007199254740993).factor_ratio == Fraction(
+        9007199254740993
+    )
+    with pytest.raises(ValidationError, match="cannot be a boolean"):
+        UnitUpdate(conversion_factor=True)
+    with pytest.raises(ValidationError, match="cannot be a boolean"):
+        UnitUpdate(conversion_offset=False)
+
+
 def test_unit_update_rejects_zero_factor_written_as_text():
     with pytest.raises(ValidationError, match="conversion_factor must be non-zero"):
         UnitUpdate(conversion_factor="0/5")

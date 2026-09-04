@@ -194,3 +194,9 @@ def test_conversion_rejects_non_finite_values():
         normalize_value(float("inf"), milliliters, liters)
     with pytest.raises(ValueError, match="finite"):
         normalize_value(float("nan"), milliliters, liters)
+    with pytest.raises(ValueError, match="finite"):
+        normalize_value(float("inf"), liters, liters)
+    with pytest.raises(ValueError, match="finite"):
+        normalize_value(float("nan"), None, liters)
+    with pytest.raises(ValueError, match="finite"):
+        denormalize_value(float("-inf"), liters, milliliters)

@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/api/endpoints/ingestion.py
+# hypothesis_version: 6.138.15
+
+[200, 500, '/ingestions', '/ingestions/{job_id}', 'Run not found', 'admin', 'assay_csv_invalid', 'checksum', 'code', 'data_source_id', 'dead_letter', 'failed', 'failure_kind', 'file_path', 'job_attempt', 'job_id', 'last_error_at', 'message', 'pending', 'permanent', 'result', 'running', 'scientist', 'source_file_missing', 'technician', 'worker', 'workspace_id']

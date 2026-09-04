@@ -5,7 +5,7 @@ from fractions import Fraction
 from typing import Optional, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from app.core.exact_ratio import parse_ratio, ratio_to_columns
 
@@ -58,12 +58,20 @@ class UnitUpdate(BaseModel):
     ratios are available as :attr:`factor_ratio` and :attr:`offset_ratio`.
     """
 
-    conversion_factor: Optional[float | str] = None
-    conversion_offset: Optional[float | str] = None
+    conversion_factor: Optional[int | float | str] = None
+    conversion_offset: Optional[int | float | str] = None
     base_unit_id: Optional[UUID] = None
 
     _factor_ratio: Optional[Fraction] = PrivateAttr(default=None)
     _offset_ratio: Optional[Fraction] = PrivateAttr(default=None)
+
+    @field_validator("conversion_factor", "conversion_offset", mode="before")
+    @classmethod
+    def reject_booleans(cls, value: object) -> object:
+        """Stop ``true`` from coercing to the factor 1 before the union is tried."""
+        if isinstance(value, bool):
+            raise ValueError("a ratio cannot be a boolean")
+        return value
 
     @model_validator(mode="after")
     def validate_payload(self) -> Self:
@@ -88,7 +96,7 @@ class UnitUpdate(BaseModel):
         return self
 
     @staticmethod
-    def _parse(field: str, value: float | str) -> Fraction:
+    def _parse(field: str, value: int | float | str) -> Fraction:
         try:
             ratio = parse_ratio(value)
             ratio_to_columns(ratio)

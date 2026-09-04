@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/scripts/synth_data/demo_reset.py
+# hypothesis_version: 6.138.15
+
+['analysis_results', 'analysis_runs', 'assay_results', 'corpus_load_items', 'corpus_loads', 'curation_actions', 'data_source_id', 'data_sources', 'derived_metrics', 'experiments', 'ingestion_jobs', 'measurements', 'measurements_raw', 'metric_mappings', 'process_phases', 'run_events', 'run_metrics', 'runs', 'samples', 'uploaded_files', 'workspace_id']

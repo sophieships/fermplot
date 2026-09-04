@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/services/audit.py
+# hypothesis_version: 6.138.15
+
+[1024, '_truncated', 'action', 'actor', 'after_json', 'audit_action', 'audit_drop_details', 'audit_operation', 'audit_target_id', 'audit_target_type', 'before_json', 'begin_nested', 'event_time', 'execute', 'flush', 'hash_version', 'id', 'idempotency_key', 'ip_address', 'no-target-id', 'original_length', 'prev_hash', 'preview', 'request_id', 'row_hash', 'scalar_one_or_none', 'target_id', 'target_type', 'user_agent', 'utf-8', 'workspace_id']

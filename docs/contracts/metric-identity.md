@@ -200,17 +200,20 @@ representation in which exact ratios could not be expressed at all.
   conversion_factor_denominator` and `conversion_offset_numerator /
   conversion_offset_denominator`, both `bigint`. The database enforces that the
   numerator and denominator of a ratio are set together, that the denominator is
-  positive, that the pair is in lowest terms, and that a factor is non-zero. A
-  unit with no offset ratio has an offset of zero.
+  positive, and that the pair is in lowest terms. The API refuses to write a zero
+  factor and the conversion service refuses to use one. A unit with no offset
+  ratio has an offset of zero.
 - Conversion arithmetic is exact. The source value, a binary64, is taken as the
   rational it exactly is; every step of the base-unit chain applies its factor
   and offset in rational arithmetic; the result is rounded to binary64 once.
   68 °F is exactly 20 °C, and a value converted and converted back is exactly
   itself whenever the source value is representable in the target unit.
 - Legacy values were migrated exactly, not reinterpreted: a stored decimal `d`
-  became `d × 10^6 / 10^6` in lowest terms. A factor that was `0.555556` is
-  still 0.555556 (138889/250000), not 5/9. Making it 5/9 is a catalog edit by a
-  platform administrator, recorded like any other unit edit.
+  became `d × 10^6 / 10^6` in lowest terms, a zero factor included (0/1). A
+  factor that was `0.555556` is still 0.555556 (138889/250000), not 5/9. Making
+  it 5/9 is a catalog edit by a platform administrator, recorded like any other
+  unit edit. `numeric` could hold `NaN` and the old API accepted one; no ratio
+  can, so the revision refuses to run while such a row exists and names the unit.
 - The units API returns the binary64 approximation as before
   (`conversion_factor`, `conversion_offset`) and the exact text alongside
   (`conversion_factor_exact`, `conversion_offset_exact`, e.g. `"5/9"`, `"-160/9"`,

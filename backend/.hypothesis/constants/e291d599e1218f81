@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/api/endpoints/audit.py
+# hypothesis_version: 6.138.15
+
+[200, 403, 500, 1000, 10000, '/audit-logs', '/audit-logs/verify', 'Admin role required', 'Content-Disposition', 'actor', 'admin', 'csv', 'does not exist', 'expected_hash', 'format', 'id', 'limit', 'prev_hash', 'row_hash', 'start_id']

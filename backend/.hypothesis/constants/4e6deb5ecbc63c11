@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/scripts/synth_data/organisms/parametric.py
+# hypothesis_version: 6.138.15
+
+[-60.0, -0.5, 0.0, 1e-09, 0.002, 0.01, 0.015, 0.025, 0.05, 0.06, 0.08, 0.25, 0.45, 0.72, 0.82, 1.0, 1.12, 4.0, 8.0, 60.0, 'Feed start', 'Harvest', 'Inoculation', 'Production induction', 'Time (h)', 'Time (h).1', 'Time (h).2', 'assay', 'batch', 'feed', 'feed_start', 'harvest', 'induction', 'inoculation', 'interval_h', 'metrics', 'name', 'noise_fraction', 'offline', 'process', 'process_development', 'production', 'time_column', 'underperforming']

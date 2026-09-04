@@ -79,8 +79,8 @@ def test_legacy_decimals_become_exact_ratios_and_round_trip_on_downgrade(guarded
                 # 0.555556 stays 0.555556 (138889/250000); the migration never guesses 5/9.
                 "ratio-test-F": (138889, 250000, -8888889, 500000),
                 "ratio-test-milli": (1, 1000, None, None),
-                # A zero factor was unusable before and is no ratio now; offset 0 is 0/1.
-                "ratio-test-zero": (None, None, 0, 1),
+                # A zero factor is kept as 0/1: the migration stores what was there.
+                "ratio-test-zero": (0, 1, 0, 1),
                 "ratio-test-root": (None, None, None, None),
             }
             columns = set(
@@ -96,7 +96,7 @@ def test_legacy_decimals_become_exact_ratios_and_round_trip_on_downgrade(guarded
             assert {"conversion_factor", "conversion_offset"}.isdisjoint(columns)
 
         with engine.connect() as connection:
-            for numerator, denominator in ((10, 20), (1, -9), (0, 1), (5, None)):
+            for numerator, denominator in ((10, 20), (1, -9), (0, 5), (5, None)):
                 with pytest.raises(IntegrityError, match="chk_units_factor_ratio"):
                     with connection.begin():
                         connection.execute(
@@ -126,7 +126,53 @@ def test_legacy_decimals_become_exact_ratios_and_round_trip_on_downgrade(guarded
                 ("ratio-test-F", "0.555556", "-17.777778"),
                 ("ratio-test-milli", "0.001000", "None"),
                 ("ratio-test-root", "None", "None"),
-                ("ratio-test-zero", "None", "0.000000"),
+                ("ratio-test-zero", "0.000000", "0.000000"),
             ]
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_upgrade_refuses_a_nan_factor_and_leaves_the_schema_at_the_previous_revision(
+    guarded_database,
+):
+    target = guarded_database.for_sibling_database(
+        f"{guarded_database.target.database}_ratios_nan"
+    )
+    reset_test_database(target)
+    engine = create_engine(target.migration_database_url)
+    try:
+        previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
+        assert previous.returncode == 0, previous.stderr
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO units (symbol, name, unit_type, conversion_factor)
+                    VALUES ('ratio-test-nan', 'nan factor', 'temperature', 'NaN'::numeric)
+                    """
+                )
+            )
+
+        head = _alembic(target, "upgrade", RATIO_REVISION)
+        assert head.returncode != 0
+        assert "NaN conversion_factor" in head.stderr and "ratio-test-nan" in head.stderr
+        with engine.connect() as connection:
+            assert (
+                connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+                == PREVIOUS_REVISION
+            )
+            columns = set(
+                connection.execute(
+                    text(
+                        """
+                        SELECT column_name FROM information_schema.columns
+                        WHERE table_schema = 'public' AND table_name = 'units'
+                        """
+                    )
+                ).scalars()
+            )
+            assert {"conversion_factor", "conversion_offset"} <= columns
+            assert "conversion_factor_numerator" not in columns
     finally:
         engine.dispose()

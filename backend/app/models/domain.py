@@ -104,8 +104,7 @@ class Unit(Base):
         Index("idx_units_type", "unit_type"),
         CheckConstraint(
             "(conversion_factor_numerator IS NULL) = (conversion_factor_denominator IS NULL) "
-            "AND (conversion_factor_numerator IS NULL OR (conversion_factor_numerator <> 0 "
-            "AND conversion_factor_denominator > 0 "
+            "AND (conversion_factor_numerator IS NULL OR (conversion_factor_denominator > 0 "
             "AND gcd(conversion_factor_numerator, conversion_factor_denominator) = 1))",
             name="chk_units_factor_ratio",
         ),

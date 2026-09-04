@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/db/bootstrap_admin.py
+# hypothesis_version: 6.138.15
+
+['--display-name', '--email', '--force-add', '--workspace-name', '--workspace-slug', 'Default Workspace', 'Repeat password: ', '__main__', 'active', 'admin', 'default', 'platform admin role', 'store_true']

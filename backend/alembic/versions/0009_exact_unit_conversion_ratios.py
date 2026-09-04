@@ -11,9 +11,12 @@ numerator/denominator pair in lowest terms (docs/contracts/metric-identity.md,
 "Exact conversion ratio amendment (2026-09-03)").
 
 The backfill is exact and does not reinterpret anything: a stored decimal ``d``
-becomes ``d * 10^6 / 10^6`` reduced, so 0.555556 stays 0.555556, never 5/9. A zero
-factor was already unusable by the conversion service and becomes no ratio. The
-decimal columns are then dropped; the ratios represent every value they held.
+becomes ``d * 10^6 / 10^6`` reduced, so 0.555556 stays 0.555556, never 5/9, and a
+zero factor becomes 0/1 (the API refuses to write one and the conversion service
+refuses to use one, but the migration keeps what was there). ``numeric`` can hold
+``NaN`` and the old API accepted it; no ratio can, so the upgrade refuses to run
+while such a row exists and names it. The decimal columns are then dropped; the
+ratios represent every value they held.
 """
 
 import sqlalchemy as sa
@@ -29,13 +32,34 @@ _FACTOR_CHECK = "chk_units_factor_ratio"
 _OFFSET_CHECK = "chk_units_offset_ratio"
 
 
-def _ratio_sql(numerator: str, denominator: str, *, nonzero: bool) -> str:
-    """Return the CHECK expression for one ratio pair."""
+def _ratio_sql(numerator: str, denominator: str) -> str:
+    """Return the CHECK expression for one ratio pair: set together, in lowest terms."""
     pair = f"({numerator} IS NULL) = ({denominator} IS NULL)"
     lowest_terms = f"{denominator} > 0 AND gcd({numerator}, {denominator}) = 1"
-    if nonzero:
-        lowest_terms = f"{numerator} <> 0 AND {lowest_terms}"
     return f"{pair} AND ({numerator} IS NULL OR ({lowest_terms}))"
+
+
+def _refuse_nan_rows() -> None:
+    symbols = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                """
+                SELECT symbol FROM units
+                WHERE conversion_factor = 'NaN'::numeric
+                   OR conversion_offset = 'NaN'::numeric
+                ORDER BY symbol
+                """
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if symbols:
+        raise RuntimeError(
+            "units with a NaN conversion_factor or conversion_offset cannot become exact "
+            f"ratios; correct or clear them before upgrading: {symbols}"
+        )
 
 
 def _backfill_sql(decimal_column: str, numerator: str, denominator: str, where: str) -> str:
@@ -51,6 +75,7 @@ def _backfill_sql(decimal_column: str, numerator: str, denominator: str, where: 
 
 def upgrade() -> None:
     """Add the ratio pairs, backfill them exactly, constrain them, drop the decimals."""
+    _refuse_nan_rows()
     for column in (
         "conversion_factor_numerator",
         "conversion_factor_denominator",
@@ -63,7 +88,7 @@ def upgrade() -> None:
             "conversion_factor",
             "conversion_factor_numerator",
             "conversion_factor_denominator",
-            "conversion_factor IS NOT NULL AND conversion_factor <> 0",
+            "conversion_factor IS NOT NULL",
         )
     )
     op.execute(
@@ -77,23 +102,23 @@ def upgrade() -> None:
     op.create_check_constraint(
         _FACTOR_CHECK,
         "units",
-        _ratio_sql(
-            "conversion_factor_numerator", "conversion_factor_denominator", nonzero=True
-        ),
+        _ratio_sql("conversion_factor_numerator", "conversion_factor_denominator"),
     )
     op.create_check_constraint(
         _OFFSET_CHECK,
         "units",
-        _ratio_sql(
-            "conversion_offset_numerator", "conversion_offset_denominator", nonzero=False
-        ),
+        _ratio_sql("conversion_offset_numerator", "conversion_offset_denominator"),
     )
     op.drop_column("units", "conversion_factor")
     op.drop_column("units", "conversion_offset")
 
 
 def downgrade() -> None:
-    """Restore the six-decimal columns, rounding each ratio, for disposable test databases."""
+    """Restore the six-decimal columns for disposable test databases.
+
+    Each ratio is rounded to six decimals; a ratio whose value does not fit
+    ``numeric(15,6)`` makes the downgrade fail rather than store a wrong value.
+    """
     op.add_column(
         "units", sa.Column("conversion_factor", sa.Numeric(15, 6), nullable=True)
     )

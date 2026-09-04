@@ -22,7 +22,12 @@ def _unit_key(unit: Unit) -> UUID | str:
 
 
 def _as_float(value: float | int | None) -> float | None:
-    return None if value is None else float(value)
+    if value is None:
+        return None
+    numeric_value = float(value)
+    if not math.isfinite(numeric_value):
+        raise ValueError("Only finite values can be converted between units")
+    return numeric_value
 
 
 def _lineage_to_root(unit: Unit) -> list[Unit]:
@@ -76,8 +81,6 @@ def _convert_value(value: float, from_unit: Unit, to_unit: Unit) -> float:
 
     if _unit_key(from_root[-1]) != _unit_key(to_root[-1]):
         raise ValueError(f"Unit '{from_unit.symbol}' is not convertible to '{to_unit.symbol}'")
-    if not math.isfinite(value):
-        raise ValueError("Only finite values can be converted between units")
 
     root_value = _to_root(Fraction(value), from_unit)
     return float(_from_root(root_value, to_unit))
