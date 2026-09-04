@@ -316,7 +316,9 @@ Before this, replacement and correction replay ran ahead of an empty check that
 `_complete_job` applied afterwards, so a zero-row re-upload destroyed the prior
 generation, its corrections and its `data_revision` and then failed the job
 (#706). Initial ingestion is a different case and is unchanged: it has no prior
-generation to lose, and it still finishes as a failed job rather than raising.
+generation to lose. It fails a `no_columns_matched_metric_catalog` file in
+`_complete_job` rather than raising, and it still completes the other empty
+shapes with no data; #713 tracks that.
 
 The production fault-injection suite still has exactly five crash barriers. The
 case added for this rule kills an empty reprocess at the existing after-curate
