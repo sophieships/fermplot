@@ -1164,7 +1164,7 @@ def _summary_sparklines(
         )
         .statement.cte("sparkline_filtered_measurements")
     )
-    points = retained_cte(filtered, SPARKLINE_MAX_POINTS)
+    points = retained_cte(filtered, SPARKLINE_MAX_POINTS, with_cadence=False)
     rows = db.execute(
         select(
             points.c.run_id,

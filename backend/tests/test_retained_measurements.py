@@ -10,7 +10,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, insert, text
+from sqlalchemy import create_engine, event, insert, literal, select, text
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
@@ -18,7 +19,7 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import Measurement, MeasurementType, ProcessPhase, Run
 from app.schemas.auth import Principal, WorkspaceAccess
-from app.services.retained_measurements import select_retained_measurements
+from app.services.retained_measurements import retained_cte, select_retained_measurements
 
 
 CONTRACT_FIXTURE = (
@@ -44,6 +45,25 @@ def _actor(workspace_id: UUID = DEVELOPMENT_SANDBOX_ID) -> Principal:
             role="viewer",
         ),
     )
+
+
+def _compiled_retained_sql(*, with_cadence: bool) -> str:
+    filtered = select(
+        Measurement.id.label("measurement_id"),
+        Measurement.run_id.label("run_id"),
+        literal("probe").label("variable_name"),
+        Measurement.time_hours.label("time_hours"),
+        Measurement.value_numeric.label("value_numeric"),
+    ).cte("filtered_measurements")
+    statement = select(retained_cte(filtered, 40, with_cadence=with_cadence))
+    return str(statement.compile(dialect=postgresql.dialect()))
+
+
+def test_sparkline_selection_does_not_pay_for_cadence():
+    """The summary page runs one statement across a page of runs and publishes no gaps."""
+    assert "percentile_cont" not in _compiled_retained_sql(with_cadence=False)
+    assert "gap_after" not in _compiled_retained_sql(with_cadence=False)
+    assert "percentile_cont" in _compiled_retained_sql(with_cadence=True)
 
 
 def _measurement(

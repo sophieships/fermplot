@@ -345,8 +345,13 @@ def _gap_flagged_cte(decimated):
     ).cte("retained_plot_measurements")
 
 
-def retained_cte(filtered, max_points: int):
-    """Select the exact retained measurement IDs from the shared filtered relation."""
+def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
+    """Select the exact retained measurement IDs from the shared filtered relation.
+
+    `with_cadence` adds `median_interval_hours` and `gap_after` to the retained
+    rows. The run-summary sparkline publishes neither and reads a page of runs in
+    one statement, so it opts out rather than pay for the median.
+    """
     plottable = (
         select(
             filtered.c.measurement_id,
@@ -372,13 +377,19 @@ def retained_cte(filtered, max_points: int):
         .label("source_rank"),
         func.count().over(partition_by=series_partition).label("original_point_count"),
         # Shares the window sort with the rank above; a later CTE would resort.
-        func.lag(plottable.c.time_hours)
-        .over(partition_by=series_partition, order_by=source_order)
-        .label("previous_time_hours"),
+        *(
+            (
+                func.lag(plottable.c.time_hours)
+                .over(partition_by=series_partition, order_by=source_order)
+                .label("previous_time_hours"),
+            )
+            if with_cadence
+            else ()
+        ),
     ).cte("ordered_plot_measurements")
 
-    points = _cadenced_cte(ordered)
-    point_columns = BASE_POINT_COLUMNS + CADENCE_POINT_COLUMNS
+    points = _cadenced_cte(ordered) if with_cadence else ordered
+    point_columns = BASE_POINT_COLUMNS + (CADENCE_POINT_COLUMNS if with_cadence else ())
 
     bucket_count = (max_points - 2) // 2
     retained_branches = [
@@ -438,6 +449,8 @@ def retained_cte(filtered, max_points: int):
                 or_(ranked.c.min_rank == 1, ranked.c.max_rank == 1)
             )
         )
+    if not with_cadence:
+        return union(*retained_branches).cte("retained_plot_measurements")
     decimated = union(*retained_branches).cte("decimated_plot_measurements")
     return _gap_flagged_cte(decimated)
 
