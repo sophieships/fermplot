@@ -88,6 +88,7 @@ function series(runId: string, variableName: string) {
 }
 
 const COMPARISON = {
+  request: { run_ids: [RUN_A, RUN_B], alignment: 'relative', max_points_per_series: 10 },
   runs: [
     { id: RUN_A, name: 'Run A' },
     { id: RUN_B, name: 'Run B' },

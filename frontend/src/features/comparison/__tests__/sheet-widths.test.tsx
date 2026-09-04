@@ -25,6 +25,7 @@ const PANEL: CohortPanel = {
       pointCount: 1,
       originalPointCount: 1,
       downsampled: false,
+      toleranceHours: 6,
       points: [],
       assayPoints: [],
       samples: [{ hours: 0, value: 1, quality: 'good' }],

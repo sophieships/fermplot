@@ -3,6 +3,7 @@ import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import { numericExtent } from '@/lib/numeric-extent';
 import { gapAwareSeries, type ChartGapSpan } from '@/lib/chart-rules';
 import { formatUnitSymbol } from '@/lib/units';
+import { temporalToleranceHours } from '@/lib/temporal-nearest';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/validation/runs.schema';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
@@ -30,6 +31,7 @@ export interface CohortRunSeries {
   pointCount: number;
   originalPointCount: number;
   downsampled: boolean;
+  toleranceHours: number;
 }
 
 export interface CohortExclusion {
@@ -189,6 +191,12 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
         pointCount: samples.length,
         originalPointCount: entry.original_point_count ?? entry.point_count,
         downsampled: entry.downsampled,
+        toleranceHours: temporalToleranceHours({
+          medianIntervalHours: entry.median_interval_hours,
+          downsampled: entry.downsampled,
+          hours: samples.map((sample) => sample.hours),
+          maxPoints: comparison.request.max_points_per_series,
+        }),
       });
     }
 
@@ -254,21 +262,4 @@ export function cohortUnitNote(panel: CohortPanel, units: UnitReconciliation): s
     ? `${affected.length} run${affected.length === 1 ? '' : 's'} excluded: ${named}`
     : // Nothing is converted: the endpoint refuses (`unsafe_conversion`), so warn plots values as stored.
       `plotted as stored, not converted: ${named}`;
-}
-
-export function sampleAtHours(
-  samples: readonly CohortSample[],
-  hours: number
-): CohortSample | null {
-  if (samples.length === 0) return null;
-  let best = samples[0];
-  let bestDistance = Math.abs(samples[0].hours - hours);
-  for (const sample of samples) {
-    const distance = Math.abs(sample.hours - hours);
-    if (distance < bestDistance) {
-      best = sample;
-      bestDistance = distance;
-    }
-  }
-  return best;
 }

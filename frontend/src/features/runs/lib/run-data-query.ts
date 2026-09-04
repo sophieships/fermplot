@@ -1,6 +1,8 @@
 import type { RunDataParams } from '@/lib/api/endpoints/runs';
 import type { DataRevision } from '@/lib/validation/common.schema';
 
+export const DEFAULT_RUN_DATA_MAX_POINTS = 1000;
+
 export interface RunDataSelection extends Omit<RunDataParams, 'rev'> {
   rev: DataRevision;
 }

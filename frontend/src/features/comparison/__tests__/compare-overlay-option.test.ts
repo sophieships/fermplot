@@ -21,6 +21,7 @@ function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
     pointCount: points.length,
     originalPointCount: points.length,
     downsampled: false,
+    toleranceHours: 6,
     samples: points.map(([hours, value]) => ({ hours, value, quality: 'good' as const })),
     points,
     gapSpans: [],

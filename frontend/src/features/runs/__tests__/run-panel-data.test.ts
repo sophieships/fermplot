@@ -9,7 +9,6 @@ import {
   plottableMetrics,
   productionBand,
   sharedXDomain,
-  valueAtHours,
   variableChartSeries,
   variablePoints,
 } from '../lib/run-panel-data';
@@ -89,27 +88,6 @@ describe('panelFootnote', () => {
     expect(panelFootnote(undefined, 14)).toBe(
       'showing 14 assay points · offline, no downsampling'
     );
-  });
-});
-
-describe('valueAtHours', () => {
-  const points: [number, number | null][] = [
-    [0, 10],
-    [6, 20],
-    [12, 30],
-  ];
-
-  it('takes the nearest recorded sample, never an interpolation', () => {
-    expect(valueAtHours(points, 6.4)).toBe(20);
-    expect(valueAtHours(points, 11)).toBe(30);
-  });
-
-  it('reports a gap as a gap', () => {
-    expect(valueAtHours([[0, null]], 0)).toBeNull();
-  });
-
-  it('has nothing to report for an empty series', () => {
-    expect(valueAtHours([], 5)).toBeNull();
   });
 });
 

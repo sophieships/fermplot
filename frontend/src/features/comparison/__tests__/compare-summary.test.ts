@@ -129,6 +129,7 @@ const TITER_PANEL = {
       pointCount: 2,
       originalPointCount: 2,
       downsampled: false,
+      toleranceHours: 6,
       points: [],
       assayPoints: [],
       samples: [
@@ -145,6 +146,7 @@ const TITER_PANEL = {
       pointCount: 1,
       originalPointCount: 1,
       downsampled: false,
+      toleranceHours: 0,
       points: [],
       assayPoints: [],
       samples: [{ hours: 0, value: 3, quality: 'good' as const }],
@@ -183,6 +185,7 @@ const ACIDITY_PANEL = {
       pointCount: 2,
       originalPointCount: 2,
       downsampled: false,
+      toleranceHours: 3,
       points: [],
       assayPoints: [],
       samples: [

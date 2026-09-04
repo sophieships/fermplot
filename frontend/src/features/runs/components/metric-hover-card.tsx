@@ -12,6 +12,8 @@ export interface MetricHoverRow {
   name: string;
   unit: string | null;
   value: number | null;
+  observationHours: number | null;
+  nearby: boolean;
   slot: number;
   quality?: Quality;
 }
@@ -41,7 +43,7 @@ export function MetricHoverCard({
 }: MetricHoverCardProps) {
   const flagged = rows.filter(
     (row): row is MetricHoverRow & { quality: Exclude<Quality, 'good'> } =>
-      row.quality !== undefined && row.quality !== 'good'
+      row.nearby && row.quality !== undefined && row.quality !== 'good'
   );
 
   return (
@@ -70,7 +72,18 @@ export function MetricHoverCard({
       )}
       {rows.map((row) => {
         const unit = showRowUnits ? formatUnitSymbol(row.unit) : null;
-        const quality = row.quality ? QUALITY_META[row.quality] : null;
+        const quality = row.nearby && row.quality ? QUALITY_META[row.quality] : null;
+        const observationTime =
+          row.observationHours === null
+            ? null
+            : xMode === 'clock' && runStartMs !== null
+              ? `@ ${clockLabel(row.observationHours, runStartMs)}`
+              : `@ ${row.observationHours.toFixed(1)} h`;
+        const differsFromCursor =
+          row.observationHours !== null && row.observationHours !== hours;
+        const missingLabel = `no nearby observation · ${
+          observationTime === null ? 'no observations in series' : `nearest ${observationTime}`
+        }`;
         return (
           <div
             key={row.code}
@@ -82,11 +95,25 @@ export function MetricHoverCard({
               className="h-[3px] w-3 rounded-[2px]"
               style={{ backgroundColor: slotColor(row.slot) }}
             />
-            <span className="truncate">{row.name}</span>
-            <span className="font-mono text-[13px] tabular-nums">
-              {formatMeasurementValue(row.value)}
-              {unit && row.value !== null && (
-                <span className="text-xs text-muted-foreground"> {unit}</span>
+            <span
+              className="flex min-w-0 items-center gap-1"
+              title={row.nearby ? undefined : `${row.name} · ${missingLabel}`}
+            >
+              <span className="truncate">{row.name}</span>
+              {!row.nearby && (
+                <span className="shrink-0 text-muted-foreground">· {missingLabel}</span>
+              )}
+            </span>
+            <span
+              className="font-mono text-[13px] tabular-nums whitespace-nowrap"
+              data-testid={`hover-row-value-${row.code}`}
+            >
+              {row.nearby && formatMeasurementValue(row.value)}
+              {row.nearby && row.value !== null && (differsFromCursor || unit) && (
+                <span className="text-xs text-muted-foreground">
+                  {' '}
+                  {differsFromCursor ? observationTime : unit}
+                </span>
               )}
             </span>
             {quality ? (
