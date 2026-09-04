@@ -10,7 +10,7 @@ import os
 import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
-from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -26,8 +26,8 @@ API_KEY = "value-fidelity-oracle"
 CREATED_AT = datetime(2026, 9, 2, tzinfo=UTC)
 UPLOAD_ANCHOR = datetime(2025, 1, 1, 8, tzinfo=UTC)
 FAHRENHEIT_ID = UUID("68600000-0000-4000-8000-0000000000f1")
-FAHRENHEIT_FACTOR = Decimal("0.555556")
-FAHRENHEIT_OFFSET = Decimal("-17.777778")
+FAHRENHEIT_FACTOR = Fraction(5, 9)
+FAHRENHEIT_OFFSET = Fraction(-160, 9)
 FILE_SPECS = {
     "relative.csv": {
         "run_id": UUID("68600000-0000-4000-8000-000000000002"),
@@ -92,8 +92,8 @@ def _configure_catalog() -> None:
             fahrenheit = Unit(id=FAHRENHEIT_ID, symbol="°F", name="degree Fahrenheit")
             db.add(fahrenheit)
         fahrenheit.unit_type = "temperature"
-        fahrenheit.conversion_factor = FAHRENHEIT_FACTOR
-        fahrenheit.conversion_offset = FAHRENHEIT_OFFSET
+        fahrenheit.set_conversion_factor(FAHRENHEIT_FACTOR)
+        fahrenheit.set_conversion_offset(FAHRENHEIT_OFFSET)
         fahrenheit.base_unit_id = celsius.id
         temperature = (
             db.query(MeasurementType).filter(MeasurementType.code == "temperature").one()

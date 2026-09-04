@@ -163,25 +163,25 @@
                 "quality": "good",
                 "time_hours": 0.0,
                 "ts_utc": null,
-                "value": 1.4000000000180535e-05
+                "value": 0.0
               },
               {
                 "quality": "good",
                 "time_hours": 0.5,
                 "ts_utc": null,
-                "value": 100.00009400000002
+                "value": 100.0
               },
               {
                 "quality": "good",
                 "time_hours": 1.25,
                 "ts_utc": null,
-                "value": -40.000018000000004
+                "value": -40.0
               },
               {
                 "quality": "good",
                 "time_hours": 2.0,
                 "ts_utc": null,
-                "value": 1.4000000000180535e-05
+                "value": 0.0
               }
             ],
             "run_id": "68600000-0000-4000-8000-000000000002",
@@ -262,7 +262,7 @@
           "row_index": 0,
           "time_hours": 0.0,
           "ts_utc": null,
-          "value_numeric": 1.4000000000180535e-05,
+          "value_numeric": 0.0,
           "variable": "Temperature (°F)"
         },
         {
@@ -270,7 +270,7 @@
           "row_index": 1,
           "time_hours": 0.5,
           "ts_utc": null,
-          "value_numeric": 100.00009400000002,
+          "value_numeric": 100.0,
           "variable": "Temperature (°F)"
         },
         {
@@ -278,7 +278,7 @@
           "row_index": 2,
           "time_hours": 1.25,
           "ts_utc": null,
-          "value_numeric": -40.000018000000004,
+          "value_numeric": -40.0,
           "variable": "Temperature (°F)"
         },
         {
@@ -286,7 +286,7 @@
           "row_index": 3,
           "time_hours": 2.0,
           "ts_utc": null,
-          "value_numeric": 1.4000000000180535e-05,
+          "value_numeric": 0.0,
           "variable": "Temperature (°F)"
         }
       ],
@@ -351,28 +351,28 @@
           "original_unit": "°F",
           "original_value": 32.0,
           "row_index": 0,
-          "value_numeric": 1.4000000000180535e-05,
+          "value_numeric": 0.0,
           "variable": "Temperature (°F)"
         },
         {
           "original_unit": "°F",
           "original_value": 212.0,
           "row_index": 1,
-          "value_numeric": 100.00009400000002,
+          "value_numeric": 100.0,
           "variable": "Temperature (°F)"
         },
         {
           "original_unit": "°F",
           "original_value": -40.0,
           "row_index": 2,
-          "value_numeric": -40.000018000000004,
+          "value_numeric": -40.0,
           "variable": "Temperature (°F)"
         },
         {
           "original_unit": "°F",
           "original_value": 32.0,
           "row_index": 3,
-          "value_numeric": 1.4000000000180535e-05,
+          "value_numeric": 0.0,
           "variable": "Temperature (°F)"
         }
       ],
@@ -513,10 +513,10 @@
             ],
             "unit": "C",
             "values": [
-              1.4000000000180535e-05,
-              100.00009400000002,
-              -40.000018000000004,
-              1.4000000000180535e-05
+              0.0,
+              100.0,
+              -40.0,
+              0.0
             ],
             "variable_display_name": "Temperature (°F)",
             "variable_name": "temperature"
@@ -721,25 +721,25 @@
                 "quality": "good",
                 "time_hours": 0.25,
                 "ts_utc": "2025-11-02T07:30:00Z",
-                "value": 1.4000000000180535e-05
+                "value": 0.0
               },
               {
                 "quality": "good",
                 "time_hours": 0.25,
                 "ts_utc": "2025-11-02T07:30:00Z",
-                "value": 1.4000000000180535e-05
+                "value": 0.0
               },
               {
                 "quality": "good",
                 "time_hours": 1.25,
                 "ts_utc": "2025-11-02T08:30:00Z",
-                "value": -40.000018000000004
+                "value": -40.0
               },
               {
                 "quality": "good",
                 "time_hours": 2.25,
                 "ts_utc": "2025-11-02T09:30:00Z",
-                "value": 37.0000436
+                "value": 37.0
               }
             ],
             "run_id": "68600000-0000-4000-8000-000000000001",
@@ -836,7 +836,7 @@
           "row_index": 0,
           "time_hours": 0.25,
           "ts_utc": "2025-11-02T07:30:00+00:00",
-          "value_numeric": 1.4000000000180535e-05,
+          "value_numeric": 0.0,
           "variable": "Temperature (°F)"
         },
         {
@@ -844,7 +844,7 @@
           "row_index": 1,
           "time_hours": 0.25,
           "ts_utc": "2025-11-02T07:30:00+00:00",
-          "value_numeric": 1.4000000000180535e-05,
+          "value_numeric": 0.0,
           "variable": "Temperature (°F)"
         },
         {
@@ -852,7 +852,7 @@
           "row_index": 2,
           "time_hours": 1.25,
           "ts_utc": "2025-11-02T08:30:00+00:00",
-          "value_numeric": -40.000018000000004,
+          "value_numeric": -40.0,
           "variable": "Temperature (°F)"
         },
         {
@@ -860,7 +860,7 @@
           "row_index": 3,
           "time_hours": 2.25,
           "ts_utc": "2025-11-02T09:30:00+00:00",
-          "value_numeric": 37.0000436,
+          "value_numeric": 37.0,
           "variable": "Temperature (°F)"
         }
       ],
@@ -939,28 +939,28 @@
           "original_unit": "°F",
           "original_value": 32.0,
           "row_index": 0,
-          "value_numeric": 1.4000000000180535e-05,
+          "value_numeric": 0.0,
           "variable": "Temperature (°F)"
         },
         {
           "original_unit": "°F",
           "original_value": 32.0,
           "row_index": 1,
-          "value_numeric": 1.4000000000180535e-05,
+          "value_numeric": 0.0,
           "variable": "Temperature (°F)"
         },
         {
           "original_unit": "°F",
           "original_value": -40.0,
           "row_index": 2,
-          "value_numeric": -40.000018000000004,
+          "value_numeric": -40.0,
           "variable": "Temperature (°F)"
         },
         {
           "original_unit": "°F",
           "original_value": 98.6,
           "row_index": 3,
-          "value_numeric": 37.0000436,
+          "value_numeric": 37.0,
           "variable": "Temperature (°F)"
         }
       ],
@@ -1131,10 +1131,10 @@
             ],
             "unit": "C",
             "values": [
-              1.4000000000180535e-05,
-              1.4000000000180535e-05,
-              -40.000018000000004,
-              37.0000436
+              0.0,
+              0.0,
+              -40.0,
+              37.0
             ],
             "variable_display_name": "Temperature (°F)",
             "variable_name": "temperature"
