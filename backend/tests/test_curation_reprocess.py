@@ -27,13 +27,19 @@ from app.models.domain import (
     MeasurementNormalized,
     MeasurementRaw,
     MeasurementType,
+    MetricMapping,
+    Run,
+    UploadedFile,
 )
 from app.schemas.auth import Principal
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation_errors import CurationNotFoundError
-from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+
+
+SOURCE_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n2,15.0,0.25,6.8\n"
 
 
 def _ctx() -> AuditContext:
@@ -60,7 +66,7 @@ def _upload_and_ingest(
         files={
             "file": (
                 filename,
-                io.BytesIO(b"Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n2,15.0,0.25,6.8\n"),
+                io.BytesIO(SOURCE_CSV.encode()),
                 "text/csv",
             )
         },
@@ -103,6 +109,40 @@ def _measurement_for_source_cell(
     )
 
 
+def _generation_rows(db: Session, job_id: UUID) -> dict[str, list]:
+    """Return the row identities one generation owns, not merely their counts."""
+    return {
+        "raw": sorted(
+            str(row.id)
+            for row in db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id)
+        ),
+        "normalized": sorted(
+            (str(row.id), str(row.metric_mapping_id))
+            for row in db.query(MeasurementNormalized).filter(
+                MeasurementNormalized.job_id == job_id
+            )
+        ),
+        "curated": sorted(
+            str(row.id)
+            for row in db.query(Measurement).filter(Measurement.ingestion_job_id == job_id)
+        ),
+    }
+
+
+def _mapping_rows(db: Session, source_id: UUID) -> list[tuple[str, str | None, bool]]:
+    """Return the source's metric mappings as comparable tuples."""
+    return sorted(
+        (
+            mapping.column_name,
+            str(mapping.measurement_type_id) if mapping.measurement_type_id else None,
+            mapping.is_confirmed,
+        )
+        for mapping in db.query(MetricMapping).filter(
+            MetricMapping.data_source_id == source_id
+        )
+    )
+
+
 def _enqueue_reprocess(source_id: str | UUID) -> UUID:
     with SessionLocal() as db:
         job = enqueue_reprocess_job(
@@ -130,6 +170,13 @@ def _run_reprocess(
         db.refresh(result)
         db.expunge(result)
         return result
+
+
+def _run_failing_reprocess() -> None:
+    """Run the queued reprocess and require it to abort as a coded input failure."""
+    with SessionLocal() as db:
+        with pytest.raises(CodedIngestionInputError):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
 
 def _audit_request() -> Request:
@@ -331,6 +378,166 @@ def test_removed_target_column_completes_with_orphan_warning_and_audit(
         }
         assert result["warnings"] == [f"curation_orphaned: {action_id}"]
         assert len(orphan_events) == 1
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("shape", "replacement_csv", "expected_code"),
+    [
+        (
+            "no metric columns match",
+            "Time (h),Zzyzx Flux (zz)\n0,1.0\n2,2.0\n",
+            "no_columns_matched_metric_catalog",
+        ),
+        (
+            "header only",
+            "Time (h),Glucose (g/L),OD 600,pH\n",
+            "no_rows_parsed",
+        ),
+        (
+            "all values non-numeric",
+            "Time (h),Glucose (g/L),OD 600,pH\n0,n/a,n/a,n/a\n2,n/a,n/a,n/a\n",
+            "no_rows_parsed",
+        ),
+    ],
+)
+def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+    shape: str,
+    replacement_csv: str,
+    expected_code: str,
+):
+    """A replacement that curates nothing aborts before it can touch the prior data (#706)."""
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    source_id = UUID(payload["data_source_id"])
+    initial_job_id = UUID(payload["job_id"])
+    run_id = UUID(payload["run_id"])
+    file_id = UUID(payload["file_id"])
+
+    with SessionLocal() as db:
+        target = _measurement_for_source_cell(
+            db,
+            source_id=source_id,
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        target_id = target.id
+        action = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).mark_invalid(
+            [target.id],
+            ctx=_ctx(),
+            reason="Confirmed glucose probe fault",
+        )
+        action_id = str(action.id)
+        db.commit()
+        rows_before = _generation_rows(db, initial_job_id)
+        mappings_before = _mapping_rows(db, source_id)
+        uploaded_before = db.get(UploadedFile, file_id)
+        upload_status_before = uploaded_before.status
+        upload_metadata_before = dict(uploaded_before.upload_metadata or {})
+        run_before = db.get(Run, run_id)
+        run_status_before = run_before.status
+        revision_before = run_before.data_revision
+        assert len(rows_before["curated"]) == 6
+        assert all(mapping_id != "None" for _, mapping_id in rows_before["normalized"])
+
+    stored_path = upload_endpoint.resolve_upload_path(
+        f"{payload['data_source_id']}/curation-reprocess.csv"
+    )
+    stored_path.write_text(replacement_csv)
+    replacement_job_id = _enqueue_reprocess(source_id)
+    _run_failing_reprocess()
+
+    with SessionLocal() as db:
+        replacement = db.get(IngestionJob, replacement_job_id)
+        assert replacement.status == "dead_letter"
+        assert replacement.failure_kind == "permanent"
+        assert replacement.error_detail["code"] == expected_code
+        assert replacement.error_detail["message"] == replacement.error_message
+        if expected_code == "no_columns_matched_metric_catalog":
+            assert replacement.error_detail["step"] == "normalize"
+            assert replacement.error_detail["rows_parsed"] == 2
+            assert replacement.error_detail["unresolved_columns"] == ["Zzyzx Flux (zz)"]
+        else:
+            assert replacement.error_detail["step"] == "parse"
+            assert replacement.error_detail["rows_parsed"] == 0
+            assert replacement.error_detail["original_columns"][0] == "Time (h)"
+
+        # The whole attempt rolled back: nothing of it reached the database.
+        assert _generation_rows(db, replacement_job_id) == {
+            "raw": [],
+            "normalized": [],
+            "curated": [],
+        }
+        assert (
+            db.query(MeasurementRaw)
+            .filter(MeasurementRaw.job_id == replacement_job_id)
+            .count()
+        ) == 0
+
+        # The prior generation, its mapping lineage and its artifacts are untouched.
+        assert db.get(IngestionJob, initial_job_id).status == "completed"
+        assert _generation_rows(db, initial_job_id) == rows_before
+        assert _mapping_rows(db, source_id) == mappings_before
+        uploaded_after = db.get(UploadedFile, file_id)
+        assert uploaded_after.status == upload_status_before
+        assert dict(uploaded_after.upload_metadata or {}) == upload_metadata_before
+        run_after = db.get(Run, run_id)
+        assert run_after.status == run_status_before
+        assert run_after.data_revision == revision_before
+
+        surviving = _measurement_for_source_cell(
+            db,
+            source_id=source_id,
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        assert surviving.id == target_id
+        assert surviving.quality == "bad"
+        reversal = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).reverse_action(
+            action_id,
+            ctx=_ctx(),
+            reason="Probe diagnosis was revised",
+        )
+        db.commit()
+        assert reversal.affected_measurement_ids == [str(target_id)]
+        db.refresh(surviving)
+        assert surviving.quality == "good"
+
+    # The source is still fully operable: a surviving column can still be remapped,
+    # which the lost mapping lineage would have refused.
+    stored_path.write_text(SOURCE_CSV)
+    with SessionLocal() as db:
+        remap_action = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).remap_data_source_column(
+            source_id,
+            "pH",
+            ctx=_ctx(),
+            reason="The fourth column is a temperature probe",
+            measurement_type_code="temperature",
+        )
+        db.commit()
+        remap_job_id = UUID(remap_action.after_state["reprocess_job"]["id"])
+
+    with SessionLocal() as db:
+        assert db.get(IngestionJob, remap_job_id).status == "completed"
+        remapped = _measurement_for_source_cell(
+            db,
+            source_id=source_id,
+            column_name="pH",
+            row_index=0,
+        )
+        assert db.get(MeasurementType, remapped.measurement_type_id).code == "temperature"
 
 
 @pytest.mark.integration
