@@ -12,6 +12,7 @@ import pandas as pd
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.duplicate_timestamps import DuplicateTimestampError
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
 from app.core.strict_timestamp import (
     SOURCE_INTERPRETATION_UNSUPPORTED,
@@ -359,6 +360,7 @@ class CSVProcessor:
             raw_records: list[dict[str, Any]] = []
             timestamp_records: list[dict[str, Any]] = []
             variable_summaries: dict[str, dict[str, Any]] = {}
+            first_row_at_instant: dict[tuple[str, Any], int] = {}
             global_ts_base = self.origin_ts_utc
             skipped_non_numeric = 0
             skipped_time_parsing = 0
@@ -428,6 +430,16 @@ class CSVProcessor:
                                 column_name=str(df.columns[time_col_idx]),
                             )
                             ts_py = parsed_ts.utc
+                            instant_key = (str(var_col_name), ts_py)
+                            first_row_index = first_row_at_instant.get(instant_key)
+                            if first_row_index is not None:
+                                raise DuplicateTimestampError(
+                                    column_name=str(var_col_name),
+                                    ts_utc=ts_py,
+                                    first_row_index=first_row_index,
+                                    second_row_index=int(row_idx),
+                                )
+                            first_row_at_instant[instant_key] = int(row_idx)
                             if self.origin_kind != "declared" and (
                                 global_ts_base is None or ts_py < global_ts_base
                             ):
@@ -476,6 +488,17 @@ class CSVProcessor:
 
         except TimestampParseError as e:
             logger.error("CSV raw parsing rejected a timestamp: %s", e)
+            return {
+                "success": False,
+                "error": str(e),
+                "error_code": e.code,
+                "error_context": e.context,
+                "raw_records": [],
+                "metadata": {},
+            }
+
+        except DuplicateTimestampError as e:
+            logger.error("CSV raw parsing rejected a duplicate instant: %s", e)
             return {
                 "success": False,
                 "error": str(e),
