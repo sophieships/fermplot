@@ -116,29 +116,49 @@ def _out_of_frame(stored_column, computed_expression):
     )
 
 
-def _relative_frame_source_ids(run_id):
-    """Sources of one run whose parsed time never left the file's own relative frame."""
-    return select(DataSource.id).where(
-        DataSource.run_id == run_id,
-        DataSource.origin_provenance == DataSourceOriginProvenance.RELATIVE_FRAME,
-    )
+@dataclass(frozen=True)
+class _RunSources:
+    """One run's data sources split by whether their parsed time left the file's frame.
+
+    Read as identifiers rather than left as subqueries: PostgreSQL plans a
+    correlated ``IN (SELECT ...)`` against a table it has no statistics for, and
+    on a freshly migrated database that plan is chosen once and reused for the
+    whole load, which turned a corpus import into a ten-minute job.
+    """
+
+    absolute: list
+    relative: list
 
 
-def _absolute_source_ids(run_id):
-    """Sources of one run whose rows carry timestamps the file itself supplied."""
-    return select(DataSource.id).where(
-        DataSource.run_id == run_id,
-        or_(
-            DataSource.origin_provenance.is_(None),
-            DataSource.origin_provenance != DataSourceOriginProvenance.RELATIVE_FRAME,
-        ),
-    )
+def _run_sources(session: Session, run_id) -> _RunSources:
+    """Read one run's source identifiers, split by origin provenance."""
+    rows = session.execute(
+        select(DataSource.id, DataSource.origin_provenance).where(
+            DataSource.run_id == run_id
+        )
+    ).all()
+    relative = [
+        row.id
+        for row in rows
+        if row.origin_provenance == DataSourceOriginProvenance.RELATIVE_FRAME
+    ]
+    absolute = [
+        row.id
+        for row in rows
+        if row.origin_provenance != DataSourceOriginProvenance.RELATIVE_FRAME
+    ]
+    return _RunSources(absolute=absolute, relative=relative)
 
 
-def _relative_frame_normalized_ids(run_id):
-    """Normalized rows of one run that stand in a relative frame, keyed for curated lookups."""
-    return select(MeasurementNormalized.id).where(
-        MeasurementNormalized.data_source_id.in_(_relative_frame_source_ids(run_id))
+def _has_relative_lineage(source_ids: list):
+    """Correlate a curated row to its normalized parent by primary key, not by an id set."""
+    return (
+        select(1)
+        .where(
+            MeasurementNormalized.id == Measurement.normalized_measurement_id,
+            MeasurementNormalized.data_source_id.in_(source_ids),
+        )
+        .exists()
     )
 
 
@@ -161,8 +181,7 @@ def rebase_timestamp_measurements(
     the frontend reads the relative value in preference to the absolute one and
     would otherwise plot a phase or a sample in the pre-rebase frame.
     """
-    absolute_sources = _absolute_source_ids(run.id)
-    relative_normalized = _relative_frame_normalized_ids(run.id)
+    sources = _run_sources(session, run.id)
     raw_hours = _elapsed_hours(MeasurementRaw.ts_utc, origin_ts_utc)
     normalized_hours = _elapsed_hours(MeasurementNormalized.ts_utc, origin_ts_utc)
     curated_hours = _elapsed_hours(Measurement.ts_utc, origin_ts_utc)
@@ -186,14 +205,14 @@ def rebase_timestamp_measurements(
         (
             update(MeasurementRaw)
             .where(
-                MeasurementRaw.data_source_id.in_(absolute_sources),
+                MeasurementRaw.data_source_id.in_(sources.absolute),
                 MeasurementRaw.ts_utc.is_not(None),
                 _out_of_frame(MeasurementRaw.time_hours, raw_hours),
             )
             .values(time_hours=raw_hours),
             update(MeasurementNormalized)
             .where(
-                MeasurementNormalized.data_source_id.in_(absolute_sources),
+                MeasurementNormalized.data_source_id.in_(sources.absolute),
                 MeasurementNormalized.ts_utc.is_not(None),
                 _out_of_frame(MeasurementNormalized.time_hours, normalized_hours),
             )
@@ -203,7 +222,7 @@ def rebase_timestamp_measurements(
                 Measurement.run_id == run.id,
                 Measurement.ts_utc.is_not(None),
                 Measurement.normalized_measurement_id.is_not(None),
-                Measurement.normalized_measurement_id.not_in(relative_normalized),
+                ~_has_relative_lineage(sources.relative),
                 _out_of_frame(Measurement.time_hours, curated_hours),
             )
             .values(time_hours=curated_hours),
@@ -250,8 +269,7 @@ def project_relative_frame_timestamps(
     ``measurements_raw`` has no ``time_source`` column, so only the normalized
     and curated layers carry the marker.
     """
-    relative_sources = _relative_frame_source_ids(run.id)
-    relative_normalized = _relative_frame_normalized_ids(run.id)
+    relative_sources = _run_sources(session, run.id).relative
     raw_ts = _projected_ts_utc(MeasurementRaw.time_hours, origin_ts_utc)
     normalized_ts = _projected_ts_utc(MeasurementNormalized.time_hours, origin_ts_utc)
     curated_ts = _projected_ts_utc(Measurement.time_hours, origin_ts_utc)
@@ -282,7 +300,7 @@ def project_relative_frame_timestamps(
             update(Measurement)
             .where(
                 Measurement.run_id == run.id,
-                Measurement.normalized_measurement_id.in_(relative_normalized),
+                _has_relative_lineage(relative_sources),
                 or_(
                     Measurement.ts_utc.is_distinct_from(curated_ts),
                     Measurement.time_source.is_distinct_from(PROJECTED_TIME_SOURCE),
