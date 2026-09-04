@@ -85,6 +85,8 @@ def _stale_corpus_run(
         name=name,
         status="completed",
         timezone="America/Los_Angeles",
+        origin_ts_utc=RUN_START,
+        origin_kind="declared",
         run_start_ts_utc=RUN_START,
         run_end_ts_utc=RUN_START + timedelta(hours=duration_h),
         run_metadata={"corpus_run_key": corpus_run_key} if corpus else {"synthetic": True},
@@ -440,7 +442,7 @@ def test_rebased_starts_match_the_loader_timeline(requires_postgres, tmp_path):
         entries = read_manifest(manifest_path)
         timeline = corpus_timeline(entries, LOAD_ANCHOR)
         assert result.timeline_epoch == timeline.epoch
-        assert result.starts_rebased == len(REBASE_SPECS)
+        assert result.origins_declared == len(REBASE_SPECS)
         runs = _by_key(db, workspace)
         for entry in entries:
             run = runs[entry["corpus_run_key"]]
@@ -577,7 +579,7 @@ def test_rebase_dry_run_previews_the_real_run_without_writing(requires_postgres,
         )
 
         assert preview.timeline_epoch == written.timeline_epoch
-        assert preview.starts_rebased == written.starts_rebased
+        assert preview.origins_declared == written.origins_declared
         assert preview.measurements == written.measurements
         assert preview.events == written.events
         assert preview.phases == written.phases
@@ -610,7 +612,7 @@ def test_second_rebase_writes_nothing(requires_postgres, tmp_path):
         assert first.outcomes != ()
         assert repeat.corpus_runs == len(REBASE_SPECS)
         assert repeat.outcomes == ()
-        assert repeat.starts_rebased == 0
+        assert repeat.origins_declared == 0
         assert {key: run.run_start_ts_utc for key, run in _by_key(db, workspace).items()} == starts
     finally:
         db.close()
@@ -690,7 +692,7 @@ def test_without_the_manifest_the_sweep_leaves_starts_alone(requires_postgres, t
         result = backfill_workspace_corpus_timestamps(db, workspace_slug=workspace.slug)
 
         assert result.timeline_epoch is None
-        assert result.starts_rebased == 0
+        assert result.origins_declared == 0
         for run in _by_key(db, workspace).values():
             assert run.run_start_ts_utc == RUN_START
     finally:
