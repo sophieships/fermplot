@@ -337,19 +337,23 @@ def synchronize_derived_run_origin(
         raise ValueError("A derived run origin candidate must be a timestamp")
 
     previous = _as_utc(run.origin_ts_utc)
-    changed = False
-    if previous is None or (
-        run.origin_kind == RunOriginKind.DERIVED and candidate < previous
-    ):
+    # Only an origin that moves backwards over rows already in another frame
+    # needs a rebase; the first origin a run gets is the base its own rows were
+    # just parsed against.
+    advanced = (
+        previous is not None
+        and run.origin_kind == RunOriginKind.DERIVED
+        and candidate < previous
+    )
+    if previous is None or advanced:
         run.origin_ts_utc = candidate
         run.origin_kind = RunOriginKind.DERIVED
-        changed = previous != candidate
 
     origin = _as_utc(run.origin_ts_utc)
     if origin is None:
         raise ValueError(f"Run {run.id} has no origin after timestamp synchronization")
-    rows_rebased = rebase_timestamp_measurements(session, run, origin) if changed else 0
-    return RunOriginResult(origin, changed, rows_rebased)
+    rows_rebased = rebase_timestamp_measurements(session, run, origin) if advanced else 0
+    return RunOriginResult(origin, previous != origin, rows_rebased)
 
 
 def declare_run_origin(

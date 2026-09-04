@@ -110,10 +110,12 @@ def test_timestamp_sources_share_origin_in_both_upload_orders(
 
     parses = [job.step_details["parse"] for job in jobs]
     assert [parse["origin_rebased"] for parse in parses] == [True, upload_order[1] == 0]
-    # A generation that leaves the origin alone rewrites no elapsed hours (#633 rework 7).
-    assert all(
-        (parse["origin_rows_rebased"] > 0) == parse["origin_rebased"] for parse in parses
-    )
+    # Rows are rewritten only when the origin moved backwards over rows that were
+    # already in another frame; the first origin costs nothing.
+    assert [parse["origin_rows_rebased"] > 0 for parse in parses] == [
+        False,
+        upload_order[1] == 0,
+    ]
 
 
 @pytest.mark.integration
