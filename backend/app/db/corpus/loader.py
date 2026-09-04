@@ -26,10 +26,6 @@ from app.db.corpus.fingerprint import (
     sha256_json as _sha256_json,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
-from app.db.corpus.timestamps import (
-    apply_measurement_timestamps,
-    measurement_span_hours,
-)
 from app.db.corpus.workspace_lock import workspace_corpus_lock
 from app.models.domain import (
     AssayResult,
@@ -45,6 +41,7 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.metric_resolver import MetricResolver
+from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.upload_storage import (
     build_durable_upload_path,
@@ -646,7 +643,6 @@ def _load_entry(
         description=f"Synthetic {entry['organism']} process for {entry['product']}",
         status="completed",
         timezone=timezone_name,
-        run_start_ts_utc=run_start,
         run_metadata=_run_metadata(entry),
     )
     uploaded = UploadedFile(
@@ -680,6 +676,7 @@ def _load_entry(
     db.flush()
     db.add(source)
     db.flush()
+    declare_run_origin(db, run, run_start)
 
     try:
         retained_dir.mkdir(parents=True, exist_ok=True)
@@ -721,7 +718,6 @@ def _load_entry(
         uploaded.status = "completed" if job.status == "completed" else "failed"
         if job.status != "completed":
             raise RuntimeError(f"ingestion failed for {entry['corpus_run_key']}")
-        _apply_run_timestamps(db, run, run_start, timezone_name)
         _create_events_and_phases(db, run, entry, timezone_name, run_start, actor)
         if retained_truth is not None:
             _create_samples_and_assays(
@@ -879,25 +875,6 @@ def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
         "tags": entry.get("tags", []),
         "expected_demo_tags": entry.get("expected_demo_tags", []),
     }
-
-
-def _apply_run_timestamps(
-    db: Session,
-    run: Run,
-    run_start: datetime,
-    timezone_name: str,
-) -> None:
-    """Stamp a freshly ingested corpus run's measurements and boundaries from its corpus anchor."""
-    apply_measurement_timestamps(
-        db,
-        run_id=run.id,
-        run_start=run_start,
-        timezone_name=timezone_name,
-    )
-    span_hours = measurement_span_hours(db, run_id=run.id)
-    run.run_start_ts_utc = run_start
-    if span_hours is not None:
-        run.run_end_ts_utc = run_start + timedelta(hours=float(span_hours))
 
 
 def _create_events_and_phases(

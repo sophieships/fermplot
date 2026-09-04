@@ -1,8 +1,6 @@
 """Re-run ingestion for every time-series data source in a workspace that holds no normalized rows.
 
 The workspace-wide form of ``POST /api/ingestions/{data_source_id}/reprocess``.
-Corpus runs are put back on the start the loader gave them after the rerun,
-inside the same per-source commit (#546).
 """
 
 from __future__ import annotations
@@ -10,12 +8,10 @@ from __future__ import annotations
 import argparse
 import logging
 from dataclasses import dataclass
-from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.db.backfill_corpus_timestamps import RunOutcome, rebase_run_timestamps
 from app.models.domain import (
     DataSource,
     DataSourceKind,
@@ -47,8 +43,6 @@ class DataSourceOutcome:
     run_id: UUID
     outcome: str
     rows_curated: int = 0
-    restamped: bool = False
-    measurements_restamped: int = 0
     error: str | None = None
 
 
@@ -132,47 +126,6 @@ def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]
     return empty
 
 
-def _corpus_anchor(db: Session, run_id: UUID) -> datetime | None:
-    """Return the corpus start a reprocessed run is put back on; None if not corpus data.
-
-    Must be read before the rerun: the rerun rebuilds the boundaries from rows
-    that carry no absolute times, so the start survives nowhere else.
-    """
-    run = db.get(Run, run_id)
-    if run is None or not (run.run_metadata or {}).get("corpus_run_key"):
-        return None
-    if run.run_start_ts_utc is None:
-        logger.warning(
-            "Corpus run %s has no start timestamp, so reprocessing it cannot restate "
-            "its absolute times; place it on the calendar with "
-            "`python -m app.db.backfill_corpus_timestamps --rebase-starts`",
-            run_id,
-        )
-        return None
-    return run.run_start_ts_utc
-
-
-def _restamp_corpus_run(
-    db: Session,
-    run_id: UUID,
-    corpus_start: datetime | None,
-) -> RunOutcome | None:
-    """Restate a reprocessed corpus run's clock from ``corpus_start``; None if not corpus data.
-
-    Raises:
-        ReprocessUploadsError: If the run disappeared during the rerun.
-    """
-    if corpus_start is None:
-        return None
-    run = db.get(Run, run_id)
-    if run is None:
-        raise ReprocessUploadsError(
-            f"Run {run_id} disappeared while its data source was reprocessed, so its "
-            "corpus timestamps could not be restated."
-        )
-    return rebase_run_timestamps(db, run, run_start=corpus_start)
-
-
 def reprocess_workspace_uploads(
     db: Session,
     *,
@@ -198,7 +151,6 @@ def reprocess_workspace_uploads(
     empty_sources = find_empty_data_sources(db, workspace.id)
     outcomes: list[DataSourceOutcome] = []
     for data_source in empty_sources:
-        corpus_start = _corpus_anchor(db, data_source.run_id)
         if dry_run:
             outcomes.append(
                 DataSourceOutcome(
@@ -206,7 +158,6 @@ def reprocess_workspace_uploads(
                     source_name=data_source.source_name,
                     run_id=data_source.run_id,
                     outcome="would-reprocess",
-                    restamped=corpus_start is not None,
                 )
             )
             continue
@@ -224,7 +175,6 @@ def reprocess_workspace_uploads(
             rows_curated = int(((job.step_details or {}).get("curate") or {}).get(
                 "rows_curated", 0
             ))
-            restamp = _restamp_corpus_run(db, run_id, corpus_start)
             if job.status == "completed":
                 run = db.get(Run, run_id)
                 if run is not None and run.status == "draft":
@@ -255,8 +205,6 @@ def reprocess_workspace_uploads(
                 run_id=run_id,
                 outcome="reprocessed",
                 rows_curated=rows_curated,
-                restamped=restamp is not None,
-                measurements_restamped=0 if restamp is None else restamp.measurements,
             )
         )
 
@@ -275,12 +223,7 @@ def _outcome_detail(outcome: DataSourceOutcome) -> str:
     if outcome.error:
         return f" — {outcome.error}"
     if outcome.outcome == "reprocessed":
-        detail = f" — {outcome.rows_curated} rows curated"
-        if outcome.restamped:
-            detail += f", {outcome.measurements_restamped} corpus timestamps restamped"
-        return detail
-    if outcome.restamped:
-        return " — would restamp corpus timestamps"
+        return f" — {outcome.rows_curated} rows curated"
     return ""
 
 

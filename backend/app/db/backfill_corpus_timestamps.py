@@ -1,10 +1,10 @@
 """Repair absolute timestamps on corpus runs already loaded in a workspace (#533, #547).
 
-Measurements become ``run_start + time_hours``, events keep their generated
+Measurements become ``origin + time_hours``, events keep their generated
 spacing, phases follow their relative hours, and a zero-length feed phase is
-given extent. ``--rebase-starts --manifest PATH`` first moves each run onto the
-corpus timeline the manifest implies. Only loader-created runs are touched, each
-run commits on its own, and re-running writes nothing.
+given extent. ``--rebase-starts --manifest PATH`` declares each manifest origin
+through the same service as the run API. Only loader-created runs are touched,
+each run commits on its own, and re-running writes nothing.
 """
 
 from __future__ import annotations
@@ -19,13 +19,10 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.db.corpus.manifest import MIN_FEED_PHASE_FRACTION
-from app.db.corpus.timestamps import (
-    apply_measurement_timestamps,
-    count_measurements_needing_timestamps,
-    measurement_span_hours,
-)
-from app.models.domain import CorpusLoad, ProcessPhase, Run, RunEvent, Workspace
+from app.db.corpus.timestamps import count_measurements_needing_timestamps
+from app.models.domain import CorpusLoad, ProcessPhase, Run, RunEvent, RunOriginKind, Workspace
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_temporal_boundaries import declare_run_origin
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +41,6 @@ class RunOutcome:
     events: int = 0
     phases: int = 0
     feed_phase_repaired: bool = False
-    run_end_restated: bool = False
     start_rebased: bool = False
 
     @property
@@ -55,7 +51,6 @@ class RunOutcome:
             or self.events
             or self.phases
             or self.feed_phase_repaired
-            or self.run_end_restated
             or self.start_rebased
         )
 
@@ -94,7 +89,7 @@ class BackfillResult:
 
     @property
     def starts_rebased(self) -> int:
-        """Run starts moved onto the corpus timeline across the sweep."""
+        """Run origins declared from the corpus timeline across the sweep."""
         return sum(1 for outcome in self.outcomes if outcome.start_rebased)
 
 
@@ -121,7 +116,7 @@ def find_corpus_runs(db: Session, workspace_id: UUID) -> list[Run]:
             Run.workspace_id == workspace_id,
             Run.run_metadata["corpus_run_key"].astext.isnot(None),
         )
-        .order_by(Run.run_start_ts_utc, Run.id)
+        .order_by(Run.origin_ts_utc, Run.id)
         .all()
     )
 
@@ -226,19 +221,6 @@ def _timestamp_phases(
     return changed
 
 
-def _restate_run_end(db: Session, run: Run, run_start: datetime, *, dry_run: bool) -> bool:
-    """Put the run's end back on its own anchor plus the measured span."""
-    span_hours = measurement_span_hours(db, run_id=run.id)
-    if span_hours is None:
-        return False
-    run_end = run_start + timedelta(hours=float(span_hours))
-    if run.run_end_ts_utc == run_end:
-        return False
-    if not dry_run:
-        run.run_end_ts_utc = run_end
-    return True
-
-
 def backfill_run_timestamps(
     db: Session,
     run: Run,
@@ -246,31 +228,25 @@ def backfill_run_timestamps(
     run_start: datetime | None = None,
     dry_run: bool = False,
 ) -> RunOutcome:
-    """Derive every absolute timestamp on one corpus run from ``run_start``.
+    """Put one corpus run's whole clock back on its origin; the caller commits.
 
-    ``run_start`` defaults to the run's own start and is never written here; the
-    caller commits.
+    Events and phases are re-anchored before the origin is declared, so the
+    declaration finds the absolute times it is about to make elapsed hours from
+    already consistent with the relative hours the corpus generated.
     """
-    run_start = run_start if run_start is not None else run.run_start_ts_utc
-    assert run_start is not None, "caller must skip runs without a start timestamp"
-    events = _reanchor_events(db, run, run_start, dry_run=dry_run)
+    origin = run_start or run.origin_ts_utc or run.run_start_ts_utc
+    assert origin is not None, "caller must skip runs without an origin"
+    measurements = count_measurements_needing_timestamps(
+        db,
+        run_id=run.id,
+        run_start=origin,
+    )
+    events = _reanchor_events(db, run, origin, dry_run=dry_run)
     phases = db.query(ProcessPhase).filter(ProcessPhase.run_id == run.id).all()
     feed_repaired = _repair_feed_phase(db, run, phases, dry_run=dry_run)
-    phase_count = _timestamp_phases(phases, run_start, dry_run=dry_run)
-    if dry_run:
-        measurements = count_measurements_needing_timestamps(
-            db,
-            run_id=run.id,
-            run_start=run_start,
-        )
-    else:
-        measurements = apply_measurement_timestamps(
-            db,
-            run_id=run.id,
-            run_start=run_start,
-            timezone_name=run.timezone,
-        )
-    run_end_restated = _restate_run_end(db, run, run_start, dry_run=dry_run)
+    phase_count = _timestamp_phases(phases, origin, dry_run=dry_run)
+    if not dry_run:
+        declare_run_origin(db, run, origin)
     return RunOutcome(
         run_id=run.id,
         run_name=run.name,
@@ -278,7 +254,6 @@ def backfill_run_timestamps(
         events=events,
         phases=phase_count,
         feed_phase_repaired=feed_repaired,
-        run_end_restated=run_end_restated,
     )
 
 
@@ -289,10 +264,10 @@ def rebase_run_timestamps(
     run_start: datetime,
     dry_run: bool = False,
 ) -> RunOutcome:
-    """Move one corpus run onto ``run_start`` and restate everything from it; the caller commits."""
-    moved = run.run_start_ts_utc != run_start
-    if moved and not dry_run:
-        run.run_start_ts_utc = run_start
+    """Move one corpus run onto the manifest origin and restate it; the caller commits."""
+    moved = (
+        run.origin_ts_utc != run_start or run.origin_kind != RunOriginKind.DECLARED
+    )
     outcome = backfill_run_timestamps(db, run, run_start=run_start, dry_run=dry_run)
     return replace(outcome, start_rebased=moved)
 
@@ -387,8 +362,8 @@ def backfill_workspace_corpus_timestamps(
 ) -> BackfillResult:
     """Repair absolute timestamps on every corpus run in one workspace, committing per changed run.
 
-    With ``manifest_path`` each run first moves onto the timeline the manifest
-    and load ledger imply; runs with no start timestamp are skipped without it
+    With ``manifest_path`` each run declares the origin the manifest and load
+    ledger imply; runs with no persisted origin are skipped without it
     and repaired with it.
 
     Raises:
@@ -412,9 +387,9 @@ def backfill_workspace_corpus_timestamps(
                 run_start=plan.starts[_corpus_run_key(run)],
                 dry_run=dry_run,
             )
-        elif run.run_start_ts_utc is None:
+        elif run.origin_ts_utc is None and run.run_start_ts_utc is None:
             unanchored += 1
-            logger.warning("Run %s has no start timestamp; skipping", run.id)
+            logger.warning("Run %s has no origin; skipping", run.id)
             continue
         else:
             outcome = backfill_run_timestamps(db, run, dry_run=dry_run)
@@ -449,15 +424,15 @@ def _report(result: BackfillResult) -> None:
         f"Workspace {result.workspace_slug!r} ({result.workspace_id}): "
         f"{result.corpus_runs} corpus run(s), {len(result.outcomes)} {verb}"
     )
-    print(f"  measurements stamped: {result.measurements}")
+    print(f"  measurements projected: {result.measurements}")
     print(f"  events re-anchored: {result.events}")
     print(f"  phases timestamped: {result.phases}")
     print(f"  zero-length feed phases repaired: {result.feed_phases_repaired}")
     if result.timeline_epoch is not None:
         print(f"  corpus timeline day zero: {result.timeline_epoch.isoformat()}")
-        print(f"  run starts rebased: {result.starts_rebased}")
+        print(f"  run origins declared: {result.starts_rebased}")
     if result.unanchored_runs:
-        print(f"  runs skipped with no start timestamp: {result.unanchored_runs}")
+        print(f"  runs skipped with no origin: {result.unanchored_runs}")
     if result.dry_run:
         print("(dry-run mode - no changes made)")
 
@@ -479,7 +454,7 @@ def main() -> int:
         "--rebase-starts",
         action="store_true",
         help=(
-            "Also move each run's start onto the corpus timeline the manifest "
+            "Declare each run's origin from the corpus timeline the manifest "
             "and the load ledger imply; requires --manifest"
         ),
     )

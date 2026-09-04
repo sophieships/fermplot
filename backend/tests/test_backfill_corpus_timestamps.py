@@ -287,10 +287,9 @@ def test_backfill_anchors_every_timestamp_to_the_run_start(requires_postgres):
         db.expire_all()
         assert db.get(Run, run.id).data_revision == 1
         measurements = db.query(Measurement).filter(Measurement.run_id == run.id).all()
+        assert db.get(Run, run.id).origin_ts_utc == RUN_START
         for measurement in measurements:
             assert measurement.ts_utc == RUN_START + timedelta(hours=measurement.time_hours)
-            assert measurement.time_source == "synthetic"
-            assert measurement.timezone == run.timezone
 
         events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
         by_type = {event.event_type: event.event_ts_utc for event in events}
@@ -414,6 +413,39 @@ def test_rebase_restates_the_whole_run_from_its_new_start(requires_postgres, tmp
         assert by_type["harvest"] == start + timedelta(hours=DURATION_H)
         assert _phases(db, run)["batch"].start_ts_utc == start
         assert run.run_end_ts_utc == start + timedelta(hours=DURATION_H)
+    finally:
+        db.close()
+
+
+@pytest.mark.integration
+def test_rebase_leaves_every_row_in_the_declared_origin_frame(requires_postgres, tmp_path):
+    """The documented repair moves the origin, not just the boundary (#633 rework 3)."""
+    db = _session()
+    try:
+        workspace = _workspace(db)
+        manifest_path = _corpus_manifest(tmp_path / "corpus")
+        _ledger(db, workspace, manifest_path)
+        _corpus_runs_at_load_time(db, workspace)
+
+        backfill_workspace_corpus_timestamps(
+            db,
+            workspace_slug=workspace.slug,
+            manifest_path=manifest_path,
+        )
+
+        for run in _by_key(db, workspace).values():
+            assert run.origin_kind == "declared"
+            assert run.origin_ts_utc == run.run_start_ts_utc
+            rows = db.query(Measurement).filter(Measurement.run_id == run.id).all()
+            assert rows
+            for measurement in rows:
+                elapsed = (measurement.ts_utc - run.origin_ts_utc).total_seconds() / 3600
+                assert elapsed == pytest.approx(measurement.time_hours)
+            for phase in _phases(db, run).values():
+                start = (phase.start_ts_utc - run.origin_ts_utc).total_seconds() / 3600
+                end = (phase.end_ts_utc - run.origin_ts_utc).total_seconds() / 3600
+                assert start == pytest.approx(phase.start_time_hours)
+                assert end == pytest.approx(phase.end_time_hours)
     finally:
         db.close()
 

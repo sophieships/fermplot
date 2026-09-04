@@ -1099,8 +1099,9 @@ starting at load time, so the company history occupies one morning and its compl
 runs end weeks in the future. The run offsets survive only in the manifest, so the
 repair reads it, recomputes the timeline the loader would compute today (day zero is
 the load ledger's creation time minus the corpus's `run_start_day` spread and its
-longest run), moves each run onto its own start, and then sweeps as above. Preview
-first:
+longest run), and declares that instant as each run's origin through the same
+service the run API uses, which restates the measurements, phases and samples from
+it (#633). Preview first:
 
 ```bash
 dcp exec -T backend python -m app.db.backfill_corpus_timestamps \
@@ -1114,12 +1115,18 @@ run while the workspace holds a corpus run the manifest does not describe, becau
 rebasing from another generation would move the runs to plausible-looking wrong dates.
 A second run reports no work.
 
-Confirm; the corpus should span months, and nothing may end after the load:
+Confirm; the corpus should span months, nothing may end after the load, and every
+measurement must sit in its run's origin frame:
 
 ```bash
 dcp exec -T db psql -U fermplot -d fermplot -c \
-  "SELECT count(DISTINCT r.run_start_ts_utc::date) AS distinct_start_days,
-          min(r.run_start_ts_utc), max(r.run_end_ts_utc),
+  "SELECT count(DISTINCT r.origin_ts_utc::date) AS distinct_start_days,
+          min(r.origin_ts_utc), max(r.run_end_ts_utc),
           (SELECT max(created_at) FROM corpus_loads) AS load_anchor
-     FROM runs r WHERE r.metadata->>'corpus_run_key' IS NOT NULL;"
+     FROM runs r WHERE r.metadata->>'corpus_run_key' IS NOT NULL;" \
+  -c "SELECT count(*) AS rows_outside_the_origin_frame
+        FROM measurements m JOIN runs r ON r.id = m.run_id
+       WHERE r.metadata->>'corpus_run_key' IS NOT NULL
+         AND abs(m.time_hours
+                 - EXTRACT(EPOCH FROM (m.ts_utc - r.origin_ts_utc)) / 3600.0) > 1e-9;"
 ```
