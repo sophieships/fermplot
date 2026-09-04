@@ -304,6 +304,24 @@ def test_empty_normalized_header_is_coded():
     assert caught.value.context == {"position": 6}
 
 
+def test_assay_headers_match_case_insensitively_and_retain_original_case():
+    path = _write_csv(
+        " Sample_Code , SAMPLE_TIME_HOURS,Analyte,Value,Unit \n"
+        "S-1,8,glucose,4.2,g/L\n"
+    )
+
+    result = parse_assay_csv(path)
+
+    assert result[0].sample_code == "S-1"
+    assert result.original_columns == (
+        "Sample_Code",
+        "SAMPLE_TIME_HOURS",
+        "Analyte",
+        "Value",
+        "Unit",
+    )
+
+
 @pytest.mark.parametrize("bad_value", ["nan", "inf", "-inf", "1e999", "NaN", "Infinity"])
 def test_parse_assay_csv_rejects_non_finite_value(bad_value):
     path = _write_csv(

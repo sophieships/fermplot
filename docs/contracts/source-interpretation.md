@@ -102,3 +102,24 @@ from that source text, as `value_numeric` is parsed from `value_raw`. This
 supersedes the pandas-formatted text (`0` stored as `0.0`) that the parser wrote
 before, and the value-fidelity fixture pins `time_raw` on every raw row from
 this date.
+
+## Assay CSV header amendment (2026-09-03)
+
+Assay CSV headers are interpreted positionally before any row dictionary is
+built. Each header has a source-facing name with a leading byte-order mark and
+surrounding whitespace removed, plus a case-folded field name used to match the
+required assay schema. The source-facing spelling and case are retained in
+ingestion metadata.
+
+An empty source-facing name is rejected with `assay_header_empty`. Two headers
+that resolve to the same case-folded field name are rejected with
+`assay_header_duplicate`, including names that differ only by case, surrounding
+whitespace, or a byte-order mark. The duplicate rejection names the normalized
+field and both one-based source column positions. These header failures occur
+before row validation, and row-width validation uses the physical header count.
+
+Assay ingestion verifies the retained SHA-256 checksum before parsing the
+single in-memory read. A mismatch is rejected with
+`assay_source_checksum_mismatch` through the assay input-failure path. Summary
+metadata, including the source-facing columns, is derived from that parse and
+does not reopen the source.

@@ -62,6 +62,14 @@ class AssayParseResult:
 
 
 @dataclass(frozen=True)
+class _AssayHeaderField:
+    """Map one source header position to its parser field name."""
+
+    original_name: str
+    normalized_name: str
+
+
+@dataclass(frozen=True)
 class ResolvedSampleMetadata:
     """Validated sample-scoped metadata coalesced across assay result rows."""
 
@@ -279,12 +287,13 @@ def _read_source_bytes(file_path: str, expected_checksum: str | None) -> tuple[s
         ) from exc
 
 
-def _normalize_headers(raw_columns: list[str]) -> list[str]:
+def _normalize_headers(raw_columns: list[str]) -> tuple[_AssayHeaderField, ...]:
     """Case-fold and trim headers, rejecting ambiguity before row dictionaries exist."""
-    columns: list[str] = []
+    fields: list[_AssayHeaderField] = []
     positions: dict[str, int] = {}
     for position, raw_name in enumerate(raw_columns, start=1):
-        normalized = raw_name.strip().lstrip("\ufeff").strip().casefold()
+        original = raw_name.strip().lstrip("\ufeff").strip()
+        normalized = original.casefold()
         if not normalized:
             raise AssayCSVError(
                 f"Assay CSV header column {position} is empty after normalization",
@@ -304,11 +313,18 @@ def _normalize_headers(raw_columns: list[str]) -> list[str]:
                 },
             )
         positions[normalized] = position
-        columns.append(normalized)
-    return columns
+        fields.append(
+            _AssayHeaderField(
+                original_name=original,
+                normalized_name=normalized,
+            )
+        )
+    return tuple(fields)
 
 
-def _read_assay_rows(text: str) -> tuple[list[str], list[tuple[int, dict[str, str]]]]:
+def _read_assay_rows(
+    text: str,
+) -> tuple[list[str], list[str], list[tuple[int, dict[str, str]]]]:
     """Positionally parse decoded CSV after validating its entire header."""
     reader = csv.reader(io.StringIO(text, newline=""))
     try:
@@ -318,7 +334,9 @@ def _read_assay_rows(text: str) -> tuple[list[str], list[tuple[int, dict[str, st
     except csv.Error as exc:
         raise AssayCSVError(f"Assay CSV header is invalid: {exc}") from exc
 
-    columns = _normalize_headers(raw_columns)
+    header_fields = _normalize_headers(raw_columns)
+    original_columns = [field.original_name for field in header_fields]
+    columns = [field.normalized_name for field in header_fields]
     records: list[tuple[int, dict[str, str]]] = []
     try:
         for cells in reader:
@@ -336,7 +354,7 @@ def _read_assay_rows(text: str) -> tuple[list[str], list[tuple[int, dict[str, st
             f"Assay CSV row {reader.line_num} is invalid: {exc}",
             context={"row": reader.line_num},
         ) from exc
-    return columns, records
+    return original_columns, columns, records
 
 
 def _rows_from_records(
@@ -452,12 +470,12 @@ def parse_assay_csv(
             data section, a ragged row, or any per-row validation failure.
     """
     text, checksum = _read_source_bytes(file_path, expected_checksum)
-    columns, records = _read_assay_rows(text)
+    original_columns, columns, records = _read_assay_rows(text)
     profile = interpretation or current_interpretation("assay", None)
     rows = _rows_from_records(columns, records, profile)
     return AssayParseResult(
         rows=tuple(rows),
-        original_columns=tuple(columns),
+        original_columns=tuple(original_columns),
         checksum=checksum,
     )
 
