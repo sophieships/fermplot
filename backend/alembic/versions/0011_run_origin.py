@@ -273,6 +273,62 @@ def upgrade() -> None:
           AND sample.sample_ts_utc IS NOT NULL
         """
     ).rowcount
+    connection.exec_driver_sql(
+        """
+        UPDATE data_sources AS source
+        SET origin_provenance = 'relative_frame'
+        WHERE source.source_kind = 'timeseries'
+          AND EXISTS (
+              SELECT 1 FROM measurements_raw AS measurement
+              WHERE measurement.data_source_id = source.id
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM measurements_raw AS measurement
+              WHERE measurement.data_source_id = source.id
+                AND measurement.ts_utc IS NOT NULL
+          )
+        """
+    )
+    # A declared origin is a physical anchor, so the relative-frame rows under it
+    # get the instants the contract says they have. Only the source layers need
+    # it: a run is only 'declared' here because its curated rows already carry
+    # the timestamps a previous repair wrote.
+    projected = {
+        table: connection.exec_driver_sql(statement).rowcount
+        for table, statement in (
+            (
+                "measurements_raw",
+                """
+                UPDATE measurements_raw AS measurement
+                SET ts_utc = backfill.origin_ts_utc
+                             + measurement.time_hours * INTERVAL '1 hour'
+                FROM data_sources AS source, run_origin_backfill AS backfill
+                WHERE measurement.data_source_id = source.id
+                  AND source.run_id = backfill.run_id
+                  AND backfill.origin_kind = 'declared'
+                  AND source.origin_provenance = 'relative_frame'
+                  AND measurement.time_hours IS NOT NULL
+                  AND measurement.ts_utc IS DISTINCT FROM
+                      backfill.origin_ts_utc + measurement.time_hours * INTERVAL '1 hour'
+                """,
+            ),
+            (
+                "measurements_normalized",
+                """
+                UPDATE measurements_normalized AS measurement
+                SET ts_utc = backfill.origin_ts_utc
+                             + measurement.time_hours * INTERVAL '1 hour'
+                FROM data_sources AS source, run_origin_backfill AS backfill
+                WHERE measurement.data_source_id = source.id
+                  AND source.run_id = backfill.run_id
+                  AND backfill.origin_kind = 'declared'
+                  AND source.origin_provenance = 'relative_frame'
+                  AND measurement.ts_utc IS DISTINCT FROM
+                      backfill.origin_ts_utc + measurement.time_hours * INTERVAL '1 hour'
+                """,
+            ),
+        )
+    }
     # The boundaries now mean exactly what refresh_run_temporal_boundaries means
     # by them: the origin, and the latest absolute curated measurement.
     connection.exec_driver_sql(
@@ -302,22 +358,6 @@ def upgrade() -> None:
         WHERE run_row.id = cleared.run_id
         """
     )
-    connection.exec_driver_sql(
-        """
-        UPDATE data_sources AS source
-        SET origin_provenance = 'relative_frame'
-        WHERE source.source_kind = 'timeseries'
-          AND EXISTS (
-              SELECT 1 FROM measurements_raw AS measurement
-              WHERE measurement.data_source_id = source.id
-          )
-          AND NOT EXISTS (
-              SELECT 1 FROM measurements_raw AS measurement
-              WHERE measurement.data_source_id = source.id
-                AND measurement.ts_utc IS NOT NULL
-          )
-        """
-    )
     # Every run this revision touched is a new scientific state, so readers
     # holding a `?rev=N` URL must see it as stale.
     connection.exec_driver_sql(
@@ -330,11 +370,12 @@ def upgrade() -> None:
     )
     logger.warning(
         "Run origin consistency: %s passed / %s shifted / %s cleared; "
-        "rows restated %s in %.3fs",
+        "rows restated %s; rows projected %s in %.3fs",
         counts.passed,
         counts.shifted,
         counts.cleared,
         " ".join(f"{table}={count}" for table, count in rebased.items()),
+        " ".join(f"{table}={count}" for table, count in projected.items()),
         time.perf_counter() - started_at,
     )
 

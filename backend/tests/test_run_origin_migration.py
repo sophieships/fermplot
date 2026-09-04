@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -121,34 +122,6 @@ def _insert_measurement_chain(
     return source_id
 
 
-def _insert_curated_only(
-    connection,
-    *,
-    workspace_id,
-    run_id,
-    metric_id,
-    time_hours: float,
-    timestamp: str,
-):
-    """Insert the shape a repaired corpus run has: absolute times on curated rows alone."""
-    connection.execute(
-        text(
-            """
-            INSERT INTO measurements
-                (workspace_id, run_id, measurement_type_id, time_hours, ts_utc, value_numeric)
-            VALUES (:workspace_id, :run_id, :metric_id, :time_hours, :timestamp, 0.1)
-            """
-        ),
-        {
-            "workspace_id": workspace_id,
-            "run_id": run_id,
-            "metric_id": metric_id,
-            "time_hours": time_hours,
-            "timestamp": timestamp,
-        },
-    )
-
-
 def _layer_times(connection, run_id) -> tuple[float, float, float]:
     return connection.execute(
         text(
@@ -250,13 +223,22 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
                 time_hours=3,
                 timestamp="2025-02-01T00:00:00Z",
             )
-            _insert_curated_only(
+            # The shape a repaired corpus run has: relative source layers, and
+            # absolute times only on the curated rows a previous repair stamped.
+            corpus_source = _insert_measurement_chain(
                 connection,
                 workspace_id=workspace_id,
                 run_id=run_ids["corpus"],
                 metric_id=metric_id,
                 time_hours=2,
-                timestamp="2025-03-01T02:00:00Z",
+                timestamp=None,
+            )
+            connection.execute(
+                text(
+                    "UPDATE measurements SET ts_utc = '2025-03-01T02:00:00Z' "
+                    "WHERE run_id = :run_id"
+                ),
+                {"run_id": run_ids["corpus"]},
             )
             # Two files, each parsed against its own base: the run agrees with the
             # origin at its earliest row and is 24 h out on every row of the second.
@@ -392,6 +374,23 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
                     {"source_id": relative_source},
                 ).scalar_one()
                 == "relative_frame"
+            )
+            # A declared origin projects its relative-frame source layers, so the
+            # migrated state satisfies the contract without a later repair pass.
+            assert connection.execute(
+                text(
+                    """
+                    SELECT raw.ts_utc, normalized.ts_utc
+                    FROM measurements_raw AS raw
+                    JOIN measurements_normalized AS normalized
+                      ON normalized.raw_measurement_id = raw.id
+                    WHERE raw.data_source_id = :source_id
+                    """
+                ),
+                {"source_id": corpus_source},
+            ).one() == (
+                datetime(2025, 3, 1, 2, tzinfo=timezone.utc),
+                datetime(2025, 3, 1, 2, tzinfo=timezone.utc),
             )
 
         downgrade = _alembic(target, "downgrade", PREVIOUS_REVISION)
