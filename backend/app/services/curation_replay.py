@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TypedDict, cast
+from uuid import UUID
 
 from sqlalchemy import String, and_, cast as sql_cast, null, or_
 from sqlalchemy.orm import Session
@@ -114,13 +115,22 @@ def replay_curation_actions(
         if action.action_type == "remap_metric":
             replayed = _column_target_exists(identities, generation_columns)
         else:
-            replayed_measurements = _resolve_measurement_targets(
+            target_indexes = _source_target_indexes(
                 identities,
+                data_source_id=str(data_source.id),
+            )
+            if not target_indexes:
+                continue
+            replayed_measurements = _resolve_measurement_targets(
+                [identities[index] for index in target_indexes],
                 primary_index,
                 secondary_index,
             )
-            replayed = bool(replayed_measurements) and _apply_action_after_state(
+            replayed = len(replayed_measurements) == len(
+                target_indexes
+            ) and _apply_action_after_state(
                 action,
+                target_indexes,
                 replayed_measurements,
             )
 
@@ -159,36 +169,18 @@ def resolve_current_measurement_targets(
     identities: Sequence[TargetIdentity],
     workspace_id,
 ) -> list[Measurement]:
-    """Resolve stable identities against current canonical or manual measurements."""
-    rows = (
-        db.query(Measurement, MeasurementRaw)
-        .outerjoin(
-            MeasurementNormalized,
-            Measurement.normalized_measurement_id == MeasurementNormalized.id,
+    """Resolve stable identities through source-scoped canonical lookups."""
+    resolved = []
+    for identity in identities:
+        measurement = _resolve_current_measurement_target(
+            db,
+            identity=identity,
+            workspace_id=workspace_id,
         )
-        .outerjoin(
-            MeasurementRaw,
-            MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
-        )
-        .outerjoin(
-            IngestionJob,
-            Measurement.ingestion_job_id == IngestionJob.id,
-        )
-        .filter(
-            Measurement.workspace_id == workspace_id,
-            or_(
-                Measurement.ingestion_job_id.is_(None),
-                IngestionJob.status == "completed",
-            ),
-        )
-        .all()
-    )
-    _, primary_index, secondary_index = _measurement_indexes(rows)
-    return _resolve_measurement_targets(
-        identities,
-        primary_index,
-        secondary_index,
-    )
+        if measurement is None or measurement in resolved:
+            return []
+        resolved.append(measurement)
+    return resolved
 
 
 def _action_targets_source(
@@ -238,6 +230,105 @@ def _generation_measurement_indexes(
         .all()
     )
     return _measurement_indexes(rows)
+
+
+def _source_target_indexes(
+    identities: Sequence[TargetIdentity],
+    *,
+    data_source_id: str,
+) -> list[int]:
+    indexes = []
+    for index, identity in enumerate(identities):
+        if identity.get("kind") != "measurement":
+            continue
+        primary = identity.get("primary")
+        identity_source_id = primary.get("data_source_id") if isinstance(primary, Mapping) else None
+        if identity_source_id is None or identity_source_id == data_source_id:
+            indexes.append(index)
+    return indexes
+
+
+def _canonical_measurement_query(db: Session, workspace_id):
+    return (
+        db.query(Measurement, MeasurementRaw)
+        .outerjoin(
+            MeasurementNormalized,
+            Measurement.normalized_measurement_id == MeasurementNormalized.id,
+        )
+        .outerjoin(
+            MeasurementRaw,
+            MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
+        )
+        .outerjoin(
+            IngestionJob,
+            Measurement.ingestion_job_id == IngestionJob.id,
+        )
+        .filter(
+            Measurement.workspace_id == workspace_id,
+            or_(
+                Measurement.ingestion_job_id.is_(None),
+                IngestionJob.status == "completed",
+            ),
+        )
+    )
+
+
+def _resolve_current_measurement_target(
+    db: Session,
+    *,
+    identity: TargetIdentity,
+    workspace_id,
+) -> Measurement | None:
+    if identity.get("kind") != "measurement":
+        return None
+    primary = identity.get("primary")
+    primary_source_id = None
+    if isinstance(primary, Mapping):
+        data_source_id = primary.get("data_source_id")
+        row_index = primary.get("row_index")
+        column_name = primary.get("column_name")
+        if (
+            isinstance(data_source_id, str)
+            and isinstance(row_index, int)
+            and not isinstance(row_index, bool)
+            and isinstance(column_name, str)
+        ):
+            try:
+                primary_source_id = UUID(data_source_id)
+            except ValueError:
+                return None
+            primary_matches = (
+                _canonical_measurement_query(db, workspace_id)
+                .filter(
+                    MeasurementRaw.data_source_id == primary_source_id,
+                    MeasurementRaw.row_index == row_index,
+                    MeasurementRaw.column_name == column_name,
+                )
+                .all()
+            )
+            if len(primary_matches) == 1:
+                return primary_matches[0][0]
+            if len(primary_matches) > 1:
+                return None
+
+    secondary_key = _identity_secondary_key(identity)
+    if secondary_key is None:
+        return None
+    measurement_type_id, time_field, time_value = secondary_key
+    try:
+        parsed_measurement_type_id = UUID(measurement_type_id)
+    except ValueError:
+        return None
+    secondary_query = _canonical_measurement_query(db, workspace_id).filter(
+        Measurement.measurement_type_id == parsed_measurement_type_id,
+        getattr(Measurement, time_field) == time_value,
+    )
+    if primary_source_id is not None:
+        secondary_query = secondary_query.filter(
+            MeasurementRaw.data_source_id == primary_source_id,
+        )
+    secondary_matches = secondary_query.all()
+    return secondary_matches[0][0] if len(secondary_matches) == 1 else None
 
 
 def _measurement_indexes(
@@ -329,18 +420,24 @@ def _resolve_measurement_targets(
 
 def _apply_action_after_state(
     action: CurationAction,
+    target_indexes: Sequence[int],
     measurements: Sequence[Measurement],
 ) -> bool:
     snapshots = (action.after_state or {}).get("measurements")
     affected_ids = action.affected_measurement_ids or []
-    if not isinstance(snapshots, list) or len(affected_ids) != len(measurements):
+    identities = action.target_identity or []
+    if (
+        not isinstance(snapshots, list)
+        or len(affected_ids) != len(identities)
+        or len(target_indexes) != len(measurements)
+    ):
         return False
     snapshots_by_id = {
         snapshot.get("id"): snapshot
         for snapshot in snapshots
         if isinstance(snapshot, Mapping) and isinstance(snapshot.get("id"), str)
     }
-    ordered_snapshots = [snapshots_by_id.get(str(target_id)) for target_id in affected_ids]
+    ordered_snapshots = [snapshots_by_id.get(str(affected_ids[index])) for index in target_indexes]
     if len(ordered_snapshots) != len(measurements) or any(
         snapshot is None for snapshot in ordered_snapshots
     ):

@@ -27,6 +27,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
+from app.services.curation_errors import CurationNotFoundError
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 
@@ -35,7 +36,13 @@ def _ctx() -> AuditContext:
     return AuditContext(actor_name="curation-reprocess-test", source="test")
 
 
-def _upload_and_ingest(client, monkeypatch, tmp_path: Path) -> dict:
+def _upload_and_ingest(
+    client,
+    monkeypatch,
+    tmp_path: Path,
+    *,
+    filename: str = "curation-reprocess.csv",
+) -> dict:
     api_key = f"curation-reprocess-{uuid4()}"
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
@@ -48,7 +55,7 @@ def _upload_and_ingest(client, monkeypatch, tmp_path: Path) -> dict:
         data={"timezone": "UTC"},
         files={
             "file": (
-                "curation-reprocess.csv",
+                filename,
                 io.BytesIO(b"Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n2,15.0,0.25,6.8\n"),
                 "text/csv",
             )
@@ -375,3 +382,155 @@ def test_replay_twice_after_partial_flush_is_idempotent(
         )
         assert DoubleReplayPipeline.states[0] == DoubleReplayPipeline.states[1]
         assert len(replay_events) == 1
+
+
+@pytest.mark.integration
+def test_multi_source_action_replays_only_one_source_and_reverses_both(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    source_a = _upload_and_ingest(
+        client,
+        monkeypatch,
+        tmp_path,
+        filename="source-a.csv",
+    )
+    source_b = _upload_and_ingest(
+        client,
+        monkeypatch,
+        tmp_path,
+        filename="source-b.csv",
+    )
+    with SessionLocal() as db:
+        target_a = _measurement_for_source_cell(
+            db,
+            source_id=source_a["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        collision_a = _measurement_for_source_cell(
+            db,
+            source_id=source_a["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=1,
+        )
+        target_b = _measurement_for_source_cell(
+            db,
+            source_id=source_b["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=1,
+        )
+        target_b_id = target_b.id
+        action = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).mark_invalid(
+            [target_a.id, target_b.id],
+            ctx=_ctx(),
+            reason="Two source probes failed",
+        )
+        action_id = action.id
+        assert collision_a.quality == "good"
+        db.commit()
+
+    _enqueue_reprocess(source_a["data_source_id"])
+    completed = _run_reprocess()
+    assert completed.status == "completed"
+
+    with SessionLocal() as db:
+        replayed_a = _measurement_for_source_cell(
+            db,
+            source_id=source_a["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        untouched_a = _measurement_for_source_cell(
+            db,
+            source_id=source_a["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=1,
+        )
+        target_b = db.get(Measurement, target_b_id)
+        assert replayed_a.quality == "bad"
+        assert untouched_a.quality == "good"
+        assert target_b is not None and target_b.quality == "bad"
+
+        reversal = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).reverse_action(
+            action_id,
+            ctx=_ctx(),
+            reason="Both diagnoses were revised",
+        )
+        db.commit()
+        db.refresh(replayed_a)
+        db.refresh(target_b)
+
+        assert reversal.affected_measurement_ids == [
+            str(replayed_a.id),
+            str(target_b.id),
+        ]
+        assert replayed_a.quality == "good"
+        assert target_b.quality == "good"
+
+
+@pytest.mark.integration
+def test_reverse_action_does_not_fallback_across_primary_source(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    source_a = _upload_and_ingest(
+        client,
+        monkeypatch,
+        tmp_path,
+        filename="missing-source-a.csv",
+    )
+    source_b = _upload_and_ingest(
+        client,
+        monkeypatch,
+        tmp_path,
+        filename="fallback-source-b.csv",
+    )
+    with SessionLocal() as db:
+        missing_target = _measurement_for_source_cell(
+            db,
+            source_id=source_a["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        unrelated_b = _measurement_for_source_cell(
+            db,
+            source_id=source_b["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        unrelated_b_id = unrelated_b.id
+        action = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).mark_invalid(
+            [missing_target.id],
+            ctx=_ctx(),
+            reason="Source A probe failed",
+        )
+        action_id = action.id
+        db.delete(missing_target)
+        db.commit()
+
+    with SessionLocal() as db:
+        with pytest.raises(CurationNotFoundError, match="stable correction targets"):
+            CorrectionService(
+                db,
+                workspace_id=LEGACY_QUARANTINE_ID,
+            ).reverse_action(
+                action_id,
+                ctx=_ctx(),
+                reason="Missing source A point cannot target source B",
+            )
+        unrelated_b = db.get(Measurement, unrelated_b_id)
+        assert unrelated_b is not None and unrelated_b.quality == "good"
