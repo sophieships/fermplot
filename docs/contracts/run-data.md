@@ -499,3 +499,21 @@ delivery amendment in `docs/contracts/source-interpretation.md`.
 `RunSummary` carries the same two fields, so the comparison views place each
 run's event bands against that run's origin rather than its start boundary, and
 draw no band for a run whose origin is NULL.
+
+## Duplicate timestamp amendment (2026-09-04)
+
+The exact-sparse-reduction rule above says duplicate timestamps are distinct
+stored points and are not collapsed. That remains the read-path rule, and it now
+applies to a narrower set of stored rows: `docs/contracts/source-interpretation.md`,
+"Duplicate timestamp amendment (2026-09-04)", rejects a timestamp-shaped source
+that repeats an instant for one metric, so the duplicates a response can carry
+are repeated `Time (h)` readings, which are flagged `duplicate_timestamp` and
+stored with `quality = suspect`.
+
+`RunDataResponse.warnings` reports them. It carries at most one entry per code;
+the `duplicate_timestamp` entry's `count` is the number of curated rows in the
+run that share `(ingestion generation, metric, time_hours)` with another row.
+That count is taken over every curated row of the run, so the metric, quality,
+and time-window filters and downsampling cannot hide a duplicate that the current
+view does not happen to return. The field is always present: a run with no
+duplicates returns an empty list.

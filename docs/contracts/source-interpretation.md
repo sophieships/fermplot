@@ -179,3 +179,33 @@ concrete persistence and transition rules.
   `run_start_ts_utc` are initialized at `min(ts_utc) - min(time_hours)`; every
   run it touches has its boundaries restated and its `data_revision` incremented
   once. The downgrade drops the columns and restores nothing.
+
+## Duplicate timestamp amendment (2026-09-04)
+
+Two rows that report one metric at one point in time were legal and undefined.
+This section decides what they mean, and the decision differs by what the source
+file uses for time.
+
+For a timestamp-shaped source, two rows that report one metric column at one
+instant, after strict parsing to `ts_utc`, are a deterministic input failure. An
+instrument cannot hold two values at one instant, so a repeat is an export
+defect. The rejection code is `duplicate_timestamp`; it names the metric column,
+the instant, and both source row indexes, and it happens at parse time before any
+row is staged, like the DST-gap and locale rejections above. No collapse rule —
+last wins, first wins, mean — is applied; none of them can tell which observation
+was real.
+
+For a `Time (h)` source, two rows that report one metric at one `time_hours` are
+both persisted. Operators do log a repeated manual reading, and the second one is
+an observation, not a defect. Both rows carry a `duplicate_timestamp` validation
+flag with `warn` severity and therefore `quality = suspect`. The flag is not a
+configurable quality rule: a metric's rule configuration cannot switch it off.
+Code that derives a rate, an integral, or a yield must state its own policy for
+such a pair rather than silently picking one.
+
+The timestamp-shaped guarantee is held by the database, not by convention: the
+partial unique index `uq_measurements_generation_metric_instant` on curated
+measurements covers `(ingestion_job_id, measurement_type_id, ts_utc)` where
+`ts_utc IS NOT NULL`. Relative rows carry no instant and are outside it by
+design. Rows predating generation lineage carry a NULL `ingestion_job_id` and are
+outside it too, because NULLs are distinct in a unique index.
