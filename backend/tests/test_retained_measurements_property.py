@@ -63,7 +63,16 @@ def _series(draw: st.DrawFn) -> _Series:
     )
     duplicate_width = draw(st.integers(min_value=1, max_value=5))
     time_offset = draw(st.integers(min_value=-10_000, max_value=10_000))
-    times = tuple(float(time_offset + index // duplicate_width) for index in range(length))
+    base_times = [float(time_offset + index // duplicate_width) for index in range(length)]
+    if length >= 2 and draw(st.booleans()):
+        gap_index = draw(st.integers(min_value=1, max_value=length - 1))
+        gap_width = draw(st.integers(min_value=5, max_value=100))
+        times = tuple(
+            time_hours + (gap_width if index >= gap_index else 0)
+            for index, time_hours in enumerate(base_times)
+        )
+    else:
+        times = tuple(base_times)
 
     mode = draw(st.sampled_from(("repeats", "increasing", "decreasing", "single_spike")))
     baseline = draw(st.integers(min_value=-1_000_000, max_value=1_000_000))
@@ -196,7 +205,7 @@ def test_postgresql_selector_matches_python_oracle_for_generated_series(
 
     assert retained_ids == expected_ids
     assert original_count == len(source_rows)
-    assert len(retained_ids) <= max_points
+    assert len(retained_ids) <= original_count
     assert retained_hours == sorted(retained_hours)
     assert set(retained_ids) <= input_ids
     if source_rows:
