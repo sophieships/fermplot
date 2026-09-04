@@ -534,3 +534,58 @@ def test_reverse_action_does_not_fallback_across_primary_source(
             )
         unrelated_b = db.get(Measurement, unrelated_b_id)
         assert unrelated_b is not None and unrelated_b.quality == "good"
+
+
+@pytest.mark.integration
+def test_reprocess_replays_reversal_in_ledger_order(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        target = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        service = CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID)
+        invalid = service.mark_invalid(
+            [target.id],
+            ctx=_ctx(),
+            reason="Initial probe diagnosis",
+        )
+        suspect = service.mark_suspect(
+            [target.id],
+            ctx=_ctx(),
+            reason="Later review remains cautious",
+        )
+        reversal = service.reverse_action(
+            invalid.id,
+            ctx=_ctx(),
+            reason="Initial diagnosis was incorrect",
+        )
+        replayed_action_ids = [str(suspect.id), str(reversal.id)]
+        assert target.quality == "good"
+        assert reversal.target_identity == invalid.target_identity
+        db.commit()
+
+    replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
+    completed = _run_reprocess()
+    assert completed.id == replacement_job_id
+
+    with SessionLocal() as db:
+        replayed = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        job = db.get(IngestionJob, replacement_job_id)
+        assert replayed.quality == "good"
+        assert job.step_details["curation_replay"] == {
+            "replayed_action_ids": replayed_action_ids,
+            "orphaned_action_ids": [],
+        }

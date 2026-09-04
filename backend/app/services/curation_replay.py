@@ -27,7 +27,14 @@ from app.services.audit_snapshots import JsonValue, MeasurementSnapshot
 from app.services.curation_target_identity import TargetIdentity
 
 REPLAYABLE_ACTIONS = frozenset(
-    {"mark_invalid", "mark_suspect", "restore_quality", "edit_value", "remap_metric"}
+    {
+        "mark_invalid",
+        "mark_suspect",
+        "restore_quality",
+        "edit_value",
+        "remap_metric",
+        "reverse_action",
+    }
 )
 QUALITY_ACTIONS = frozenset({"mark_invalid", "mark_suspect", "restore_quality"})
 
@@ -459,6 +466,16 @@ def _apply_action_after_state(
             measurement.value_text = snapshot.get("value_text")
             value_json = cast(JsonValue | None, snapshot.get("value_json"))
             measurement.value_json = value_json if value_json is not None else null()
+        elif action.action_type == "reverse_action":
+            quality = snapshot.get("quality")
+            if not isinstance(quality, str):
+                return False
+            measurement.quality = quality
+            measurement.value_numeric = snapshot.get("value_numeric")
+            measurement.value_text = snapshot.get("value_text")
+            value_json = cast(JsonValue | None, snapshot.get("value_json"))
+            measurement.value_json = value_json if value_json is not None else null()
+            measurement.measurement_metadata = snapshot.get("measurement_metadata")
         else:
             return False
     return True

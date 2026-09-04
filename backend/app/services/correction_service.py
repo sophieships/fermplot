@@ -352,6 +352,10 @@ class CorrectionService:
                 reason=reason,
                 note=None,
                 measurements=measurements,
+                target_identity=measurement_target_identities(
+                    self._db,
+                    measurements,
+                ),
                 before_state=before_state,
                 after_state=after_state,
                 reversed_action_id=action.id,
