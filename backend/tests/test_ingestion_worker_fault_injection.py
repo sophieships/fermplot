@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
+    AuditLog,
     DataSource,
     IngestionJob,
     Measurement,
@@ -23,6 +24,8 @@ from app.models.domain import (
     Run,
     UploadedFile,
 )
+from app.services.audit_context import AuditContext
+from app.services.correction_service import CorrectionService
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import (
     IngestionWorker,
@@ -422,7 +425,7 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
     guarded_database,
     tmp_path: Path,
 ) -> None:
-    """The barrier after ``_replace_canonical_generation`` is the last write before publication."""
+    """A crash after replacement rolls back before replay and terminal publication."""
     csv_path = tmp_path / "canonical-replacement.csv"
     _write_timeseries(csv_path)
     run_id, source_id, initial_job_id, replacement_job_id = _ingest_then_enqueue_reprocess(
@@ -474,6 +477,125 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
                 initial_job_id=initial_job_id,
                 replacement_job_id=replacement_job_id,
             )
+    finally:
+        engine.dispose()
+
+
+def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_converges(
+    guarded_database,
+    tmp_path: Path,
+) -> None:
+    csv_path = tmp_path / "curation-replay.csv"
+    _write_timeseries(csv_path)
+    run_id, source_id, initial_job_id, replacement_job_id = _ingest_then_enqueue_reprocess(
+        guarded_database.database_url,
+        csv_path,
+        "curation-replay",
+    )
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            corrected = (
+                db.query(Measurement)
+                .join(
+                    MeasurementNormalized,
+                    Measurement.normalized_measurement_id == MeasurementNormalized.id,
+                )
+                .join(
+                    MeasurementRaw,
+                    MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
+                )
+                .filter(
+                    MeasurementRaw.data_source_id == source_id,
+                    MeasurementRaw.column_name == "Glucose (g/L)",
+                    MeasurementRaw.row_index == 0,
+                )
+                .one()
+            )
+            corrected_measurement_id = corrected.id
+            action = CorrectionService(
+                db,
+                workspace_id=LEGACY_QUARANTINE_ID,
+            ).mark_invalid(
+                [corrected.id],
+                ctx=AuditContext(
+                    actor_name="fault-injection-test",
+                    source="test",
+                ),
+                reason="Confirmed probe fault",
+            )
+            action_id = str(action.id)
+            db.commit()
+
+        process, control = _start_barrier_process(
+            _run_worker_at_pipeline_barrier,
+            (
+                guarded_database.database_url,
+                "curation-replay-worker",
+                "_replay_curation_actions",
+                False,
+            ),
+            expected_event="_replay_curation_actions",
+        )
+        _kill_at_barrier(process, control, guarded_database.database_url)
+
+        with Session(engine) as db:
+            initial = db.get(IngestionJob, initial_job_id)
+            replacement = db.get(IngestionJob, replacement_job_id)
+            corrected = db.get(Measurement, corrected_measurement_id)
+            assert initial is not None and initial.status == "completed"
+            assert replacement is not None and replacement.status == "running"
+            assert corrected is not None and corrected.quality == "bad"
+            assert _generation_counts(db, initial_job_id) == (
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+            )
+            assert _generation_counts(db, replacement_job_id) == (0, 0, 0)
+            assert db.get(Run, run_id).data_revision == 1
+
+        recovered = _recover_expired_job(
+            guarded_database.database_url,
+            replacement_job_id,
+        )
+        assert recovered.status == "completed"
+        assert recovered.job_attempt == 2
+        with Session(engine) as db:
+            _assert_replacement_is_canonical(
+                db,
+                run_id=run_id,
+                source_id=source_id,
+                initial_job_id=initial_job_id,
+                replacement_job_id=replacement_job_id,
+            )
+            replayed = (
+                db.query(Measurement)
+                .join(
+                    MeasurementNormalized,
+                    Measurement.normalized_measurement_id == MeasurementNormalized.id,
+                )
+                .join(
+                    MeasurementRaw,
+                    MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
+                )
+                .filter(
+                    MeasurementRaw.data_source_id == source_id,
+                    MeasurementRaw.column_name == "Glucose (g/L)",
+                    MeasurementRaw.row_index == 0,
+                )
+                .one()
+            )
+            replay_events = (
+                db.query(AuditLog)
+                .filter(
+                    AuditLog.after_json["event"].astext == "curation_replayed",
+                    AuditLog.target_id == action_id,
+                )
+                .all()
+            )
+            assert replayed.id != corrected_measurement_id
+            assert replayed.quality == "bad"
+            assert len(replay_events) == 1
     finally:
         engine.dispose()
 

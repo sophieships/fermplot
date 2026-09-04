@@ -55,6 +55,7 @@ def _action(**overrides):
         "reason": "Bad probe",
         "note": None,
         "affected_measurement_ids": [str(uuid4())],
+        "target_identity": None,
         "selection_query": None,
         "before_state": {"measurements": []},
         "after_state": {"measurements": []},

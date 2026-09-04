@@ -15,6 +15,7 @@ import pytest
 from app.core.csv_processor import CSVProcessor
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
+    CurationAction,
     DataSource,
     IngestionJob,
     Measurement,
@@ -811,6 +812,10 @@ class TestReprocess:
 
             if model is IngestionJob:
                 query.first.return_value = SimpleNamespace(step_details={})
+                return query
+
+            if model is CurationAction:
+                query.all.return_value = []
                 return query
 
             if getattr(model, "class_", None) is MeasurementNormalized:

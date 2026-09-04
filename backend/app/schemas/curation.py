@@ -113,6 +113,7 @@ class CurationActionResponse(BaseModel):
     note: str | None = None
     affected_count: int = Field(ge=0)
     affected_measurement_ids: list[UUID]
+    target_identity: list[dict[str, Any]] | None = None
     selection_query: dict[str, Any] | None = None
     before_state: dict[str, Any] | None = None
     after_state: dict[str, Any] | None = None

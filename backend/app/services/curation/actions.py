@@ -15,6 +15,7 @@ from app.services.audit_snapshots import (
     CurationBeforeState,
     JsonValue,
 )
+from app.services.curation_target_identity import TargetIdentity
 
 
 def record_curation_action(
@@ -26,6 +27,7 @@ def record_curation_action(
     reason: str | None,
     note: str | None,
     measurements: list[Measurement],
+    target_identity: list[TargetIdentity] | None = None,
     before_state: CurationBeforeState,
     after_state: CurationAfterState,
     selection_query: Mapping[str, JsonValue] | None = None,
@@ -63,6 +65,7 @@ def record_curation_action(
         reason=reason,
         note=note,
         affected_measurement_ids=affected_ids,
+        target_identity=target_identity,
         selection_query=dict(selection_query) if selection_query is not None else None,
         before_state=dict(before_state),
         after_state=dict(after_state),
@@ -86,6 +89,7 @@ def record_curation_action(
                 "status": action.status,
                 "reason": action.reason,
                 "note": action.note,
+                "target_identity": action.target_identity,
                 "reversed_action_id": (
                     str(action.reversed_action_id)
                     if action.reversed_action_id is not None

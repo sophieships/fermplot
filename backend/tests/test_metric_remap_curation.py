@@ -140,6 +140,7 @@ class FakePipeline:
 
     calls = []
     should_fail = False
+    replay_summary = {"replayed_action_ids": [], "orphaned_action_ids": []}
 
     def __init__(self, db, workspace_id=None):
         self.db = db
@@ -168,6 +169,9 @@ class FakePipeline:
             job.status = "completed"
             job.current_step = "curate"
             job.error_message = None
+            details = dict(job.step_details or {})
+            details["curation_replay"] = dict(FakePipeline.replay_summary)
+            job.step_details = details
             return job
         return SimpleNamespace(
             id=uuid4(),
@@ -182,6 +186,10 @@ class FakePipeline:
 def _patch_audit_and_pipeline(monkeypatch):
     FakePipeline.calls = []
     FakePipeline.should_fail = False
+    FakePipeline.replay_summary = {
+        "replayed_action_ids": [],
+        "orphaned_action_ids": [],
+    }
     monkeypatch.setattr(
         "app.services.correction_service.log_event",
         lambda *args, **kwargs: True,
@@ -263,6 +271,7 @@ def _action(**overrides):
         "reason": "Column review",
         "note": None,
         "affected_measurement_ids": [],
+        "target_identity": None,
         "selection_query": {"metric_mapping_id": str(uuid4())},
         "before_state": {"mapping": {}},
         "after_state": {"mapping": {}, "reprocess_job": {"status": "completed"}},
@@ -340,6 +349,10 @@ def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch):
 
 def test_remap_metric_updates_mapping_and_reprocesses_data_source():
     fixture = _fixture()
+    FakePipeline.replay_summary = {
+        "replayed_action_ids": ["replayed-action"],
+        "orphaned_action_ids": ["orphaned-action"],
+    }
 
     action = CorrectionService(fixture.db).remap_metric(
         fixture.mapping.id,
@@ -356,10 +369,21 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
     assert fixture.mapping.candidates_json == []
     assert fixture.mapping.is_confirmed is True
     assert action.action_type == "remap_metric"
+    assert action.target_identity == [
+        {
+            "kind": "column",
+            "data_source_id": str(fixture.mapping.data_source_id),
+            "column_name": fixture.mapping.column_name,
+        }
+    ]
     assert action.status == "applied"
     assert action.before_state["mapping"]["measurement_type_code"] == "old_metric"
     assert action.after_state["mapping"]["measurement_type_code"] == "new_metric"
     assert action.after_state["reprocess_job"]["status"] == "completed"
+    assert action.after_state["reprocess_job"]["curation_replay"] == {
+        "replayed_action_ids": ["replayed-action"],
+        "orphaned_action_ids": ["orphaned-action"],
+    }
     assert action.audit_target_metadata["mapping_id"] == str(fixture.mapping.id)
     assert action.audit_target_metadata["affected_counts"] == {
         "raw_rows": 3,

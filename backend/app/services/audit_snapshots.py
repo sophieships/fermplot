@@ -70,6 +70,13 @@ class MappingCounts(TypedDict):
     curated_rows: int
 
 
+class CurationReplaySnapshot(TypedDict):
+    """Action-level replay outcome stored on an ingestion job."""
+
+    replayed_action_ids: list[str]
+    orphaned_action_ids: list[str]
+
+
 class RequestedMapping(TypedDict):
     """User-requested target mapping values for remap_metric."""
 
@@ -91,6 +98,7 @@ class JobSnapshot(TypedDict):
     started_at: str | None
     completed_at: str | None
     error_message: str | None
+    curation_replay: CurationReplaySnapshot
 
 
 class ErrorSnapshot(TypedDict):
@@ -357,6 +365,9 @@ def job_snapshot(job: IngestionJob) -> JobSnapshot:
     """Build the canonical ingestion job state embedded in curation payloads."""
     started_at = getattr(job, "started_at", None)
     completed_at = getattr(job, "completed_at", None)
+    details = getattr(job, "step_details", None) or {}
+    raw_replay = details.get("curation_replay")
+    replay = raw_replay if isinstance(raw_replay, Mapping) else {}
     return {
         "id": str(job.id),
         "data_source_id": str(job.data_source_id),
@@ -365,6 +376,14 @@ def job_snapshot(job: IngestionJob) -> JobSnapshot:
         "started_at": started_at.isoformat() if started_at else None,
         "completed_at": completed_at.isoformat() if completed_at else None,
         "error_message": getattr(job, "error_message", None),
+        "curation_replay": {
+            "replayed_action_ids": [
+                str(value) for value in replay.get("replayed_action_ids", [])
+            ],
+            "orphaned_action_ids": [
+                str(value) for value in replay.get("orphaned_action_ids", [])
+            ],
+        },
     }
 
 

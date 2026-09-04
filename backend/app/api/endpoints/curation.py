@@ -61,6 +61,7 @@ def _action_response(action: CurationAction) -> CurationActionResponse:
         note=action.note,
         affected_count=len(affected_ids),
         affected_measurement_ids=affected_ids,
+        target_identity=action.target_identity,
         selection_query=action.selection_query,
         before_state=action.before_state,
         after_state=action.after_state,

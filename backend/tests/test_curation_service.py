@@ -2,6 +2,7 @@
 
 import os
 from uuid import UUID, uuid4
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine
@@ -26,8 +27,12 @@ from app.services.curation_errors import (
 class FakeSession:
     """Small session double for CorrectionService unit tests."""
 
-    def __init__(self, measurements=None):
+    def __init__(self, measurements=None, lineages=None):
         self.measurements = {measurement.id: measurement for measurement in measurements or []}
+        self.lineages = lineages or []
+        self.current_target_rows = [
+            (measurement, None) for measurement in self.measurements.values()
+        ]
         self.actions = {}
         self.added = []
         self.flush_count = 0
@@ -47,6 +52,15 @@ class FakeSession:
             self.actions[value.id] = value
         self.added.append(value)
 
+    def query(self, *entities):
+        if (
+            len(entities) == 2
+            and entities[0] is Measurement
+            and entities[1] is MeasurementRaw
+        ):
+            return _FakeQuery(self.current_target_rows)
+        return _FakeQuery(self.lineages)
+
     def flush(self):
         self.flush_count += 1
 
@@ -60,6 +74,29 @@ class _NoopTransaction:
 
     def __exit__(self, exc_type, exc_value, traceback):
         return False
+
+
+class _FakeQuery:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def join(self, *args):
+        return self
+
+    def outerjoin(self, *args):
+        return self
+
+    def filter(self, *args):
+        return self
+
+    def order_by(self, *args):
+        return self
+
+    def with_for_update(self, *args, **kwargs):
+        return self
+
+    def all(self):
+        return self.rows
 
 
 def _measurement(**overrides):
@@ -100,7 +137,18 @@ def test_mark_invalid_updates_curated_measurements_and_records_action(monkeypatc
         quality="good",
         value_numeric=1.25,
     )
-    db = FakeSession([measurement])
+    measurement.normalized_measurement_id = normalized.id
+    db = FakeSession(
+        [measurement],
+        lineages=[
+            SimpleNamespace(
+                id=normalized.id,
+                data_source_id=raw.data_source_id,
+                row_index=raw.row_index,
+                column_name=raw.column_name,
+            )
+        ],
+    )
     audit_calls = []
     monkeypatch.setattr(
         "app.services.correction_service.log_event",
@@ -118,6 +166,20 @@ def test_mark_invalid_updates_curated_measurements_and_records_action(monkeypatc
     assert normalized.quality == "good"
     assert action.action_type == "mark_invalid"
     assert action.affected_measurement_ids == [str(measurement.id)]
+    assert action.target_identity == [
+        {
+            "kind": "measurement",
+            "primary": {
+                "data_source_id": str(raw.data_source_id),
+                "row_index": 0,
+                "column_name": "OD600",
+            },
+            "secondary": {
+                "measurement_type_id": str(measurement.measurement_type_id),
+                "time_hours": 1.0,
+            },
+        }
+    ]
     assert action.before_state["measurements"][0]["quality"] == "good"
     assert action.after_state["measurements"][0]["quality"] == "bad"
     assert audit_calls[0]["target_type"] == "curation_action"
@@ -239,6 +301,34 @@ def test_add_deviation_note_is_ledger_only(monkeypatch):
     assert action.action_type == "add_deviation_note"
     assert action.note == "Sample pulled during feed transition"
     assert action.before_state == action.after_state
+
+
+def test_reverse_deviation_note_requires_no_measurement_identity(monkeypatch):
+    measurement = _measurement(quality="suspect", value_numeric=7.2)
+    db = FakeSession([measurement])
+    monkeypatch.setattr(
+        "app.services.correction_service.log_event",
+        lambda *args, **kwargs: True,
+    )
+    service = CorrectionService(db)
+    note = service.add_deviation_note(
+        [measurement.id],
+        ctx=_ctx(),
+        note="Sample pulled during feed transition",
+    )
+
+    reversal = service.reverse_action(
+        note.id,
+        ctx=_ctx(),
+        reason="The deviation did not occur",
+    )
+
+    assert note.status == "reversed"
+    assert reversal.affected_measurement_ids == []
+    assert reversal.before_state == {"measurements": []}
+    assert reversal.after_state == {"measurements": []}
+    assert measurement.quality == "suspect"
+    assert measurement.value_numeric == 7.2
 
 
 @pytest.mark.acceptance

@@ -273,3 +273,12 @@ one generation is published.
 Not covered: assay ingest at any barrier, and faults that terminate the
 worker's database connection rather than its process (`#651`'s second
 Done-when bullet). Only process termination is exercised.
+
+## Correction replay crash barrier amendment (2026-09-03)
+
+The production fault-injection suite has exactly five crash barriers. In
+addition to the four barriers recorded above, it kills a reprocess after
+`_replay_curation_actions` returns and before the science transaction commits.
+The prior generation and its corrections remain canonical after the crash; the
+lease reaper's retry replaces it with one replayed generation and advances the
+run revision exactly once.
