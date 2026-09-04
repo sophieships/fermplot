@@ -147,6 +147,14 @@ def _phase_bound_hours(
     )
 
 
+def _out_of_frame(stored_column, computed_expression):
+    """Select only rows whose stored hours differ from the frame's, so counts mean movement."""
+    return or_(
+        and_(stored_column.is_(None), computed_expression.is_not(None)),
+        func.abs(stored_column - computed_expression) > 1e-9,
+    )
+
+
 def _relative_frame_source_ids(run_id):
     """Sources of one run whose parsed time never left the file's own relative frame."""
     return select(DataSource.id).where(
@@ -194,6 +202,24 @@ def rebase_timestamp_measurements(
     """
     absolute_sources = _absolute_source_ids(run.id)
     relative_normalized = _relative_frame_normalized_ids(run.id)
+    raw_hours = _elapsed_hours(MeasurementRaw.ts_utc, origin_ts_utc)
+    normalized_hours = _elapsed_hours(MeasurementNormalized.ts_utc, origin_ts_utc)
+    curated_hours = _elapsed_hours(Measurement.ts_utc, origin_ts_utc)
+    phase_start_hours = _phase_bound_hours(
+        ProcessPhase.start_ts_utc,
+        ProcessPhase.start_time_hours,
+        ProcessPhase.end_ts_utc,
+        ProcessPhase.end_time_hours,
+        origin_ts_utc,
+    )
+    phase_end_hours = _phase_bound_hours(
+        ProcessPhase.end_ts_utc,
+        ProcessPhase.end_time_hours,
+        ProcessPhase.start_ts_utc,
+        ProcessPhase.start_time_hours,
+        origin_ts_utc,
+    )
+    sample_hours = _elapsed_hours(Sample.sample_ts_utc, origin_ts_utc)
     return _execute_all(
         session,
         (
@@ -201,24 +227,25 @@ def rebase_timestamp_measurements(
             .where(
                 MeasurementRaw.data_source_id.in_(absolute_sources),
                 MeasurementRaw.ts_utc.is_not(None),
+                _out_of_frame(MeasurementRaw.time_hours, raw_hours),
             )
-            .values(time_hours=_elapsed_hours(MeasurementRaw.ts_utc, origin_ts_utc)),
+            .values(time_hours=raw_hours),
             update(MeasurementNormalized)
             .where(
                 MeasurementNormalized.data_source_id.in_(absolute_sources),
                 MeasurementNormalized.ts_utc.is_not(None),
+                _out_of_frame(MeasurementNormalized.time_hours, normalized_hours),
             )
-            .values(
-                time_hours=_elapsed_hours(MeasurementNormalized.ts_utc, origin_ts_utc)
-            ),
+            .values(time_hours=normalized_hours),
             update(Measurement)
             .where(
                 Measurement.run_id == run.id,
                 Measurement.ts_utc.is_not(None),
                 Measurement.normalized_measurement_id.is_not(None),
                 Measurement.normalized_measurement_id.not_in(relative_normalized),
+                _out_of_frame(Measurement.time_hours, curated_hours),
             )
-            .values(time_hours=_elapsed_hours(Measurement.ts_utc, origin_ts_utc)),
+            .values(time_hours=curated_hours),
             update(ProcessPhase)
             .where(
                 ProcessPhase.run_id == run.id,
@@ -226,26 +253,22 @@ def rebase_timestamp_measurements(
                     ProcessPhase.start_ts_utc.is_not(None),
                     ProcessPhase.end_ts_utc.is_not(None),
                 ),
+                or_(
+                    _out_of_frame(ProcessPhase.start_time_hours, phase_start_hours),
+                    _out_of_frame(ProcessPhase.end_time_hours, phase_end_hours),
+                ),
             )
             .values(
-                start_time_hours=_phase_bound_hours(
-                    ProcessPhase.start_ts_utc,
-                    ProcessPhase.start_time_hours,
-                    ProcessPhase.end_ts_utc,
-                    ProcessPhase.end_time_hours,
-                    origin_ts_utc,
-                ),
-                end_time_hours=_phase_bound_hours(
-                    ProcessPhase.end_ts_utc,
-                    ProcessPhase.end_time_hours,
-                    ProcessPhase.start_ts_utc,
-                    ProcessPhase.start_time_hours,
-                    origin_ts_utc,
-                ),
+                start_time_hours=phase_start_hours,
+                end_time_hours=phase_end_hours,
             ),
             update(Sample)
-            .where(Sample.run_id == run.id, Sample.sample_ts_utc.is_not(None))
-            .values(sample_time_hours=_elapsed_hours(Sample.sample_ts_utc, origin_ts_utc)),
+            .where(
+                Sample.run_id == run.id,
+                Sample.sample_ts_utc.is_not(None),
+                _out_of_frame(Sample.sample_time_hours, sample_hours),
+            )
+            .values(sample_time_hours=sample_hours),
         ),
     )
 
@@ -265,6 +288,9 @@ def project_relative_frame_timestamps(
     """
     relative_sources = _relative_frame_source_ids(run.id)
     relative_normalized = _relative_frame_normalized_ids(run.id)
+    raw_ts = _projected_ts_utc(MeasurementRaw.time_hours, origin_ts_utc)
+    normalized_ts = _projected_ts_utc(MeasurementNormalized.time_hours, origin_ts_utc)
+    curated_ts = _projected_ts_utc(Measurement.time_hours, origin_ts_utc)
     return _execute_all(
         session,
         (
@@ -272,18 +298,16 @@ def project_relative_frame_timestamps(
             .where(
                 MeasurementRaw.data_source_id.in_(relative_sources),
                 MeasurementRaw.time_hours.is_not(None),
+                MeasurementRaw.ts_utc.is_distinct_from(raw_ts),
             )
-            .values(ts_utc=_projected_ts_utc(MeasurementRaw.time_hours, origin_ts_utc)),
+            .values(ts_utc=raw_ts),
             update(MeasurementNormalized)
             .where(
                 MeasurementNormalized.data_source_id.in_(relative_sources),
                 MeasurementNormalized.time_hours.is_not(None),
+                MeasurementNormalized.ts_utc.is_distinct_from(normalized_ts),
             )
-            .values(
-                ts_utc=_projected_ts_utc(
-                    MeasurementNormalized.time_hours, origin_ts_utc
-                )
-            ),
+            .values(ts_utc=normalized_ts),
             # Selected through lineage, never by a NULL normalized_measurement_id:
             # that foreign key is ON DELETE SET NULL, so NULL means the lineage
             # was cut, not that the row stands in a relative frame. A row with no
@@ -292,8 +316,9 @@ def project_relative_frame_timestamps(
             .where(
                 Measurement.run_id == run.id,
                 Measurement.normalized_measurement_id.in_(relative_normalized),
+                Measurement.ts_utc.is_distinct_from(curated_ts),
             )
-            .values(ts_utc=_projected_ts_utc(Measurement.time_hours, origin_ts_utc)),
+            .values(ts_utc=curated_ts),
         ),
     )
 
@@ -361,10 +386,16 @@ def declare_run_origin(
     run: Run,
     origin_ts_utc: datetime,
 ) -> RunOriginResult:
-    """Declare an operator origin and align every row of the run to it."""
+    """Declare an operator origin and align every row of the run to it.
+
+    Takes the run row lock itself, because the rebase and the revision bump that
+    publishes it have to be one transaction whichever caller asked for the
+    declaration.
+    """
     origin = _as_utc(origin_ts_utc)
     if origin is None:
         raise ValueError("A declared run origin must be a timestamp")
+    session.execute(select(Run.id).where(Run.id == run.id).with_for_update()).scalar_one()
     changed = _as_utc(run.origin_ts_utc) != origin or run.origin_kind != RunOriginKind.DECLARED
     run.origin_ts_utc = origin
     run.origin_kind = RunOriginKind.DECLARED

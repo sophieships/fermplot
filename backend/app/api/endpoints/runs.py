@@ -1802,17 +1802,18 @@ def update_run(
 
     updates = run_update.model_dump(exclude_unset=True)
     declared_origin = updates.pop("origin_ts_utc", None)
-    origin_changed = False
-    if declared_origin is not None:
-        origin_changed = declare_run_origin(
-            db,
-            run,
-            declared_origin,
-        ).changed
+    origin_result = (
+        None if declared_origin is None else declare_run_origin(db, run, declared_origin)
+    )
+    # Rows can leave their frame without the origin moving, so the revision has to
+    # follow the rows as well as the columns.
+    origin_published = origin_result is not None and (
+        origin_result.changed or origin_result.rows_rebased > 0
+    )
     for field_name, value in updates.items():
         setattr(run, field_name, value)
     after = _run_audit_payload(run)
-    if after == before:
+    if after == before and not origin_published:
         # No state change, so no audit row: before == after would claim a mutation that
         # never ran.
         return _run_detail(run)
@@ -1840,7 +1841,7 @@ def update_run(
             "fields": sorted(run_update.model_fields_set),
         },
     )
-    if origin_changed:
+    if origin_published:
         bump_run_data_revisions(
             db,
             workspace_id=run.workspace_id,
