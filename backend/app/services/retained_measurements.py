@@ -301,8 +301,11 @@ def retained_cte(filtered, max_points: int):
             intervals.c.interval_hours,
         )
         .where(intervals.c.interval_hours > 0)
-        .cte("positive_plot_intervals")
+        .subquery("positive_plot_intervals")
     )
+    # MATERIALIZED is load-bearing: inlined, this single-reference CTE lands its
+    # percentile_cont GroupAggregate on the inner side of a nested loop and the
+    # median is re-sorted once per retained row (50k loops on a dense run).
     cadence = (
         select(
             positive_intervals.c.run_id,
@@ -319,6 +322,7 @@ def retained_cte(filtered, max_points: int):
             positive_intervals.c.variable_name,
         )
         .cte("plot_series_cadence")
+        .prefix_with("MATERIALIZED")
     )
     cadenced = (
         select(intervals, cadence.c.median_interval_hours)
