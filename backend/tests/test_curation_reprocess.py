@@ -561,19 +561,25 @@ def test_reprocess_replays_reversal_in_ledger_order(
             ctx=_ctx(),
             reason="Initial probe diagnosis",
         )
+        invalid_id = invalid.id
+        invalid_identity = invalid.target_identity
+        db.commit()
         suspect = service.mark_suspect(
             [target.id],
             ctx=_ctx(),
             reason="Later review remains cautious",
         )
+        suspect_id = suspect.id
+        db.commit()
         reversal = service.reverse_action(
-            invalid.id,
+            invalid_id,
             ctx=_ctx(),
             reason="Initial diagnosis was incorrect",
         )
-        replayed_action_ids = [str(suspect.id), str(reversal.id)]
+        reversal_id = reversal.id
+        replayed_action_ids = [str(suspect_id), str(reversal_id)]
         assert target.quality == "good"
-        assert reversal.target_identity == invalid.target_identity
+        assert reversal.target_identity == invalid_identity
         db.commit()
 
     replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
@@ -607,18 +613,6 @@ def test_correction_committed_before_replay_lock_is_replayed(
     monkeypatch.setattr(
         "app.services.correction_service.log_event",
         lambda *args, **kwargs: True,
-    )
-    monkeypatch.setattr(
-        "app.services.ingestion_pipeline.load_replay_actions",
-        lambda db, *, data_source: (
-            db.query(CurationAction)
-            .filter(
-                CurationAction.workspace_id == data_source.workspace_id,
-                CurationAction.status == "applied",
-            )
-            .order_by(CurationAction.created_at, CurationAction.id)
-            .all()
-        ),
     )
     lock_requested = Event()
     lock_acquired = Event()

@@ -7,12 +7,11 @@ from datetime import datetime
 from typing import TypedDict, cast
 from uuid import UUID
 
-from sqlalchemy import String, and_, cast as sql_cast, null, or_
+from sqlalchemy import null, or_
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
     AuditAction,
-    AuditLog,
     CurationAction,
     DataSource,
     IngestionJob,
@@ -52,29 +51,25 @@ def load_replay_actions(
     data_source: DataSource,
 ) -> list[CurationAction]:
     """Return ordered applied corrections associated with one data source."""
-    actions = (
+    source_id = str(data_source.id)
+    return (
         db.query(CurationAction)
-        .join(
-            AuditLog,
-            and_(
-                AuditLog.action == AuditAction.CREATE,
-                AuditLog.target_type == TargetType.CURATION_ACTION,
-                AuditLog.target_id == sql_cast(CurationAction.id, String),
-            ),
-        )
         .filter(
             CurationAction.workspace_id == data_source.workspace_id,
             CurationAction.status == "applied",
             CurationAction.action_type.in_(REPLAYABLE_ACTIONS),
+            or_(
+                CurationAction.target_identity.contains(
+                    [{"kind": "column", "data_source_id": source_id}]
+                ),
+                CurationAction.target_identity.contains(
+                    [{"primary": {"data_source_id": source_id}}]
+                ),
+            ),
         )
-        .order_by(AuditLog.id)
+        .order_by(CurationAction.created_at, CurationAction.id)
         .all()
     )
-    return [
-        action
-        for action in actions
-        if _action_targets_source(action, data_source)
-    ]
 
 
 def replay_curation_actions(
@@ -213,22 +208,6 @@ def _lock_identity_data_sources(
         .with_for_update(read=True, of=DataSource)
         .all()
     )
-
-
-def _action_targets_source(
-    action: CurationAction,
-    data_source: DataSource,
-) -> bool:
-    source_id = str(data_source.id)
-    for identity in action.target_identity or []:
-        if not isinstance(identity, Mapping):
-            continue
-        if identity.get("kind") == "column" and identity.get("data_source_id") == source_id:
-            return True
-        primary = identity.get("primary")
-        if isinstance(primary, Mapping) and primary.get("data_source_id") == source_id:
-            return True
-    return False
 
 
 def _generation_measurement_indexes(

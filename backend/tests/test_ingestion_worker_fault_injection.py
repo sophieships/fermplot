@@ -425,7 +425,7 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
     guarded_database,
     tmp_path: Path,
 ) -> None:
-    """The barrier after ``_replace_canonical_generation`` is the last write before publication."""
+    """A crash after replacement rolls back before replay and terminal publication."""
     csv_path = tmp_path / "canonical-replacement.csv"
     _write_timeseries(csv_path)
     run_id, source_id, initial_job_id, replacement_job_id = _ingest_then_enqueue_reprocess(
