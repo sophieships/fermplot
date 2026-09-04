@@ -177,6 +177,11 @@ def resolve_current_measurement_targets(
     workspace_id,
 ) -> list[Measurement]:
     """Resolve stable identities through source-scoped canonical lookups."""
+    _lock_identity_data_sources(
+        db,
+        identities=identities,
+        workspace_id=workspace_id,
+    )
     resolved = []
     for identity in identities:
         measurement = _resolve_current_measurement_target(
@@ -188,6 +193,38 @@ def resolve_current_measurement_targets(
             return []
         resolved.append(measurement)
     return resolved
+
+
+def _lock_identity_data_sources(
+    db: Session,
+    *,
+    identities: Sequence[TargetIdentity],
+    workspace_id,
+) -> None:
+    source_ids = []
+    for identity in identities:
+        primary = identity.get("primary")
+        data_source_id = (
+            primary.get("data_source_id") if isinstance(primary, Mapping) else None
+        )
+        if not isinstance(data_source_id, str):
+            continue
+        try:
+            source_ids.append(UUID(data_source_id))
+        except ValueError:
+            continue
+    if not source_ids:
+        return
+    (
+        db.query(DataSource)
+        .filter(
+            DataSource.id.in_(set(source_ids)),
+            DataSource.workspace_id == workspace_id,
+        )
+        .order_by(DataSource.id)
+        .with_for_update(read=True, of=DataSource)
+        .all()
+    )
 
 
 def _action_targets_source(

@@ -16,6 +16,8 @@ from app.models.domain import (
     CurationAction,
     Measurement,
     DataSource,
+    MeasurementNormalized,
+    MeasurementRaw,
     MetricMapping,
 )
 from app.services.audit import log_event
@@ -170,7 +172,10 @@ class CorrectionService:
         if len(non_null_updates) != 1:
             raise CurationValidationError("edit_value requires exactly one non-null value field")
 
-        measurement = self._load_measurements([measurement_id])[0]
+        measurement = self._load_measurements(
+            [measurement_id],
+            lock_data_sources=True,
+        )[0]
         with self._transaction():
             before = [measurement_snapshot(measurement)]
             target_field = non_null_updates[0]
@@ -385,7 +390,10 @@ class CorrectionService:
         selection_query: Mapping[str, JsonValue] | None,
     ) -> CurationAction:
         validate_quality_value(quality)
-        measurements = self._load_measurements(measurement_ids)
+        measurements = self._load_measurements(
+            measurement_ids,
+            lock_data_sources=True,
+        )
         with self._transaction():
             before = [measurement_snapshot(measurement) for measurement in measurements]
             for measurement in measurements:
@@ -462,12 +470,19 @@ class CorrectionService:
             )
         return mapping
 
-    def _load_measurements(self, measurement_ids: Iterable[str | UUID]) -> list[Measurement]:
+    def _load_measurements(
+        self,
+        measurement_ids: Iterable[str | UUID],
+        *,
+        lock_data_sources: bool = False,
+    ) -> list[Measurement]:
         ids = list(
             dict.fromkeys(self._coerce_uuid(measurement_id) for measurement_id in measurement_ids)
         )
         if not ids:
             raise CurationValidationError("at least one measurement_id is required")
+        if lock_data_sources:
+            self._lock_measurement_data_sources(ids)
 
         if workspace_enforcement_enabled():
             rows = (
@@ -491,6 +506,28 @@ class CorrectionService:
                 measurements.append(measurement)
         self._adopt_measurement_workspace(measurements)
         return measurements
+
+    def _lock_measurement_data_sources(self, measurement_ids: list[UUID]) -> None:
+        query = (
+            self._db.query(DataSource)
+            .join(
+                MeasurementRaw,
+                MeasurementRaw.data_source_id == DataSource.id,
+            )
+            .join(
+                MeasurementNormalized,
+                MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
+            )
+            .join(
+                Measurement,
+                Measurement.normalized_measurement_id == MeasurementNormalized.id,
+            )
+            .filter(Measurement.id.in_(measurement_ids))
+            .order_by(DataSource.id)
+        )
+        if workspace_enforcement_enabled():
+            query = query.filter(DataSource.workspace_id == self._workspace_id)
+        query.with_for_update(read=True, of=DataSource).all()
 
     def _load_scoped_mapping(self, *filters) -> MetricMapping | None:
         query = self._db.query(MetricMapping)

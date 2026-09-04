@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import io
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
@@ -18,6 +21,7 @@ from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     AuditLog,
+    CurationAction,
     IngestionJob,
     Measurement,
     MeasurementNormalized,
@@ -589,3 +593,172 @@ def test_reprocess_replays_reversal_in_ledger_order(
             "replayed_action_ids": replayed_action_ids,
             "orphaned_action_ids": [],
         }
+
+
+@pytest.mark.integration
+def test_correction_committed_before_replay_lock_is_replayed(
+    guarded_database,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
+    monkeypatch.setattr(
+        "app.services.correction_service.log_event",
+        lambda *args, **kwargs: True,
+    )
+    monkeypatch.setattr(
+        "app.services.ingestion_pipeline.load_replay_actions",
+        lambda db, *, data_source: (
+            db.query(CurationAction)
+            .filter(
+                CurationAction.workspace_id == data_source.workspace_id,
+                CurationAction.status == "applied",
+            )
+            .order_by(CurationAction.created_at, CurationAction.id)
+            .all()
+        ),
+    )
+    lock_requested = Event()
+    lock_acquired = Event()
+
+    class LockObservedPipeline(IngestionPipeline):
+        def _lock_data_source_for_curation_replay(self, data_source_id):
+            lock_requested.set()
+            super()._lock_data_source_for_curation_replay(data_source_id)
+            lock_acquired.set()
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as correction_db:
+            target = _measurement_for_source_cell(
+                correction_db,
+                source_id=payload["data_source_id"],
+                column_name="Glucose (g/L)",
+                row_index=0,
+            )
+            action = CorrectionService(
+                correction_db,
+                workspace_id=LEGACY_QUARANTINE_ID,
+            ).mark_invalid(
+                [target.id],
+                ctx=_ctx(),
+                reason="Correction wins the source lock",
+            )
+            action_id = str(action.id)
+
+            def run_worker() -> tuple[UUID, str]:
+                with Session(engine) as worker_db:
+                    result = IngestionWorker(
+                        worker_db,
+                        pipeline_cls=LockObservedPipeline,
+                        lease_seconds=300,
+                    ).run_once()
+                    assert isinstance(result, IngestionJob)
+                    return result.id, result.status
+
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                worker = executor.submit(run_worker)
+                assert lock_requested.wait(timeout=20)
+                assert lock_acquired.wait(timeout=0.25) is False
+                correction_db.commit()
+                assert worker.result(timeout=30) == (replacement_job_id, "completed")
+
+        with Session(engine) as verification_db:
+            replayed = _measurement_for_source_cell(
+                verification_db,
+                source_id=payload["data_source_id"],
+                column_name="Glucose (g/L)",
+                row_index=0,
+            )
+            job = verification_db.get(IngestionJob, replacement_job_id)
+            assert replayed.quality == "bad"
+            assert job.step_details["curation_replay"] == {
+                "replayed_action_ids": [action_id],
+                "orphaned_action_ids": [],
+            }
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_correction_waiting_behind_reprocess_is_refused_as_stale(
+    guarded_database,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        target = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        stale_measurement_id = target.id
+    replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
+    replay_complete = Event()
+    release_commit = Event()
+    correction_started = Event()
+    correction_finished = Event()
+
+    class CommitHeldPipeline(IngestionPipeline):
+        def _replay_curation_actions(self, job, data_source, actions, ctx):
+            super()._replay_curation_actions(job, data_source, actions, ctx)
+            replay_complete.set()
+            if not release_commit.wait(timeout=20):
+                raise RuntimeError("timed out waiting to release the reprocess commit")
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        def run_worker() -> tuple[UUID, str]:
+            with Session(engine) as worker_db:
+                result = IngestionWorker(
+                    worker_db,
+                    pipeline_cls=CommitHeldPipeline,
+                    lease_seconds=300,
+                ).run_once()
+                assert isinstance(result, IngestionJob)
+                return result.id, result.status
+
+        def apply_stale_correction() -> None:
+            with Session(engine) as correction_db:
+                correction_started.set()
+                try:
+                    CorrectionService(
+                        correction_db,
+                        workspace_id=LEGACY_QUARANTINE_ID,
+                    ).mark_invalid(
+                        [stale_measurement_id],
+                        ctx=_ctx(),
+                        reason="Stale correction must be refused",
+                    )
+                    correction_db.commit()
+                finally:
+                    correction_finished.set()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            worker = executor.submit(run_worker)
+            assert replay_complete.wait(timeout=20)
+            correction = executor.submit(apply_stale_correction)
+            assert correction_started.wait(timeout=5)
+            assert correction_finished.wait(timeout=0.25) is False
+            release_commit.set()
+            assert worker.result(timeout=30) == (replacement_job_id, "completed")
+            with pytest.raises(CurationNotFoundError, match=str(stale_measurement_id)):
+                correction.result(timeout=30)
+
+        with Session(engine) as verification_db:
+            current = _measurement_for_source_cell(
+                verification_db,
+                source_id=payload["data_source_id"],
+                column_name="Glucose (g/L)",
+                row_index=0,
+            )
+            assert current.id != stale_measurement_id
+            assert current.quality == "good"
+    finally:
+        release_commit.set()
+        engine.dispose()

@@ -1387,6 +1387,7 @@ class IngestionPipeline:
                 data_source_id,
                 resolved_workspace_id,
             )
+            self._lock_data_source_for_curation_replay(data_source.id)
             replay_actions = load_replay_actions(
                 self._db,
                 data_source=data_source,
@@ -1411,6 +1412,15 @@ class IngestionPipeline:
             raise
 
         return job
+
+    def _lock_data_source_for_curation_replay(self, data_source_id: UUID) -> None:
+        """Serialize the correction snapshot with mutations of source-backed rows."""
+        (
+            self._db.query(DataSource)
+            .filter(DataSource.id == data_source_id)
+            .with_for_update(of=DataSource)
+            .one()
+        )
 
     def _replay_curation_actions(
         self,

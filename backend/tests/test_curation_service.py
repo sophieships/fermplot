@@ -89,6 +89,12 @@ class _FakeQuery:
     def filter(self, *args):
         return self
 
+    def order_by(self, *args):
+        return self
+
+    def with_for_update(self, *args, **kwargs):
+        return self
+
     def all(self):
         return self.rows
 
