@@ -9,17 +9,20 @@ from __future__ import annotations
 
 import hashlib
 import io
+from contextlib import contextmanager
 from uuid import UUID
 
 import pytest
+from sqlalchemy import event
 
 from app.core.csv_processor import CSVProcessor
 from app.core.source_interpretation import current_interpretation
-from app.db.database import SessionLocal
+from app.db.database import SessionLocal, engine
 from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     IngestionJob,
+    MeasurementType,
     Measurement,
     MeasurementNormalized,
     MeasurementRaw,
@@ -103,6 +106,28 @@ def _normalized_rows(data_source_id: str) -> list[tuple[MeasurementNormalized, M
             .order_by(MeasurementRaw.row_index)
             .all()
         )
+
+
+@contextmanager
+def _counted_statements() -> list[str]:
+    """Record every SQL statement the shared engine runs inside the block."""
+    statements: list[str] = []
+
+    def record(_conn, _cursor, statement, *_args):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+
+def _run_data(client, run_id: str):
+    return client.get(
+        f"/api/runs/{run_id}/data?max_points=10000",
+        headers={"X-Api-Key": API_KEY},
+    )
 
 
 def test_repeated_instant_for_one_column_is_a_coded_parse_rejection(tmp_path):
@@ -219,6 +244,7 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
             "code": "duplicate_timestamp",
             "message": "2 curated rows share a time with another row of the same metric",
             "count": 2,
+            "detail": [{"metric": "od_600", "time_hours": 0.5, "row_indexes": [1, 2]}],
         }
     ]
 
@@ -261,3 +287,66 @@ def test_duplicate_relative_rows_keep_distinct_curation_identities(
     row_indexes = sorted(identity["primary"]["row_index"] for identity in identities)
     assert row_indexes == [1, 2]
     assert len({identity["primary"]["row_index"] for identity in identities}) == 2
+
+
+@pytest.mark.integration
+def test_rows_without_ingestion_lineage_raise_no_warning(requires_postgres, client, monkeypatch):
+    """Two pre-lineage files share a NULL job id; that is not a duplicate (#688 review)."""
+    _set_api_key(monkeypatch)
+    with SessionLocal() as db:
+        seed_metrics(db)
+    run_id = _create_run("legacy rows without lineage")
+    with SessionLocal() as db:
+        metric_id = (
+            db.query(MeasurementType.id).filter(MeasurementType.code == "od_600").scalar()
+        )
+        db.add_all(
+            Measurement(
+                workspace_id=LEGACY_QUARANTINE_ID,
+                run_id=UUID(run_id),
+                measurement_type_id=metric_id,
+                time_hours=0.0,
+                value_numeric=value,
+                quality="good",
+                measurement_metadata={
+                    "variable_name": "od_600",
+                    "variable_display_name": "OD 600",
+                    "unit_symbol": "AU",
+                },
+            )
+            for value in (0.10, 0.30)
+        )
+        db.commit()
+
+    response = _run_data(client, run_id)
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert len(payload["variables"][0]["times"]) == 2
+    assert payload["warnings"] == []
+
+
+@pytest.mark.integration
+def test_run_data_statement_count_does_not_grow_with_measurements(
+    requires_postgres, client, monkeypatch
+):
+    small = _ingest(client, monkeypatch, "small-relative.csv", DUPLICATE_RELATIVE_CSV)
+    # Offset past the fixture's own times so the extra rows add volume, not duplicates.
+    large_rows = "".join(f"{10 + index / 10},{index / 100}\n" for index in range(1, 60))
+    large = _ingest(
+        client,
+        monkeypatch,
+        "large-relative.csv",
+        DUPLICATE_RELATIVE_CSV + large_rows,
+    )
+
+    with _counted_statements() as small_statements:
+        small_response = _run_data(client, small["run_id"])
+    with _counted_statements() as large_statements:
+        large_response = _run_data(client, large["run_id"])
+
+    assert small_response.status_code == 200, small_response.text
+    assert large_response.status_code == 200, large_response.text
+    assert large_response.json()["warnings"] == small_response.json()["warnings"]
+    # The warning is read from the ingestion job's recorded summary, so the response
+    # runs the same statements whether the run holds 3 curated rows or 62.
+    assert len(large_statements) == len(small_statements)

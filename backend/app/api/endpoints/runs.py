@@ -33,6 +33,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, JSONPATH, aggregate_ord
 from sqlalchemy.orm import Session
 
 from app.core.auth import workspace_enforcement_enabled
+from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.core.authorization import (
     require_workspace_admin,
     require_workspace_scientist,
@@ -52,6 +53,7 @@ from app.db.database import get_db
 from app.models.domain import (
     AuditAction,
     DataSource,
+    IngestionJob,
     Measurement,
     MeasurementType,
     MetricMapping,
@@ -76,6 +78,7 @@ from app.schemas.runs import (
     RunComparisonResponse,
     RunComparisonSeries,
     RunComparisonWarning,
+    RunDataDuplicateTime,
     RunDataResponse,
     RunDataVariable,
     RunDataWarning,
@@ -667,32 +670,41 @@ def _duplicate_time_warnings(
     actor: Principal,
     run_id: str,
 ) -> list[RunDataWarning]:
-    """Warn when curated rows of one metric share a time within one generation.
+    """Warn when curated rows of one metric share a relative time.
 
-    Counted over every curated row of the run, so the metric, quality, and time-window
-    filters and downsampling cannot hide a duplicate the caller is not currently
-    looking at. A repeated instant is refused by
-    ``uq_measurements_generation_metric_instant``, so what this finds is a repeated
-    ``Time (h)`` reading, which the contract keeps and flags.
+    The duplicates are counted while the rows are validated and recorded on the
+    ingestion job, so this reads one small summary per data source instead of
+    aggregating over the run's curated measurements on every request. Only the
+    completed job that produced each source's current generation is read; rows with no
+    ingestion lineage contribute nothing, because nothing recorded a summary for them.
     """
-    duplicate_groups = (
+    canonical_jobs = (
         scope_workspace_query(
-            db.query(func.count().label("row_count")),
-            Measurement.workspace_id,
+            db.query(IngestionJob.step_details),
+            DataSource.workspace_id,
             actor,
         )
-        .filter(Measurement.run_id == run_id)
-        .group_by(
-            Measurement.ingestion_job_id,
-            Measurement.measurement_type_id,
-            Measurement.time_hours,
+        .join(DataSource, IngestionJob.data_source_id == DataSource.id)
+        .filter(DataSource.run_id == run_id, IngestionJob.status == "completed")
+        .distinct(IngestionJob.data_source_id)
+        .order_by(
+            IngestionJob.data_source_id,
+            IngestionJob.created_at.desc(),
+            IngestionJob.id.desc(),
         )
-        .having(func.count() > 1)
         .all()
     )
-    duplicate_rows = sum(group.row_count for group in duplicate_groups)
+
+    duplicate_rows = 0
+    detail: list[RunDataDuplicateTime] = []
+    for (step_details,) in canonical_jobs:
+        summary = ((step_details or {}).get("validate") or {}).get("duplicate_time") or {}
+        duplicate_rows += summary.get("row_count") or 0
+        detail.extend(RunDataDuplicateTime(**group) for group in summary.get("groups") or [])
+
     if not duplicate_rows:
         return []
+    detail.sort(key=lambda group: (group.metric, group.time_hours))
     return [
         RunDataWarning(
             code="duplicate_timestamp",
@@ -701,6 +713,7 @@ def _duplicate_time_warnings(
                 "same metric"
             ),
             count=duplicate_rows,
+            detail=detail[:DUPLICATE_TIME_DETAIL_LIMIT],
         )
     ]
 

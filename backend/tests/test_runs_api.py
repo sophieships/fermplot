@@ -838,13 +838,14 @@ class TestRunEndpointsWithMocks:
         return query
 
     @staticmethod
-    def _duplicate_warning_query(groups=()):
-        """Mock the run-data duplicate-time aggregate: one row per duplicated time."""
+    def _duplicate_warning_query(step_details=()):
+        """Mock the canonical-job read behind the run-data duplicate-time warning."""
         query = MagicMock()
+        query.join.return_value = query
         query.filter.return_value = query
-        query.group_by.return_value = query
-        query.having.return_value = query
-        query.all.return_value = [SimpleNamespace(row_count=count) for count in groups]
+        query.distinct.return_value = query
+        query.order_by.return_value = query
+        query.all.return_value = [(details,) for details in step_details]
         return query
 
     @staticmethod

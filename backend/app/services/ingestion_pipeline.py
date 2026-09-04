@@ -6,7 +6,7 @@ import os
 import time
 from collections.abc import Sequence
 from datetime import datetime, timezone as tz
-from typing import Any
+from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Query, Session
@@ -14,11 +14,13 @@ from sqlalchemy.orm import Query, Session
 from app.core.auth import workspace_enforcement_enabled
 from app.core.csv_processor import CSVProcessor
 from app.core.duplicate_timestamps import (
+    DUPLICATE_TIME_DETAIL_LIMIT,
+    DUPLICATE_TIMESTAMP_CODE,
     DuplicateMetricInstantError,
-    duplicate_relative_time_flag,
     duplicate_relative_time_groups,
 )
 from app.core.performance import performance_timing_enabled, process_memory_bytes
+from app.core.quality import build_validation_flag
 from app.core.source_interpretation import (
     SourceInterpretation,
     current_interpretation,
@@ -1037,7 +1039,7 @@ class IngestionPipeline:
         first: MeasurementRaw,
         second: MeasurementRaw,
         measurement_type: MeasurementType,
-    ) -> None:
+    ) -> NoReturn:
         """Reject two source columns that resolve to one metric at one instant.
 
         The parse step can only key on the source column; two spellings of one probe
@@ -1091,6 +1093,7 @@ class IngestionPipeline:
             groups.setdefault(key, []).append(norm)
 
         flagged = 0
+        duplicate_groups: list[tuple[str, list[MeasurementNormalized]]] = []
         engine = RuleEngine()
         for (_, measurement_type_id), rows in groups.items():
             mt = type_map.get(measurement_type_id)
@@ -1115,18 +1118,22 @@ class IngestionPipeline:
             # Not a configurable quality rule: the duplicate-timestamp contract applies to
             # every metric, and a metric's rule configuration must not switch it off.
             for group in duplicate_relative_time_groups(sorted_rows):
-                flag = duplicate_relative_time_flag(
-                    time_hours=group[0].time_hours,
-                    row_count=len(group),
+                flag = build_validation_flag(
+                    rule=DUPLICATE_TIMESTAMP_CODE,
+                    severity="warn",
+                    message="Another row reports this metric at the same relative time",
+                    params={"time_hours": group[0].time_hours, "row_count": len(group)},
                 )
                 for row in group:
                     row_flags.setdefault(row, []).append(flag)
                     row.quality = "suspect"
+                duplicate_groups.append((mt.code, group))
 
             for row, flags in row_flags.items():
                 row.validation_flags = flags
             flagged += len(row_flags)
 
+        duplicate_time_groups = self._duplicate_time_groups(job, duplicate_groups)
         self._db.flush()
         self._record_step(
             job,
@@ -1135,8 +1142,46 @@ class IngestionPipeline:
             {
                 "rows_validated": len(norm_rows),
                 "rows_flagged": flagged,
+                # Read back by GET /runs/{id}/data, so the response never has to
+                # aggregate over curated measurements to find duplicates.
+                "duplicate_time": {
+                    "row_count": sum(
+                        len(group["row_indexes"]) for group in duplicate_time_groups
+                    ),
+                    "groups": duplicate_time_groups[:DUPLICATE_TIME_DETAIL_LIMIT],
+                },
             },
         )
+
+    def _duplicate_time_groups(
+        self,
+        job: IngestionJob,
+        duplicate_groups: Sequence[tuple[str, list[MeasurementNormalized]]],
+    ) -> list[dict[str, Any]]:
+        """Describe each flagged duplicate by metric, time, and source row indexes.
+
+        The source row index lives on the raw row, which the validate step otherwise has
+        no reason to load, so nothing is read when a job flagged no duplicates.
+        """
+        if not duplicate_groups:
+            return []
+        row_index_by_raw_id = dict(
+            self._db.query(MeasurementRaw.id, MeasurementRaw.row_index)
+            .filter(MeasurementRaw.job_id == job.id)
+            .all()
+        )
+        described = [
+            {
+                "metric": metric_code,
+                "time_hours": group[0].time_hours,
+                "row_indexes": sorted(
+                    row_index_by_raw_id[row.raw_measurement_id] for row in group
+                ),
+            }
+            for metric_code, group in duplicate_groups
+        ]
+        described.sort(key=lambda group: (group["metric"], group["time_hours"]))
+        return described
 
     def _step_curate(
         self,

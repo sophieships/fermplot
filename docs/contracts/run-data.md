@@ -510,10 +510,16 @@ that repeats an instant for one metric, so the duplicates a response can carry
 are repeated `Time (h)` readings, which are flagged `duplicate_timestamp` and
 stored with `quality = suspect`.
 
-`RunDataResponse.warnings` reports them. It carries at most one entry per code;
-the `duplicate_timestamp` entry's `count` is the number of curated rows in the
-run that share `(ingestion generation, metric, time_hours)` with another row.
-That count is taken over every curated row of the run, so the metric, quality,
-and time-window filters and downsampling cannot hide a duplicate that the current
+`RunDataResponse.warnings` reports them. It carries at most one entry per code.
+The `duplicate_timestamp` entry's `count` is the number of curated rows that were
+flagged when the run's rows were validated, and its `detail` names at most twenty
+of the duplicated groups as `{metric, time_hours, row_indexes}`. Both are read
+from the summary each ingestion job records, for the completed job that produced
+each data source's current generation; the response never aggregates over curated
+measurements, so its cost does not grow with the run's row count. Curated rows
+with no ingestion lineage carry no summary and contribute nothing.
+
+The count is therefore independent of the request: the metric, quality, and
+time-window filters and downsampling cannot hide a duplicate that the current
 view does not happen to return. The field is always present: a run with no
 duplicates returns an empty list.

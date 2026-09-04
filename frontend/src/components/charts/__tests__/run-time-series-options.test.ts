@@ -33,6 +33,7 @@ const runData: RunDataResponse = {
     },
   ],
   metadata: {},
+  warnings: [],
 };
 
 const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';

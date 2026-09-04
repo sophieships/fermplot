@@ -42,6 +42,7 @@ function renderOverlay(variables: RunDataVariable[]) {
     run_name: 'run_1001_clean',
     unified_time: [0, 6],
     variables,
+    warnings: [],
   };
   return render(
     <RunOverlayChart

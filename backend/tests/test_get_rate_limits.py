@@ -61,10 +61,7 @@ class FakeQuery:
     def order_by(self, *args, **kwargs):
         return self
 
-    def group_by(self, *args, **kwargs):
-        return self
-
-    def having(self, *args, **kwargs):
+    def distinct(self, *args, **kwargs):
         return self
 
     def offset(self, *args, **kwargs):
@@ -86,17 +83,12 @@ class FakeQuery:
 class FakeDB:
     """Minimal database session with model-based query dispatch."""
 
-    def __init__(self, *, query_map=None, get_map=None, label_map=None):
+    def __init__(self, *, query_map=None, get_map=None):
         self._query_map = query_map or {}
         self._get_map = get_map or {}
-        self._label_map = label_map or {}
 
     def query(self, *models):
         key = models[0] if len(models) == 1 else models
-        # Aggregates select a labeled expression, not a model, so they dispatch by label.
-        label = getattr(key, "name", None) if len(models) == 1 else None
-        if label in self._label_map:
-            return self._label_map[label]
         if (
             key not in self._query_map
             and isinstance(key, tuple)
@@ -258,8 +250,9 @@ def _build_runs_db() -> FakeDB:
             Run: FakeQuery(result=run, items=[run]),
             (Measurement, MeasurementType): FakeQuery(items=measurements),
             RunEvent: FakeQuery(items=events),
-        },
-        label_map={"row_count": FakeQuery(items=[])},
+            # The run-data duplicate-time warning reads each canonical job's summary.
+            IngestionJob.step_details: FakeQuery(items=[]),
+        }
     )
 
 
