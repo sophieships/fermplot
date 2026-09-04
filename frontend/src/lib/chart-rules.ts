@@ -10,6 +10,34 @@
  * 7. A downsampled response says so above the chart.
  */
 export const CHART_ANIMATION = false;
+export const GAP_SPAN_ALPHA = 0.08;
+
+export interface ChartGapSpan {
+  from: number;
+  to: number;
+}
+
+export interface GapAwareSeries {
+  points: [number, number | null][];
+  gapSpans: ChartGapSpan[];
+}
+
+/** Insert display-only nulls and spans from server flags aligned with stored points. */
+export function gapAwareSeries(
+  points: readonly [number, number | null][],
+  gapAfter: readonly boolean[]
+): GapAwareSeries {
+  const chartPoints: [number, number | null][] = [];
+  const gapSpans: ChartGapSpan[] = [];
+  points.forEach((point, index) => {
+    chartPoints.push([point[0], point[1]]);
+    const next = points[index + 1];
+    if (!gapAfter[index] || next === undefined) return;
+    chartPoints.push([next[0], null]);
+    gapSpans.push({ from: point[0], to: next[0] });
+  });
+  return { points: chartPoints, gapSpans };
+}
 
 export function baseSeries(): { smooth: false; connectNulls: false } {
   return { smooth: false, connectNulls: false };

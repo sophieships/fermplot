@@ -14,12 +14,15 @@ import { Button } from '@/components/ui/button';
 import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import { valueAtHours } from '@/features/runs/lib/run-panel-data';
+import type { ChartGapSpan } from '@/lib/chart-rules';
 
 export interface MetricPanelSpec {
   code: string;
   name: string;
   unit: string | null;
   points: [number, number | null][];
+  chartPoints: [number, number | null][];
+  gapSpans: ChartGapSpan[];
   assayPoints: MetricPanelAssayPoint[];
   footnote: string;
 }
@@ -96,7 +99,8 @@ export function MetricPanelGrid({
       panels.map((panel, slot) => ({
         metricName: panel.name,
         unit: panel.unit,
-        points: panel.points,
+        points: panel.chartPoints,
+        gapSpans: panel.gapSpans,
         assayPoints: panel.assayPoints,
         events,
         productionBand,

@@ -23,6 +23,7 @@ function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
     downsampled: false,
     samples: points.map(([hours, value]) => ({ hours, value, quality: 'good' as const })),
     points,
+    gapSpans: [],
     assayPoints: [],
     ...overrides,
   };
@@ -42,14 +43,17 @@ function panel(overrides: Partial<CohortPanel> = {}): CohortPanel {
   };
 }
 
-function optionFor(panels: CohortPanel[]) {
+function optionFor(
+  panels: CohortPanel[],
+  theme = TEST_CHART_THEME
+) {
   return buildCompareOverlayOption({
     panels,
     xDomain: [0, 48],
     xMode: 'relative',
     runStartMs: null,
     eventBands: [],
-    theme: TEST_CHART_THEME,
+    theme,
   });
 }
 
@@ -151,6 +155,58 @@ describe('buildCompareOverlayOption', () => {
     const option = optionFor([panel()]);
 
     expect(runSeriesOf(option)[0].showSymbol).toBe(false);
+  });
+
+  it('renders the comparison gap as a null and muted span', () => {
+    const option = optionFor(
+      [
+        panel({
+          series: [
+            runSeries({
+              points: [
+                [0, 1],
+                [1, 2],
+                [7, null],
+                [7, 3],
+              ],
+              gapSpans: [{ from: 1, to: 7 }],
+            }),
+          ],
+        }),
+      ],
+      { ...TEST_CHART_THEME, mutedForeground: '#57646f' }
+    );
+    const annotations = Array.isArray(option.series)
+      ? option.series.find((entry) => String(entry.name).startsWith('__fermplot'))
+      : undefined;
+
+    expect(runSeriesOf(option)[0].data).toContainEqual([7, null]);
+    expect(annotations?.markArea?.data).toEqual([
+      [{ xAxis: 1, itemStyle: { color: 'rgba(87, 100, 111, 0.08)' } }, { xAxis: 7 }],
+    ]);
+  });
+
+  it('renders no comparison gap artifact for continuous irregular points', () => {
+    const option = optionFor([
+      panel({
+        series: [
+          runSeries({
+            points: [
+              [0, 1],
+              [1, 2],
+              [3, 3],
+              [6, 4],
+            ],
+          }),
+        ],
+      }),
+    ]);
+
+    expect(runSeriesOf(option)[0].data).not.toContainEqual([expect.any(Number), null]);
+    expect(
+      Array.isArray(option.series) &&
+        option.series.some((entry) => String(entry.name).startsWith('__fermplot'))
+    ).toBe(false);
   });
 
   it('spans the union of both panels on a shared axis', () => {

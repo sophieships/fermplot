@@ -10,6 +10,7 @@ import {
   productionBand,
   sharedXDomain,
   valueAtHours,
+  variableChartSeries,
   variablePoints,
 } from '../lib/run-panel-data';
 
@@ -20,6 +21,8 @@ function variable(overrides: Partial<RunDataVariable> = {}): RunDataVariable {
     unit: null,
     times: [0, 6, 12],
     values: [7.1, 7, 6.9],
+    median_interval_hours: 6,
+    gap_after: [false, false, false],
     ...overrides,
   } as RunDataVariable;
 }
@@ -107,6 +110,31 @@ describe('valueAtHours', () => {
 
   it('has nothing to report for an empty series', () => {
     expect(valueAtHours([], 5)).toBeNull();
+  });
+});
+
+describe('variableChartSeries', () => {
+  it('keeps stored observations separate from its null break and gap span', () => {
+    const series = variableChartSeries(
+      variable({
+        times: [0, 1, 7],
+        values: [1, 2, 3],
+        gap_after: [false, true, false],
+      })
+    );
+
+    expect(series.points).toEqual([
+      [0, 1],
+      [1, 2],
+      [7, null],
+      [7, 3],
+    ]);
+    expect(series.gapSpans).toEqual([{ from: 1, to: 7 }]);
+    expect(variablePoints(variable({ times: [0, 1, 7], values: [1, 2, 3] }))).toEqual([
+      [0, 1],
+      [1, 2],
+      [7, 3],
+    ]);
   });
 });
 

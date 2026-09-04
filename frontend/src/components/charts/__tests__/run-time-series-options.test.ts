@@ -100,6 +100,60 @@ describe('run time-series chart options', () => {
       })
     ).toBe(false);
   });
+
+  it('breaks and shades a server-marked gap in the run overlay', () => {
+    const withGap: RunDataResponse = {
+      ...runData,
+      unified_time: [0, 1, 7, 8],
+      variables: [
+        {
+          ...runData.variables[0],
+          times: [0, 1, 7, 8],
+          values: [1, 2, 3, 4],
+          median_interval_hours: 1,
+          gap_after: [false, true, false, false],
+        },
+      ],
+    };
+
+    const [series] = buildRunTimeSeriesSeries(withGap, TEST_CHART_THEME, layoutFor(withGap));
+
+    expect(series).toMatchObject({
+      data: [
+        [0, 1],
+        [1, 2],
+        [7, null],
+        [7, 3],
+        [8, 4],
+      ],
+      markArea: { data: [[{ xAxis: 1 }, { xAxis: 7 }]] },
+    });
+  });
+
+  it('adds no break or span to an irregular continuous run overlay', () => {
+    const continuous: RunDataResponse = {
+      ...runData,
+      unified_time: [0, 1, 3, 6],
+      variables: [
+        {
+          ...runData.variables[0],
+          times: [0, 1, 3, 6],
+          values: [1, 2, 3, 4],
+          median_interval_hours: 1.5,
+          gap_after: [false, false, false, false],
+        },
+      ],
+    };
+
+    const [series] = buildRunTimeSeriesSeries(
+      continuous,
+      TEST_CHART_THEME,
+      layoutFor(continuous)
+    );
+
+    expect(series.data).not.toContainEqual([expect.any(Number), null]);
+    expect('markArea' in series).toBe(false);
+  });
 });
 
 describe('assay scatter overlay', () => {

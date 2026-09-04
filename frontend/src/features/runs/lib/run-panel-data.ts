@@ -3,6 +3,7 @@ import type {
   MetricPanelPhaseBand,
 } from '@/components/charts/metric-panel-option';
 import { numericExtent } from '@/lib/numeric-extent';
+import { gapAwareSeries, type GapAwareSeries } from '@/lib/chart-rules';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
 import type {
@@ -67,6 +68,10 @@ export function assayPointsByMetric(
 
 export function variablePoints(variable: RunDataVariable): [number, number | null][] {
   return variable.times.map((time, index) => [time, variable.values[index] ?? null]);
+}
+
+export function variableChartSeries(variable: RunDataVariable): GapAwareSeries {
+  return gapAwareSeries(variablePoints(variable), variable.gap_after ?? []);
 }
 
 export function panelFootnote(

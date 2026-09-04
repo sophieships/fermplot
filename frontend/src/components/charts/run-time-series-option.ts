@@ -3,6 +3,7 @@ import type {
   DataZoomComponentOption,
   GridComponentOption,
   LegendComponentOption,
+  MarkAreaComponentOption,
   MarkLineComponentOption,
   ToolboxComponentOption,
   TooltipComponentOption,
@@ -24,6 +25,7 @@ export type RunTimeSeriesOption = ComposeOption<
   | GridComponentOption
   | LegendComponentOption
   | LineSeriesOption
+  | MarkAreaComponentOption
   | MarkLineComponentOption
   | ScatterSeriesOption
   | ToolboxComponentOption

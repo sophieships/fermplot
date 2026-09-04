@@ -35,6 +35,7 @@ import {
   plottableMetrics,
   productionBand,
   sharedXDomain,
+  variableChartSeries,
   variablePoints,
 } from '@/features/runs/lib/run-panel-data';
 import { useChartTheme } from '@/lib/chart-theme';
@@ -172,12 +173,17 @@ export function DataTab({
     return selectedMetrics.map((metric) => {
       const variable = data.variables.find((entry) => entry.variable_name === metric.code);
       const points = variable ? variablePoints(variable) : [];
+      const chartSeries = variable
+        ? variableChartSeries(variable)
+        : { points: [], gapSpans: [] };
       const assays = assayPoints.get(metric.code) ?? [];
       return {
         code: metric.code,
         name: metric.name,
         unit: metric.unit,
         points,
+        chartPoints: chartSeries.points,
+        gapSpans: chartSeries.gapSpans,
         assayPoints: assays,
         footnote: panelFootnote(variable, assays.length),
       };
@@ -198,7 +204,8 @@ export function DataTab({
           chart: {
             metricName: panel.name,
             unit: panel.unit,
-            points: panel.points,
+            points: panel.chartPoints,
+            gapSpans: panel.gapSpans,
             assayPoints: panel.assayPoints,
             events: markers,
             productionBand: band,

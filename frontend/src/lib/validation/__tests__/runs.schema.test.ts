@@ -239,6 +239,34 @@ describe('RunDataResponseSchema', () => {
     expect(parsed.variables[0].downsampled).toBe(true);
   });
 
+  it('requires server gap flags to align with the variable timestamps', () => {
+    const parsed = RunDataResponseSchema.parse({
+      ...baseRunData,
+      variables: [
+        {
+          ...baseRunData.variables[0],
+          median_interval_hours: 1 / 60,
+          gap_after: [false, true, false],
+        },
+      ],
+    });
+
+    expect(parsed.variables[0].median_interval_hours).toBe(1 / 60);
+    expect(parsed.variables[0].gap_after).toEqual([false, true, false]);
+    expect(() =>
+      RunDataResponseSchema.parse({
+        ...baseRunData,
+        variables: [
+          {
+            ...baseRunData.variables[0],
+            median_interval_hours: 1 / 60,
+            gap_after: [false],
+          },
+        ],
+      })
+    ).toThrow(/must match times length/);
+  });
+
   it('rejects a downsample_method the client cannot render', () => {
     expect(() =>
       RunDataResponseSchema.parse({

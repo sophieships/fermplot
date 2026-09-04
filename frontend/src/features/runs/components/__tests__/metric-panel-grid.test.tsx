@@ -17,14 +17,17 @@ import { MetricPanelGrid, type MetricPanelSpec } from '../metric-panel-grid';
 import { MetricTableSheet } from '../metric-table-sheet';
 
 function panel(name: string, overrides: Partial<MetricPanelSpec> = {}): MetricPanelSpec {
+  const points: [number, number | null][] = overrides.points ?? [
+    [0, 1],
+    [6, 2],
+  ];
   return {
     code: name.toLowerCase(),
     name,
     unit: 'g/L',
-    points: [
-      [0, 1],
-      [6, 2],
-    ],
+    points,
+    chartPoints: overrides.chartPoints ?? points,
+    gapSpans: [],
     assayPoints: [],
     footnote: 'showing 2 points',
     ...overrides,

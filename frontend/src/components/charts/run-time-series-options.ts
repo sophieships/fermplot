@@ -1,5 +1,6 @@
 import { baseSeries } from '@/lib/chart-rules';
-import type { ChartTheme } from '@/lib/chart-theme';
+import { gapAwareSeries, GAP_SPAN_ALPHA } from '@/lib/chart-rules';
+import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatMetricLabel } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
@@ -17,6 +18,10 @@ export interface RunTimeSeriesSeries {
   itemStyle: { color: string };
   emphasis: { focus: 'series' };
   connectNulls: false;
+  markArea?: {
+    silent: true;
+    data: [{ xAxis: number; itemStyle: { color: string } }, { xAxis: number }][];
+  };
 }
 
 export interface RunAssayScatterSeries {
@@ -111,17 +116,37 @@ export function buildRunTimeSeriesSeries(
       (count, value) => (value == null ? count : count + 1),
       0
     );
+    const presentation = gapAwareSeries(
+      variable.times.map((time, idx) => [time, variable.values[idx]]),
+      variable.gap_after ?? []
+    );
 
     lineSeries.push({
       ...baseSeries(),
       name: formatMetricLabel(variable.variable_display_name, variable.unit),
       type: 'line' as const,
-      data: variable.times.map((time, idx) => [time, variable.values[idx]]),
+      data: presentation.points,
       showSymbol: showMarkers(nonNullCount),
       symbol: markerSymbolFor(axisIndex, seriesIndex),
       yAxisIndex: axisIndex,
       itemStyle: { color: seriesColorFor(i, theme) },
       emphasis: { focus: 'series' as const },
+      ...(presentation.gapSpans.length > 0
+        ? {
+            markArea: {
+              silent: true as const,
+              data: presentation.gapSpans.map((gap) => [
+                {
+                  xAxis: gap.from,
+                  itemStyle: {
+                    color: withAlpha(theme.mutedForeground, GAP_SPAN_ALPHA),
+                  },
+                },
+                { xAxis: gap.to },
+              ]),
+            },
+          }
+        : {}),
     });
   });
 

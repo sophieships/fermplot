@@ -9,7 +9,12 @@ import type {
 import type { ComposeOption } from 'echarts/core';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { panelSlotColor, panelXAxisLabel } from '@/components/charts/metric-panel-option';
-import { baseSeries, baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
+import {
+  baseSeries,
+  baseValueAxis,
+  CHART_ANIMATION,
+  GAP_SPAN_ALPHA,
+} from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { formatUnitSymbol } from '@/lib/units';
@@ -78,16 +83,30 @@ export function overlayAxisGroup(panels: readonly CohortPanel[]): CompareOverlay
   return { axes: plotted.map((panel) => [panel]), leftBehind };
 }
 
-function overlayEventSeries(
+function overlayAnnotationSeries(
   input: CompareOverlayInput
 ): (LineSeriesOption & { id: string }) | undefined {
-  if (input.eventBands.length === 0) return undefined;
-  const areas: MarkAreaDatum[] = input.eventBands
+  const eventAreas: MarkAreaDatum[] = input.eventBands
     .filter((band) => band.to > band.from)
     .map((band) => [
       { xAxis: band.from, itemStyle: { color: withAlpha(input.theme.event, EVENT_BAND_ALPHA) } },
       { xAxis: band.to },
     ]);
+  const gapAreas: MarkAreaDatum[] = overlayAxisGroup(input.panels)
+    .axes.flat()
+    .flatMap((panel) => panel.series)
+    .flatMap((entry) => entry.gapSpans ?? [])
+    .map((gap) => [
+      {
+        xAxis: gap.from,
+        itemStyle: {
+          color: withAlpha(input.theme.mutedForeground, GAP_SPAN_ALPHA),
+        },
+      },
+      { xAxis: gap.to },
+    ]);
+  const areas = [...eventAreas, ...gapAreas];
+  if (input.eventBands.length === 0 && areas.length === 0) return undefined;
   return {
     id: '__fermplot_compare_events__',
     name: '__fermplot_compare_events__',
@@ -100,20 +119,24 @@ function overlayEventSeries(
     tooltip: { show: false },
     xAxisIndex: 0,
     yAxisIndex: 0,
-    markLine: {
-      silent: true,
-      symbol: 'none',
-      animation: CHART_ANIMATION,
-      lineStyle: { color: input.theme.event, type: 'solid', width: 1 },
-      label: {
-        show: true,
-        formatter: '{b}',
-        color: input.theme.event,
-        position: 'insideEndBottom',
-        rotate: 90,
-      },
-      data: input.eventBands.map((band) => ({ xAxis: band.from, name: band.label })),
-    },
+    ...(input.eventBands.length > 0
+      ? {
+          markLine: {
+            silent: true,
+            symbol: 'none' as const,
+            animation: CHART_ANIMATION,
+            lineStyle: { color: input.theme.event, type: 'solid' as const, width: 1 },
+            label: {
+              show: true,
+              formatter: '{b}',
+              color: input.theme.event,
+              position: 'insideEndBottom' as const,
+              rotate: 90,
+            },
+            data: input.eventBands.map((band) => ({ xAxis: band.from, name: band.label })),
+          },
+        }
+      : {}),
     ...(areas.length > 0
       ? { markArea: { silent: true, animation: CHART_ANIMATION, data: areas } }
       : {}),
@@ -164,7 +187,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
     )
   );
 
-  const events = overlayEventSeries(input);
+  const annotations = overlayAnnotationSeries(input);
 
   return {
     animation: CHART_ANIMATION,
@@ -243,6 +266,6 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
         undefined
       ),
     })),
-    series: [...series, ...(events ? [events] : [])],
+    series: [...series, ...(annotations ? [annotations] : [])],
   };
 }

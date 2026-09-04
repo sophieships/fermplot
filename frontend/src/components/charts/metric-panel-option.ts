@@ -7,7 +7,13 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
-import { baseSeries, baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
+import {
+  baseSeries,
+  baseValueAxis,
+  CHART_ANIMATION,
+  type ChartGapSpan,
+  GAP_SPAN_ALPHA,
+} from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
@@ -74,6 +80,7 @@ export interface MetricPanelSeriesInput {
   dashed?: boolean;
   /** Ascending by hours; a null value is drawn as a gap. */
   points: readonly [number, number | null][];
+  gapSpans?: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
 }
 
@@ -82,6 +89,7 @@ export interface MetricPanelInput {
   unit: string | null;
   /** Single-curve shorthand; ignored when `series` is given. */
   points?: readonly [number, number | null][];
+  gapSpans?: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
   series?: readonly MetricPanelSeriesInput[];
   events: readonly RunEventMarker[];
@@ -109,6 +117,7 @@ export function metricPanelSeriesInputs(
       name: input.metricName,
       slot: input.slot ?? 0,
       points: input.points ?? [],
+      gapSpans: input.gapSpans ?? [],
       assayPoints: input.assayPoints ?? [],
     },
   ];
@@ -149,18 +158,32 @@ function panelAnnotationSeries(
   ];
   const markLine = runEventMarkLine(markers, input.theme);
   const phase = input.productionBand;
-  if (!markLine && !phase) return undefined;
+  const gaps = metricPanelSeriesInputs(input).flatMap((entry) => entry.gapSpans ?? []);
+  if (!markLine && !phase && gaps.length === 0) return undefined;
 
-  const shaded: { from: number; to: number; alpha: number }[] = [
-    ...(phase ? [{ from: phase.from, to: phase.to, alpha: PHASE_BAND_ALPHA }] : []),
+  const shaded: { from: number; to: number; color: string; alpha: number }[] = [
+    ...(phase
+      ? [{ from: phase.from, to: phase.to, color: input.theme.event, alpha: PHASE_BAND_ALPHA }]
+      : []),
     ...bands
       .filter((band) => band.to > band.from)
-      .map((band) => ({ from: band.from, to: band.to, alpha: EVENT_BAND_ALPHA })),
+      .map((band) => ({
+        from: band.from,
+        to: band.to,
+        color: input.theme.event,
+        alpha: EVENT_BAND_ALPHA,
+      })),
+    ...gaps.map((gap) => ({
+      from: gap.from,
+      to: gap.to,
+      color: input.theme.mutedForeground,
+      alpha: GAP_SPAN_ALPHA,
+    })),
   ];
   // ECharts reads a markArea item style from the pair's first point, which is what lets
   // one markArea hold bands of different alpha.
   const areas: MarkAreaDatum[] = shaded.map((band) => [
-    { xAxis: band.from, itemStyle: bandStyle(input.theme, band.alpha) },
+    { xAxis: band.from, itemStyle: bandStyle(band.color, band.alpha) },
     { xAxis: band.to },
   ]);
 
@@ -201,8 +224,8 @@ function panelAnnotationSeries(
 /** ECharts does not export this type, so it is derived from the option. */
 type MarkAreaDatum = NonNullable<MarkAreaComponentOption['data']>[number];
 
-function bandStyle(theme: ChartTheme, alpha: number): { color: string } {
-  return { color: withAlpha(theme.event, alpha) };
+function bandStyle(color: string, alpha: number): { color: string } {
+  return { color: withAlpha(color, alpha) };
 }
 
 function assaySeries(entry: MetricPanelSeriesInput, theme: ChartTheme): ScatterSeriesOption[] {
