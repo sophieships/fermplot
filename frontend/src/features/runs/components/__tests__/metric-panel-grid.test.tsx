@@ -285,7 +285,7 @@ describe('MetricHoverCard', () => {
     }
   });
 
-  it('folds a different observation time into the value row', async () => {
+  it('keeps the unit and appends the observation time in the value row', async () => {
     const user = userEvent.setup();
     renderGrid([
       panel('Titer', {
@@ -299,7 +299,7 @@ describe('MetricHoverCard', () => {
     fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
     await user.click(screen.getByTestId('metric-panel'));
 
-    expect(screen.getByTestId('hover-row-value-titer')).toHaveTextContent('4.2 @ 48.0 h');
+    expect(screen.getByTestId('hover-row-value-titer')).toHaveTextContent('4.2 g/L @ 48.0 h');
   });
 
   it('resolves sibling decimated series at their own kept timestamps', async () => {
@@ -312,8 +312,8 @@ describe('MetricHoverCard', () => {
     fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
     await user.click(screen.getAllByTestId('metric-panel')[0]);
 
-    expect(screen.getByTestId('hover-row-value-titer')).toHaveTextContent('4.2');
-    expect(screen.getByTestId('hover-row-value-acidity')).toHaveTextContent('6.9 @ 56.0 h');
+    expect(screen.getByTestId('hover-row-value-titer')).toHaveTextContent('4.2 g/L');
+    expect(screen.getByTestId('hover-row-value-acidity')).toHaveTextContent('6.9 g/L @ 56.0 h');
   });
 
   it('passes the memoised panel tolerance into the linear nearest search', async () => {

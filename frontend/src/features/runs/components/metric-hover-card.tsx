@@ -109,10 +109,10 @@ export function MetricHoverCard({
               data-testid={`hover-row-value-${row.code}`}
             >
               {row.nearby && formatMeasurementValue(row.value)}
-              {row.nearby && row.value !== null && (differsFromCursor || unit) && (
+              {row.nearby && row.value !== null && (unit || differsFromCursor) && (
                 <span className="text-xs text-muted-foreground">
-                  {' '}
-                  {differsFromCursor ? observationTime : unit}
+                  {unit ? ` ${unit}` : ''}
+                  {differsFromCursor ? ` ${observationTime}` : ''}
                 </span>
               )}
             </span>
