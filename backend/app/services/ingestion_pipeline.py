@@ -14,6 +14,7 @@ from sqlalchemy.orm import Query, Session
 from app.core.auth import workspace_enforcement_enabled
 from app.core.csv_processor import CSVProcessor
 from app.core.duplicate_timestamps import (
+    DuplicateMetricInstantError,
     duplicate_relative_time_flag,
     duplicate_relative_time_groups,
 )
@@ -947,6 +948,7 @@ class IngestionPipeline:
         normalized_batch = []
         rows_skipped = 0
         rows_normalization_failed = 0
+        first_row_at_instant: dict[tuple[UUID, datetime], MeasurementRaw] = {}
         for raw in raw_rows:
             mapping = mapping_cache.get(raw.column_name)
             if mapping is None:
@@ -961,6 +963,15 @@ class IngestionPipeline:
                 )
                 rows_skipped += 1
                 continue
+
+            if raw.ts_utc is not None:
+                instant_key = (measurement_type.id, raw.ts_utc)
+                previous = first_row_at_instant.get(instant_key)
+                if previous is not None:
+                    self._fail_duplicate_metric_instant(
+                        job, step, previous, raw, measurement_type
+                    )
+                first_row_at_instant[instant_key] = raw
 
             norm_row = self._normalize_raw_measurement(
                 raw,
@@ -1017,6 +1028,34 @@ class IngestionPipeline:
                 "rows_normalization_failed": rows_normalization_failed,
                 "resolution_status": resolution_status,
             },
+        )
+
+    def _fail_duplicate_metric_instant(
+        self,
+        job: IngestionJob,
+        step: str,
+        first: MeasurementRaw,
+        second: MeasurementRaw,
+        measurement_type: MeasurementType,
+    ) -> None:
+        """Reject two source columns that resolve to one metric at one instant.
+
+        The parse step can only key on the source column; two spellings of one probe
+        survive it and are only visible once metric resolution has run.
+        """
+        error = DuplicateMetricInstantError(
+            metric_code=measurement_type.code,
+            ts_utc=second.ts_utc,
+            first_column_name=first.column_name,
+            first_row_index=first.row_index,
+            second_column_name=second.column_name,
+            second_row_index=second.row_index,
+        )
+        self._fail_step(job, step, str(error), code=error.code, context=error.context)
+        raise CodedIngestionInputError(
+            f"CSV normalization failed: {error}",
+            code=error.code,
+            context=error.context,
         )
 
     def _step_validate(self, job: IngestionJob) -> None:

@@ -38,6 +38,8 @@ DUPLICATE_INSTANT_CSV = (
     "2025-01-15T08:00:00,0.30\n"
 )
 DUPLICATE_RELATIVE_CSV = "Time (h),OD 600\n0,0.10\n0.5,0.20\n0.5,0.20\n"
+# 'OD 600' and 'OD600' both resolve to the seeded `od_600` metric.
+DUPLICATE_METRIC_CSV = "Timestamp,OD 600,OD600\n2025-01-15T08:00:00,0.10,0.30\n"
 
 
 def _parse(tmp_path, content: str, name: str = "duplicate.csv") -> dict:
@@ -152,6 +154,39 @@ def test_duplicate_instant_upload_fails_the_job_and_stages_no_rows(
         source_id = UUID(accepted["data_source_id"])
         assert (
             db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id).count()
+            == 0
+        )
+        assert db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).count() == 0
+
+
+@pytest.mark.integration
+def test_two_columns_spelling_one_metric_at_one_instant_stage_nothing(
+    requires_postgres, client, monkeypatch
+):
+    accepted = _ingest(
+        client,
+        monkeypatch,
+        "duplicate-metric.csv",
+        DUPLICATE_METRIC_CSV,
+        expect_input_failure=True,
+    )
+
+    with SessionLocal() as db:
+        job = db.get(IngestionJob, UUID(accepted["job_id"]))
+        assert job.status == "dead_letter"
+        assert job.error_detail["code"] == "duplicate_timestamp"
+        assert job.error_detail["metric"] == "od_600"
+        assert job.error_detail["ts_utc"] == "2025-01-15T08:00:00+00:00"
+        assert job.error_detail["columns"] == ["OD 600", "OD600"]
+        source_id = UUID(accepted["data_source_id"])
+        assert (
+            db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id).count()
+            == 0
+        )
+        assert (
+            db.query(MeasurementNormalized)
+            .filter(MeasurementNormalized.data_source_id == source_id)
+            .count()
             == 0
         )
         assert db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).count() == 0

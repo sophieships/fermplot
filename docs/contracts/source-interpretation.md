@@ -195,6 +195,11 @@ row is staged, like the DST-gap and locale rejections above. No collapse rule â€
 last wins, first wins, mean â€” is applied; none of them can tell which observation
 was real.
 
+Two differently spelled columns that resolve to one metric at one instant are the
+same failure under the same code, rejected once metric resolution has run and
+naming the metric, the instant, and both source columns; the guarantee is about
+the metric, not about the spelling a file happened to use.
+
 For a `Time (h)` source, two rows that report one metric at one `time_hours` are
 both persisted. Operators do log a repeated manual reading, and the second one is
 an observation, not a defect. Both rows carry a `duplicate_timestamp` validation
