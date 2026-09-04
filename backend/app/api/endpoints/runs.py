@@ -831,12 +831,17 @@ def _run_detail(run: Run) -> RunDetail:
     )
 
 
+# Fields the server sets in response to a patched one, which the patch schema
+# therefore does not name but the audit snapshot still has to carry.
+RUN_AUDIT_SERVER_FIELDS = ("origin_kind",)
+
+
 def _run_audit_payload(run: Run) -> dict:
     # Keyed on the patch schema so a newly patchable field cannot fall out of the audit
-    # snapshot.
+    # snapshot, plus the fields the server derives from one.
     return {
-        **{field_name: getattr(run, field_name) for field_name in RunUpdate.model_fields},
-        "origin_kind": run.origin_kind,
+        field_name: getattr(run, field_name)
+        for field_name in (*RunUpdate.model_fields, *RUN_AUDIT_SERVER_FIELDS)
     }
 
 
