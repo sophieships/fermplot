@@ -1,14 +1,22 @@
 """Schemas for unit management endpoints."""
 
 from datetime import datetime
+from fractions import Fraction
 from typing import Optional, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+
+from app.core.exact_ratio import parse_ratio, ratio_to_columns
 
 
 class UnitResponse(BaseModel):
-    """Serialized unit record with conversion metadata."""
+    """Serialized unit record with conversion metadata.
+
+    ``conversion_factor`` and ``conversion_offset`` are binary64 approximations;
+    ``conversion_factor_exact`` and ``conversion_offset_exact`` carry the stored ratio
+    as text (``"5/9"``, ``"-160/9"``).
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -18,6 +26,8 @@ class UnitResponse(BaseModel):
     unit_type: str = Field(..., min_length=1)
     conversion_factor: Optional[float] = None
     conversion_offset: Optional[float] = None
+    conversion_factor_exact: Optional[str] = None
+    conversion_offset_exact: Optional[str] = None
     base_unit_id: Optional[UUID] = None
     created_at: datetime
     updated_at: datetime
@@ -41,19 +51,31 @@ class UnitDetailResponse(UnitResponse):
 
 
 class UnitUpdate(BaseModel):
-    """Editable conversion fields for a unit."""
+    """Editable conversion fields for a unit.
 
-    conversion_factor: Optional[float] = None
-    conversion_offset: Optional[float] = None
+    A factor or offset is a JSON string holding a ratio (``"5/9"``) or decimal text
+    (``"0.001"``), or a JSON number read as its shortest round-trip decimal. The parsed
+    ratios are available as :attr:`factor_ratio` and :attr:`offset_ratio`.
+    """
+
+    conversion_factor: Optional[float | str] = None
+    conversion_offset: Optional[float | str] = None
     base_unit_id: Optional[UUID] = None
+
+    _factor_ratio: Optional[Fraction] = PrivateAttr(default=None)
+    _offset_ratio: Optional[Fraction] = PrivateAttr(default=None)
 
     @model_validator(mode="after")
     def validate_payload(self) -> Self:
-        """Reject empty updates, invalid factors, and inconsistent state."""
+        """Reject empty updates, invalid ratios, and inconsistent state."""
         if not self.model_fields_set:
             raise ValueError("At least one conversion field must be provided")
-        if self.conversion_factor == 0:
-            raise ValueError("conversion_factor must be non-zero")
+        if self.conversion_factor is not None:
+            self._factor_ratio = self._parse("conversion_factor", self.conversion_factor)
+            if self._factor_ratio == 0:
+                raise ValueError("conversion_factor must be non-zero")
+        if self.conversion_offset is not None:
+            self._offset_ratio = self._parse("conversion_offset", self.conversion_offset)
         if (
             "conversion_factor" in self.model_fields_set
             and self.conversion_factor is None
@@ -64,3 +86,22 @@ class UnitUpdate(BaseModel):
                 "clear base_unit_id first or set both"
             )
         return self
+
+    @staticmethod
+    def _parse(field: str, value: float | str) -> Fraction:
+        try:
+            ratio = parse_ratio(value)
+            ratio_to_columns(ratio)
+        except ValueError as exc:
+            raise ValueError(f"{field}: {exc}") from exc
+        return ratio
+
+    @property
+    def factor_ratio(self) -> Optional[Fraction]:
+        """The parsed factor, or None when absent or cleared."""
+        return self._factor_ratio
+
+    @property
+    def offset_ratio(self) -> Optional[Fraction]:
+        """The parsed offset, or None when absent or cleared."""
+        return self._offset_ratio

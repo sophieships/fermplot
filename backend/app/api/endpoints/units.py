@@ -150,11 +150,11 @@ def update_unit(
         unit.base_unit_id = base_unit_id
 
     if "conversion_factor" in payload:
-        unit.conversion_factor = payload["conversion_factor"]
+        unit.set_conversion_factor(update.factor_ratio)
     if "conversion_offset" in payload:
-        unit.conversion_offset = payload["conversion_offset"]
+        unit.set_conversion_offset(update.offset_ratio)
 
-    if unit.base_unit_id is not None and unit.conversion_factor is None:
+    if unit.base_unit_id is not None and unit.conversion_factor_ratio is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="conversion_factor is required when base_unit_id is set",

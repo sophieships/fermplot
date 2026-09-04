@@ -1,5 +1,6 @@
 """Tests for unit conversion helpers."""
 
+from fractions import Fraction
 from uuid import uuid4
 
 import pytest
@@ -15,8 +16,8 @@ from app.services.unit_conversion import (
 def _make_unit(
     symbol: str,
     *,
-    conversion_factor: float | None = None,
-    conversion_offset: float | None = None,
+    conversion_factor: Fraction | None = None,
+    conversion_offset: Fraction | None = None,
     base_unit: Unit | None = None,
 ) -> Unit:
     unit = Unit(
@@ -24,51 +25,51 @@ def _make_unit(
         symbol=symbol,
         name=symbol,
         unit_type="test",
-        conversion_factor=conversion_factor,
-        conversion_offset=conversion_offset,
         base_unit_id=base_unit.id if base_unit is not None else None,
     )
+    unit.set_conversion_factor(conversion_factor)
+    unit.set_conversion_offset(conversion_offset)
     unit.base_unit = base_unit
     return unit
 
 
 def test_normalize_value_factor_only_conversion():
     liters = _make_unit("L")
-    milliliters = _make_unit("mL", conversion_factor=0.001, base_unit=liters)
+    milliliters = _make_unit("mL", conversion_factor=Fraction(1, 1000), base_unit=liters)
 
-    assert normalize_value(500.0, milliliters, liters) == pytest.approx(0.5)
+    assert normalize_value(500.0, milliliters, liters) == 0.5
 
 
 def test_normalize_value_factor_and_offset_conversion():
     celsius = _make_unit("°C")
     fahrenheit = _make_unit(
         "°F",
-        conversion_factor=5 / 9,
-        conversion_offset=-17.777778,
+        conversion_factor=Fraction(5, 9),
+        conversion_offset=Fraction(-160, 9),
         base_unit=celsius,
     )
 
-    assert normalize_value(212.0, fahrenheit, celsius) == pytest.approx(100.0, abs=1e-5)
+    assert normalize_value(212.0, fahrenheit, celsius) == 100.0
 
 
 def test_denormalize_value_inverts_normalization():
     celsius = _make_unit("°C")
     fahrenheit = _make_unit(
         "°F",
-        conversion_factor=5 / 9,
-        conversion_offset=-17.777778,
+        conversion_factor=Fraction(5, 9),
+        conversion_offset=Fraction(-160, 9),
         base_unit=celsius,
     )
 
-    assert denormalize_value(100.0, celsius, fahrenheit) == pytest.approx(212.0, abs=1e-5)
+    assert denormalize_value(100.0, celsius, fahrenheit) == 212.0
 
 
 def test_conversion_edge_cases():
     celsius = _make_unit("°C")
     fahrenheit = _make_unit(
         "°F",
-        conversion_factor=5 / 9,
-        conversion_offset=-17.777778,
+        conversion_factor=Fraction(5, 9),
+        conversion_offset=Fraction(-160, 9),
         base_unit=celsius,
     )
     psi = _make_unit("psi")
@@ -93,8 +94,8 @@ def test_lineage_to_root_detects_direct_self_reference_cycle():
 
 
 def test_lineage_to_root_detects_multi_unit_cycle():
-    a = _make_unit("A", conversion_factor=2.0)
-    b = _make_unit("B", conversion_factor=2.0, base_unit=a)
+    a = _make_unit("A", conversion_factor=Fraction(2))
+    b = _make_unit("B", conversion_factor=Fraction(2), base_unit=a)
     a.base_unit = b
 
     with pytest.raises(ValueError, match="cycle detected"):
@@ -112,8 +113,8 @@ def test_lineage_to_root_raises_on_orphaned_base_unit_id():
 
 def test_normalize_value_raises_on_cycle_in_conversion():
     celsius = _make_unit("°C")
-    loop_a = _make_unit("loopA", conversion_factor=1.0)
-    loop_b = _make_unit("loopB", conversion_factor=1.0, base_unit=loop_a)
+    loop_a = _make_unit("loopA", conversion_factor=Fraction(1))
+    loop_b = _make_unit("loopB", conversion_factor=Fraction(1), base_unit=loop_a)
     loop_a.base_unit = loop_b
 
     with pytest.raises(ValueError, match="cycle detected"):
@@ -122,34 +123,74 @@ def test_normalize_value_raises_on_cycle_in_conversion():
 
 def test_normalize_value_converts_three_step_chain_to_root():
     base = _make_unit("base")
-    mid = _make_unit("mid", conversion_factor=10.0, base_unit=base)
-    leaf = _make_unit("leaf", conversion_factor=2.0, base_unit=mid)
+    mid = _make_unit("mid", conversion_factor=Fraction(10), base_unit=base)
+    leaf = _make_unit("leaf", conversion_factor=Fraction(2), base_unit=mid)
 
-    assert normalize_value(3.0, leaf, base) == pytest.approx(60.0)
+    assert normalize_value(3.0, leaf, base) == 60.0
 
 
 def test_normalize_and_denormalize_round_trip_three_step_chain():
     base = _make_unit("base")
-    mid = _make_unit("mid", conversion_factor=10.0, base_unit=base)
-    leaf = _make_unit("leaf", conversion_factor=2.0, base_unit=mid)
+    mid = _make_unit("mid", conversion_factor=Fraction(10), base_unit=base)
+    leaf = _make_unit("leaf", conversion_factor=Fraction(2), base_unit=mid)
 
     normalized = normalize_value(3.0, leaf, base)
-    assert denormalize_value(normalized, base, leaf) == pytest.approx(3.0)
+    assert denormalize_value(normalized, base, leaf) == 3.0
 
 
 def test_round_trip_three_step_chain_with_offsets_at_two_levels():
     base = _make_unit("base")
-    mid = _make_unit("mid", conversion_factor=2.0, conversion_offset=5.0, base_unit=base)
-    leaf = _make_unit("leaf", conversion_factor=3.0, conversion_offset=-1.0, base_unit=mid)
+    mid = _make_unit(
+        "mid", conversion_factor=Fraction(2), conversion_offset=Fraction(5), base_unit=base
+    )
+    leaf = _make_unit(
+        "leaf", conversion_factor=Fraction(3), conversion_offset=Fraction(-1), base_unit=mid
+    )
 
     root_value = normalize_value(7.0, leaf, base)
-    assert root_value == pytest.approx(45.0)
-    assert denormalize_value(root_value, base, leaf) == pytest.approx(7.0)
+    assert root_value == 45.0
+    assert denormalize_value(root_value, base, leaf) == 7.0
 
 
 def test_convert_between_two_branches_sharing_a_root():
     base = _make_unit("base")
-    centi = _make_unit("centi", conversion_factor=0.01, base_unit=base)
-    milli = _make_unit("milli", conversion_factor=0.001, base_unit=base)
+    centi = _make_unit("centi", conversion_factor=Fraction(1, 100), base_unit=base)
+    milli = _make_unit("milli", conversion_factor=Fraction(1, 1000), base_unit=base)
 
-    assert normalize_value(100.0, centi, milli) == pytest.approx(1000.0)
+    assert normalize_value(100.0, centi, milli) == 1000.0
+
+
+def test_offset_conversion_is_exact_at_the_reference_points():
+    celsius = _make_unit("°C")
+    fahrenheit = _make_unit(
+        "°F",
+        conversion_factor=Fraction(5, 9),
+        conversion_offset=Fraction(-160, 9),
+        base_unit=celsius,
+    )
+
+    assert normalize_value(68.0, fahrenheit, celsius) == 20.0
+    assert normalize_value(-40.0, fahrenheit, celsius) == -40.0
+    assert normalize_value(98.6, fahrenheit, celsius) == 37.0
+    assert denormalize_value(37.0, celsius, fahrenheit) == 98.6
+
+
+def test_chain_rounds_once_not_per_step():
+    base = _make_unit("base")
+    mid = _make_unit("mid", conversion_factor=Fraction(3), base_unit=base)
+    leaf = _make_unit("leaf", conversion_factor=Fraction(3), base_unit=mid)
+
+    # The binary64 0.1 is 3602879701896397 / 2**55; times 9 exactly and rounded once it
+    # is the binary64 nearest 0.9, whereas rounding after each step gives 0.1 * 3 * 3.
+    assert normalize_value(0.1, leaf, base) == 0.9
+    assert 0.1 * 3 * 3 == 0.9000000000000001
+
+
+def test_conversion_rejects_non_finite_values():
+    liters = _make_unit("L")
+    milliliters = _make_unit("mL", conversion_factor=Fraction(1, 1000), base_unit=liters)
+
+    with pytest.raises(ValueError, match="finite"):
+        normalize_value(float("inf"), milliliters, liters)
+    with pytest.raises(ValueError, match="finite"):
+        normalize_value(float("nan"), milliliters, liters)

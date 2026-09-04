@@ -3,6 +3,7 @@
 import json
 import tempfile
 from datetime import datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch
@@ -486,10 +487,10 @@ class TestNormalizationHelpers:
             symbol="°F",
             name="Fahrenheit",
             unit_type="temperature",
-            conversion_factor=5 / 9,
-            conversion_offset=-17.777778,
             base_unit_id=celsius.id,
         )
+        fahrenheit.set_conversion_factor(Fraction(5, 9))
+        fahrenheit.set_conversion_offset(Fraction(-160, 9))
         fahrenheit.base_unit = celsius
 
         measurement_type = MeasurementType(
@@ -541,7 +542,7 @@ class TestNormalizationHelpers:
         measurement_type.current_version = 4
         assert normalized.measurement_type_version == 3
         assert normalized.unit_id == celsius.id
-        assert normalized.value_numeric == pytest.approx(20.0, abs=1e-5)
+        assert normalized.value_numeric == 20.0
         assert normalized.norm_metadata == {
             "unit_normalized": True,
             "source_unit_symbol": "°F",
