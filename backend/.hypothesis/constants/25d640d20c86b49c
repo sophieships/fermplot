@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/api/endpoints/auth.py
+# hypothesis_version: 6.138.15
+
+[4096, '/', '/api/auth', '/auth/accept-invite', '/auth/invite', '/auth/login', '/auth/logout', '/auth/me', '/auth/password-reset', '/auth/refresh', '/auth/request-access', 'ENV', 'code', 'detail', 'development', 'fermplot_refresh', 'invalid_credentials', 'invalid_invite', 'lax', 'message', 'password_policy', 'production']

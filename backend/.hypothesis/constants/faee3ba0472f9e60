@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/core/rate_limit.py
+# hypothesis_version: 6.138.15
+
+[',', '10/minute', '100/minute', '2/minute', '20/minute', '30/minute', '5/minute', '60/minute', 'RATE_LIMIT_AUTH', 'RATE_LIMIT_DATA', 'RATE_LIMIT_LOGIN', 'RATE_LIMIT_QUERY', 'RATE_LIMIT_UPLOAD', 'RATE_LIMIT_VERIFY', 'RATE_LIMIT_WRITE', 'X-Forwarded-For', 'X-Real-IP']

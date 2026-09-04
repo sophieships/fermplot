@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/scripts/synth_data/organisms/yeast_ethanol.py
+# hypothesis_version: 6.138.15
+
+[0.0, 0.0003, 0.004, 0.012, 0.05, 0.07, 0.08, 0.12, 0.2, 0.45, 0.5, 0.55, 0.6, 0.72, 0.8, 1.0, 1.35, 2.25, 3.6, 4.0, 4.5, 4.8, 4.9, 5.0, 5.2, 5.5, 8.0, 9.0, 10.0, 11.0, 13.0, 15.0, 15.5, 16.0, 18.0, 22.0, 23.0, 24.0, 27.0, 30.0, 32.0, 35.0, 36.0, 41.0, 42.0, 48.0, 49.0, 65.0, 70.0, 98.0, 99.0, 105.0, 130.0, 135.0, 155.0, 180.0, 650.0, 'Agitation (RPM)', 'Base Weight (kg)', 'CER (mmol/L*hr)', 'DO (%)', 'Ethanol (g/L)', 'Feed Delivered (kg)', 'Glucose (g/L)', 'Glycerol (g/L)', 'OD 600', 'OUR (mmol/L*hr)', 'Productivity (g/L/h)', 'Temperature (C)', 'Time (h)', 'Vessel Volume (L)', 'Vessel Weight (kg)', 'Viability (%)', 'Yield (%)', 'gas_closure_fraction', 'harvest', 'literature_anchor', 'max_dcw_g_per_L', 'pH', 'underperforming']

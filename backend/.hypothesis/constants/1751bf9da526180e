@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/core/origins.py
+# hypothesis_version: 6.138.15
+
+[',', '/', 'ALLOWED_ORIGINS', 'code', 'host', 'origin', 'referer', 'untrusted_origin', 'x-forwarded-proto']

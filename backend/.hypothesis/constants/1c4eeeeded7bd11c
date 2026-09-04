@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/scripts/ci_gate.py
+# hypothesis_version: 6.138.15
+
+[0.0, 0.5, 5.0, 1e+18, 130, '*', ', ', '--', '--cpu-budget', '--label', '--lane', '--list', '--no-print-directory', '--quiet', '1', 'CI_STATIC_CHECKED', 'CI_TIMING_LABEL', 'FAILED: ', '__main__', 'all lanes passed', 'backend-env', 'ci', 'ci-backend', 'ci-backend-docstyle', 'ci-backend-unit', 'ci-compose', 'ci-docs', 'ci-fast', 'ci-frontend', 'ci-frontend-build', 'ci-frontend-static', 'ci-frontend-test', 'ci-integration', 'ci-security', 'ci_timing.py', 'fermplot-ci-gate-', 'frontend-env', 'lanes', 'make', 'ok', 'replace', 'run', 'scripts', 'store_true', 'w', 'warm']

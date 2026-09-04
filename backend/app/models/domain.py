@@ -1,6 +1,7 @@
 """SQLAlchemy models defining the FermPlot database schema for bioprocess time-series data."""
 
 from enum import StrEnum
+from fractions import Fraction
 
 from sqlalchemy import (
     BigInteger,
@@ -25,6 +26,7 @@ from sqlalchemy.orm import relationship, validates
 from sqlalchemy.sql import text
 
 from app.models.base import Base
+from app.core.exact_ratio import ratio_from_columns, ratio_to_columns
 from app.core.quality import validate_quality_value, validate_validation_flags
 
 
@@ -83,8 +85,13 @@ class Unit(Base):
         symbol: Short unit symbol (e.g., '°C', '%', 'g/L'). Must be unique.
         name: Full unit name (e.g., 'degrees Celsius', 'percent', 'grams per liter').
         unit_type: Category of unit (e.g., 'temperature', 'concentration', 'time').
-        conversion_factor: Multiplier applied before converting to the base unit.
-        conversion_offset: Additive offset applied after the multiplier.
+        conversion_factor_numerator: Numerator of the exact multiplier applied before
+            converting to the base unit; set together with its denominator.
+        conversion_factor_denominator: Positive denominator of the multiplier; the pair
+            is stored in lowest terms.
+        conversion_offset_numerator: Numerator of the exact additive offset applied after
+            the multiplier; no offset pair means an offset of zero.
+        conversion_offset_denominator: Positive denominator of the offset, in lowest terms.
         base_unit_id: Reference to base unit for conversion (optional, self-referential).
         base_unit: Parent unit used as the canonical conversion target.
         derived_units: Child units that normalize through this unit.
@@ -93,14 +100,30 @@ class Unit(Base):
     """
 
     __tablename__ = "units"
-    __table_args__ = (Index("idx_units_type", "unit_type"),)
+    __table_args__ = (
+        Index("idx_units_type", "unit_type"),
+        CheckConstraint(
+            "(conversion_factor_numerator IS NULL) = (conversion_factor_denominator IS NULL) "
+            "AND (conversion_factor_numerator IS NULL OR (conversion_factor_denominator > 0 "
+            "AND gcd(conversion_factor_numerator, conversion_factor_denominator) = 1))",
+            name="chk_units_factor_ratio",
+        ),
+        CheckConstraint(
+            "(conversion_offset_numerator IS NULL) = (conversion_offset_denominator IS NULL) "
+            "AND (conversion_offset_numerator IS NULL OR (conversion_offset_denominator > 0 "
+            "AND gcd(conversion_offset_numerator, conversion_offset_denominator) = 1))",
+            name="chk_units_offset_ratio",
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     symbol = Column(String(20), nullable=False, unique=True)
     name = Column(String(100), nullable=False)
     unit_type = Column(String(50), nullable=False)
-    conversion_factor = Column(Numeric(15, 6), nullable=True)
-    conversion_offset = Column(Numeric(15, 6), nullable=True)
+    conversion_factor_numerator = Column(BigInteger, nullable=True)
+    conversion_factor_denominator = Column(BigInteger, nullable=True)
+    conversion_offset_numerator = Column(BigInteger, nullable=True)
+    conversion_offset_denominator = Column(BigInteger, nullable=True)
     base_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
     base_unit = relationship("Unit", remote_side=[id], back_populates="derived_units")
     derived_units = relationship("Unit", back_populates="base_unit")
@@ -117,6 +140,56 @@ class Unit(Base):
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
     )
+
+    @property
+    def conversion_factor_ratio(self) -> Fraction | None:
+        """Exact multiplier toward the base unit, or None when not configured."""
+        return ratio_from_columns(
+            self.conversion_factor_numerator, self.conversion_factor_denominator
+        )
+
+    @property
+    def conversion_offset_ratio(self) -> Fraction | None:
+        """Exact additive offset toward the base unit, or None when not configured."""
+        return ratio_from_columns(
+            self.conversion_offset_numerator, self.conversion_offset_denominator
+        )
+
+    @property
+    def conversion_factor(self) -> float | None:
+        """Binary64 approximation of the factor for display and API responses."""
+        ratio = self.conversion_factor_ratio
+        return None if ratio is None else float(ratio)
+
+    @property
+    def conversion_offset(self) -> float | None:
+        """Binary64 approximation of the offset for display and API responses."""
+        ratio = self.conversion_offset_ratio
+        return None if ratio is None else float(ratio)
+
+    @property
+    def conversion_factor_exact(self) -> str | None:
+        """The factor as ratio text, e.g. ``5/9``."""
+        ratio = self.conversion_factor_ratio
+        return None if ratio is None else str(ratio)
+
+    @property
+    def conversion_offset_exact(self) -> str | None:
+        """The offset as ratio text, e.g. ``-160/9``."""
+        ratio = self.conversion_offset_ratio
+        return None if ratio is None else str(ratio)
+
+    def set_conversion_factor(self, ratio: Fraction | None) -> None:
+        """Store an exact factor in its two columns; None clears it."""
+        self.conversion_factor_numerator, self.conversion_factor_denominator = (
+            ratio_to_columns(ratio)
+        )
+
+    def set_conversion_offset(self, ratio: Fraction | None) -> None:
+        """Store an exact offset in its two columns; None clears it."""
+        self.conversion_offset_numerator, self.conversion_offset_denominator = (
+            ratio_to_columns(ratio)
+        )
 
 
 class MeasurementType(Base):

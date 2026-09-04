@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/core/performance.py
+# hypothesis_version: 6.138.15
+
+[0.0, 1000, 1024, ',', '/proc/self/statm', '1', ':', '<unmatched>', 'SC_PAGE_SIZE', '_', 'asgi_body_send_ms', 'body', 'calls', 'darwin', 'duration_ms', 'endpoint_phases', 'event', 'getrusage_bytes', 'getrusage_kib', 'http', 'http.response.body', 'http.response.start', 'http_performance', 'linux', 'method', 'on', 'path', 'performance', 'performance_tracker', 'process_rss_bytes', 'process_rss_source', 'response_bytes', 'response_started', 'route', 'status', 'status_code', 'total_asgi_ms', 'true', 'type', 'unavailable', 'yes']

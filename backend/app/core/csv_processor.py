@@ -369,6 +369,7 @@ class CSVProcessor:
 
                     for row_idx, row in subset.iterrows():
                         time_cell = row.iloc[0]
+                        time_text = source_text_df.iat[int(row_idx), time_col_idx]
                         val_cell = source_text_df.iat[int(row_idx), var_col_idx]
                         value_numeric = _parse_finite(
                             val_cell,
@@ -390,7 +391,7 @@ class CSVProcessor:
 
                         if kind == "hours":
                             time_hours = _parse_finite(
-                                time_cell,
+                                time_text,
                                 row_index=int(row_idx),
                                 column_name=str(df.columns[time_col_idx]),
                                 field="time_hours",
@@ -398,13 +399,12 @@ class CSVProcessor:
                             if time_hours is None:
                                 skipped_time_parsing += 1
                                 continue
-                            record["time_raw"] = str(time_cell)
+                            record["time_raw"] = time_text
                             record["time_hours"] = time_hours
                             record["ts_utc"] = None
                             raw_records.append(record)
                             _update_time_range(summary, time_hours)
                         else:
-                            ts_raw_str = str(time_cell) if time_cell is not None else None
                             parsed_ts = parse_timestamp(
                                 time_cell,
                                 self.interpretation,
@@ -414,7 +414,7 @@ class CSVProcessor:
                             ts_py = parsed_ts.utc
                             if global_ts_base is None or ts_py < global_ts_base:
                                 global_ts_base = ts_py
-                            record["time_raw"] = ts_raw_str
+                            record["time_raw"] = time_text
                             record["ts_utc"] = ts_py
                             record["timestamp_timezone"] = parsed_ts.timezone
                             record["source_offset"] = parsed_ts.source_offset

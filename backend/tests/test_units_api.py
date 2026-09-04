@@ -1,6 +1,7 @@
 """Tests for unit management endpoints."""
 
 from datetime import datetime, timezone
+from fractions import Fraction
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -46,12 +47,12 @@ def _make_unit(symbol: str, **overrides) -> Unit:
         symbol=symbol,
         name=overrides.get("name", symbol),
         unit_type=overrides.get("unit_type", "temperature"),
-        conversion_factor=overrides.get("conversion_factor"),
-        conversion_offset=overrides.get("conversion_offset"),
         base_unit_id=overrides.get("base_unit_id"),
         created_at=overrides.get("created_at", datetime.now(timezone.utc)),
         updated_at=overrides.get("updated_at", datetime.now(timezone.utc)),
     )
+    unit.set_conversion_factor(overrides.get("conversion_factor"))
+    unit.set_conversion_offset(overrides.get("conversion_offset"))
     unit.base_unit = overrides.get("base_unit")
     return unit
 
@@ -61,8 +62,8 @@ def test_list_units_returns_conversion_metadata():
     fahrenheit = _make_unit(
         "°F",
         name="Fahrenheit",
-        conversion_factor=5 / 9,
-        conversion_offset=-17.777778,
+        conversion_factor=Fraction(5, 9),
+        conversion_offset=Fraction(-160, 9),
         base_unit_id=celsius.id,
         base_unit=celsius,
     )
@@ -77,8 +78,10 @@ def test_list_units_returns_conversion_metadata():
     )
 
     assert [item.symbol for item in response] == ["°C", "°F"]
-    assert response[1].conversion_factor == pytest.approx(5 / 9)
-    assert response[1].conversion_offset == pytest.approx(-17.777778)
+    assert response[1].conversion_factor == 5 / 9
+    assert response[1].conversion_offset == -160 / 9
+    assert response[1].conversion_factor_exact == "5/9"
+    assert response[1].conversion_offset_exact == "-160/9"
 
 
 def test_get_unit_returns_base_unit_chain():
@@ -86,8 +89,8 @@ def test_get_unit_returns_base_unit_chain():
     fahrenheit = _make_unit(
         "°F",
         name="Fahrenheit",
-        conversion_factor=5 / 9,
-        conversion_offset=-17.777778,
+        conversion_factor=Fraction(5, 9),
+        conversion_offset=Fraction(-160, 9),
         base_unit_id=celsius.id,
         base_unit=celsius,
     )
@@ -125,16 +128,24 @@ def test_update_unit_updates_conversion_fields():
         request=make_request(method="PUT", path=f"/api/units/{fahrenheit.id}"),
         unit_id=fahrenheit.id,
         update=UnitUpdate(
-            conversion_factor=5 / 9,
-            conversion_offset=-17.777778,
+            conversion_factor="5/9",
+            conversion_offset="-160/9",
             base_unit_id=celsius.id,
         ),
         actor=make_principal(),
         db=db,
     )
 
-    assert fahrenheit.conversion_factor == pytest.approx(5 / 9)
-    assert fahrenheit.conversion_offset == pytest.approx(-17.777778)
+    assert fahrenheit.conversion_factor_ratio == Fraction(5, 9)
+    assert fahrenheit.conversion_offset_ratio == Fraction(-160, 9)
+    assert (
+        fahrenheit.conversion_factor_numerator,
+        fahrenheit.conversion_factor_denominator,
+        fahrenheit.conversion_offset_numerator,
+        fahrenheit.conversion_offset_denominator,
+    ) == (5, 9, -160, 9)
+    assert response.conversion_factor_exact == "5/9"
+    assert response.conversion_offset_exact == "-160/9"
     assert fahrenheit.base_unit_id == celsius.id
     assert fahrenheit.base_unit is celsius
     db.commit.assert_called_once()
@@ -356,3 +367,47 @@ def test_unit_update_allows_clearing_factor_and_base_together():
     assert update.conversion_factor is None
     assert update.base_unit_id is None
     assert {"conversion_factor", "base_unit_id"} <= update.model_fields_set
+
+
+def test_unit_update_reads_a_json_number_as_its_shortest_decimal():
+    update = UnitUpdate(conversion_factor=0.1, conversion_offset=-17.777778)
+
+    assert update.factor_ratio == Fraction(1, 10)
+    assert update.offset_ratio == Fraction(-8888889, 500000)
+
+
+def test_unit_update_accepts_ratio_and_decimal_text():
+    update = UnitUpdate(conversion_factor="5/9", conversion_offset=" 1e-3 ")
+
+    assert update.factor_ratio == Fraction(5, 9)
+    assert update.offset_ratio == Fraction(1, 1000)
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("abc", "not a ratio or decimal number"),
+        ("1/0", "not a ratio or decimal number"),
+        ("", "cannot be empty"),
+        ("1/100000000000000000000", "does not fit in bigint"),
+        (float("inf"), "must be finite"),
+    ],
+)
+def test_unit_update_rejects_unusable_ratios(value, message):
+    with pytest.raises(ValidationError, match=message):
+        UnitUpdate(conversion_factor=value)
+
+
+def test_unit_update_keeps_a_json_integer_exact_and_rejects_booleans():
+    assert UnitUpdate(conversion_factor=9007199254740993).factor_ratio == Fraction(
+        9007199254740993
+    )
+    with pytest.raises(ValidationError, match="cannot be a boolean"):
+        UnitUpdate(conversion_factor=True)
+    with pytest.raises(ValidationError, match="cannot be a boolean"):
+        UnitUpdate(conversion_offset=False)
+
+
+def test_unit_update_rejects_zero_factor_written_as_text():
+    with pytest.raises(ValidationError, match="conversion_factor must be non-zero"):
+        UnitUpdate(conversion_factor="0/5")

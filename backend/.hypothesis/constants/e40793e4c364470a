@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/api/endpoints/data.py
+# hypothesis_version: 6.138.15
+
+[422, '/data/normalized', '/data/{file_id}', 'File not found', 'Run not found', 'file_id', 'good', 'id', 'measurement_id', 'quality', 'times', 'unit', 'values', 'variable_name']

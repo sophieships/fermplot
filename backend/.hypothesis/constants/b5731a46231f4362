@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/services/analysis_results.py
+# hypothesis_version: 6.138.15
+
+['analyses', 'analysis_run_id', 'basis', 'biomass', 'code', 'completed', 'display_name', 'file_id', 'filename', 'good', 'id', 'measurement_id', 'measurement_ids', 'measurement_type_id', 'method', 'peak', 'product', 'qualities', 'quality', 'result_type', 'run', 'run_id', 'scalar_outputs', 'series_outputs', 'source', 'substrate', 'suspect', 'times', 'unit', 'units', 'uploaded file', 'uploaded_file', 'values', 'variable_code', 'variable_name', 'warnings', 'window_outputs', 'workspace_id']

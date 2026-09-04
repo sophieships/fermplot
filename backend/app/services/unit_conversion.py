@@ -1,7 +1,15 @@
-"""Helpers for converting values through the existing Unit hierarchy."""
+"""Helpers for converting values through the existing Unit hierarchy.
+
+Arithmetic is exact: the source value is taken as the rational its binary64 exactly
+is, each step of the base-unit chain applies its ratio factor and offset in rational
+arithmetic, and the result is rounded to binary64 once at the end
+(docs/contracts/metric-identity.md, "Exact conversion ratio amendment (2026-09-03)").
+"""
 
 from __future__ import annotations
 
+import math
+from fractions import Fraction
 from typing import Optional
 from uuid import UUID
 
@@ -14,7 +22,12 @@ def _unit_key(unit: Unit) -> UUID | str:
 
 
 def _as_float(value: float | int | None) -> float | None:
-    return None if value is None else float(value)
+    if value is None:
+        return None
+    numeric_value = float(value)
+    if not math.isfinite(numeric_value):
+        raise ValueError("Only finite values can be converted between units")
+    return numeric_value
 
 
 def _lineage_to_root(unit: Unit) -> list[Unit]:
@@ -36,35 +49,29 @@ def _lineage_to_root(unit: Unit) -> list[Unit]:
     return lineage
 
 
-def _assert_step_configured(unit: Unit) -> tuple[float, float]:
-    factor = _as_float(getattr(unit, "conversion_factor", None))
+def _assert_step_configured(unit: Unit) -> tuple[Fraction, Fraction]:
+    factor = unit.conversion_factor_ratio
     if factor is None or factor == 0:
         raise ValueError(f"Unit '{unit.symbol}' is missing a usable conversion_factor")
 
-    offset = _as_float(getattr(unit, "conversion_offset", None))
-    return factor, offset if offset is not None else 0.0
+    offset = unit.conversion_offset_ratio
+    return factor, offset if offset is not None else Fraction(0)
 
 
-def _to_root(value: float, unit: Unit) -> float:
+def _to_root(value: Fraction, unit: Unit) -> Fraction:
     """Walk from a derived unit to the root, applying factor+offset at each step."""
-    converted = float(value)
-    lineage = _lineage_to_root(unit)
-
-    for current in lineage[:-1]:
+    converted = value
+    for current in _lineage_to_root(unit)[:-1]:
         factor, offset = _assert_step_configured(current)
         converted = (converted * factor) + offset
-
     return converted
 
 
-def _from_root(value: float, unit: Unit) -> float:
-    converted = float(value)
-    lineage = _lineage_to_root(unit)
-
-    for current in reversed(lineage[:-1]):
+def _from_root(value: Fraction, unit: Unit) -> Fraction:
+    converted = value
+    for current in reversed(_lineage_to_root(unit)[:-1]):
         factor, offset = _assert_step_configured(current)
         converted = (converted - offset) / factor
-
     return converted
 
 
@@ -75,8 +82,8 @@ def _convert_value(value: float, from_unit: Unit, to_unit: Unit) -> float:
     if _unit_key(from_root[-1]) != _unit_key(to_root[-1]):
         raise ValueError(f"Unit '{from_unit.symbol}' is not convertible to '{to_unit.symbol}'")
 
-    root_value = _to_root(value, from_unit)
-    return _from_root(root_value, to_unit)
+    root_value = _to_root(Fraction(value), from_unit)
+    return float(_from_root(root_value, to_unit))
 
 
 def normalize_value(

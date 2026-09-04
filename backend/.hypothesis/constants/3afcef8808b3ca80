@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/db/workspace_readiness.py
+# hypothesis_version: 6.138.15
+
+['NO', 'YES', '__main__', 'alembic', 'alembic.ini', 'analysis_runs', 'audit_log_hash_chain', 'audit_logs', 'character varying', 'curation_actions', 'data_sources', 'derived_metrics', 'experiments', 'function_names', 'hash_version', 'measurements', 'public', 'runs', 'script_location', 'table_names', 'trigger_names', 'uploaded_files', 'workspace_id']

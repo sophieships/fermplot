@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/services/identity_audit.py
+# hypothesis_version: 6.138.15
+
+['display_name', 'email', 'event', 'expires_at', 'invite_accepted', 'invite_issued', 'is_active', 'password_reset', 'password_set', 'pending', 'platform_roles', 'role', 'status', 'via', 'workspace_id']

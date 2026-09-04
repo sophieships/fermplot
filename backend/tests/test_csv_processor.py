@@ -490,6 +490,40 @@ def test_parse_to_raw_preserves_source_value_text(tmp_path):
     ]
 
 
+def test_parse_to_raw_preserves_source_time_text(tmp_path):
+    path = _write_csv(
+        tmp_path,
+        "Time (h),OD 600\n0,1\n0.50,2\n1e0,3\n+2,4\n",
+    )
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is True
+    assert [record["time_raw"] for record in result["raw_records"]] == [
+        "0",
+        "0.50",
+        "1e0",
+        "+2",
+    ]
+    assert [record["time_hours"] for record in result["raw_records"]] == [0.0, 0.5, 1.0, 2.0]
+
+
+def test_parse_to_raw_preserves_source_timestamp_text(tmp_path):
+    path = _write_csv(
+        tmp_path,
+        "Timestamp,OD 600\n2025-01-01T00:00:00Z,1\n2025-01-01 01:00:00+00:00,2\n",
+    )
+
+    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+
+    assert result["success"] is True
+    assert [record["time_raw"] for record in result["raw_records"]] == [
+        "2025-01-01T00:00:00Z",
+        "2025-01-01 01:00:00+00:00",
+    ]
+    assert [record["time_hours"] for record in result["raw_records"]] == [0.0, 1.0]
+
+
 @pytest.mark.parametrize("bad_value", NON_FINITE_CELLS)
 def test_parse_to_raw_rejects_non_finite_value(tmp_path, bad_value):
     path = _write_csv(tmp_path, f"Time (h),OD 600\n0.0,0.1\n1.0,{bad_value}\n")

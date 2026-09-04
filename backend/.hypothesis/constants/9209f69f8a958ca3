@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/499033f9-91c2-409d-b253-08b4734ee865/scratchpad/wt-690/backend/app/db/load_demo_corpus.py
+# hypothesis_version: 6.138.15
+
+['--actor', '--dry-run', '--limit', '--manifest', '--progress-every', '--timezone', '--workspace', 'America/Los_Angeles', 'Loading', 'Resuming', 'Validating', '__main__', 'active', 'completed', 'corpus_fingerprint', 'corpus_name', 'failed', 'generator_revision', 'not declared', 'store_true']

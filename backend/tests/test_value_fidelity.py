@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import csv
 import json
-import math
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -13,7 +12,6 @@ import pytest
 from tests.value_fidelity_oracle import FILE_SPECS, FIXTURE_DIR, observe_file
 
 EXPECTED = json.loads((FIXTURE_DIR / "expected.json").read_text(encoding="utf-8"))["files"]
-CONVERTED_VARIABLE = "Temperature (°F)"
 
 
 def _row_key(filename: str, row: dict[str, object]) -> tuple[str, str, int]:
@@ -36,25 +34,7 @@ def _assert_rows(
     assert actual.keys() == expected.keys()
 
     for key in expected:
-        actual_row = actual[key]
-        expected_row = expected[key]
-        converted = key[1] == CONVERTED_VARIABLE and layer != "measurements_raw"
-        if not converted:
-            assert {key: actual_row} == {key: expected_row}
-            continue
-
-        actual_without_value = {k: v for k, v in actual_row.items() if k != "value_numeric"}
-        expected_without_value = {
-            k: v for k, v in expected_row.items() if k != "value_numeric"
-        }
-        assert {key: actual_without_value} == {key: expected_without_value}
-        # Numeric(15,6) quantizes the Fahrenheit factor and offset; only that
-        # conversion is compared with tolerance rather than binary64 identity.
-        assert math.isclose(
-            float(actual_row["value_numeric"]),
-            float(expected_row["value_numeric"]),
-            rel_tol=1e-12,
-        ), f"converted value mismatch at {key}: {actual_row} != {expected_row}"
+        assert {key: actual[key]} == {key: expected[key]}
 
 
 def _assert_run_data(filename: str, actual: dict[str, object]) -> None:
@@ -81,16 +61,7 @@ def _assert_run_data(filename: str, actual: dict[str, object]) -> None:
         for row_index, expected_value in enumerate(expected_variable["values"]):
             actual_value = actual_variable["values"][row_index]
             row_key = (filename, variable_name, row_index)
-            if variable_name != "temperature":
-                assert {row_key: actual_value} == {row_key: expected_value}
-                continue
-            # Numeric(15,6) quantizes the Fahrenheit factor and offset; only that
-            # conversion is compared with tolerance rather than binary64 identity.
-            assert math.isclose(
-                actual_value,
-                expected_value,
-                rel_tol=1e-12,
-            ), f"run-data value mismatch at {row_key}: {actual_value} != {expected_value}"
+            assert {row_key: actual_value} == {row_key: expected_value}
 
 
 def _assert_comparison(filename: str, actual: dict[str, object]) -> None:
@@ -124,21 +95,7 @@ def _assert_comparison(filename: str, actual: dict[str, object]) -> None:
                 key: value for key, value in expected_point.items() if key != "value"
             }
             assert {row_key: actual_without_value} == {row_key: expected_without_value}
-            if variable_name != "temperature":
-                assert {row_key: actual_point["value"]} == {
-                    row_key: expected_point["value"]
-                }
-                continue
-            # Numeric(15,6) quantizes the Fahrenheit factor and offset; only that
-            # conversion is compared with tolerance rather than binary64 identity.
-            assert math.isclose(
-                actual_point["value"],
-                expected_point["value"],
-                rel_tol=1e-12,
-            ), (
-                f"comparison value mismatch at {row_key}: "
-                f"{actual_point['value']} != {expected_point['value']}"
-            )
+            assert {row_key: actual_point["value"]} == {row_key: expected_point["value"]}
 
 
 def _assert_comparison_matches_run_data(

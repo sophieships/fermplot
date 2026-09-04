@@ -92,3 +92,13 @@ a dated amendment to this contract, `docs/contracts/run-data.md`, or
 `utf-8-sig` decoding, with no other transformation. `value_numeric` is parsed
 from that source cell text. This supersedes the pandas-formatted text that the
 value-fidelity fixture pinned on 2026-09-02.
+
+## Raw time text amendment (2026-09-03)
+
+`measurements_raw.time_raw` is the source CSV time cell text verbatim after
+`utf-8-sig` decoding, for a `Time (h)` column and for a timestamp column alike,
+with no other transformation. For a `Time (h)` column, `time_hours` is parsed
+from that source text, as `value_numeric` is parsed from `value_raw`. This
+supersedes the pandas-formatted text (`0` stored as `0.0`) that the parser wrote
+before, and the value-fidelity fixture pins `time_raw` on every raw row from
+this date.
