@@ -61,6 +61,9 @@ class FakeQuery:
     def order_by(self, *args, **kwargs):
         return self
 
+    def distinct(self, *args, **kwargs):
+        return self
+
     def offset(self, *args, **kwargs):
         return self
 
@@ -80,12 +83,19 @@ class FakeQuery:
 class FakeDB:
     """Minimal database session with model-based query dispatch."""
 
-    def __init__(self, *, query_map=None, get_map=None):
+    def __init__(self, *, query_map=None, get_map=None, column_map=None):
         self._query_map = query_map or {}
         self._get_map = get_map or {}
+        self._column_map = column_map or {}
 
     def query(self, *models):
         key = models[0] if len(models) == 1 else models
+        # A query for one column dispatches by column name. A mapped attribute cannot be a
+        # dict key here: looking any key up compares against it, and each comparison builds
+        # a SQL expression, which makes every request measurably slower.
+        column = getattr(key, "key", None) if len(models) == 1 else None
+        if column in self._column_map:
+            return self._column_map[column]
         if (
             key not in self._query_map
             and isinstance(key, tuple)
@@ -247,7 +257,9 @@ def _build_runs_db() -> FakeDB:
             Run: FakeQuery(result=run, items=[run]),
             (Measurement, MeasurementType): FakeQuery(items=measurements),
             RunEvent: FakeQuery(items=events),
-        }
+        },
+        # The run-data duplicate-time warning reads each canonical job's summary.
+        column_map={"step_details": FakeQuery(items=[])},
     )
 
 

@@ -90,6 +90,7 @@ const runDataResponse = {
   variables: [],
   downsampled: false,
   downsample_method: null,
+  warnings: [],
 };
 
 const runDetailResponse = {

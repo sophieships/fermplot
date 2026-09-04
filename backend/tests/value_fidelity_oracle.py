@@ -215,6 +215,7 @@ def _observed_rows(data_source_id: str) -> dict[str, list[dict[str, object]]]:
                     "original_unit": original_unit,
                     "original_value": row.original_value,
                     "row_index": raw.row_index,
+                    "validation_flags": row.validation_flags,
                     "value_numeric": row.value_numeric,
                     "variable": raw.column_name,
                 }

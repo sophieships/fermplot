@@ -363,6 +363,23 @@ class RunDataVariable(BaseModel):
         return self
 
 
+class RunDataDuplicateTime(BaseModel):
+    """One metric's repeated relative time and the source rows that reported it."""
+
+    metric: str
+    time_hours: float
+    row_indexes: list[int]
+
+
+class RunDataWarning(BaseModel):
+    """Run-level quality warning about the curated rows behind the response."""
+
+    code: Literal["duplicate_timestamp"]
+    message: str
+    count: int = Field(gt=0)
+    detail: list[RunDataDuplicateTime] = Field(default_factory=list)
+
+
 class RunDataResponse(BaseModel):
     """Run time-series response with global and per-variable time grids."""
 
@@ -376,6 +393,7 @@ class RunDataResponse(BaseModel):
     metadata: Optional[dict[str, Any]] = None
     downsampled: bool = False
     downsample_method: Optional[Literal["minmax"]] = None
+    warnings: list[RunDataWarning] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_variable_times(self) -> "RunDataResponse":

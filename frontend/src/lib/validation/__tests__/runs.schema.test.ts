@@ -29,6 +29,7 @@ const baseRunData = {
     },
   ],
   metadata: {},
+  warnings: [],
 };
 
 const baseComparisonResponse = {

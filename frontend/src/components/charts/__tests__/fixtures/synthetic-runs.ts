@@ -58,6 +58,7 @@ export const fourUnitRun: RunDataResponse = {
     },
   ].map(continuous),
   metadata: {},
+  warnings: [],
 };
 
 /** One unit; the first series has more than 50 non-null points, the marker cutoff. */
@@ -85,6 +86,7 @@ export const singleUnitRun: RunDataResponse = {
     },
   ].map(continuous),
   metadata: {},
+  warnings: [],
 };
 
 /** Six unit groups, one of them the no-unit key: the fifth and sixth fold into axis 4. */
@@ -140,6 +142,7 @@ export const sixUnitRun: RunDataResponse = {
     },
   ].map(continuous),
   metadata: {},
+  warnings: [],
 };
 
 export const narrowBandRun: RunDataResponse = {
@@ -159,6 +162,7 @@ export const narrowBandRun: RunDataResponse = {
     },
   ].map(continuous),
   metadata: {},
+  warnings: [],
 };
 
 export const syntheticRuns = [fourUnitRun, singleUnitRun, sixUnitRun];

@@ -819,6 +819,17 @@ class Measurement(Base):
                 "ingestion_job_id IS NOT NULL AND normalized_measurement_id IS NOT NULL"
             ),
         ),
+        # One metric cannot hold two values at one instant within one ingestion
+        # generation (docs/contracts/source-interpretation.md, "Duplicate timestamp
+        # amendment (2026-09-04)"). Relative rows carry no instant and are outside it.
+        Index(
+            "uq_measurements_generation_metric_instant",
+            "ingestion_job_id",
+            "measurement_type_id",
+            "ts_utc",
+            unique=True,
+            postgresql_where=text("ts_utc IS NOT NULL"),
+        ),
         Index("idx_measurements_metadata_gin", "metadata", postgresql_using="gin"),
         Index("idx_measurements_run_time", "run_id", text("time_hours DESC")),
         Index("idx_measurements_ts_utc", "ts_utc"),
