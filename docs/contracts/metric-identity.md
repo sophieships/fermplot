@@ -183,3 +183,45 @@ call sites to resolve metric ids per workspace before filtering measurements.
 
 The read path does not consult `is_active` or `is_reviewed`. Deactivating a
 metric therefore does not hide its data, and that behavior is deliberate.
+
+## Exact conversion ratio amendment (2026-09-03)
+
+Decided 2026-09-03 for `#690` part 2. Extends "Unit normalization" and the
+2026-08-30 unit resolution amendment; the existing decisions stay in force.
+
+`Unit.conversion_factor` and `conversion_offset` were `Numeric(15,6)` columns.
+A decimal column cannot hold 5/9 or -160/9, so every Fahrenheit conversion
+applied -17.777778 instead of -160/9: a bias of about 2e-7 °C written into every
+stored normalized value, below any instrument but systematic, and a
+representation in which exact ratios could not be expressed at all.
+
+- From revision `unit_ratios_20260903_01` a unit's factor and offset are stored
+  as reduced integer ratios: `conversion_factor_numerator /
+  conversion_factor_denominator` and `conversion_offset_numerator /
+  conversion_offset_denominator`, both `bigint`. The database enforces that the
+  numerator and denominator of a ratio are set together, that the denominator is
+  positive, that the pair is in lowest terms, and that a factor is non-zero. A
+  unit with no offset ratio has an offset of zero.
+- Conversion arithmetic is exact. The source value, a binary64, is taken as the
+  rational it exactly is; every step of the base-unit chain applies its factor
+  and offset in rational arithmetic; the result is rounded to binary64 once.
+  68 °F is exactly 20 °C, and a value converted and converted back is exactly
+  itself whenever the source value is representable in the target unit.
+- Legacy values were migrated exactly, not reinterpreted: a stored decimal `d`
+  became `d × 10^6 / 10^6` in lowest terms. A factor that was `0.555556` is
+  still 0.555556 (138889/250000), not 5/9. Making it 5/9 is a catalog edit by a
+  platform administrator, recorded like any other unit edit.
+- The units API returns the binary64 approximation as before
+  (`conversion_factor`, `conversion_offset`) and the exact text alongside
+  (`conversion_factor_exact`, `conversion_offset_exact`, e.g. `"5/9"`, `"-160/9"`,
+  `"1/1000"`). An update accepts a JSON string holding a ratio (`"5/9"`) or
+  decimal text (`"0.001"`), or a JSON number. A JSON number is interpreted as the
+  shortest decimal that round-trips to its binary64 value, so `0.1` is 1/10 and
+  never 3602879701896397/36028797018963968. A ratio whose reduced numerator or
+  denominator does not fit in `bigint` is rejected with 422.
+- The built-in catalog in `alembic/baseline/structural_rows.sql` defines 17 root
+  units and no derived unit, so it carries no ratios today. A derived unit added
+  to the built-in catalog must be added as an exact ratio.
+- The value-fidelity fixture (`docs/contracts/fixtures/value-fidelity/`) seeds
+  Fahrenheit as 5/9 and -160/9 and asserts converted values with binary64
+  identity, no tolerance.
