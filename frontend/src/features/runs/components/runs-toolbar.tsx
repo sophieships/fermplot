@@ -6,6 +6,7 @@ import {
   IconChevronDown,
   IconDownload,
   IconLayoutRows,
+  IconLoader2,
   IconSearch,
 } from '@tabler/icons-react';
 import { Button } from '@/components/ui/button';
@@ -35,6 +36,7 @@ interface RunsToolbarProps {
   density: RunsDensity;
   onDensityChange: (density: RunsDensity) => void;
   onExport: () => void;
+  exporting: boolean;
   showExport: boolean;
   addColumn?: React.ReactNode;
 }
@@ -47,6 +49,7 @@ export function RunsToolbar({
   density,
   onDensityChange,
   onExport,
+  exporting,
   showExport,
   addColumn,
 }: RunsToolbarProps) {
@@ -119,16 +122,19 @@ export function RunsToolbar({
       {addColumn}
 
       {showExport ? (
-        // The file holds the rows on screen: `GET /runs` caps `limit` at 200 and a filter can
-        // match 1,010, so widening it would be a paging loop.
         <Button
           variant="secondary"
           size="sm"
           onClick={onExport}
-          title="Exports the runs on this page, not every run these filters match."
+          disabled={exporting}
+          title="Exports every run matching the current filters to one CSV file."
         >
-          <IconDownload aria-hidden="true" className="size-4" />
-          Export CSV
+          {exporting ? (
+            <IconLoader2 aria-hidden="true" className="size-4 animate-spin" />
+          ) : (
+            <IconDownload aria-hidden="true" className="size-4" />
+          )}
+          {exporting ? 'Exporting CSV…' : 'Export CSV'}
         </Button>
       ) : null}
     </div>

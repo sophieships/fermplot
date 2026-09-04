@@ -49,6 +49,8 @@ const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.
 });
 
 const RUNS_PAGE_SIZE = 50;
+// `GET /runs` caps `limit` at 200 (`backend/app/api/endpoints/runs.py`).
+const EXPORT_PAGE_SIZE = 200;
 
 function nameList(names: readonly string[]): string {
   const shown = names.slice(0, ARCHIVE_NAMES_SHOWN);
@@ -118,6 +120,8 @@ function RunsViewContent() {
   const [error, setError] = useState<string | null>(null);
   const [groupBy, setGroupBy] = useState<GroupingOption>('none');
   const requestControllerRef = useRef<AbortController | null>(null);
+  const exportControllerRef = useRef<AbortController | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const {
     filters,
@@ -233,6 +237,8 @@ function RunsViewContent() {
     return () => requestControllerRef.current?.abort();
   }, [loadData]);
 
+  useEffect(() => () => exportControllerRef.current?.abort(), []);
+
   useEffect(() => {
     const controller = new AbortController();
     runsAPI
@@ -269,11 +275,46 @@ function RunsViewContent() {
   );
 
   const handleExport = async () => {
-    const runsToExport = selectionCount > 0 ? selectedRuns : runs;
+    if (selectionCount > 0) {
+      try {
+        await exportRuns(selectedRuns, { format: 'csv' });
+      } catch (err) {
+        logError(err);
+      }
+      return;
+    }
+
+    const controller = new AbortController();
+    exportControllerRef.current = controller;
+    setExporting(true);
     try {
-      await exportRuns(runsToExport, { format: 'csv' });
+      const exported: RunView[] = [];
+      let matched = 0;
+      do {
+        const response = await runsAPI.list(
+          { ...discoveryParams, limit: EXPORT_PAGE_SIZE, offset: exported.length },
+          { signal: controller.signal }
+        );
+        if (controller.signal.aborted) return;
+        matched = response.total;
+        exported.push(...response.runs.map(toRunView));
+        // An empty page cannot advance the offset, so stop rather than request it forever.
+        if (response.runs.length === 0) break;
+      } while (exported.length < matched);
+
+      // Partial is worse than nothing: a short file reads as the whole filter.
+      if (exported.length !== matched) {
+        throw new Error(`the server returned ${exported.length} of ${matched} matching runs`);
+      }
+      await exportRuns(exported, { format: 'csv' });
     } catch (err) {
-      logError(err);
+      if (controller.signal.aborted) return;
+      logError(err, { context: 'RunsView.exportFilter' });
+      const message = err instanceof Error ? err.message : 'Failed to export runs';
+      toast.error(`Could not export runs: ${message}`);
+    } finally {
+      exportControllerRef.current = null;
+      setExporting(false);
     }
   };
 
@@ -515,6 +556,7 @@ function RunsViewContent() {
               density={density}
               onDensityChange={setDensity}
               onExport={handleExport}
+              exporting={exporting}
               showExport={selectionCount === 0}
               addColumn={
                 <AddColumnPicker
