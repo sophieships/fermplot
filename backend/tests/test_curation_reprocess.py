@@ -22,6 +22,7 @@ from app.models.domain import (
     Measurement,
     MeasurementNormalized,
     MeasurementRaw,
+    MeasurementType,
 )
 from app.schemas.auth import Principal
 from app.services.audit_context import AuditContext
@@ -170,12 +171,19 @@ def test_reprocess_replays_quality_and_value_actions_and_keeps_audit_chain_valid
         )
         action_ids = [str(invalid_action.id), str(edit_action.id)]
         old_measurement_ids = {invalid_target.id, edit_target.id}
+        remap_action = service.remap_data_source_column(
+            payload["data_source_id"],
+            "pH",
+            ctx=_ctx(),
+            reason="The third column is a temperature probe",
+            measurement_type_code="temperature",
+        )
+        replacement_job_id = UUID(remap_action.after_state["reprocess_job"]["id"])
+        assert remap_action.after_state["reprocess_job"]["curation_replay"] == {
+            "replayed_action_ids": action_ids,
+            "orphaned_action_ids": [],
+        }
         db.commit()
-
-    replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
-    completed = _run_reprocess()
-    assert completed.id == replacement_job_id
-    assert completed.status == "completed"
 
     with SessionLocal() as db:
         replayed_invalid = _measurement_for_source_cell(
@@ -189,6 +197,12 @@ def test_reprocess_replays_quality_and_value_actions_and_keeps_audit_chain_valid
             source_id=payload["data_source_id"],
             column_name="OD 600",
             row_index=1,
+        )
+        remapped_third_column = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="pH",
+            row_index=0,
         )
         job = db.get(IngestionJob, replacement_job_id)
         replay_events = (
@@ -216,6 +230,9 @@ def test_reprocess_replays_quality_and_value_actions_and_keeps_audit_chain_valid
         assert replayed_edit.id not in old_measurement_ids
         assert replayed_invalid.quality == "bad"
         assert replayed_edit.value_numeric == 0.5
+        assert db.get(MeasurementType, remapped_third_column.measurement_type_id).code == (
+            "temperature"
+        )
         assert job.step_details["curation_replay"] == {
             "replayed_action_ids": action_ids,
             "orphaned_action_ids": [],
