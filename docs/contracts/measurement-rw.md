@@ -170,3 +170,15 @@ this section is the spec those commits must satisfy.
   converges to the replayed state with one revision increment. The
   fault-injection suite gains a barrier at that point when replay lands, and the
   ingestion-worker contract's barrier count is amended in the same change.
+
+## Empty reprocess amendment (2026-09-04)
+
+"Replay on reprocess" says a reprocess replays every non-reversed action onto the
+new generation after the canonical generation is replaced. That holds for every
+reprocess that replaces a generation, and only those: a reprocess whose staged
+generation curates no rows replaces nothing, so it replays nothing. It aborts
+before the replay lock as a coded permanent input error and the whole attempt
+rolls back, leaving the prior generation, its actions and their resolved targets
+untouched — the actions are neither replayed nor orphaned. See the "Empty
+replacement amendment (2026-09-04)" of `docs/contracts/ingestion-worker.md` for
+the codes and the rolled-back state (#706).

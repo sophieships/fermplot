@@ -282,3 +282,47 @@ addition to the four barriers recorded above, it kills a reprocess after
 The prior generation and its corrections remain canonical after the crash; the
 lease reaper's retry replaces it with one replayed generation and advances the
 run revision exactly once.
+
+## Empty replacement amendment (2026-09-04)
+
+Canonical replacement, correction replay and terminal publication happen only for
+a staged generation that holds at least one curated row. Emptiness is decided on
+that count, not on the parse or normalize counters, so every zero-row shape is
+covered: a file whose columns match no metric, a header-only file, a file whose
+values are all non-numeric, and a file whose times are all unparseable.
+
+An empty staged generation fails the attempt as a coded permanent input error
+raised before the replay lock, the canonical replacement and the run-revision
+bump. The whole science transaction rolls back with it — the staged raw,
+normalized and curated rows, the reprocess's delete of the source's unconfirmed
+metric mappings, and the step writes — and the worker commits only the failure on
+the job row. The prior generation, its corrections, its metric mappings, its
+uploaded-file record and its `data_revision` are exactly as they were, and no
+row of the failed attempt reaches the database.
+
+Two stable codes carry the cause across the rollback boundary:
+
+- `no_columns_matched_metric_catalog` — rows were parsed but none normalized. The
+  detail names the step, `rows_parsed`, `rows_normalized`, the metric catalog
+  size and the unresolved columns.
+- `no_rows_parsed` — no measurement rows were parsed at all. The detail names the
+  step, `total_rows`, `rows_parsed`, the parser's `skipped_non_numeric` and
+  `skipped_time_parsing` counters and the file's original columns.
+
+Both are deterministic input failures, so the job is `dead_letter` with
+`failure_kind = 'permanent'` and is not retried automatically.
+
+Before this, replacement and correction replay ran ahead of an empty check that
+`_complete_job` applied afterwards, so a zero-row re-upload destroyed the prior
+generation, its corrections and its `data_revision` and then failed the job
+(#706). Initial ingestion is a different case and is unchanged: it has no prior
+generation to lose. It fails a `no_columns_matched_metric_catalog` file in
+`_complete_job` rather than raising, and it still completes the other empty
+shapes with no data; #713 tracks that.
+
+The production fault-injection suite still has exactly five crash barriers. The
+case added for this rule kills an empty reprocess at the existing after-curate
+barrier — the canonical-replacement barrier is unreachable for an empty
+generation, which is the property under test — and proves the prior generation,
+its corrections and the run revision survive both the crash and the retry that
+dead-letters the empty attempt.

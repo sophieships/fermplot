@@ -26,7 +26,7 @@ from app.models.domain import (
 )
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
-from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import (
     IngestionWorker,
     enqueue_ingestion_job,
@@ -477,6 +477,105 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
                 initial_job_id=initial_job_id,
                 replacement_job_id=replacement_job_id,
             )
+    finally:
+        engine.dispose()
+
+
+def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
+    guarded_database,
+    tmp_path: Path,
+) -> None:
+    """An empty replacement aborts before the canonical-replacement barrier (#706)."""
+    csv_path = tmp_path / "empty-reprocess.csv"
+    _write_timeseries(csv_path)
+    run_id, source_id, initial_job_id, replacement_job_id = _ingest_then_enqueue_reprocess(
+        guarded_database.database_url,
+        csv_path,
+        "empty-reprocess",
+    )
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            corrected = (
+                db.query(Measurement)
+                .join(
+                    MeasurementNormalized,
+                    Measurement.normalized_measurement_id == MeasurementNormalized.id,
+                )
+                .join(
+                    MeasurementRaw,
+                    MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
+                )
+                .filter(
+                    MeasurementRaw.data_source_id == source_id,
+                    MeasurementRaw.column_name == "Glucose (g/L)",
+                    MeasurementRaw.row_index == 0,
+                )
+                .one()
+            )
+            corrected_measurement_id = corrected.id
+            CorrectionService(
+                db,
+                workspace_id=LEGACY_QUARANTINE_ID,
+            ).mark_invalid(
+                [corrected.id],
+                ctx=AuditContext(
+                    actor_name="fault-injection-test",
+                    source="test",
+                ),
+                reason="Confirmed probe fault",
+            )
+            db.commit()
+
+        # The replacement file matches no metric in the catalog, so the attempt
+        # normalizes nothing and stops short of the replacement barrier.
+        csv_path.write_text("Time (h),Zzyzx Flux (zz)\n0,1.0\n2,2.0\n")
+        process, control = _start_barrier_process(
+            _run_worker_at_pipeline_barrier,
+            (
+                guarded_database.database_url,
+                "empty-reprocess-worker",
+                "_step_curate",
+                False,
+            ),
+            expected_event="_step_curate",
+        )
+        _kill_at_barrier(process, control, guarded_database.database_url)
+
+        with Session(engine) as db:
+            assert db.get(IngestionJob, initial_job_id).status == "completed"
+            assert db.get(IngestionJob, replacement_job_id).status == "running"
+            assert _generation_counts(db, initial_job_id) == (
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+            )
+            assert db.get(Run, run_id).data_revision == 1
+
+        recovered = _recover_expired_job(
+            guarded_database.database_url,
+            replacement_job_id,
+            expected_exception=CodedIngestionInputError,
+        )
+        assert recovered.status == "dead_letter"
+        assert recovered.failure_kind == "permanent"
+        assert recovered.job_attempt == 2
+        assert recovered.error_detail["code"] == "no_columns_matched_metric_catalog"
+        assert recovered.error_detail["step"] == "normalize"
+        assert recovered.error_detail["unresolved_columns"] == ["Zzyzx Flux (zz)"]
+
+        with Session(engine) as db:
+            initial = db.get(IngestionJob, initial_job_id)
+            assert initial is not None and initial.status == "completed"
+            assert _generation_counts(db, initial_job_id) == (
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+            )
+            assert _generation_counts(db, replacement_job_id) == (0, 0, 0)
+            assert db.get(Run, run_id).data_revision == 1
+            corrected = db.get(Measurement, corrected_measurement_id)
+            assert corrected is not None and corrected.quality == "bad"
     finally:
         engine.dispose()
 

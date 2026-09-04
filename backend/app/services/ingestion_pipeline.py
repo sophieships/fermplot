@@ -66,6 +66,7 @@ from app.services.unit_conversion import normalize_value
 logger = logging.getLogger(__name__)
 
 EMPTY_NORMALIZATION_CODE = "no_columns_matched_metric_catalog"
+EMPTY_PARSE_CODE = "no_rows_parsed"
 RUN_INGESTION_INCOMPLETE_KEY = "ingestion_incomplete"
 
 
@@ -1505,6 +1506,10 @@ class IngestionPipeline:
                 data_source_id,
                 resolved_workspace_id,
             )
+            # Replacement only for a non-empty generation: an empty one would delete
+            # the prior rows, their corrections and their revision before the job
+            # fails (#706).
+            self._require_curated_generation(job)
             self._lock_data_source_for_curation_replay(data_source.id)
             replay_actions = load_replay_actions(
                 self._db,
@@ -1517,8 +1522,7 @@ class IngestionPipeline:
                 replay_actions,
                 ctx,
             )
-            if self._empty_ingestion_failure(job) is None:
-                self._publish_run_time_axis(job, data_source)
+            self._publish_run_time_axis(job, data_source)
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             job.status = "failed"
@@ -1532,6 +1536,59 @@ class IngestionPipeline:
             raise
 
         return job
+
+    def _require_curated_generation(self, job: IngestionJob) -> None:
+        """Abort a reprocess whose staged generation curated nothing.
+
+        Raising here, before the replay lock and the canonical replacement, is what
+        keeps the whole attempt atomic: the worker rolls the staged rows, the mapping
+        delete and the step writes back, so the prior generation, its corrections, its
+        mappings and its revision are exactly as they were (#706).
+
+        Raises:
+            CodedIngestionInputError: When the generation holds no curated rows.
+        """
+        curated_rows = (
+            self._db.query(Measurement)
+            .filter(Measurement.ingestion_job_id == job.id)
+            .count()
+        )
+        if curated_rows > 0:
+            return
+
+        failure = self._empty_ingestion_failure(job) or self._unparsed_ingestion_failure(job)
+        message, detail = failure
+        self._fail_step(job, detail["step"], message, code=detail["code"], context=detail)
+        raise CodedIngestionInputError(message, code=detail["code"], context=detail)
+
+    def _unparsed_ingestion_failure(
+        self,
+        job: IngestionJob,
+    ) -> tuple[str, dict[str, Any]]:
+        """Return ``(error_message, error_detail)`` for a file that yielded no rows at all."""
+        details = job.step_details or {}
+        parse = details.get("parse")
+        if not isinstance(parse, dict):
+            parse = {}
+        total_rows = int(parse.get("total_rows") or 0)
+        skipped_non_numeric = int(parse.get("skipped_non_numeric") or 0)
+        skipped_time_parsing = int(parse.get("skipped_time_parsing") or 0)
+        message = f"No measurement rows were parsed from the file; {total_rows} data rows read"
+        if skipped_non_numeric or skipped_time_parsing:
+            message += (
+                f". Skipped {skipped_non_numeric} non-numeric value(s) and "
+                f"{skipped_time_parsing} unparseable time(s)"
+            )
+        return message, {
+            "step": "parse",
+            "code": EMPTY_PARSE_CODE,
+            "message": message,
+            "total_rows": total_rows,
+            "rows_parsed": int(parse.get("rows_parsed") or 0),
+            "skipped_non_numeric": skipped_non_numeric,
+            "skipped_time_parsing": skipped_time_parsing,
+            "original_columns": parse.get("original_columns") or [],
+        }
 
     def _lock_data_source_for_curation_replay(self, data_source_id: UUID) -> None:
         """Serialize the correction snapshot with mutations of source-backed rows."""

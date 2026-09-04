@@ -810,6 +810,10 @@ class TestReprocess:
             if model is IngestionJob:
                 query.first.return_value = SimpleNamespace(step_details={})
                 return query
+            if model is Measurement:
+                # A non-empty staged generation, so reprocess reaches the replacement.
+                query.count.return_value = 1
+                return query
 
             if model is CurationAction:
                 query.all.return_value = []

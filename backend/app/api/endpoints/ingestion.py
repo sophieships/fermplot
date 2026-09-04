@@ -73,6 +73,7 @@ def _safe_error_message(job: IngestionJob) -> str | None:
         "no_columns_matched_metric_catalog": (
             "No uploaded columns matched the metric catalog."
         ),
+        "no_rows_parsed": "No measurement rows could be read from the file.",
     }
     return messages.get(
         code,
