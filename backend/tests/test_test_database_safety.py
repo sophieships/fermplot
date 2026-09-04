@@ -518,4 +518,6 @@ def test_prune_drops_the_bases_siblings_and_keeps_everything_else(guarded_databa
             config.target.database for config in siblings
         )
     finally:
-        test_database.drop_disposable_databases(base, [base.target.database])
+        test_database.drop_disposable_databases(
+            base, [config.target.database for config in [base, *siblings]]
+        )
