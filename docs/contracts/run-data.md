@@ -408,3 +408,53 @@ infinite values and times through their `not_infinite` CHECK constraints before
 the selector can receive them. The canonical infinity fixture tests the selector
 algebra outside that persisted input domain; its PostgreSQL fixture test removes
 only the value constraint in its disposable test database.
+
+## Cadence and gap semantics amendment (2026-09-03)
+
+Run-data variables and comparison series expose the sampling cadence and missing
+observation spans computed by the shared retained-measurement selector. These are
+scientific fields owned by `data_revision`; adding them does not change private,
+immutable `?rev=N` response semantics.
+
+For each filtered plottable run/public-variable series, PostgreSQL orders the
+undecimated stored rows by `time_hours ASC, measurement_id ASC`. It computes each
+interval from a row's `time_hours` minus the preceding row's `time_hours` and sets
+`median_interval_hours` to PostgreSQL's continuous median of the strictly positive
+intervals. The result is null when the series has fewer than two points or has no
+positive interval. Duplicate timestamps remain distinct stored points but do not
+contribute a zero interval to the median.
+
+A gap exists only when a positive interval is strictly greater than four times
+`median_interval_hours`. The response carries the gap on the stored point before
+that interval. `RunDataVariable.gap_after` is a boolean array aligned with `times`
+and `values`; `RunComparisonSeries.gap_after` is aligned with `points`. Both series
+types also carry their nullable `median_interval_hours`.
+
+The retained-row selector protects both stored neighbors of every gap in addition
+to the existing endpoints and bucket extrema. Protection is based on the
+undecimated filtered series, so reduction cannot turn a missing-observation span
+into an apparently continuous segment. Protected points are not interpolated or
+synthetic and may make a response exceed the requested per-series `max_points`.
+`downsampled` is true only when the final protected selection omits at least one
+plottable stored point.
+
+Clients keep `connectNulls: false`, insert a null chart datum immediately after a
+point whose aligned flag is true, and shade the interval through the next stored
+point with the muted chart token. A continuously sampled irregular series whose
+intervals do not cross the strict four-times threshold has neither a break nor a
+gap span.
+
+Hover matching never interpolates. Each series prepares one base tolerance while
+building its memoized panel specification: half `median_interval_hours`, or, when
+downsampled, the greater of that value and half the selector bucket's time width.
+The nearest observation is then found by a linear scan of the already sorted
+points. The hovered panel naturally resolves its own snapped stored timestamp;
+sibling rows independently apply their own tolerance. Outside tolerance a row
+names the nearest observation time, leaves the value blank, and suppresses its
+quality glyph.
+
+For a nearest observation with an interval on both sides, if both adjacent
+intervals exceed the prepared base tolerance, the effective tolerance is half the
+smaller adjacent interval. This local rule lets a planned dense-to-sparse assay
+schedule resolve within its sparse tail without allowing a global outage to make
+unrelated observations appear current.
