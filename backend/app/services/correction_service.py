@@ -27,6 +27,7 @@ from app.services.audit_snapshots import (
     measurement_snapshot,
 )
 from app.services.curation.actions import record_curation_action
+from app.services.curation.target_identity import measurement_target_identities
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
@@ -187,6 +188,10 @@ class CorrectionService:
                 reason=reason,
                 note=None,
                 measurements=[measurement],
+                target_identity=measurement_target_identities(
+                    self._db,
+                    [measurement],
+                ),
                 before_state=before_state,
                 after_state=after_state,
                 audit_metadata_extra={
@@ -387,6 +392,10 @@ class CorrectionService:
                 reason=reason,
                 note=None,
                 measurements=measurements,
+                target_identity=measurement_target_identities(
+                    self._db,
+                    measurements,
+                ),
                 before_state=before_state,
                 after_state=after_state,
                 selection_query=selection_query,

@@ -357,6 +357,13 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
     assert fixture.mapping.candidates_json == []
     assert fixture.mapping.is_confirmed is True
     assert action.action_type == "remap_metric"
+    assert action.target_identity == [
+        {
+            "kind": "column",
+            "data_source_id": str(fixture.mapping.data_source_id),
+            "column_name": fixture.mapping.column_name,
+        }
+    ]
     assert action.status == "applied"
     assert action.before_state["mapping"]["measurement_type_code"] == "old_metric"
     assert action.after_state["mapping"]["measurement_type_code"] == "new_metric"

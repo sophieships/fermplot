@@ -42,6 +42,7 @@ from app.services.audit_snapshots import (
     restore_mapping_state,
 )
 from app.services.curation.actions import record_curation_action
+from app.services.curation.target_identity import column_target_identity
 from app.services.curation_errors import (
     CurationNotFoundError,
     CurationValidationError,
@@ -137,6 +138,10 @@ class RemapHandler:
                     reason=reason,
                     note=None,
                     measurements=[],
+                    target_identity=column_target_identity(
+                        data_source_id=mapping.data_source_id,
+                        column_name=mapping.column_name,
+                    ),
                     before_state=before_state,
                     after_state=after_state,
                     selection_query=target.selection_query,
@@ -183,6 +188,10 @@ class RemapHandler:
                 reason=reason,
                 note=None,
                 measurements=[],
+                target_identity=column_target_identity(
+                    data_source_id=mapping.data_source_id,
+                    column_name=mapping.column_name,
+                ),
                 before_state=failed_before_state,
                 after_state=failed_after_state,
                 selection_query=target.selection_query,
