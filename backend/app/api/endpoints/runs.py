@@ -688,9 +688,9 @@ def _duplicate_time_warnings(
             Measurement.time_hours,
         )
         .having(func.count() > 1)
-        .subquery()
+        .all()
     )
-    duplicate_rows = db.query(func.coalesce(func.sum(duplicate_groups.c.row_count), 0)).scalar()
+    duplicate_rows = sum(group.row_count for group in duplicate_groups)
     if not duplicate_rows:
         return []
     return [
@@ -700,7 +700,7 @@ def _duplicate_time_warnings(
                 f"{duplicate_rows} curated rows share a time with another row of the "
                 "same metric"
             ),
-            count=int(duplicate_rows),
+            count=duplicate_rows,
         )
     ]
 

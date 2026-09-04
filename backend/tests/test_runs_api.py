@@ -838,6 +838,16 @@ class TestRunEndpointsWithMocks:
         return query
 
     @staticmethod
+    def _duplicate_warning_query(groups=()):
+        """Mock the run-data duplicate-time aggregate: one row per duplicated time."""
+        query = MagicMock()
+        query.filter.return_value = query
+        query.group_by.return_value = query
+        query.having.return_value = query
+        query.all.return_value = [SimpleNamespace(row_count=count) for count in groups]
+        return query
+
+    @staticmethod
     def _unresolved_mapping_query(rows):
         """Mock the per-run unmapped metric-mapping count aggregate."""
         query = MagicMock()
@@ -1174,7 +1184,11 @@ class TestRunEndpointsWithMocks:
 
         measurement_query = self._measurement_rows_query(measurements)
 
-        mock_db.query.side_effect = [run_query, measurement_query]
+        mock_db.query.side_effect = [
+            run_query,
+            measurement_query,
+            self._duplicate_warning_query(),
+        ]
 
         wire_response = Response()
         result = get_run_data(
@@ -1224,7 +1238,11 @@ class TestRunEndpointsWithMocks:
         ]
 
         measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [run_query, measurement_query]
+        mock_db.query.side_effect = [
+            run_query,
+            measurement_query,
+            self._duplicate_warning_query(),
+        ]
 
         wire_response = Response()
         result = get_run_data(
@@ -1272,7 +1290,11 @@ class TestRunEndpointsWithMocks:
         ]
 
         measurement_query = self._measurement_rows_query(dense_rows + sparse_rows)
-        mock_db.query.side_effect = [run_query, measurement_query]
+        mock_db.query.side_effect = [
+            run_query,
+            measurement_query,
+            self._duplicate_warning_query(),
+        ]
 
         wire_response = Response()
         result = get_run_data(
@@ -1329,7 +1351,11 @@ class TestRunEndpointsWithMocks:
         ]
 
         measurement_query = self._measurement_rows_query(filtered_measurements)
-        mock_db.query.side_effect = [run_query, measurement_query]
+        mock_db.query.side_effect = [
+            run_query,
+            measurement_query,
+            self._duplicate_warning_query(),
+        ]
 
         wire_response = Response()
         result = get_run_data(
