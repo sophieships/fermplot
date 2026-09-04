@@ -49,7 +49,6 @@ export interface ExportRunChartInput {
   runName: string;
   overlay?: RunAssayOverlay;
   events?: readonly RunEventSummary[];
-  runStartTsUtc?: string | null;
 }
 
 function slug(runName: string): string {
@@ -88,7 +87,6 @@ export function exportRunChart({
   runName,
   overlay,
   events,
-  runStartTsUtc,
 }: ExportRunChartInput): void {
   const theme = lightChartTheme();
   const container = document.createElement('div');
@@ -105,7 +103,6 @@ export function exportRunChart({
         width: EXPORT_WIDTH_PX,
         overlay,
         events,
-        runStartTsUtc,
         drawsZoomSlider: false,
       }),
       // `renderToSVGString` and `getDataURL` read the instant setOption returns; an

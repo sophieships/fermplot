@@ -480,3 +480,22 @@ reduction the break is positioned to within one bucket of the stored hole, and
 the exact hole boundaries are recovered by requesting the series undecimated.
 `downsampled` keeps its meaning: true when the response omits at least one
 plottable stored point.
+
+## Run-origin response amendment (2026-09-03)
+
+The run-data response carries `origin_ts_utc` and `origin_kind` from the same
+workspace-scoped `Run` whose `data_revision` addresses the response. Both are
+nullable and co-null. They are scientific plot inputs owned by
+`data_revision`, so they are valid in a revision-addressed immutable body.
+
+Curves use persisted `time_hours`. Absolute run events, process-phase bounds,
+and timestamp-only samples are converted to elapsed hours against
+`origin_ts_utc`, never against `run_start_ts_utc` from a separate response. A
+relative phase or sample already carries elapsed hours in that same frame. If
+the response origin is NULL, the frontend draws no absolute marker or band and
+offers no absolute-clock projection. These rules implement the run-origin
+delivery amendment in `docs/contracts/source-interpretation.md`.
+
+`RunSummary` carries the same two fields, so the comparison views place each
+run's event bands against that run's origin rather than its start boundary, and
+draw no band for a run whose origin is NULL.

@@ -1,0 +1,122 @@
+import { renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../hooks/use-cohort-metrics', () => ({
+  useCohortMetrics: () => ({
+    metrics: [{ code: 'titer', name: 'Titer', unit: 'g/L', category: null }],
+    offlineCodes: new Set<string>(),
+    loading: false,
+  }),
+}));
+
+vi.mock('../hooks/use-cohort-events', () => ({
+  useCohortEvents: () =>
+    new Map([
+      [
+        RUN_ID,
+        [
+          {
+            id: 'event-1',
+            run_id: RUN_ID,
+            event_type: 'induction',
+            event_ts_utc: '2025-01-02T00:00:00Z',
+            time_source: 'export',
+          },
+        ],
+      ],
+    ]),
+}));
+
+vi.mock('../hooks/use-comparison-data', () => ({
+  useComparisonData: () => ({
+    comparison: { ...COMPARISON, runs: [currentRun] },
+    loading: false,
+    error: null,
+    fallbackNotice: null,
+    reload: vi.fn(),
+  }),
+}));
+
+import type { RunComparisonResponse, RunSummary } from '@/lib/validation/runs.schema';
+import { useCohortPanels } from '../hooks/use-cohort-panels';
+
+const RUN_ID = 'run-a';
+
+const COMPARISON = {
+  request: { run_ids: [RUN_ID], alignment: 'relative', max_points_per_series: 2000 },
+  runs: [],
+  metrics: [
+    { variable_name: 'titer', variable_display_name: 'Titer', units: ['g/L'], run_ids: [RUN_ID] },
+  ],
+  series: [
+    {
+      run_id: RUN_ID,
+      variable_name: 'titer',
+      variable_display_name: 'Titer',
+      unit: 'g/L',
+      points: [
+        { time_hours: 0, ts_utc: null, value: 1, quality: 'good' },
+        { time_hours: 48, ts_utc: null, value: 5, quality: 'good' },
+      ],
+      point_count: 2,
+      original_point_count: 2,
+      downsampled: false,
+      median_interval_hours: 48,
+      gap_after: [false, false],
+    },
+  ],
+  alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
+  missing_series: [],
+  warnings: [],
+} as unknown as RunComparisonResponse;
+
+// The origin and the legacy start boundary deliberately disagree, so the band shows which one won.
+function runSummary(overrides: Partial<RunSummary>): RunSummary {
+  return {
+    id: RUN_ID,
+    name: 'Run A',
+    status: 'completed',
+    data_revision: 0,
+    origin_ts_utc: null,
+    origin_kind: null,
+    run_start_ts_utc: '2025-01-01T12:00:00Z',
+    run_end_ts_utc: '2025-01-04T00:00:00Z',
+    created_at: '2025-01-01T00:00:00Z',
+    ...overrides,
+  } as RunSummary;
+}
+
+let currentRun: RunSummary = runSummary({});
+
+function panelsFor(run: RunSummary) {
+  currentRun = run;
+  return renderHook(() =>
+    useCohortPanels({
+      runIds: [RUN_ID],
+      selectedMetrics: ['titer'],
+      preset: 'growth',
+      showAll: false,
+      alignment: 'inoculation',
+      units: 'warn',
+      runSlots: new Map([[RUN_ID, 0]]),
+      runCache: new Map([[RUN_ID, run]]),
+      onAlignmentFallback: vi.fn(),
+    })
+  ).result.current;
+}
+
+describe('cohort event bands', () => {
+  it('places an absolute event against the run origin, not its start boundary', () => {
+    const result = panelsFor(
+      runSummary({ origin_ts_utc: '2025-01-01T00:00:00Z', origin_kind: 'derived' })
+    );
+
+    expect(result.eventBands).toEqual([{ label: 'Induction', from: 24, to: 24 }]);
+  });
+
+  it('draws no absolute band for a run with no origin', () => {
+    const result = panelsFor(runSummary({ origin_ts_utc: null, origin_kind: null }));
+
+    expect(result.eventBands).toEqual([]);
+  });
+});

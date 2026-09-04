@@ -123,3 +123,59 @@ single in-memory read. A mismatch is rejected with
 `assay_source_checksum_mismatch` through the assay input-failure path. Summary
 metadata, including the source-facing columns, is derived from that parse and
 does not reopen the source.
+
+## Run-origin delivery amendment (2026-09-03)
+
+This amendment delivers the run-time-origin decision above with the following
+concrete persistence and transition rules.
+
+- `runs.origin_ts_utc` is the optional absolute origin and
+  `runs.origin_kind` is `declared` or `derived`; the two fields are co-null.
+- Every raw, normalized, and curated measurement carrying `ts_utc` stores
+  `time_hours = (ts_utc - origin_ts_utc) / 3600`. A derived origin is the
+  earliest timestamp candidate ever observed across the run's timestamp-shaped
+  sources. A later source keeps it; an earlier source advances it backward and
+  rebases all three layers in one transaction.
+- An operator declares an origin with `PATCH /api/runs/{run_id}` and
+  `origin_ts_utc`. The server records `origin_kind = declared`, rebases all
+  timestamp-shaped rows, audits the run update, and increments
+  `data_revision` once. A timestamp candidate never replaces a declared origin.
+  Clearing a declared origin is not supported.
+- A source containing only `Time (h)` keeps those values verbatim and stores
+  `data_sources.origin_provenance = relative_frame`. Those rows never select and
+  never move a run origin, and their `time_hours` are never rebased.
+- A `declared` origin is the physical anchor this contract's run-time-origin
+  section allows, so when a run has one, the rows of its `relative_frame` sources
+  are projected onto it: `ts_utc = origin_ts_utc + time_hours` in all three
+  layers, set-based, on declaration and at every publication. Under a `derived`
+  origin, or none, those rows keep NULL `ts_utc`. A projected instant is derived
+  from the origin rather than read from the file, so the row records
+  `time_source = 'projected'`; `measurements_raw` has no `time_source` column,
+  so the marker appears on the normalized and curated layers only. `timezone`
+  still describes how the file's own time was read, and a relative frame
+  supplies none.
+- Process phases and samples carry both an absolute instant and elapsed hours,
+  and the elapsed value is what readers plot, so a rebase restates the hours of
+  every phase and sample that has an absolute instant. A phase or sample with
+  only relative hours is already in the run's frame and is left alone.
+- A run without an origin has NULL `run_start_ts_utc` and
+  `run_end_ts_utc`. Upload and ingestion clocks have no path into those fields.
+  A run with an origin uses that same instant as its persisted start boundary;
+  its end is the latest absolute measurement timestamp, or the origin when no
+  absolute measurement exists.
+- Initial ingestion and reprocess both read the persisted origin before parsing.
+  Parsing is read-only with respect to the run: new rows get their `time_hours`
+  against `min(persisted origin, this file's earliest timestamp)` and nothing is
+  written to the run. The origin advances, and existing rows are rebased, only in
+  the publication step, after the new generation is canonical and only on the
+  success path, so an attempt that ends up failed leaves the origin, every
+  `time_hours` and `data_revision` exactly as it found them. The job audit
+  snapshot records the origin used and whether this attempt moved it.
+  Publication remains the transaction owner and increments the run revision
+  exactly once for the whole scientific mutation.
+- The `0011_run_origin` revision performs the one-time transition. Runs whose
+  absolute times appear only on curated rows are corpus runs placed by their
+  manifest and take `origin_kind = declared`; runs with timestamp rows and no
+  `run_start_ts_utc` are initialized at `min(ts_utc) - min(time_hours)`; every
+  run it touches has its boundaries restated and its `data_revision` incremented
+  once. The downgrade drops the columns and restores nothing.

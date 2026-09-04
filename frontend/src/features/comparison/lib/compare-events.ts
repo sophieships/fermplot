@@ -9,8 +9,8 @@ export interface CohortRunEvents {
   runId: string;
   events: readonly RunEventSummary[];
   /**
-   * Epoch ms of this run's t = 0: the anchor event's timestamp, else the run's start (the
-   * same fallback the response's points took). Null contributes no events.
+   * Epoch ms of this run's t = 0: the anchor event's timestamp, else the run's persisted
+   * origin (the same frame the response's points are in). Null contributes no events.
    */
   originMs: number | null;
 }

@@ -29,7 +29,7 @@ const helper = createColumnHelper<typeof features, CohortTableRow>();
 interface CohortTableSheetProps {
   panel: CohortPanel | null;
   xMode: RunTimeAxisMode;
-  runStartMs: number | null;
+  clockOriginMs: number | null;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -50,7 +50,7 @@ export function cohortTableRows(panel: CohortPanel): CohortTableRow[] {
 export function CohortTableSheet({
   panel,
   xMode,
-  runStartMs,
+  clockOriginMs,
   onOpenChange,
 }: CohortTableSheetProps) {
   const all = useMemo(() => (panel ? cohortTableRows(panel) : []), [panel]);
@@ -64,8 +64,8 @@ export function CohortTableSheet({
           id: 't',
           header: () => <span className="font-mono">{xMode === 'clock' ? 'time' : 't h'}</span>,
           cell: ({ getValue }) =>
-            xMode === 'clock' && runStartMs !== null
-              ? clockLabel(getValue(), runStartMs)
+            xMode === 'clock' && clockOriginMs !== null
+              ? clockLabel(getValue(), clockOriginMs)
               : getValue().toFixed(1),
         }),
         ...(panel?.series ?? []).map((entry) =>
@@ -79,7 +79,7 @@ export function CohortTableSheet({
           })
         ),
       ]),
-    [panel, xMode, runStartMs]
+    [panel, xMode, clockOriginMs]
   );
 
   const table = useTable({ features, columns, data: rows });

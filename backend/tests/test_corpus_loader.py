@@ -721,6 +721,9 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
         assert result.created == 1, result.errors
         run = db.query(Run).one()
         assert run.run_start_ts_utc is not None
+        assert run.origin_ts_utc == run.run_start_ts_utc
+        assert run.origin_kind == "declared"
+        assert db.query(DataSource).one().origin_provenance == "relative_frame"
         assert run.run_end_ts_utc is not None
         assert run.run_end_ts_utc <= datetime.now(timezone.utc)
 
@@ -730,6 +733,7 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
             assert measurement.ts_utc == run.run_start_ts_utc + timedelta(
                 hours=measurement.time_hours
             )
+            assert measurement.time_source == "projected"
 
         events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
         assert len(events) == len(entry["events"])

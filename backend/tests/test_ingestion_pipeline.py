@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pandas as pd
@@ -609,12 +609,9 @@ class TestStepCurate:
         )
 
         batches, patcher = _capture_bulk_inserts()
-        with patcher, patch(
-            "app.services.ingestion_pipeline.refresh_run_temporal_boundaries"
-        ) as refresh_boundaries:
+        with patcher:
             pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
 
-        refresh_boundaries.assert_called_once_with(db, run, log=ANY)
         curated_batch = batches[-1]
         assert curated_batch[0].file_id == uploaded_file_id
         assert curated_batch[0].run_id == str(run_id)
@@ -679,7 +676,7 @@ class TestStepCurate:
         )
 
         batches, patcher = _capture_bulk_inserts()
-        with patcher, patch("app.services.ingestion_pipeline.refresh_run_temporal_boundaries"):
+        with patcher:
             pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
 
         curated_batch = batches[-1]

@@ -297,7 +297,7 @@ export default function CompareView() {
               panels={panels}
               xDomain={xDomain}
               xMode={axisMode}
-              runStartMs={axisMode === 'clock' ? 0 : null}
+              clockOriginMs={axisMode === 'clock' ? 0 : null}
               eventBands={eventBands}
               slotColor={slotColor}
             />
@@ -307,7 +307,7 @@ export default function CompareView() {
               groupId="compare-cohort"
               xDomain={xDomain}
               xMode={axisMode}
-              runStartMs={axisMode === 'clock' ? 0 : null}
+              clockOriginMs={axisMode === 'clock' ? 0 : null}
               eventBands={eventBands}
               units={units}
               slotColor={slotColor}
@@ -356,7 +356,7 @@ export default function CompareView() {
         <CohortTableSheet
           panel={tableCode === null ? null : (panels.find((p) => p.code === tableCode) ?? null)}
           xMode={axisMode}
-          runStartMs={axisMode === 'clock' ? 0 : null}
+          clockOriginMs={axisMode === 'clock' ? 0 : null}
           onOpenChange={(open) => !open && setTableCode(null)}
         />
       </div>

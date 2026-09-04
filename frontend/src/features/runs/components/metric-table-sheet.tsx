@@ -29,7 +29,7 @@ const helper = createColumnHelper<typeof features, MetricTableRow>();
 
 interface MetricTableSheetProps {
   panel: MetricPanelSpec | null;
-  runStartMs: number | null;
+  clockOriginMs: number | null;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -44,7 +44,7 @@ function tableRows(panel: MetricPanelSpec): MetricTableRow[] {
   }));
 }
 
-export function MetricTableSheet({ panel, runStartMs, onOpenChange }: MetricTableSheetProps) {
+export function MetricTableSheet({ panel, clockOriginMs, onOpenChange }: MetricTableSheetProps) {
   const rows = useMemo(() => (panel ? tableRows(panel).slice(0, MAX_TABLE_ROWS) : []), [panel]);
   const total = panel ? tableRows(panel).length : 0;
   const unit = formatUnitSymbol(panel?.unit ?? null);
@@ -60,12 +60,12 @@ export function MetricTableSheet({ panel, runStartMs, onOpenChange }: MetricTabl
         header: () => <span className="font-mono">t h</span>,
         cell: ({ getValue }) => getValue().toFixed(1),
       }),
-      ...(runStartMs !== null
+      ...(clockOriginMs !== null
         ? [
             helper.accessor('hours', {
               id: 'clock',
               header: 'Clock time',
-              cell: ({ getValue }) => clockLabel(getValue(), runStartMs),
+              cell: ({ getValue }) => clockLabel(getValue(), clockOriginMs),
             }),
           ]
         : []),
@@ -101,7 +101,7 @@ export function MetricTableSheet({ panel, runStartMs, onOpenChange }: MetricTabl
           ]
         : []),
       ]),
-    [panel?.name, unit, runStartMs, showQuality]
+    [panel?.name, unit, clockOriginMs, showQuality]
   );
 
   const table = useTable({ features, columns, data: rows });

@@ -51,7 +51,6 @@ interface DataTabProps {
   runId: string;
   dataRevision: DataRevision;
   events?: readonly RunEventSummary[];
-  runStartTsUtc?: string | null;
   onDataRevisionObserved?: (dataRevision: DataRevision) => void;
 }
 
@@ -59,7 +58,6 @@ export function DataTab({
   runId,
   dataRevision,
   events,
-  runStartTsUtc,
   onDataRevisionObserved,
 }: DataTabProps) {
   const theme = useChartTheme();
@@ -143,16 +141,16 @@ export function DataTab({
     [selectedCodes, metrics]
   );
 
-  const assayPoints = useMemo(
-    () => assayPointsByMetric(overlay.results, overlay.samples),
-    [overlay.results, overlay.samples]
-  );
-
-  const runStartMs = useMemo(() => {
-    if (!runStartTsUtc) return null;
-    const parsed = Date.parse(runStartTsUtc);
+  const originMs = useMemo(() => {
+    if (!data?.origin_ts_utc) return null;
+    const parsed = Date.parse(data.origin_ts_utc);
     return Number.isFinite(parsed) ? parsed : null;
-  }, [runStartTsUtc]);
+  }, [data?.origin_ts_utc]);
+
+  const assayPoints = useMemo(
+    () => assayPointsByMetric(overlay.results, overlay.samples, originMs),
+    [overlay.results, overlay.samples, originMs]
+  );
 
   const slotColor = useCallback(
     (slot: number) => theme.series[slot % theme.series.length],
@@ -160,11 +158,11 @@ export function DataTab({
   );
 
   const markers = useMemo(
-    () => (data ? runEventMarkers(data, events, runStartTsUtc) : []),
-    [data, events, runStartTsUtc]
+    () => (data ? runEventMarkers(data, events) : []),
+    [data, events]
   );
 
-  const band = useMemo(() => productionBand(phases, runStartMs), [phases, runStartMs]);
+  const band = useMemo(() => productionBand(phases, originMs), [phases, originMs]);
 
   // Memoised: a fresh tuple each render would rebuild every ECharts option under the cursor.
   const domain = useMemo(
@@ -224,7 +222,7 @@ export function DataTab({
             productionBand: band,
             xDomain: domain,
             xMode: plot.xMode,
-            runStartMs,
+            clockOriginMs: originMs,
             slot,
           },
         });
@@ -238,7 +236,7 @@ export function DataTab({
         );
       }
     },
-    [panels, data, domain, runId, markers, band, plot.xMode, runStartMs]
+    [panels, data, domain, runId, markers, band, plot.xMode, originMs]
   );
 
   if (loading) return <DataTabSkeleton />;
@@ -318,7 +316,7 @@ export function DataTab({
           onShowAllChange={plot.setShowAll}
           xMode={plot.xMode}
           onXModeChange={plot.setXMode}
-          clockAvailable={runStartMs !== null}
+          clockAvailable={originMs !== null}
           layoutMode={plot.layoutMode}
           onLayoutModeChange={plot.setLayoutMode}
         />
@@ -357,7 +355,6 @@ export function DataTab({
             assayResults={overlay.results}
             samples={overlay.samples}
             events={events}
-            runStartTsUtc={runStartTsUtc}
             slotColor={slotColor}
             onZoomChange={setVisibleWindow}
           />
@@ -367,7 +364,7 @@ export function DataTab({
             groupId={`run-panels-${runId}`}
             xDomain={domain}
             xMode={plot.xMode}
-            runStartMs={runStartMs}
+            clockOriginMs={originMs}
             events={markers}
             productionBand={band}
             slotColor={slotColor}
@@ -411,7 +408,7 @@ export function DataTab({
         )}
         <MetricTableSheet
           panel={tableSlot === null ? null : (panels[tableSlot] ?? null)}
-          runStartMs={runStartMs}
+          clockOriginMs={originMs}
           onOpenChange={(open) => !open && setTableSlot(null)}
         />
       </div>

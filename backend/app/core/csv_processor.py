@@ -5,7 +5,8 @@ import logging
 import math
 import re
 from collections import defaultdict
-from typing import Any, Optional
+from datetime import datetime
+from typing import Any, Literal, Optional
 
 import pandas as pd
 from sqlalchemy.exc import IntegrityError
@@ -117,11 +118,15 @@ class CSVProcessor:
         *,
         allow_metric_creation: bool = True,
         interpretation: SourceInterpretation | None = None,
+        origin_ts_utc: datetime | None = None,
+        origin_kind: Literal["declared", "derived"] | None = None,
     ):
         self.db = db
         self.require_db = require_db
         self.allow_metric_creation = allow_metric_creation
         self.interpretation = interpretation or current_interpretation("timeseries", None)
+        self.origin_ts_utc = origin_ts_utc
+        self.origin_kind = origin_kind
         self.resolver = MetricResolver(db) if db else None
         # pandas suffixes duplicate headers with ".1", ".2"; both patterns accept that.
         self.time_hours_pattern = re.compile(
@@ -142,7 +147,7 @@ class CSVProcessor:
             all_measurements = []
             unified_time_points: set[float] = set()
             all_measurements_raw: list[dict[str, Any]] = []
-            global_ts_base = None
+            global_ts_base = self.origin_ts_utc
 
             resolution_cache: dict[str, tuple[str, str, list[str] | None]] = {}
             resolution_status: dict[str, Any] = {
@@ -231,7 +236,9 @@ class CSVProcessor:
                                 column_name=str(df.columns[time_col_idx]),
                             )
                             ts_py = parsed_ts.utc
-                            if (global_ts_base is None) or (ts_py < global_ts_base):
+                            if self.origin_kind != "declared" and (
+                                global_ts_base is None or ts_py < global_ts_base
+                            ):
                                 global_ts_base = ts_py
                             all_measurements_raw.append(
                                 {
@@ -274,6 +281,15 @@ class CSVProcessor:
                 "unified_time_points": len(unified_time),
                 "skipped_non_numeric": skipped_non_numeric,
                 "skipped_time_parsing": skipped_time_parsing,
+                "origin_candidate_ts_utc": min(
+                    (
+                        measurement["ts_utc"]
+                        for measurement in all_measurements_raw
+                        if measurement["kind"] == "timestamp"
+                    ),
+                    default=None,
+                ),
+                "origin_ts_utc": global_ts_base,
             }
 
             return {
@@ -343,7 +359,7 @@ class CSVProcessor:
             raw_records: list[dict[str, Any]] = []
             timestamp_records: list[dict[str, Any]] = []
             variable_summaries: dict[str, dict[str, Any]] = {}
-            global_ts_base = None
+            global_ts_base = self.origin_ts_utc
             skipped_non_numeric = 0
             skipped_time_parsing = 0
 
@@ -412,7 +428,9 @@ class CSVProcessor:
                                 column_name=str(df.columns[time_col_idx]),
                             )
                             ts_py = parsed_ts.utc
-                            if global_ts_base is None or ts_py < global_ts_base:
+                            if self.origin_kind != "declared" and (
+                                global_ts_base is None or ts_py < global_ts_base
+                            ):
                                 global_ts_base = ts_py
                             record["time_raw"] = time_text
                             record["ts_utc"] = ts_py
@@ -442,6 +460,12 @@ class CSVProcessor:
                 "variables": list(variable_summaries.values()),
                 "skipped_non_numeric": skipped_non_numeric,
                 "skipped_time_parsing": skipped_time_parsing,
+                "origin_provenance": self._origin_provenance(time_groups),
+                "origin_candidate_ts_utc": min(
+                    (record["ts_utc"] for record in timestamp_records),
+                    default=None,
+                ),
+                "origin_ts_utc": global_ts_base,
             }
 
             return {
@@ -534,6 +558,12 @@ class CSVProcessor:
                 time_groups[current_time_col]["variables"].append(i)
 
         return time_groups
+
+    @staticmethod
+    def _origin_provenance(time_groups: dict[int, dict[str, Any]]) -> str | None:
+        """Identify a source whose usable time columns are all relative-only."""
+        kinds = {group["kind"] for group in time_groups.values()}
+        return "relative_frame" if kinds == {"hours"} else None
 
     def _extract_unit(self, column_name: str) -> Optional[str]:
         """Extract unit symbol from parentheses in column header."""

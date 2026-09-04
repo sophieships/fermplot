@@ -1,8 +1,7 @@
 #!/usr/bin/env python
-"""Backfill missing run temporal boundaries from persisted measurements.
+"""Backfill missing run temporal boundaries from persisted origins.
 
-Absolute ``ts_utc`` is used first, then the earliest upload timestamp plus ``time_hours``;
-runs with no usable measurements stay NULL.
+Runs without an absolute origin stay NULL.
 Usage: python scripts/backfill_temporal_boundaries.py [--dry-run]
 """
 
@@ -60,33 +59,33 @@ def backfill_run_temporal_boundaries(
     dry_run: bool = False,
 ) -> bool:
     """Derive and optionally persist temporal boundaries for one run."""
+    previous = (run.run_start_ts_utc, run.run_end_ts_utc)
     result = refresh_run_temporal_boundaries(
         session,
         run,
-        overwrite_existing=False,
         dry_run=dry_run,
         log=logger,
     )
-    if result is None or result.start_ts_utc is None or result.end_ts_utc is None:
+    if result.start_ts_utc is None or result.end_ts_utc is None:
+        return False
+    if previous == (result.start_ts_utc, result.end_ts_utc):
         return False
 
     if dry_run:
         logger.info(
-            "Run %s would be updated: start=%s end=%s source=%s",
+            "Run %s would be updated: start=%s end=%s",
             run.id,
             result.start_ts_utc.isoformat(),
             result.end_ts_utc.isoformat(),
-            result.source,
         )
         return True
 
     session.flush()
     logger.info(
-        "Run %s updated: start=%s end=%s source=%s",
+        "Run %s updated: start=%s end=%s",
         run.id,
         result.start_ts_utc.isoformat(),
         result.end_ts_utc.isoformat(),
-        result.source,
     )
     return True
 

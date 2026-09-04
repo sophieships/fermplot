@@ -60,7 +60,7 @@ export interface CompareOverlayInput {
   panels: readonly CohortPanel[];
   xDomain: [number, number];
   xMode: 'relative' | 'clock';
-  runStartMs: number | null;
+  clockOriginMs: number | null;
   eventBands: readonly MetricPanelEventBand[];
   theme: ChartTheme;
 }
@@ -224,7 +224,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
         ...labelStyle,
         hideOverlap: true,
         showMaxLabel: false,
-        formatter: (value: number) => panelXAxisLabel(value, input.xMode, input.runStartMs),
+        formatter: (value: number) => panelXAxisLabel(value, input.xMode, input.clockOriginMs),
       },
       axisPointer: {
         show: true,
@@ -239,7 +239,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
           fontSize: LABEL_SIZE_PX,
           padding: [2, 4],
           formatter: ({ value }: { value: string | number | Date }) =>
-            `${panelXAxisLabel(Number(value), input.xMode, input.runStartMs)}${
+            `${panelXAxisLabel(Number(value), input.xMode, input.clockOriginMs)}${
               input.xMode === 'relative' ? ' h' : ''
             }`,
         },

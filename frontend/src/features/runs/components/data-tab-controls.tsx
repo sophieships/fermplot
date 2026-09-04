@@ -118,7 +118,7 @@ export function DataTabControls({
           className={SEGMENTED_ITEM_CLASS}
           disabled={!clockAvailable}
           title={
-            clockAvailable ? undefined : 'This run has no start timestamp to convert against.'
+            clockAvailable ? undefined : 'This run has no absolute origin to convert against.'
           }
         >
           Clock time

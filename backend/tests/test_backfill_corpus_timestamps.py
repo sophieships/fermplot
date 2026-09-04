@@ -25,11 +25,17 @@ from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
     CorpusLoad,
+    DataSource,
+    DataSourceOriginProvenance,
+    IngestionJob,
     Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
     MeasurementType,
     ProcessPhase,
     Run,
     RunEvent,
+    Sample,
     Workspace,
 )
 
@@ -79,6 +85,8 @@ def _stale_corpus_run(
         name=name,
         status="completed",
         timezone="America/Los_Angeles",
+        origin_ts_utc=RUN_START,
+        origin_kind="declared",
         run_start_ts_utc=RUN_START,
         run_end_ts_utc=RUN_START + timedelta(hours=duration_h),
         run_metadata={"corpus_run_key": corpus_run_key} if corpus else {"synthetic": True},
@@ -87,18 +95,7 @@ def _stale_corpus_run(
     db.flush()
 
     metric = db.query(MeasurementType).filter(MeasurementType.code == "ph").one()
-    for index in range(4):
-        db.add(
-            Measurement(
-                workspace_id=workspace.id,
-                run_id=run.id,
-                measurement_type_id=metric.id,
-                time_hours=index * duration_h / 3,
-                ts_utc=None,
-                value_numeric=7.0,
-                quality="good",
-            )
-        )
+    _relative_frame_measurements(db, workspace, run, metric, duration_h)
     for event_type, time_hours in (
         ("inoculation", 0.0),
         ("feed_start", feed_start_h),
@@ -114,6 +111,14 @@ def _stale_corpus_run(
                 description=f"Synthetic {event_type}",
             )
         )
+    db.add(
+        Sample(
+            run_id=run.id,
+            sample_code="S1",
+            sample_time_hours=feed_start_h,
+            sample_ts_utc=STALE_EPOCH + timedelta(hours=feed_start_h),
+        )
+    )
     for phase_type, start_h, end_h in (
         ("batch", 0.0, feed_start_h),
         ("feed", feed_start_h, feed_start_h),
@@ -130,6 +135,64 @@ def _stale_corpus_run(
         )
     db.commit()
     return run
+
+
+def _relative_frame_measurements(
+    db: Session,
+    workspace: Workspace,
+    run: Run,
+    metric: MeasurementType,
+    duration_h: float,
+) -> None:
+    """Give the run the lineage a corpus load leaves: a relative-frame source in three layers."""
+    source = DataSource(
+        workspace_id=workspace.id,
+        run_id=run.id,
+        source_type="csv_upload",
+        source_name=run.name,
+        origin_provenance=DataSourceOriginProvenance.RELATIVE_FRAME,
+    )
+    db.add(source)
+    db.flush()
+    job = IngestionJob(data_source_id=source.id, status="completed")
+    db.add(job)
+    db.flush()
+    for index in range(4):
+        time_hours = index * duration_h / 3
+        raw = MeasurementRaw(
+            job_id=job.id,
+            data_source_id=source.id,
+            row_index=index,
+            column_name="pH",
+            time_hours=time_hours,
+            value_raw="7.0",
+            value_numeric=7.0,
+        )
+        db.add(raw)
+        db.flush()
+        normalized = MeasurementNormalized(
+            raw_measurement_id=raw.id,
+            job_id=job.id,
+            data_source_id=source.id,
+            measurement_type_id=metric.id,
+            time_hours=time_hours,
+            value_numeric=7.0,
+        )
+        db.add(normalized)
+        db.flush()
+        db.add(
+            Measurement(
+                workspace_id=workspace.id,
+                run_id=run.id,
+                measurement_type_id=metric.id,
+                time_hours=time_hours,
+                ts_utc=None,
+                value_numeric=7.0,
+                quality="good",
+                normalized_measurement_id=normalized.id,
+                ingestion_job_id=job.id,
+            )
+        )
 
 
 def _corpus_manifest(tmp_path: Path, specs=REBASE_SPECS, *, corpus_name: str = CORPUS_NAME) -> Path:
@@ -287,10 +350,10 @@ def test_backfill_anchors_every_timestamp_to_the_run_start(requires_postgres):
         db.expire_all()
         assert db.get(Run, run.id).data_revision == 1
         measurements = db.query(Measurement).filter(Measurement.run_id == run.id).all()
+        assert db.get(Run, run.id).origin_ts_utc == RUN_START
         for measurement in measurements:
             assert measurement.ts_utc == RUN_START + timedelta(hours=measurement.time_hours)
-            assert measurement.time_source == "synthetic"
-            assert measurement.timezone == run.timezone
+            assert measurement.time_source == "projected"
 
         events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
         by_type = {event.event_type: event.event_ts_utc for event in events}
@@ -379,7 +442,7 @@ def test_rebased_starts_match_the_loader_timeline(requires_postgres, tmp_path):
         entries = read_manifest(manifest_path)
         timeline = corpus_timeline(entries, LOAD_ANCHOR)
         assert result.timeline_epoch == timeline.epoch
-        assert result.starts_rebased == len(REBASE_SPECS)
+        assert result.origins_declared == len(REBASE_SPECS)
         runs = _by_key(db, workspace)
         for entry in entries:
             run = runs[entry["corpus_run_key"]]
@@ -414,6 +477,49 @@ def test_rebase_restates_the_whole_run_from_its_new_start(requires_postgres, tmp
         assert by_type["harvest"] == start + timedelta(hours=DURATION_H)
         assert _phases(db, run)["batch"].start_ts_utc == start
         assert run.run_end_ts_utc == start + timedelta(hours=DURATION_H)
+    finally:
+        db.close()
+
+
+@pytest.mark.integration
+def test_rebase_leaves_every_row_in_the_declared_origin_frame(requires_postgres, tmp_path):
+    """The documented repair moves the origin, not just the boundary (#633 rework 3)."""
+    db = _session()
+    try:
+        workspace = _workspace(db)
+        manifest_path = _corpus_manifest(tmp_path / "corpus")
+        _ledger(db, workspace, manifest_path)
+        _corpus_runs_at_load_time(db, workspace)
+
+        backfill_workspace_corpus_timestamps(
+            db,
+            workspace_slug=workspace.slug,
+            manifest_path=manifest_path,
+        )
+
+        for run in _by_key(db, workspace).values():
+            assert run.origin_kind == "declared"
+            assert run.origin_ts_utc == run.run_start_ts_utc
+            rows = db.query(Measurement).filter(Measurement.run_id == run.id).all()
+            assert rows
+            for measurement in rows:
+                elapsed = (measurement.ts_utc - run.origin_ts_utc).total_seconds() / 3600
+                assert elapsed == pytest.approx(measurement.time_hours)
+            for phase in _phases(db, run).values():
+                start = (phase.start_ts_utc - run.origin_ts_utc).total_seconds() / 3600
+                end = (phase.end_ts_utc - run.origin_ts_utc).total_seconds() / 3600
+                assert start == pytest.approx(phase.start_time_hours)
+                assert end == pytest.approx(phase.end_time_hours)
+            samples = db.query(Sample).filter(Sample.run_id == run.id).all()
+            assert samples
+            for sample in samples:
+                elapsed = (sample.sample_ts_utc - run.origin_ts_utc).total_seconds() / 3600
+                assert elapsed == pytest.approx(sample.sample_time_hours)
+            events = {
+                event.event_type: event.event_ts_utc
+                for event in db.query(RunEvent).filter(RunEvent.run_id == run.id)
+            }
+            assert events["inoculation"] == run.origin_ts_utc
     finally:
         db.close()
 
@@ -473,7 +579,7 @@ def test_rebase_dry_run_previews_the_real_run_without_writing(requires_postgres,
         )
 
         assert preview.timeline_epoch == written.timeline_epoch
-        assert preview.starts_rebased == written.starts_rebased
+        assert preview.origins_declared == written.origins_declared
         assert preview.measurements == written.measurements
         assert preview.events == written.events
         assert preview.phases == written.phases
@@ -506,7 +612,7 @@ def test_second_rebase_writes_nothing(requires_postgres, tmp_path):
         assert first.outcomes != ()
         assert repeat.corpus_runs == len(REBASE_SPECS)
         assert repeat.outcomes == ()
-        assert repeat.starts_rebased == 0
+        assert repeat.origins_declared == 0
         assert {key: run.run_start_ts_utc for key, run in _by_key(db, workspace).items()} == starts
     finally:
         db.close()
@@ -586,7 +692,7 @@ def test_without_the_manifest_the_sweep_leaves_starts_alone(requires_postgres, t
         result = backfill_workspace_corpus_timestamps(db, workspace_slug=workspace.slug)
 
         assert result.timeline_epoch is None
-        assert result.starts_rebased == 0
+        assert result.origins_declared == 0
         for run in _by_key(db, workspace).values():
             assert run.run_start_ts_utc == RUN_START
     finally:

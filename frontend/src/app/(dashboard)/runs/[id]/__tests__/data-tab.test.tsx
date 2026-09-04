@@ -160,6 +160,8 @@ function runData(overrides: Record<string, unknown> = {}) {
   return {
     run_id: RUN_ID,
     run_name: 'run_1001_clean',
+    origin_ts_utc: null,
+    origin_kind: null,
     unified_time: [0, 6, 12],
     variables: variables.map((entry) => ({ ...entry })),
     ...overrides,
@@ -513,7 +515,10 @@ describe('DataTab controls', () => {
 
   it('hands the panels the x mode named in the URL', async () => {
     state.search = 'x=clock';
-    renderTab({ runStartTsUtc: '2026-08-17T02:00:00Z' });
+    vi.mocked(runsAPI.getData).mockResolvedValue(
+      runData({ origin_ts_utc: '2026-08-17T02:00:00Z', origin_kind: 'declared' }) as never
+    );
+    renderTab();
 
     const panel = await screen.findByTestId('metric-panel');
     expect(panel).toHaveAttribute('data-x-mode', 'clock');

@@ -25,6 +25,7 @@ from app.models.domain import (
     AuditAction,
     CurationAction,
     DataSource,
+    DataSourceOriginProvenance,
     IngestionJob,
     Measurement,
     MeasurementNormalized,
@@ -50,7 +51,7 @@ from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine
-from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
+from app.services.run_temporal_boundaries import publish_run_time_frame
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.source_kinds import AssayReprocessUnsupportedError, is_assay_source
 from app.services.unit_conversion import normalize_value
@@ -160,6 +161,8 @@ class IngestionPipeline:
                 data_source_id,
                 resolved_workspace_id,
             )
+            if self._empty_ingestion_failure(job) is None:
+                self._publish_run_time_axis(job, data_source)
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             job.status = "failed"
@@ -733,10 +736,18 @@ class IngestionPipeline:
         job.current_step = step
         self._db.flush()
 
+        data_source = self._db.get(DataSource, data_source_id)
+        if data_source is None:
+            raise ValueError(f"DataSource {data_source_id} not found")
+        run = self._db.get(Run, data_source.run_id)
+        if run is None:
+            raise ValueError(f"Run {data_source.run_id} not found")
         processor = CSVProcessor(
             db=self._db,
             require_db=False,
             interpretation=interpretation,
+            origin_ts_utc=run.origin_ts_utc,
+            origin_kind=run.origin_kind,
         )
         result = processor.parse_to_raw(file_path)
 
@@ -780,6 +791,11 @@ class IngestionPipeline:
             )
 
         insert_models_in_batches(self._db, raw_batch)
+        provenance = result["metadata"].get("origin_provenance")
+        if provenance is not None:
+            data_source.origin_provenance = DataSourceOriginProvenance(provenance)
+
+        variables = result["metadata"].get("variables", [])
         self._record_step(
             job,
             step,
@@ -788,9 +804,21 @@ class IngestionPipeline:
                 "rows_parsed": len(raw_records),
                 "total_rows": result["metadata"].get("total_rows", 0),
                 "original_columns": result["metadata"].get("original_columns", []),
-                "variables": result["metadata"].get("variables", []),
+                "variables": variables,
                 "skipped_non_numeric": result["metadata"].get("skipped_non_numeric", 0),
                 "skipped_time_parsing": result["metadata"].get("skipped_time_parsing", 0),
+                "origin_provenance": provenance,
+                "origin_ts_utc": (
+                    result["metadata"]["origin_ts_utc"].isoformat()
+                    if result["metadata"].get("origin_ts_utc") is not None
+                    else None
+                ),
+                "origin_candidate_ts_utc": (
+                    result["metadata"]["origin_candidate_ts_utc"].isoformat()
+                    if result["metadata"].get("origin_candidate_ts_utc") is not None
+                    else None
+                ),
+                "origin_rebased": False,
             },
         )
 
@@ -1133,15 +1161,6 @@ class IngestionPipeline:
 
         curated_count = len(curated_batch)
         insert_models_in_batches(self._db, curated_batch)
-        run = self._db.get(Run, run_id)
-        if run is None:
-            logger.error(
-                "Run %s not found after curation; skipping temporal boundary update",
-                run_id,
-            )
-        else:
-            refresh_run_temporal_boundaries(self._db, run, log=logger)
-            self._db.flush()
         self._record_step(job, step, t0, {"rows_curated": curated_count})
 
     def _step_assay_ingest(
@@ -1399,6 +1418,8 @@ class IngestionPipeline:
                 replay_actions,
                 ctx,
             )
+            if self._empty_ingestion_failure(job) is None:
+                self._publish_run_time_axis(job, data_source)
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             job.status = "failed"
@@ -1496,9 +1517,39 @@ class IngestionPipeline:
             },
             synchronize_session=False,
         )
-        run = self._db.get(Run, data_source.run_id)
-        if run is not None:
-            refresh_run_temporal_boundaries(self._db, run, log=logger)
+        self._db.flush()
+
+    def _publish_run_time_axis(
+        self,
+        job: IngestionJob,
+        data_source: DataSource,
+    ) -> None:
+        """Move the run's time frame onto this generation, which has already succeeded.
+
+        Parsing reads the origin and writes none of it, so an attempt that ends
+        up failed never reaches here and never leaves the run rebased against
+        rows no reader can see.
+        """
+        details = dict(job.step_details or {})
+        parse = dict(details.get("parse") or {})
+        candidate_value = parse.get("origin_candidate_ts_utc")
+        published = publish_run_time_frame(
+            self._db,
+            data_source.run_id,
+            datetime.fromisoformat(candidate_value)
+            if isinstance(candidate_value, str)
+            else None,
+        )
+        parse["origin_ts_utc"] = (
+            published.origin_ts_utc.isoformat()
+            if published.origin_ts_utc is not None
+            else None
+        )
+        parse["origin_rebased"] = published.origin_changed
+        parse["origin_rows_rebased"] = published.rows_rebased
+        parse["relative_rows_projected"] = published.rows_projected
+        details["parse"] = parse
+        job.step_details = details
         self._db.flush()
 
     def _find_completed_job(self, data_source: DataSource) -> IngestionJob | None:

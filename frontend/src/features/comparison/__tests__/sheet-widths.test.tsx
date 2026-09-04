@@ -60,7 +60,7 @@ describe('sheet widths survive tailwind-merge', () => {
 
   it('gives View as table the design’s 768, not the base 384', () => {
     render(
-      <CohortTableSheet panel={PANEL} xMode="relative" runStartMs={null} onOpenChange={vi.fn()} />
+      <CohortTableSheet panel={PANEL} xMode="relative" clockOriginMs={null} onOpenChange={vi.fn()} />
     );
 
     const classes = widthClasses(screen.getByTestId('cohort-table-sheet'));

@@ -756,7 +756,8 @@ class Measurement(Base):
         time_hours: Time point in hours since experiment start.
         ts_utc: Absolute timestamp in UTC (nullable for hours-only data).
         ts_raw: Original timestamp string from source.
-        time_source: Source of time data (controller, historian, export, manual, unknown).
+        time_source: Source of time data (controller, historian, export, manual,
+            projected from the run origin, unknown).
         timezone: IANA timezone for this measurement.
         unit_id: Reference to measurement unit (optional if specified in metadata).
         quality: Locked quality indicator (`good`, `suspect`, `bad`) per
@@ -1354,6 +1355,13 @@ class Experiment(Base):
     )
 
 
+class RunOriginKind(StrEnum):
+    """How the absolute origin of a run was established."""
+
+    DECLARED = "declared"
+    DERIVED = "derived"
+
+
 class Run(Base):
     """One fermentation or bioprocess run, optionally grouped under an Experiment.
 
@@ -1365,6 +1373,8 @@ class Run(Base):
         description: Run description.
         status: Run status (draft, running, completed, archived).
         timezone: IANA timezone for this run's data.
+        origin_ts_utc: Absolute UTC instant from which elapsed hours are measured.
+        origin_kind: Whether the origin was declared or derived from source timestamps.
         run_start_ts_utc: Run start timestamp in UTC.
         run_end_ts_utc: Run end timestamp in UTC.
         run_metadata: JSONB for flexible metadata.
@@ -1379,6 +1389,11 @@ class Run(Base):
         CheckConstraint(
             "data_revision >= 0",
             name="chk_runs_data_revision_nonnegative",
+        ),
+        CheckConstraint(
+            "(origin_ts_utc IS NULL AND origin_kind IS NULL) OR "
+            "(origin_ts_utc IS NOT NULL AND origin_kind IN ('declared', 'derived'))",
+            name="chk_runs_origin_coherent",
         ),
         Index(
             "idx_runs_workspace_created_id",
@@ -1444,6 +1459,8 @@ class Run(Base):
     description = Column(Text, nullable=True)
     status = Column(String(20), nullable=False, server_default="draft")
     timezone = Column(String(64), nullable=True)
+    origin_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
+    origin_kind = Column(String(20), nullable=True)
     run_start_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     run_end_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     run_metadata = Column("metadata", JSONB, nullable=True)
@@ -1472,7 +1489,8 @@ class RunEvent(Base):
         event_type: Type of event (inoculation, induction, feed_start, etc.).
         event_ts_utc: Event timestamp in UTC.
         event_ts_raw: Original timestamp string from source.
-        time_source: Source of time data (controller, historian, export, manual).
+        time_source: Source of time data (controller, historian, export, manual,
+            projected from the run origin).
         timezone: IANA timezone for this event.
         description: Event description.
         event_metadata: JSONB for flexible metadata.
@@ -1577,6 +1595,12 @@ class DataSourceKind(StrEnum):
     ASSAY = "assay"
 
 
+class DataSourceOriginProvenance(StrEnum):
+    """Coded source-local time frame retained with source interpretation."""
+
+    RELATIVE_FRAME = "relative_frame"
+
+
 class DataSource(Base):
     """Tracks data origins for a run (CSV uploads, API imports, historian, LIMS).
 
@@ -1591,6 +1615,7 @@ class DataSource(Base):
         timestamp_policy: Enumerated timestamp grammar and DST policy identifier.
         parser_version: Parser implementation identifier.
         interpretation_fingerprint: Database-generated hash of the interpretation.
+        origin_provenance: Coded provenance when source time stays in a relative frame.
         source_name: Name/identifier of the source.
         checksum: SHA256 checksum of source data.
         ingested_at: Timestamp when data was ingested.
@@ -1603,6 +1628,10 @@ class DataSource(Base):
         CheckConstraint(
             "source_kind IN (%s)" % ", ".join(f"'{kind}'" for kind in DataSourceKind),
             name="chk_data_sources_source_kind",
+        ),
+        CheckConstraint(
+            "origin_provenance IS NULL OR origin_provenance = 'relative_frame'",
+            name="chk_data_sources_origin_provenance",
         ),
         Index(
             "ix_data_sources_run_checksum_interpretation",
@@ -1670,6 +1699,7 @@ class DataSource(Base):
         ),
         nullable=False,
     )
+    origin_provenance = Column(String(32), nullable=True)
     source_name = Column(String(255), nullable=True)
     checksum = Column(String(64), nullable=True)
     ingested_at = Column(TIMESTAMP(timezone=True), nullable=True)

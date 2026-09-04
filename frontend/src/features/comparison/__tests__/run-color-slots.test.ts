@@ -145,7 +145,7 @@ describe('comparison colours follow the run, not the panel', () => {
       xDomain: [0, 1],
       plotWidthPx: PANEL_WIDTH,
       xMode: 'relative',
-      runStartMs: null,
+      clockOriginMs: null,
       theme: TEST_CHART_THEME,
     });
 

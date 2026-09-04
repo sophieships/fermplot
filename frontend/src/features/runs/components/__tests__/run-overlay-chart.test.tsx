@@ -37,6 +37,8 @@ function renderOverlay(variables: RunDataVariable[]) {
   const data: RunDataResponse = {
     run_id: 'run-1',
     data_revision: '0',
+    origin_ts_utc: null,
+    origin_kind: null,
     run_name: 'run_1001_clean',
     unified_time: [0, 6],
     variables,

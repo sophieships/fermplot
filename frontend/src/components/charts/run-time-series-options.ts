@@ -1,5 +1,6 @@
 import { baseSeries, gapAwareSeries, GAP_SPAN_ALPHA } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
+import { sampleElapsedHours } from '@/lib/sample-elapsed-hours';
 import { formatMetricLabel } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
@@ -64,12 +65,8 @@ export function buildRunAssayScatterSeries(
   layout: PlotLayout,
   overlay: RunAssayOverlay
 ): RunAssayScatterSeries[] {
-  const sampleTimeById = new Map<string, number>();
-  for (const sample of overlay.samples) {
-    if (sample.sample_time_hours != null) {
-      sampleTimeById.set(sample.id, sample.sample_time_hours);
-    }
-  }
+  const originMs = data.origin_ts_utc ? Date.parse(data.origin_ts_utc) : null;
+  const sampleTimeById = sampleElapsedHours(overlay.samples, originMs);
 
   const hidden = new Set(layout.hidden);
   const series: RunAssayScatterSeries[] = [];

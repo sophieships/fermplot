@@ -90,7 +90,6 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
           runId={run.id}
           dataRevision={run.data_revision}
           events={events}
-          runStartTsUtc={run.run_start_ts_utc}
           onDataRevisionObserved={onRunDataChanged}
         />
       </TabsContent>

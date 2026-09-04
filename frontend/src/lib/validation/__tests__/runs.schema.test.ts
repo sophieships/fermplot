@@ -14,6 +14,8 @@ const baseRunData = {
   run_id: 'run-1',
   run_name: 'Run 1',
   data_revision: '4',
+  origin_ts_utc: null,
+  origin_kind: null,
   unified_time: [0, 1, 2],
   variables: [
     {
@@ -578,6 +580,8 @@ describe('RunDetailSchema', () => {
     status: 'completed',
     data_revision: '9',
     timezone: 'UTC',
+    origin_ts_utc: '2026-05-01T00:00:00Z',
+    origin_kind: 'derived',
     run_start_ts_utc: '2026-05-01T00:00:00Z',
     run_end_ts_utc: '2026-05-03T00:00:00Z',
     experiment_id: null,

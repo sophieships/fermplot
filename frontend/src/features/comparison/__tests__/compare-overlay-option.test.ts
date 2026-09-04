@@ -60,7 +60,7 @@ function optionFor(
     panels,
     xDomain: [0, 48],
     xMode: 'relative',
-    runStartMs: null,
+    clockOriginMs: null,
     eventBands: [],
     theme,
   });

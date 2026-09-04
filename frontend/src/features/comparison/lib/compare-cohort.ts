@@ -55,7 +55,7 @@ export type CohortAxisMode = 'relative' | 'clock';
 
 /**
  * Hours since the Unix epoch. Clock mode keeps the hours value axis and moves the origin
- * to the epoch; `panelXAxisLabel` with a zero `runStartMs` then prints the real date.
+ * to the epoch; `panelXAxisLabel` with a zero `clockOriginMs` then prints the real date.
  */
 function clockHours(timestamp: string | null | undefined): number | null {
   if (!timestamp) return null;

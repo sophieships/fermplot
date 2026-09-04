@@ -47,7 +47,6 @@ interface RunTimeSeriesChartProps {
   assayResults?: AssayResultRead[];
   samples?: SampleRead[];
   events?: readonly RunEventSummary[];
-  runStartTsUtc?: string | null;
   onZoomChange?: (window: ChartWindow | null) => void;
 }
 
@@ -57,7 +56,6 @@ export function RunTimeSeriesChart({
   assayResults,
   samples,
   events,
-  runStartTsUtc,
   onZoomChange,
 }: RunTimeSeriesChartProps) {
   const theme = useChartTheme();
@@ -105,7 +103,6 @@ export function RunTimeSeriesChart({
         width,
         overlay,
         events,
-        runStartTsUtc,
       })
     : null;
 
