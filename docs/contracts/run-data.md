@@ -458,3 +458,25 @@ intervals exceed the prepared base tolerance, the effective tolerance is half th
 smaller adjacent interval. This local rule lets a planned dense-to-sparse assay
 schedule resolve within its sparse tail without allowing a global outage to make
 unrelated observations appear current.
+
+## Cadence and gap semantics correction (2026-09-04)
+
+This correction replaces the neighbor-retention paragraph of the 2026-09-03
+amendment. Retention is unchanged from the bounded-selection rules above:
+endpoints plus bucket extrema, never more than the requested `max_points` rows.
+No point is retained for being beside a gap, so a burst-cadence series cannot
+enlarge its own response.
+
+`gap_after[i]` is true when at least one stored interval between retained point
+`i` and retained point `i + 1` is strictly greater than four times
+`median_interval_hours`. Both the intervals and the median are read from the
+undecimated stored series, so reduction can never hide a gap. The last retained
+point of a series is never flagged: there is no following retained point, and a
+gap after the final stored point is not observable.
+
+The flag therefore names a pair of retained points, not a pair of stored points.
+Clients break the line and shade the span between those two points; under
+reduction the break is positioned to within one bucket of the stored hole, and
+the exact hole boundaries are recovered by requesting the series undecimated.
+`downsampled` keeps its meaning: true when the response omits at least one
+plottable stored point.

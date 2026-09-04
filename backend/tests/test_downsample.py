@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 
-from app.services.downsample import downsample_series
+from app.services.downsample import downsample_series, gap_after_flags
 
 
 _BOUNDED_SELECTION_FIXTURE = (
@@ -190,17 +190,29 @@ def test_aggressive_cap_on_large_series():
         assert values[int(time_point)] == value
 
 
-def test_gap_neighbors_survive_decimation():
+def test_gap_flags_mark_the_retained_pair_that_spans_a_hole():
+    """Decimation drops the hole's own neighbours; the flag moves out to the survivors."""
     minute = 1.0 / 60.0
     first_segment = [100.0 + index * minute for index in range(25)]
     gap_start = first_segment[-1] + 6.0
     times = first_segment + [gap_start + index * minute for index in range(35)]
+    values = [float(index % 7) for index in range(len(times))]
 
-    kept_times, _, original_count = downsample_series(times, [1.0] * len(times), 10)
+    kept_times, _, original_count = downsample_series(times, values, 10)
+    flags = gap_after_flags(times, [times.index(kept) for kept in kept_times])
 
     assert original_count == 60
-    assert first_segment[-1] in kept_times
-    assert gap_start in kept_times
+    assert len(kept_times) <= 10
+    assert sum(flags) == 1
+    flagged = flags.index(True)
+    assert kept_times[flagged] <= first_segment[-1]
+    assert kept_times[flagged + 1] >= gap_start
+
+
+def test_irregular_but_continuous_sampling_flags_no_gap():
+    times = [0.0, 1.0, 3.0, 6.0, 7.0]
+
+    assert gap_after_flags(times, list(range(len(times)))) == [False] * 5
 
 
 def test_every_returned_point_is_a_real_sample():

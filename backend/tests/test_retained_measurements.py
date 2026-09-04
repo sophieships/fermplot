@@ -440,6 +440,10 @@ def test_run_data_and_comparison_expose_cadence_and_protected_gap(
     with TestClient(app) as client:
         detail = client.get(
             f"/api/runs/{run_id}/data",
+            params={"metrics": metric_code, "max_points": 1_000},
+        )
+        decimated = client.get(
+            f"/api/runs/{run_id}/data",
             params={"metrics": metric_code, "max_points": 10},
         )
         comparison = client.post(
@@ -447,18 +451,26 @@ def test_run_data_and_comparison_expose_cadence_and_protected_gap(
             json={
                 "run_ids": [run_id],
                 "metrics": [metric_code],
-                "max_points_per_series": 10,
+                "max_points_per_series": 1_000,
             },
         )
 
-    assert detail.status_code == comparison.status_code == 200
+    assert detail.status_code == decimated.status_code == comparison.status_code == 200
     variable = detail.json()["variables"][0]
     gap_index = variable["gap_after"].index(True)
     assert variable["median_interval_hours"] == pytest.approx(minute)
     assert variable["times"][gap_index] == pytest.approx(first_segment[-1])
     assert variable["times"][gap_index + 1] == pytest.approx(gap_start)
     assert sum(variable["gap_after"]) == 1
-    assert len(variable["times"]) <= 10
+
+    # Decimated, the hole's own neighbours are dropped, but the retained pair that
+    # spans the hole still carries the flag, and the bound still holds.
+    bounded = decimated.json()["variables"][0]
+    assert len(bounded["times"]) <= 10
+    assert sum(bounded["gap_after"]) == 1
+    bounded_index = bounded["gap_after"].index(True)
+    assert bounded["times"][bounded_index] <= first_segment[-1]
+    assert bounded["times"][bounded_index + 1] >= gap_start
 
     compared = comparison.json()["series"][0]
     assert compared["median_interval_hours"] == pytest.approx(
@@ -525,6 +537,69 @@ def test_irregular_continuous_series_has_cadence_without_a_gap(
     variable = response.json()["variables"][0]
     assert variable["median_interval_hours"] == pytest.approx(1.5)
     assert variable["gap_after"] == [False, False, False, False, False]
+
+
+@pytest.mark.integration
+def test_burst_cadence_series_stays_within_the_point_budget(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A gap-per-burst probe must not widen hydration: gaps are flagged, never retained."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    second = 1.0 / 3600.0
+    times = [
+        burst + sample * second
+        for burst in range(400)
+        for sample in range(3)
+    ]
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(),
+                code="burst_cadence_probe",
+                name="Burst cadence probe",
+                current_version=1,
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Burst cadence fixture",
+                status="completed",
+            )
+            db.add_all([metric, run])
+            db.flush()
+            db.add_all(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=run.workspace_id,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    time_hours=time_hours,
+                    quality="good",
+                    value_numeric=float(index),
+                )
+                for index, time_hours in enumerate(times)
+            )
+            db.commit()
+            run_id = run.id
+
+        with Session(engine) as db:
+            result = select_retained_measurements(
+                db,
+                _actor(),
+                run_ids=[run_id],
+                max_points=40,
+            )
+    finally:
+        engine.dispose()
+
+    assert len(result.rows) <= 40
+    assert result.rows[0].original_point_count == 1_200
+    assert any(row.gap_after for row in result.rows)
 
 
 @pytest.mark.integration
