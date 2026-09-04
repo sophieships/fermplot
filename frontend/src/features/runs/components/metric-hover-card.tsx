@@ -99,9 +99,10 @@ export function MetricHoverCard({
               className="flex min-w-0 items-center gap-1"
               title={row.nearby ? undefined : `${row.name} · ${missingLabel}`}
             >
-              <span className="truncate">{row.name}</span>
+              {/* The name identifies the row, so the message yields the width. */}
+              <span className="min-w-[40%] shrink-0 truncate">{row.name}</span>
               {!row.nearby && (
-                <span className="shrink-0 text-muted-foreground">· {missingLabel}</span>
+                <span className="truncate text-muted-foreground">· {missingLabel}</span>
               )}
             </span>
             <span

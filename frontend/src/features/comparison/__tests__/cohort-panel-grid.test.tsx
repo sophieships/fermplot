@@ -25,8 +25,8 @@ const PANEL: CohortPanel = {
       slot: 0,
       dashed: false,
       samples: [
-        { hours: 48, value: 4.2, quality: 'suspect' },
-        { hours: 54, value: 5.1, quality: 'good' },
+        { hours: 48, value: 4.2, quality: 'suspect', gapAfter: false },
+        { hours: 54, value: 5.1, quality: 'good', gapAfter: false },
       ],
       points: [
         [48, 4.2],
@@ -74,8 +74,12 @@ describe('CohortPanelGrid hover', () => {
     });
     await user.click(metricPanel);
 
-    expect(screen.getByText(/no nearby observation · nearest @ 54\.0 h/)).toBeInTheDocument();
+    const message = screen.getByText(/no nearby observation · nearest @ 54\.0 h/);
+    expect(message).toBeInTheDocument();
     expect(screen.getByTestId('hover-row-value-run-a')).toBeEmptyDOMElement();
     expect(screen.queryByText('Suspect')).not.toBeInTheDocument();
+    // The row identifies itself by name, so the message is what gives way.
+    expect(message).toHaveClass('truncate');
+    expect(screen.getByText('run_a')).toHaveClass('min-w-[40%]', 'shrink-0');
   });
 });
