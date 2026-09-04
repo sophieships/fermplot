@@ -1,8 +1,8 @@
 """Repair absolute timestamps on corpus runs already loaded in a workspace (#533, #547).
 
 Measurements become ``origin + time_hours``, events keep their generated
-spacing, phases follow their relative hours, and a zero-length feed phase is
-given extent. ``--rebase-starts --manifest PATH`` declares each manifest origin
+spacing, phases and samples follow their relative hours, and a zero-length feed
+phase is given extent. ``--rebase-starts --manifest PATH`` declares each manifest origin
 through the same service as the run API. Only loader-created runs are touched,
 each run commits on its own, and re-running writes nothing.
 """
@@ -20,7 +20,15 @@ from sqlalchemy.orm import Session
 
 from app.db.corpus.manifest import MIN_FEED_PHASE_FRACTION
 from app.db.corpus.timestamps import count_measurements_needing_timestamps
-from app.models.domain import CorpusLoad, ProcessPhase, Run, RunEvent, RunOriginKind, Workspace
+from app.models.domain import (
+    CorpusLoad,
+    ProcessPhase,
+    Run,
+    RunEvent,
+    RunOriginKind,
+    Sample,
+    Workspace,
+)
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_temporal_boundaries import declare_run_origin
 
@@ -40,6 +48,7 @@ class RunOutcome:
     measurements: int = 0
     events: int = 0
     phases: int = 0
+    samples: int = 0
     feed_phase_repaired: bool = False
     start_rebased: bool = False
 
@@ -50,6 +59,7 @@ class RunOutcome:
             self.measurements
             or self.events
             or self.phases
+            or self.samples
             or self.feed_phase_repaired
             or self.start_rebased
         )
@@ -81,6 +91,11 @@ class BackfillResult:
     def phases(self) -> int:
         """Phases timestamped across the sweep."""
         return sum(outcome.phases for outcome in self.outcomes)
+
+    @property
+    def samples(self) -> int:
+        """Samples re-anchored across the sweep."""
+        return sum(outcome.samples for outcome in self.outcomes)
 
     @property
     def feed_phases_repaired(self) -> int:
@@ -146,6 +161,27 @@ def _reanchor_events(
         if not dry_run:
             event.event_ts_utc = anchored
             event.timezone = event.timezone or run.timezone
+    return changed
+
+
+def _reanchor_samples(
+    db: Session,
+    run: Run,
+    run_start: datetime,
+    *,
+    dry_run: bool,
+) -> int:
+    """Put a run's samples back on the origin their relative hours were measured from."""
+    changed = 0
+    for sample in db.query(Sample).filter(Sample.run_id == run.id).all():
+        if sample.sample_time_hours is None:
+            continue
+        anchored = run_start + timedelta(hours=float(sample.sample_time_hours))
+        if sample.sample_ts_utc == anchored:
+            continue
+        changed += 1
+        if not dry_run:
+            sample.sample_ts_utc = anchored
     return changed
 
 
@@ -245,6 +281,7 @@ def backfill_run_timestamps(
     phases = db.query(ProcessPhase).filter(ProcessPhase.run_id == run.id).all()
     feed_repaired = _repair_feed_phase(db, run, phases, dry_run=dry_run)
     phase_count = _timestamp_phases(phases, origin, dry_run=dry_run)
+    sample_count = _reanchor_samples(db, run, origin, dry_run=dry_run)
     if not dry_run:
         declare_run_origin(db, run, origin)
     return RunOutcome(
@@ -253,6 +290,7 @@ def backfill_run_timestamps(
         measurements=measurements,
         events=events,
         phases=phase_count,
+        samples=sample_count,
         feed_phase_repaired=feed_repaired,
     )
 
@@ -427,6 +465,7 @@ def _report(result: BackfillResult) -> None:
     print(f"  measurements projected: {result.measurements}")
     print(f"  events re-anchored: {result.events}")
     print(f"  phases timestamped: {result.phases}")
+    print(f"  samples re-anchored: {result.samples}")
     print(f"  zero-length feed phases repaired: {result.feed_phases_repaired}")
     if result.timeline_epoch is not None:
         print(f"  corpus timeline day zero: {result.timeline_epoch.isoformat()}")

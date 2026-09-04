@@ -35,6 +35,7 @@ from app.models.domain import (
     ProcessPhase,
     Run,
     RunEvent,
+    Sample,
     Workspace,
 )
 
@@ -108,6 +109,14 @@ def _stale_corpus_run(
                 description=f"Synthetic {event_type}",
             )
         )
+    db.add(
+        Sample(
+            run_id=run.id,
+            sample_code="S1",
+            sample_time_hours=feed_start_h,
+            sample_ts_utc=STALE_EPOCH + timedelta(hours=feed_start_h),
+        )
+    )
     for phase_type, start_h, end_h in (
         ("batch", 0.0, feed_start_h),
         ("feed", feed_start_h, feed_start_h),
@@ -498,6 +507,16 @@ def test_rebase_leaves_every_row_in_the_declared_origin_frame(requires_postgres,
                 end = (phase.end_ts_utc - run.origin_ts_utc).total_seconds() / 3600
                 assert start == pytest.approx(phase.start_time_hours)
                 assert end == pytest.approx(phase.end_time_hours)
+            samples = db.query(Sample).filter(Sample.run_id == run.id).all()
+            assert samples
+            for sample in samples:
+                elapsed = (sample.sample_ts_utc - run.origin_ts_utc).total_seconds() / 3600
+                assert elapsed == pytest.approx(sample.sample_time_hours)
+            events = {
+                event.event_type: event.event_ts_utc
+                for event in db.query(RunEvent).filter(RunEvent.run_id == run.id)
+            }
+            assert events["inoculation"] == run.origin_ts_utc
     finally:
         db.close()
 
