@@ -72,6 +72,8 @@ const comparisonResponse = {
       ],
       point_count: 1,
       downsampled: false,
+      median_interval_hours: null,
+      gap_after: [false],
     },
   ],
   missing_series: [],

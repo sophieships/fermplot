@@ -80,7 +80,7 @@ export interface MetricPanelSeriesInput {
   dashed?: boolean;
   /** Ascending by hours; a null value is drawn as a gap. */
   points: readonly [number, number | null][];
-  gapSpans?: readonly ChartGapSpan[];
+  gapSpans: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
 }
 
@@ -158,7 +158,7 @@ function panelAnnotationSeries(
   ];
   const markLine = runEventMarkLine(markers, input.theme);
   const phase = input.productionBand;
-  const gaps = metricPanelSeriesInputs(input).flatMap((entry) => entry.gapSpans ?? []);
+  const gaps = metricPanelSeriesInputs(input).flatMap((entry) => entry.gapSpans);
   if (!markLine && !phase && gaps.length === 0) return undefined;
 
   const shaded: { from: number; to: number; color: string; alpha: number }[] = [

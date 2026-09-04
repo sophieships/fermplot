@@ -80,6 +80,8 @@ function series(runId: string, variableName: string) {
     unit: 'AU',
     point_count: 2,
     downsampled: false,
+    median_interval_hours: 1,
+    gap_after: [false, false],
     points: [
       { time_hours: 0, value: 0.5, quality: 'good' },
       { time_hours: 1, value: 0.7, quality: 'good' },
@@ -136,6 +138,7 @@ describe('comparison colours follow the run, not the panel', () => {
         slot: entry.slot,
         dashed: entry.dashed,
         points: entry.points,
+        gapSpans: entry.gapSpans,
       })),
       events: [],
       productionBand: null,

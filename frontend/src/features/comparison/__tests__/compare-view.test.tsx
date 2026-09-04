@@ -64,6 +64,8 @@ function series(runId: string, overrides: Record<string, unknown> = {}) {
     point_count: 2,
     original_point_count: 2,
     downsampled: false,
+    median_interval_hours: 24,
+    gap_after: [false, false],
     ...overrides,
   };
 }

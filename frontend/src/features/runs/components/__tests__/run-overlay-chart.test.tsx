@@ -26,6 +26,8 @@ function variable(name: string, unit: string | null): RunDataVariable {
     unit,
     times: [0, 6],
     values: [1, 2],
+    median_interval_hours: 6,
+    gap_after: [false, false],
   };
 }
 

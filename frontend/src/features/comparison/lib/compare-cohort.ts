@@ -15,7 +15,7 @@ export interface CohortSample {
   hours: number;
   value: number | null;
   quality: Quality;
-  gapAfter?: boolean;
+  gapAfter: boolean;
 }
 
 export interface CohortRunSeries {
@@ -25,7 +25,7 @@ export interface CohortRunSeries {
   dashed: boolean;
   samples: CohortSample[];
   points: [number, number | null][];
-  gapSpans?: ChartGapSpan[];
+  gapSpans: ChartGapSpan[];
   assayPoints: MetricPanelAssayPoint[];
   unit: string | null;
   pointCount: number;
@@ -73,7 +73,7 @@ function seriesSamples(series: RunComparisonSeries, mode: CohortAxisMode): Cohor
       hours,
       value: point.value,
       quality: point.quality,
-      gapAfter: series.gap_after?.[index] ?? false,
+      gapAfter: series.gap_after[index],
     });
   }
   return samples;
@@ -169,7 +169,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
       const samples = seriesSamples(entry, mode);
       const chartSeries = gapAwareSeries(
         samples.map((sample) => [sample.hours, sample.value]),
-        samples.map((sample) => sample.gapAfter ?? false)
+        samples.map((sample) => sample.gapAfter)
       );
       const offline = input.offlineCodes.has(code);
       series.push({

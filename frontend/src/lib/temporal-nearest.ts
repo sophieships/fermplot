@@ -6,7 +6,7 @@ export interface TemporalMatch<T> {
 }
 
 interface TemporalToleranceInput {
-  medianIntervalHours: number | null | undefined;
+  medianIntervalHours: number | null;
   downsampled: boolean;
   hours: readonly number[];
   maxPoints: number;
@@ -18,6 +18,7 @@ export function temporalToleranceHours({
   hours,
   maxPoints,
 }: TemporalToleranceInput): number {
+  // A series with fewer than two points has no cadence, hence no tolerance.
   const cadenceTolerance = (medianIntervalHours ?? 0) / 2;
   if (!downsampled || hours.length < 2) return cadenceTolerance;
 

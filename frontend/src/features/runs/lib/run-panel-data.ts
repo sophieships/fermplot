@@ -71,7 +71,7 @@ export function variablePoints(variable: RunDataVariable): [number, number | nul
 }
 
 export function variableChartSeries(variable: RunDataVariable): GapAwareSeries {
-  return gapAwareSeries(variablePoints(variable), variable.gap_after ?? []);
+  return gapAwareSeries(variablePoints(variable), variable.gap_after);
 }
 
 export function panelFootnote(

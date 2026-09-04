@@ -183,7 +183,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
             scale: false,
             itemStyle: { color, borderColor: theme.card, borderWidth: 1.5 },
           },
-          ...gapMarkArea(entry.gapSpans ?? [], color),
+          ...gapMarkArea(entry.gapSpans, color),
         };
       })
     )

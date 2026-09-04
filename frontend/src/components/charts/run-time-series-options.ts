@@ -1,5 +1,4 @@
-import { baseSeries } from '@/lib/chart-rules';
-import { gapAwareSeries, GAP_SPAN_ALPHA } from '@/lib/chart-rules';
+import { baseSeries, gapAwareSeries, GAP_SPAN_ALPHA } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatMetricLabel } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
@@ -118,7 +117,7 @@ export function buildRunTimeSeriesSeries(
     );
     const presentation = gapAwareSeries(
       variable.times.map((time, idx) => [time, variable.values[idx]]),
-      variable.gap_after ?? []
+      variable.gap_after
     );
 
     lineSeries.push({

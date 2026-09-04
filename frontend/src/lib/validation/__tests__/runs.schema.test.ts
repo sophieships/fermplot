@@ -22,6 +22,8 @@ const baseRunData = {
       unit: 'AU',
       times: [0, 1, 2],
       values: [0.1, 0.4, 0.8],
+      median_interval_hours: 1,
+      gap_after: [false, false, false],
     },
   ],
   metadata: {},
@@ -105,6 +107,8 @@ const baseComparisonResponse = {
       ],
       point_count: 2,
       downsampled: false,
+      median_interval_hours: 2,
+      gap_after: [false, false],
     },
     {
       run_id: runBId,
@@ -121,6 +125,8 @@ const baseComparisonResponse = {
       ],
       point_count: 1,
       downsampled: false,
+      median_interval_hours: null,
+      gap_after: [false],
     },
   ],
   missing_series: [
@@ -155,6 +161,8 @@ describe('RunDataResponseSchema', () => {
             unit: 'C',
             times: [0, 2],
             values: [37, 36.8],
+            median_interval_hours: 2,
+            gap_after: [false, false],
           },
         ],
       })
@@ -172,10 +180,22 @@ describe('RunDataResponseSchema', () => {
             unit: 'AU',
             times: [0, 1],
             values: [0.1],
+            median_interval_hours: 1,
+            gap_after: [false, false],
           },
         ],
       })
     ).toThrow(/must match times length/);
+  });
+
+  it('rejects a variable without the cadence fields rather than blanking every hover row', () => {
+    const withoutCadence: Record<string, unknown> = { ...baseRunData.variables[0] };
+    delete withoutCadence.median_interval_hours;
+    delete withoutCadence.gap_after;
+
+    expect(() =>
+      RunDataResponseSchema.parse({ ...baseRunData, variables: [withoutCadence] })
+    ).toThrow();
   });
 
   it('rejects variable timestamps outside the unified run timeline', () => {
@@ -189,6 +209,8 @@ describe('RunDataResponseSchema', () => {
             unit: 'AU',
             times: [0, 3],
             values: [0.1, 1.1],
+            median_interval_hours: 3,
+            gap_after: [false, false],
           },
         ],
       })
@@ -206,6 +228,8 @@ describe('RunDataResponseSchema', () => {
             unit: 'AU',
             times: [1, 0],
             values: [0.4, 0.1],
+            median_interval_hours: 1,
+            gap_after: [false, false],
           },
         ],
       })

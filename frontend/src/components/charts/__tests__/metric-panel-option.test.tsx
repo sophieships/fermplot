@@ -554,6 +554,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
         [0, 1],
         [24, 3],
       ],
+      gapSpans: [],
     },
     {
       key: 'run-b',
@@ -563,8 +564,16 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
         [0, 2],
         [24, 9],
       ],
+      gapSpans: [],
     },
-    { key: 'run-c', name: 'run_1003_ph_probe_flatline', slot: 8, dashed: true, points: [[0, 4]] },
+    {
+      key: 'run-c',
+      name: 'run_1003_ph_probe_flatline',
+      slot: 8,
+      dashed: true,
+      points: [[0, 4]],
+      gapSpans: [],
+    },
   ];
 
   it("draws one line per run, each in the run's own slot colour", () => {
