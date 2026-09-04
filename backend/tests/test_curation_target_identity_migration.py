@@ -40,7 +40,6 @@ def test_existing_actions_backfill_primary_secondary_and_unresolved_identities(
     engine = create_engine(target.migration_database_url)
     live_primary_id = uuid4()
     live_secondary_id = uuid4()
-    deleted_secondary_id = uuid4()
     deleted_unresolved_id = uuid4()
     try:
         previous = _alembic(target, "upgrade", PREVIOUS_REVISION)
@@ -152,35 +151,22 @@ def test_existing_actions_backfill_primary_secondary_and_unresolved_identities(
             affected_ids = [
                 str(live_primary_id),
                 str(live_secondary_id),
-                str(deleted_secondary_id),
                 str(deleted_unresolved_id),
             ]
-            before_state = {
-                "measurements": [
-                    {
-                        "id": str(deleted_secondary_id),
-                        "measurement_type_id": str(metric_id),
-                        "ts_utc": "2026-09-03T14:00:00+00:00",
-                    },
-                    {"id": str(deleted_unresolved_id)},
-                ]
-            }
             action_id = connection.execute(
                 text(
                     """
                     INSERT INTO curation_actions
-                        (workspace_id, action_type, actor,
-                         affected_measurement_ids, before_state)
+                        (workspace_id, action_type, actor, affected_measurement_ids)
                     VALUES
                         (:workspace_id, 'mark_invalid', 'migration-test',
-                         CAST(:affected_ids AS jsonb), CAST(:before_state AS jsonb))
+                         CAST(:affected_ids AS jsonb))
                     RETURNING id
                     """
                 ),
                 {
                     "workspace_id": workspace_id,
                     "affected_ids": json.dumps(affected_ids),
-                    "before_state": json.dumps(before_state),
                 },
             ).scalar_one()
 
@@ -210,13 +196,6 @@ def test_existing_actions_backfill_primary_secondary_and_unresolved_identities(
                 "secondary": {
                     "measurement_type_id": str(metric_id),
                     "time_hours": 3.5,
-                },
-            },
-            {
-                "kind": "measurement",
-                "secondary": {
-                    "measurement_type_id": str(metric_id),
-                    "ts_utc": "2026-09-03T14:00:00+00:00",
                 },
             },
             {"kind": "unresolved"},

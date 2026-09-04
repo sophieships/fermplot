@@ -10,9 +10,9 @@ is reprocessed. ``target_identity`` stores the raw source coordinates and a
 metric/time fallback required by docs/contracts/measurement-rw.md, "Correction
 identity and replay-on-reprocess amendment (2026-09-02)".
 
-The set-based backfill preserves affected-id order. A row whose raw lineage no
-longer exists uses the secondary fields if an older snapshot contains them;
-otherwise it receives an explicit unresolved marker instead of a silent null.
+The set-based backfill preserves affected-id order. A row that still exists but
+has no raw lineage receives a secondary identity; a row that is already gone
+receives an explicit unresolved marker instead of a silent null.
 """
 
 import sqlalchemy as sa
@@ -79,26 +79,6 @@ def upgrade() -> None:
                                     )
                             END
                         )
-                    WHEN snapshot.value IS NOT NULL
-                         AND NULLIF(snapshot.value->>'measurement_type_id', '') IS NOT NULL
-                         AND NULLIF(snapshot.value->>'ts_utc', '') IS NOT NULL THEN
-                        jsonb_build_object(
-                            'kind', 'measurement',
-                            'secondary', jsonb_build_object(
-                                'measurement_type_id', snapshot.value->>'measurement_type_id',
-                                'ts_utc', snapshot.value->'ts_utc'
-                            )
-                        )
-                    WHEN snapshot.value IS NOT NULL
-                         AND NULLIF(snapshot.value->>'measurement_type_id', '') IS NOT NULL
-                         AND jsonb_typeof(snapshot.value->'time_hours') = 'number' THEN
-                        jsonb_build_object(
-                            'kind', 'measurement',
-                            'secondary', jsonb_build_object(
-                                'measurement_type_id', snapshot.value->>'measurement_type_id',
-                                'time_hours', snapshot.value->'time_hours'
-                            )
-                        )
                     ELSE jsonb_build_object('kind', 'unresolved')
                 END AS identity
             FROM curation_actions AS action
@@ -111,18 +91,6 @@ def upgrade() -> None:
                 ON normalized.id = measurement.normalized_measurement_id
             LEFT JOIN measurements_raw AS raw
                 ON raw.id = normalized.raw_measurement_id
-            LEFT JOIN LATERAL (
-                SELECT candidate.value
-                FROM jsonb_array_elements(
-                    CASE
-                        WHEN jsonb_typeof(action.before_state->'measurements') = 'array'
-                            THEN action.before_state->'measurements'
-                        ELSE '[]'::jsonb
-                    END
-                ) AS candidate(value)
-                WHERE candidate.value->>'id' = target.measurement_id
-                LIMIT 1
-            ) AS snapshot ON true
             WHERE jsonb_typeof(action.affected_measurement_ids) = 'array'
               AND jsonb_array_length(action.affected_measurement_ids) > 0
         ),
