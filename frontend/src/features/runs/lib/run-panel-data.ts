@@ -4,6 +4,7 @@ import type {
 } from '@/components/charts/metric-panel-option';
 import { numericExtent } from '@/lib/numeric-extent';
 import { gapAwareSeries, type GapAwareSeries } from '@/lib/chart-rules';
+import { MS_PER_HOUR, sampleElapsedHours } from '@/lib/sample-elapsed-hours';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
 import type {
@@ -42,24 +43,12 @@ export function sharedXDomain(data: RunDataResponse): [number, number] | null {
   return numericExtent(times);
 }
 
-// A sample timed by wall clock alone cannot be placed on an elapsed-hours axis without the
-// run's physical origin.
 export function assayPointsByMetric(
   results: readonly AssayResultRead[],
   samples: readonly SampleRead[],
   originMs: number | null = null
 ): Map<string, MetricPanelAssayPoint[]> {
-  const hoursBySampleId = new Map<string, number>();
-  for (const sample of samples) {
-    if (sample.sample_time_hours != null) {
-      hoursBySampleId.set(sample.id, sample.sample_time_hours);
-      continue;
-    }
-    if (sample.sample_ts_utc && originMs !== null) {
-      const at = Date.parse(sample.sample_ts_utc);
-      if (Number.isFinite(at)) hoursBySampleId.set(sample.id, (at - originMs) / MS_PER_HOUR);
-    }
-  }
+  const hoursBySampleId = sampleElapsedHours(samples, originMs);
 
   const byMetric = new Map<string, MetricPanelAssayPoint[]>();
   for (const result of results) {
@@ -117,8 +106,6 @@ export function overlayAxisGroup(variables: readonly RunDataVariable[]): Overlay
   const taken = new Set(axes.flat());
   return { axes, leftBehind: variables.filter((variable) => !taken.has(variable)) };
 }
-
-const MS_PER_HOUR = 3_600_000;
 
 export const BANDED_PHASE_TYPE = 'production';
 
