@@ -392,6 +392,142 @@ def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
 
 
 @pytest.mark.integration
+def test_run_data_and_comparison_expose_cadence_and_protected_gap(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    minute = 1.0 / 60.0
+    first_segment = [100.0 + index * minute for index in range(25)]
+    gap_start = first_segment[-1] + 6.0
+    times = first_segment + [gap_start + index * minute for index in range(35)]
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(), code="cadence_gap_probe", name="Cadence gap probe", current_version=1
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Cadence gap fixture",
+                status="completed",
+            )
+            db.add_all([metric, run])
+            db.flush()
+            db.add_all(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=run.workspace_id,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    time_hours=time_hours,
+                    quality="good",
+                    value_numeric=1.0,
+                )
+                for time_hours in times
+            )
+            db.commit()
+            run_id = str(run.id)
+            metric_code = metric.code
+    finally:
+        engine.dispose()
+
+    with TestClient(app) as client:
+        detail = client.get(
+            f"/api/runs/{run_id}/data",
+            params={"metrics": metric_code, "max_points": 10},
+        )
+        comparison = client.post(
+            "/api/runs/compare",
+            json={
+                "run_ids": [run_id],
+                "metrics": [metric_code],
+                "max_points_per_series": 10,
+            },
+        )
+
+    assert detail.status_code == comparison.status_code == 200
+    variable = detail.json()["variables"][0]
+    gap_index = variable["gap_after"].index(True)
+    assert variable["median_interval_hours"] == pytest.approx(minute)
+    assert variable["times"][gap_index] == pytest.approx(first_segment[-1])
+    assert variable["times"][gap_index + 1] == pytest.approx(gap_start)
+    assert sum(variable["gap_after"]) == 1
+    assert len(variable["times"]) <= 10
+
+    compared = comparison.json()["series"][0]
+    assert compared["median_interval_hours"] == pytest.approx(
+        variable["median_interval_hours"]
+    )
+    assert compared["gap_after"] == variable["gap_after"]
+    assert [point["time_hours"] for point in compared["points"]] == pytest.approx(
+        variable["times"]
+    )
+
+
+@pytest.mark.integration
+def test_irregular_continuous_series_has_cadence_without_a_gap(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(),
+                code="cadence_irregular_continuous",
+                name="Irregular continuous",
+                current_version=1,
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Irregular continuous fixture",
+                status="completed",
+            )
+            db.add_all([metric, run])
+            db.flush()
+            db.add_all(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=run.workspace_id,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    time_hours=time_hours,
+                    quality="good",
+                    value_numeric=float(index),
+                )
+                for index, time_hours in enumerate([5.0, 6.0, 8.0, 11.0, 12.0])
+            )
+            db.commit()
+            run_id = str(run.id)
+            metric_code = metric.code
+    finally:
+        engine.dispose()
+
+    with TestClient(app) as client:
+        response = client.get(
+            f"/api/runs/{run_id}/data",
+            params={"metrics": metric_code, "max_points": 10},
+        )
+
+    assert response.status_code == 200
+    variable = response.json()["variables"][0]
+    assert variable["median_interval_hours"] == pytest.approx(1.5)
+    assert variable["gap_after"] == [False, False, False, False, False]
+
+
+@pytest.mark.integration
 def test_comparison_phase_filters_before_selection_and_sql_exposes_the_predicate(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
