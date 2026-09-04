@@ -100,7 +100,7 @@ export interface MetricPanelInput {
   yDomain?: [number, number] | null;
   xMode: RunTimeAxisMode;
   /** Epoch ms of elapsed hour 0; null falls back to hour labels in either mode. */
-  runStartMs: number | null;
+  clockOriginMs: number | null;
   /** Ignored when `series` is given. */
   slot?: number;
   theme: ChartTheme;
@@ -127,8 +127,8 @@ export function panelSlotColor(slot: number, theme: ChartTheme): string {
   return theme.series[slot % theme.series.length];
 }
 
-export function clockLabel(hours: number, runStartMs: number): string {
-  const at = new Date(runStartMs + hours * 3_600_000);
+export function clockLabel(hours: number, clockOriginMs: number): string {
+  const at = new Date(clockOriginMs + hours * 3_600_000);
   return at.toLocaleString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -140,9 +140,9 @@ export function clockLabel(hours: number, runStartMs: number): string {
 export function panelXAxisLabel(
   hours: number,
   xMode: RunTimeAxisMode,
-  runStartMs: number | null
+  clockOriginMs: number | null
 ): string {
-  if (xMode === 'clock' && runStartMs !== null) return clockLabel(hours, runStartMs);
+  if (xMode === 'clock' && clockOriginMs !== null) return clockLabel(hours, clockOriginMs);
   return String(Math.round(hours));
 }
 
@@ -335,7 +335,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
         // With a hard `max` ECharts labels the domain end as well as the last round tick,
         // and at 313px they collide (`60 64`).
         showMaxLabel: false,
-        formatter: (value: number) => panelXAxisLabel(value, input.xMode, input.runStartMs),
+        formatter: (value: number) => panelXAxisLabel(value, input.xMode, input.clockOriginMs),
       },
       // On the axis, not under `tooltip`: ECharts only collects a tooltip-configured
       // pointer while that tooltip shows content, and this one shows none.
@@ -352,7 +352,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
           fontSize: PANEL_LABEL_SIZE_PX,
           padding: [2, 4],
           formatter: ({ value }: { value: string | number | Date }) =>
-            `${panelXAxisLabel(Number(value), input.xMode, input.runStartMs)}${
+            `${panelXAxisLabel(Number(value), input.xMode, input.clockOriginMs)}${
               input.xMode === 'relative' ? ' h' : ''
             }`,
         },

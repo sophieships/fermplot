@@ -6,8 +6,6 @@ import { buildRunTimeSeriesOption } from '../run-time-series-option';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
-const RUN_START = '2026-01-01T00:00:00Z';
-
 function event(overrides: Partial<RunEventSummary> & { id: string }): RunEventSummary {
   return {
     event_type: 'inoculation',
@@ -24,7 +22,7 @@ const EVENTS: RunEventSummary[] = [
 
 describe('runEventMarkers', () => {
   it('places each event at its elapsed hours, labelled as a word', () => {
-    expect(runEventMarkers(fourUnitRun, EVENTS, RUN_START)).toEqual([
+    expect(runEventMarkers(fourUnitRun, EVENTS)).toEqual([
       { hours: 0, label: 'Inoculation' },
       { hours: 2, label: 'Feed start' },
     ]);
@@ -33,25 +31,28 @@ describe('runEventMarkers', () => {
   it('keeps the raw code for an event type that humanises to nothing', () => {
     const odd = event({ id: 'e5', event_type: '__', event_ts_utc: '2026-01-01T01:00:00Z' });
 
-    expect(runEventMarkers(fourUnitRun, [odd], RUN_START)).toEqual([{ hours: 1, label: '__' }]);
+    expect(runEventMarkers(fourUnitRun, [odd])).toEqual([{ hours: 1, label: '__' }]);
   });
 
   it('orders the markers by time whatever order they arrive in', () => {
     expect(
-      runEventMarkers(fourUnitRun, [EVENTS[1], EVENTS[0]], RUN_START).map((m) => m.hours)
+      runEventMarkers(fourUnitRun, [EVENTS[1], EVENTS[0]]).map((m) => m.hours)
     ).toEqual([0, 2]);
   });
 
-  it.each([
-    ['no events', [] as RunEventSummary[], RUN_START],
-    ['no run start to anchor them to', EVENTS, null],
-  ])('places nothing when there are %s', (_name, events, start) => {
-    expect(runEventMarkers(fourUnitRun, events, start)).toEqual([]);
+  it('places nothing when there are no events', () => {
+    expect(runEventMarkers(fourUnitRun, [])).toEqual([]);
+  });
+
+  it('places nothing when the run data has no origin', () => {
+    const relativeRun = { ...fourUnitRun, origin_ts_utc: null, origin_kind: null };
+
+    expect(runEventMarkers(relativeRun, EVENTS)).toEqual([]);
   });
 
   it('ignores an event with no timestamp', () => {
     expect(
-      runEventMarkers(fourUnitRun, [event({ id: 'e3', event_ts_utc: null })], RUN_START)
+      runEventMarkers(fourUnitRun, [event({ id: 'e3', event_ts_utc: null })])
     ).toEqual([]);
   });
 
@@ -60,7 +61,7 @@ describe('runEventMarkers', () => {
     const unified_time = Array.from({ length: 200_000 }, (_, index) => index * 0.01);
     const longRun = { ...fourUnitRun, unified_time, variables: [] };
 
-    expect(runEventMarkers(longRun, EVENTS, RUN_START)).toEqual([
+    expect(runEventMarkers(longRun, EVENTS)).toEqual([
       { hours: 0, label: 'Inoculation' },
       { hours: 2, label: 'Feed start' },
     ]);
@@ -69,14 +70,24 @@ describe('runEventMarkers', () => {
   it('drops an event outside the plotted time span', () => {
     const outside = event({ id: 'e4', event_ts_utc: '2025-01-01T00:00:00Z' });
 
-    expect(runEventMarkers(fourUnitRun, [outside], RUN_START)).toEqual([]);
+    expect(runEventMarkers(fourUnitRun, [outside])).toEqual([]);
+  });
+
+  it('uses the run-data origin that defines curve time', () => {
+    const rebased = {
+      ...fourUnitRun,
+      origin_ts_utc: '2025-12-31T23:00:00Z',
+      unified_time: [1, 2, 3, 4],
+    };
+
+    expect(runEventMarkers(rebased, EVENTS).map((marker) => marker.hours)).toEqual([1, 3]);
   });
 });
 
 describe('runEventMarkLine', () => {
   it('draws one dashed line per event in the event colour, unanimated', () => {
     const markLine = runEventMarkLine(
-      runEventMarkers(fourUnitRun, EVENTS, RUN_START),
+      runEventMarkers(fourUnitRun, EVENTS),
       TEST_CHART_THEME
     );
 
@@ -110,7 +121,6 @@ describe('buildRunTimeSeriesOption event markers', () => {
       theme: TEST_CHART_THEME,
       width: 1200,
       events,
-      runStartTsUtc: RUN_START,
     });
   }
 

@@ -100,7 +100,6 @@ export interface RunTimeSeriesOptionInput {
   width: number | null;
   overlay?: RunAssayOverlay;
   events?: readonly RunEventSummary[];
-  runStartTsUtc?: string | null;
   /** False for the export: drops both the slider and the band reserved for it. */
   drawsZoomSlider?: boolean;
 }
@@ -109,7 +108,7 @@ export interface RunTimeSeriesOptionInput {
 export function buildRunTimeSeriesOption(
   data: RunDataResponse,
   layout: PlotLayout,
-  { theme, width, overlay, events, runStartTsUtc, drawsZoomSlider = true }: RunTimeSeriesOptionInput
+  { theme, width, overlay, events, drawsZoomSlider = true }: RunTimeSeriesOptionInput
 ): RunTimeSeriesOption {
   const axisColor = theme.axis;
   const gridColor = theme.grid;
@@ -156,7 +155,7 @@ export function buildRunTimeSeriesOption(
   const variableSeries = buildRunTimeSeriesSeries(data, theme, visible, overlay);
   // Own series: a markLine on `series[0]` vanishes when the legend hides that series.
   // Appended last so the rules draw over the curves.
-  const eventSeries = runEventAnnotationSeries(runEventMarkers(data, events, runStartTsUtc), theme);
+  const eventSeries = runEventAnnotationSeries(runEventMarkers(data, events), theme);
   const series = eventSeries ? [...variableSeries, eventSeries] : variableSeries;
 
   return {

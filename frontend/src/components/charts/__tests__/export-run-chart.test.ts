@@ -60,7 +60,6 @@ const X_AXIS_NAME_HALF_HEIGHT_PX = 6;
 
 const layout = defaultAxisAssignment(fourUnitRun.variables);
 
-const RUN_START = '2026-01-01T00:00:00Z';
 const runEvents: RunEventSummary[] = ['inoculation', 'feed_start', 'induction', 'harvest'].map(
   (event_type, index) => ({
     id: `ev-${index}`,
@@ -270,7 +269,6 @@ describe('exportRunChart SVG', () => {
       format: 'svg',
       runName: 'Fed-batch Run 42',
       events: runEvents,
-      runStartTsUtc: RUN_START,
     });
     const blob = blobs.at(-1);
     if (!blob) throw new Error('the SVG export never handed a blob to createObjectURL');

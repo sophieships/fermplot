@@ -67,6 +67,8 @@ function run(id: string, name: string): RunDetail {
     name,
     status: RunStatus.COMPLETED,
     data_revision: '0',
+    origin_ts_utc: null,
+    origin_kind: null,
     created_at: '2026-07-17T00:00:00Z',
     updated_at: '2026-07-17T00:00:00Z',
     run_metadata: {},

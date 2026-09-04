@@ -27,7 +27,6 @@ interface RunOverlayChartProps {
   assayResults: AssayResultRead[];
   samples: SampleRead[];
   events?: readonly RunEventSummary[];
-  runStartTsUtc?: string | null;
   slotColor: (slot: number) => string;
   onZoomChange?: (window: ChartWindow | null) => void;
 }
@@ -40,7 +39,6 @@ export function RunOverlayChart({
   assayResults,
   samples,
   events,
-  runStartTsUtc,
   slotColor,
   onZoomChange,
 }: RunOverlayChartProps) {
@@ -94,7 +92,6 @@ export function RunOverlayChart({
         assayResults={assayResults}
         samples={samples}
         events={events}
-        runStartTsUtc={runStartTsUtc}
         onZoomChange={onZoomChange}
       />
       <p className="mt-1.5 text-xs text-muted-foreground">

@@ -33,7 +33,7 @@ interface CohortPanelGridProps {
   groupId: string;
   xDomain: [number, number];
   xMode: RunTimeAxisMode;
-  runStartMs: number | null;
+  clockOriginMs: number | null;
   eventBands: readonly MetricPanelEventBand[];
   units: UnitReconciliation;
   slotColor: (slot: number) => string;
@@ -51,7 +51,7 @@ export function CohortPanelGrid({
   groupId,
   xDomain,
   xMode,
-  runStartMs,
+  clockOriginMs,
   eventBands,
   units,
   slotColor,
@@ -110,9 +110,9 @@ export function CohortPanelGrid({
         xDomain,
         yDomain: panel.yDomain,
         xMode,
-        runStartMs,
+        clockOriginMs,
       })),
-    [panels, eventBands, xDomain, xMode, runStartMs]
+    [panels, eventBands, xDomain, xMode, clockOriginMs]
   );
 
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
@@ -233,7 +233,7 @@ export function CohortPanelGrid({
         {cursorHours !== null && pointer && rows.length > 0 && hovered && (
           <MetricHoverCard
             hours={cursorHours}
-            runStartMs={runStartMs}
+            clockOriginMs={clockOriginMs}
             xMode={xMode}
             showRowUnits={false}
             subtitle={

@@ -33,7 +33,7 @@ interface MetricPanelGridProps {
   groupId: string;
   xDomain: [number, number];
   xMode: RunTimeAxisMode;
-  runStartMs: number | null;
+  clockOriginMs: number | null;
   events: readonly RunEventMarker[];
   productionBand: MetricPanelPhaseBand | null;
   slotColor: (slot: number) => string;
@@ -56,7 +56,7 @@ export function MetricPanelGrid({
   groupId,
   xDomain,
   xMode,
-  runStartMs,
+  clockOriginMs,
   events,
   productionBand,
   slotColor,
@@ -107,10 +107,10 @@ export function MetricPanelGrid({
         productionBand,
         xDomain,
         xMode,
-        runStartMs,
+        clockOriginMs,
         slot,
       })),
-    [panels, events, productionBand, xDomain, xMode, runStartMs]
+    [panels, events, productionBand, xDomain, xMode, clockOriginMs]
   );
 
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
@@ -220,7 +220,7 @@ export function MetricPanelGrid({
         {cursorHours !== null && pointer && rows.length > 0 && (
           <MetricHoverCard
             hours={cursorHours}
-            runStartMs={runStartMs}
+            clockOriginMs={clockOriginMs}
             rows={rows}
             slotColor={slotColor}
             position={pointer}

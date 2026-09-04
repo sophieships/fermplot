@@ -610,7 +610,6 @@ describe('buildRunTimeSeriesOption event markers render', () => {
       theme: TEST_CHART_THEME,
       width: RENDER_WIDTH,
       events,
-      runStartTsUtc: '2026-01-01T00:00:00Z',
     });
   }
 

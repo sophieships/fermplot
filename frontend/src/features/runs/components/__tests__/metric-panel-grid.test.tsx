@@ -80,7 +80,7 @@ function renderGrid(panels: MetricPanelSpec[]) {
       groupId="test-group"
       xDomain={[0, 12]}
       xMode="relative"
-      runStartMs={null}
+      clockOriginMs={null}
       events={[]}
       productionBand={null}
       // A real colour per slot: an invalid value is dropped from the style attribute.
@@ -183,7 +183,7 @@ describe('MetricHoverCard', () => {
     return render(
       <MetricHoverCard
         hours={6}
-        runStartMs={null}
+        clockOriginMs={null}
         rows={rows}
         slotColor={(slot) => `rgb(${slot}, 0, 0)`}
         position={{ left: 0, top: 0 }}
@@ -329,7 +329,7 @@ describe('MetricHoverCard', () => {
 
 describe('MetricTableSheet', () => {
   it('puts the unit in the header and never in a cell', () => {
-    render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
+    render(<MetricTableSheet panel={panel('Titer')} clockOriginMs={null} onOpenChange={vi.fn()} />);
 
     expect(screen.getByRole('columnheader', { name: 'Titer g/L' })).toBeInTheDocument();
     for (const cell of screen.getAllByRole('cell')) {
@@ -338,7 +338,7 @@ describe('MetricTableSheet', () => {
   });
 
   it('keeps its own width against the sheet default', () => {
-    render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
+    render(<MetricTableSheet panel={panel('Titer')} clockOriginMs={null} onOpenChange={vi.fn()} />);
 
     const sheet = screen.getByTestId('metric-table-sheet');
     expect(sheet).toHaveClass('data-[side=right]:sm:max-w-lg');
@@ -346,7 +346,7 @@ describe('MetricTableSheet', () => {
   });
 
   it('omits the clock column for a run with no absolute start', () => {
-    render(<MetricTableSheet panel={panel('Titer')} runStartMs={null} onOpenChange={vi.fn()} />);
+    render(<MetricTableSheet panel={panel('Titer')} clockOriginMs={null} onOpenChange={vi.fn()} />);
 
     expect(screen.queryByRole('columnheader', { name: 'Clock time' })).not.toBeInTheDocument();
   });
@@ -359,7 +359,7 @@ describe('MetricTableSheet', () => {
           points: [],
           assayPoints: [{ hours: 6, value: 4.2, quality: 'suspect' }],
         })}
-        runStartMs={null}
+        clockOriginMs={null}
         onOpenChange={vi.fn()}
       />
     );
@@ -368,7 +368,7 @@ describe('MetricTableSheet', () => {
   });
 
   it('renders nothing while no panel is chosen', () => {
-    render(<MetricTableSheet panel={null} runStartMs={null} onOpenChange={vi.fn()} />);
+    render(<MetricTableSheet panel={null} clockOriginMs={null} onOpenChange={vi.fn()} />);
 
     expect(screen.queryByTestId('metric-table-sheet')).not.toBeInTheDocument();
   });

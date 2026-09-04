@@ -63,7 +63,7 @@ export function useCompareExports({
               yDomain: panel.yDomain,
               xMode: axisMode,
               // Clock mode already plots hours since the epoch, so its origin is zero.
-              runStartMs: axisMode === 'clock' ? 0 : null,
+              clockOriginMs: axisMode === 'clock' ? 0 : null,
             },
           });
         } catch (err) {

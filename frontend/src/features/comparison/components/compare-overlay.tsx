@@ -48,7 +48,7 @@ interface CompareOverlayProps {
   panels: readonly CohortPanel[];
   xDomain: [number, number];
   xMode: 'relative' | 'clock';
-  runStartMs: number | null;
+  clockOriginMs: number | null;
   eventBands: readonly MetricPanelEventBand[];
   slotColor: (slot: number) => string;
 }
@@ -57,7 +57,7 @@ export function CompareOverlay({
   panels,
   xDomain,
   xMode,
-  runStartMs,
+  clockOriginMs,
   eventBands,
   slotColor,
 }: CompareOverlayProps) {
@@ -68,8 +68,8 @@ export function CompareOverlay({
 
   const { axes, leftBehind } = useMemo(() => overlayAxisGroup(panels), [panels]);
   const option = useMemo(
-    () => buildCompareOverlayOption({ panels, xDomain, xMode, runStartMs, eventBands, theme }),
-    [panels, xDomain, xMode, runStartMs, eventBands, theme]
+    () => buildCompareOverlayOption({ panels, xDomain, xMode, clockOriginMs, eventBands, theme }),
+    [panels, xDomain, xMode, clockOriginMs, eventBands, theme]
   );
 
   const cursorRef = useRef(setCursorHours);
@@ -195,7 +195,7 @@ export function CompareOverlay({
       {cursorHours !== null && pointer && rows.length > 0 && (
         <MetricHoverCard
           hours={cursorHours}
-          runStartMs={runStartMs}
+          clockOriginMs={clockOriginMs}
           xMode={xMode}
           rows={rows}
           slotColor={slotColor}

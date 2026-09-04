@@ -20,7 +20,7 @@ export interface MetricHoverRow {
 
 interface MetricHoverCardProps {
   hours: number;
-  runStartMs: number | null;
+  clockOriginMs: number | null;
   rows: readonly MetricHoverRow[];
   slotColor: (slot: number) => string;
   position: { left: number; top: number };
@@ -33,7 +33,7 @@ interface MetricHoverCardProps {
 // `pointer-events-none`: it sits over the panels it describes.
 export function MetricHoverCard({
   hours,
-  runStartMs,
+  clockOriginMs,
   rows,
   slotColor,
   position,
@@ -55,13 +55,13 @@ export function MetricHoverCard({
     >
       <div className="flex items-baseline justify-between gap-2 border-b pb-[5px]">
         <span className="font-mono text-[13px] font-medium tabular-nums whitespace-nowrap">
-          {xMode === 'clock' && runStartMs !== null
-            ? clockLabel(hours, runStartMs)
+          {xMode === 'clock' && clockOriginMs !== null
+            ? clockLabel(hours, clockOriginMs)
             : formatElapsedHours(hours)}
         </span>
-        {xMode === 'relative' && runStartMs !== null && (
+        {xMode === 'relative' && clockOriginMs !== null && (
           <span className="font-mono text-xs tabular-nums whitespace-nowrap text-muted-foreground">
-            {clockLabel(hours, runStartMs)}
+            {clockLabel(hours, clockOriginMs)}
           </span>
         )}
       </div>

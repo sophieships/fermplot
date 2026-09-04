@@ -64,10 +64,14 @@ export function buildRunAssayScatterSeries(
   layout: PlotLayout,
   overlay: RunAssayOverlay
 ): RunAssayScatterSeries[] {
+  const originMs = data.origin_ts_utc ? Date.parse(data.origin_ts_utc) : Number.NaN;
   const sampleTimeById = new Map<string, number>();
   for (const sample of overlay.samples) {
     if (sample.sample_time_hours != null) {
       sampleTimeById.set(sample.id, sample.sample_time_hours);
+    } else if (sample.sample_ts_utc && Number.isFinite(originMs)) {
+      const at = Date.parse(sample.sample_ts_utc);
+      if (Number.isFinite(at)) sampleTimeById.set(sample.id, (at - originMs) / 3_600_000);
     }
   }
 

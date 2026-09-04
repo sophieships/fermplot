@@ -25,11 +25,10 @@ function plottedTimeExtent(data: RunDataResponse): [number, number] | null {
  */
 export function runEventMarkers(
   data: RunDataResponse,
-  events: readonly RunEventSummary[] | undefined,
-  runStartTsUtc: string | null | undefined
+  events: readonly RunEventSummary[] | undefined
 ): RunEventMarker[] {
-  if (!events || events.length === 0 || !runStartTsUtc) return [];
-  const start = Date.parse(runStartTsUtc);
+  if (!events || events.length === 0 || !data.origin_ts_utc) return [];
+  const start = Date.parse(data.origin_ts_utc);
   const extent = plottedTimeExtent(data);
   if (!Number.isFinite(start) || !extent) return [];
 

@@ -53,7 +53,7 @@ function input(overrides: Partial<MetricPanelInput> = {}): MetricPanelInput {
     xDomain: [0, 48],
     plotWidthPx: PANEL_WIDTH,
     xMode: 'relative',
-    runStartMs: Date.UTC(2026, 7, 17, 2, 0, 0),
+    clockOriginMs: Date.UTC(2026, 7, 17, 2, 0, 0),
     slot: 0,
     theme: TEST_CHART_THEME,
     ...overrides,

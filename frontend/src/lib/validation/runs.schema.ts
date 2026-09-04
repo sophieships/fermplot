@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { RunStatus } from '../../features/runs/types';
-import { DataRevisionSchema, RunDataRevisionSchema } from './common.schema';
+import { DatetimeSchema, DataRevisionSchema, RunDataRevisionSchema } from './common.schema';
 
 export const MAX_COMPARISON_RUNS = 12;
+export const RunOriginKindSchema = z.enum(['declared', 'derived']);
 
 const NullableDiscoveryStringSchema = z
   .string()
@@ -40,6 +41,8 @@ export const RunSummarySchema = z.object({
   status: z.nativeEnum(RunStatus),
   data_revision: DataRevisionSchema,
   timezone: z.string().min(1).nullable().optional(),
+  origin_ts_utc: DatetimeSchema.nullable().optional(),
+  origin_kind: RunOriginKindSchema.nullable().optional(),
   run_start_ts_utc: z.string().nullable().optional(),
   run_end_ts_utc: z.string().nullable().optional(),
   created_at: z.string(),
@@ -81,6 +84,8 @@ export const RunDetailSchema = z
     status: z.nativeEnum(RunStatus),
     data_revision: DataRevisionSchema,
     timezone: z.string().min(1).nullable().optional(),
+    origin_ts_utc: DatetimeSchema.nullable(),
+    origin_kind: RunOriginKindSchema.nullable(),
     run_start_ts_utc: z.string().nullable().optional(),
     run_end_ts_utc: z.string().nullable().optional(),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -104,6 +109,7 @@ export const RunUpdateSchema = z
     name: z.string().trim().max(255).min(1).optional(),
     description: z.string().min(1).nullable().optional(),
     status: RunPatchStatusSchema.optional(),
+    origin_ts_utc: DatetimeSchema.optional(),
   })
   .strict()
   // `Object.values`, not `Object.keys`: zod keeps an explicitly-undefined key and
@@ -476,6 +482,8 @@ export const RunDataResponseSchema = z
     run_id: z.string().min(1),
     run_name: z.string().min(1),
     data_revision: DataRevisionSchema,
+    origin_ts_utc: DatetimeSchema.nullable(),
+    origin_kind: RunOriginKindSchema.nullable(),
     unified_time: z.array(z.number()),
     variables: z.array(RunDataVariableSchema),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -483,6 +491,13 @@ export const RunDataResponseSchema = z
     downsample_method: z.literal('minmax').nullable().optional(),
   })
   .superRefine((data, ctx) => {
+    if ((data.origin_ts_utc === null) !== (data.origin_kind === null)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['origin_kind'],
+        message: 'origin_ts_utc and origin_kind must be set or null together',
+      });
+    }
     data.unified_time.forEach((time, idx) => {
       const previousTime = data.unified_time[idx - 1];
       if (previousTime !== undefined && time <= previousTime) {
