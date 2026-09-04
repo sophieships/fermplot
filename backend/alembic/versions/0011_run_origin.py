@@ -228,19 +228,35 @@ def upgrade() -> None:
     # Phases and samples carry both an absolute time and the elapsed hours the
     # frontend prefers, and nothing kept the two in one frame before this
     # revision, so they are restated for every run that gains an origin rather
-    # than only for the runs whose measurements moved.
+    # than only for the runs whose measurements moved. A phase bound with no
+    # timestamp of its own moves by the distance its partner moved, because
+    # chk_process_phases_time_order compares the two relative bounds.
     rebased["process_phases"] = connection.exec_driver_sql(
         """
         UPDATE process_phases AS phase
         SET start_time_hours = CASE
-                WHEN phase.start_ts_utc IS NULL THEN phase.start_time_hours
-                ELSE EXTRACT(EPOCH FROM (phase.start_ts_utc - backfill.origin_ts_utc))
-                     / 3600.0
+                WHEN phase.start_ts_utc IS NOT NULL
+                    THEN EXTRACT(EPOCH FROM (phase.start_ts_utc - backfill.origin_ts_utc))
+                         / 3600.0
+                WHEN phase.end_ts_utc IS NOT NULL
+                    AND phase.end_time_hours IS NOT NULL
+                    AND phase.start_time_hours IS NOT NULL
+                    THEN phase.start_time_hours
+                         + (EXTRACT(EPOCH FROM (phase.end_ts_utc - backfill.origin_ts_utc))
+                            / 3600.0 - phase.end_time_hours)
+                ELSE phase.start_time_hours
             END,
             end_time_hours = CASE
-                WHEN phase.end_ts_utc IS NULL THEN phase.end_time_hours
-                ELSE EXTRACT(EPOCH FROM (phase.end_ts_utc - backfill.origin_ts_utc))
-                     / 3600.0
+                WHEN phase.end_ts_utc IS NOT NULL
+                    THEN EXTRACT(EPOCH FROM (phase.end_ts_utc - backfill.origin_ts_utc))
+                         / 3600.0
+                WHEN phase.start_ts_utc IS NOT NULL
+                    AND phase.start_time_hours IS NOT NULL
+                    AND phase.end_time_hours IS NOT NULL
+                    THEN phase.end_time_hours
+                         + (EXTRACT(EPOCH FROM (phase.start_ts_utc - backfill.origin_ts_utc))
+                            / 3600.0 - phase.start_time_hours)
+                ELSE phase.end_time_hours
             END
         FROM run_origin_backfill AS backfill
         WHERE phase.run_id = backfill.run_id

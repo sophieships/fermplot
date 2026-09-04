@@ -305,6 +305,18 @@ def test_phase_and_sample_hours_follow_an_earlier_origin(
                 end_time_hours=30.0,
             )
         )
+        # One bound absolute, one relative: chk_process_phases_time_order compares
+        # the relative pair, so both have to leave in the same frame.
+        db.add(
+            ProcessPhase(
+                run_id=run_id,
+                phase_type="batch",
+                start_ts_utc=january_2,
+                end_ts_utc=None,
+                start_time_hours=0.0,
+                end_time_hours=6.0,
+            )
+        )
         db.add(
             Sample(
                 run_id=run_id,
@@ -325,9 +337,15 @@ def test_phase_and_sample_hours_follow_an_earlier_origin(
 
     with SessionLocal() as db:
         assert db.get(Run, run_id).origin_ts_utc == T0
-        phase = db.query(ProcessPhase).filter(ProcessPhase.run_id == run_id).one()
+        phases = {
+            phase.phase_type: phase
+            for phase in db.query(ProcessPhase).filter(ProcessPhase.run_id == run_id)
+        }
         sample = db.query(Sample).filter(Sample.run_id == run_id).one()
-        assert (phase.start_time_hours, phase.end_time_hours) == (48.0, 54.0)
+        production = phases["production"]
+        assert (production.start_time_hours, production.end_time_hours) == (48.0, 54.0)
+        mixed = phases["batch"]
+        assert (mixed.start_time_hours, mixed.end_time_hours) == (24.0, 30.0)
         assert sample.sample_time_hours == 48.0
 
 

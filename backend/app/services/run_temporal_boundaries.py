@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Iterable, Literal, Protocol
 
-from sqlalchemy import func, literal, or_, select, text, update
+from sqlalchemy import and_, case, func, literal, or_, select, text, update
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.orm import Session
 
@@ -119,6 +119,34 @@ def _projected_ts_utc(hours_column, origin_ts_utc: datetime):
     )
 
 
+def _phase_bound_hours(
+    own_ts_column,
+    own_hours_column,
+    other_ts_column,
+    other_hours_column,
+    origin_ts_utc: datetime,
+):
+    """Restate one phase bound so both bounds of a phase stay in the same frame.
+
+    ``chk_process_phases_time_order`` compares the two relative bounds, so a
+    bound with no timestamp of its own has to move by exactly the distance its
+    partner moved rather than staying where it was.
+    """
+    return case(
+        (own_ts_column.is_not(None), _elapsed_hours(own_ts_column, origin_ts_utc)),
+        (
+            and_(
+                other_ts_column.is_not(None),
+                other_hours_column.is_not(None),
+                own_hours_column.is_not(None),
+            ),
+            own_hours_column
+            + (_elapsed_hours(other_ts_column, origin_ts_utc) - other_hours_column),
+        ),
+        else_=own_hours_column,
+    )
+
+
 def _relative_frame_source_ids(run_id):
     """Sources of one run whose parsed time never left the file's own relative frame."""
     return select(DataSource.id).where(
@@ -200,13 +228,19 @@ def rebase_timestamp_measurements(
                 ),
             )
             .values(
-                start_time_hours=func.coalesce(
-                    _elapsed_hours(ProcessPhase.start_ts_utc, origin_ts_utc),
+                start_time_hours=_phase_bound_hours(
+                    ProcessPhase.start_ts_utc,
                     ProcessPhase.start_time_hours,
-                ),
-                end_time_hours=func.coalesce(
-                    _elapsed_hours(ProcessPhase.end_ts_utc, origin_ts_utc),
+                    ProcessPhase.end_ts_utc,
                     ProcessPhase.end_time_hours,
+                    origin_ts_utc,
+                ),
+                end_time_hours=_phase_bound_hours(
+                    ProcessPhase.end_ts_utc,
+                    ProcessPhase.end_time_hours,
+                    ProcessPhase.start_ts_utc,
+                    ProcessPhase.start_time_hours,
+                    origin_ts_utc,
                 ),
             ),
             update(Sample)

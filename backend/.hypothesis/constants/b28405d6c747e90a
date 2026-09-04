@@ -1,0 +1,4 @@
+# file: /private/tmp/claude-501/-Users-sophie-repos/d4e98e70-2892-43d0-bcd4-ce955b94daa8/scratchpad/wt-633/backend/app/services/curation_target_identity.py
+# hypothesis_version: 6.138.15
+
+['column', 'column_name', 'data_source_id', 'kind', 'measurement', 'measurement_type_id', 'primary', 'row_index', 'secondary', 'time_hours', 'ts_utc']

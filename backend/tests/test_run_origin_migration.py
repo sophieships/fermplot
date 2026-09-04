@@ -279,7 +279,9 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
                         (run_id, phase_type, start_ts_utc, end_ts_utc,
                          start_time_hours, end_time_hours)
                     VALUES (:run_id, 'production',
-                            '2025-01-02T00:00:00Z', '2025-01-03T00:00:00Z', 0, 24)
+                            '2025-01-02T00:00:00Z', '2025-01-03T00:00:00Z', 0, 24),
+                           (:run_id, 'batch',
+                            '2025-01-02T00:00:00Z', NULL, 0, 6)
                     """
                 ),
                 {"run_id": run_ids["shifted"]},
@@ -361,16 +363,22 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
                 ),
                 {"run_id": run_ids["split_frame"]},
             ).all() == [(0, 0, 0), (1, 1, 1), (24, 24, 24), (25, 25, 25)]
-            phase = connection.execute(
-                text(
-                    """
-                    SELECT start_time_hours, end_time_hours
-                    FROM process_phases WHERE run_id = :run_id
-                    """
-                ),
-                {"run_id": run_ids["shifted"]},
-            ).one()
-            assert (phase.start_time_hours, phase.end_time_hours) == (24, 48)
+            phases = {
+                row.phase_type: (row.start_time_hours, row.end_time_hours)
+                for row in connection.execute(
+                    text(
+                        """
+                        SELECT phase_type, start_time_hours, end_time_hours
+                        FROM process_phases WHERE run_id = :run_id
+                        """
+                    ),
+                    {"run_id": run_ids["shifted"]},
+                ).all()
+            }
+            assert phases["production"] == (24, 48)
+            # HIGH-2: the bound with no timestamp moves with its partner, so the
+            # phase never lands with its two relative bounds in different frames.
+            assert phases["batch"] == (24, 30)
             assert (
                 connection.execute(
                     text("SELECT sample_time_hours FROM samples WHERE run_id = :run_id"),
