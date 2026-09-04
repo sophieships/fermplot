@@ -37,21 +37,24 @@ def _insert_measurement_chain(
     metric_id,
     time_hours: float,
     timestamp: str | None,
+    source_id=None,
 ):
-    source_id = uuid4()
+    """Insert one raw, normalized and curated row; pass ``source_id`` to extend a source."""
     job_id = uuid4()
     raw_id = uuid4()
     normalized_id = uuid4()
-    connection.execute(
-        text(
-            """
-            INSERT INTO data_sources
-                (id, workspace_id, run_id, source_type, source_name)
-            VALUES (:source_id, :workspace_id, :run_id, 'csv_upload', 'origin migration')
-            """
-        ),
-        {"source_id": source_id, "workspace_id": workspace_id, "run_id": run_id},
-    )
+    if source_id is None:
+        source_id = uuid4()
+        connection.execute(
+            text(
+                """
+                INSERT INTO data_sources
+                    (id, workspace_id, run_id, source_type, source_name)
+                VALUES (:source_id, :workspace_id, :run_id, 'csv_upload', 'origin migration')
+                """
+            ),
+            {"source_id": source_id, "workspace_id": workspace_id, "run_id": run_id},
+        )
     connection.execute(
         text(
             """
@@ -186,7 +189,14 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
             ).scalar_one()
             run_ids = {
                 name: uuid4()
-                for name in ("passed", "shifted", "cleared", "uninitialized", "corpus")
+                for name in (
+                    "passed",
+                    "shifted",
+                    "cleared",
+                    "uninitialized",
+                    "corpus",
+                    "split_frame",
+                )
             }
             connection.execute(
                 text(
@@ -201,7 +211,9 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
                         (:cleared, :workspace_id, 'cleared',
                          '2025-01-03T00:00:00Z', '2025-01-03T05:00:00Z'),
                         (:uninitialized, :workspace_id, 'uninitialized', NULL, NULL),
-                        (:corpus, :workspace_id, 'corpus', NULL, NULL)
+                        (:corpus, :workspace_id, 'corpus', NULL, NULL),
+                        (:split_frame, :workspace_id, 'split_frame',
+                         '2025-04-01T00:00:00Z', '2025-04-02T01:00:00Z')
                     """
                 ),
                 {**run_ids, "workspace_id": workspace_id},
@@ -246,6 +258,20 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
                 time_hours=2,
                 timestamp="2025-03-01T02:00:00Z",
             )
+            # Two files, each parsed against its own base: the run agrees with the
+            # origin at its earliest row and is 24 h out on every row of the second.
+            for day in (1, 2):
+                file_source = None
+                for file_hours in (0.0, 1.0):
+                    file_source = _insert_measurement_chain(
+                        connection,
+                        workspace_id=workspace_id,
+                        run_id=run_ids["split_frame"],
+                        metric_id=metric_id,
+                        time_hours=file_hours,
+                        timestamp=f"2025-04-0{day}T0{int(file_hours)}:00:00Z",
+                        source_id=file_source,
+                    )
             connection.execute(
                 text(
                     """
@@ -270,7 +296,7 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
 
         head = _alembic(target, "upgrade", ORIGIN_REVISION)
         assert head.returncode == 0, head.stderr
-        assert "3 passed / 1 shifted / 1 cleared" in head.stderr
+        assert "3 passed / 2 shifted / 1 cleared" in head.stderr
         with engine.connect() as connection:
             rows = {
                 row.name: row
@@ -280,7 +306,8 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
                         SELECT name, origin_ts_utc, origin_kind, run_start_ts_utc,
                                run_end_ts_utc, data_revision
                         FROM runs
-                        WHERE id IN (:passed, :shifted, :cleared, :uninitialized, :corpus)
+                        WHERE id IN (:passed, :shifted, :cleared, :uninitialized,
+                                     :corpus, :split_frame)
                         """
                     ),
                     run_ids,
@@ -292,6 +319,7 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
                 "shifted": "derived",
                 "uninitialized": "derived",
                 "corpus": "declared",
+                "split_frame": "derived",
             }
             assert tuple(rows["cleared"])[1:5] == (None, None, None, None)
             assert tuple(_layer_times(connection, run_ids["passed"])) == (0, 0, 0)
@@ -315,7 +343,24 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
                 "cleared": 1,
                 "uninitialized": 1,
                 "corpus": 1,
+                "split_frame": 1,
             }
+            # HIGH-1: the second file's rows are restated, not left in their own frame.
+            assert connection.execute(
+                text(
+                    """
+                    SELECT raw.time_hours, normalized.time_hours, curated.time_hours
+                    FROM measurements AS curated
+                    JOIN measurements_normalized AS normalized
+                      ON normalized.id = curated.normalized_measurement_id
+                    JOIN measurements_raw AS raw
+                      ON raw.id = normalized.raw_measurement_id
+                    WHERE curated.run_id = :run_id
+                    ORDER BY curated.ts_utc
+                    """
+                ),
+                {"run_id": run_ids["split_frame"]},
+            ).all() == [(0, 0, 0), (1, 1, 1), (24, 24, 24), (25, 25, 25)]
             phase = connection.execute(
                 text(
                     """
@@ -420,11 +465,33 @@ def test_run_origin_migration_keeps_the_repaired_corpus_coherent(guarded_databas
                 ),
                 {"workspace_id": workspace_id, "metric_id": metric_id},
             )
+            # A second file per run, parsed against its own base a day later:
+            # every one of these rows has to be restated from its timestamp.
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO measurements
+                        (workspace_id, run_id, measurement_type_id,
+                         time_hours, ts_utc, value_numeric)
+                    SELECT run_row.workspace_id,
+                           run_row.id,
+                           :metric_id,
+                           elapsed_hour,
+                           '2025-01-02T00:00:00Z'::timestamptz
+                               + elapsed_hour * INTERVAL '1 hour',
+                           elapsed_hour
+                    FROM runs AS run_row
+                    CROSS JOIN generate_series(0, 51) AS elapsed_hour
+                    WHERE run_row.name LIKE 'run-origin-scale-%'
+                    """
+                ),
+                {"metric_id": metric_id},
+            )
 
         head = _alembic(target, "upgrade", ORIGIN_REVISION)
         print(head.stderr.strip())
         assert head.returncode == 0, head.stderr
-        assert "1010 passed / 0 shifted / 0 cleared" in head.stderr
+        assert "0 passed / 1010 shifted / 0 cleared" in head.stderr
         with engine.connect() as connection:
             assert (
                 connection.execute(
@@ -443,5 +510,16 @@ def test_run_origin_migration_keeps_the_repaired_corpus_coherent(guarded_databas
                 ).scalar_one()
                 == 0
             )
+            # The second file's rows read 24..75, not the 0..51 it was parsed with.
+            assert connection.execute(
+                text(
+                    """
+                    SELECT min(time_hours), max(time_hours)
+                    FROM measurements AS measurement
+                    JOIN runs AS run_row ON run_row.id = measurement.run_id
+                    WHERE run_row.name = 'run-origin-scale-1'
+                    """
+                )
+            ).one() == (0, 75)
     finally:
         engine.dispose()

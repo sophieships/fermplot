@@ -7,9 +7,12 @@ Create Date: 2026-09-03
 The run-origin amendment in ``docs/contracts/source-interpretation.md`` requires
 timestamp-shaped rows in all three measurement layers, plus the process phases
 and samples drawn on the same axis, to use one run coordinate system. Existing
-repaired runs already carry that origin in ``run_start_ts_utc``; the consistency
-table therefore leaves coherent runs alone and gives any mismatch one set-based
-shift per measurement table. A run whose only absolute times are on curated rows
+repaired runs already carry that origin in ``run_start_ts_utc``; every row that
+already reads elapsed hours from it is therefore left alone, and every row that
+does not is restated from its own timestamp by one set-based UPDATE per table.
+Coherence is measured per row because a run whose sources were each parsed
+against their own file base agrees with the origin at its earliest row and
+disagrees everywhere else. A run whose only absolute times are on curated rows
 is a corpus run placed on the calendar by its manifest, so its origin is
 ``declared``. Runs with no absolute timestamp at all are relative frames, so
 upload-clock boundaries are cleared instead of being preserved as scientific
@@ -82,26 +85,16 @@ def upgrade() -> None:
                    bool_and(curated_only) AS curated_only
             FROM timestamp_points
             GROUP BY run_id
-        ), resolved AS (
-            SELECT run_row.id AS run_id,
-                   COALESCE(
-                       run_row.run_start_ts_utc,
-                       per_run.min_ts_utc
-                           - per_run.min_time_hours * INTERVAL '1 hour'
-                   ) AS origin_ts_utc,
-                   CASE WHEN per_run.curated_only THEN 'declared' ELSE 'derived' END
-                       AS origin_kind,
-                   per_run.min_ts_utc,
-                   per_run.min_time_hours
-            FROM runs AS run_row
-            JOIN per_run ON per_run.run_id = run_row.id
         )
-        SELECT run_id,
-               origin_ts_utc,
-               origin_kind,
-               EXTRACT(EPOCH FROM (min_ts_utc - origin_ts_utc)) / 3600.0
-                   - min_time_hours AS delta_hours
-        FROM resolved
+        SELECT run_row.id AS run_id,
+               COALESCE(
+                   run_row.run_start_ts_utc,
+                   per_run.min_ts_utc - per_run.min_time_hours * INTERVAL '1 hour'
+               ) AS origin_ts_utc,
+               CASE WHEN per_run.curated_only THEN 'declared' ELSE 'derived' END
+                   AS origin_kind
+        FROM runs AS run_row
+        JOIN per_run ON per_run.run_id = run_row.id
         """
     )
     connection.exec_driver_sql(
@@ -116,13 +109,45 @@ def upgrade() -> None:
           )
         """
     )
+    # Coherence is judged per row, not from one aggregate point: a run whose two
+    # timestamp files were each parsed against their own file base is coherent at
+    # its earliest row and wrong everywhere else, which is the defect #633 exists
+    # to remove.
+    connection.exec_driver_sql(
+        """
+        CREATE TEMP TABLE run_origin_deviation ON COMMIT DROP AS
+        WITH timestamp_points AS (
+            SELECT source.run_id, raw.ts_utc, raw.time_hours
+            FROM measurements_raw AS raw
+            JOIN data_sources AS source ON source.id = raw.data_source_id
+            WHERE raw.ts_utc IS NOT NULL
+            UNION ALL
+            SELECT source.run_id, normalized.ts_utc, normalized.time_hours
+            FROM measurements_normalized AS normalized
+            JOIN data_sources AS source ON source.id = normalized.data_source_id
+            WHERE normalized.ts_utc IS NOT NULL
+            UNION ALL
+            SELECT curated.run_id, curated.ts_utc, curated.time_hours
+            FROM measurements AS curated
+            WHERE curated.run_id IS NOT NULL AND curated.ts_utc IS NOT NULL
+        )
+        SELECT backfill.run_id,
+               max(abs(
+                   COALESCE(point.time_hours, 0.0)
+                   - EXTRACT(EPOCH FROM (point.ts_utc - backfill.origin_ts_utc)) / 3600.0
+               )) AS max_deviation_hours
+        FROM run_origin_backfill AS backfill
+        JOIN timestamp_points AS point ON point.run_id = backfill.run_id
+        GROUP BY backfill.run_id
+        """
+    )
     counts = connection.exec_driver_sql(
         """
         SELECT
-            (SELECT count(*) FROM run_origin_backfill WHERE abs(delta_hours) <= 1e-9)
-                AS passed,
-            (SELECT count(*) FROM run_origin_backfill WHERE abs(delta_hours) > 1e-9)
-                AS shifted,
+            (SELECT count(*) FROM run_origin_deviation
+              WHERE max_deviation_hours <= 1e-9) AS passed,
+            (SELECT count(*) FROM run_origin_deviation
+              WHERE max_deviation_hours > 1e-9) AS shifted,
             (SELECT count(*) FROM run_origin_cleared) AS cleared
         """
     ).one()
@@ -136,43 +161,75 @@ def upgrade() -> None:
         WHERE run_row.id = backfill.run_id
         """
     )
-    connection.exec_driver_sql(
-        """
-        UPDATE measurements_raw AS measurement
-        SET time_hours = measurement.time_hours + backfill.delta_hours
-        FROM data_sources AS source, run_origin_backfill AS backfill
-        WHERE measurement.data_source_id = source.id
-          AND source.run_id = backfill.run_id
-          AND abs(backfill.delta_hours) > 1e-9
-          AND measurement.ts_utc IS NOT NULL
-        """
-    )
-    connection.exec_driver_sql(
-        """
-        UPDATE measurements_normalized AS measurement
-        SET time_hours = measurement.time_hours + backfill.delta_hours
-        FROM data_sources AS source, run_origin_backfill AS backfill
-        WHERE measurement.data_source_id = source.id
-          AND source.run_id = backfill.run_id
-          AND abs(backfill.delta_hours) > 1e-9
-          AND measurement.ts_utc IS NOT NULL
-        """
-    )
-    connection.exec_driver_sql(
-        """
-        UPDATE measurements AS measurement
-        SET time_hours = measurement.time_hours + backfill.delta_hours
-        FROM run_origin_backfill AS backfill
-        WHERE measurement.run_id = backfill.run_id
-          AND abs(backfill.delta_hours) > 1e-9
-          AND measurement.ts_utc IS NOT NULL
-        """
-    )
+    rebased = {
+        table: connection.exec_driver_sql(statement).rowcount
+        for table, statement in (
+            (
+                "measurements_raw",
+                """
+                UPDATE measurements_raw AS measurement
+                SET time_hours =
+                        EXTRACT(EPOCH FROM (measurement.ts_utc - backfill.origin_ts_utc))
+                        / 3600.0
+                FROM data_sources AS source, run_origin_backfill AS backfill
+                WHERE measurement.data_source_id = source.id
+                  AND source.run_id = backfill.run_id
+                  AND measurement.ts_utc IS NOT NULL
+                  AND (
+                      measurement.time_hours IS NULL
+                      OR abs(
+                          measurement.time_hours
+                          - EXTRACT(
+                              EPOCH FROM (measurement.ts_utc - backfill.origin_ts_utc)
+                            ) / 3600.0
+                      ) > 1e-9
+                  )
+                """,
+            ),
+            (
+                "measurements_normalized",
+                """
+                UPDATE measurements_normalized AS measurement
+                SET time_hours =
+                        EXTRACT(EPOCH FROM (measurement.ts_utc - backfill.origin_ts_utc))
+                        / 3600.0
+                FROM data_sources AS source, run_origin_backfill AS backfill
+                WHERE measurement.data_source_id = source.id
+                  AND source.run_id = backfill.run_id
+                  AND measurement.ts_utc IS NOT NULL
+                  AND abs(
+                      measurement.time_hours
+                      - EXTRACT(
+                          EPOCH FROM (measurement.ts_utc - backfill.origin_ts_utc)
+                        ) / 3600.0
+                  ) > 1e-9
+                """,
+            ),
+            (
+                "measurements",
+                """
+                UPDATE measurements AS measurement
+                SET time_hours =
+                        EXTRACT(EPOCH FROM (measurement.ts_utc - backfill.origin_ts_utc))
+                        / 3600.0
+                FROM run_origin_backfill AS backfill
+                WHERE measurement.run_id = backfill.run_id
+                  AND measurement.ts_utc IS NOT NULL
+                  AND abs(
+                      measurement.time_hours
+                      - EXTRACT(
+                          EPOCH FROM (measurement.ts_utc - backfill.origin_ts_utc)
+                        ) / 3600.0
+                  ) > 1e-9
+                """,
+            ),
+        )
+    }
     # Phases and samples carry both an absolute time and the elapsed hours the
     # frontend prefers, and nothing kept the two in one frame before this
-    # revision, so they are restated from the timestamp for every run that gains
-    # an origin rather than only for the runs whose measurements shifted.
-    connection.exec_driver_sql(
+    # revision, so they are restated for every run that gains an origin rather
+    # than only for the runs whose measurements moved.
+    rebased["process_phases"] = connection.exec_driver_sql(
         """
         UPDATE process_phases AS phase
         SET start_time_hours = CASE
@@ -189,8 +246,8 @@ def upgrade() -> None:
         WHERE phase.run_id = backfill.run_id
           AND (phase.start_ts_utc IS NOT NULL OR phase.end_ts_utc IS NOT NULL)
         """
-    )
-    connection.exec_driver_sql(
+    ).rowcount
+    rebased["samples"] = connection.exec_driver_sql(
         """
         UPDATE samples AS sample
         SET sample_time_hours =
@@ -199,7 +256,7 @@ def upgrade() -> None:
         WHERE sample.run_id = backfill.run_id
           AND sample.sample_ts_utc IS NOT NULL
         """
-    )
+    ).rowcount
     # The boundaries now mean exactly what refresh_run_temporal_boundaries means
     # by them: the origin, and the latest absolute curated measurement.
     connection.exec_driver_sql(
@@ -256,10 +313,12 @@ def upgrade() -> None:
         """
     )
     logger.warning(
-        "Run origin consistency: %s passed / %s shifted / %s cleared in %.3fs",
+        "Run origin consistency: %s passed / %s shifted / %s cleared; "
+        "rows restated %s in %.3fs",
         counts.passed,
         counts.shifted,
         counts.cleared,
+        " ".join(f"{table}={count}" for table, count in rebased.items()),
         time.perf_counter() - started_at,
     )
 
