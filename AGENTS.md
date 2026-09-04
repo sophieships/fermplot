@@ -80,6 +80,16 @@ index is `docs/README.md`.
   (the `_CONFIGURED_NON_TEST_URLS` check in `validate_test_database_environment`).
 - Use `make test-db-check` / `test-db-reset` / `test-db-migrate`. Never point the test
   lane at a product database.
+- One run fans the base out into siblings: `derive_worker_database_configs` names
+  `<base>` and `<base>_template` for a serial run and `<base>_gw<N>` plus
+  `<base>_gw<N>_template` for each xdist worker, and tests derive further databases
+  from the worker one through `for_sibling_database` (`_stale`, `_forward`, and the
+  other per-case suffixes). `make test-db-prune` drops those siblings and keeps the
+  base, which `make test-db-reset` already owns; `ci-integration` runs it as its last
+  step, so a failed run keeps its worker databases for a post-mortem.
+  `PRUNE_ARGS='--all-test-databases'` lists every disposable test database on the
+  server with its size and drops nothing until `--yes` is added — that sweep also
+  takes the bases other worktrees are using.
 
 ## Schema changes are append-only migrations
 
