@@ -174,14 +174,18 @@ def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_vali
             ctx=_ctx(),
             reason="Confirmed glucose probe fault",
         )
+        invalid_action_id = str(invalid_action.id)
+        invalid_target_id = invalid_target.id
+        db.commit()
         edit_action = service.edit_value(
             edit_target.id,
             ctx=_ctx(),
             reason="Corrected OD transcription",
             value_numeric=0.5,
         )
-        action_ids = [str(invalid_action.id), str(edit_action.id)]
-        old_measurement_ids = {invalid_target.id, edit_target.id}
+        action_ids = [invalid_action_id, str(edit_action.id)]
+        old_measurement_ids = {invalid_target_id, edit_target.id}
+        db.commit()
         remap_action = service.remap_data_source_column(
             payload["data_source_id"],
             "pH",
