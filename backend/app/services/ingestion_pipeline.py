@@ -13,6 +13,10 @@ from sqlalchemy.orm import Query, Session
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.csv_processor import CSVProcessor
+from app.core.duplicate_timestamps import (
+    duplicate_relative_time_flag,
+    duplicate_relative_time_groups,
+)
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.source_interpretation import (
     SourceInterpretation,
@@ -1067,6 +1071,17 @@ class IngestionPipeline:
                 flag = evaluation["flag"]
                 row_flags.setdefault(row, []).append(flag)
                 if flag["severity"] in {"warn", "error"}:
+                    row.quality = "suspect"
+
+            # Not a configurable quality rule: the duplicate-timestamp contract applies to
+            # every metric, and a metric's rule configuration must not switch it off.
+            for group in duplicate_relative_time_groups(sorted_rows):
+                flag = duplicate_relative_time_flag(
+                    time_hours=group[0].time_hours,
+                    row_count=len(group),
+                )
+                for row in group:
+                    row_flags.setdefault(row, []).append(flag)
                     row.quality = "suspect"
 
             for row, flags in row_flags.items():
