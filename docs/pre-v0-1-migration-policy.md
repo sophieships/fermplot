@@ -42,6 +42,16 @@ The schema baseline froze on 2026-08-27. Migration history is append-only from i
 6. **Deploys migrate in place.** The backend entrypoint's `alembic upgrade head` applies
    appended revisions to beta's existing data during `docker compose up`. Take a backup
    first (`docs/ops/deploy-production.md`, section (i)).
+7. **Destructive revisions quarantine before they delete.** A revision that deletes or
+   overwrites observation rows (`measurements`, `measurements_normalized`,
+   `measurements_raw`, audit rows, anything a scientist could later ask about) first copies
+   the affected rows to `<table>_quarantine` with the revision id and a reason, in the same
+   revision, and logs the count. Replacing a column with a representation that holds every
+   value the old one held is not a deletion; the revision's docstring says why the change
+   is lossless (`0009_exact_unit_conversion_ratios.py` is the model). Revision
+   `0006_no_infinite_measurements.py` deleted rows without a quarantine copy; those rows are
+   gone, and this rule exists because of it (#690). The shared quarantine helper under
+   `alembic/` is written with the first revision that needs it, not speculatively before.
 
 `make dev-db-rebuild` remains the way to reset a disposable local development database;
 it is never the answer for beta or any database holding accounts.
