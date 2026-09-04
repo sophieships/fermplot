@@ -9,7 +9,6 @@ from datetime import datetime, timezone as tz
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import func
 from sqlalchemy.orm import Query, Session
 
 from app.core.auth import workspace_enforcement_enabled
@@ -797,19 +796,6 @@ class IngestionPipeline:
             data_source.origin_provenance = DataSourceOriginProvenance(provenance)
 
         variables = result["metadata"].get("variables", [])
-        ranges = {
-            row.column_name: [row.minimum, row.maximum]
-            for row in self._db.query(
-                MeasurementRaw.column_name,
-                func.min(MeasurementRaw.time_hours).label("minimum"),
-                func.max(MeasurementRaw.time_hours).label("maximum"),
-            )
-            .filter(MeasurementRaw.job_id == job.id)
-            .group_by(MeasurementRaw.column_name)
-            .all()
-        }
-        for variable in variables:
-            variable["time_range"] = ranges.get(variable["column_name"])
         self._record_step(
             job,
             step,
