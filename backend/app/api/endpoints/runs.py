@@ -78,6 +78,7 @@ from app.schemas.runs import (
     RunComparisonWarning,
     RunDataResponse,
     RunDataVariable,
+    RunDataWarning,
     RunDetail,
     RunEventCreate,
     RunEventMutationResponse,
@@ -659,6 +660,49 @@ def _comparison_warning(
 ) -> RunComparisonWarning:
     warning = analysis_warning_snapshot(code=code, message=message, detail=detail)
     return RunComparisonWarning(**warning)
+
+
+def _duplicate_time_warnings(
+    db: Session,
+    actor: Principal,
+    run_id: str,
+) -> list[RunDataWarning]:
+    """Warn when curated rows of one metric share a time within one generation.
+
+    Counted over every curated row of the run, so the metric, quality, and time-window
+    filters and downsampling cannot hide a duplicate the caller is not currently
+    looking at. A repeated instant is refused by
+    ``uq_measurements_generation_metric_instant``, so what this finds is a repeated
+    ``Time (h)`` reading, which the contract keeps and flags.
+    """
+    duplicate_groups = (
+        scope_workspace_query(
+            db.query(func.count().label("row_count")),
+            Measurement.workspace_id,
+            actor,
+        )
+        .filter(Measurement.run_id == run_id)
+        .group_by(
+            Measurement.ingestion_job_id,
+            Measurement.measurement_type_id,
+            Measurement.time_hours,
+        )
+        .having(func.count() > 1)
+        .subquery()
+    )
+    duplicate_rows = db.query(func.coalesce(func.sum(duplicate_groups.c.row_count), 0)).scalar()
+    if not duplicate_rows:
+        return []
+    return [
+        RunDataWarning(
+            code="duplicate_timestamp",
+            message=(
+                f"{duplicate_rows} curated rows share a time with another row of the "
+                "same metric"
+            ),
+            count=int(duplicate_rows),
+        )
+    ]
 
 
 def _no_curated_measurement_warnings(
@@ -2011,6 +2055,7 @@ def get_run_data(
             end_hours=end_hours,
         )
         phase.annotate(row_count=selection.hydrated_measurement_count)
+        warnings = _duplicate_time_warnings(db, actor, run_id)
 
     transformation = performance_phase("python_transform")
     variables_dict: dict = {}
@@ -2085,6 +2130,7 @@ def get_run_data(
             metadata=run.run_metadata,
             downsampled=downsampled,
             downsample_method="minmax" if downsampled else None,
+            warnings=warnings,
         )
 
 

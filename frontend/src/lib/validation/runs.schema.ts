@@ -477,6 +477,13 @@ export const RunDataVariableSchema = z
     });
   });
 
+/** Mirrors `RunDataWarning` (`backend/app/schemas/runs.py`). */
+export const RunDataWarningSchema = z.object({
+  code: z.literal('duplicate_timestamp'),
+  message: z.string().min(1),
+  count: z.number().int().positive(),
+});
+
 export const RunDataResponseSchema = z
   .object({
     run_id: z.string().min(1),
@@ -489,6 +496,8 @@ export const RunDataResponseSchema = z
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     downsampled: z.boolean().optional(),
     downsample_method: z.literal('minmax').nullable().optional(),
+    // Optional: fixtures and older servers omit it.
+    warnings: z.array(RunDataWarningSchema).optional(),
   })
   .superRefine((data, ctx) => {
     if ((data.origin_ts_utc === null) !== (data.origin_kind === null)) {
