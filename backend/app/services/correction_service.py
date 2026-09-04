@@ -34,6 +34,7 @@ from app.services.curation_errors import (
     CurationValidationError,
     RemapMetricError,
 )
+from app.services.curation_replay import resolve_current_measurement_targets
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import (
     IngestionWorker,
@@ -327,16 +328,19 @@ class CorrectionService:
             raise CurationValidationError(
                 f"CurationAction {action_id} has no reversible measurement state"
             )
-        measurement_ids = [snapshot["id"] for snapshot in snapshots]
-        measurements = self._load_measurements(measurement_ids) if measurement_ids else []
+        target_identity = action.target_identity or []
+        measurements = resolve_current_measurement_targets(
+            self._db,
+            identities=target_identity,
+            workspace_id=action.workspace_id,
+        )
+        if len(measurements) != len(snapshots):
+            raise CurationNotFoundError("Measurement", "stable correction targets")
         with self._transaction():
             before = [measurement_snapshot(measurement) for measurement in measurements]
 
-            measurement_map = {str(measurement.id): measurement for measurement in measurements}
-            for snapshot in snapshots:
-                measurement = measurement_map.get(snapshot["id"])
-                if measurement is not None:
-                    self._restore_measurement_snapshot(measurement, snapshot)
+            for measurement, snapshot in zip(measurements, snapshots, strict=True):
+                self._restore_measurement_snapshot(measurement, snapshot)
 
             after = [measurement_snapshot(measurement) for measurement in measurements]
             before_state: MeasurementListState = {"measurements": before}

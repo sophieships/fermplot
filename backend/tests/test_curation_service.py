@@ -30,6 +30,9 @@ class FakeSession:
     def __init__(self, measurements=None, lineages=None):
         self.measurements = {measurement.id: measurement for measurement in measurements or []}
         self.lineages = lineages or []
+        self.current_target_rows = [
+            (measurement, None) for measurement in self.measurements.values()
+        ]
         self.actions = {}
         self.added = []
         self.flush_count = 0
@@ -50,6 +53,12 @@ class FakeSession:
         self.added.append(value)
 
     def query(self, *entities):
+        if (
+            len(entities) == 2
+            and entities[0] is Measurement
+            and entities[1] is MeasurementRaw
+        ):
+            return _FakeQuery(self.current_target_rows)
         return _FakeQuery(self.lineages)
 
     def flush(self):
@@ -72,6 +81,9 @@ class _FakeQuery:
         self.rows = rows
 
     def join(self, *args):
+        return self
+
+    def outerjoin(self, *args):
         return self
 
     def filter(self, *args):

@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TypedDict, cast
 
-from sqlalchemy import String, and_, cast as sql_cast, null
+from sqlalchemy import String, and_, cast as sql_cast, null, or_
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -153,6 +153,44 @@ def replay_curation_actions(
     }
 
 
+def resolve_current_measurement_targets(
+    db: Session,
+    *,
+    identities: Sequence[TargetIdentity],
+    workspace_id,
+) -> list[Measurement]:
+    """Resolve stable identities against current canonical or manual measurements."""
+    rows = (
+        db.query(Measurement, MeasurementRaw)
+        .outerjoin(
+            MeasurementNormalized,
+            Measurement.normalized_measurement_id == MeasurementNormalized.id,
+        )
+        .outerjoin(
+            MeasurementRaw,
+            MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
+        )
+        .outerjoin(
+            IngestionJob,
+            Measurement.ingestion_job_id == IngestionJob.id,
+        )
+        .filter(
+            Measurement.workspace_id == workspace_id,
+            or_(
+                Measurement.ingestion_job_id.is_(None),
+                IngestionJob.status == "completed",
+            ),
+        )
+        .all()
+    )
+    _, primary_index, secondary_index = _measurement_indexes(rows)
+    return _resolve_measurement_targets(
+        identities,
+        primary_index,
+        secondary_index,
+    )
+
+
 def _action_targets_source(
     action: CurationAction,
     data_source: DataSource,
@@ -199,12 +237,23 @@ def _generation_measurement_indexes(
         .filter(Measurement.ingestion_job_id == job_id)
         .all()
     )
+    return _measurement_indexes(rows)
+
+
+def _measurement_indexes(
+    rows: Sequence[tuple[Measurement, MeasurementRaw | None]],
+) -> tuple[
+    list[Measurement],
+    dict[tuple[str, int, str], Measurement],
+    dict[tuple[str, str, object], list[Measurement]],
+]:
     measurements = []
     primary_index = {}
     secondary_index: dict[tuple[str, str, object], list[Measurement]] = {}
     for measurement, raw in rows:
         measurements.append(measurement)
-        primary_index[(str(raw.data_source_id), raw.row_index, raw.column_name)] = measurement
+        if raw is not None:
+            primary_index[(str(raw.data_source_id), raw.row_index, raw.column_name)] = measurement
         key = _measurement_secondary_key(measurement)
         secondary_index.setdefault(key, []).append(measurement)
     return measurements, primary_index, secondary_index

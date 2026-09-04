@@ -137,7 +137,7 @@ def _audit_request() -> Request:
 
 
 @pytest.mark.integration
-def test_reprocess_replays_quality_and_value_actions_and_keeps_audit_chain_valid(
+def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_valid(
     requires_postgres,
     client,
     monkeypatch,
@@ -213,6 +213,27 @@ def test_reprocess_replays_quality_and_value_actions_and_keeps_audit_chain_valid
             )
             .all()
         )
+        assert replayed_invalid.quality == "bad"
+        assert replayed_edit.value_numeric == 0.5
+        invalid_reversal = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).reverse_action(
+            action_ids[0],
+            ctx=_ctx(),
+            reason="Probe diagnosis was revised",
+        )
+        edit_reversal = CorrectionService(
+            db,
+            workspace_id=LEGACY_QUARANTINE_ID,
+        ).reverse_action(
+            action_ids[1],
+            ctx=_ctx(),
+            reason="Restore the uploaded OD value",
+        )
+        db.commit()
+        db.refresh(replayed_invalid)
+        db.refresh(replayed_edit)
         verification = verify_audit_logs(
             request=_audit_request(),
             from_id=None,
@@ -228,8 +249,10 @@ def test_reprocess_replays_quality_and_value_actions_and_keeps_audit_chain_valid
 
         assert replayed_invalid.id not in old_measurement_ids
         assert replayed_edit.id not in old_measurement_ids
-        assert replayed_invalid.quality == "bad"
-        assert replayed_edit.value_numeric == 0.5
+        assert invalid_reversal.affected_measurement_ids == [str(replayed_invalid.id)]
+        assert edit_reversal.affected_measurement_ids == [str(replayed_edit.id)]
+        assert replayed_invalid.quality == "good"
+        assert replayed_edit.value_numeric == 0.25
         assert db.get(MeasurementType, remapped_third_column.measurement_type_id).code == (
             "temperature"
         )
