@@ -86,6 +86,13 @@
         "series": [
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 0.75,
             "original_point_count": 4,
             "point_count": 4,
             "points": [
@@ -121,6 +128,13 @@
           },
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 0.75,
             "original_point_count": 4,
             "point_count": 4,
             "points": [
@@ -156,6 +170,13 @@
           },
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 0.75,
             "original_point_count": 4,
             "point_count": 4,
             "points": [
@@ -478,6 +499,13 @@
         "variables": [
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 0.75,
             "original_point_count": 4,
             "times": [
               0.0,
@@ -497,6 +525,13 @@
           },
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 0.75,
             "original_point_count": 4,
             "times": [
               0.0,
@@ -516,6 +551,13 @@
           },
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 0.75,
             "original_point_count": 4,
             "times": [
               0.0,
@@ -633,6 +675,11 @@
         "series": [
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false
+            ],
+            "median_interval_hours": 2.0,
             "original_point_count": 2,
             "point_count": 2,
             "points": [
@@ -656,6 +703,13 @@
           },
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 1.0,
             "original_point_count": 4,
             "point_count": 4,
             "points": [
@@ -691,6 +745,13 @@
           },
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 1.0,
             "original_point_count": 4,
             "point_count": 4,
             "points": [
@@ -726,6 +787,13 @@
           },
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 1.0,
             "original_point_count": 4,
             "point_count": 4,
             "points": [
@@ -1095,6 +1163,11 @@
         "variables": [
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false
+            ],
+            "median_interval_hours": 2.0,
             "original_point_count": 2,
             "times": [
               0.25,
@@ -1110,6 +1183,13 @@
           },
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 1.0,
             "original_point_count": 4,
             "times": [
               0.25,
@@ -1129,6 +1209,13 @@
           },
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 1.0,
             "original_point_count": 4,
             "times": [
               0.0,
@@ -1148,6 +1235,13 @@
           },
           {
             "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 1.0,
             "original_point_count": 4,
             "times": [
               0.25,
