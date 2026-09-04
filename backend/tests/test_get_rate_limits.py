@@ -177,6 +177,8 @@ def _build_runs_db() -> FakeDB:
         status="completed",
         data_revision=0,
         timezone="UTC",
+        origin_ts_utc=None,
+        origin_kind=None,
         run_start_ts_utc=now,
         run_end_ts_utc=now,
         run_metadata={"source": "test"},

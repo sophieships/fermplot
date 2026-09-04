@@ -781,6 +781,8 @@ class TestRunEndpointsWithMocks:
         run.data_revision = overrides.get("data_revision", 0)
         run.description = overrides.get("description", "Run description")
         run.timezone = overrides.get("timezone", "UTC")
+        run.origin_ts_utc = overrides.get("origin_ts_utc")
+        run.origin_kind = overrides.get("origin_kind")
         run.run_start_ts_utc = overrides.get("run_start_ts_utc", datetime.now(timezone.utc))
         run.run_end_ts_utc = overrides.get("run_end_ts_utc")
         run.run_metadata = overrides.get("run_metadata", {"source": "test"})
@@ -2406,6 +2408,8 @@ def _stored_run(**overrides):
         "status": "completed",
         "data_revision": 0,
         "timezone": "UTC",
+        "origin_ts_utc": None,
+        "origin_kind": None,
         "run_start_ts_utc": now,
         "run_end_ts_utc": None,
         "run_metadata": {"program": "alpha"},
@@ -2524,11 +2528,15 @@ class TestRunRenameAndArchive:
             "name": "Fed-batch 12",
             "description": "Original description",
             "status": "completed",
+            "origin_ts_utc": None,
+            "origin_kind": None,
         }
         assert audit["after_json"] == {
             "name": "Fed-batch 12 (corrected)",
             "description": None,
             "status": "completed",
+            "origin_ts_utc": None,
+            "origin_kind": None,
         }
 
     def test_rename_leaves_untouched_fields_alone(self, workspace_enforcement):

@@ -127,6 +127,7 @@ from app.services.run_export import (
     iter_run_bundle,
     parse_bundle_components,
 )
+from app.services.run_temporal_boundaries import declare_run_origin
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -445,6 +446,8 @@ def _run_summary_columns():
         Run.status.label("status"),
         Run.data_revision.label("data_revision"),
         Run.timezone.label("timezone"),
+        Run.origin_ts_utc.label("origin_ts_utc"),
+        Run.origin_kind.label("origin_kind"),
         Run.run_start_ts_utc.label("run_start_ts_utc"),
         Run.run_end_ts_utc.label("run_end_ts_utc"),
         Run.created_at.label("created_at"),
@@ -506,6 +509,8 @@ def _run_summary_from_row(row) -> RunSummary:
         status=row.status,
         data_revision=row.data_revision,
         timezone=row.timezone,
+        origin_ts_utc=row.origin_ts_utc,
+        origin_kind=row.origin_kind,
         run_start_ts_utc=row.run_start_ts_utc,
         run_end_ts_utc=row.run_end_ts_utc,
         created_at=row.created_at,
@@ -534,6 +539,8 @@ def _run_summary_from_model(run: Run) -> RunSummary:
         status=run.status,
         data_revision=run.data_revision,
         timezone=run.timezone,
+        origin_ts_utc=run.origin_ts_utc,
+        origin_kind=run.origin_kind,
         run_start_ts_utc=run.run_start_ts_utc,
         run_end_ts_utc=run.run_end_ts_utc,
         created_at=run.created_at,
@@ -813,6 +820,8 @@ def _run_detail(run: Run) -> RunDetail:
         status=run.status,
         data_revision=run.data_revision,
         timezone=run.timezone,
+        origin_ts_utc=run.origin_ts_utc,
+        origin_kind=run.origin_kind,
         run_start_ts_utc=run.run_start_ts_utc,
         run_end_ts_utc=run.run_end_ts_utc,
         metadata=run.run_metadata,
@@ -825,7 +834,10 @@ def _run_detail(run: Run) -> RunDetail:
 def _run_audit_payload(run: Run) -> dict:
     # Keyed on the patch schema so a newly patchable field cannot fall out of the audit
     # snapshot.
-    return {field_name: getattr(run, field_name) for field_name in RunUpdate.model_fields}
+    return {
+        **{field_name: getattr(run, field_name) for field_name in RunUpdate.model_fields},
+        "origin_kind": run.origin_kind,
+    }
 
 
 def _get_scoped_run_or_404(
@@ -1781,7 +1793,7 @@ def update_run(
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
-    """Rename a run, edit its description, or change its status.
+    """Edit run details or declare the absolute origin used by elapsed time.
 
     Archiving stays on the admin-gated DELETE, so no status here can archive.
     """
@@ -1789,6 +1801,14 @@ def update_run(
     before = _run_audit_payload(run)
 
     updates = run_update.model_dump(exclude_unset=True)
+    declared_origin = updates.pop("origin_ts_utc", None)
+    origin_changed = False
+    if declared_origin is not None:
+        origin_changed = declare_run_origin(
+            db,
+            run,
+            declared_origin,
+        ).changed
     for field_name, value in updates.items():
         setattr(run, field_name, value)
     after = _run_audit_payload(run)
@@ -1815,8 +1835,17 @@ def update_run(
         target_type=TargetType.RUN,
         target_id=str(run.id),
         operation="update_run",
-        details={"workspace_id": str(run.workspace_id), "fields": sorted(updates)},
+        details={
+            "workspace_id": str(run.workspace_id),
+            "fields": sorted(run_update.model_fields_set),
+        },
     )
+    if origin_changed:
+        bump_run_data_revisions(
+            db,
+            workspace_id=run.workspace_id,
+            run_ids=[run.id],
+        )
     db.commit()
     db.refresh(run)
 
@@ -2043,6 +2072,8 @@ def get_run_data(
             run_id=str(run.id),
             run_name=run.name,
             data_revision=run.data_revision,
+            origin_ts_utc=run.origin_ts_utc,
+            origin_kind=run.origin_kind,
             unified_time=unified_time,
             variables=variables,
             metadata=run.run_metadata,

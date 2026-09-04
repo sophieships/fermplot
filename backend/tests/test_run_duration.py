@@ -87,6 +87,8 @@ class TestRunSummaryDuration:
         run.experiment_id = None
         run.created_at = datetime(2026, 8, 1, tzinfo=timezone.utc)
         run.run_metadata = {}
+        run.origin_ts_utc = overrides.get("origin_ts_utc")
+        run.origin_kind = overrides.get("origin_kind")
         run.run_start_ts_utc = overrides.get("run_start_ts_utc")
         run.run_end_ts_utc = overrides.get("run_end_ts_utc")
         return run

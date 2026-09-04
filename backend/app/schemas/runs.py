@@ -1,6 +1,6 @@
 """Pydantic schemas for run-centric API endpoints."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
@@ -14,6 +14,7 @@ RunComparisonAlignmentMode = Literal["relative", "absolute"]
 RunComparisonCompatibilityMode = Literal["warn", "strict"]
 RunComparisonMissingReason = Literal["no_numeric_measurements"]
 RunComparisonQuality = Literal["good", "suspect", "bad"]
+RunOriginKind = Literal["declared", "derived"]
 RunComparisonWarningCode = Literal[
     "unit_mismatch",
     "basis_mismatch",
@@ -63,6 +64,8 @@ class RunSummary(BaseModel):
     status: str
     data_revision: DataRevision
     timezone: Optional[str] = None
+    origin_ts_utc: Optional[datetime] = None
+    origin_kind: Optional[RunOriginKind] = None
     run_start_ts_utc: Optional[datetime] = None
     run_end_ts_utc: Optional[datetime] = None
     created_at: datetime
@@ -90,6 +93,8 @@ class RunDetail(BaseModel):
     status: str
     data_revision: DataRevision
     timezone: Optional[str] = None
+    origin_ts_utc: Optional[datetime] = None
+    origin_kind: Optional[RunOriginKind] = None
     run_start_ts_utc: Optional[datetime] = None
     run_end_ts_utc: Optional[datetime] = None
     run_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
@@ -110,6 +115,7 @@ class RunUpdate(BaseModel):
     name: Optional[Annotated[str, Field(min_length=1, max_length=255)]] = None
     description: Optional[str] = None
     status: Optional[RunPatchStatus] = None
+    origin_ts_utc: Optional[datetime] = None
 
     @field_validator("name")
     @classmethod
@@ -124,6 +130,15 @@ class RunUpdate(BaseModel):
         if value is None:
             raise ValueError("status must not be null")
         return value
+
+    @field_validator("origin_ts_utc")
+    @classmethod
+    def _validate_declared_origin(cls, value: Optional[datetime]) -> datetime:
+        if value is None:
+            raise ValueError("origin_ts_utc must not be null")
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("origin_ts_utc must include a UTC offset")
+        return value.astimezone(timezone.utc)
 
     @model_validator(mode="after")
     def _require_one_field(self) -> "RunUpdate":
@@ -354,6 +369,8 @@ class RunDataResponse(BaseModel):
     run_id: str
     run_name: str
     data_revision: DataRevision
+    origin_ts_utc: Optional[datetime] = None
+    origin_kind: Optional[RunOriginKind] = None
     unified_time: list[FiniteFloat]
     variables: list[RunDataVariable]
     metadata: Optional[dict[str, Any]] = None
