@@ -10,10 +10,18 @@ import { MappingReviewPanel } from '@/features/runs/components/mapping-review-pa
 import { OverviewTab } from '@/features/runs/components/overview-tab';
 import { useRunTabCounts } from '@/features/runs/hooks/use-run-tab-counts';
 import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
-import type { RunDetail, RunEventSummary } from '@/lib/validation/runs.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import type { RunDetail, RunEventSummary } from '@/lib/validation/runs.schema';
 
-const TAB_LIST_CLASS = 'h-auto w-max justify-start gap-5 rounded-none bg-transparent p-0';
+// The rail (`border-b`) lives on the list, inside the scroll container, not on the
+// container itself. `overflow-x: auto` on the wrapper forces `overflow-y` to `auto` as well
+// (per the CSS Overflow spec, `visible` on one axis computes to `auto` when the other is not), and the
+// active underline's `-bottom-px` reaches 1px past the trigger to sit over the rail. With the
+// rail on the wrapper that pixel was scrollable overflow, and on any platform with classic
+// scrollbars the strip grew a vertical scrollbar. `min-w-full` keeps the rail spanning the
+// wrapper when the tabs are narrower than it.
+const TAB_LIST_CLASS =
+  'h-auto w-max min-w-full justify-start gap-5 rounded-none border-b bg-transparent p-0';
 const TAB_TRIGGER_CLASS = [
   'relative h-9 flex-none rounded-none border-0 bg-transparent px-0 pb-2 shadow-none',
   'text-muted-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none',
@@ -44,7 +52,7 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
       onValueChange={(value) => onTabChange(parseRunTab(value))}
       className="min-w-0"
     >
-      <div className="w-full overflow-x-auto border-b" data-testid="run-detail-tabs-scroll">
+      <div className="w-full overflow-x-auto" data-testid="run-detail-tabs-scroll">
         <TabsList className={TAB_LIST_CLASS}>
           <TabsTrigger value="overview" className={TAB_TRIGGER_CLASS}>
             Overview
