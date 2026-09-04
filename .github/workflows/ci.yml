@@ -294,15 +294,18 @@ jobs:
       - name: Audit dependencies
         # always(): a failing test must not hide a vulnerable dependency.
         if: ${{ !cancelled() }}
+        # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed
+        # path would let concurrent backend jobs audit each other's export.
         run: |
-          uv export --locked --no-dev --no-emit-project -o /tmp/requirements.txt
-          pkg_count=$(grep -cve '^\s*#' -e '^\s*$' /tmp/requirements.txt || true)
+          req="$RUNNER_TEMP/requirements.txt"
+          uv export --locked --no-dev --no-emit-project -o "$req"
+          pkg_count=$(grep -cve '^\s*#' -e '^\s*$' "$req" || true)
           if [ "$pkg_count" -lt 5 ]; then
             echo "::error::uv export produced only $pkg_count non-trivial lines -- expected production dependencies"
-            head -20 /tmp/requirements.txt
+            head -20 "$req"
             exit 1
           fi
-          uvx pip-audit -r /tmp/requirements.txt
+          uvx pip-audit -r "$req"
 
   frontend:
     name: Frontend (lint, typecheck, unit tests, build)
