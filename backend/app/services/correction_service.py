@@ -333,14 +333,18 @@ class CorrectionService:
             raise CurationValidationError(
                 f"CurationAction {action_id} has no reversible measurement state"
             )
-        target_identity = action.target_identity or []
-        measurements = resolve_current_measurement_targets(
-            self._db,
-            identities=target_identity,
-            workspace_id=action.workspace_id,
-        )
-        if len(measurements) != len(snapshots):
-            raise CurationNotFoundError("Measurement", "stable correction targets")
+        if action.action_type in _MUTATING_ACTIONS:
+            target_identity = action.target_identity or []
+            measurements = resolve_current_measurement_targets(
+                self._db,
+                identities=target_identity,
+                workspace_id=action.workspace_id,
+            )
+            if len(measurements) != len(snapshots):
+                raise CurationNotFoundError("Measurement", "stable correction targets")
+        else:
+            snapshots = []
+            measurements = []
         with self._transaction():
             before = [measurement_snapshot(measurement) for measurement in measurements]
 

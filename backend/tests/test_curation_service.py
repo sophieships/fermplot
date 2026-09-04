@@ -303,6 +303,34 @@ def test_add_deviation_note_is_ledger_only(monkeypatch):
     assert action.before_state == action.after_state
 
 
+def test_reverse_deviation_note_requires_no_measurement_identity(monkeypatch):
+    measurement = _measurement(quality="suspect", value_numeric=7.2)
+    db = FakeSession([measurement])
+    monkeypatch.setattr(
+        "app.services.correction_service.log_event",
+        lambda *args, **kwargs: True,
+    )
+    service = CorrectionService(db)
+    note = service.add_deviation_note(
+        [measurement.id],
+        ctx=_ctx(),
+        note="Sample pulled during feed transition",
+    )
+
+    reversal = service.reverse_action(
+        note.id,
+        ctx=_ctx(),
+        reason="The deviation did not occur",
+    )
+
+    assert note.status == "reversed"
+    assert reversal.affected_measurement_ids == []
+    assert reversal.before_state == {"measurements": []}
+    assert reversal.after_state == {"measurements": []}
+    assert measurement.quality == "suspect"
+    assert measurement.value_numeric == 7.2
+
+
 @pytest.mark.acceptance
 def test_edit_value_preserves_before_state_and_reverse_restores(monkeypatch):
     measurement = _measurement(value_numeric=1.0, quality="good")
