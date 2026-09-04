@@ -22,10 +22,11 @@ METRIC = "68800000-0000-4000-8000-0000000000a1"
 RUN = "68800000-0000-4000-8000-0000000000a2"
 SOURCE = "68800000-0000-4000-8000-0000000000a3"
 JOB = "68800000-0000-4000-8000-0000000000a4"
+METRIC_CODE = "dup-ts-probe"
 
 _LINEAGE_SQL = f"""
 INSERT INTO measurement_types (id, code, name)
-VALUES ('{METRIC}', 'dup-ts-probe', 'Duplicate timestamp probe');
+VALUES ('{METRIC}', '{METRIC_CODE}', 'Duplicate timestamp probe');
 INSERT INTO runs (id, workspace_id, name, status)
 VALUES ('{RUN}', '{WORKSPACE}', 'duplicate instant run', 'completed');
 INSERT INTO data_sources (id, workspace_id, run_id, source_type)
@@ -102,7 +103,7 @@ def test_upgrade_refuses_an_existing_duplicate_instant_and_changes_nothing(guard
 
         assert head.returncode != 0
         assert "one metric at one instant more than once" in head.stderr
-        assert JOB in head.stderr and METRIC in head.stderr
+        assert JOB in head.stderr and METRIC_CODE in head.stderr
         with engine.connect() as connection:
             assert (
                 connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()

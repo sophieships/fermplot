@@ -38,12 +38,18 @@ def _refuse_duplicate_instants() -> None:
         .execute(
             sa.text(
                 """
-                SELECT ingestion_job_id, measurement_type_id, ts_utc, count(*) AS row_count
-                FROM measurements
-                WHERE ts_utc IS NOT NULL AND ingestion_job_id IS NOT NULL
-                GROUP BY ingestion_job_id, measurement_type_id, ts_utc
+                SELECT measurement.ingestion_job_id,
+                       metric.code AS metric_code,
+                       measurement.ts_utc,
+                       count(*) AS row_count
+                FROM measurements AS measurement
+                JOIN measurement_types AS metric
+                    ON metric.id = measurement.measurement_type_id
+                WHERE measurement.ts_utc IS NOT NULL
+                  AND measurement.ingestion_job_id IS NOT NULL
+                GROUP BY measurement.ingestion_job_id, metric.code, measurement.ts_utc
                 HAVING count(*) > 1
-                ORDER BY ingestion_job_id, measurement_type_id, ts_utc
+                ORDER BY measurement.ingestion_job_id, metric.code, measurement.ts_utc
                 """
             )
         )
@@ -51,7 +57,7 @@ def _refuse_duplicate_instants() -> None:
     )
     if duplicates:
         triples = [
-            f"(job {row.ingestion_job_id}, metric {row.measurement_type_id}, "
+            f"(job {row.ingestion_job_id}, metric {row.metric_code}, "
             f"{row.ts_utc.isoformat()}: {row.row_count} rows)"
             for row in duplicates
         ]
