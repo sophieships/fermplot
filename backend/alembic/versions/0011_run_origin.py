@@ -290,9 +290,10 @@ def upgrade() -> None:
         """
     )
     # A declared origin is a physical anchor, so the relative-frame rows under it
-    # get the instants the contract says they have. Only the source layers need
-    # it: a run is only 'declared' here because its curated rows already carry
-    # the timestamps a previous repair wrote.
+    # get the instants the contract says they have, marked `projected` because
+    # the instant is derived from the origin rather than read from the file. The
+    # curated rows of such a run already carry the timestamps a previous repair
+    # wrote, so only their provenance needs restating.
     projected = {
         table: connection.exec_driver_sql(statement).rowcount
         for table, statement in (
@@ -317,14 +318,36 @@ def upgrade() -> None:
                 """
                 UPDATE measurements_normalized AS measurement
                 SET ts_utc = backfill.origin_ts_utc
-                             + measurement.time_hours * INTERVAL '1 hour'
+                             + measurement.time_hours * INTERVAL '1 hour',
+                    time_source = 'projected'
                 FROM data_sources AS source, run_origin_backfill AS backfill
                 WHERE measurement.data_source_id = source.id
                   AND source.run_id = backfill.run_id
                   AND backfill.origin_kind = 'declared'
                   AND source.origin_provenance = 'relative_frame'
-                  AND measurement.ts_utc IS DISTINCT FROM
-                      backfill.origin_ts_utc + measurement.time_hours * INTERVAL '1 hour'
+                  AND (
+                      measurement.ts_utc IS DISTINCT FROM
+                          backfill.origin_ts_utc
+                          + measurement.time_hours * INTERVAL '1 hour'
+                      OR measurement.time_source IS DISTINCT FROM 'projected'
+                  )
+                """,
+            ),
+            (
+                "measurements",
+                """
+                UPDATE measurements AS measurement
+                SET time_source = 'projected'
+                FROM measurements_normalized AS normalized,
+                     data_sources AS source,
+                     run_origin_backfill AS backfill
+                WHERE measurement.normalized_measurement_id = normalized.id
+                  AND normalized.data_source_id = source.id
+                  AND source.run_id = backfill.run_id
+                  AND measurement.run_id = backfill.run_id
+                  AND backfill.origin_kind = 'declared'
+                  AND source.origin_provenance = 'relative_frame'
+                  AND measurement.time_source IS DISTINCT FROM 'projected'
                 """,
             ),
         )

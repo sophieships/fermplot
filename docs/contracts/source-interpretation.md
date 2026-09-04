@@ -148,9 +148,12 @@ concrete persistence and transition rules.
   section allows, so when a run has one, the rows of its `relative_frame` sources
   are projected onto it: `ts_utc = origin_ts_utc + time_hours` in all three
   layers, set-based, on declaration and at every publication. Under a `derived`
-  origin, or none, those rows keep NULL `ts_utc`. The projection writes `ts_utc`
-  only; `time_source` and `timezone` still describe how the file's own time was
-  read, and a relative frame supplies neither.
+  origin, or none, those rows keep NULL `ts_utc`. A projected instant is derived
+  from the origin rather than read from the file, so the row records
+  `time_source = 'projected'`; `measurements_raw` has no `time_source` column,
+  so the marker appears on the normalized and curated layers only. `timezone`
+  still describes how the file's own time was read, and a relative frame
+  supplies none.
 - Process phases and samples carry both an absolute instant and elapsed hours,
   and the elapsed value is what readers plot, so a rebase restates the hours of
   every phase and sample that has an absolute instant. A phase or sample with

@@ -351,6 +351,7 @@ def test_backfill_anchors_every_timestamp_to_the_run_start(requires_postgres):
         assert db.get(Run, run.id).origin_ts_utc == RUN_START
         for measurement in measurements:
             assert measurement.ts_utc == RUN_START + timedelta(hours=measurement.time_hours)
+            assert measurement.time_source == "projected"
 
         events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
         by_type = {event.event_type: event.event_ts_utc for event in events}

@@ -756,7 +756,8 @@ class Measurement(Base):
         time_hours: Time point in hours since experiment start.
         ts_utc: Absolute timestamp in UTC (nullable for hours-only data).
         ts_raw: Original timestamp string from source.
-        time_source: Source of time data (controller, historian, export, manual, unknown).
+        time_source: Source of time data (controller, historian, export, manual,
+            projected from the run origin, unknown).
         timezone: IANA timezone for this measurement.
         unit_id: Reference to measurement unit (optional if specified in metadata).
         quality: Locked quality indicator (`good`, `suspect`, `bad`) per
@@ -1488,7 +1489,8 @@ class RunEvent(Base):
         event_type: Type of event (inoculation, induction, feed_start, etc.).
         event_ts_utc: Event timestamp in UTC.
         event_ts_raw: Original timestamp string from source.
-        time_source: Source of time data (controller, historian, export, manual).
+        time_source: Source of time data (controller, historian, export, manual,
+            projected from the run origin).
         timezone: IANA timezone for this event.
         description: Event description.
         event_metadata: JSONB for flexible metadata.

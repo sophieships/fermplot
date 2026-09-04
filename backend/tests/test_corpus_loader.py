@@ -733,6 +733,7 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
             assert measurement.ts_utc == run.run_start_ts_utc + timedelta(
                 hours=measurement.time_hours
             )
+            assert measurement.time_source == "projected"
 
         events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
         assert len(events) == len(entry["events"])

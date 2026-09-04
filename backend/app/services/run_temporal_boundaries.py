@@ -23,6 +23,10 @@ from app.models.domain import (
 
 logger = logging.getLogger(__name__)
 
+# The instant is derived from the run's declared origin, not read from the file,
+# and a reader that plots wall clock needs to be able to tell the two apart.
+PROJECTED_TIME_SOURCE = "projected"
+
 
 class MeasurementTimeLike(Protocol):
     """Measurement fields required for temporal boundary derivation."""
@@ -282,9 +286,12 @@ def project_relative_frame_timestamps(
 
     A declared origin is the physical anchor the run-time-origin contract
     section allows, so ``origin + time_hours`` is the instant of a row whose file
-    never supplied one. Elapsed hours stay authoritative and are never rewritten
-    here, which is why re-running this after a reprocess reproduces the same
-    ``ts_utc``.
+    never supplied one, recorded with ``time_source = 'projected'``. Elapsed
+    hours stay authoritative and are never rewritten here, which is why
+    re-running this after a reprocess reproduces the same ``ts_utc``.
+
+    ``measurements_raw`` has no ``time_source`` column, so only the normalized
+    and curated layers carry the marker.
     """
     relative_sources = _relative_frame_source_ids(run.id)
     relative_normalized = _relative_frame_normalized_ids(run.id)
@@ -305,9 +312,12 @@ def project_relative_frame_timestamps(
             .where(
                 MeasurementNormalized.data_source_id.in_(relative_sources),
                 MeasurementNormalized.time_hours.is_not(None),
-                MeasurementNormalized.ts_utc.is_distinct_from(normalized_ts),
+                or_(
+                    MeasurementNormalized.ts_utc.is_distinct_from(normalized_ts),
+                    MeasurementNormalized.time_source.is_distinct_from(PROJECTED_TIME_SOURCE),
+                ),
             )
-            .values(ts_utc=normalized_ts),
+            .values(ts_utc=normalized_ts, time_source=PROJECTED_TIME_SOURCE),
             # Selected through lineage, never by a NULL normalized_measurement_id:
             # that foreign key is ON DELETE SET NULL, so NULL means the lineage
             # was cut, not that the row stands in a relative frame. A row with no
@@ -316,9 +326,12 @@ def project_relative_frame_timestamps(
             .where(
                 Measurement.run_id == run.id,
                 Measurement.normalized_measurement_id.in_(relative_normalized),
-                Measurement.ts_utc.is_distinct_from(curated_ts),
+                or_(
+                    Measurement.ts_utc.is_distinct_from(curated_ts),
+                    Measurement.time_source.is_distinct_from(PROJECTED_TIME_SOURCE),
+                ),
             )
-            .values(ts_utc=curated_ts),
+            .values(ts_utc=curated_ts, time_source=PROJECTED_TIME_SOURCE),
         ),
     )
 

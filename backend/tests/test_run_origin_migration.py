@@ -380,7 +380,7 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
             assert connection.execute(
                 text(
                     """
-                    SELECT raw.ts_utc, normalized.ts_utc
+                    SELECT raw.ts_utc, normalized.ts_utc, normalized.time_source
                     FROM measurements_raw AS raw
                     JOIN measurements_normalized AS normalized
                       ON normalized.raw_measurement_id = raw.id
@@ -391,6 +391,7 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
             ).one() == (
                 datetime(2025, 3, 1, 2, tzinfo=timezone.utc),
                 datetime(2025, 3, 1, 2, tzinfo=timezone.utc),
+                "projected",
             )
 
         downgrade = _alembic(target, "downgrade", PREVIOUS_REVISION)
