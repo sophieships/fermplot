@@ -2,7 +2,8 @@ name: CI
 
 on:
   # No paths filter on pull_request: "CI success" is the required check on main and
-  # only resolves if the workflow runs. Draft PRs are skipped per job instead.
+  # only resolves if the workflow runs. Draft PRs are skipped per job instead; the
+  # ready_for_review event runs the full suite once the author promotes the PR.
   pull_request:
     types: [ opened, synchronize, reopened, ready_for_review ]
   push:
@@ -34,11 +35,19 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'branch' }}
   cancel-in-progress: true
 
+# Runner selection. The CI_RUNNER repository variable names the self-hosted runner
+# label (`fleet`, two runners on the runner host). Self-hosted minutes are free, so
+# per-job minute rounding stops mattering there. If the host is down, flip the
+# variable to `ubuntu-latest` and every job moves back to GitHub-hosted runners:
+#   gh variable set CI_RUNNER -R sophieships/fermplot-redesign --body ubuntu-latest
+# Steps that only make sense on a hosted runner (apt installs, Actions cache for uv)
+# are gated on runner.environment so the hosted fallback stays complete.
+
 jobs:
   detect-changes:
     name: Detect changed areas
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       backend: ${{ steps.changes.outputs.backend }}
@@ -63,11 +72,15 @@ jobs:
         run: python3 scripts/ci_changed.py --github --format outputs | tee -a "$GITHUB_OUTPUT"
 
   backend:
-    name: Backend (unit, integration, security)
+    name: Backend (unit, integration, security, docs)
     needs: detect-changes
+    # Every docs lane in scripts/ci_changed.py also enables `backend`, so gating on
+    # backend alone covers docstyle, docs_models and docs_build. Those lanes run as
+    # conditional steps below: they used to be three separate jobs that each paid a
+    # checkout, a uv install and a full billed minute for 10-40 seconds of work.
     if: needs.detect-changes.outputs.backend == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: backend
@@ -78,8 +91,10 @@ jobs:
           POSTGRES_DB: fermplot_test
           POSTGRES_USER: fermplot
           POSTGRES_PASSWORD: fermplot_ci_9f8a2b3c7d
+        # No fixed host port: two backend jobs can run concurrently on the same
+        # self-hosted machine. The mapped port is read from job.services below.
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U fermplot -d fermplot_test"
           --health-interval 10s
@@ -97,11 +112,17 @@ jobs:
         uses: astral-sh/setup-uv@v7
         with:
           version: "latest"
-          enable-cache: true
+          # The Actions cache only helps on ephemeral hosted runners; the self-hosted
+          # runner keeps uv's own on-disk cache between runs.
+          enable-cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-glob: "backend/uv.lock"
 
       - name: Install dependencies (base + test)
         run: uv sync --locked --no-dev --group test
+
+      - name: Docstring style (ruff)
+        if: needs.detect-changes.outputs.docstyle == 'true'
+        run: uvx ruff check app/
 
       # Must stay above "Export integration database environment": conftest.py switches
       # to integration mode at import time when TEST_DATABASE_URL is set.
@@ -112,9 +133,98 @@ jobs:
         working-directory: .
         run: python3 scripts/check-worker-compose.py
 
+      - name: Validate model docstrings
+        if: needs.detect-changes.outputs.docs_models == 'true'
+        run: uv run python -m scripts.validate_model_docstrings
+
+      # --- Sphinx documentation (docs_build lane) ---------------------------------
+      - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)
+        if: needs.detect-changes.outputs.docs_build == 'true' && runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y graphviz libgraphviz-dev
+
+      - name: Install docs dependencies
+        if: needs.detect-changes.outputs.docs_build == 'true'
+        run: uv sync --locked --no-dev --group test --group docs
+
+      - name: Generate ER diagram
+        if: needs.detect-changes.outputs.docs_build == 'true'
+        run: |
+          cd docs/sphinx
+          uv run --project ../.. python generate_diagram.py
+
+      - name: Build HTML documentation
+        if: needs.detect-changes.outputs.docs_build == 'true'
+        run: |
+          cd docs/sphinx
+          uv run --project ../.. make html
+
+      - name: Fix schema diagram path
+        if: needs.detect-changes.outputs.docs_build == 'true'
+        run: |
+          cd docs/sphinx/_build/html
+          if [ -f database/index.html ]; then
+            sed -i.bak 's|src="../_images/schema-diagram.png"|src="../_static/schema-diagram.png"|g' database/index.html
+            rm database/index.html.bak
+          fi
+
+      - name: Verify critical documentation files
+        if: needs.detect-changes.outputs.docs_build == 'true'
+        run: |
+          test -f docs/sphinx/_build/html/index.html
+          test -f docs/sphinx/_build/html/database/models.html
+          test -f docs/sphinx/_build/html/database/index.html
+          test -f docs/sphinx/_build/html/_static/schema-diagram.png
+
+          if ! grep -q 'src="../_static/schema-diagram.png"' docs/sphinx/_build/html/database/index.html; then
+            echo "::error::Schema diagram path not fixed in database/index.html"
+            exit 1
+          fi
+
+      - name: Prepare minimal documentation bundle
+        if: needs.detect-changes.outputs.docs_build == 'true'
+        run: |
+          cd docs/sphinx/_build
+
+          mkdir -p minimal-docs
+
+          cp -r html/*.html minimal-docs/
+          cp -r html/database minimal-docs/
+
+          mkdir -p minimal-docs/_static/css
+          mkdir -p minimal-docs/_static/js
+          cp html/_static/css/theme.css minimal-docs/_static/css/
+          cp html/_static/pygments.css minimal-docs/_static/
+          cp html/_static/jquery.js minimal-docs/_static/
+          cp html/_static/js/theme.js minimal-docs/_static/js/
+          cp html/_static/documentation_options.js minimal-docs/_static/
+          cp html/_static/doctools.js minimal-docs/_static/
+          cp html/_static/sphinx_highlight.js minimal-docs/_static/
+          cp html/_static/_sphinx_javascript_frameworks_compat.js minimal-docs/_static/
+
+          cp html/searchindex.js minimal-docs/
+          cp html/_static/searchtools.js minimal-docs/_static/
+
+          cp html/_static/*.png minimal-docs/_static/
+
+          [ -f html/_static/schema-diagram.png ] && cp html/_static/schema-diagram.png minimal-docs/_static/
+
+          echo "Original size: $(du -sh html | cut -f1); minimal size: $(du -sh minimal-docs | cut -f1); $(find minimal-docs -type f | wc -l) files"
+
+      - name: Upload documentation artifact
+        if: needs.detect-changes.outputs.docs_build == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: fermplot-docs-${{ github.sha }}
+          path: backend/docs/sphinx/_build/minimal-docs/
+          retention-days: 30
+
+      # --- Integration tests --------------------------------------------------------
       - name: Export integration database environment
         run: |
           {
+            echo "PGPORT=$PG_PORT"
             echo "TEST_DATABASE_URL=$DSN"
             echo "TEST_MIGRATION_DATABASE_URL=$DSN"
             echo "DATABASE_URL=$DSN"
@@ -123,13 +233,14 @@ jobs:
             echo "RATE_LIMIT_VERIFY=100/minute"
           } >> "$GITHUB_ENV"
         env:
-          DSN: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:5432/fermplot_test
+          PG_PORT: ${{ job.services.postgres.ports['5432'] }}
+          DSN: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
 
       - name: Wait for Postgres
         run: |
           pg_ready=false
           for _ in {1..30}; do
-            if pg_isready -h localhost -p 5432 -U fermplot -d fermplot_test; then
+            if pg_isready -h localhost -p "$PGPORT" -U fermplot -d fermplot_test; then
               pg_ready=true
               break
             fi
@@ -183,22 +294,25 @@ jobs:
       - name: Audit dependencies
         # always(): a failing test must not hide a vulnerable dependency.
         if: ${{ !cancelled() }}
+        # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed
+        # path would let concurrent backend jobs audit each other's export.
         run: |
-          uv export --locked --no-dev --no-emit-project -o /tmp/requirements.txt
-          pkg_count=$(grep -cve '^\s*#' -e '^\s*$' /tmp/requirements.txt || true)
+          req="$RUNNER_TEMP/requirements.txt"
+          uv export --locked --no-dev --no-emit-project -o "$req"
+          pkg_count=$(grep -cve '^\s*#' -e '^\s*$' "$req" || true)
           if [ "$pkg_count" -lt 5 ]; then
             echo "::error::uv export produced only $pkg_count non-trivial lines -- expected production dependencies"
-            head -20 /tmp/requirements.txt
+            head -20 "$req"
             exit 1
           fi
-          uvx pip-audit -r /tmp/requirements.txt
+          uvx pip-audit -r "$req"
 
   frontend:
     name: Frontend (lint, typecheck, unit tests, build)
     needs: detect-changes
     if: needs.detect-changes.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
@@ -241,235 +355,21 @@ jobs:
       - name: Build
         run: node node_modules/next/dist/bin/next build
 
-  docstyle:
-    name: Docstring style (ruff)
-    needs: detect-changes
-    if: needs.detect-changes.outputs.docstyle == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: write
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Install UV
-        uses: astral-sh/setup-uv@v7
-        with:
-          version: "latest"
-
-      - name: Run ruff checks
-        run: uvx ruff check app/
-
-      - name: Comment style results on PR
-        if: always() && github.event_name == 'pull_request'
-        uses: actions/github-script@v8
-        with:
-          script: |
-            const success = ${{ job.status == 'success' }};
-            const emoji = success ? '✅' : '⚠️';
-            const status = success ? 'passed' : 'needs attention';
-
-            await github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: `## ${emoji} Backend Docstring Style ${status.charAt(0).toUpperCase() + status.slice(1)}\n\nRuff checks have ${status}. See workflow logs for details.`
-            });
-
-  docs-validate:
-    name: Validate Docstring Quality
-    needs: detect-changes
-    if: needs.detect-changes.outputs.docs_models == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: write
-      issues: write
-    defaults:
-      run:
-        working-directory: backend
-    # UV_NO_SYNC: an implicit `uv run` sync includes the dev group, whose docs deps
-    # (eralchemy2 -> pygraphviz) fail to build without libgraphviz-dev on the runner.
-    env:
-      UV_NO_SYNC: "1"
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-
-      - name: Install UV
-        uses: astral-sh/setup-uv@v7
-        with:
-          version: "latest"
-          enable-cache: true
-          cache-dependency-glob: "backend/uv.lock"
-
-      - name: Install dependencies
-        run: uv sync --locked --no-dev
-
-      - name: Validate model docstrings
-        run: uv run python -m scripts.validate_model_docstrings
-
-      - name: Comment validation results on PR
-        if: always() && github.event_name == 'pull_request'
-        uses: actions/github-script@v8
-        with:
-          script: |
-            const success = ${{ job.status == 'success' }};
-            const emoji = success ? '✅' : '⚠️';
-            const status = success ? 'passed' : 'needs attention';
-
-            await github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: `## ${emoji} Documentation Validation ${status.charAt(0).toUpperCase() + status.slice(1)}\n\nDocstring quality checks have ${status}. See workflow details for specific issues.`
-            });
-
-  docs-build:
-    name: Build Sphinx Documentation
-    needs: detect-changes
-    if: needs.detect-changes.outputs.docs_build == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      pull-requests: write
-      issues: write
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-
-      - name: Install UV
-        uses: astral-sh/setup-uv@v7
-        with:
-          version: "latest"
-          enable-cache: true
-          cache-dependency-glob: "backend/uv.lock"
-
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y graphviz libgraphviz-dev
-          echo "✓ Graphviz installed for ER diagram generation"
-
-      - name: Install Python dependencies
-        run: uv sync --locked --no-dev --group docs
-
-      - name: Generate ER diagram
-        run: |
-          cd docs/sphinx
-          uv run --project ../.. python generate_diagram.py
-          echo "✓ ER diagram generated"
-
-      - name: Build HTML documentation
-        run: |
-          cd docs/sphinx
-          uv run --project ../.. make html
-          echo "✓ Sphinx documentation built"
-
-      - name: Fix schema diagram path
-        run: |
-          cd docs/sphinx/_build/html
-          if [ -f database/index.html ]; then
-            sed -i.bak 's|src="../_images/schema-diagram.png"|src="../_static/schema-diagram.png"|g' database/index.html
-            rm database/index.html.bak
-            echo "✓ Fixed schema diagram path in database/index.html"
-          fi
-
-      - name: Verify critical files
-        run: |
-          test -f docs/sphinx/_build/html/index.html
-          test -f docs/sphinx/_build/html/database/models.html
-          test -f docs/sphinx/_build/html/database/index.html
-          test -f docs/sphinx/_build/html/_static/schema-diagram.png
-          echo "✓ All critical documentation files generated"
-
-          if grep -q 'src="../_static/schema-diagram.png"' docs/sphinx/_build/html/database/index.html; then
-            echo "✓ Schema diagram path correctly references _static directory"
-          else
-            echo "::error::Schema diagram path not fixed in database/index.html"
-            exit 1
-          fi
-
-      - name: Prepare minimal documentation bundle
-        run: |
-          cd docs/sphinx/_build
-
-          mkdir -p minimal-docs
-
-          cp -r html/*.html minimal-docs/
-          cp -r html/database minimal-docs/
-
-          mkdir -p minimal-docs/_static/css
-          mkdir -p minimal-docs/_static/js
-          cp html/_static/css/theme.css minimal-docs/_static/css/
-          cp html/_static/pygments.css minimal-docs/_static/
-          cp html/_static/jquery.js minimal-docs/_static/
-          cp html/_static/js/theme.js minimal-docs/_static/js/
-          cp html/_static/documentation_options.js minimal-docs/_static/
-          cp html/_static/doctools.js minimal-docs/_static/
-          cp html/_static/sphinx_highlight.js minimal-docs/_static/
-          cp html/_static/_sphinx_javascript_frameworks_compat.js minimal-docs/_static/
-
-          cp html/searchindex.js minimal-docs/
-          cp html/_static/searchtools.js minimal-docs/_static/
-
-          cp html/_static/*.png minimal-docs/_static/
-
-          [ -f html/_static/schema-diagram.png ] && cp html/_static/schema-diagram.png minimal-docs/_static/
-
-          echo "✓ Minimal bundle created"
-          echo "📊 Original size: $(du -sh html | cut -f1)"
-          echo "📦 Minimal size: $(du -sh minimal-docs | cut -f1)"
-          echo "📁 File count: $(find minimal-docs -type f | wc -l) files"
-
-      - name: Upload documentation artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: fermplot-docs-${{ github.sha }}
-          path: backend/docs/sphinx/_build/minimal-docs/
-          retention-days: 30
-
-      - name: Comment PR with preview link
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v8
-        with:
-          script: |
-            const artifactUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            await github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: `## 📚 Documentation Build Successful!\n\n✅ Sphinx docs built successfully\n✅ ER diagram generated\n✅ All critical files verified\n\n[📥 Download Documentation Artifact](${artifactUrl})\n\n> Artifact: \`fermplot-docs-${context.sha.substring(0, 7)}\``
-            });
-
   ci-success:
     name: CI success
-    # The sole required status check: the per-area jobs are path-gated and cannot
-    # resolve on a diff that skips them. EVERY job in this file must be listed in
-    # needs; one missing here can fail while this stays green.
+    # The sole required status check (ruleset protect_main): the per-area jobs are
+    # path-gated and cannot resolve on a diff that skips them. EVERY job in this file
+    # must be listed in needs; one missing here can fail while this stays green.
     needs:
       - detect-changes
       - backend
       - frontend
-      - docstyle
-      - docs-validate
-      - docs-build
     # always(): path-skipped upstream jobs must not skip the gate. The draft guard
     # mirrors detect-changes.
     if: >-
       always() &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Fail if change detection did not succeed
