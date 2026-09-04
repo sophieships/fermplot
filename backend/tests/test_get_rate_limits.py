@@ -381,6 +381,7 @@ def _build_curation_db() -> FakeDB:
         reason="Bad probe",
         note=None,
         affected_measurement_ids=[str(measurement_id)],
+        target_identity=None,
         selection_query=None,
         before_state={},
         after_state={},

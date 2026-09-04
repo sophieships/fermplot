@@ -893,6 +893,7 @@ class CurationAction(Base):
         reason: Required correction reason for executable actions.
         note: Optional deviation note or supporting context.
         affected_measurement_ids: JSON list of curated measurement IDs.
+        target_identity: Stable JSON identities for replaying affected rows.
         selection_query: Optional structured selector used to choose rows.
         before_state: JSON snapshot before the correction.
         after_state: JSON snapshot after the correction.
@@ -954,6 +955,7 @@ class CurationAction(Base):
     reason = Column(Text, nullable=True)
     note = Column(Text, nullable=True)
     affected_measurement_ids = Column(JSONB, nullable=True)
+    target_identity = Column(JSONB, nullable=True)
     selection_query = Column(JSONB, nullable=True)
     before_state = Column(JSONB, nullable=True)
     after_state = Column(JSONB, nullable=True)

@@ -263,6 +263,7 @@ def _action(**overrides):
         "reason": "Column review",
         "note": None,
         "affected_measurement_ids": [],
+        "target_identity": None,
         "selection_query": {"metric_mapping_id": str(uuid4())},
         "before_state": {"mapping": {}},
         "after_state": {"mapping": {}, "reprocess_job": {"status": "completed"}},

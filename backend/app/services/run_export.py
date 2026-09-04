@@ -130,6 +130,7 @@ CURATION_ACTION_FIELDS = (
     "reason",
     "note",
     "affected_measurement_ids",
+    "target_identity",
     "selection_query",
     "before_state",
     "after_state",
