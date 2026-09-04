@@ -3,7 +3,6 @@
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Iterable, Literal, Protocol
 
 from sqlalchemy import and_, case, func, literal, or_, select, text, update
 from sqlalchemy.dialects.postgresql import TIMESTAMP
@@ -28,20 +27,12 @@ logger = logging.getLogger(__name__)
 PROJECTED_TIME_SOURCE = "projected"
 
 
-class MeasurementTimeLike(Protocol):
-    """Measurement fields required for temporal boundary derivation."""
-
-    ts_utc: datetime | None
-    time_hours: float | None
-
-
 @dataclass(frozen=True)
 class TemporalBoundaryResult:
-    """Derived absolute run boundaries and whether timestamp data supplied the end."""
+    """Derived absolute run boundaries."""
 
     start_ts_utc: datetime | None
     end_ts_utc: datetime | None
-    source: Literal["absolute"] | None = None
 
     def __post_init__(self) -> None:
         """Validate co-nullity of start and end timestamps."""
@@ -68,14 +59,6 @@ class RunTimeFramePublication:
     rows_projected: int
 
 
-@dataclass(frozen=True)
-class _TimestampOnly:
-    """Minimal measurement shape for boundary derivation after an aggregate read."""
-
-    ts_utc: datetime
-    time_hours: float | None = None
-
-
 def _as_utc(value: datetime | None) -> datetime | None:
     """Normalize datetimes to timezone-aware UTC values."""
     if value is None:
@@ -83,32 +66,6 @@ def _as_utc(value: datetime | None) -> datetime | None:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc)
-
-
-def derive_run_temporal_boundaries(
-    measurements: Iterable[MeasurementTimeLike],
-    origin_ts_utc: datetime | None,
-    *,
-    run_id: str | None = None,
-    log: logging.Logger | None = None,
-) -> TemporalBoundaryResult:
-    """Return absolute boundaries only when the run has a physical origin."""
-    active_logger = log or logger
-    origin = _as_utc(origin_ts_utc)
-    if origin is None:
-        active_logger.warning(
-            "Run %s has no absolute origin; leaving temporal boundaries NULL",
-            run_id or "<unknown>",
-        )
-        return TemporalBoundaryResult(None, None, None)
-
-    absolute_timestamps = [
-        _as_utc(measurement.ts_utc)
-        for measurement in measurements
-        if measurement.ts_utc is not None
-    ]
-    end = max(absolute_timestamps, default=origin)
-    return TemporalBoundaryResult(origin, end, "absolute")
 
 
 def _elapsed_hours(ts_column, origin_ts_utc: datetime):
@@ -343,17 +300,21 @@ def refresh_run_temporal_boundaries(
     dry_run: bool = False,
     log: logging.Logger | None = None,
 ) -> TemporalBoundaryResult:
-    """Derive run boundaries from its persisted origin and absolute measurement end."""
-    max_ts_utc = session.execute(
-        select(func.max(Measurement.ts_utc)).where(Measurement.run_id == run.id)
-    ).scalar_one()
-    measurements = () if max_ts_utc is None else (_TimestampOnly(max_ts_utc),)
-    result = derive_run_temporal_boundaries(
-        measurements,
-        run.origin_ts_utc,
-        run_id=str(run.id),
-        log=log,
+    """Restate a run's boundaries as its origin and its latest absolute measurement."""
+    max_ts_utc = _as_utc(
+        session.execute(
+            select(func.max(Measurement.ts_utc)).where(Measurement.run_id == run.id)
+        ).scalar_one()
     )
+    origin = _as_utc(run.origin_ts_utc)
+    if origin is None:
+        (log or logger).warning(
+            "Run %s has no absolute origin; leaving temporal boundaries NULL",
+            run.id,
+        )
+        result = TemporalBoundaryResult(None, None)
+    else:
+        result = TemporalBoundaryResult(origin, max_ts_utc or origin)
     if not dry_run:
         run.run_start_ts_utc = result.start_ts_utc
         run.run_end_ts_utc = result.end_ts_utc

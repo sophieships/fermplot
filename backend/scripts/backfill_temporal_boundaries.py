@@ -73,21 +73,19 @@ def backfill_run_temporal_boundaries(
 
     if dry_run:
         logger.info(
-            "Run %s would be updated: start=%s end=%s source=%s",
+            "Run %s would be updated: start=%s end=%s",
             run.id,
             result.start_ts_utc.isoformat(),
             result.end_ts_utc.isoformat(),
-            result.source,
         )
         return True
 
     session.flush()
     logger.info(
-        "Run %s updated: start=%s end=%s source=%s",
+        "Run %s updated: start=%s end=%s",
         run.id,
         result.start_ts_utc.isoformat(),
         result.end_ts_utc.isoformat(),
-        result.source,
     )
     return True
 
