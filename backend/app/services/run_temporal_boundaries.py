@@ -1,14 +1,25 @@
-"""Helpers for deriving persisted run temporal boundaries."""
+"""Persist one run origin and keep every timestamp-shaped measurement in its frame."""
 
 import logging
-import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Iterable, Literal, Protocol
 
+from sqlalchemy import func, literal, or_, select, text, update
+from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.orm import Session
 
-from app.models.domain import DataSource, Measurement, Run
+from app.models.domain import (
+    DataSource,
+    DataSourceOriginProvenance,
+    Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
+    ProcessPhase,
+    Run,
+    RunOriginKind,
+    Sample,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -22,16 +33,43 @@ class MeasurementTimeLike(Protocol):
 
 @dataclass(frozen=True)
 class TemporalBoundaryResult:
-    """Derived run boundary timestamps and the source used to compute them."""
+    """Derived absolute run boundaries and whether timestamp data supplied the end."""
 
     start_ts_utc: datetime | None
     end_ts_utc: datetime | None
-    source: Literal["absolute", "relative"] | None = None
+    source: Literal["absolute"] | None = None
 
     def __post_init__(self) -> None:
         """Validate co-nullity of start and end timestamps."""
         if (self.start_ts_utc is None) != (self.end_ts_utc is None):
             raise ValueError("start and end must both be set or both be None")
+
+
+@dataclass(frozen=True)
+class RunOriginResult:
+    """Outcome of moving one run onto an origin: the origin, and what it cost in rows."""
+
+    origin_ts_utc: datetime
+    changed: bool
+    rows_rebased: int
+
+
+@dataclass(frozen=True)
+class RunTimeFramePublication:
+    """What publishing one successful generation did to the run's persisted time frame."""
+
+    origin_ts_utc: datetime | None
+    origin_changed: bool
+    rows_rebased: int
+    rows_projected: int
+
+
+@dataclass(frozen=True)
+class _TimestampOnly:
+    """Minimal measurement shape for boundary derivation after an aggregate read."""
+
+    ts_utc: datetime
+    time_hours: float | None = None
 
 
 def _as_utc(value: datetime | None) -> datetime | None:
@@ -45,116 +83,288 @@ def _as_utc(value: datetime | None) -> datetime | None:
 
 def derive_run_temporal_boundaries(
     measurements: Iterable[MeasurementTimeLike],
-    upload_anchor_ts_utc: datetime | None,
+    origin_ts_utc: datetime | None,
     *,
     run_id: str | None = None,
     log: logging.Logger | None = None,
 ) -> TemporalBoundaryResult:
-    """Derive run start/end from `ts_utc`, else `upload_anchor_ts_utc + time_hours`, else NULL."""
+    """Return absolute boundaries only when the run has a physical origin."""
     active_logger = log or logger
-    measurement_list = list(measurements)
-    absolute_timestamps = sorted(
+    origin = _as_utc(origin_ts_utc)
+    if origin is None:
+        active_logger.warning(
+            "Run %s has no absolute origin; leaving temporal boundaries NULL",
+            run_id or "<unknown>",
+        )
+        return TemporalBoundaryResult(None, None, None)
+
+    absolute_timestamps = [
         _as_utc(measurement.ts_utc)
-        for measurement in measurement_list
+        for measurement in measurements
         if measurement.ts_utc is not None
-    )
-    if absolute_timestamps:
-        return TemporalBoundaryResult(
-            start_ts_utc=absolute_timestamps[0],
-            end_ts_utc=absolute_timestamps[-1],
-            source="absolute",
-        )
+    ]
+    end = max(absolute_timestamps, default=origin)
+    return TemporalBoundaryResult(origin, end, "absolute")
 
-    relative_hours = sorted(
-        measurement.time_hours
-        for measurement in measurement_list
-        if measurement.time_hours is not None
-    )
-    anchor = _as_utc(upload_anchor_ts_utc)
-    if relative_hours and anchor is not None:
-        return TemporalBoundaryResult(
-            start_ts_utc=anchor + timedelta(hours=relative_hours[0]),
-            end_ts_utc=anchor + timedelta(hours=relative_hours[-1]),
-            source="relative",
-        )
 
-    if relative_hours:
-        active_logger.warning(
-            "Run %s has only relative measurement times and no upload anchor; "
-            "leaving temporal boundaries NULL",
-            run_id or "<unknown>",
-        )
-    else:
-        active_logger.warning(
-            "Run %s has no measurements with usable time data; leaving temporal boundaries NULL",
-            run_id or "<unknown>",
-        )
+def _elapsed_hours(ts_column, origin_ts_utc: datetime):
+    """Build the PostgreSQL expression for elapsed hours from one absolute origin."""
+    return func.extract("epoch", ts_column - origin_ts_utc) / 3600.0
 
-    return TemporalBoundaryResult(
-        start_ts_utc=None,
-        end_ts_utc=None,
-        source=None,
+
+def _projected_ts_utc(hours_column, origin_ts_utc: datetime):
+    """Build the PostgreSQL expression placing relative hours on an absolute origin."""
+    return literal(origin_ts_utc, TIMESTAMP(timezone=True)) + hours_column * text(
+        "INTERVAL '1 hour'"
     )
 
 
-def get_run_upload_anchor_ts_utc(
+def _relative_frame_source_ids(run_id):
+    """Sources of one run whose parsed time never left the file's own relative frame."""
+    return select(DataSource.id).where(
+        DataSource.run_id == run_id,
+        DataSource.origin_provenance == DataSourceOriginProvenance.RELATIVE_FRAME,
+    )
+
+
+def _absolute_source_ids(run_id):
+    """Sources of one run whose rows carry timestamps the file itself supplied."""
+    return select(DataSource.id).where(
+        DataSource.run_id == run_id,
+        or_(
+            DataSource.origin_provenance.is_(None),
+            DataSource.origin_provenance != DataSourceOriginProvenance.RELATIVE_FRAME,
+        ),
+    )
+
+
+def _relative_frame_normalized_ids(run_id):
+    """Normalized rows of one run that stand in a relative frame, keyed for curated lookups."""
+    return select(MeasurementNormalized.id).where(
+        MeasurementNormalized.data_source_id.in_(_relative_frame_source_ids(run_id))
+    )
+
+
+def _execute_all(session: Session, statements) -> int:
+    """Run set-based statements in order and total the rows they touched."""
+    return sum(
+        session.execute(statement.execution_options(synchronize_session=False)).rowcount
+        for statement in statements
+    )
+
+
+def rebase_timestamp_measurements(
     session: Session,
-    run_id: str | uuid.UUID,
-) -> datetime | None:
-    """Return the earliest ingestion timestamp available for a run."""
-    row = (
-        session.query(DataSource.ingested_at)
-        .filter(
-            DataSource.run_id == run_id,
-            DataSource.ingested_at.isnot(None),
-        )
-        .order_by(DataSource.ingested_at.asc())
-        .first()
+    run: Run,
+    origin_ts_utc: datetime,
+) -> int:
+    """Restate elapsed hours from the absolute instant every affected row already carries.
+
+    Covers all three measurement layers plus process phases and samples, because
+    the frontend reads the relative value in preference to the absolute one and
+    would otherwise plot a phase or a sample in the pre-rebase frame.
+    """
+    absolute_sources = _absolute_source_ids(run.id)
+    relative_normalized = _relative_frame_normalized_ids(run.id)
+    return _execute_all(
+        session,
+        (
+            update(MeasurementRaw)
+            .where(
+                MeasurementRaw.data_source_id.in_(absolute_sources),
+                MeasurementRaw.ts_utc.is_not(None),
+            )
+            .values(time_hours=_elapsed_hours(MeasurementRaw.ts_utc, origin_ts_utc)),
+            update(MeasurementNormalized)
+            .where(
+                MeasurementNormalized.data_source_id.in_(absolute_sources),
+                MeasurementNormalized.ts_utc.is_not(None),
+            )
+            .values(
+                time_hours=_elapsed_hours(MeasurementNormalized.ts_utc, origin_ts_utc)
+            ),
+            update(Measurement)
+            .where(
+                Measurement.run_id == run.id,
+                Measurement.ts_utc.is_not(None),
+                Measurement.normalized_measurement_id.is_not(None),
+                Measurement.normalized_measurement_id.not_in(relative_normalized),
+            )
+            .values(time_hours=_elapsed_hours(Measurement.ts_utc, origin_ts_utc)),
+            update(ProcessPhase)
+            .where(
+                ProcessPhase.run_id == run.id,
+                or_(
+                    ProcessPhase.start_ts_utc.is_not(None),
+                    ProcessPhase.end_ts_utc.is_not(None),
+                ),
+            )
+            .values(
+                start_time_hours=func.coalesce(
+                    _elapsed_hours(ProcessPhase.start_ts_utc, origin_ts_utc),
+                    ProcessPhase.start_time_hours,
+                ),
+                end_time_hours=func.coalesce(
+                    _elapsed_hours(ProcessPhase.end_ts_utc, origin_ts_utc),
+                    ProcessPhase.end_time_hours,
+                ),
+            ),
+            update(Sample)
+            .where(Sample.run_id == run.id, Sample.sample_ts_utc.is_not(None))
+            .values(sample_time_hours=_elapsed_hours(Sample.sample_ts_utc, origin_ts_utc)),
+        ),
     )
-    if row is None:
-        return None
-    return _as_utc(row[0])
+
+
+def project_relative_frame_timestamps(
+    session: Session,
+    run: Run,
+    origin_ts_utc: datetime,
+) -> int:
+    """Give relative-frame rows the absolute instants a declared origin implies.
+
+    A declared origin is the physical anchor the run-time-origin contract
+    section allows, so ``origin + time_hours`` is the instant of a row whose file
+    never supplied one. Elapsed hours stay authoritative and are never rewritten
+    here, which is why re-running this after a reprocess reproduces the same
+    ``ts_utc``.
+    """
+    relative_sources = _relative_frame_source_ids(run.id)
+    relative_normalized = _relative_frame_normalized_ids(run.id)
+    return _execute_all(
+        session,
+        (
+            update(MeasurementRaw)
+            .where(
+                MeasurementRaw.data_source_id.in_(relative_sources),
+                MeasurementRaw.time_hours.is_not(None),
+            )
+            .values(ts_utc=_projected_ts_utc(MeasurementRaw.time_hours, origin_ts_utc)),
+            update(MeasurementNormalized)
+            .where(
+                MeasurementNormalized.data_source_id.in_(relative_sources),
+                MeasurementNormalized.time_hours.is_not(None),
+            )
+            .values(
+                ts_utc=_projected_ts_utc(
+                    MeasurementNormalized.time_hours, origin_ts_utc
+                )
+            ),
+            # A curated row with no normalized lineage predates the ingestion
+            # pipeline that now writes every one of them, and its elapsed hours
+            # are the only time it has; it belongs to the run's relative frame.
+            update(Measurement)
+            .where(
+                Measurement.run_id == run.id,
+                or_(
+                    Measurement.normalized_measurement_id.is_(None),
+                    Measurement.normalized_measurement_id.in_(relative_normalized),
+                ),
+            )
+            .values(ts_utc=_projected_ts_utc(Measurement.time_hours, origin_ts_utc)),
+        ),
+    )
 
 
 def refresh_run_temporal_boundaries(
     session: Session,
     run: Run,
     *,
-    overwrite_existing: bool = True,
     dry_run: bool = False,
     log: logging.Logger | None = None,
-) -> TemporalBoundaryResult | None:
-    """Recompute and optionally persist run temporal boundaries from measurements."""
-    active_logger = log or logger
-    if (
-        not overwrite_existing
-        and run.run_start_ts_utc is not None
-        and run.run_end_ts_utc is not None
-    ):
-        active_logger.info(
-            "Run %s already has temporal boundaries; skipping",
-            run.id,
-        )
-        return None
-
-    measurements = session.query(Measurement).filter(Measurement.run_id == run.id).all()
+) -> TemporalBoundaryResult:
+    """Derive run boundaries from its persisted origin and absolute measurement end."""
+    max_ts_utc = session.execute(
+        select(func.max(Measurement.ts_utc)).where(Measurement.run_id == run.id)
+    ).scalar_one()
+    measurements = () if max_ts_utc is None else (_TimestampOnly(max_ts_utc),)
     result = derive_run_temporal_boundaries(
         measurements,
-        get_run_upload_anchor_ts_utc(session, run.id),
+        run.origin_ts_utc,
         run_id=str(run.id),
-        log=active_logger,
+        log=log,
     )
-
-    if dry_run:
-        return result
-
-    if run.run_start_ts_utc is not None and result.start_ts_utc is None and not overwrite_existing:
-        active_logger.warning(
-            "Run %s has existing boundaries but new result is NULL; skipping update",
-            run.id,
-        )
-        return result
-
-    run.run_start_ts_utc = result.start_ts_utc
-    run.run_end_ts_utc = result.end_ts_utc
+    if not dry_run:
+        run.run_start_ts_utc = result.start_ts_utc
+        run.run_end_ts_utc = result.end_ts_utc
     return result
+
+
+def synchronize_derived_run_origin(
+    session: Session,
+    run: Run,
+    candidate_ts_utc: datetime,
+) -> RunOriginResult:
+    """Advance a run's derived origin to an earlier candidate, preserving declared origins.
+
+    The caller holds the run row lock, because the rebase this may trigger and
+    the revision bump that publishes it must be one transaction.
+    """
+    candidate = _as_utc(candidate_ts_utc)
+    if candidate is None:
+        raise ValueError("A derived run origin candidate must be a timestamp")
+
+    previous = _as_utc(run.origin_ts_utc)
+    changed = False
+    if previous is None or (
+        run.origin_kind == RunOriginKind.DERIVED and candidate < previous
+    ):
+        run.origin_ts_utc = candidate
+        run.origin_kind = RunOriginKind.DERIVED
+        changed = previous != candidate
+
+    origin = _as_utc(run.origin_ts_utc)
+    if origin is None:
+        raise ValueError(f"Run {run.id} has no origin after timestamp synchronization")
+    rows_rebased = rebase_timestamp_measurements(session, run, origin) if changed else 0
+    return RunOriginResult(origin, changed, rows_rebased)
+
+
+def declare_run_origin(
+    session: Session,
+    run: Run,
+    origin_ts_utc: datetime,
+) -> RunOriginResult:
+    """Declare an operator origin and align every row of the run to it."""
+    origin = _as_utc(origin_ts_utc)
+    if origin is None:
+        raise ValueError("A declared run origin must be a timestamp")
+    changed = _as_utc(run.origin_ts_utc) != origin or run.origin_kind != RunOriginKind.DECLARED
+    run.origin_ts_utc = origin
+    run.origin_kind = RunOriginKind.DECLARED
+    rows_rebased = rebase_timestamp_measurements(session, run, origin)
+    rows_rebased += project_relative_frame_timestamps(session, run, origin)
+    refresh_run_temporal_boundaries(session, run)
+    return RunOriginResult(origin, changed, rows_rebased)
+
+
+def publish_run_time_frame(
+    session: Session,
+    run_id,
+    candidate_ts_utc: datetime | None,
+) -> RunTimeFramePublication:
+    """Move one run's persisted time frame onto a generation that already succeeded.
+
+    Ingestion parses against the origin it read but writes none of it, so this is
+    the only place a failed attempt could otherwise have left the run rebased
+    against rows it never published.
+    """
+    run = session.execute(select(Run).where(Run.id == run_id).with_for_update()).scalar_one()
+    origin_result = (
+        synchronize_derived_run_origin(session, run, candidate_ts_utc)
+        if candidate_ts_utc is not None
+        else None
+    )
+    rows_projected = (
+        project_relative_frame_timestamps(session, run, _as_utc(run.origin_ts_utc))
+        if run.origin_kind == RunOriginKind.DECLARED
+        else 0
+    )
+    refresh_run_temporal_boundaries(session, run, log=logger)
+    session.flush()
+    return RunTimeFramePublication(
+        origin_ts_utc=_as_utc(run.origin_ts_utc),
+        origin_changed=origin_result.changed if origin_result else False,
+        rows_rebased=origin_result.rows_rebased if origin_result else 0,
+        rows_projected=rows_projected,
+    )

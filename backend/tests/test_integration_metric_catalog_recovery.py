@@ -182,8 +182,10 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
             run = db.get(Run, UUID(payload["run_id"]))
             assert run.status == "completed"
             assert run.data_revision == 1
-            assert run.run_start_ts_utc is not None
-            assert run.run_end_ts_utc is not None
+            assert run.run_start_ts_utc is None
+            assert run.run_end_ts_utc is None
+            source = db.get(DataSource, data_source_id)
+            assert source.origin_provenance == "relative_frame"
             assert db.query(Measurement).filter(Measurement.run_id == run.id).count() > 0
 
     comparison = client.post(

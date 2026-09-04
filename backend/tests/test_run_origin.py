@@ -1,0 +1,381 @@
+"""Run-origin integration contracts across ingestion, reads, updates, and reprocess."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+import pytest
+
+from app.db.database import SessionLocal
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
+    ProcessPhase,
+    Run,
+    Sample,
+)
+from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+
+API_KEY = "run-origin-integration"
+T0 = datetime(2025, 1, 1, 8, tzinfo=UTC)
+
+
+def _authorize(monkeypatch) -> None:
+    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
+
+
+def _create_run(name: str) -> UUID:
+    with SessionLocal() as db:
+        run = Run(
+            workspace_id=LEGACY_QUARANTINE_ID,
+            name=name,
+            status="completed",
+            timezone="UTC",
+        )
+        db.add(run)
+        db.commit()
+        return run.id
+
+
+def _upload(client, *, run_id: UUID, filename: str, content: str) -> dict:
+    response = client.post(
+        "/api/upload",
+        data={"run_id": str(run_id), "timezone": "UTC"},
+        files={"file": (filename, io.BytesIO(content.encode()), "text/csv")},
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert response.status_code == 202, response.text
+    return response.json()
+
+
+def _run_next_job() -> IngestionJob:
+    with SessionLocal() as db:
+        job = IngestionWorker(db, heartbeat_session_factory=None).run_once()
+        assert isinstance(job, IngestionJob)
+        assert job.status == "completed"
+        return job
+
+
+def _timestamp_csv(start_hour: int) -> str:
+    return (
+        "Timestamp,OD 600\n"
+        f"2025-01-0{1 + start_hour // 24}T08:00:00Z,0.10\n"
+        f"2025-01-0{1 + start_hour // 24}T09:00:00Z,0.25\n"
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("upload_order", [(24, 0), (0, 24)], ids=["late-first", "early-first"])
+def test_timestamp_sources_share_origin_in_both_upload_orders(
+    requires_postgres,
+    client,
+    monkeypatch,
+    upload_order,
+):
+    _authorize(monkeypatch)
+    run_id = _create_run(f"origin order {upload_order}")
+    jobs = []
+
+    for start_hour in upload_order:
+        payload = _upload(
+            client,
+            run_id=run_id,
+            filename=f"start-{start_hour}.csv",
+            content=_timestamp_csv(start_hour),
+        )
+        jobs.append(_run_next_job())
+        with SessionLocal() as db:
+            assert db.get(Run, run_id).data_revision == len(jobs)
+            assert db.get(IngestionJob, UUID(payload["job_id"])).status == "completed"
+
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        assert run.origin_ts_utc == T0
+        assert run.origin_kind == "derived"
+        rows = (
+            db.query(Measurement)
+            .filter(Measurement.run_id == run_id)
+            .order_by(Measurement.ts_utc)
+            .all()
+        )
+        assert [row.time_hours for row in rows] == [0.0, 1.0, 24.0, 25.0]
+        assert run.data_revision == 2
+
+    parses = [job.step_details["parse"] for job in jobs]
+    assert [parse["origin_rebased"] for parse in parses] == [True, upload_order[1] == 0]
+    # A generation that leaves the origin alone rewrites no elapsed hours (#633 rework 7).
+    assert all(
+        (parse["origin_rows_rebased"] > 0) == parse["origin_rebased"] for parse in parses
+    )
+
+
+@pytest.mark.integration
+def test_relative_source_stays_unanchored_with_coded_provenance(
+    requires_postgres,
+    client,
+    monkeypatch,
+):
+    _authorize(monkeypatch)
+    run_id = _create_run("historical relative frame")
+    payload = _upload(
+        client,
+        run_id=run_id,
+        filename="historical-relative.csv",
+        content="Time (h),OD 600\n6.5,0.10\n9.0,0.25\n",
+    )
+    _run_next_job()
+
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        source = db.get(DataSource, UUID(payload["data_source_id"]))
+        rows = (
+            db.query(Measurement)
+            .filter(Measurement.run_id == run_id)
+            .order_by(Measurement.time_hours)
+            .all()
+        )
+        assert (run.origin_ts_utc, run.origin_kind) == (None, None)
+        assert (run.run_start_ts_utc, run.run_end_ts_utc) == (None, None)
+        assert source.origin_provenance == "relative_frame"
+        assert [row.time_hours for row in rows] == [6.5, 9.0]
+        assert all(row.ts_utc is None for row in rows)
+
+
+@pytest.mark.integration
+def test_run_data_origin_matches_measurement_elapsed_hours(
+    requires_postgres,
+    client,
+    monkeypatch,
+):
+    _authorize(monkeypatch)
+    run_id = _create_run("run data origin")
+    _upload(
+        client,
+        run_id=run_id,
+        filename="run-data-origin.csv",
+        content=_timestamp_csv(24),
+    )
+    _run_next_job()
+
+    response = client.get(
+        f"/api/runs/{run_id}/data?max_points=10000",
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    origin = datetime.fromisoformat(body["origin_ts_utc"])
+    with SessionLocal() as db:
+        rows = db.query(Measurement).filter(Measurement.run_id == run_id).all()
+        assert body["origin_kind"] == "derived"
+        assert all(row.time_hours == (row.ts_utc - origin).total_seconds() / 3600 for row in rows)
+        assert sorted(body["unified_time"]) == sorted(row.time_hours for row in rows)
+
+
+@pytest.mark.integration
+def test_declared_origin_rebases_once_and_resists_derived_candidates(
+    requires_postgres,
+    client,
+    monkeypatch,
+):
+    _authorize(monkeypatch)
+    run_id = _create_run("declared origin")
+    _upload(
+        client,
+        run_id=run_id,
+        filename="declared-late.csv",
+        content=_timestamp_csv(24),
+    )
+    _run_next_job()
+
+    declared = datetime(2025, 1, 1, 0, tzinfo=UTC)
+    response = client.patch(
+        f"/api/runs/{run_id}",
+        json={"origin_ts_utc": declared.isoformat()},
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["origin_kind"] == "declared"
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        assert run.data_revision == 2
+        assert [
+            row.time_hours
+            for row in db.query(Measurement)
+            .filter(Measurement.run_id == run_id)
+            .order_by(Measurement.ts_utc)
+        ] == [32.0, 33.0]
+
+    _upload(
+        client,
+        run_id=run_id,
+        filename="declared-earlier.csv",
+        content="Timestamp,OD 600\n2024-12-31T23:00:00Z,0.5\n",
+    )
+    _run_next_job()
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        assert (run.origin_ts_utc, run.origin_kind) == (declared, "declared")
+        assert run.data_revision == 3
+
+
+@pytest.mark.integration
+def test_reprocess_reproduces_identical_time_hours(
+    requires_postgres,
+    client,
+    monkeypatch,
+):
+    _authorize(monkeypatch)
+    run_id = _create_run("reprocess origin")
+    payload = _upload(
+        client,
+        run_id=run_id,
+        filename="reprocess-origin.csv",
+        content=_timestamp_csv(24),
+    )
+    _run_next_job()
+
+    source_id = UUID(payload["data_source_id"])
+    with SessionLocal() as db:
+        before = _layer_times(db, source_id, run_id)
+        enqueue_reprocess_job(
+            db,
+            data_source_id=str(source_id),
+            actor="run-origin-test",
+        )
+        db.commit()
+
+    _run_next_job()
+    with SessionLocal() as db:
+        assert _layer_times(db, source_id, run_id) == before
+        assert db.get(Run, run_id).origin_ts_utc == T0.replace(day=2)
+
+
+def _layer_times(db, source_id: UUID, run_id: UUID) -> dict[str, list[float]]:
+    return {
+        "raw": sorted(
+            row.time_hours
+            for row in db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id)
+        ),
+        "normalized": sorted(
+            row.time_hours
+            for row in db.query(MeasurementNormalized).filter(
+                MeasurementNormalized.data_source_id == source_id
+            )
+        ),
+        "curated": sorted(
+            row.time_hours for row in db.query(Measurement).filter(Measurement.run_id == run_id)
+        ),
+    }
+
+
+@pytest.mark.integration
+def test_phase_and_sample_hours_follow_an_earlier_origin(
+    requires_postgres,
+    client,
+    monkeypatch,
+):
+    """Rows the frontend reads by elapsed hours must move with the origin (#633 rework 4)."""
+    _authorize(monkeypatch)
+    run_id = _create_run("phase rebase")
+    _upload(
+        client,
+        run_id=run_id,
+        filename="phase-late.csv",
+        content=_timestamp_csv(24),
+    )
+    _run_next_job()
+
+    january_2 = datetime(2025, 1, 2, 8, tzinfo=UTC)
+    with SessionLocal() as db:
+        assert db.get(Run, run_id).origin_ts_utc == january_2
+        db.add(
+            ProcessPhase(
+                run_id=run_id,
+                phase_type="production",
+                start_ts_utc=january_2 + timedelta(hours=24),
+                end_ts_utc=january_2 + timedelta(hours=30),
+                start_time_hours=24.0,
+                end_time_hours=30.0,
+            )
+        )
+        db.add(
+            Sample(
+                run_id=run_id,
+                sample_code="S1",
+                sample_ts_utc=january_2 + timedelta(hours=24),
+                sample_time_hours=24.0,
+            )
+        )
+        db.commit()
+
+    _upload(
+        client,
+        run_id=run_id,
+        filename="phase-early.csv",
+        content=_timestamp_csv(0),
+    )
+    _run_next_job()
+
+    with SessionLocal() as db:
+        assert db.get(Run, run_id).origin_ts_utc == T0
+        phase = db.query(ProcessPhase).filter(ProcessPhase.run_id == run_id).one()
+        sample = db.query(Sample).filter(Sample.run_id == run_id).one()
+        assert (phase.start_time_hours, phase.end_time_hours) == (48.0, 54.0)
+        assert sample.sample_time_hours == 48.0
+
+
+@pytest.mark.integration
+def test_a_failed_generation_leaves_the_run_time_frame_untouched(
+    requires_postgres,
+    client,
+    monkeypatch,
+):
+    """Parsing reads the origin; only a published generation may move it (#633 rework 1)."""
+    _authorize(monkeypatch)
+    run_id = _create_run("failed generation origin")
+    _upload(
+        client,
+        run_id=run_id,
+        filename="published-late.csv",
+        content=_timestamp_csv(24),
+    )
+    _run_next_job()
+
+    with SessionLocal() as db:
+        before = _run_time_frame(db, run_id)
+
+    _upload(
+        client,
+        run_id=run_id,
+        filename="unmapped-early.csv",
+        content="Timestamp,Qqzz Widget Index\n2025-01-01T08:00:00Z,0.10\n",
+    )
+    with SessionLocal() as db:
+        failed = IngestionWorker(db, heartbeat_session_factory=None).run_once()
+        assert failed is not None
+        assert failed.status == "dead_letter"
+
+    with SessionLocal() as db:
+        assert _run_time_frame(db, run_id) == before
+
+
+def _run_time_frame(db, run_id: UUID) -> tuple:
+    run = db.get(Run, run_id)
+    return (
+        run.origin_ts_utc,
+        run.origin_kind,
+        run.run_start_ts_utc,
+        run.run_end_ts_utc,
+        run.data_revision,
+        sorted(
+            row.time_hours
+            for row in db.query(Measurement).filter(Measurement.run_id == run_id)
+        ),
+    )
