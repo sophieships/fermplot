@@ -223,6 +223,7 @@ def _observed_rows(data_source_id: str) -> dict[str, list[dict[str, object]]]:
             "measurements_raw": [
                 {
                     "row_index": row.row_index,
+                    "time_raw": row.time_raw,
                     "value_numeric": row.value_numeric,
                     "value_raw": row.value_raw,
                     "variable": row.column_name,
