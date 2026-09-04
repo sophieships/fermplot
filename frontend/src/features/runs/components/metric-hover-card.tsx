@@ -76,8 +76,8 @@ export function MetricHoverCard({
         const observationTime =
           row.observationHours === null
             ? null
-            : xMode === 'clock' && runStartMs !== null
-              ? `@ ${clockLabel(row.observationHours, runStartMs)}`
+            : xMode === 'clock' && clockOriginMs !== null
+              ? `@ ${clockLabel(row.observationHours, clockOriginMs)}`
               : `@ ${row.observationHours.toFixed(1)} h`;
         const differsFromCursor =
           row.observationHours !== null && row.observationHours !== hours;

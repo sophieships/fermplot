@@ -56,7 +56,7 @@ describe('CohortPanelGrid hover', () => {
         groupId="cohort-test"
         xDomain={[0, 72]}
         xMode="relative"
-        runStartMs={null}
+        clockOriginMs={null}
         eventBands={[]}
         units="strict"
         slotColor={() => 'rgb(0, 0, 0)'}

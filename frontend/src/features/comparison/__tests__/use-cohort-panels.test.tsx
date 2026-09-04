@@ -61,6 +61,8 @@ const COMPARISON = {
       point_count: 2,
       original_point_count: 2,
       downsampled: false,
+      median_interval_hours: 48,
+      gap_after: [false, false],
     },
   ],
   alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
