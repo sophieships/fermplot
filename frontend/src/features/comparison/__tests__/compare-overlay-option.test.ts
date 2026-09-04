@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { panelSlotColor } from '@/components/charts/metric-panel-option';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
+import { GAP_SPAN_ALPHA } from '@/lib/chart-rules';
+import { withAlpha } from '@/lib/chart-theme';
 import type { CohortPanel, CohortRunSeries } from '../lib/compare-cohort';
 import {
   buildCompareOverlayOption,
@@ -22,7 +25,12 @@ function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
     originalPointCount: points.length,
     downsampled: false,
     toleranceHours: 6,
-    samples: points.map(([hours, value]) => ({ hours, value, quality: 'good' as const })),
+    samples: points.map(([hours, value]) => ({
+      hours,
+      value,
+      quality: 'good' as const,
+      gapAfter: false,
+    })),
     points,
     gapSpans: [],
     assayPoints: [],
@@ -158,33 +166,42 @@ describe('buildCompareOverlayOption', () => {
     expect(runSeriesOf(option)[0].showSymbol).toBe(false);
   });
 
-  it('renders the comparison gap as a null and muted span', () => {
-    const option = optionFor(
-      [
-        panel({
-          series: [
-            runSeries({
-              points: [
-                [0, 1],
-                [1, 2],
-                [7, null],
-                [7, 3],
-              ],
-              gapSpans: [{ from: 1, to: 7 }],
-            }),
-          ],
-        }),
-      ],
-      { ...TEST_CHART_THEME, mutedForeground: '#57646f' }
-    );
-    const annotations = Array.isArray(option.series)
-      ? option.series.find((entry) => String(entry.name).startsWith('__fermplot'))
-      : undefined;
-
-    expect(runSeriesOf(option)[0].data).toContainEqual([7, null]);
-    expect(annotations?.markArea?.data).toEqual([
-      [{ xAxis: 1, itemStyle: { color: 'rgba(87, 100, 111, 0.08)' } }, { xAxis: 7 }],
+  it("renders the comparison gap as a null and a span in the run's own colour", () => {
+    const option = optionFor([
+      panel({
+        series: [
+          runSeries({ slot: 1 }),
+          runSeries({
+            runId: 'b',
+            runName: 'run_b',
+            slot: 3,
+            points: [
+              [0, 1],
+              [1, 2],
+              [7, null],
+              [7, 3],
+            ],
+            gapSpans: [{ from: 1, to: 7 }],
+          }),
+        ],
+      }),
     ]);
+    const [first, gapped] = runSeriesOf(option);
+
+    expect(gapped.data).toContainEqual([7, null]);
+    // Attribution: the band is tinted with the run's line colour, not an anonymous grey.
+    expect(gapped.markArea?.data).toEqual([
+      [
+        {
+          xAxis: 1,
+          itemStyle: {
+            color: withAlpha(panelSlotColor(3, TEST_CHART_THEME), GAP_SPAN_ALPHA),
+          },
+        },
+        { xAxis: 7 },
+      ],
+    ]);
+    expect(first.markArea).toBeUndefined();
   });
 
   it('renders no comparison gap artifact for continuous irregular points', () => {

@@ -13,6 +13,7 @@ import {
   baseSeries,
   baseValueAxis,
   CHART_ANIMATION,
+  type ChartGapSpan,
   GAP_SPAN_ALPHA,
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
@@ -83,30 +84,16 @@ export function overlayAxisGroup(panels: readonly CohortPanel[]): CompareOverlay
   return { axes: plotted.map((panel) => [panel]), leftBehind };
 }
 
-function overlayAnnotationSeries(
+function overlayEventSeries(
   input: CompareOverlayInput
 ): (LineSeriesOption & { id: string }) | undefined {
-  const eventAreas: MarkAreaDatum[] = input.eventBands
+  if (input.eventBands.length === 0) return undefined;
+  const areas: MarkAreaDatum[] = input.eventBands
     .filter((band) => band.to > band.from)
     .map((band) => [
       { xAxis: band.from, itemStyle: { color: withAlpha(input.theme.event, EVENT_BAND_ALPHA) } },
       { xAxis: band.to },
     ]);
-  const gapAreas: MarkAreaDatum[] = overlayAxisGroup(input.panels)
-    .axes.flat()
-    .flatMap((panel) => panel.series)
-    .flatMap((entry) => entry.gapSpans ?? [])
-    .map((gap) => [
-      {
-        xAxis: gap.from,
-        itemStyle: {
-          color: withAlpha(input.theme.mutedForeground, GAP_SPAN_ALPHA),
-        },
-      },
-      { xAxis: gap.to },
-    ]);
-  const areas = [...eventAreas, ...gapAreas];
-  if (input.eventBands.length === 0 && areas.length === 0) return undefined;
   return {
     id: '__fermplot_compare_events__',
     name: '__fermplot_compare_events__',
@@ -119,27 +106,41 @@ function overlayAnnotationSeries(
     tooltip: { show: false },
     xAxisIndex: 0,
     yAxisIndex: 0,
-    ...(input.eventBands.length > 0
-      ? {
-          markLine: {
-            silent: true,
-            symbol: 'none' as const,
-            animation: CHART_ANIMATION,
-            lineStyle: { color: input.theme.event, type: 'solid' as const, width: 1 },
-            label: {
-              show: true,
-              formatter: '{b}',
-              color: input.theme.event,
-              position: 'insideEndBottom' as const,
-              rotate: 90,
-            },
-            data: input.eventBands.map((band) => ({ xAxis: band.from, name: band.label })),
-          },
-        }
-      : {}),
+    markLine: {
+      silent: true,
+      symbol: 'none',
+      animation: CHART_ANIMATION,
+      lineStyle: { color: input.theme.event, type: 'solid', width: 1 },
+      label: {
+        show: true,
+        formatter: '{b}',
+        color: input.theme.event,
+        position: 'insideEndBottom',
+        rotate: 90,
+      },
+      data: input.eventBands.map((band) => ({ xAxis: band.from, name: band.label })),
+    },
     ...(areas.length > 0
       ? { markArea: { silent: true, animation: CHART_ANIMATION, data: areas } }
       : {}),
+  };
+}
+
+/** Gap spans belong to their own run's series so the tint attributes the outage. */
+function gapMarkArea(
+  gapSpans: readonly ChartGapSpan[],
+  color: string
+): Pick<LineSeriesOption, 'markArea'> {
+  if (gapSpans.length === 0) return {};
+  return {
+    markArea: {
+      silent: true,
+      animation: CHART_ANIMATION,
+      data: gapSpans.map((gap) => [
+        { xAxis: gap.from, itemStyle: { color: withAlpha(color, GAP_SPAN_ALPHA) } },
+        { xAxis: gap.to },
+      ]),
+    },
   };
 }
 
@@ -182,12 +183,13 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
             scale: false,
             itemStyle: { color, borderColor: theme.card, borderWidth: 1.5 },
           },
+          ...gapMarkArea(entry.gapSpans ?? [], color),
         };
       })
     )
   );
 
-  const annotations = overlayAnnotationSeries(input);
+  const events = overlayEventSeries(input);
 
   return {
     animation: CHART_ANIMATION,
@@ -266,6 +268,6 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
         undefined
       ),
     })),
-    series: [...series, ...(annotations ? [annotations] : [])],
+    series: [...series, ...(events ? [events] : [])],
   };
 }
