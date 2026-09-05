@@ -307,6 +307,24 @@ describe('CompareView', () => {
     expect(screen.queryByTestId('failed-run-banner')).not.toBeInTheDocument();
   });
 
+  it('still reports timestampless points when no series was excluded for them', async () => {
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...comparison([series(RUN_A), series(RUN_B)]),
+      warnings: [
+        {
+          code: 'missing_absolute_timestamps',
+          message: 'Absolute alignment uses persisted measurement ts_utc values.',
+          detail: { run_id: RUN_A, variable_name: 'product_concentration' },
+        },
+      ],
+    } as never);
+    renderView(<CompareView />);
+
+    expect(
+      await screen.findByTestId('compare-diagnostic-missing_absolute_timestamps')
+    ).toBeInTheDocument();
+  });
+
   it('reads "not loaded" in a failed run’s cells, never a dash', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)]) as never);
     renderView(<CompareView />);

@@ -20,6 +20,7 @@ import { bandsInDomain, cohortEventBands, runsMissingAnchor } from '../lib/compa
 import { type ComparisonEmptyState, comparisonEmptyState } from '../lib/comparison-empty-state';
 import {
   type ComparisonExclusionGroup,
+  type ComparisonExclusionReason,
   comparisonExclusions,
 } from '../lib/comparison-exclusions';
 import { type ComparisonWarningGroup, groupComparisonWarnings } from '../lib/comparison-warnings';
@@ -207,14 +208,17 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   /** Warnings not already stated by the footnotes (decimation) or their own sentences (exclusions, unit). */
   const diagnostics = useMemo(() => {
     if (!comparison) return [];
+    // By group, not by code: `missing_absolute_timestamps` also fires on an absolute read
+    // that keeps its points, and nothing else on the page would report that one.
+    const spokenFor = new Set(exclusions.map((group) => group.reason));
     return groupComparisonWarnings(comparison, runNames).filter(
       (group) =>
         group.code !== 'series_downsampled' &&
         group.code !== 'missing_anchor' &&
-        group.code !== 'missing_absolute_timestamps' &&
-        group.code !== 'unit_mismatch'
+        group.code !== 'unit_mismatch' &&
+        !spokenFor.has(group.code as ComparisonExclusionReason)
     );
-  }, [comparison, runNames]);
+  }, [comparison, runNames, exclusions]);
 
   const emptyResult = useMemo(
     () => (comparison ? comparisonEmptyState(comparison, runNames) : null),
