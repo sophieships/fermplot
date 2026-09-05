@@ -1,4 +1,8 @@
-"""Run the durable ingestion queue worker."""
+"""Run the durable ingestion queue worker.
+
+The process opens the pooled sessions counted by ``WORKER_DB_POOL_SIZE`` plus one
+connection outside that pool for ``LISTEN``.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,9 @@ import os
 import signal
 import threading
 
-from app.db.database import SessionLocal, engine
+from sqlalchemy.orm import sessionmaker
+
+from app.workers.engine import create_worker_engine
 from app.workers.ingestion import DEFAULT_LEASE_SECONDS, IngestionWorker
 
 logger = logging.getLogger(__name__)
@@ -58,12 +64,14 @@ def main() -> int:
 
     poll_seconds = _positive_float("INGESTION_WORKER_POLL_SECONDS", 5.0)
     lease_seconds = _positive_int("INGESTION_WORKER_LEASE_SECONDS", DEFAULT_LEASE_SECONDS)
-    db = SessionLocal()
+    engine = create_worker_engine()
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = session_factory()
     try:
         worker = IngestionWorker(
             db,
             lease_seconds=lease_seconds,
-            heartbeat_session_factory=SessionLocal,
+            heartbeat_session_factory=session_factory,
         )
         logger.info("Ingestion worker started")
         worker.run_until_stopped(
