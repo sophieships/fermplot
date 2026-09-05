@@ -330,9 +330,10 @@ dead-letters the empty attempt.
 ## Attempt lease fence and independent progress amendment (2026-09-04)
 
 This amendment supersedes the "Heartbeat visibility during the scientific
-transaction" scope correction of 2026-08-30. That correction's text stays where
-it is and describes what was true then; the property it called a target is now
-delivered and proven (#639).
+transaction" scope correction of 2026-08-30, and the crash-barrier count in the
+"Correction replay crash barrier amendment" of 2026-09-03. Both earlier texts
+stay where they are and describe what was true then; the property the first
+called a target is now delivered and proven (#639).
 
 ### The attempt token
 
@@ -340,7 +341,8 @@ delivered and proven (#639).
 restarted under its old identity shares `lease_owner` with the attempt it lost,
 so ownership alone cannot tell a live attempt from a stale one. The claim mints a
 token, and every heartbeat, every progress write and the terminal publication
-match owner and token together. A fenced write that matches no row means the
+match owner and token together, so the fence does not depend on how worker
+identities are assigned. A fenced write that matches no row means the
 attempt no longer owns the job; it raises and the attempt publishes nothing.
 
 Publication additionally requires the lease to be unexpired. Recording a failure
@@ -405,9 +407,11 @@ safe whenever it does happen.
   together or not at all.
 - completed, failed and dead_letter carry a `completed_at`.
 - Only a running job carries a lease. This one is a `DEFERRABLE INITIALLY
-  DEFERRED` constraint trigger rather than a check constraint, because an
-  attached attempt writes the terminal status one statement before it clears the
-  lease; the rule holds of what a transaction commits.
+  DEFERRED` constraint trigger rather than a check constraint, because
+  `IngestionWorker.run_job` called directly — as `CorrectionService` calls it —
+  runs an attached attempt whose terminal status `IngestionPipeline` flushes one
+  statement before the worker clears the lease. The rule holds of what a
+  transaction commits.
 
 Two rules this contract implies are deliberately not enforced:
 
@@ -429,10 +433,9 @@ barrier already proves that survives a kill while the staged rows do not. The
 remaining barriers are after curate, at canonical replacement, after correction
 replay, and during rollback.
 
-The suite also runs two non-crash faults: a lease stolen from a live worker
-process before publication, which must fail the fence and leave no canonical rows
-and no revision increment; and a heartbeat observed advancing from another
-process while a worker holds an uncommitted scientific transaction.
-
-The two-process race now proves exactly one publication, not only one owner: the
-run's data revision advances exactly once.
+Besides the two-process race, the suite runs two non-crash faults: a lease
+stolen from a live worker process before publication, which must fail the fence
+and leave no canonical rows and no revision increment; and a heartbeat observed
+advancing from another process while a worker holds an uncommitted scientific
+transaction. The race itself now proves exactly one publication, not only one
+owner: the run's data revision advances exactly once.

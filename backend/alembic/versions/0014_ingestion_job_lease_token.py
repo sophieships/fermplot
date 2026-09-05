@@ -143,7 +143,7 @@ def _replace_lineage_functions(job_lock: str) -> None:
 
 
 def _create_lease_release_trigger() -> None:
-    """Refuse, at commit, a job row that still carries a lease it is not running."""
+    """Refuse at commit a job row that carries a lease while its status is not running."""
     op.execute(
         f"""
         CREATE OR REPLACE FUNCTION public.{_LEASE_RUNNING_FUNCTION}()
@@ -152,9 +152,9 @@ def _create_lease_release_trigger() -> None:
             final_status text;
             final_owner text;
         BEGIN
-            -- Re-read rather than trust NEW: a deferred trigger fires once per
-            -- statement with that statement's row version, and the transition
-            -- being judged spans two of them.
+            -- Re-read rather than trust NEW: a deferred trigger queues one event
+            -- per affected row per statement, carrying that statement's row
+            -- version, and the transition being judged spans two statements.
             SELECT status, lease_owner INTO final_status, final_owner
             FROM public.ingestion_jobs WHERE id = NEW.id;
             IF NOT FOUND THEN
