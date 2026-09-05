@@ -330,10 +330,11 @@ dead-letters the empty attempt.
 ## Attempt lease fence and independent progress amendment (2026-09-04)
 
 This amendment supersedes the "Heartbeat visibility during the scientific
-transaction" scope correction of 2026-08-30, and the crash-barrier count in the
-"Correction replay crash barrier amendment" of 2026-09-03. Both earlier texts
-stay where they are and describe what was true then; the property the first
-called a target is now delivered and proven (#639).
+transaction" scope correction of 2026-08-30, and the crash-barrier count in both
+the "Correction replay crash barrier amendment" of 2026-09-03 and the "Empty
+replacement amendment" of 2026-09-04. Those earlier texts stay where they are and
+describe what was true then; the property the first called a target is now
+delivered and proven (#639).
 
 ### The attempt token
 
@@ -355,7 +356,11 @@ A queue attempt detaches its job row from the scientific session. Its step,
 step details and start time commit through short-lived fenced sessions bounded by
 their own statement and lock timeouts, and the whole lifecycle row is written
 once, in one fenced statement immediately before the commit, so the job row's
-lock is held from that statement to commit rather than for the whole attempt.
+write lock is held from that statement to commit rather than for the whole
+attempt. That last statement carries the lease writes' lock timeout too: it runs
+on the scientific session, which otherwise has no lock bound at all, and a
+publication that waited longer than the lease would be publishing a job somebody
+else owns.
 
 Observers therefore see `current_step`, `step_details`, `heartbeat_at` and
 `lease_expires_at` advance while the attempt's scientific transaction is still
@@ -389,12 +394,34 @@ What the weaker lock still guarantees: the job row cannot be deleted while the
 insert is uncommitted, and its `data_source_id` cannot change at all, because
 `trg_ingestion_jobs_immutable_source` refuses that outright.
 
-One consequence is worth stating plainly. `reap_expired_leases` selects
-`FOR UPDATE SKIP LOCKED`, which conflicts with `FOR KEY SHARE`, so a job whose
-attempt is alive and holding uncommitted measurement rows is skipped by the
-reaper however stale its lease looks. Reassignment happens once that transaction
-ends — normally because the process died. The fence is what makes reassignment
-safe whenever it does happen.
+### The reaper cannot reassign a live attempt
+
+A leased attempt takes `FOR KEY SHARE` on its own job row as the first statement
+of its scientific transaction, so it does not depend on the lineage triggers to
+create that lock at the first measurement insert. `reap_expired_leases` selects
+`FOR UPDATE SKIP LOCKED`, which conflicts with `FOR KEY SHARE`. A job whose
+attempt still has an open transaction is therefore skipped by the reaper however
+stale its lease looks, and no second worker can claim it, because it is still
+`running` rather than `pending`. Reassignment happens only once that transaction
+ends. The fence is what makes reassignment safe whenever it does happen.
+
+What bounds that wait is the attempt's transaction, not its lease. A process that
+dies ends its transaction immediately. A process that is alive but stuck ends it
+at one of the two worker timeouts and no sooner:
+`idle_in_transaction_session_timeout`, 15 minutes, and `statement_timeout`,
+30 minutes (`app/workers/engine.py`). A process that keeps looping over short
+statements while its heartbeat has stopped renewing is bounded by neither: its
+lease expires, every reaper pass skips it, and the job stays assigned to it until
+its process ends. Ownership stays safe throughout, because the fence stops any
+attempt that lost its lease from publishing; liveness in that case is not the
+reaper's to restore.
+
+Before this rule was uniform, an attempt parked ahead of its first measurement
+insert — in intake or parse — held no job-row lock. An expired lease got it
+reaped and reassigned while it still held `audit_chain_head FOR UPDATE` from its
+own `started` audit event, so the successor blocked at its first audit write for
+a whole `statement_timeout`, stalling the single-threaded worker loop and burning
+the successor's attempt as a transient failure.
 
 ### Lifecycle rules in the schema
 
