@@ -506,6 +506,26 @@ describe('DataTab diagnostic quality', () => {
     );
   });
 
+  // The note is the only place the hollow symbols are read; gated on the panel layout, the
+  // overlay drew circles and diamonds with nothing to name them.
+  it('names the markers in the overlay layout too', async () => {
+    state.search = 'preset=process&layout=overlay';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined ? runData() : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+    await screen.findByTestId('run-overlay-chart');
+
+    await userEvent.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
+
+    expect(await screen.findByTestId('flag-marker-note')).toHaveTextContent(
+      'Hollow circles are suspect points, hollow diamonds invalidated ones'
+    );
+  });
+
   it('keeps the diagnostic toggle reachable when every point is invalidated', async () => {
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>

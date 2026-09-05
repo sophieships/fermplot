@@ -289,7 +289,10 @@ export function DataTab({
     panel.flaggedPoints.some((point) => point.quality === 'bad')
   );
   const diagnostic = data.quality_filter.includes('bad');
-  const gridNotes = domain !== null && plot.layoutMode === 'panels' && panels.length > 0;
+  const plotted = domain !== null && panels.length > 0;
+  const gridNotes = plotted && plot.layoutMode === 'panels';
+  // Both layouts draw the hollow markers, so both need the note that reads them.
+  const flagNote = plotted && flagged;
 
   return (
     <FeatureErrorBoundary featureName="Chart">
@@ -406,7 +409,7 @@ export function DataTab({
           />
         )}
 
-        {(gridNotes || cappedOut > 0) && (
+        {(gridNotes || flagNote || cappedOut > 0) && (
           <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
             {gridNotes && domain && (
               <>
@@ -424,14 +427,14 @@ export function DataTab({
                   </span>
                 )}
                 {markers.length > 0 && <span>Orange rules mark run events.</span>}
-                {flagged && (
-                  <span data-testid="flag-marker-note">
-                    {invalidatedDrawn
-                      ? 'Hollow circles are suspect points, hollow diamonds invalidated ones; the hover card and the table name each one.'
-                      : 'Hollow markers are points whose quality is not good; the hover card and the table name each one.'}
-                  </span>
-                )}
               </>
+            )}
+            {flagNote && (
+              <span data-testid="flag-marker-note">
+                {invalidatedDrawn
+                  ? 'Hollow circles are suspect points, hollow diamonds invalidated ones; the hover card and the table name each one.'
+                  : 'Hollow markers are points whose quality is not good; the hover card and the table name each one.'}
+              </span>
             )}
             {cappedOut > 0 && (
               <span data-testid="metric-cap-note">
