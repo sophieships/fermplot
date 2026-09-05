@@ -132,3 +132,57 @@ def test_an_envelope_cannot_be_built_without_a_code_or_with_a_server_path():
             error_type="ValueError",
             internal_message="m",
         )
+
+
+def test_a_context_cannot_overwrite_the_envelopes_own_keys():
+    with pytest.raises(ValueError, match="code"):
+        FailureEnvelope(
+            code="source_file_missing",
+            message="m",
+            step="intake",
+            context={"code": "assay_source_read_failed"},
+            job_id="j",
+            data_source_id="d",
+            attempt=1,
+            error_type="ValueError",
+            internal_message="m",
+        )
+
+
+def test_a_coded_exceptions_context_cannot_replace_the_code_it_named():
+    job = _job(current_step="assay_ingest")
+
+    envelope = capture_failure_envelope(
+        job,
+        AssayRowResolutionError(
+            "Row 3: unknown unit symbol 'furlongs'",
+            code="unknown_unit",
+            context={"code": "assay_source_read_failed", "step": "parse", "row": 3},
+        ),
+        attempt=1,
+    )
+
+    assert envelope.code == "unknown_unit"
+    assert envelope.step == "assay_ingest"
+    assert envelope.context == {"row": 3}
+    assert envelope.as_error_detail()["code"] == "unknown_unit"
+
+
+def test_the_captured_context_is_not_the_callers_mutable_mapping():
+    context = {"row": 3}
+
+    envelope = FailureEnvelope(
+        code="unknown_unit",
+        message="m",
+        step="assay_ingest",
+        context=context,
+        job_id="j",
+        data_source_id="d",
+        attempt=1,
+        error_type="ValueError",
+        internal_message="m",
+    )
+    context["code"] = "assay_source_read_failed"
+
+    assert envelope.as_error_detail()["code"] == "unknown_unit"
+    assert dict(envelope.context) == {"row": 3}

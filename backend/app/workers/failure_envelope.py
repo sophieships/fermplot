@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Mapping
 
 from app.models.domain import IngestionJob
@@ -58,13 +59,22 @@ class FailureEnvelope:
         """Enforce what the factory establishes, so a second caller cannot skip it.
 
         Raises:
-            ValueError: When the code is empty or the context names a server path.
+            ValueError: When the code is empty, the context names a server path, or
+                the context would overwrite one of the envelope's own keys.
         """
         if not self.code:
             raise ValueError("A failure envelope needs a stable code")
         leaked = PRIVATE_CONTEXT_KEYS.intersection(self.context)
         if leaked:
             raise ValueError(f"Failure context must not carry {sorted(leaked)}")
+        reserved = _ENVELOPE_KEYS.intersection(self.context)
+        if reserved:
+            # `as_error_detail` splats the context after the code, so a context key
+            # named `code` would replace the code the retry registry is keyed on.
+            raise ValueError(f"Failure context must not carry {sorted(reserved)}")
+        # A caller keeping its own reference to the mapping could otherwise add one
+        # of those keys after this check ran.
+        object.__setattr__(self, "context", MappingProxyType(dict(self.context)))
 
     @property
     def policy(self) -> RetryPolicy:
@@ -113,11 +123,10 @@ def capture_failure_envelope(
         for key, value in detail.items()
         if key not in _ENVELOPE_KEYS and key not in PRIVATE_CONTEXT_KEYS
     }
-    # Class, not a `code` attribute: every SQLAlchemy error carries one too.
     if isinstance(exc, (CodedCurationError, CodedIngestionInputError)):
         code = code or exc.code
         for key, value in getattr(exc, "context", {}).items():
-            if key not in PRIVATE_CONTEXT_KEYS:
+            if key not in PRIVATE_CONTEXT_KEYS and key not in _ENVELOPE_KEYS:
                 context.setdefault(key, value)
     if not code:
         # The registry's default decides what happens next, so an operator needs
