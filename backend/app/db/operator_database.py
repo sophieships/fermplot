@@ -180,6 +180,11 @@ def _database_performance_metadata(cursor) -> dict[str, object]:
     }
 
 
+# An ingestion worker's LISTEN connection is opened outside the SQLAlchemy pool, so
+# the pool ceiling alone under-counts every worker process by one.
+WORKER_LISTENER_CONNECTIONS = 1
+
+
 def _connection_inventory(
     cursor,
     *,
@@ -200,9 +205,11 @@ def _connection_inventory(
         """
     )
     total, active, idle, idle_in_transaction = cursor.fetchone()
-    process_count = api_processes + worker_processes
     per_process_ceiling = pool_size + pool_max_overflow
-    projected_app_ceiling = process_count * per_process_ceiling
+    projected_app_ceiling = (
+        api_processes * per_process_ceiling
+        + worker_processes * (per_process_ceiling + WORKER_LISTENER_CONNECTIONS)
+    )
     return {
         "observed": {
             "total": total,
@@ -216,6 +223,7 @@ def _connection_inventory(
             "pool_size_per_process": pool_size,
             "max_overflow_per_process": pool_max_overflow,
             "connection_ceiling_per_process": per_process_ceiling,
+            "listener_connections_per_worker": WORKER_LISTENER_CONNECTIONS,
             "projected_app_connection_ceiling": projected_app_ceiling,
             "server_max_connections": server_max_connections,
             "server_headroom_after_projection": (

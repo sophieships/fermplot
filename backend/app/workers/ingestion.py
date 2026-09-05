@@ -6,12 +6,14 @@ import logging
 import threading
 import time
 from collections.abc import Mapping
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal
 from uuid import UUID, uuid4
 
+import psycopg
+from psycopg import sql
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -48,6 +50,10 @@ logger = logging.getLogger(__name__)
 DEFAULT_LEASE_SECONDS = 60
 MAX_BACKOFF_SECONDS = 300
 INGESTION_NOTIFY_CHANNEL = "fermplot_ingestion_jobs"
+LISTENER_APPLICATION_NAME = "fermplot-ingestion-listener"
+LISTENER_MAX_BACKOFF_SECONDS = 60.0
+LISTENER_MAX_BACKOFF_EXPONENT = 16
+LISTENER_CONNECT_TIMEOUT_SECONDS = 10
 
 WorkerJobKind = Literal["ingest", "reprocess", "remap_metric", "reverse_remap", "assay"]
 
@@ -334,42 +340,142 @@ def enqueue_reverse_remap_job(
     return _finish_enqueue(db, job)
 
 
+def listener_dsn(bind: object) -> str | None:
+    """Return the libpq DSN of a bind's database, or None for a non-PostgreSQL bind."""
+    url = getattr(bind, "url", None)
+    backend_name = getattr(url, "get_backend_name", None)
+    if url is None or not callable(backend_name) or backend_name() != "postgresql":
+        return None
+    # hide_password=False: libpq cannot authenticate with a masked password.
+    return url.set(drivername="postgresql").render_as_string(hide_password=False)
+
+
+def _open_listener_connection(dsn: str) -> psycopg.Connection:
+    """Open the worker's own notification connection, outside any SQLAlchemy pool."""
+    # autocommit: PostgreSQL delivers notifications to a backend only between
+    # transactions. connect_timeout and keepalives: this runs on the loop thread, so
+    # libpq's default of waiting forever stops the poll, the reaper and the shutdown
+    # check with it, and a half-open socket delivers nothing and never raises.
+    return psycopg.connect(
+        dsn,
+        autocommit=True,
+        application_name=LISTENER_APPLICATION_NAME,
+        connect_timeout=LISTENER_CONNECT_TIMEOUT_SECONDS,
+        keepalives=1,
+        keepalives_idle=30,
+        keepalives_interval=10,
+        keepalives_count=3,
+    )
+
+
+def _close_listener(connection: psycopg.Connection | None) -> None:
+    """Release a listener connection, if one was opened."""
+    if connection is not None:
+        connection.close()
+
+
 class IngestionQueueWakeup:
     """Wait for PostgreSQL notifications while retaining polling correctness."""
 
-    def __init__(self, db: Session, *, poll_seconds: float = 5.0):
-        self._db = db
+    def __init__(
+        self,
+        dsn: str | None,
+        *,
+        poll_seconds: float = 5.0,
+        connect: Callable[[str], psycopg.Connection] | None = None,
+    ):
+        self._dsn = dsn
         self._poll_seconds = poll_seconds
+        self._connect = connect or _open_listener_connection
+        self._connection: psycopg.Connection | None = None
+        self._failures = 0
+        self._retry_after = 0.0
 
     def wait(self) -> bool:
         """Return true for a hint, false when the periodic poll timer expires."""
-        bind = getattr(self._db, "get_bind", lambda: None)()
-        raw_connection = None
+        connection = self._listener()
+        if connection is not None:
+            try:
+                # closing(): the generator holds the connection lock until it is
+                # finalized, and close() would then block behind an abandoned one.
+                with closing(
+                    connection.notifies(timeout=self._poll_seconds, stop_after=1)
+                ) as notifications:
+                    woken = next(notifications, None) is not None
+            except (psycopg.Error, OSError):
+                logger.warning(
+                    "Ingestion listener dropped; polling until it resubscribes",
+                    exc_info=self._failures == 0,
+                )
+                self._discard()
+            else:
+                # Only a wait that completed clears the backoff. A server that
+                # accepts LISTEN and then drops every wait would otherwise reset the
+                # counter on each resubscribe and churn one connection per poll.
+                self._failures = 0
+                return woken
+        time.sleep(self._poll_seconds)
+        return False
+
+    def close(self) -> None:
+        """Unsubscribe and release the listener connection."""
+        connection = self._connection
+        self._connection = None
+        if connection is None:
+            return
         try:
-            if bind is None or not hasattr(bind, "raw_connection"):
-                time.sleep(self._poll_seconds)
-                return False
-            raw_connection = bind.raw_connection()
-            driver_connection = getattr(
-                raw_connection, "driver_connection", raw_connection
+            connection.execute(
+                sql.SQL("UNLISTEN {}").format(sql.Identifier(INGESTION_NOTIFY_CHANNEL))
             )
-            driver_connection.autocommit = True
-            driver_connection.execute(f"LISTEN {INGESTION_NOTIFY_CHANNEL}")
-            notifications = driver_connection.notifies(
-                timeout=self._poll_seconds,
-                stop_after=1,
-            )
-            return next(notifications, None) is not None
-        except (AttributeError, OSError, SQLAlchemyError):
-            logger.warning(
-                "Ingestion LISTEN failed; falling back to periodic polling",
-                exc_info=True,
-            )
-            time.sleep(self._poll_seconds)
-            return False
+        except (psycopg.Error, OSError):
+            logger.warning("Ingestion listener could not unsubscribe", exc_info=True)
         finally:
-            if raw_connection is not None:
-                raw_connection.close()
+            _close_listener(connection)
+
+    def _listener(self) -> psycopg.Connection | None:
+        """Return the subscribed connection, reconnecting when the backoff has elapsed."""
+        if self._connection is not None:
+            return self._connection
+        if self._dsn is None or time.monotonic() < self._retry_after:
+            return None
+        connection = None
+        try:
+            connection = self._connect(self._dsn)
+            connection.execute(
+                sql.SQL("LISTEN {}").format(sql.Identifier(INGESTION_NOTIFY_CHANNEL))
+            )
+        except (psycopg.Error, OSError):
+            logger.warning(
+                "Ingestion listener could not subscribe; polling until it can",
+                exc_info=self._failures == 0,
+            )
+            _close_listener(connection)
+            self._back_off()
+            return None
+        except BaseException:
+            _close_listener(connection)
+            raise
+        if self._failures:
+            logger.info(
+                "Ingestion listener resubscribed to %s after %d failed attempt(s)",
+                INGESTION_NOTIFY_CHANNEL,
+                self._failures,
+            )
+        self._connection = connection
+        return connection
+
+    def _discard(self) -> None:
+        connection = self._connection
+        self._connection = None
+        _close_listener(connection)
+        self._back_off()
+
+    def _back_off(self) -> None:
+        self._failures += 1
+        # Clamp the exponent, not only the result: a long outage reaches an exponent
+        # that overflows a float before min() ever sees it.
+        delay = 2.0 ** min(self._failures - 1, LISTENER_MAX_BACKOFF_EXPONENT)
+        self._retry_after = time.monotonic() + min(delay, LISTENER_MAX_BACKOFF_SECONDS)
 
 
 class IngestionWorker:
@@ -414,6 +520,7 @@ class IngestionWorker:
             query = query.with_for_update(skip_locked=True)
         job = query.first()
         if job is None:
+            self._rollback()
             return None
         self._record_claim(job, now=now)
         self._commit()
@@ -484,6 +591,8 @@ class IngestionWorker:
                 self._schedule_retry(job, message, failure_kind="expired_lease", now=now)
         if expired:
             self._commit()
+        else:
+            self._rollback()
         return len(expired)
 
     def operator_retry(self, job_id: UUID) -> IngestionJob:
@@ -566,15 +675,33 @@ class IngestionWorker:
         actor: str | None = None,
     ) -> None:
         """Process jobs until stopped, using notifications only to shorten polls."""
-        wakeup = IngestionQueueWakeup(self._db, poll_seconds=poll_seconds)
-        while not should_stop():
-            try:
-                self.reap_expired_leases()
-                if self.run_once(actor=actor) is None:
-                    wakeup.wait()
-            except Exception:
-                self._db.rollback()
-                logger.exception("Ingestion worker attempt failed")
+        get_bind = getattr(self._db, "get_bind", None)
+        bind = get_bind() if callable(get_bind) else None
+        dsn = listener_dsn(bind)
+        if dsn is None:
+            logger.warning(
+                "Ingestion listener is disabled for this bind; running on the %.1fs "
+                "poll timer alone",
+                poll_seconds,
+            )
+        wakeup = IngestionQueueWakeup(dsn, poll_seconds=poll_seconds)
+        try:
+            while not should_stop():
+                try:
+                    self.reap_expired_leases()
+                    if self.run_once(actor=actor) is None:
+                        wakeup.wait()
+                except Exception:
+                    # Log before rolling back: a rollback on a dead connection raises
+                    # and would replace the failure it was meant to report.
+                    logger.exception("Ingestion worker attempt failed")
+                    try:
+                        self._db.rollback()
+                    except SQLAlchemyError:
+                        logger.exception("Ingestion worker could not roll back")
+                    time.sleep(poll_seconds)
+        finally:
+            wakeup.close()
 
     def run_job(
         self,
@@ -796,6 +923,17 @@ class IngestionWorker:
         commit = getattr(self._db, "commit", None)
         if callable(commit):
             commit()
+
+    def _rollback(self) -> None:
+        """End the read transaction a control read leaves open when it finds no work.
+
+        The session otherwise sits idle in transaction for the whole wait, holding
+        ACCESS SHARE on ``ingestion_jobs`` so a migration's ``ALTER TABLE`` queues
+        behind an idle worker (#658).
+        """
+        rollback = getattr(self._db, "rollback", None)
+        if callable(rollback):
+            rollback()
 
     def _refuse_assay_reprocess(self, job: IngestionJob) -> None:
         """Stop a reprocess job whose data source belongs to the assay pipeline.
