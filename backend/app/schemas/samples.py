@@ -161,6 +161,9 @@ class AssayResultCreateRequest(BaseModel):
             raise ValueError("Exactly one value field must be provided")
         if (self.unit_id is None) == (self.unit_symbol is None):
             raise ValueError("Provide exactly one of unit_id or unit_symbol")
+        reserved = {"scientific_unit_evidence", "scientific_unit_review"}
+        if self.metadata and reserved & self.metadata.keys():
+            raise ValueError("Scientific unit evidence is server-owned")
         return self
 
 

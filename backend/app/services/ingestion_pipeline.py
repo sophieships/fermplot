@@ -57,7 +57,11 @@ from app.services.assay_csv import (
     summarize_assay_csv,
 )
 from app.services.acquisitions import ASSAY_CHANNEL, ensure_source_segment, source_cell_origin
-from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.scientific_catalog import (
+    CatalogueEpochChanged,
+    read_catalog_epoch,
+    scientific_catalog_fingerprint,
+)
 from app.services.scientific_eligibility import record_normalization_unit_evidence
 from app.services.audit import _is_strict, log_event
 from app.services.attempt_lease import AttemptProgress
@@ -127,6 +131,7 @@ class IngestionPipeline:
     def __init__(self, db: Session, *, progress: AttemptProgress | None = None):
         self._db = db
         self._progress = progress
+        self._parsed_catalogue_epoch: int | None = None
 
     def _publish_progress(self, job: IngestionJob) -> None:
         """Commit the attempt's step state outside the scientific transaction.
@@ -932,6 +937,7 @@ class IngestionPipeline:
         t0 = time.monotonic()
         self._enter_step(job, step)
         self._db.flush()
+        self._parsed_catalogue_epoch = read_catalog_epoch(self._db)
 
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
@@ -1042,6 +1048,10 @@ class IngestionPipeline:
         t0 = time.monotonic()
         self._enter_step(job, step)
         self._db.flush()
+        catalogue_epoch = (
+            self._parsed_catalogue_epoch
+            if self._parsed_catalogue_epoch is not None else read_catalog_epoch(self._db)
+        )
 
         raw_rows: list[MeasurementRaw] = job_raw_measurements_query(self._db, job.id).all()
 
@@ -1206,6 +1216,12 @@ class IngestionPipeline:
             normalized_batch.append(norm_row)
 
         norm_count = len(normalized_batch)
+        if read_catalog_epoch(self._db) != catalogue_epoch:
+            self._fail_step(
+                job, step, "Scientific catalogue changed during normalization",
+                code="scientific_catalogue_changed",
+            )
+            raise CatalogueEpochChanged("Scientific catalogue changed during normalization")
         insert_models_in_batches(self._db, normalized_batch)
         unresolved_columns = sorted(
             column_name
@@ -1542,7 +1558,9 @@ class IngestionPipeline:
         summary = summarize_assay_csv(parsed)
 
         sample_metadata_by_code = resolve_sample_metadata(rows)
+        catalogue_epoch = read_catalog_epoch(self._db)
         metrics_by_code, resolver = self._resolve_assay_lookups(rows)
+        catalogue_fingerprint = scientific_catalog_fingerprint(self._db)
         try:
             refuse_incompatible_assay_units(
                 rows,
@@ -1643,6 +1661,7 @@ class IngestionPipeline:
                 metric=metric,
                 unit=unit,
                 resolver=resolver,
+                catalogue_fingerprint=catalogue_fingerprint,
                 value_numeric=row.value,
                 method=row.method,
                 preparation=row.preparation,
@@ -1660,6 +1679,12 @@ class IngestionPipeline:
             )
             result_count += 1
 
+        if read_catalog_epoch(self._db) != catalogue_epoch:
+            self._fail_step(
+                job, step, "Scientific catalogue changed during assay conversion",
+                code="scientific_catalogue_changed",
+            )
+            raise CatalogueEpochChanged("Scientific catalogue changed during assay conversion")
         self._record_step(
             job,
             step,

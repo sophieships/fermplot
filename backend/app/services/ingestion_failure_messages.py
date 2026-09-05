@@ -28,6 +28,9 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "assay_sample_metadata_conflict": "A sample conflicts with existing source metadata.",
         "assay_source_read_failed": "The retained source file could not be read.",
         "attempt_lease_expired": "The worker running this ingestion stopped.",
+        "scientific_catalogue_changed": (
+            "Metric or unit definitions changed during ingestion. The attempt can be retried."
+        ),
         "csv_parse_invalid": "The file could not be read as CSV.",
         "curation_failed": "A curation step could not be completed.",
         "duplicate_timestamp": (

@@ -21,6 +21,7 @@ from app.models.domain import (
 from app.services.acquisitions import assay_result_origin, create_manual_acquisition
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
+from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import UnitResolver, assay_canonical_value
 
 
@@ -98,6 +99,7 @@ def create_assay_result(
     metric: MeasurementType,
     unit: Unit | None,
     resolver: UnitResolver,
+    catalogue_fingerprint: str,
     measurement_type_version: int | None = None,
     value_numeric: float | None = None,
     value_text: str | None = None,
@@ -171,6 +173,9 @@ def create_assay_result(
         dilution_factor=dilution_factor,
         quality=quality,
         result_metadata=result_metadata or None,
+    )
+    record_assay_unit_evidence(
+        result, metric, unit, canonical_unit, catalogue_fingerprint=catalogue_fingerprint
     )
     db.add(result)
     db.flush()

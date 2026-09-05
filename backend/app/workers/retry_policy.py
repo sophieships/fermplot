@@ -78,6 +78,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "assay_source_read_failed": TRANSIENT,
     "source_file_missing": NEEDS_OPERATOR_ACTION,
     "attempt_lease_expired": TRANSIENT,
+    "scientific_catalogue_changed": TRANSIENT,
     # Seeding a metric, analyte or unit lets the same file ingest, so the
     # generation is worth resuming.
     "no_columns_matched_metric_catalog": NEEDS_OPERATOR_ACTION,

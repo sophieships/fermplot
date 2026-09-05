@@ -44,6 +44,13 @@ from app.services.acquisitions import ensure_source_segment, source_cell_origin
 from app.services.metric_resolver import MetricResolver
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.scientific_catalog import (
+    CatalogueEpochChanged,
+    read_catalog_epoch,
+    scientific_catalog_fingerprint,
+)
+from app.services.scientific_eligibility import record_assay_unit_evidence
+from app.services.unit_resolution import assay_canonical_value, load_unit_resolver
 from app.services.upload_storage import (
     build_durable_upload_path,
     resolve_upload_path,
@@ -942,6 +949,7 @@ def _create_samples_and_assays(
     assay_metrics = _assay_metrics(truth)
     if not assay_metrics:
         return
+    catalogue_epoch = read_catalog_epoch(db)
     parsed = CSVProcessor(db=db, require_db=False).parse_to_raw(str(csv_path))
     if not parsed.get("success"):
         # The CSV already ingested; continuing would commit the run with measurements but no assays.
@@ -951,6 +959,8 @@ def _create_samples_and_assays(
         column_name: resolver.resolve(column_name).metric
         for column_name in sorted(assay_metrics)
     }
+    unit_resolver = load_unit_resolver(db)
+    catalogue_fingerprint = scientific_catalog_fingerprint(db)
     sample_by_time: dict[float, Sample] = {}
     segments = {}
     assay_results: list[AssayResult] = []
@@ -985,25 +995,38 @@ def _create_samples_and_assays(
                 time_column_position=record["time_column_position"],
             )
         segment = segments[channel]
-        assay_results.append(
-            AssayResult(
-                id=uuid4(),
-                sample_id=sample.id,
-                run_id=run.id,
-                data_source_id=source.id,
-                acquisition_id=segment.acquisition_id,
-                acquisition_source_segment_id=segment.id,
-                observation_origin=source_cell_origin(source.id, record["row_index"], channel),
-                measurement_type_id=metric.id,
-                value_numeric=record["value_numeric"],
-                method="synthetic_csv",
-                quality="good",
-                result_metadata={
-                    "synthetic": True, "column_name": channel,
-                    "source_row_index": record["row_index"],
-                },
-            )
+        unit = unit_resolver.resolve(record.get("unit_raw")).unit
+        canonical_unit = unit_resolver.canonical_unit(metric)
+        canonical_value = assay_canonical_value(
+            metric, canonical_unit, unit, record["value_numeric"]
         )
+        result = AssayResult(
+            id=uuid4(),
+            sample_id=sample.id,
+            run_id=run.id,
+            data_source_id=source.id,
+            acquisition_id=segment.acquisition_id,
+            acquisition_source_segment_id=segment.id,
+            observation_origin=source_cell_origin(source.id, record["row_index"], channel),
+            measurement_type_id=metric.id,
+            measurement_type_version=metric.current_version,
+            unit_id=unit.id if unit is not None else None,
+            canonical_unit_id=canonical_unit.id if canonical_value is not None else None,
+            canonical_value_numeric=canonical_value,
+            value_numeric=record["value_numeric"],
+            method="synthetic_csv",
+            quality="good",
+            result_metadata={
+                "synthetic": True, "column_name": channel,
+                "source_row_index": record["row_index"],
+            },
+        )
+        record_assay_unit_evidence(
+            result, metric, unit, canonical_unit, catalogue_fingerprint=catalogue_fingerprint
+        )
+        assay_results.append(result)
+    if read_catalog_epoch(db) != catalogue_epoch:
+        raise CatalogueEpochChanged("Scientific catalogue changed during corpus assay conversion")
     insert_models_in_batches(db, list(sample_by_time.values()))
     insert_models_in_batches(db, assay_results)
 

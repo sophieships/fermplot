@@ -3,10 +3,91 @@
 from sqlalchemy import String, and_, case, cast, literal, null
 from sqlalchemy.dialects.postgresql import JSONB
 
-from app.models.domain import MeasurementNormalized, MeasurementType, MetricMapping
+from app.models.domain import (
+    AssayResult,
+    MeasurementNormalized,
+    MeasurementType,
+    MetricMapping,
+    Unit,
+)
+from app.services.unit_conversion import units_share_dimension
 
 EVIDENCE_KEY = "scientific_unit_evidence"
 REVIEW_KEY = "scientific_unit_review"
+
+
+def record_assay_unit_evidence(
+    result: AssayResult,
+    metric: MeasurementType,
+    source_unit: Unit | None,
+    canonical_unit: Unit | None,
+    *,
+    catalogue_fingerprint: str,
+) -> None:
+    """Pin assay unit meaning even when a text result has no canonical numeric value."""
+    metadata = dict(result.result_metadata or {})
+    if EVIDENCE_KEY in metadata or REVIEW_KEY in metadata:
+        raise ValueError("Scientific unit evidence is server-owned")
+    metadata[EVIDENCE_KEY] = {
+        "schema_version": 1,
+        "catalogue_fingerprint": catalogue_fingerprint,
+        "assay_result_id": str(result.id),
+        "metric_id": str(metric.id),
+        "metric_version": result.measurement_type_version,
+        "source_unit_id": str(result.unit_id) if result.unit_id is not None else None,
+        "canonical_unit_id": str(canonical_unit.id) if canonical_unit is not None else None,
+        "unit_resolution": (
+            "absent" if source_unit is None else "canonical_missing" if canonical_unit is None
+            else "resolved" if units_share_dimension(source_unit, canonical_unit)
+            else "incompatible"
+        ),
+    }
+    result.result_metadata = metadata
+
+
+def assay_ineligibility_reason(result, *, catalogue_fingerprint: str):
+    """Return SQL unit exclusion independently of assay numeric availability or quality."""
+    evidence = result.result_metadata[EVIDENCE_KEY]
+    review = result.result_metadata[REVIEW_KEY]
+    one = cast(literal("1"), JSONB)
+    target_matches = and_(
+        review["schema_version"] == one,
+        review["assay_result_id"].astext == cast(result.id, String),
+        review["metric_id"].astext == cast(result.measurement_type_id, String),
+        review["metric_version"].astext.is_not_distinct_from(
+            cast(result.measurement_type_version, String)
+        ),
+        review["source_unit_id"].astext.is_not_distinct_from(cast(result.unit_id, String)),
+        review["canonical_unit_id"].astext.is_not_distinct_from(
+            cast(result.canonical_unit_id, String)
+        ),
+    )
+    recorded = and_(
+        evidence["schema_version"] == one,
+        evidence["catalogue_fingerprint"].astext == catalogue_fingerprint,
+        evidence["assay_result_id"].astext == cast(result.id, String),
+        evidence["metric_id"].astext == cast(result.measurement_type_id, String),
+        evidence["metric_version"].astext == cast(result.measurement_type_version, String),
+        evidence["source_unit_id"].astext == cast(result.unit_id, String),
+        evidence["unit_resolution"].astext == "resolved",
+        evidence["canonical_unit_id"].astext.is_not(None),
+        result.canonical_unit_id.is_(None)
+        | (evidence["canonical_unit_id"].astext == cast(result.canonical_unit_id, String)),
+    )
+    reviewed = and_(
+        target_matches,
+        review["decision"].astext == "safe",
+        review["catalogue_fingerprint"].astext == catalogue_fingerprint,
+        review["manifest_digest"].astext.op("~")("^[0-9a-f]{64}$"),
+        review["declared_canonical_unit_id"].astext.is_not(None),
+    )
+    return case(
+        (and_(target_matches, review["decision"].astext == "withheld"), "observation_withheld"),
+        (and_(target_matches, review["decision"].astext == "unresolved"), "evidence_unresolved"),
+        (result.unit_id.is_(None), "reported_unit_missing"),
+        (recorded | reviewed, null()),
+        else_="unit_evidence_unreviewed",
+    )
 
 
 def record_normalization_unit_evidence(

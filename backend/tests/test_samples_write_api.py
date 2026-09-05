@@ -20,6 +20,10 @@ from app.services.run_data_revisions import RunDataRevision
 @pytest.fixture(autouse=True)
 def _revision_bump(monkeypatch):
     calls = []
+    monkeypatch.setattr(
+        "app.api.endpoints.samples.scientific_catalog_fingerprint", lambda db: "a" * 64
+    )
+    monkeypatch.setattr("app.api.endpoints.samples.read_catalog_epoch", lambda db: 0)
 
     def fake_bump(db, *, workspace_id, run_ids):
         ids = list(run_ids)
@@ -246,7 +250,8 @@ def test_create_assay_result_round_trips_method_prep_dilution():
     assert body["preparation"] == "filtered supernatant"
     assert body["dilution_factor"] == 5.0
     assert body["value_numeric"] == 4.2
-    assert body["metadata"] == {"instrument": "hplc-01", "note": "diluted before assay"}
+    assert body["metadata"]["instrument"] == "hplc-01"
+    assert body["metadata"]["note"] == "diluted before assay"
     assert db.committed is True
     assert db.audit_target_types == ["assay_result"]
     assert len([row for row in db.added if isinstance(row, AssayResult)]) == 1

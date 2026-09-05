@@ -153,12 +153,14 @@ def test_one_sample_can_have_independent_imports_and_manual_assay_origins(observ
             db, ctx=AuditContext(actor_name="Acquisition test", source="test"),
             workspace_id=rows["workspace"].id, sample=rows["sample"], metric=rows["metric"],
             unit=None, resolver=UnitResolver([]), value_numeric=3,
+            catalogue_fingerprint="a" * 64,
             data_source_id=source.id, acquisition_source_segment=segment,
         ))
     manual = create_assay_result(
         db, ctx=AuditContext(actor_name="Acquisition test", source="test"),
         workspace_id=rows["workspace"].id, sample=rows["sample"], metric=rows["metric"],
         unit=None, resolver=UnitResolver([]), value_numeric=4,
+        catalogue_fingerprint="a" * 64,
     )
     db.commit()
     assert len({result.acquisition_id for result in [*results, manual]}) == 3

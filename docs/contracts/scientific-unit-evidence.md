@@ -36,3 +36,25 @@ metric and unit content; the pilot validator separately freezes aliases and the 
 reviewed catalogue. Changing a stored unit/metric definition invalidates creation and
 safe-review evidence conservatively. These checks do not enable an unapproved pilot
 metric or replace retained input and publication fences.
+
+## Assay and concurrent-catalogue amendment (2026-09-05)
+
+Fresh manual, uploaded and corpus assay observations record server-owned
+`result_metadata.scientific_unit_evidence`. It pins the result, metric/version,
+reported unit, declared canonical unit and catalogue fingerprint. The declared
+canonical unit is retained even for text results with no numeric conversion.
+`assay_ineligibility_reason` evaluates this meaning before numeric availability,
+quality or acquisition selection. Projection aliases remain one observation.
+Client metadata cannot supply either scientific evidence or historical review keys.
+
+Normalization and assay writers compare the transactional catalogue epoch before
+reading definitions and after conversion. An intervening change discards the
+generation with `scientific_catalogue_changed`, eligible for bounded worker retry.
+This proves which definitions were used; later edits invalidate the saved fingerprint.
+It takes no epoch lock ahead of subsequent run publication locks. Commands that
+publish a current scientific result instead retain the final shared epoch fence.
+
+Historical assay reviews pin result/metric/version, reported and stored canonical
+unit identities, the independently verified declared target, catalogue fingerprint
+and manifest digest. Retained reported values alone cannot fabricate a canonical
+value, and admitting unit meaning does not make an absent numeric value available.

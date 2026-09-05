@@ -40,6 +40,11 @@ from app.services.sample_writes import (
     create_assay_result as create_assay_result_record,
     create_sample as create_sample_record,
 )
+from app.services.scientific_catalog import (
+    CatalogueEpochChanged,
+    read_catalog_epoch,
+    scientific_catalog_fingerprint,
+)
 from app.services.unit_resolution import (
     AssayUnitIncompatibleError,
     UnitResolver,
@@ -448,6 +453,7 @@ def create_assay_result(
     """Create one offline assay result for a sample and record an audit event."""
     sample = _get_scoped_sample_or_404(db, sample_id, actor)
     run = _get_scoped_run_or_404(db, sample.run_id, actor)
+    catalogue_epoch = read_catalog_epoch(db)
     metric = _resolve_measurement_type(db, payload.measurement_type_code)
     resolver = load_unit_resolver(db)
     unit = _resolve_unit(db, payload, resolver)
@@ -466,6 +472,7 @@ def create_assay_result(
             metric=metric,
             unit=unit,
             resolver=resolver,
+            catalogue_fingerprint=scientific_catalog_fingerprint(db),
             measurement_type_version=payload.measurement_type_version,
             value_numeric=payload.value_numeric,
             value_text=payload.value_text,
@@ -477,6 +484,8 @@ def create_assay_result(
             result_metadata=result_metadata or None,
             operation="create_assay_result",
         )
+        if read_catalog_epoch(db) != catalogue_epoch:
+            raise CatalogueEpochChanged("Scientific catalogue changed during assay conversion")
         (revision,) = bump_run_data_revisions(
             db,
             workspace_id=run.workspace_id,
@@ -494,6 +503,12 @@ def create_assay_result(
             data_revision=revision.data_revision,
         )
         db.commit()
+    except CatalogueEpochChanged as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "scientific_catalogue_changed", "message": str(exc)},
+        ) from exc
     except AssayUnitIncompatibleError as exc:
         db.rollback()
         raise HTTPException(

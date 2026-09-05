@@ -735,6 +735,14 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
             )
             assert measurement.time_source == "projected"
 
+        assays = db.query(AssayResult).filter(AssayResult.run_id == run.id).all()
+        assert assays
+        for assay in assays:
+            assert assay.unit_id is not None
+            assert assay.measurement_type_version is not None
+            evidence = assay.result_metadata["scientific_unit_evidence"]
+            assert evidence["source_unit_id"] == str(assay.unit_id)
+
         events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
         assert len(events) == len(entry["events"])
         for event in events:
