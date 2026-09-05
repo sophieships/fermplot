@@ -28,6 +28,7 @@ class Cohort:
     anchored: str
     no_anchor: str
     partial: str
+    declared_partial: str
     projected: str
 
 
@@ -82,9 +83,10 @@ def _seed_cohort(database_url: str, shift: timedelta) -> Cohort:
             anchored = _run(db, f"Anchored {shift}")
             no_anchor = _run(db, f"No anchor {shift}")
             partial = _run(db, f"Partial {shift}")
+            declared_partial = _run(db, f"Declared partial {shift}", origin=origin)
             projected = _run(db, f"Projected {shift}", origin=origin)
 
-            for run in (anchored, partial, projected):
+            for run in (anchored, partial, declared_partial, projected):
                 db.add(
                     RunEvent(
                         id=uuid4(),
@@ -102,9 +104,13 @@ def _seed_cohort(database_url: str, shift: timedelta) -> Cohort:
                     _measurement(anchored, metric_id, 8.0, 2.5, origin + timedelta(hours=8)),
                     _measurement(no_anchor, metric_id, 2.0, 0.8, origin + timedelta(hours=2)),
                     _measurement(partial, metric_id, 2.0, 0.9, origin + timedelta(hours=2)),
-                    _measurement(partial, metric_id, 4.0, 1.9, None),
+                    _measurement(partial, metric_id, 22.0, 1.9, None),
+                    _measurement(
+                        declared_partial, metric_id, 2.0, 0.6, origin + timedelta(hours=2)
+                    ),
+                    _measurement(declared_partial, metric_id, 22.0, 1.6, None),
                     _measurement(projected, metric_id, 2.0, 0.7, origin + timedelta(hours=2)),
-                    _measurement(projected, metric_id, 6.0, 1.7, None),
+                    _measurement(projected, metric_id, 6.0, 1.7, origin + timedelta(hours=6)),
                 ]
             )
             db.commit()
@@ -112,6 +118,7 @@ def _seed_cohort(database_url: str, shift: timedelta) -> Cohort:
                 anchored=str(anchored.id),
                 no_anchor=str(no_anchor.id),
                 partial=str(partial.id),
+                declared_partial=str(declared_partial.id),
                 projected=str(projected.id),
             )
     finally:
@@ -151,6 +158,7 @@ def _missing_roles(cohort: Cohort, payload: dict) -> list[tuple[str, str]]:
         cohort.anchored: "anchored",
         cohort.no_anchor: "no_anchor",
         cohort.partial: "partial",
+        cohort.declared_partial: "declared_partial",
         cohort.projected: "projected",
     }
     return [(roles[entry["run_id"]], entry["reason"]) for entry in payload["missing_series"]]
@@ -170,14 +178,18 @@ def test_shifting_the_whole_calendar_leaves_event_relative_curves_identical(
 ):
     base = _seed_cohort(guarded_database.database_url, timedelta(0))
     shifted = _seed_cohort(guarded_database.database_url, CALENDAR_SHIFT)
+    base_ids = [base.anchored, base.no_anchor, base.partial, base.declared_partial, base.projected]
+    shifted_ids = [
+        shifted.anchored,
+        shifted.no_anchor,
+        shifted.partial,
+        shifted.declared_partial,
+        shifted.projected,
+    ]
 
     with TestClient(app) as client:
-        base_response = _compare(
-            client, [base.anchored, base.no_anchor, base.partial, base.projected]
-        )
-        shifted_response = _compare(
-            client, [shifted.anchored, shifted.no_anchor, shifted.partial, shifted.projected]
-        )
+        base_response = _compare(client, base_ids)
+        shifted_response = _compare(client, shifted_ids)
 
     assert base_response.status_code == 200, base_response.text
     assert shifted_response.status_code == 200, shifted_response.text
@@ -193,6 +205,7 @@ def test_shifting_the_whole_calendar_leaves_event_relative_curves_identical(
     assert _missing_roles(base, base_body) == [
         ("no_anchor", "missing_anchor"),
         ("partial", "missing_absolute_timestamps"),
+        ("declared_partial", "missing_absolute_timestamps"),
     ]
 
 
@@ -231,17 +244,22 @@ def test_partial_timestamps_without_an_origin_exclude_the_whole_series(
 
 
 @pytest.mark.integration
-def test_a_declared_origin_places_every_point_in_the_anchor_frame(guarded_database, compare_env):
+def test_projected_rows_align_and_a_null_timestamp_excludes_the_series(
+    guarded_database,
+    compare_env,
+):
     cohort = _seed_cohort(guarded_database.database_url, timedelta(0))
 
     with TestClient(app) as client:
-        response = _compare(client, [cohort.projected])
+        response = _compare(client, [cohort.projected, cohort.declared_partial])
 
     assert response.status_code == 200, response.text
     body = response.json()
     series = body["series"][0]
+    assert [item["run_id"] for item in body["series"]] == [cohort.projected]
     assert series["frame"] == "anchor_relative"
     assert series["anchor_event_type"] == ANCHOR
+    # Both rows carry a persisted ts_utc, the second written when the declared origin
+    # projected the run's relative-frame rows at ingestion; the anchor is one hour in.
     assert [point["time_hours"] for point in series["points"]] == [1.0, 5.0]
-    assert body["missing_series"] == []
-    assert body["warnings"] == []
+    assert _missing(body) == [(cohort.declared_partial, "missing_absolute_timestamps")]

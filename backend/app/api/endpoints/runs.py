@@ -675,45 +675,16 @@ def _comparison_warning(
     return RunComparisonWarning(**warning)
 
 
-def _relative_frame_origin(run: Run) -> datetime | None:
-    """Return the origin a run's timestamp-less rows may be projected onto, else None.
-
-    Declared only: the run-origin section of `docs/contracts/source-interpretation.md`
-    rebases relative-frame rows onto a declared origin and never onto a derived one, so
-    projecting under a derived origin would invent an instant the run never recorded.
-    """
-    if run.origin_kind != "declared" or run.origin_ts_utc is None:
-        return None
-    return run.origin_ts_utc
-
-
 def _aligned_time_hours(
     row: RetainedMeasurementRow,
     anchor_ts: datetime | None,
-    projection_origin: datetime | None,
 ) -> float:
-    """Return one point's hours from the anchor, or its persisted run-relative hours.
-
-    Raises:
-        ValueError: A point has no ``ts_utc`` and no declared origin projects it onto
-            the anchor's frame; such a series is excluded before it reaches here.
-    """
+    """Return one point's hours from the anchor, or its persisted run-relative hours."""
     if anchor_ts is None:
         return row.time_hours
-    ts_utc = row.ts_utc
-    if ts_utc is None:
-        if projection_origin is None:
-            logger.error(
-                "Comparison point reached the anchor transform with no frame",
-                extra={
-                    "run_id": row.run_id,
-                    "variable_name": row.variable_name,
-                    "measurement_id": str(row.measurement_id),
-                },
-            )
-            raise ValueError(f"point {row.measurement_id} cannot be placed against the anchor")
-        ts_utc = projection_origin + timedelta(hours=row.time_hours)
-    return (ts_utc - anchor_ts).total_seconds() / 3600
+    # No None guard: an anchored series holding a point without ts_utc is excluded before
+    # it reaches here, and a fallback to run-relative hours would mix two frames (#638).
+    return (row.ts_utc - anchor_ts).total_seconds() / 3600
 
 
 def _duplicate_time_warnings(
@@ -1697,6 +1668,9 @@ def compare_runs(
 
     series: list[RunComparisonSeries] = []
     excluded_series: dict[tuple[str, str], RunComparisonMissingReason] = {}
+    # Absolute alignment plots ts_utc, so an anchor has no axis to rewrite there and
+    # applying it would drop series the clock axis can still place.
+    anchored = comparison.event_anchor is not None and comparison.alignment != "absolute"
     for (run_id, variable_name), variable_rows in sorted(
         grouped_rows.items(),
         key=lambda item: (
@@ -1707,19 +1681,14 @@ def compare_runs(
         first_row = variable_rows[0]
         original_point_count = first_row.original_point_count
         downsampled = original_point_count > len(variable_rows)
-        # Absolute alignment plots ts_utc, so an anchor has no axis to rewrite there and
-        # applying it would drop series the clock axis can still place.
-        anchored = comparison.event_anchor is not None and comparison.alignment != "absolute"
         anchor_ts = anchor_by_run.get(run_id) if anchored else None
-        projection_origin = _relative_frame_origin(runs_by_id[run_id])
         if anchored and anchor_ts is None:
             excluded_series[(run_id, variable_name)] = "missing_anchor"
             continue
-        if (
-            anchor_ts is not None
-            and projection_origin is None
-            and any(row.ts_utc is None for row in variable_rows)
-        ):
+        if anchor_ts is not None and any(row.ts_utc is None for row in variable_rows):
+            # Every anchored point comes from a persisted ts_utc. Deriving one here from a
+            # run origin would place exactly the rows the ingestion pipeline refused to
+            # place, against a relation nothing enforces (#638).
             missing_count = sum(1 for row in variable_rows if row.ts_utc is None)
             excluded_series[(run_id, variable_name)] = "missing_absolute_timestamps"
             warnings.append(
@@ -1727,7 +1696,8 @@ def compare_runs(
                     AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS,
                     f"Series '{variable_name}' for run '{run_id}' is excluded from "
                     f"'{comparison.event_anchor}' alignment: {missing_count} point(s) "
-                    "have no ts_utc and the run has no declared origin to derive one.",
+                    "have no ts_utc. Declaring a run origin persists one for the run's "
+                    "relative-frame rows.",
                     run_id=run_id,
                     variable_name=variable_name,
                     event_anchor=comparison.event_anchor,
@@ -1738,7 +1708,7 @@ def compare_runs(
         point_records = [
             {
                 "point": {
-                    "time_hours": _aligned_time_hours(row, anchor_ts, projection_origin),
+                    "time_hours": _aligned_time_hours(row, anchor_ts),
                     "ts_utc": row.ts_utc,
                     "value": row.value_numeric,
                     "quality": row.quality,

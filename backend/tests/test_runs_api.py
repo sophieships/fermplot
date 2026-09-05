@@ -2118,6 +2118,7 @@ class TestRunEndpointsWithMocks:
         run,
         compatibility_mode="warn",
         alignment="relative",
+        second_ts_utc=None,
     ):
         from app.api.endpoints.runs import compare_runs
 
@@ -2142,7 +2143,7 @@ class TestRunEndpointsWithMocks:
             self._create_mock_measurement(
                 run_id=RUN_A_ID,
                 time_hours=3.0,
-                ts_utc=None,
+                ts_utc=second_ts_utc,
                 value_numeric=0.5,
             ),
         ]
@@ -2162,7 +2163,7 @@ class TestRunEndpointsWithMocks:
             db=mock_db,
         )
 
-    def test_compare_runs_excludes_partial_timestamps_without_a_declared_origin(self):
+    def test_compare_runs_excludes_a_series_holding_a_null_timestamp(self):
         result = self._partial_timestamp_anchor_result(
             self._create_mock_run(id=RUN_A_ID, name="Run A")
         )
@@ -2192,7 +2193,7 @@ class TestRunEndpointsWithMocks:
         assert result.series == []
         assert [item.reason for item in result.missing_series] == ["missing_absolute_timestamps"]
 
-    def test_compare_runs_projects_partial_timestamps_from_a_declared_origin(self):
+    def test_compare_runs_excludes_a_null_timestamp_under_a_declared_origin(self):
         result = self._partial_timestamp_anchor_result(
             self._create_mock_run(
                 id=RUN_A_ID,
@@ -2202,8 +2203,22 @@ class TestRunEndpointsWithMocks:
             )
         )
 
-        # Anchor-relative: the anchor is 13:00, and the declared origin places the point
-        # that has no ts_utc at 15:00 (#638).
+        assert result.series == []
+        assert [item.reason for item in result.missing_series] == ["missing_absolute_timestamps"]
+
+    def test_compare_runs_anchors_rows_the_pipeline_projected(self):
+        result = self._partial_timestamp_anchor_result(
+            self._create_mock_run(
+                id=RUN_A_ID,
+                name="Run A",
+                origin_ts_utc=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
+                origin_kind="declared",
+            ),
+            second_ts_utc=datetime(2026, 1, 1, 15, tzinfo=timezone.utc),
+        )
+
+        # Both rows carry a persisted ts_utc, the second one written by the projection the
+        # declared origin ran at ingestion; the anchor is 13:00.
         assert [point.time_hours for point in result.series[0].points] == [1.0, 2.0]
         assert result.series[0].frame == "anchor_relative"
         assert result.series[0].anchor_event_type == "inoculation"
