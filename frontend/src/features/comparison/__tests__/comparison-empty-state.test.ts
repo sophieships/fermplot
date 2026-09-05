@@ -99,6 +99,21 @@ describe('comparisonEmptyState', () => {
 
     expect(state?.kind).toBe('filtered');
     expect(state?.causes[0].hint).toContain('no absolute timestamp');
+    expect(state?.causes[0].hint).toContain('Declaring an origin');
+  });
+
+  it('offers no anchor hint on an absolute read, where the anchor drops nothing', () => {
+    const comparison = buildComparison({
+      alignment: { mode: 'absolute', x_field: 'ts_utc', sparse: true, interpolation: 'none' },
+      warnings: [warning('missing_anchor', { run_id: runAId, event_anchor: 'inoculation' })],
+    } as unknown as Partial<RunComparisonResponse>);
+
+    const state = comparisonEmptyState(comparison);
+
+    const relative = comparisonEmptyState(buildComparison({ warnings: comparison.warnings }));
+
+    expect(state?.causes[0].hint).toBeNull();
+    expect(relative?.causes[0].hint).toContain('Clear the event anchor');
   });
 
   it('prefers the filter explanation when both kinds of warning are present', () => {
