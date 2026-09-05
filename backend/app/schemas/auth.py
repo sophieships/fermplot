@@ -35,6 +35,9 @@ class Principal(BaseModel):
     active_workspace: WorkspaceAccess | None = None
     context_required: bool = False
     registered: bool = Field(default=True, exclude=True)
+    credential_type: Literal["session", "api_key"] | None = Field(default=None, exclude=True)
+    session_id: UUID | None = Field(default=None, exclude=True)
+    api_key_hash: str | None = Field(default=None, exclude=True, repr=False)
 
     @classmethod
     def from_user(cls, user: User, roles: list[str]) -> "Principal":

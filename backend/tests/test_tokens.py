@@ -352,7 +352,24 @@ def test_a_refresh_token_without_a_session_is_refused():
         decode_token(legacy, TokenType.REFRESH)
 
 
-def test_access_tokens_carry_no_session():
+def test_legacy_access_tokens_remain_readable_without_a_session():
     claims = decode_token(issue_access_token(uuid4()), TokenType.ACCESS)
 
     assert claims.session_id is None
+
+
+def test_access_tokens_identify_the_authenticated_session():
+    session_id = uuid4()
+    claims = decode_token(issue_access_token(uuid4(), session_id=session_id), TokenType.ACCESS)
+
+    assert claims.session_id == session_id
+
+
+@pytest.mark.parametrize("session_id", [None, "", "invalid", 42, []])
+def test_access_tokens_reject_malformed_session_claims(session_id):
+    payload = jwt.decode(issue_access_token(uuid4()), SECRET, algorithms=[ALGORITHM])
+    payload["sid"] = session_id
+    token = jwt.encode(payload, SECRET, algorithm=ALGORITHM)
+
+    with pytest.raises(InvalidToken, match="names no session"):
+        decode_token(token, TokenType.ACCESS)

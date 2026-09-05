@@ -308,7 +308,11 @@ def _resolve_service_principal(
 
 def _resolve_api_key_principal(db: Session, api_key: str) -> Principal:
     """Resolve a principal for a validated API key."""
-    return _resolve_service_principal(db, _hash_api_key(api_key))
+    api_key_hash = _hash_api_key(api_key)
+    principal = _resolve_service_principal(db, api_key_hash)
+    principal.credential_type = "api_key"
+    principal.api_key_hash = api_key_hash
+    return principal
 
 
 def _resolve_user_principal(db: Session, user: User) -> Principal:
@@ -524,7 +528,10 @@ def require_auth(
                 detail=INVALID_SESSION_TOKEN_DETAIL,
                 headers=JWT_CHALLENGE,
             )
-        return _resolve_user_principal(db, user)
+        principal = _resolve_user_principal(db, user)
+        principal.credential_type = "session"
+        principal.session_id = claims.session_id
+        return principal
 
     raise HTTPException(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -593,7 +600,10 @@ def get_current_actor(
                     headers=JWT_CHALLENGE,
                 ) from None
             if user is not None:
-                return _resolve_user_principal(db, user)
+                principal = _resolve_user_principal(db, user)
+                principal.credential_type = "session"
+                principal.session_id = claims.session_id
+                return principal
             logger.warning(
                 "Authentication downgraded to anonymous: session token names unknown "
                 "user %s from %s",

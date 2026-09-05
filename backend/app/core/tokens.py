@@ -159,12 +159,15 @@ def _issue(
     return jwt.encode(payload, _secret(), algorithm=ALGORITHM)
 
 
-def issue_access_token(principal_id: UUID, *, ttl: timedelta | None = None) -> str:
+def issue_access_token(
+    principal_id: UUID, *, session_id: UUID | None = None, ttl: timedelta | None = None
+) -> str:
     """Issue a short-lived access token for a principal."""
     return _issue(
         principal_id,
         TokenType.ACCESS,
         ttl if ttl is not None else access_ttl(),
+        extra_claims={SESSION_CLAIM: str(session_id)} if session_id is not None else None,
     )
 
 
@@ -262,12 +265,13 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
             raise InvalidToken(f"{expected_type.value} token carries no password fingerprint")
 
     session_id: UUID | None = None
-    if expected_type is TokenType.REFRESH:
-        # A refresh token with no sid cannot be checked for reuse, so it is refused.
+    if expected_type is TokenType.REFRESH or (
+        expected_type is TokenType.ACCESS and SESSION_CLAIM in payload
+    ):
         try:
             session_id = UUID(payload[SESSION_CLAIM])
         except (KeyError, AttributeError, TypeError, ValueError) as exc:
-            raise InvalidToken("Refresh token names no session") from exc
+            raise InvalidToken(f"{expected_type.value.title()} token names no session") from exc
 
     return TokenClaims(
         subject=subject,

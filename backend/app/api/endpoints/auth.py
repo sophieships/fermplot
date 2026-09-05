@@ -115,7 +115,9 @@ def _cookies_require_https() -> bool:
     return os.getenv("ENV", "production") != "development"
 
 
-def _set_session_cookies(response: Response, user_id: UUID, refresh_token: str) -> None:
+def _set_session_cookies(
+    response: Response, user_id: UUID, refresh_token: str, *, session_id: UUID
+) -> None:
     """Issue a fresh access token and attach it and ``refresh_token`` as httpOnly cookies.
 
     The refresh token comes from the session service: it must carry the ``jti`` its
@@ -124,7 +126,7 @@ def _set_session_cookies(response: Response, user_id: UUID, refresh_token: str) 
     secure = _cookies_require_https()
     response.set_cookie(
         JWT_ACCESS_COOKIE,
-        issue_access_token(user_id),
+        issue_access_token(user_id, session_id=session_id),
         # max_age outlives the token on purpose: frontend/src/middleware.ts decides "signed
         # in" from this cookie's presence alone and cannot see the path-scoped refresh
         # cookie, so expiring it with the JWT sent every later navigation to /login.
@@ -293,7 +295,7 @@ def login(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
         ) from None
-    _set_session_cookies(response, user.id, refresh_token)
+    _set_session_cookies(response, user.id, refresh_token, session_id=session.id)
     logger.info("Signed in user %s (session %s)", user.id, session.id)
     return resolve_workspace_context(db, principal, None)
 
@@ -386,7 +388,8 @@ def refresh_session(
         return _refused_refresh()
 
     principal = _resolve_user_principal(db, user)
-    _set_session_cookies(response, user.id, refresh_token)
+    assert claims.session_id is not None
+    _set_session_cookies(response, user.id, refresh_token, session_id=claims.session_id)
     return resolve_workspace_context(db, principal, None)
 
 
@@ -516,7 +519,7 @@ def accept_invite(
     db.commit()
 
     principal = _resolve_user_principal(db, user)
-    _set_session_cookies(response, user.id, refresh_token)
+    _set_session_cookies(response, user.id, refresh_token, session_id=session.id)
     logger.info("Accepted invite and signed in user %s (session %s)", user.id, session.id)
     return resolve_workspace_context(db, principal, None)
 
@@ -637,6 +640,6 @@ def reset_password(
     db.commit()
 
     principal = _resolve_user_principal(db, user)
-    _set_session_cookies(response, user.id, refresh_token)
+    _set_session_cookies(response, user.id, refresh_token, session_id=session.id)
     logger.info("Reset the password and signed in user %s (session %s)", user.id, session.id)
     return resolve_workspace_context(db, principal, None)
