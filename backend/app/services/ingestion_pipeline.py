@@ -455,7 +455,7 @@ class IngestionPipeline:
         self,
         job: IngestionJob,
     ) -> tuple[str, dict[str, Any]] | None:
-        """Return ``(error_message, error_detail)`` for a job that normalized no rows, else None."""
+        """Return a coded failure when parsing or normalization produced no rows."""
         details = job.step_details or {}
         parse = details.get("parse")
         normalize = details.get("normalize")
@@ -463,7 +463,9 @@ class IngestionPipeline:
             return None
         rows_parsed = int(parse.get("rows_parsed") or 0)
         rows_normalized = int(normalize.get("rows_normalized") or 0)
-        if rows_parsed <= 0 or rows_normalized > 0:
+        if rows_parsed <= 0:
+            return self._unparsed_ingestion_failure(job)
+        if rows_normalized > 0:
             return None
 
         catalog_size = self._db.query(MeasurementType).count()
@@ -507,7 +509,7 @@ class IngestionPipeline:
                 uploaded_file.status = "failed"
                 upload_metadata = dict(uploaded_file.upload_metadata or {})
                 upload_metadata["ingestion_error"] = message
-                upload_metadata["ingestion_error_code"] = EMPTY_NORMALIZATION_CODE
+                upload_metadata["ingestion_error_code"] = job.error_detail["code"]
                 uploaded_file.upload_metadata = upload_metadata
 
         run = self._db.get(Run, data_source.run_id)

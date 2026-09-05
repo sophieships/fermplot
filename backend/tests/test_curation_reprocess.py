@@ -52,6 +52,7 @@ def _upload_and_ingest(
     tmp_path: Path,
     *,
     filename: str = "curation-reprocess.csv",
+    content: str = SOURCE_CSV,
 ) -> dict:
     api_key = f"curation-reprocess-{uuid4()}"
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
@@ -66,7 +67,7 @@ def _upload_and_ingest(
         files={
             "file": (
                 filename,
-                io.BytesIO(SOURCE_CSV.encode()),
+                io.BytesIO(content.encode()),
                 "text/csv",
             )
         },
@@ -1034,3 +1035,28 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
             "orphaned_action_ids": [],
         }
         assert replay_events == []
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("content", [
+    "Time (h),OD 600\n",
+    "Time (h),OD 600\n0,unknown\n",
+    "Time (h),OD 600\nnot-a-time,0.1\n",
+])
+def test_initial_ingestion_without_parsed_rows_is_terminal(
+    requires_postgres, client, monkeypatch, tmp_path, content,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path, content=content)
+    with SessionLocal() as db:
+        job = db.get(IngestionJob, UUID(payload["job_id"]))
+        run = db.get(Run, UUID(payload["run_id"]))
+        uploaded = db.get(UploadedFile, UUID(payload["file_id"]))
+        assert job.status == "dead_letter"
+        assert job.terminal_failure is True
+        assert job.error_detail["code"] == "no_rows_parsed"
+        assert job.error_detail["rows_parsed"] == 0
+        assert {"total_rows", "skipped_non_numeric", "skipped_time_parsing"} <= job.error_detail.keys()
+        assert run.status == "draft"
+        assert uploaded.status == "failed"
+        assert uploaded.upload_metadata["ingestion_error_code"] == "no_rows_parsed"
+        assert db.query(Measurement).filter(Measurement.run_id == run.id).count() == 0

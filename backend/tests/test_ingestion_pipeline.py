@@ -1113,8 +1113,8 @@ class TestEmptyIngestionFinalisation:
 
         assert job.status == "completed"
 
-    def test_empty_file_is_not_reported_as_an_unmatched_catalog(self):
-        pipeline, job, _run, _uploaded_file = self._pipeline(
+    def test_empty_file_fails_with_no_rows_parsed(self):
+        pipeline, job, run, uploaded_file = self._pipeline(
             step_details={
                 "parse": {"rows_parsed": 0},
                 "normalize": {"rows_normalized": 0, "unresolved_columns": []},
@@ -1123,7 +1123,11 @@ class TestEmptyIngestionFinalisation:
 
         self._finalize(pipeline, job)
 
-        assert job.status == "completed"
+        assert job.status == "failed"
+        assert job.error_detail["code"] == "no_rows_parsed"
+        assert run.status == "draft"
+        assert uploaded_file.status == "failed"
+        assert uploaded_file.upload_metadata["ingestion_error_code"] == "no_rows_parsed"
 
 
 
