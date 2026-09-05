@@ -151,15 +151,26 @@ def test_default_comparison_read_excludes_bad(
             json={**body, "quality": ["good", "suspect", "bad"]},
         )
         empty = client.post("/api/runs/compare", json={**body, "quality": []})
+        # Canonical vocabulary order, whatever order the caller named.
+        reordered = client.post(
+            "/api/runs/compare",
+            json={**body, "quality": ["suspect", "good"]},
+        )
 
     assert default.status_code == 200, default.text
-    default_series = default.json()["series"][0]
+    default_body = default.json()
+    # The applied set, not the echoed request: `request.quality` is null on a default read.
+    assert default_body["request"]["quality"] is None
+    assert default_body["quality_filter"] == ["good", "suspect"]
+    default_series = default_body["series"][0]
     assert [point["time_hours"] for point in default_series["points"]] == DEFAULT_TIMES
     assert {point["quality"] for point in default_series["points"]} == {"good"}
     assert default_series["original_point_count"] == len(_GOOD_HOURS) + 1
 
     assert diagnostic.status_code == 200, diagnostic.text
-    diagnostic_series = diagnostic.json()["series"][0]
+    diagnostic_body = diagnostic.json()
+    assert diagnostic_body["quality_filter"] == ["good", "suspect", "bad"]
+    diagnostic_series = diagnostic_body["series"][0]
     assert [point["time_hours"] for point in diagnostic_series["points"]] == DIAGNOSTIC_TIMES
     assert diagnostic_series["original_point_count"] == len(_GOOD_HOURS) + 2
     bad_point = next(
@@ -167,6 +178,9 @@ def test_default_comparison_read_excludes_bad(
     )
     assert bad_point["quality"] == "bad"
     assert bad_point["value"] == BAD_VALUE
+
+    assert reordered.status_code == 200, reordered.text
+    assert reordered.json()["quality_filter"] == ["good", "suspect"]
 
     # An empty set is a malformed request, not "every quality": it must never fall
     # through to the default and never reach the selector as `quality IN ()`.

@@ -187,5 +187,8 @@ removes, and it removes it only when `#638` is merged.
 A request that omits `quality` is served with `("good", "suspect")`, the shared
 `DEFAULT_QUALITY_FILTER`; naming a set that includes `bad` is the explicit
 diagnostic request, and `"quality": []` is a `422` rather than an unfiltered
-read. See "Delivered quality semantics (2026-09-04)" in
+read. `RunComparisonResponse.quality_filter` is the applied set in canonical
+vocabulary order, always present: the echoed `request.quality` is `null` on a
+default read, so it is not what a client reads to tell a default read from a
+diagnostic one. See "Delivered quality semantics (2026-09-04)" in
 `docs/contracts/run-data.md`.

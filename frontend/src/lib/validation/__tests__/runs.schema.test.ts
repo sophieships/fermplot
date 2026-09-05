@@ -48,6 +48,7 @@ const baseComparisonResponse = {
     sparse: true,
     interpolation: 'none',
   },
+  quality_filter: ['good', 'suspect'],
   input_revisions: [
     { run_id: runAId, data_revision: '7' },
     { run_id: runBId, data_revision: '11' },
@@ -453,6 +454,23 @@ describe('RunComparisonResponseSchema', () => {
         ],
       })
     ).toThrow(/input_revisions must match request order and run revisions/);
+  });
+
+  // The echoed `request.quality` is null on a default read, so the applied set has to
+  // ride on its own field or a client cannot tell a default read from a diagnostic one.
+  it('requires the applied quality set beside the echoed request', () => {
+    const { quality_filter: _dropped, ...withoutFilter } = baseComparisonResponse;
+    expect(() => RunComparisonResponseSchema.parse(withoutFilter)).toThrow();
+    expect(() =>
+      RunComparisonResponseSchema.parse({ ...baseComparisonResponse, quality_filter: [] })
+    ).toThrow();
+    expect(
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        request: { ...baseComparisonResponse.request, quality: null },
+        quality_filter: ['good', 'suspect', 'bad'],
+      }).quality_filter
+    ).toEqual(['good', 'suspect', 'bad']);
   });
 
   it('accepts null optional request filters echoed by the backend', () => {

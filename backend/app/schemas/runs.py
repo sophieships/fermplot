@@ -537,6 +537,21 @@ class RunComparisonResponse(BaseModel):
     series: list[RunComparisonSeries]
     missing_series: list[RunComparisonMissingSeries]
     warnings: list[RunComparisonWarning]
+    quality_filter: list[MeasurementQuality]
+
+    @model_validator(mode="after")
+    def _validate_quality_filter(self) -> "RunComparisonResponse":
+        if not self.quality_filter:
+            raise ValueError("quality_filter must name at least one quality value")
+        allowed = set(self.quality_filter)
+        for entry in self.series:
+            excluded = {point.quality for point in entry.points} - allowed
+            if excluded:
+                raise ValueError(
+                    f"{entry.variable_name} carries qualities outside quality_filter: "
+                    + ", ".join(sorted(excluded))
+                )
+        return self
 
 
 class RunEventSummary(BaseModel):

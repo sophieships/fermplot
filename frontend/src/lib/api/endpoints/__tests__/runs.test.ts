@@ -29,6 +29,7 @@ const comparisonResponse = {
     sparse: true,
     interpolation: 'none',
   },
+  quality_filter: ['good', 'suspect'],
   input_revisions: [
     { run_id: runAId, data_revision: '7' },
     { run_id: runBId, data_revision: '11' },

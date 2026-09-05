@@ -357,6 +357,7 @@ export const RunComparisonResponseSchema = z
     series: z.array(RunComparisonSeriesSchema),
     missing_series: z.array(RunComparisonMissingSeriesSchema),
     warnings: z.array(RunComparisonWarningSchema),
+    quality_filter: z.array(QualitySchema).min(1),
   })
   .superRefine((comparison, ctx) => {
     if (comparison.request.alignment !== comparison.alignment.mode) {

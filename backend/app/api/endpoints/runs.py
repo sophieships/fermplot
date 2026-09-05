@@ -1470,6 +1470,11 @@ def compare_runs(
                     )
                 )
 
+    allowed_qualities = normalize_quality_filter(
+        comparison.quality,
+        default=DEFAULT_QUALITY_FILTER,
+    )
+
     with performance_phase("db_fetch") as phase:
         selection = select_retained_measurements(
             db,
@@ -1477,10 +1482,7 @@ def compare_runs(
             run_ids=comparison.run_ids,
             max_points=comparison.max_points_per_series,
             metric_codes=comparison.metrics,
-            qualities=normalize_quality_filter(
-                comparison.quality,
-                default=DEFAULT_QUALITY_FILTER,
-            ),
+            qualities=allowed_qualities,
             phase_type=comparison.phase_filter,
         )
         phase.annotate(measurement_row_count=selection.hydrated_measurement_count)
@@ -1812,6 +1814,7 @@ def compare_runs(
             series=series,
             missing_series=missing_series,
             warnings=warnings,
+            quality_filter=list(allowed_qualities),
         )
         phase.annotate(warning_count=len(response.warnings))
         return response
