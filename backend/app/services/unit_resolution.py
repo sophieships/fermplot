@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 ASSAY_UNIT_INCOMPATIBLE_CODE = "assay_unit_incompatible"
 UNIT_INCOMPATIBLE_CODE = "unit_incompatible"
+UNIT_VALUE_NOT_FINITE_CODE = "unit_value_not_finite"
 
 # The two states a normalized row can hold that keep it out of the curated measurements,
 # each with the reason the reader is told. Curation and the reader-facing notice read one

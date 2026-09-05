@@ -21,12 +21,21 @@ def _unit_key(unit: Unit) -> UUID | str:
     return unit_id if unit_id is not None else getattr(unit, "symbol", id(unit))
 
 
+class NonFiniteValueError(ValueError):
+    """One value cannot be converted because it is NaN or an infinity.
+
+    Separate from the structural errors this module raises: a stored NaN is a valid "no
+    reading" marker, so a caller can degrade the one row, while a cyclic chain or a unit
+    with no usable factor is a catalog defect that no row can be written around.
+    """
+
+
 def _as_float(value: float | int | None) -> float | None:
     if value is None:
         return None
     numeric_value = float(value)
     if not math.isfinite(numeric_value):
-        raise ValueError("Only finite values can be converted between units")
+        raise NonFiniteValueError("Only finite values can be converted between units")
     return numeric_value
 
 

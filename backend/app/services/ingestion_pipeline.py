@@ -64,6 +64,7 @@ from app.services.run_temporal_boundaries import publish_run_time_frame
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.source_kinds import AssayReprocessUnsupportedError, is_assay_source
 from app.services.unit_conversion import (
+    NonFiniteValueError,
     conversion_rule_identity,
     normalize_value,
     units_share_dimension,
@@ -72,6 +73,7 @@ from app.services.unit_resolution import (
     UNCURATABLE_UNIT_STATES,
     UNIT_INCOMPATIBLE_CODE,
     UNIT_NOTICE_REASONS,
+    UNIT_VALUE_NOT_FINITE_CODE,
     AssayUnitIncompatibleError,
     UnitResolver,
     load_unit_resolver,
@@ -821,24 +823,21 @@ class IngestionPipeline:
         source_unit: Unit,
         target_unit: Unit,
     ) -> tuple[float | None, dict[str, Any]]:
-        """Convert one raw value into the target unit, refusing an undefined conversion.
+        """Convert one raw value into the target unit, which shares its dimension.
 
-        Compatibility is checked before the conversion runs, so an incompatible pair is
-        never converted and then flagged.
+        The caller has already refused an incompatible pair, so the only failure left
+        that belongs to one row is a value no conversion is defined on. A structural
+        fault in the catalog — a cyclic chain, an unloaded base unit, a unit with no
+        usable factor — is nobody's row and is left to fail the job.
 
         Returns:
-            The converted value and its provenance, or ``None`` and the refusal metadata.
+            The converted value and its provenance, or ``None`` and the refusal metadata
+            when the value is not finite.
         """
         try:
-            if not units_share_dimension(source_unit, target_unit):
-                raise ValueError(
-                    f"Unit '{source_unit.symbol}' is not convertible to "
-                    f"'{target_unit.symbol}'"
-                )
             converted = normalize_value(raw.value_numeric, source_unit, target_unit)
             rule = conversion_rule_identity(source_unit, target_unit)
-        except ValueError as exc:
-            # A broken base-unit chain degrades one row; it does not fail the job.
+        except NonFiniteValueError as exc:
             logger.warning(
                 "Unable to normalize raw measurement %s (%s -> %s): %s",
                 raw.id,
@@ -848,6 +847,7 @@ class IngestionPipeline:
             )
             return None, {
                 "unit_normalized": False,
+                "code": UNIT_VALUE_NOT_FINITE_CODE,
                 "unit_normalization_error": str(exc),
                 "source_unit_symbol": source_unit.symbol,
                 "target_unit_symbol": target_unit.symbol,
