@@ -75,6 +75,40 @@ def _from_root(value: Fraction, unit: Unit) -> Fraction:
     return converted
 
 
+def conversion_root(unit: Unit) -> Unit:
+    """Return the root of a unit's base-unit chain."""
+    return _lineage_to_root(unit)[-1]
+
+
+def units_share_dimension(left: Unit, right: Unit) -> bool:
+    """Whether a conversion between two units is defined.
+
+    Sharing a base-unit root is exactly the condition ``normalize_value`` converts
+    under, so it is the dimensional check every write path applies before converting
+    (docs/contracts/metric-identity.md, "Unit resolution amendment (2026-08-30)").
+    ``Unit.unit_type`` stays an informational label.
+    """
+    return _unit_key(conversion_root(left)) == _unit_key(conversion_root(right))
+
+
+def _chain_identity(unit: Unit) -> str:
+    steps = [
+        f"{step.symbol}[{step.conversion_factor_exact},"
+        f"{step.conversion_offset_exact or '0'}]"
+        for step in _lineage_to_root(unit)[:-1]
+    ]
+    return ">".join([*steps, conversion_root(unit).symbol])
+
+
+def conversion_rule_identity(from_unit: Unit, to_unit: Unit) -> str:
+    """Name the ratios a conversion applies, so a later rule correction can find its rows.
+
+    The text carries every factor and offset on both chains, so two units whose ratios
+    were edited produce different identities for the same pair of symbols.
+    """
+    return f"{_chain_identity(from_unit)}|{_chain_identity(to_unit)}"
+
+
 def _convert_value(value: float, from_unit: Unit, to_unit: Unit) -> float:
     from_root = _lineage_to_root(from_unit)
     to_root = _lineage_to_root(to_unit)
