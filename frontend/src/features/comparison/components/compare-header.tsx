@@ -37,8 +37,8 @@ export function CompareHeader({
       title="Compare"
       titleProps={{ className: 'text-[30px] leading-none font-semibold tracking-[-0.015em]' }}
       actions={
-        <div className="flex flex-wrap items-center gap-2 max-sm:hidden">
-          <Button onClick={onAddRuns} data-testid="header-add-runs">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button className="max-sm:hidden" onClick={onAddRuns} data-testid="header-add-runs">
             <IconPlus aria-hidden="true" />
             Add runs
           </Button>
