@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func
@@ -32,7 +33,9 @@ from app.schemas.ingestion import (
     IngestionResult,
     RunIngestionHistoryResponse,
 )
+from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.source_kinds import refuse_assay_reprocess
+from app.workers.failure_envelope import PRIVATE_CONTEXT_KEYS
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from app.workers.retry_policy import policy_for
 
@@ -52,7 +55,7 @@ def _public_step_details(job: IngestionJob) -> dict[str, object]:
         public[step] = {
             key: value
             for key, value in raw_details.items()
-            if key not in {"file_path", "checksum"}
+            if key not in PRIVATE_CONTEXT_KEYS
         }
     return public
 
@@ -64,42 +67,12 @@ def _error_code(job: IngestionJob) -> str | None:
     return str(code) if code else None
 
 
-def _assay_unit_incompatible_message(detail: dict) -> str:
-    """Name the row a dimension refusal came from, so the file can be corrected."""
-    row = detail.get("row")
-    analyte = detail.get("analyte")
-    unit = detail.get("unit")
-    canonical = detail.get("canonical_unit")
-    if not all(value is not None for value in (row, analyte, unit, canonical)):
-        return "A row reports a unit that cannot be converted to its analyte's unit."
-    return (
-        f"Row {row} reports {analyte} in {unit}, which cannot be converted to "
-        f"{canonical}. Correct the unit and upload the file again."
-    )
-
-
 def _safe_error_message(job: IngestionJob) -> str | None:
-    """Map internal worker failures to safe user-facing causes."""
+    """Map one terminal worker failure to its safe user-facing cause."""
     if job.status not in TERMINAL_FAILURE_STATUSES:
         return None
-    code = _error_code(job)
     detail = job.error_detail if isinstance(job.error_detail, dict) else {}
-    if code == "assay_unit_incompatible":
-        return _assay_unit_incompatible_message(detail)
-    messages = {
-        "source_file_missing": "The retained source file is unavailable.",
-        "assay_csv_invalid": "The assay file could not be processed.",
-        "no_columns_matched_metric_catalog": (
-            "No uploaded columns matched the metric catalog."
-        ),
-        "no_rows_parsed": "No measurement rows could be read from the file.",
-        "unknown_analyte": "A row names an analyte that is not in the metric catalog.",
-        "unknown_unit": "A row names a unit symbol the unit catalog does not define.",
-    }
-    return messages.get(
-        code,
-        "Ingestion could not be completed. Retry later or contact an administrator.",
-    )
+    return safe_failure_message(_error_code(job), detail)
 
 
 def _principal_can_retry(principal: Principal) -> bool:
@@ -119,11 +92,11 @@ def _retry_allowed(job: IngestionJob, principal: Principal) -> bool:
 
 def _active_ingestion_job(
     db: Session,
-    data_source_id: object,
+    data_source_id: UUID | str,
     *,
-    exclude_job_id: object = None,
+    exclude_job_id: UUID | str | None = None,
 ) -> IngestionJob | None:
-    """Return the generation currently holding this source's active slot."""
+    """Return the generation currently active on this source, if there is one."""
     query = db.query(IngestionJob).filter(
         IngestionJob.data_source_id == data_source_id,
         IngestionJob.status.in_(("pending", "running")),
@@ -143,8 +116,21 @@ def _is_active_source_conflict(exc: IntegrityError) -> bool:
     return getattr(diagnostics, "constraint_name", None) == ACTIVE_SOURCE_CONSTRAINT
 
 
-def _already_active(data_source_id: object, active_job: IngestionJob | None) -> HTTPException:
-    """Build the stable conflict naming the generation that holds the slot."""
+def _already_active(
+    data_source_id: UUID | str,
+    active_job: IngestionJob | None,
+) -> HTTPException:
+    """Build the 409 that names the generation currently active on this source.
+
+    `job_id` is null when the winning generation finished between the violation
+    and this read, which means the caller may retry immediately.
+    """
+    if active_job is None:
+        logger.warning(
+            "Ingestion on source %s lost the race, but no active generation remains "
+            "to name; the winner already finished",
+            data_source_id,
+        )
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail={
@@ -411,11 +397,16 @@ def retry_ingestion_job(
     try:
         retried = IngestionWorker(db).operator_retry(job.id)
     except IntegrityError as exc:
-        # A sibling took the source's active slot between the precondition above
-        # and this commit, which is the whole reason the precondition is not the
-        # guard (#660).
+        # The unique index, not the precondition above, is what enforces one active
+        # generation: a sibling can take the slot between that read and this commit.
         db.rollback()
         if not _is_active_source_conflict(exc):
+            logger.error(
+                "Unexpected integrity error retrying ingestion job %s on source %s",
+                job_id,
+                job.data_source_id,
+                exc_info=True,
+            )
             raise
         raise _already_active(
             job.data_source_id,
@@ -491,6 +482,11 @@ def reprocess_data_source(
     except IntegrityError as exc:
         db.rollback()
         if not _is_active_source_conflict(exc):
+            logger.error(
+                "Unexpected integrity error reprocessing source %s",
+                data_source_id,
+                exc_info=True,
+            )
             raise
         raise _already_active(
             data_source_id,
