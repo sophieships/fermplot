@@ -42,6 +42,7 @@ from app.services.ingestion_pipeline import (
 )
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.source_kinds import AssayReprocessUnsupportedError, is_assay_source
+from app.services.unit_resolution import UNIT_NOTICE_REASONS
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,9 @@ _UNIT_NOTICE_SENTENCES = {
     "unresolved": "their unit symbol matched no unit",
     "incompatible": "their unit is not on the metric's dimension",
 }
+# A reason with no sentence here is counted on the run data and silently absent from the
+# job warnings, so a third one must fail at import rather than at the reader.
+assert set(_UNIT_NOTICE_SENTENCES) == set(UNIT_NOTICE_REASONS.values())
 
 DEFAULT_LEASE_SECONDS = 60
 MAX_BACKOFF_SECONDS = 300
