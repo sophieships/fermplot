@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,6 +17,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
     footnote,
     groupId,
     onZoomChange,
+    onCursorChange,
   }: {
     chart: {
       metricName: string;
@@ -32,6 +33,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
     footnote: string;
     groupId: string;
     onZoomChange?: (window: [number, number] | null) => void;
+    onCursorChange?: (hours: number | null) => void;
   }) => (
     <section
       data-testid="metric-panel"
@@ -49,6 +51,9 @@ vi.mock('@/components/charts/metric-panel', () => ({
       {footnote}
       <button type="button" onClick={() => onZoomChange?.([2, 8])}>
         Zoom {chart.metricName}
+      </button>
+      <button type="button" onClick={() => onCursorChange?.(6)}>
+        Hover {chart.metricName}
       </button>
     </section>
   ),
@@ -384,6 +389,29 @@ describe('DataTab diagnostic quality', () => {
       .getAllByTestId('metric-panel')
       .find((panel) => panel.getAttribute('data-metric') === 'Acidity (pH)');
     expect(acidity).toHaveAttribute('data-flagged', '1');
+  });
+
+  // The tab wires the server's per-point qualities into the panel spec; without a test
+  // that reads one back, `qualities: points.map(() => 'good')` broke nothing.
+  it('names the server’s own quality for the hovered point', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined ? runData() : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
+    await screen.findByTestId('diagnostic-quality-banner');
+
+    fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
+    await user.click(screen.getByRole('button', { name: 'Hover Acidity (pH)' }));
+
+    const card = await screen.findByTestId('metric-hover-card');
+    expect(card.lastElementChild).toHaveTextContent('Bad: Acidity (pH)');
   });
 
   it('names the invalidated marker only while invalidated points are drawn', async () => {
