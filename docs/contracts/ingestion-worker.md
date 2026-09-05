@@ -558,14 +558,22 @@ cause from the retry.
 ### The upload status rule
 
 Whenever the worker records a failure against an attempt — transient, permanent or
-exhausted — an upload still in `processing` is written to `failed` in the same
-transaction, carrying the failure code and the sentence that code maps to. The lease
-reaper demotes an upload only when it dead-letters the job: a lease it returns to the
-queue has recorded no failure of the work, and demoting there would hide the cause
-the next attempt records behind `attempt_lease_expired`. An upload that already reads `completed` is not touched:
-a failed reprocess keeps the prior canonical generation, which the empty-replacement
-amendment of 2026-09-04 requires. A later attempt that curates rows restores the
-upload to `completed`.
+exhausted — an upload still in `processing` carries the failure code and the sentence
+that code maps to on its `upload_metadata`, written in the same transaction.
+
+Its status follows the job. While the job returns to `pending` for an automatic
+retry the upload stays `processing`, because the queue still holds work for it and
+`failed` there tells the uploader an ingestion is over that is not. `failed` is
+written only when the job dead-letters: a permanent code, a needs-operator code, an
+exhausted ceiling, or the reaper's exhausted lease. The lease reaper writes nothing
+at all on a lease it returns to the queue: that lease has recorded no failure of the
+work, and a cause there would hide the one the next attempt records behind
+`attempt_lease_expired`.
+
+An upload that already reads `completed` is not touched: a failed reprocess keeps the
+prior canonical generation, which the empty-replacement amendment of 2026-09-04
+requires. A later attempt that curates rows drops the recorded cause and takes the
+upload to `completed`, from `failed` or from `processing`.
 
 The cause written there is built from the code, never from the exception.
 `GET /data/{file_id}` returns `upload_metadata` whole, and exception text carries

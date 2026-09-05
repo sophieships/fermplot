@@ -1,5 +1,6 @@
 import hashlib
 import io
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -144,7 +145,6 @@ def test_naive_timestamps_persist_declared_zone_utc_instants(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     """Winter and summer wall times persist with the declared zone's offsets (#632)."""
-    from datetime import UTC, datetime
 
     from app.models.domain import Measurement
 
@@ -306,9 +306,12 @@ def test_upload_pipeline_failure_preserves_durable_file(
         assert job.job_attempt == 1
         assert job.last_error_type == "RuntimeError"
         assert job.last_error_message == "pipeline exploded"
-        # Never `processing`: a failed attempt that leaves it there shows the
-        # uploader a job that never ends (#650).
-        assert uploaded_file.status == "failed"
+        # Still `processing`: the queue holds the job for another attempt, and
+        # `failed` would tell the uploader the work is over (#650).
+        assert uploaded_file.status == "processing"
+        assert uploaded_file.upload_metadata["ingestion_error_code"] == (
+            "ingestion_worker_failed"
+        )
         # `GET /data/{file_id}` returns this metadata whole, so the cause is built
         # from the failure code and never from the exception text.
         ingestion_error = uploaded_file.upload_metadata["ingestion_error"]
@@ -316,6 +319,19 @@ def test_upload_pipeline_failure_preserves_durable_file(
             "Ingestion could not be completed. Retry later or contact an administrator."
         )
         assert "pipeline exploded" not in ingestion_error
+        uploaded_file_id = uploaded_file.id
+        job.available_at = datetime.now(UTC)
+        db.commit()
+
+    _run_next_ingestion()
+
+    with SessionLocal() as db:
+        uploaded_file = db.get(UploadedFile, uploaded_file_id)
+        assert uploaded_file.status == "completed"
+        # The retry's own result is what this upload reports; the cause the
+        # transient attempt recorded is not still on a completed upload.
+        assert "ingestion_error" not in uploaded_file.upload_metadata
+        assert "ingestion_error_code" not in uploaded_file.upload_metadata
 
 
 @pytest.mark.integration

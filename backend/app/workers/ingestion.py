@@ -673,7 +673,9 @@ class IngestionWorker:
                 # Only here: a requeued lease has recorded no failure of the work,
                 # and demoting the upload would hide the cause the next attempt
                 # records behind this one.
-                self._fail_uploaded_file(job, code=LEASE_EXPIRED_CODE, context={})
+                self._record_upload_failure(
+                    job, code=LEASE_EXPIRED_CODE, context={}, terminal=True
+                )
             else:
                 self._schedule_retry(job, message, failure_kind="expired_lease", now=now)
         if expired:
@@ -1125,6 +1127,10 @@ class IngestionWorker:
         job.step_details = details
         if uploaded_file is not None:
             uploaded_file.status = "completed"
+            # A transient failure records its cause on an upload it leaves in
+            # `processing`, and `GET /data/{file_id}` returns this metadata whole.
+            existing_metadata.pop("ingestion_error", None)
+            existing_metadata.pop("ingestion_error_code", None)
             uploaded_file.upload_metadata = {
                 **existing_metadata,
                 "total_rows": rows_processed,
@@ -1280,11 +1286,17 @@ class IngestionWorker:
         job.last_error_message = envelope.internal_message
         job.error_message = envelope.message
         job.error_detail = envelope.as_error_detail()
-        self._fail_uploaded_file(job, code=envelope.code, context=envelope.context)
         ceiling = min(policy.max_attempts, job.max_attempts or policy.max_attempts)
+        exhausted = (job.job_attempt or 0) >= ceiling
+        self._record_upload_failure(
+            job,
+            code=envelope.code,
+            context=envelope.context,
+            terminal=not policy.automatic_retry or exhausted,
+        )
         if not policy.automatic_retry:
             self._dead_letter(job, envelope.message, failure_kind="permanent", now=now)
-        elif (job.job_attempt or 0) >= ceiling:
+        elif exhausted:
             self._dead_letter(job, envelope.message, failure_kind="exhausted", now=now)
         else:
             self._schedule_retry(
@@ -1390,21 +1402,26 @@ class IngestionWorker:
         self._record_failure(persistent_job, envelope)
         self._commit()
 
-    def _fail_uploaded_file(
+    def _record_upload_failure(
         self,
         job: IngestionJob,
         *,
         code: str,
         context: Mapping[str, object],
+        terminal: bool,
     ) -> None:
-        """Take an upload that has no result yet out of `processing`.
+        """Record why an attempt failed on the upload, and demote it when it is over.
+
+        `terminal` is whether the job is dead-lettering. An upload the queue still
+        holds a `pending` job for stays `processing`, because `failed` there tells
+        the uploader the work is over while the next attempt is still to come.
 
         Only a `processing` upload is written. An upload that already reads
         `completed` belongs to a prior canonical generation, which the
         empty-replacement rule of `docs/contracts/ingestion-worker.md` requires a
         failed reprocess to leave exactly as it was. A later attempt that curates
-        rows restores a demoted upload through
-        `_restore_demoted_ingestion_artifacts`.
+        rows clears the cause and restores a demoted upload, through
+        `_restore_demoted_ingestion_artifacts` and `_publish_terminal_result`.
 
         The cause written here comes from the failure code, never from the
         exception: `GET /data/{file_id}` returns `upload_metadata` whole, and
@@ -1427,7 +1444,8 @@ class IngestionWorker:
             return
         if uploaded_file.status != "processing":
             return
-        uploaded_file.status = "failed"
+        if terminal:
+            uploaded_file.status = "failed"
         uploaded_file.upload_metadata = {
             **(uploaded_file.upload_metadata or {}),
             "ingestion_error": safe_failure_message(code, context),
