@@ -15,6 +15,7 @@ from hypothesis import HealthCheck, given, settings, strategies as st
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.db.bulk import insert_models_in_batches
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
@@ -224,3 +225,115 @@ def test_postgresql_selector_matches_python_oracle_for_generated_series(
         assert retained_ids[-1] == source_rows[-1][0]
         assert min(source_values) in retained_sql_values
         assert max(source_values) in retained_sql_values
+
+
+_BAD_PROPERTY_MAX_EXAMPLES = 25
+
+
+def _seed_series(
+    db: Session,
+    metric: MeasurementType,
+    rows: list[tuple[float, float, str]],
+) -> Run:
+    run = Run(
+        id=uuid4(),
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        name="Quality property run",
+        status="completed",
+    )
+    db.add(run)
+    db.flush()
+    insert_models_in_batches(
+        db,
+        [
+            Measurement(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                run_id=run.id,
+                measurement_type_id=metric.id,
+                measurement_type_version=1,
+                time_hours=time_hours,
+                quality=quality,
+                value_numeric=value,
+            )
+            for time_hours, value, quality in rows
+        ],
+    )
+    return run
+
+
+def _published_series(result) -> list[tuple]:
+    return [
+        (
+            row.time_hours,
+            row.value_numeric,
+            row.original_point_count,
+            row.median_interval_hours,
+            row.gap_after,
+        )
+        for row in result.rows
+    ]
+
+
+@pytest.mark.integration
+@given(
+    kept=st.lists(
+        st.tuples(
+            st.floats(min_value=0, max_value=500, allow_nan=False, allow_infinity=False),
+            st.floats(min_value=-1e6, max_value=1e6, allow_nan=False, allow_infinity=False),
+            st.sampled_from(("good", "suspect")),
+        ),
+        min_size=1,
+        max_size=60,
+        # Distinct times: source order is (time_hours, measurement_id), so a tie would be
+        # broken by ids that necessarily differ between the two runs being compared.
+        unique_by=lambda row: row[0],
+    ),
+    dropped=st.lists(
+        st.tuples(
+            st.floats(min_value=0, max_value=500, allow_nan=False, allow_infinity=False),
+            st.floats(min_value=-1e9, max_value=1e9, allow_nan=False, allow_infinity=False),
+        ),
+        max_size=20,
+    ),
+    max_points=st.integers(min_value=10, max_value=40),
+)
+@settings(
+    max_examples=_BAD_PROPERTY_MAX_EXAMPLES,
+    deadline=None,
+    derandomize=True,
+    suppress_health_check=(HealthCheck.function_scoped_fixture,),
+)
+def test_bad_rows_cannot_change_a_default_quality_read(
+    retained_property_database: _PropertyDatabase,
+    kept: list[tuple[float, float, str]],
+    dropped: list[tuple[float, float]],
+    max_points: int,
+):
+    db = retained_property_database.db
+    metric = retained_property_database.metric
+    without_bad = _seed_series(db, metric, list(kept))
+    with_bad = _seed_series(
+        db,
+        metric,
+        list(kept) + [(time_hours, value, "bad") for time_hours, value in dropped],
+    )
+    db.commit()
+
+    actor = _actor()
+    baseline = select_retained_measurements(
+        db,
+        actor,
+        run_ids=[without_bad.id],
+        max_points=max_points,
+        qualities=DEFAULT_QUALITY_FILTER,
+    )
+    contaminated = select_retained_measurements(
+        db,
+        actor,
+        run_ids=[with_bad.id],
+        max_points=max_points,
+        qualities=DEFAULT_QUALITY_FILTER,
+    )
+
+    assert _published_series(contaminated) == _published_series(baseline)
