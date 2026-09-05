@@ -34,6 +34,7 @@ from app.schemas.ingestion import (
 )
 from app.services.source_kinds import refuse_assay_reprocess
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from app.workers.retry_policy import policy_for
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -91,6 +92,8 @@ def _safe_error_message(job: IngestionJob) -> str | None:
             "No uploaded columns matched the metric catalog."
         ),
         "no_rows_parsed": "No measurement rows could be read from the file.",
+        "unknown_analyte": "A row names an analyte that is not in the metric catalog.",
+        "unknown_unit": "A row names a unit symbol the unit catalog does not define.",
     }
     return messages.get(
         code,
@@ -110,8 +113,7 @@ def _retry_allowed(job: IngestionJob, principal: Principal) -> bool:
     """Return whether a terminal failure can be explicitly retried here."""
     if job.status not in TERMINAL_FAILURE_STATUSES or not _principal_can_retry(principal):
         return False
-    code = _error_code(job)
-    return job.failure_kind != "permanent" or code == "no_columns_matched_metric_catalog"
+    return policy_for(_error_code(job)).operator_retry
 
 
 def _job_detail(

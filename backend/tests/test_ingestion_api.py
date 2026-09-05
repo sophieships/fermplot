@@ -166,8 +166,16 @@ def test_terminal_failure_exposes_safe_cause_and_authorized_retry():
     assert _safe_error_message(job) == "The retained source file is unavailable."
     assert _retry_allowed(job, principal) is True
 
+    # The registry, not the failure kind: a restored file makes the same generation
+    # ingest, while no operator action makes a malformed file parse.
     job.failure_kind = "permanent"
+    assert _retry_allowed(job, principal) is True
+
+    job.error_detail = {"code": "assay_csv_invalid"}
     assert _retry_allowed(job, principal) is False
+
+    job.error_detail = {"code": "unknown_unit"}
+    assert _retry_allowed(job, principal) is True
 
 
 BASE_TIME = datetime(2026, 8, 16, 12, 0, tzinfo=timezone.utc)
