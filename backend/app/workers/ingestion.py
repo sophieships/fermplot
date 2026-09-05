@@ -7,9 +7,9 @@ import threading
 import time
 from collections.abc import Mapping
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Literal
+from typing import Callable, Literal, cast
 from uuid import UUID, uuid4
 
 import psycopg
@@ -23,7 +23,9 @@ from sqlalchemy.orm import sessionmaker
 from app.core.auth import workspace_enforcement_enabled
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
+    AuditAction,
     CurationAction,
+    TargetType,
     DataSource,
     IngestionJob,
     MetricMapping,
@@ -39,12 +41,16 @@ from app.services.attempt_lease import (
     fenced_job_update,
 )
 from app.services.audit_context import AuditContext
+from app.services.audit import log_event
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation_errors import (
     CodedCurationError,
+    CurationError,
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
+    RemapMetricError,
+    SynchronousRemapError,
 )
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.ingestion_pipeline import IngestionPipeline
@@ -700,6 +706,8 @@ class IngestionWorker:
             raise CurationConflictError(
                 f"Ingestion job {job.id} is not in a terminal failure state"
             )
+        if (job.error_detail or {}).get("code") == "remap_metric_reprocess_failed":
+            raise CurationConflictError("Synchronous remap jobs cannot be retried")
         job.status = "pending"
         job.current_step = "operator_retry"
         job.job_attempt = 0
@@ -891,6 +899,46 @@ class IngestionWorker:
                     time.sleep(poll_seconds)
         finally:
             wakeup.close()
+
+    def run_synchronous_remap(
+        self,
+        job: IngestionJob,
+        *,
+        actor: str,
+        ctx: AuditContext,
+    ) -> CurationAction:
+        """Close an inline remap before reporting failure, including database faults."""
+        remap_error = None
+        try:
+            with self._db.begin_nested():
+                try:
+                    return cast(CurationAction, self.run_job(job, actor=actor, ctx=ctx))
+                except RemapMetricError as exc:
+                    # The handler already rolled back its scientific savepoint;
+                    # retain its failed action in this outer transaction (#652).
+                    remap_error = exc
+        except CurationError:
+            raise
+        except Exception as exc:
+            attempt = max(job.job_attempt or 0, 1)
+            envelope = replace(
+                capture_failure_envelope(job, exc, attempt=attempt),
+                code="remap_metric_reprocess_failed",
+                message=safe_failure_message("remap_metric_reprocess_failed", {}),
+            )
+            job.job_attempt = attempt
+            self._record_failure(job, envelope)
+            log_event(
+                self._db, ctx=ctx, action=AuditAction.UPDATE,
+                target_type=TargetType.INGESTION_JOB, target_id=str(job.id),
+                workspace_id=UUID(_worker_payload(job).workspace_id),
+                after=envelope.as_error_detail(),
+                idempotency_key=f"{job.id}:{attempt}:failed",
+            )
+            logger.exception("Synchronous remap job %s failed", job.id)
+            raise SynchronousRemapError(job.id) from exc
+        assert remap_error is not None
+        raise remap_error
 
     def run_job(
         self,

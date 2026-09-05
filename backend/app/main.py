@@ -52,6 +52,7 @@ from app.services.curation_errors import (
     CurationError,
     CurationNotFoundError,
     RemapMetricError,
+    SynchronousRemapError,
 )
 
 logger = logging.getLogger(__name__)
@@ -154,6 +155,11 @@ def _validation_error_handler(request: Request, exc: RequestValidationError) -> 
 
 def _curation_error_handler(request: Request, exc: CurationError) -> JSONResponse:
     """Translate typed curation errors into stable HTTP responses."""
+    if isinstance(exc, SynchronousRemapError):
+        return JSONResponse(status_code=500, content={"detail": {
+            "code": "remap_metric_reprocess_failed", "message": str(exc),
+            "job_id": str(exc.job_id), "status": "dead_letter",
+        }})
     if isinstance(exc, RemapMetricError):
         return JSONResponse(
             status_code=500,

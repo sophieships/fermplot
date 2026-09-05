@@ -238,7 +238,7 @@ class CorrectionService:
             selection_query={"metric_mapping_id": str(mapping.id)},
             workspace_id=self._workspace_id,
         )
-        action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
+        action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_synchronous_remap(
             job,
             actor=ctx.actor_name,
             ctx=ctx,
@@ -276,7 +276,7 @@ class CorrectionService:
             },
             workspace_id=self._workspace_id,
         )
-        action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
+        action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_synchronous_remap(
             job,
             actor=ctx.actor_name,
             ctx=ctx,
@@ -318,7 +318,8 @@ class CorrectionService:
                 reason=reason,
                 workspace_id=self._workspace_id,
             )
-            reversal = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_job(
+            worker = IngestionWorker(self._db, pipeline_cls=IngestionPipeline)
+            reversal = worker.run_synchronous_remap(
                 job,
                 actor=ctx.actor_name,
                 ctx=ctx,

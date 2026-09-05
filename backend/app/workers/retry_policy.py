@@ -102,8 +102,8 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "timestamp_locale_ambiguous": MALFORMED_INPUT,
     "timestamp_nonexistent_local_time": MALFORMED_INPUT,
     "timestamp_timezone_required": MALFORMED_INPUT,
-    # A remap's own reprocess failed; the cause underneath may be transient.
-    "remap_metric_reprocess_failed": TRANSIENT,
+    # A synchronous failure must never apply later, even if its cause was transient.
+    "remap_metric_reprocess_failed": MALFORMED_INPUT,
     # Every attempt reads the same immutable payload, so a refusal refuses again.
     "curation_failed": MALFORMED_INPUT,
     "invalid_worker_payload": MALFORMED_INPUT,

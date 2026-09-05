@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from app.models.domain import CurationAction
 
 
@@ -40,3 +42,11 @@ class RemapMetricError(CurationError):
     def __init__(self, message: str, action: CurationAction):
         super().__init__(message)
         self.action = action
+
+
+class SynchronousRemapError(CurationError):
+    """An inline remap aborted before it could record a complete curation action."""
+
+    def __init__(self, job_id: UUID):
+        super().__init__("The remap failed and no changes were applied.")
+        self.job_id = job_id

@@ -689,3 +689,11 @@ counters. `no_columns_matched_metric_catalog` remains the code when parsed rows
 exist but none normalize. Both leave the upload failed and an otherwise empty
 completed run in draft; the worker terminally closes these permanent failures.
 This supersedes the initial-ingestion exception in the empty replacement amendment.
+
+
+## Synchronous remap retry amendment (2026-09-05)
+
+`remap_metric_reprocess_failed` now allows neither automatic nor operator retry.
+This supersedes that code's transient retry policy above: a caller already received
+a synchronous failure, so later applying that job would contradict its response.
+See the synchronous remap and request replay amendment in `measurement-rw.md`.
