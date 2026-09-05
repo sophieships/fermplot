@@ -238,6 +238,7 @@ export function DataTab({
             points: panel.chartPoints,
             gapSpans: panel.gapSpans,
             assayPoints: panel.assayPoints,
+            flaggedPoints: panel.flaggedPoints,
             events: markers,
             productionBand: band,
             xDomain: domain,

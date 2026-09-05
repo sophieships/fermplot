@@ -13,7 +13,12 @@ import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 import { lightChartTheme } from '@/lib/chart-theme';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
-import { buildMetricPanelOption, type MetricPanelInput } from './metric-panel-option';
+import {
+  buildMetricPanelOption,
+  type MetricPanelFlaggedPoint,
+  type MetricPanelInput,
+  type MetricPanelSeriesInput,
+} from './metric-panel-option';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import type { RunAssayOverlay } from './run-time-series-options';
 
@@ -140,8 +145,19 @@ export function exportRunChart({
 export const PANEL_EXPORT_WIDTH_PX = 900;
 export const PANEL_EXPORT_HEIGHT_PX = 420;
 
+type ExportMetricPanelSeries = MetricPanelSeriesInput & {
+  flaggedPoints: readonly MetricPanelFlaggedPoint[];
+};
+
 export interface ExportMetricPanelInput {
-  chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx'>;
+  // `flaggedPoints` is required on the curve or on every series: an export that omits it
+  // draws suspect and invalidated points as ordinary data, which the quality display
+  // defaults in `docs/contracts/run-data.md` forbid.
+  chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx' | 'flaggedPoints' | 'series'> &
+    (
+      | { flaggedPoints: readonly MetricPanelFlaggedPoint[]; series?: undefined }
+      | { flaggedPoints?: undefined; series: readonly ExportMetricPanelSeries[] }
+    );
   runName: string;
 }
 
