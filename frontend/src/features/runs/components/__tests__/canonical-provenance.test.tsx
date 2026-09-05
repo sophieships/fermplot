@@ -24,6 +24,8 @@ function panel(assayPoints: MetricPanelSpec['assayPoints']): MetricPanelSpec {
     points: [],
     chartPoints: [],
     gapSpans: [],
+    qualities: [],
+    flaggedPoints: [],
     assayPoints,
     toleranceHours: 1,
     footnote: '',
