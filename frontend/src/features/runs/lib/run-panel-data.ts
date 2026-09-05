@@ -43,47 +43,84 @@ export function sharedXDomain(data: RunDataResponse): [number, number] | null {
   return numericExtent(times);
 }
 
-/** One metric's assay results that a conversion was expected of and could not be had. */
+/** Why assay results are kept off their metric's axis. */
+export type AssayExclusionReason = 'unconvertible' | 'axis_unit_mismatch';
+
+/** One metric's assay results kept off the overlay for one unit reason. */
 export interface AssayOverlayExclusion {
   metricCode: string;
+  reason: AssayExclusionReason;
   count: number;
   unitSymbols: string[];
 }
 
 export interface AssayOverlay {
   pointsByMetric: Map<string, MetricPanelAssayPoint[]>;
-  /** Only `canonical_status: 'unconvertible'` results; a result with no numeric value or
-   * no timed sample is not plottable for reasons that have nothing to do with units. */
+  /** Unit reasons only; a result with no numeric value or no timed sample is not plottable
+   * for reasons that have nothing to do with units. */
   excluded: AssayOverlayExclusion[];
+}
+
+/** The unit a metric's panel states on its axis, which its assay points are drawn against. */
+export interface MetricAxisUnit {
+  code: string;
+  unit: string | null;
+}
+
+// Symbols are compared, never converted: #637 forbids converting in the client, and an analyte
+// with no canonical unit gives the backend nothing to convert through, so a `1000 mg/L` result
+// has to stay off a `g/L` axis rather than be drawn there as 1000. A metric absent from
+// `axisUnitByMetric` has no panel and so no axis to disagree with.
+function exclusionReason(
+  result: AssayResultRead,
+  axisUnitByMetric: ReadonlyMap<string, string | null>
+): AssayExclusionReason | null {
+  if (result.canonical_status === 'unconvertible') return 'unconvertible';
+  if (result.canonical_status !== 'no_canonical_unit') return null;
+  const axisUnit = axisUnitByMetric.get(result.metric_code);
+  if (axisUnit === undefined) return null;
+  return axisUnit === formatUnitSymbol(result.unit_symbol) ? null : 'axis_unit_mismatch';
 }
 
 /**
  * Group assay results onto the shared elapsed-hours axis. A result whose analyte defines a
  * canonical unit is plotted at its canonical value, and excluded when the backend could not
- * produce one (#637). An analyte that defines no canonical unit expected no conversion, so
- * its results are plotted as reported. No conversion happens here.
+ * produce one (#637). An analyte that defines no canonical unit expected no conversion, so its
+ * results are plotted as reported, but only on an axis stating the same unit. No conversion
+ * happens here.
  */
 export function assayPointsByMetric(
   results: readonly AssayResultRead[],
   samples: readonly SampleRead[],
+  axisMetrics: readonly MetricAxisUnit[],
   originMs: number | null = null
 ): AssayOverlay {
   const hoursBySampleId = sampleElapsedHours(samples, originMs);
+  const axisUnitByMetric = new Map(
+    axisMetrics.map((metric) => [metric.code, formatUnitSymbol(metric.unit)])
+  );
 
   const pointsByMetric = new Map<string, MetricPanelAssayPoint[]>();
-  const excludedByMetric = new Map<string, { count: number; unitSymbols: Set<string> }>();
+  const excludedByKey = new Map<
+    string,
+    { metricCode: string; reason: AssayExclusionReason; count: number; unitSymbols: Set<string> }
+  >();
   for (const result of results) {
     if (result.value_numeric == null) continue;
     const hours = hoursBySampleId.get(result.sample_id);
     if (hours == null) continue;
-    if (result.canonical_status === 'unconvertible') {
-      const entry = excludedByMetric.get(result.metric_code) ?? {
+    const reason = exclusionReason(result, axisUnitByMetric);
+    if (reason !== null) {
+      const key = `${result.metric_code}\u0000${reason}`;
+      const entry = excludedByKey.get(key) ?? {
+        metricCode: result.metric_code,
+        reason,
         count: 0,
         unitSymbols: new Set<string>(),
       };
       entry.count += 1;
       if (result.unit_symbol) entry.unitSymbols.add(result.unit_symbol);
-      excludedByMetric.set(result.metric_code, entry);
+      excludedByKey.set(key, entry);
       continue;
     }
     const converted = result.canonical_status === 'converted';
@@ -100,13 +137,18 @@ export function assayPointsByMetric(
   for (const points of pointsByMetric.values()) {
     points.sort((left, right) => left.hours - right.hours);
   }
-  const excluded = [...excludedByMetric.entries()]
-    .map(([metricCode, entry]) => ({
-      metricCode,
+  const excluded = [...excludedByKey.values()]
+    .map((entry) => ({
+      metricCode: entry.metricCode,
+      reason: entry.reason,
       count: entry.count,
       unitSymbols: [...entry.unitSymbols].sort(),
     }))
-    .sort((left, right) => left.metricCode.localeCompare(right.metricCode));
+    .sort(
+      (left, right) =>
+        left.metricCode.localeCompare(right.metricCode) ||
+        left.reason.localeCompare(right.reason)
+    );
   return { pointsByMetric, excluded };
 }
 

@@ -45,7 +45,9 @@ describe('UnitResolutionNotice', () => {
     render(
       <UnitResolutionNotice
         warnings={[]}
-        excludedAssays={[{ metricCode: 'glucose', count: 2, unitSymbols: ['RPM'] }]}
+        excludedAssays={[
+          { metricCode: 'glucose', reason: 'unconvertible', count: 2, unitSymbols: ['RPM'] },
+        ]}
       />
     );
 
@@ -53,5 +55,22 @@ describe('UnitResolutionNotice', () => {
     expect(notice).toHaveTextContent('glucose (RPM)');
     expect(notice).toHaveTextContent('2 results');
     expect(notice).toHaveTextContent('not overlaid');
+  });
+
+  it('separates the results whose unit is not their axis unit from the unconvertible ones', () => {
+    render(
+      <UnitResolutionNotice
+        warnings={[]}
+        excludedAssays={[
+          { metricCode: 'glucose', reason: 'unconvertible', count: 2, unitSymbols: ['RPM'] },
+          { metricCode: 'lactate', reason: 'axis_unit_mismatch', count: 1, unitSymbols: ['mg/L'] },
+        ]}
+      />
+    );
+
+    const notice = screen.getByTestId('unit-resolution-notice');
+    expect(notice).toHaveTextContent('could not be converted');
+    expect(notice).toHaveTextContent('axis does not state');
+    expect(notice).toHaveTextContent('lactate (mg/L)');
   });
 });

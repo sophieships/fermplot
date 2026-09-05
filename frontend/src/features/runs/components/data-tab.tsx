@@ -149,8 +149,8 @@ export function DataTab({
   }, [data?.origin_ts_utc]);
 
   const assayOverlay = useMemo(
-    () => assayPointsByMetric(overlay.results, overlay.samples, originMs),
-    [overlay.results, overlay.samples, originMs]
+    () => assayPointsByMetric(overlay.results, overlay.samples, metrics, originMs),
+    [overlay.results, overlay.samples, metrics, originMs]
   );
 
   const slotColor = useCallback(

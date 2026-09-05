@@ -119,6 +119,7 @@ describe('variableChartSeries', () => {
 describe('assayPointsByMetric', () => {
   const sample = { id: 's1', sample_time_hours: 6 } as SampleRead;
   const untimed = { id: 's2', sample_time_hours: null } as SampleRead;
+  const axis = (unit: string | null) => [{ code: 'od_600', unit }];
   const result = (overrides: Partial<AssayResultRead>) =>
     ({
       id: 'r1',
@@ -136,20 +137,21 @@ describe('assayPointsByMetric', () => {
   it('keys results by the metric they measured, in time order', () => {
     const overlay = assayPointsByMetric(
       [result({ id: 'r2', value_numeric: 1 }), result({ id: 'r1' })],
-      [sample]
+      [sample],
+      axis('g/L')
     );
 
     expect(overlay.pointsByMetric.get('od_600')).toHaveLength(2);
   });
 
   it('drops a result whose sample has no elapsed time', () => {
-    const overlay = assayPointsByMetric([result({ sample_id: 's2' })], [untimed]);
+    const overlay = assayPointsByMetric([result({ sample_id: 's2' })], [untimed], axis('g/L'));
 
     expect(overlay.pointsByMetric.size).toBe(0);
   });
 
   it('drops a result with no numeric value', () => {
-    const overlay = assayPointsByMetric([result({ value_numeric: null })], [sample]);
+    const overlay = assayPointsByMetric([result({ value_numeric: null })], [sample], axis('g/L'));
 
     expect(overlay.pointsByMetric.size).toBe(0);
   });
@@ -165,7 +167,8 @@ describe('assayPointsByMetric', () => {
           canonical_status: 'converted',
         }),
       ],
-      [sample]
+      [sample],
+      axis('g/L')
     );
 
     expect(overlay.pointsByMetric.get('od_600')).toEqual([
@@ -180,7 +183,7 @@ describe('assayPointsByMetric', () => {
     expect(overlay.excluded).toEqual([]);
   });
 
-  it('plots an analyte that defines no canonical unit at its reported value', () => {
+  it('plots a result with no canonical unit reporting the axis unit as reported', () => {
     const overlay = assayPointsByMetric(
       [
         result({
@@ -191,7 +194,8 @@ describe('assayPointsByMetric', () => {
           canonical_status: 'no_canonical_unit',
         }),
       ],
-      [sample]
+      [sample],
+      axis('AU/mL')
     );
 
     expect(overlay.pointsByMetric.get('od_600')).toEqual([
@@ -206,6 +210,27 @@ describe('assayPointsByMetric', () => {
     expect(overlay.excluded).toEqual([]);
   });
 
+  it('excludes a result with no canonical unit whose unit is not the axis unit', () => {
+    const overlay = assayPointsByMetric(
+      [
+        result({
+          value_numeric: 1000,
+          unit_symbol: 'mg/L',
+          canonical_value_numeric: null,
+          canonical_unit_symbol: null,
+          canonical_status: 'no_canonical_unit',
+        }),
+      ],
+      [sample],
+      axis('g/L')
+    );
+
+    expect(overlay.pointsByMetric.size).toBe(0);
+    expect(overlay.excluded).toEqual([
+      { metricCode: 'od_600', reason: 'axis_unit_mismatch', count: 1, unitSymbols: ['mg/L'] },
+    ]);
+  });
+
   it('excludes a result the backend could not convert, and counts it by metric and unit', () => {
     const overlay = assayPointsByMetric(
       [
@@ -218,12 +243,13 @@ describe('assayPointsByMetric', () => {
         }),
         result({ id: 'r4' }),
       ],
-      [sample]
+      [sample],
+      axis('g/L')
     );
 
     expect(overlay.pointsByMetric.get('od_600')).toHaveLength(1);
     expect(overlay.excluded).toEqual([
-      { metricCode: 'od_600', count: 1, unitSymbols: ['RPM'] },
+      { metricCode: 'od_600', reason: 'unconvertible', count: 1, unitSymbols: ['RPM'] },
     ]);
   });
 });

@@ -1,7 +1,10 @@
 'use client';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import type { AssayOverlayExclusion } from '@/features/runs/lib/run-panel-data';
+import type {
+  AssayExclusionReason,
+  AssayOverlayExclusion,
+} from '@/features/runs/lib/run-panel-data';
 import { formatUnitSymbol } from '@/lib/units';
 import type { RunDataUnresolvedUnit, RunDataWarning } from '@/lib/validation/runs.schema';
 
@@ -22,6 +25,15 @@ function columnLabel(column: RunDataUnresolvedUnit): string {
   const suffix = symbol ? ` (${symbol})` : '';
   return `${column.column_name}${suffix}: ${column.row_count.toLocaleString()} rows`;
 }
+
+const EXCLUSION_SENTENCE: Record<AssayExclusionReason, string> = {
+  unconvertible:
+    'These assay results could not be converted to their analyte’s canonical unit, so they are not overlaid',
+  axis_unit_mismatch:
+    'These assay results report a unit their metric’s axis does not state, and their analyte defines no canonical unit to convert through, so they are not overlaid',
+};
+
+const EXCLUSION_ORDER: readonly AssayExclusionReason[] = ['unconvertible', 'axis_unit_mismatch'];
 
 function exclusionLabel(exclusion: AssayOverlayExclusion): string {
   const symbols = exclusion.unitSymbols
@@ -47,12 +59,15 @@ export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutio
             {columns.map(columnLabel).join('; ')}.
           </span>
         )}
-        {excludedAssays.length > 0 && (
-          <span className="block">
-            These assay results could not be converted to their analyte&rsquo;s canonical
-            unit, so they are not overlaid: {excludedAssays.map(exclusionLabel).join('; ')}.
-          </span>
-        )}
+        {EXCLUSION_ORDER.map((reason) => {
+          const group = excludedAssays.filter((exclusion) => exclusion.reason === reason);
+          if (group.length === 0) return null;
+          return (
+            <span className="block" key={reason}>
+              {EXCLUSION_SENTENCE[reason]}: {group.map(exclusionLabel).join('; ')}.
+            </span>
+          );
+        })}
       </AlertDescription>
     </Alert>
   );

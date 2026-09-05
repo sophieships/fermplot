@@ -153,7 +153,7 @@ const assayResult = {
   metric_code: 'od_600',
   metric_display_name: 'Optical Density (600nm)',
   value_numeric: 4.2,
-  unit_symbol: '1',
+  unit_symbol: null,
   canonical_value_numeric: null,
   canonical_unit_symbol: null,
   canonical_status: 'no_canonical_unit',
@@ -364,6 +364,21 @@ describe('DataTab panel footnotes', () => {
     const notice = screen.getByTestId('unit-resolution-notice');
     expect(notice).toHaveTextContent('od_600 (RPM)');
     expect(notice).toHaveTextContent('1 results');
+  });
+
+  it('keeps an unconverted result off a panel whose axis states another unit', async () => {
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [{ ...assayResult, unit_symbol: 'mg/L' }],
+      total: 1,
+      truncated: false,
+    } as never);
+    renderTab();
+
+    const panel = await screen.findByTestId('metric-panel');
+    expect(panel).toHaveAttribute('data-assays', '0');
+    const notice = screen.getByTestId('unit-resolution-notice');
+    expect(notice).toHaveTextContent('od_600 (mg/L)');
+    expect(notice).toHaveTextContent('axis does not state');
   });
 
   it('reports a column whose unit symbol matched no unit', async () => {
