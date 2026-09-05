@@ -13,7 +13,7 @@ import {
   type PlannedUnit,
   type PlannedUnitPage,
 } from '@/lib/validation/experiment-design.schema';
-import { useDesignCommand } from '../hooks/use-design-command';
+import { useStudyCommand } from '../hooks/use-study-command';
 import { useDesignUnits } from '../hooks/use-design-pages';
 import { prepareUnits, unitDraft, type UnitDraft } from '../lib/design-drafts';
 import {
@@ -124,10 +124,12 @@ export function DesignUnitsPanel({
   experimentId,
   active,
   readOnlyReason,
+  onAssignRuns,
 }: {
   experimentId: string;
   active: boolean;
   readOnlyReason: string | null;
+  onAssignRuns?: () => void;
 }) {
   const [offset, setOffset] = useState(0),
     [includeRetired, setIncludeRetired] = useState(false);
@@ -140,9 +142,10 @@ export function DesignUnitsPanel({
     setDrafts(null);
     setEditing(false);
   }, []);
-  const command = useDesignCommand<PlannedUnitPage>({
+  const command = useStudyCommand<PlannedUnitPage>({
     experimentId,
-    resource: 'design-units',
+    write: (body, key, etag, signal) =>
+      experimentDesignAPI.save(experimentId, 'design-units', body, key, etag, { signal }),
     readLatest: (signal) =>
       experimentDesignAPI.units(
         experimentId,
@@ -252,6 +255,11 @@ export function DesignUnitsPanel({
           This historical study is over capacity. All units remain readable. Edit or retire existing
           units without increasing the active count.
         </p>
+      )}
+      {!readOnlyReason && onAssignRuns && (
+        <Button type="button" variant="outline" size="sm" onClick={onAssignRuns}>
+          Assign existing runs
+        </Button>
       )}
       {readOnlyReason && <p className="text-muted-foreground text-sm">{readOnlyReason}</p>}
       {Boolean(query.error) && <DesignLoadError retry={() => void query.refetch()} />}

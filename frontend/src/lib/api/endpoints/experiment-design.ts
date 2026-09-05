@@ -19,6 +19,10 @@ import { ExperimentReceiptSchema } from '@/lib/validation/experiments.schema';
 export type DesignResource = 'factors' | 'design-units' | 'conditions';
 export type VersionedDesign<T> = { data: T; etag: string };
 export type DesignPageParams = { offset?: number; limit?: number; include_retired?: boolean };
+export type DesignUnitPageParams = DesignPageParams & {
+  unit_id?: string;
+  unit_ids?: readonly string[];
+};
 
 async function page<T>(
   id: string,
@@ -45,7 +49,7 @@ async function page<T>(
 export const experimentDesignAPI = {
   factors: (id: string, params: DesignPageParams = {}, config: RequestConfig = {}) =>
     page<FactorPage>(id, 'factors', FactorPageSchema, { ...config, params }),
-  units: (id: string, params: DesignPageParams = {}, config: RequestConfig = {}) =>
+  units: (id: string, params: DesignUnitPageParams = {}, config: RequestConfig = {}) =>
     page<PlannedUnitPage>(id, 'design-units', PlannedUnitPageSchema, { ...config, params }),
   conditions: (
     id: string,

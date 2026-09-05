@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -13,6 +14,7 @@ const fieldLabels: Record<string, string> = {
   factors: 'Factor definitions',
   units: 'Planned units',
   assignments: 'Condition assignments',
+  bindings: 'Run assignments',
   name: 'Name',
   objective: 'Objective',
   description: 'Description',
@@ -117,7 +119,68 @@ function DesignChange({
     </div>
   );
 }
+function BindingHistory({ before, after }: { before: unknown; after: unknown }) {
+  const [visible, setVisible] = useState(20);
+  const oldRows = asRecord(before),
+    newRows = asRecord(after);
+  const ids = Array.from(new Set([...Object.keys(oldRows), ...Object.keys(newRows)]));
+  return (
+    <div>
+      <dt className="font-medium">Run assignments · {ids.length} changed</dt>
+      <dd className="mt-2 space-y-3">
+        {ids.slice(0, visible).map((id) => {
+          const previous = asRecord(oldRows[id]),
+            current = asRecord(newRows[id]);
+          return (
+            <div key={id} className="space-y-1 rounded border p-3">
+              <Link
+                className="text-primary underline underline-offset-4"
+                prefetch={false}
+                href={`/runs/${id}`}
+              >
+                Run {id.slice(0, 8)}
+              </Link>
+              <p>
+                Previous:{' '}
+                {typeof previous.unit_id === 'string'
+                  ? `Unit ${previous.unit_id.slice(0, 8)}`
+                  : previous.experiment_id
+                    ? 'Study member without a planned unit'
+                    : 'Unassigned'}
+              </p>
+              <p>
+                Recorded:{' '}
+                {typeof current.unit_id === 'string'
+                  ? `Unit ${current.unit_id.slice(0, 8)}`
+                  : current.experiment_id
+                    ? 'Study member without a planned unit'
+                    : 'Unassigned'}
+              </p>
+              <details className="text-xs">
+                <summary className="cursor-pointer">Retained assignment evidence</summary>
+                <p className="break-all">Run ID: {id}</p>
+                {['experiment_id', 'unit_id', 'binding_id'].map((field) => (
+                  <p key={field} className="break-all">
+                    {field.replaceAll('_', ' ')}: {readableValue(field, previous[field])} →{' '}
+                    {readableValue(field, current[field])}
+                  </p>
+                ))}
+                <p>Names are not stored in this change record.</p>
+              </details>
+            </div>
+          );
+        })}
+        {visible < ids.length && (
+          <Button size="sm" variant="outline" onClick={() => setVisible((value) => value + 20)}>
+            Show next 20 assignments
+          </Button>
+        )}
+      </dd>
+    </div>
+  );
+}
 function FieldChange({ field, before, after }: { field: string; before: unknown; after: unknown }) {
+  if (field === 'bindings') return <BindingHistory before={before} after={after} />;
   if (['factors', 'units', 'assignments'].includes(field))
     return <DesignChange field={field} before={before} after={after} />;
   const label = fieldLabels[field] ?? 'Study metadata';
@@ -207,7 +270,11 @@ export function ExperimentActivity({ experimentId }: { experimentId: string }) {
                                 ? 'Edited planned units'
                                 : change.operation === 'experiment.conditions.edit'
                                   ? 'Edited conditions'
-                                  : 'Recorded a study change'}
+                                  : change.operation === 'experiment.runs.bind'
+                                    ? 'Assigned runs'
+                                    : change.operation === 'experiment.runs.unassign'
+                                      ? 'Unassigned run'
+                                      : 'Recorded a study change'}
                       </span>
                       <time
                         className="text-muted-foreground font-mono text-xs"

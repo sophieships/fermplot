@@ -11,7 +11,7 @@ import type {
   DesignCatalogUnit,
   Factor,
 } from '@/lib/validation/experiment-design.schema';
-import { useDesignCommand } from '../hooks/use-design-command';
+import { useStudyCommand } from '../hooks/use-study-command';
 import {
   readConditionMatrix,
   useConditionMatrix,
@@ -266,9 +266,10 @@ export function DesignConditionsPanel({
     setEditing(false);
     setUnitId(null);
   }, []);
-  const command = useDesignCommand<ConditionMatrix>({
+  const command = useStudyCommand<ConditionMatrix>({
     experimentId,
-    resource: 'conditions',
+    write: (body, key, etag, signal) =>
+      experimentDesignAPI.save(experimentId, 'conditions', body, key, etag, { signal }),
     readLatest: async (signal) => {
       const freshFactors = await experimentDesignAPI.factors(
         experimentId,

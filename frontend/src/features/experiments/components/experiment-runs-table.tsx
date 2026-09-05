@@ -35,6 +35,7 @@ interface ExperimentRunsTableProps {
   loading?: boolean;
   emptyBody?: React.ReactNode;
   footer?: React.ReactNode;
+  assignmentAction?: (run: RunSummary) => React.ReactNode;
 }
 
 export function ExperimentRunsTable({
@@ -42,7 +43,11 @@ export function ExperimentRunsTable({
   loading = false,
   emptyBody,
   footer,
+  assignmentAction,
 }: ExperimentRunsTableProps) {
+  const columns = assignmentAction
+    ? [...COLUMNS, { id: 'assignment', label: 'Assignment', width: 120 }]
+    : COLUMNS;
   return (
     <div className="bg-card flex min-h-0 flex-col overflow-hidden rounded-lg border">
       <div data-slot="table-container" className="min-h-0 overflow-auto">
@@ -50,16 +55,16 @@ export function ExperimentRunsTable({
           aria-label="Runs in this experiment"
           aria-busy={loading}
           className="w-full table-fixed border-separate border-spacing-0 text-sm"
-          style={{ minWidth: MIN_WIDTH }}
+          style={{ minWidth: MIN_WIDTH + (assignmentAction ? 120 : 0) }}
         >
           <colgroup>
-            {COLUMNS.map((column) => (
+            {columns.map((column) => (
               <col key={column.id} style={{ width: column.width }} />
             ))}
           </colgroup>
           <thead>
             <tr className="h-[46px]">
-              {COLUMNS.map((column) => (
+              {columns.map((column) => (
                 <th
                   key={column.id}
                   scope="col"
@@ -77,7 +82,7 @@ export function ExperimentRunsTable({
           <tbody>
             {runs.length === 0 && emptyBody ? (
               <tr>
-                <td colSpan={COLUMNS.length} className="p-0">
+                <td colSpan={columns.length} className="p-0">
                   {emptyBody}
                 </td>
               </tr>
@@ -133,6 +138,7 @@ export function ExperimentRunsTable({
                         </Link>
                       </span>
                     </td>
+                    {assignmentAction && <td className={CELL_CLASS}>{assignmentAction(run)}</td>}
                   </tr>
                 );
               })

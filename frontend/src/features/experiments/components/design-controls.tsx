@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import type { useDesignCommand } from '../hooks/use-design-command';
+import type { useStudyCommand } from '../hooks/use-study-command';
 import { DESIGN_PAGE_SIZE } from '../lib/design-utils';
 
 export function DesignLoadError({ retry }: { retry: () => void }) {
@@ -67,14 +67,16 @@ export function DesignPageNav({
     </nav>
   );
 }
-export function DesignCommandFeedback<T>({
+export function DesignCommandFeedback<T, TBody extends object>({
   command,
   children,
   canAccept = true,
+  subject = 'design',
 }: {
-  command: ReturnType<typeof useDesignCommand<T>>;
+  command: ReturnType<typeof useStudyCommand<T, TBody>>;
   children?: ReactNode;
   canAccept?: boolean;
+  subject?: 'design' | 'assignments';
 }) {
   return (
     <>
@@ -94,7 +96,7 @@ export function DesignCommandFeedback<T>({
       )}
       {command.conflict && (
         <section
-          aria-label="Review latest design"
+          aria-label={`Review latest ${subject}`}
           className="bg-muted space-y-3 rounded-md border p-4"
         >
           <Button
@@ -103,11 +105,11 @@ export function DesignCommandFeedback<T>({
             disabled={command.busy}
             onClick={() => void command.loadLatest()}
           >
-            Load latest design
+            Load latest {subject}
           </Button>
           {command.latest && (
             <>
-              <h3 className="text-sm font-medium">Latest saved design</h3>
+              <h3 className="text-sm font-medium">Latest saved {subject}</h3>
               {children}
               <Button
                 type="button"
@@ -117,14 +119,16 @@ export function DesignCommandFeedback<T>({
               >
                 Use reviewed revision for my changes
               </Button>
-              {!canAccept && <p className="text-sm">This design can no longer be edited.</p>}
+              {!canAccept && (
+                <p className="text-sm">These changes cannot be applied to the latest study.</p>
+              )}
             </>
           )}
         </section>
       )}
       {command.saved && (
         <p role="status" className="text-success text-sm">
-          Design changes saved.
+          {subject === 'design' ? 'Design changes saved.' : 'Run assignments saved.'}
         </p>
       )}
     </>

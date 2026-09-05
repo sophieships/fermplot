@@ -3,7 +3,11 @@
 import { IconArrowsLeftRight, IconRoute2 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { designReadOnlyReason } from './lib/design-utils';
+import { ExperimentRunBinding } from './components/experiment-run-binding';
+import { ExperimentRunUnassign } from './components/experiment-run-unassign';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -71,7 +75,50 @@ function DescriptionSection({ experiment }: { experiment: Experiment }) {
   );
 }
 
-function RunsSection({ experiment }: { experiment: Experiment }) {
+function RunsSession({
+  experiment,
+  bindingRequest,
+}: {
+  experiment: Experiment;
+  bindingRequest: number;
+}) {
+  const { scopeKey, principal } = useCurrentUser();
+  return (
+    <RunsSection
+      key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}`}
+      experiment={experiment}
+      bindingRequest={bindingRequest}
+    />
+  );
+}
+function RunsSection({
+  experiment,
+  bindingRequest,
+}: {
+  experiment: Experiment;
+  bindingRequest: number;
+}) {
+  const { principal } = useCurrentUser();
+  const readOnlyReason = designReadOnlyReason(experiment.status, principal?.active_workspace?.role);
+  const [bindingPending, setBindingPending] = useState(false),
+    [unassignPending, setUnassignPending] = useState(false);
+  const [unassignRun, setUnassignRun] = useState<RunSummary | null>(null),
+    [unassigned, setUnassigned] = useState(false);
+  const bindingPendingChanged = useCallback((pending: boolean) => {
+    setBindingPending(pending);
+    if (pending) setUnassigned(false);
+  }, []);
+  const unassignFocus = useRef<HTMLButtonElement | null>(null);
+  const runsHeading = useRef<HTMLHeadingElement | null>(null);
+  const closeUnassign = useCallback(() => {
+    setUnassignRun(null);
+    setUnassignPending(false);
+  }, []);
+  const restoreUnassignFocus = useCallback(() => {
+    if (unassignFocus.current?.isConnected) unassignFocus.current.focus();
+    else runsHeading.current?.focus();
+  }, []);
+
   const [offset, setOffset] = useState(0);
   const query = useExperimentRuns(experiment.id, offset);
   const response = isExperimentAccessError(query.error) ? undefined : query.data;
@@ -89,10 +136,36 @@ function RunsSection({ experiment }: { experiment: Experiment }) {
     if (offset > lastOffset) setOffset(lastOffset);
   }, [offset, query.isPlaceholderData, response]);
 
+  useEffect(() => {
+    if (isExperimentAccessError(query.error)) {
+      setUnassignRun(null);
+      setBindingPending(false);
+      setUnassignPending(false);
+      setUnassigned(false);
+      unassignFocus.current = null;
+    }
+  }, [query.error]);
+
+  if (isExperimentAccessError(query.error)) {
+    return (
+      <Alert variant="error" className="flex items-center gap-3">
+        <AlertDescription className="flex-1">This experiment is unavailable.</AlertDescription>
+        <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+          Retry
+        </Button>
+      </Alert>
+    );
+  }
+
   return (
     <section aria-labelledby="experiment-runs-heading" className="min-w-0 space-y-3">
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-2">
-        <h2 id="experiment-runs-heading" className="text-sm font-medium">
+        <h2
+          id="experiment-runs-heading"
+          ref={runsHeading}
+          tabIndex={-1}
+          className="text-sm font-medium"
+        >
           Runs
           {response ? (
             <span className="text-muted-foreground ml-2 font-mono text-xs tabular-nums">
@@ -124,6 +197,35 @@ function RunsSection({ experiment }: { experiment: Experiment }) {
         ) : null}
       </div>
 
+      <ExperimentRunBinding
+        experiment={experiment}
+        readOnlyReason={
+          readOnlyReason ||
+          (unassignPending
+            ? 'Recover the pending unassignment before assigning another run.'
+            : null)
+        }
+        openRequest={bindingRequest}
+        onPendingChange={bindingPendingChanged}
+      />
+      {readOnlyReason && <p className="text-muted-foreground text-sm">{readOnlyReason}</p>}
+      {unassigned && (
+        <p role="status" className="text-success text-sm">
+          Run unassigned. Its planned unit and conditions remain in this study.
+        </p>
+      )}
+      {unassignRun && (
+        <ExperimentRunUnassign
+          key={unassignRun.id}
+          experiment={experiment}
+          run={unassignRun}
+          readOnlyReason={readOnlyReason}
+          onClose={closeUnassign}
+          onPendingChange={setUnassignPending}
+          onRestoreFocus={restoreUnassignFocus}
+          onUnassigned={() => setUnassigned(true)}
+        />
+      )}
       {query.error ? (
         <Alert variant="error" className="flex items-center gap-3">
           <AlertDescription className="flex-1">
@@ -138,6 +240,38 @@ function RunsSection({ experiment }: { experiment: Experiment }) {
       {!query.error || response ? (
         <ExperimentRunsTable
           runs={runs}
+          assignmentAction={
+            readOnlyReason
+              ? undefined
+              : (run) => (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      bindingPending ||
+                      unassignPending ||
+                      run.status === 'running' ||
+                      run.status === 'archived'
+                    }
+                    title={
+                      run.status === 'running'
+                        ? 'Running runs cannot be unassigned.'
+                        : run.status === 'archived'
+                          ? 'Archived runs cannot be unassigned.'
+                          : undefined
+                    }
+                    aria-label={`Unassign ${run.name}`}
+                    onClick={(event) => {
+                      unassignFocus.current = event.currentTarget;
+                      setUnassigned(false);
+                      setUnassignRun(run);
+                    }}
+                  >
+                    Unassign
+                  </Button>
+                )
+          }
           loading={query.isFetching}
           emptyBody={
             response && total === 0 ? (
@@ -181,6 +315,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   const validId = UuidSchema.safeParse(experimentId).success ? experimentId : null;
   const query = useExperiment(validId);
   const [tab, setTab] = useState('overview');
+  const [bindingRequest, setBindingRequest] = useState(0);
   const experiment = isExperimentAccessError(query.error) ? undefined : query.data;
 
   usePublishBreadcrumbTitle(experiment ? experimentDisplayName(experiment) : null);
@@ -314,11 +449,18 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
           </section>
           <DescriptionSection experiment={experiment} />
         </TabsContent>
-        <TabsContent value="runs" className="min-w-0">
-          <RunsSection key={experiment.id} experiment={experiment} />
+        <TabsContent value="runs" forceMount hidden={tab !== 'runs'} className="min-w-0">
+          <RunsSession experiment={experiment} bindingRequest={bindingRequest} />
         </TabsContent>
         <TabsContent value="design" forceMount hidden={tab !== 'design'} className="min-w-0">
-          <ExperimentDesign experiment={experiment} active={tab === 'design'} />
+          <ExperimentDesign
+            experiment={experiment}
+            active={tab === 'design'}
+            onAssignRuns={() => {
+              setTab('runs');
+              setBindingRequest((value) => value + 1);
+            }}
+          />
         </TabsContent>
         <TabsContent value="activity" className="min-w-0">
           <ExperimentActivity key={`activity-${experiment.id}`} experimentId={experiment.id} />

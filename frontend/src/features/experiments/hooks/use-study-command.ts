@@ -3,11 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
-import {
-  experimentDesignAPI,
-  type DesignResource,
-  type VersionedDesign,
-} from '@/lib/api/endpoints/experiment-design';
+import type { VersionedDesign } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAPIError } from '@/lib/api/errors';
 import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
@@ -25,6 +21,13 @@ const ErrorDetailSchema = z.object({
   }),
 });
 const diagnosticMessages: Record<string, string> = {
+  run_home_conflict: 'This run is already assigned to another experiment.',
+  run_already_bound: 'This run is already assigned to a planned unit.',
+  run_archived: 'Archived runs cannot be assigned.',
+  run_not_assignable: 'Running or archived runs cannot be unassigned.',
+  duplicate_run: 'Choose each run only once.',
+  duplicate_unit: 'Choose each planned unit only once.',
+  position_required: 'Enter an order for the new unit.',
   numeric_unit_required: 'Choose a canonical unit or explicitly choose dimensionless.',
   canonical_unit_required: 'Choose a canonical unit.',
   categorical_levels_required: 'Declare at least one categorical level.',
@@ -42,27 +45,27 @@ const diagnosticMessages: Record<string, string> = {
   correction_reason_required: 'Explain this correction to the recorded value.',
 };
 
-type PendingCommand = {
-  body: DesignBatch;
+type PendingCommand<TBody> = {
+  body: TBody;
   key: string;
   etag: string;
   labels: string[];
   committed: boolean;
 };
-export function useDesignCommand<T>({
+export function useStudyCommand<T, TBody extends object = DesignBatch>({
   experimentId,
-  resource,
+  write,
   readLatest,
   onDenied,
 }: {
   experimentId: string;
-  resource: DesignResource;
+  write: (body: TBody, key: string, etag: string, signal: AbortSignal) => Promise<unknown>;
   readLatest: (signal: AbortSignal) => Promise<VersionedDesign<T>>;
   onDenied: () => void;
 }) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
-  const [pending, setPending] = useState<PendingCommand | null>(null);
+  const [pending, setPending] = useState<PendingCommand<TBody> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
@@ -97,7 +100,7 @@ export function useDesignCommand<T>({
     void client.resetQueries({ queryKey: ['experiments', scopeKey] });
   }
   async function submit(
-    body: DesignBatch,
+    body: TBody,
     etag: string,
     labels: string[]
   ): Promise<VersionedDesign<T> | null> {
@@ -122,14 +125,7 @@ export function useDesignCommand<T>({
     controller.current = request;
     try {
       if (!command.committed) {
-        await experimentDesignAPI.save(
-          experimentId,
-          resource,
-          command.body,
-          command.key,
-          command.etag,
-          { signal: request.signal }
-        );
+        await write(command.body, command.key, command.etag, request.signal);
         command = { ...command, committed: true };
         if (mounted.current && !request.signal.aborted) setPending({ ...command });
       }
@@ -146,6 +142,8 @@ export function useDesignCommand<T>({
         queryKey: ['experiment', scopeKey, experimentId, 'activity'],
       });
       await client.invalidateQueries({ queryKey: ['experiments', scopeKey] });
+      await client.invalidateQueries({ queryKey: ['experiment', scopeKey, experimentId, 'runs'] });
+      await client.invalidateQueries({ queryKey: ['binding-runs', scopeKey] });
       if (!mounted.current || request.signal.aborted) return null;
       setPending(null);
       setReviewedEtag(null);
@@ -181,7 +179,9 @@ export function useDesignCommand<T>({
             : detail?.code === 'command_body_too_large' ||
                 detail?.code === 'context_snapshot_too_large'
               ? 'This batch is too large. Submit fewer rows.'
-              : 'No changes were saved. Review the batch and try again.'
+              : detail?.code && diagnosticMessages[detail.code]
+                ? diagnosticMessages[detail.code]
+                : 'No changes were saved. Review the batch and try again.'
         );
         const messages = (detail?.errors ?? []).map((item) => {
           const [, index, field] = /^\/[^/]+\/(\d+)(?:\/([^/]+))?/.exec(item.pointer) ?? [];

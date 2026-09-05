@@ -10,7 +10,7 @@ import type {
   Factor,
   FactorPage,
 } from '@/lib/validation/experiment-design.schema';
-import { useDesignCommand } from '../hooks/use-design-command';
+import { useStudyCommand } from '../hooks/use-study-command';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
 import { factorDraft, prepareFactors, type FactorDraft } from '../lib/design-drafts';
 import {
@@ -117,9 +117,10 @@ export function DesignFactorsPanel({
     setDrafts(null);
     setEditing(false);
   }, []);
-  const command = useDesignCommand<FactorPage>({
+  const command = useStudyCommand<FactorPage>({
     experimentId,
-    resource: 'factors',
+    write: (body, key, etag, signal) =>
+      experimentDesignAPI.save(experimentId, 'factors', body, key, etag, { signal }),
     readLatest: (signal) =>
       experimentDesignAPI.factors(
         experimentId,

@@ -9,7 +9,15 @@ import { DesignFactorsPanel } from './design-factors-panel';
 import { DesignUnitsPanel } from './design-units-panel';
 import { DesignConditionsPanel } from './design-conditions-panel';
 
-function DesignContent({ experiment, active }: { experiment: Experiment; active: boolean }) {
+function DesignContent({
+  experiment,
+  active,
+  onAssignRuns,
+}: {
+  experiment: Experiment;
+  active: boolean;
+  onAssignRuns: () => void;
+}) {
   const { principal } = useCurrentUser();
   const [tab, setTab] = useState('factors');
   const readOnlyReason = designReadOnlyReason(experiment.status, principal?.active_workspace?.role);
@@ -40,6 +48,7 @@ function DesignContent({ experiment, active }: { experiment: Experiment; active:
             experimentId={experiment.id}
             active={active && tab === 'units'}
             readOnlyReason={readOnlyReason}
+            onAssignRuns={onAssignRuns}
           />
         </TabsContent>
         <TabsContent
@@ -61,9 +70,11 @@ function DesignContent({ experiment, active }: { experiment: Experiment; active:
 export function ExperimentDesign({
   experiment,
   active,
+  onAssignRuns,
 }: {
   experiment: Experiment;
   active: boolean;
+  onAssignRuns: () => void;
 }) {
   const { scopeKey, principal } = useCurrentUser();
   return (
@@ -71,6 +82,7 @@ export function ExperimentDesign({
       key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}`}
       experiment={experiment}
       active={active}
+      onAssignRuns={onAssignRuns}
     />
   );
 }

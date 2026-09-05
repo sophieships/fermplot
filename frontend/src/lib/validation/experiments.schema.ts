@@ -74,7 +74,15 @@ export const ExperimentFacetsSchema = PageSchema.extend({
 });
 export const ExperimentReceiptSchema = z.object({
   receipt_id: UuidSchema,
-  operation: z.enum(['experiment.create', 'experiment.update', 'experiment.factors.edit', 'experiment.units.edit', 'experiment.conditions.edit']),
+  operation: z.enum([
+    'experiment.create',
+    'experiment.update',
+    'experiment.factors.edit',
+    'experiment.units.edit',
+    'experiment.conditions.edit',
+    'experiment.runs.bind',
+    'experiment.runs.unassign',
+  ]),
   idempotency_key: z.string(),
   status_code: z.number().int(),
   committed_at: z.string(),
@@ -129,3 +137,5 @@ export type ExperimentDetail = z.infer<typeof ExperimentDetailSchema>;
 export type ExperimentCreate = z.infer<typeof ExperimentCreateSchema>;
 export type ExperimentStatusFilter = z.infer<typeof ExperimentStatusFilterSchema>;
 export type ExperimentListResponse = z.infer<typeof ExperimentListResponseSchema>;
+
+export type ExperimentReceipt = z.infer<typeof ExperimentReceiptSchema>;

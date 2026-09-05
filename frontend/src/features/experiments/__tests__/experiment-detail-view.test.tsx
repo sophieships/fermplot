@@ -12,6 +12,9 @@ import type { RunSummary } from '@/lib/validation/runs.schema';
 import ExperimentDetailView from '../experiment-detail-view';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+const auth = vi.hoisted(() => ({
+  principal: null as { active_workspace: { role: string } } | null,
+}));
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: vi.fn(), get: vi.fn(), activity: vi.fn() },
@@ -28,7 +31,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
+  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: auth.principal }),
 }));
 
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
@@ -113,6 +116,7 @@ function RefreshQueries() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  auth.principal = null;
   getExperiment.mockResolvedValue(experiment());
   vi.mocked(experimentsAPI.activity).mockResolvedValue({
     changes: [],
@@ -295,7 +299,8 @@ describe('Experiment page', () => {
   });
 });
 
-it('hides denied run data and Compare after a successful load', async () => {
+it('clears assignment editors and denied run data after a successful load', async () => {
+  auth.principal = { active_workspace: { role: 'scientist' } };
   const user = userEvent.setup();
   renderWithProviders(
     <>
@@ -305,9 +310,12 @@ it('hides denied run data and Compare after a successful load', async () => {
   );
   await user.click(await screen.findByRole('tab', { name: 'Runs' }));
   await screen.findByRole('button', { name: 'Compare 3 runs' });
+  await user.click(screen.getByRole('button', { name: 'Assign existing runs' }));
+  expect(screen.getByRole('region', { name: 'Assign runs to planned units' })).toBeVisible();
   listRuns.mockRejectedValue(new APIError(403, 'Forbidden'));
   await user.click(screen.getByRole('button', { name: 'Refresh queries' }));
-  await screen.findByText(/Could not load runs/);
+  await screen.findByText('This experiment is unavailable.');
+  expect(screen.queryByRole('region', { name: 'Assign runs to planned units' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Run 1' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Compare 3 runs' })).toBeNull();
 });
