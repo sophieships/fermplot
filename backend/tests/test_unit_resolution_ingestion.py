@@ -211,39 +211,26 @@ def test_a_seeded_alias_resolves_a_spelling_the_catalog_does_not_hold(ingest_env
 
 
 @pytest.mark.integration
-def test_a_reprocess_re_resolves_a_confirmed_mapping_written_before_the_service(
-    ingest_env, client
-):
-    run_id = create_run("legacy-mapping-run")
+def test_an_operator_chosen_unit_survives_a_reprocess(ingest_env, client):
+    run_id = create_run("operator-unit-run")
     detail = ingest(
         client,
         ingest_env,
-        "legacy.csv",
-        "Time (h),Glucose (grams/L),OD 600\n0,13.0,0.10\n2,15.0,0.25\n",
+        "operator.csv",
+        "Time (h),Glucose\n0,1000\n",
         run_id,
     )
     assert detail["status"] == "completed", detail
     data_source_id = detail["data_source_id"]
+    assert mapping_for(run_id, "Glucose").unit_resolution == "absent_default"
 
-    # The state revision could only backfill a legacy mapping from the unit it carried.
+    # What PATCH /api/metric-mappings/{id} writes when a technician names the unit the
+    # headerless column reports. `unit_symbol_raw` stays NULL: the header did not change.
     with SessionLocal() as db:
-        mapping = (
-            db.query(MetricMapping)
-            .filter(
-                MetricMapping.data_source_id == data_source_id,
-                MetricMapping.column_name == "Glucose (grams/L)",
-            )
-            .one()
-        )
-        mapping.is_confirmed = True
-        mapping.unit_symbol_raw = None
+        mapping = db.get(MetricMapping, mapping_for(run_id, "Glucose").id)
+        mapping.unit_id = db.query(Unit).filter(Unit.symbol == "mg/L").one().id
         mapping.unit_resolution = "resolved"
-        mapping.unit_id = (
-            db.query(MeasurementType)
-            .filter(MeasurementType.code == "glucose")
-            .one()
-            .default_unit_id
-        )
+        mapping.is_confirmed = True
         db.commit()
 
     response = client.post(
@@ -254,9 +241,17 @@ def test_a_reprocess_re_resolves_a_confirmed_mapping_written_before_the_service(
     with SessionLocal() as db:
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
 
-    repaired = mapping_for(run_id, "Glucose (grams/L)")
-    assert repaired.unit_resolution == "explicit_unresolved"
-    assert repaired.unit_id is None
-    assert repaired.unit_symbol_raw == "grams/L"
-    assert "glucose" not in curated_codes(run_id)
+    reprocessed = mapping_for(run_id, "Glucose")
+    assert reprocessed.unit_resolution == "resolved"
+    assert reprocessed.unit_symbol_raw is None
 
+    row = normalized_rows(run_id, "Glucose")[0]
+    assert row.unit_resolution == "resolved"
+    assert row.value_numeric == 1.0
+    assert row.original_value == 1000.0
+    assert row.quality == "good"
+    assert row.norm_metadata.get("unit_assumption") is None
+    with SessionLocal() as db:
+        assert db.get(Unit, row.unit_id).symbol == "g/L"
+        assert db.get(Unit, row.original_unit_id).symbol == "mg/L"
+    assert "glucose" in curated_codes(run_id)

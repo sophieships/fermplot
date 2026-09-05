@@ -959,7 +959,6 @@ class IngestionPipeline:
                 .first()
             )
             if existing:
-                self._repair_legacy_mapping_unit(existing, processor, unit_resolver)
                 mapping_cache[col_name] = existing
                 continue
 
@@ -1147,32 +1146,6 @@ class IngestionPipeline:
                 },
             },
         )
-
-    def _repair_legacy_mapping_unit(
-        self,
-        mapping: MetricMapping,
-        processor: CSVProcessor,
-        resolver: UnitResolver,
-    ) -> None:
-        """Re-resolve a confirmed mapping written before the resolution service existed.
-
-        Such a mapping has no ``unit_symbol_raw``, and revision
-        ``unit_resolution_20260904_01`` could only backfill its state from the unit it
-        carries, so a silently substituted default reads as ``resolved``. Reprocessing is
-        the one moment the header is available again. An operator's chosen unit is never
-        replaced; a header symbol that resolves to nothing drops the unit, because a
-        mapping that cannot be told apart from the #634 substitution may not keep it.
-        """
-        if mapping.unit_symbol_raw is not None:
-            return
-        unit_raw = processor._extract_unit(mapping.column_name)
-        mapping.unit_symbol_raw = unit_raw
-        resolution = resolver.resolve(unit_raw)
-        if resolution.state is UnitResolutionState.EXPLICIT_UNRESOLVED:
-            mapping.unit_id = None
-            mapping.unit_resolution = UnitResolutionState.EXPLICIT_UNRESOLVED.value
-        elif resolution.state is UnitResolutionState.ABSENT and mapping.unit_id is not None:
-            mapping.unit_resolution = UnitResolutionState.ABSENT_DEFAULT.value
 
     def _fail_duplicate_metric_instant(
         self,

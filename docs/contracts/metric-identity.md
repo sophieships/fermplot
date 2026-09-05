@@ -192,13 +192,16 @@ default. Whenever a metric default is adopted in place of a unit the source did
 not supply, the row records `norm_metadata.unit_assumption = "metric_default"`,
 whichever absent state its mapping holds.
 
-Revision `unit_resolution_20260904_01` could reconstruct a mapping's state only
-from the columns the mapping already carried, and a header symbol that failed to
-resolve before the service existed is indistinguishable there from one that
-matched. Such a mapping is repaired the first time its data source is
-reprocessed: a confirmed mapping with no recorded symbol has its header
-re-resolved, and a symbol that resolves to nothing drops the unit rather than
-keeping a substituted default.
+Revision `unit_resolution_20260904_01` reconstructs a mapping's state from its
+column header, in the same transaction that seeds the aliases: the header's
+trailing parenthetical becomes `unit_symbol_raw` and is resolved against the
+catalog and the aliases under the same key rule. A symbol that resolves is
+`resolved` and keeps the unit the mapping carries, because an operator may have
+chosen it; a symbol that resolves to nothing is `explicit_unresolved` and drops
+the unit, which is the substitution `#634` records; a header with no
+parenthetical is `absent_default` when the mapping carries a unit and `absent`
+when it does not. Nothing re-resolves a mapping at ingestion time: the header
+did not change, so an operator's chosen unit is never revisited.
 
 ### Dimensional compatibility
 

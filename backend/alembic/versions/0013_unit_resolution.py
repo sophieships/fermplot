@@ -11,21 +11,17 @@ the ``unit_aliases`` table and its six seeded spellings, ``unit_resolution`` and
 ``measurements_normalized``, and ``canonical_value_numeric`` / ``canonical_unit_id`` on
 ``assay_results``.
 
-Nothing is deleted or overwritten. The state backfill reconstructs only what the old
-rows can support, and the two tables support different amounts:
-
-- ``measurements_normalized`` carries ``original_unit_id``, so a source unit means
-  ``resolved``, a normalized unit alone means ``absent_default``, and neither means
-  ``absent``.
-- ``metric_mappings`` carries no source symbol, but ``column_name`` still holds the
-  header, and a header states its unit in a trailing parenthetical. A mapping with a
-  unit and no parenthetical therefore adopted the metric default (``absent_default``).
-  A mapping with a unit and a parenthetical is ``resolved``, and that is the one
-  reconstruction that can be wrong: the pre-revision pipeline wrote the metric default
-  into ``unit_id`` when the header symbol did not resolve, and nothing distinguishes
-  that row from a real match. Those mappings are repaired the next time their data
-  source is reprocessed, by ``IngestionPipeline._repair_legacy_mapping_unit``, which
-  re-resolves the header for any confirmed mapping that has no ``unit_symbol_raw``.
+No value is overwritten. A mapping's state is reconstructed from the header text
+``column_name`` still holds: the trailing parenthetical is written to
+``unit_symbol_raw`` and resolved against ``units.symbol`` and the aliases seeded above,
+under the resolution service's key rule (surrounding whitespace trimmed, the micro sign
+folded onto Greek mu, case never folded). A symbol that resolves is ``resolved`` and
+keeps the unit the mapping already carries, because an operator may have chosen it; a
+symbol that resolves to nothing is ``explicit_unresolved`` and drops the unit, which is
+the #634 substitution; a header with no parenthetical is ``absent_default`` when the
+mapping carries a unit and ``absent`` when it does not. Resolving here rather than at
+the next reprocess is what makes ``unit_symbol_raw`` mean the same thing on every row,
+old and new: the header's unit text as supplied, NULL when the header supplied none.
 
 The assay backfill is exact. Rows already reported in the analyte's canonical unit are
 copied set-based, so the canonical value is bit-identical to the reported one. The
@@ -39,6 +35,7 @@ counts are logged.
 
 import logging
 import math
+from collections.abc import Callable
 from fractions import Fraction
 
 import sqlalchemy as sa
@@ -64,22 +61,63 @@ _ALIAS_SEED = (
 _CONVERSION_BATCH = 500
 
 
-# A column header carries its unit in a trailing parenthetical, so a mapping whose
-# `column_name` has none and yet holds a unit adopted the metric default. A mapping whose
-# header did supply a symbol cannot be told apart here: the pre-revision pipeline recorded
-# neither the symbol nor the outcome, so it is `resolved` until a reprocess re-resolves it
-# (`IngestionPipeline._repair_legacy_mapping_unit`).
-_MAPPING_STATE_CASE = """CASE
-    WHEN unit_id IS NULL THEN 'absent'
-    WHEN column_name ~ '\\(.+\\)' THEN 'resolved'
-    ELSE 'absent_default'
-END"""
-
 _NORMALIZED_STATE_CASE = """CASE
     WHEN original_unit_id IS NOT NULL THEN 'resolved'
     WHEN unit_id IS NOT NULL THEN 'absent_default'
     ELSE 'absent'
 END"""
+
+# The resolution service's lookup key, in SQL: surrounding whitespace trimmed and the
+# micro sign folded onto Greek mu. Case is never folded, so `mg/l` stays unresolved here
+# exactly as it does in `app.services.unit_resolution.symbol_lookup_key`.
+_LOOKUP_KEY = "translate(btrim({expr}, E' \\t\\n\\r'), '\u00b5', '\u03bc')"
+
+# A header states its unit in a trailing parenthetical, and it is the only record of the
+# symbol a legacy mapping was given. Resolution runs against the catalog and the aliases
+# seeded above, in one transaction with them.
+_MAPPING_BACKFILL = """
+WITH header AS (
+    SELECT id,
+           substring(column_name from '\\(([^()]+)\\)\\s*$') AS symbol_raw
+    FROM metric_mappings
+),
+matched AS (
+    SELECT h.id,
+           h.symbol_raw,
+           (
+               SELECT candidate.unit_id
+               FROM (
+                   SELECT id AS unit_id, symbol AS text, 0 AS precedence FROM units
+                   UNION ALL
+                   SELECT unit_id, alias AS text, 1 AS precedence FROM unit_aliases
+               ) candidate
+               WHERE {candidate_key} = {header_key}
+               ORDER BY candidate.precedence, candidate.text
+               LIMIT 1
+           ) AS unit_id
+    FROM header h
+)
+UPDATE metric_mappings m
+-- `left`: a parenthetical longer than the column is not a unit symbol either, since
+-- `units.symbol` and `unit_aliases.alias` are the same width, so it cannot resolve.
+SET unit_symbol_raw = left(matched.symbol_raw, 50),
+    unit_id = CASE
+        WHEN matched.symbol_raw IS NULL THEN m.unit_id
+        WHEN matched.unit_id IS NULL THEN NULL
+        ELSE COALESCE(m.unit_id, matched.unit_id)
+    END,
+    unit_resolution = CASE
+        WHEN matched.symbol_raw IS NULL AND m.unit_id IS NOT NULL THEN 'absent_default'
+        WHEN matched.symbol_raw IS NULL THEN 'absent'
+        WHEN matched.unit_id IS NULL THEN 'explicit_unresolved'
+        ELSE 'resolved'
+    END
+FROM matched
+WHERE m.id = matched.id
+""".format(
+    candidate_key=_LOOKUP_KEY.format(expr="candidate.text"),
+    header_key=_LOOKUP_KEY.format(expr="h.symbol_raw"),
+)
 
 
 def _state_check(column: str) -> str:
@@ -114,12 +152,12 @@ def _seed_aliases() -> None:
     )
 
 
-def _add_state_column(table: str, *, case_expression: str) -> None:
+def _add_state_column(table: str, *, backfill: Callable[[], None]) -> None:
     op.add_column(
         table,
         sa.Column("unit_resolution", sa.String(length=20), nullable=True),
     )
-    op.execute(f"UPDATE {table} SET unit_resolution = {case_expression}")
+    backfill()
     op.alter_column(
         table,
         "unit_resolution",
@@ -131,6 +169,26 @@ def _add_state_column(table: str, *, case_expression: str) -> None:
         table,
         _state_check("unit_resolution"),
     )
+
+
+def _backfill_mapping_states() -> None:
+    """Reconstruct every mapping's unit state and raw symbol from its column header."""
+    result = op.get_bind().execute(sa.text(_MAPPING_BACKFILL))
+    counts = (
+        op.get_bind()
+        .execute(sa.text("SELECT unit_resolution, count(*) FROM metric_mappings GROUP BY 1"))
+        .all()
+    )
+    logger.warning(
+        "Metric mapping state backfill: %s rows, %s",
+        result.rowcount,
+        ", ".join(f"{state}={count}" for state, count in sorted(counts)),
+    )
+
+
+def _backfill_normalized_states() -> None:
+    """Give every normalized row the state of the mapping that produced it."""
+    op.execute(f"UPDATE measurements_normalized SET unit_resolution = {_NORMALIZED_STATE_CASE}")
 
 
 def _unit_chains() -> tuple[dict[str, list[tuple[Fraction, Fraction]]], dict[str, str]]:
@@ -301,8 +359,8 @@ def upgrade() -> None:
         "metric_mappings",
         sa.Column("unit_symbol_raw", sa.String(length=50), nullable=True),
     )
-    _add_state_column("metric_mappings", case_expression=_MAPPING_STATE_CASE)
-    _add_state_column("measurements_normalized", case_expression=_NORMALIZED_STATE_CASE)
+    _add_state_column("metric_mappings", backfill=_backfill_mapping_states)
+    _add_state_column("measurements_normalized", backfill=_backfill_normalized_states)
 
     op.add_column(
         "assay_results",

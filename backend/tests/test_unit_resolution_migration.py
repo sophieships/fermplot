@@ -48,7 +48,10 @@ INSERT INTO metric_mappings
 VALUES
     ('{SOURCE}', 'Glucose (g/L)', '{GLUCOSE}', '{GRAMS_PER_LITER}', 'exact', 100),
     ('{SOURCE}', 'Glucose', '{GLUCOSE}', '{GRAMS_PER_LITER}', 'exact', 100),
-    ('{SOURCE}', 'OD 600', '{UNITLESS_METRIC}', NULL, 'exact', 100);
+    ('{SOURCE}', 'OD 600', '{UNITLESS_METRIC}', NULL, 'exact', 100),
+    ('{SOURCE}', 'Glucose (grams/L)', '{GLUCOSE}', '{GRAMS_PER_LITER}', 'exact', 100),
+    ('{SOURCE}', 'Glucose (probe A)', '{GLUCOSE}', '{GRAMS_PER_LITER}', 'exact', 100),
+    ('{SOURCE}', 'Temperature (°C)', NULL, NULL, 'exact', 100);
 
 INSERT INTO assay_results
     (sample_id, run_id, measurement_type_id, unit_id, value_numeric, quality)
@@ -105,20 +108,29 @@ def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_databa
             assert aliases["μm"] == "um"
             assert aliases["mmol/L/hr"] == "mmol/L*hr"
 
-            states = dict(
-                connection.execute(
+            mappings = {
+                row[0]: row[1:]
+                for row in connection.execute(
                     text(
-                        "SELECT column_name, unit_resolution FROM metric_mappings "
-                        "WHERE data_source_id = :source"
+                        "SELECT m.column_name, m.unit_resolution, m.unit_symbol_raw, u.symbol "
+                        "FROM metric_mappings m LEFT JOIN units u ON u.id = m.unit_id "
+                        "WHERE m.data_source_id = :source"
                     ),
                     {"source": SOURCE},
                 ).all()
-            )
-            # A header with no parenthetical that still carries a unit adopted the default.
-            assert states == {
-                "Glucose (g/L)": "resolved",
-                "Glucose": "absent_default",
-                "OD 600": "absent",
+            }
+            assert mappings == {
+                "Glucose (g/L)": ("resolved", "g/L", "g/L"),
+                # No parenthetical, and yet a unit: the pre-revision pipeline adopted the
+                # metric default.
+                "Glucose": ("absent_default", None, "g/L"),
+                "OD 600": ("absent", None, None),
+                # The #634 substitution: a symbol that resolves to nothing keeps neither
+                # the state nor the unit it was given.
+                "Glucose (grams/L)": ("explicit_unresolved", "grams/L", None),
+                "Glucose (probe A)": ("explicit_unresolved", "probe A", None),
+                # Resolved through a seeded alias, in the same transaction that seeds it.
+                "Temperature (°C)": ("resolved", "°C", "C"),
             }
 
             canonical = connection.execute(
