@@ -580,6 +580,7 @@ from nor written into a default read's entry.
 | Retained selector | `backend/app/services/retained_measurements.py` (`_domain_filters`) | Applies the quality predicate in the base CTE, before counts, bucketing and extrema. |
 | Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | `qualities` pairs with `times`, `quality_filter` is non-empty, and no returned point carries a quality outside it. |
 | Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | Requires both fields and re-checks the `qualities` length on arrival. |
+| Frontend mirror | `frontend/src/lib/quality.ts` (`DEFAULT_QUALITY_FILTER`, `DIAGNOSTIC_QUALITY_FILTER`) | The one client-side copy of the default set. The analysis controls and the run-data diagnostic query value both read it, so widening the server constant leaves exactly one file to follow. |
 | Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | Labels a diagnostic read and drives one selection into the panel chart, hover card and table sheet. |
 | Flag markers | `frontend/src/components/charts/flagged-markers.ts` | One marker set for every plotting surface: a hollow circle for `suspect`, a hollow diamond for `bad`. The run panels, both overlays and the panel PNG draw it, so no surface shows a non-good point as ordinary data. |
 

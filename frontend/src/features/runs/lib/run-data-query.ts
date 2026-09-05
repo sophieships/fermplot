@@ -1,9 +1,10 @@
 import type { RunDataParams } from '@/lib/api/endpoints/runs';
+import { DIAGNOSTIC_QUALITY_FILTER, qualityParam } from '@/lib/quality';
 import type { DataRevision } from '@/lib/validation/common.schema';
 
 export const DEFAULT_RUN_DATA_MAX_POINTS = 1000;
 
-export const DIAGNOSTIC_QUALITY_PARAM = 'good,suspect,bad';
+export const DIAGNOSTIC_QUALITY_PARAM = qualityParam(DIAGNOSTIC_QUALITY_FILTER);
 
 export interface RunDataSelection extends Omit<RunDataParams, 'rev'> {
   rev: DataRevision;

@@ -228,7 +228,6 @@ export const RunFacetsResponseSchema = z.object({
 
 export const RunComparisonAlignmentModeSchema = z.enum(['relative', 'absolute']);
 export const RunComparisonCompatibilityModeSchema = z.enum(['warn', 'strict']);
-export const RunComparisonQualitySchema = z.enum(['good', 'suspect', 'bad']);
 export const RunComparisonWarningCodeSchema = z.enum([
   'unit_mismatch',
   'basis_mismatch',
@@ -250,7 +249,7 @@ export const RunComparisonRequestSchema = z.object({
   metrics: z.array(z.string().trim().min(1)).min(1).nullable().optional(),
   alignment: RunComparisonAlignmentModeSchema.optional(),
   max_points_per_series: z.number().int().min(10).max(10000).optional(),
-  quality: z.array(RunComparisonQualitySchema).min(1).nullable().optional(),
+  quality: z.array(QualitySchema).min(1).nullable().optional(),
   event_anchor: z.string().trim().min(1).nullable().optional(),
   phase_filter: z.string().trim().min(1).nullable().optional(),
   requested_unit: z.string().trim().min(1).nullable().optional(),
@@ -279,7 +278,7 @@ export const RunComparisonPointSchema = z.object({
   time_hours: z.number(),
   ts_utc: z.string().datetime().nullable().optional(),
   value: z.number(),
-  quality: RunComparisonQualitySchema,
+  quality: QualitySchema,
 });
 
 export const RunComparisonSeriesSchema = z
@@ -610,7 +609,6 @@ export type RunFacetField = z.infer<typeof RunFacetFieldSchema>;
 export type RunFacets = z.infer<typeof RunFacetsSchema>;
 export type RunFacetsResponse = z.infer<typeof RunFacetsResponseSchema>;
 export type RunComparisonAlignmentMode = z.infer<typeof RunComparisonAlignmentModeSchema>;
-export type RunComparisonQuality = z.infer<typeof RunComparisonQualitySchema>;
 export type RunComparisonRequest = z.input<typeof RunComparisonRequestSchema>;
 export type ParsedRunComparisonRequest = z.infer<typeof RunComparisonRequestSchema>;
 export type RunComparisonAlignment = z.infer<typeof RunComparisonAlignmentSchema>;
