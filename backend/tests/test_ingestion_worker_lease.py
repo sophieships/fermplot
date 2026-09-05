@@ -35,6 +35,9 @@ _EXPECTED_ROW_COUNT = 4
 # on the oversubscribed integration lane does not expire the lease and turn a
 # passing run into a publication fence failure.
 _OBSERVED_LEASE_SECONDS = 9
+# Renewal at a third of this never fires inside a case, so a lease these tests
+# expire by hand stays expired.
+_UNRENEWED_LEASE_SECONDS = 600
 
 
 def _write_timeseries(path: Path) -> None:
@@ -122,11 +125,22 @@ class _AttemptAtBarrier:
     through while the first is still parked.
     """
 
-    def __init__(self, database_url: str, worker_id: str, *, lease_seconds: int = 60):
+    def __init__(
+        self,
+        database_url: str,
+        worker_id: str,
+        *,
+        lease_seconds: int = 60,
+        abandon_transaction: bool = False,
+        fail_with: Exception | None = None,
+    ):
         self._database_url = database_url
         self._worker_id = worker_id
         self._lease_seconds = lease_seconds
+        self._abandon_transaction = abandon_transaction
+        self._fail_with = fail_with
         self.reached = threading.Event()
+        self.timed_out = threading.Event()
         self._release = threading.Event()
         self._arm = threading.Lock()
         self._armed = True
@@ -141,14 +155,31 @@ class _AttemptAtBarrier:
             with self._arm:
                 hold, self._armed = self._armed, False
             if hold:
+                if self._abandon_transaction:
+                    # Stands in for the attempt's process dying. Reassignment is
+                    # unreachable while the attempt's transaction is open, because
+                    # it key-shares the job row the reaper needs FOR UPDATE.
+                    pipeline._db.rollback()  # noqa: SLF001 - no public equivalent
                 self.reached.set()
-                assert self._release.wait(_DEADLINE_SECONDS), "barrier was never released"
+                if not self._release.wait(_DEADLINE_SECONDS):
+                    # A flag, not an assert: the attempt thread records every
+                    # exception, so an AssertionError raised here would reach the
+                    # test as the LeaseLostError it is looking for. release()
+                    # fails the test on this flag from the main thread instead.
+                    self.timed_out.set()
+                if self._fail_with is not None:
+                    raise self._fail_with
             return result
 
         monkeypatch.setattr(IngestionPipeline, step_name, barrier)
 
     def start(self) -> None:
-        engine = create_engine(self._database_url)
+        # A per-attempt application_name is how a test ends this attempt's
+        # connections without touching another case's.
+        engine = create_engine(
+            self._database_url,
+            connect_args={"application_name": self._worker_id},
+        )
 
         def attempt() -> None:
             try:
@@ -169,7 +200,8 @@ class _AttemptAtBarrier:
         if not self.reached.wait(_DEADLINE_SECONDS):
             # Release it before failing: a thread parked on the barrier holds the
             # monkeypatched class method and a database session past teardown.
-            self.release()
+            self._release.set()
+            self._thread.join(timeout=_DEADLINE_SECONDS)
             raise AssertionError("attempt never reached its barrier")
 
     def release(self) -> None:
@@ -177,6 +209,32 @@ class _AttemptAtBarrier:
         self._release.set()
         self._thread.join(timeout=_DEADLINE_SECONDS)
         assert not self._thread.is_alive(), "attempt did not finish after release"
+        assert not self.timed_out.is_set(), (
+            "the barrier deadline expired, so the attempt's outcome is a timeout "
+            "rather than a fence result"
+        )
+
+
+def _expire_lease(engine, job_id: UUID) -> None:
+    with Session(engine) as db:
+        db.execute(
+            text("UPDATE ingestion_jobs SET lease_expires_at = :expired WHERE id = :id"),
+            {"expired": datetime.now(timezone.utc) - timedelta(seconds=1), "id": job_id},
+        )
+        db.commit()
+
+
+def _end_attempt_connections(engine, application_name: str) -> None:
+    """Close every connection one attempt holds, as the loss of its process would."""
+    with Session(engine) as db:
+        db.execute(
+            text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+                " WHERE application_name = :name AND pid <> pg_backend_pid()"
+            ),
+            {"name": application_name},
+        )
+        db.commit()
 
 
 def _job_row(engine, job_id: UUID) -> IngestionJob:
@@ -255,12 +313,64 @@ def test_progress_and_heartbeat_commit_while_the_science_transaction_is_open(
         engine.dispose()
 
 
-def test_a_reaped_attempt_loses_the_fence_after_the_replacement_publishes(
+def test_a_live_attempt_is_not_reaped_before_its_first_measurement_row(
     guarded_database,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Reassignment before the stale attempt has written any scientific row."""
+    """The bound on reassignment is the attempt's transaction, not its lease."""
+    csv_path = tmp_path / "live-intake.csv"
+    _write_timeseries(csv_path)
+    run_id, _, job_id = _enqueue_timeseries_job(
+        guarded_database.database_url,
+        csv_path,
+        "live-intake",
+    )
+    attempt = _AttemptAtBarrier(
+        guarded_database.database_url,
+        "live-worker",
+        lease_seconds=_UNRENEWED_LEASE_SECONDS,
+    )
+    attempt.wrap("_step_intake", monkeypatch)
+    attempt.start()
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            assert _generation_counts(db, job_id) == (0, 0, 0)
+        _expire_lease(engine, job_id)
+
+        with Session(engine) as db:
+            assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 0
+        with Session(engine) as db:
+            assert IngestionWorker(db, worker_id="second-worker").run_once() is None
+        held = _job_row(engine, job_id)
+        assert held.status == "running"
+        assert held.lease_owner == "live-worker"
+
+        _end_attempt_connections(engine, "live-worker")
+        with Session(engine) as db:
+            assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 1
+        requeued = _job_row(engine, job_id)
+        assert requeued.status == "pending"
+        assert requeued.failure_kind == "expired_lease"
+        assert requeued.lease_owner is None
+
+        attempt.release()
+        assert "error" in attempt.outcome, attempt.outcome
+        with Session(engine) as db:
+            assert _generation_counts(db, job_id) == (0, 0, 0)
+            assert db.get(Run, run_id).data_revision == 0
+    finally:
+        engine.dispose()
+
+
+def test_a_reaped_attempt_publishes_nothing_after_its_replacement_completes(
+    guarded_database,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stale attempt's failure path opens a new transaction and still fences."""
     csv_path = tmp_path / "reaped-early.csv"
     _write_timeseries(csv_path)
     run_id, _, job_id = _enqueue_timeseries_job(
@@ -268,21 +378,19 @@ def test_a_reaped_attempt_loses_the_fence_after_the_replacement_publishes(
         csv_path,
         "reaped-early",
     )
-    attempt = _AttemptAtBarrier(guarded_database.database_url, "stale-worker")
+    attempt = _AttemptAtBarrier(
+        guarded_database.database_url,
+        "stale-worker",
+        lease_seconds=_UNRENEWED_LEASE_SECONDS,
+        abandon_transaction=True,
+    )
     attempt.wrap("_step_intake", monkeypatch)
     attempt.start()
 
     engine = create_engine(guarded_database.database_url)
     try:
         stale_token = _job_row(engine, job_id).lease_token
-        with Session(engine) as db:
-            db.execute(
-                text(
-                    "UPDATE ingestion_jobs SET lease_expires_at = :expired WHERE id = :id"
-                ),
-                {"expired": datetime.now(timezone.utc) - timedelta(seconds=1), "id": job_id},
-            )
-            db.commit()
+        _expire_lease(engine, job_id)
 
         with Session(engine) as db:
             assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 1
@@ -321,6 +429,68 @@ def test_a_reaped_attempt_loses_the_fence_after_the_replacement_publishes(
         engine.dispose()
 
 
+def test_a_stale_attempt_records_its_failure_before_the_successor_publishes(
+    guarded_database,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An expired lease nobody has reclaimed is still the attempt's to close out."""
+    csv_path = tmp_path / "failure-first.csv"
+    _write_timeseries(csv_path)
+    run_id, _, job_id = _enqueue_timeseries_job(
+        guarded_database.database_url,
+        csv_path,
+        "failure-first",
+    )
+    attempt = _AttemptAtBarrier(
+        guarded_database.database_url,
+        "failing-worker",
+        lease_seconds=_UNRENEWED_LEASE_SECONDS,
+        fail_with=RuntimeError("simulated transient worker fault"),
+    )
+    attempt.wrap("_step_intake", monkeypatch)
+    attempt.start()
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        _expire_lease(engine, job_id)
+        with Session(engine) as db:
+            assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 0
+
+        attempt.release()
+        assert isinstance(attempt.outcome.get("error"), RuntimeError), attempt.outcome
+        recorded = _job_row(engine, job_id)
+        assert recorded.status == "pending"
+        assert recorded.failure_kind == "transient"
+        assert recorded.job_attempt == 1
+        assert recorded.lease_owner is None
+        assert recorded.lease_token is None
+
+        with Session(engine) as db:
+            assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 0
+        with Session(engine) as db:
+            successor = IngestionWorker(
+                db,
+                worker_id="successor-worker",
+                now=lambda: datetime.now(timezone.utc) + timedelta(seconds=5),
+            ).run_once()
+            assert isinstance(successor, IngestionJob)
+
+        with Session(engine) as db:
+            assert _generation_counts(db, job_id) == (
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+                _EXPECTED_ROW_COUNT,
+            )
+            assert db.get(Run, run_id).data_revision == 1
+        settled = _job_row(engine, job_id)
+        assert settled.status == "completed"
+        assert settled.job_attempt == 2
+        assert settled.lease_owner is None
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.parametrize("successor_owner", ["successor-worker", "stale-worker"])
 def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
     guarded_database,
@@ -341,21 +511,18 @@ def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
         csv_path,
         "stolen-late",
     )
-    attempt = _AttemptAtBarrier(guarded_database.database_url, "stale-worker")
+    attempt = _AttemptAtBarrier(
+        guarded_database.database_url,
+        "stale-worker",
+        lease_seconds=_UNRENEWED_LEASE_SECONDS,
+    )
     attempt.wrap("_step_curate", monkeypatch)
     attempt.start()
 
     engine = create_engine(guarded_database.database_url)
     successor_token = uuid4()
     try:
-        with Session(engine) as db:
-            db.execute(
-                text(
-                    "UPDATE ingestion_jobs SET lease_expires_at = :expired WHERE id = :id"
-                ),
-                {"expired": datetime.now(timezone.utc) - timedelta(seconds=1), "id": job_id},
-            )
-            db.commit()
+        _expire_lease(engine, job_id)
 
         # The reaper takes FOR UPDATE, which the lineage triggers' FOR KEY SHARE on
         # this row refuses, so a live attempt's job cannot be reaped out from under
@@ -413,21 +580,18 @@ def test_an_expired_lease_stops_the_attempt_at_publication(
         csv_path,
         "expired-lease",
     )
-    attempt = _AttemptAtBarrier(guarded_database.database_url, "expiring-worker")
+    attempt = _AttemptAtBarrier(
+        guarded_database.database_url,
+        "expiring-worker",
+        lease_seconds=_UNRENEWED_LEASE_SECONDS,
+    )
     attempt.wrap("_step_curate", monkeypatch)
     attempt.start()
 
     engine = create_engine(guarded_database.database_url)
     try:
         held = _job_row(engine, job_id)
-        with Session(engine) as db:
-            db.execute(
-                text(
-                    "UPDATE ingestion_jobs SET lease_expires_at = :expired WHERE id = :id"
-                ),
-                {"expired": datetime.now(timezone.utc) - timedelta(seconds=1), "id": job_id},
-            )
-            db.commit()
+        _expire_lease(engine, job_id)
 
         attempt.release()
         assert isinstance(attempt.outcome.get("error"), LeaseLostError), attempt.outcome

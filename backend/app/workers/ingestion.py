@@ -687,9 +687,8 @@ class IngestionWorker:
             token=job.lease_token,
         )
         # Detached: the pipeline's step writes then stay in memory, so the only
-        # job-row lock the scientific transaction takes is the lineage triggers'
-        # FOR KEY SHARE, which a heartbeat's plain UPDATE does not conflict with
-        # (#639).
+        # job-row lock the scientific transaction holds is FOR KEY SHARE, which a
+        # heartbeat's plain UPDATE does not conflict with (#639).
         self._db.expunge(job)
         with self._lease_heartbeat(lease):
             return self.run_job(
@@ -709,6 +708,22 @@ class IngestionWorker:
             self._heartbeat_session_factory,
             lease,
             now=self._now,
+        )
+
+    def _key_share_leased_job(self, lease: AttemptLease) -> None:
+        """Hold the leased job row for the whole scientific transaction."""
+        execute = getattr(self._db, "execute", None)
+        if not callable(execute):
+            return
+        # FOR KEY SHARE conflicts with reap_expired_leases' FOR UPDATE but not with
+        # the non-key UPDATE a heartbeat or a progress write issues, so a live
+        # attempt is never reassigned. Without it an attempt parked before its
+        # first measurement insert is reaped while still holding audit_chain_head
+        # FOR UPDATE, and its successor blocks there for a whole statement_timeout
+        # (#639).
+        execute(
+            text("SELECT 1 FROM ingestion_jobs WHERE id = :job_id FOR KEY SHARE"),
+            {"job_id": lease.job_id},
         )
 
     def _write_attempt_state(
@@ -852,6 +867,8 @@ class IngestionWorker:
         pipeline_actor = job.actor or worker_actor
         result: IngestionJob | CurationAction = job
         try:
+            if lease is not None:
+                self._key_share_leased_job(lease)
             payload = _worker_payload(job)
             self._validate_job_workspace(job, payload)
             ctx = ctx or AuditContext.from_worker(worker_actor, job_id=job.id)
@@ -920,8 +937,9 @@ class IngestionWorker:
             self._publish_terminal_result(job)
         self._clear_lease(job)
         if lease is not None:
-            # One statement, immediately before the commit, so the job row's lock is
-            # held from here to commit rather than for the whole attempt (#639).
+            # One statement, immediately before the commit, so the job row's write
+            # lock is held from here to commit rather than for the whole attempt
+            # (#639).
             self._write_attempt_state(
                 self._db,
                 job,
