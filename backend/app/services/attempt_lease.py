@@ -1,0 +1,111 @@
+"""Lease-fenced writes to the ingestion job row of one worker attempt."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Callable
+from uuid import UUID
+
+from sqlalchemy import text, update
+from sqlalchemy.engine import CursorResult
+from sqlalchemy.orm import Session
+
+from app.models.domain import IngestionJob
+
+# Seconds, not the worker engine's half hour: a fenced write that waits longer than
+# this outlives the lease it is renewing, and the row it would then write is one
+# another attempt already owns.
+LEASE_WRITE_STATEMENT_TIMEOUT_MS = 5_000
+LEASE_WRITE_LOCK_TIMEOUT_MS = 2_000
+
+
+class LeaseLostError(RuntimeError):
+    """Raised when a fenced write finds the attempt no longer owns its job."""
+
+
+@dataclass(frozen=True)
+class AttemptLease:
+    """Identity of one worker attempt on one ingestion job."""
+
+    job_id: UUID
+    owner: str
+    token: UUID
+
+
+def bound_lease_session(db: Session) -> None:
+    """Apply the lease-write statement and lock timeouts to one session."""
+    db.execute(text(f"SET LOCAL statement_timeout = {LEASE_WRITE_STATEMENT_TIMEOUT_MS}"))
+    db.execute(text(f"SET LOCAL lock_timeout = {LEASE_WRITE_LOCK_TIMEOUT_MS}"))
+
+
+def fenced_job_update(
+    db: Session,
+    lease: AttemptLease,
+    values: dict[str, object],
+    *,
+    unexpired_at: datetime | None = None,
+) -> CursorResult:
+    """Update the leased job row only while this attempt still owns it.
+
+    ``unexpired_at`` also requires the lease to be live at that time. Publication
+    passes it; recording a failure does not, because an expired lease no other
+    worker has reclaimed is still this attempt's to close out.
+
+    Returns:
+        The statement result, whose ``rowcount`` is 1 when the fence matched and
+        0 when it did not.
+    """
+    predicates = [
+        IngestionJob.id == lease.job_id,
+        IngestionJob.status == "running",
+        IngestionJob.lease_owner == lease.owner,
+        IngestionJob.lease_token == lease.token,
+    ]
+    if unexpired_at is not None:
+        predicates.append(IngestionJob.lease_expires_at > unexpired_at)
+    return db.execute(update(IngestionJob).where(*predicates).values(**values))
+
+
+class AttemptProgress:
+    """Commits an attempt's visible progress outside its scientific transaction."""
+
+    def __init__(
+        self,
+        session_factory: Callable[[], Session],
+        lease: AttemptLease,
+        *,
+        now: Callable[[], datetime],
+    ):
+        self._session_factory = session_factory
+        self._lease = lease
+        self._now = now
+
+    def record(self, job: IngestionJob) -> None:
+        """Commit the attempt's step, step details and start time.
+
+        Raises:
+            LeaseLostError: When the fence matches no row, so this attempt no
+                longer owns the job and must not publish anything.
+        """
+        db = self._session_factory()
+        try:
+            bound_lease_session(db)
+            updated = fenced_job_update(
+                db,
+                self._lease,
+                {
+                    "current_step": job.current_step,
+                    "step_details": job.step_details,
+                    "started_at": job.started_at,
+                    "updated_at": self._now(),
+                },
+            ).rowcount
+            db.commit()
+        finally:
+            db.close()
+        if updated != 1:
+            raise LeaseLostError(
+                f"Ingestion job {self._lease.job_id} is no longer leased by "
+                f"{self._lease.owner} on this attempt"
+            )

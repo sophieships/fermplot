@@ -222,8 +222,17 @@ class _WorkerFakeQuery:
         return 0
 
 
+class _FakeResult:
+    def __init__(self, rowcount):
+        self.rowcount = rowcount
+
+
 class _WorkerFakeDB:
-    """Enough session for one worker attempt over one known data source."""
+    """Enough session for one worker attempt over one known data source.
+
+    `execute` always answers the lease fence a match; the fence predicate itself
+    is proven against PostgreSQL in tests/test_ingestion_worker_lease.py.
+    """
 
     def __init__(self, data_source: DataSource):
         self.jobs: list[IngestionJob] = []
@@ -268,9 +277,15 @@ class _WorkerFakeDB:
     def close(self):
         return None
 
+    def expunge(self, obj):
+        return None
+
+    def execute(self, statement, params=None):
+        return _FakeResult(1)
+
 
 class _NeverCalledPipeline:
-    def __init__(self, db):
+    def __init__(self, db, **kwargs):
         self.db = db
 
     def reprocess(self, **kwargs):
@@ -413,6 +428,7 @@ def test_operator_sweep_skips_assay_sources(requires_postgres):
                     data_source_id=source.id,
                     status="completed",
                     current_step="curate",
+                    completed_at=datetime.now(timezone.utc),
                 )
             )
             sources[kind] = str(source.id)

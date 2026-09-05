@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -268,7 +268,7 @@ def test_control_reads_release_their_snapshot(guarded_database) -> None:
         engine.dispose()
 
 
-def test_a_heartbeat_waits_out_the_science_transaction(guarded_database) -> None:
+def test_a_heartbeat_commits_beside_an_open_science_transaction(guarded_database) -> None:
     engine = create_worker_engine(guarded_database.database_url)
     factory = sessionmaker(bind=engine)
     ids = {}
@@ -310,12 +310,16 @@ def test_a_heartbeat_waits_out_the_science_transaction(guarded_database) -> None
                     checksum=f"hb-{uuid4()}",
                 )
             )
+            claimed_at = datetime.now(timezone.utc)
             job = IngestionJob(
                 data_source_id=ids["source"],
                 status="running",
                 current_step="claimed",
                 step_details={"workspace_id": str(LEGACY_QUARANTINE_ID)},
                 lease_owner="heartbeat-wait-worker",
+                lease_token=uuid4(),
+                lease_expires_at=claimed_at + timedelta(seconds=60),
+                heartbeat_at=claimed_at,
             )
             db.add(job)
             db.commit()
@@ -353,14 +357,17 @@ def test_a_heartbeat_waits_out_the_science_transaction(guarded_database) -> None
 
             thread = threading.Thread(target=renew)
             thread.start()
-            time.sleep(1.0)
-            science.commit()
             thread.join(timeout=_DEADLINE_SECONDS)
+            renewed_before_science_committed = not thread.is_alive()
+            science.commit()
         finally:
             science.close()
 
-        # A lock_timeout on the worker engine turns this wait into a failure and
-        # every heartbeat with it, because the heartbeat shares that engine.
+        # The lineage triggers take FOR KEY SHARE on the job row (#639), which the
+        # heartbeat's non-key UPDATE does not conflict with. Under FOR SHARE this
+        # renewal blocks until the science transaction ends, and a lock_timeout on
+        # the shared worker engine would turn that wait into a failed heartbeat.
+        assert renewed_before_science_committed
         assert outcome == {"renewed": True}
         with factory() as db:
             assert db.get(IngestionJob, job_id).heartbeat_at is not None

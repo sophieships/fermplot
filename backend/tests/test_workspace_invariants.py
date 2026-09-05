@@ -1362,7 +1362,7 @@ def test_curated_lineage_check_holds_until_the_end_of_a_deferring_transaction(
 
 
 @pytest.mark.integration
-def test_measurement_insert_locks_referenced_parent_rows(guarded_database):
+def test_measurement_insert_pins_its_parent_without_blocking_progress(guarded_database):
     engine = create_engine(guarded_database.migration_database_url)
     ids = _seed_workspace_graph(engine)
     with engine.connect() as inserting, engine.connect() as mutating:
@@ -1379,10 +1379,25 @@ def test_measurement_insert_locks_referenced_parent_rows(guarded_database):
             job_id=ids["job_a"],
             source_id=ids["source_a"],
         )
-        # lock_timeout rather than a sleep: the trigger's FOR SHARE lock on the
-        # ingestion_jobs row is held until `inserting` ends, so a blocked UPDATE can
-        # only finish by timing out, and the test must not wait for the default (none).
+        # lock_timeout rather than a sleep: the trigger's key-share lock is held
+        # until `inserting` ends, so a blocked statement can only finish by timing
+        # out, and the test must not wait for the default (none).
         mutating.execute(text("SET LOCAL lock_timeout = '250ms'"))
+
+        with pytest.raises(DBAPIError) as exc_info:
+            mutating.execute(
+                text("DELETE FROM ingestion_jobs WHERE id = :job_id"),
+                {"job_id": ids["job_a"]},
+            )
+        assert exc_info.value.orig.sqlstate == "55P03", (
+            "an uncommitted lineage insert did not pin its parent ingestion_jobs row: "
+            f"the competing DELETE ended with {exc_info.value.orig.sqlstate} instead of "
+            "waiting for the lock and timing out (55P03)"
+        )
+        mutating.rollback()
+        mutating.begin()
+        mutating.execute(text("SET LOCAL lock_timeout = '250ms'"))
+
         with pytest.raises(DBAPIError) as exc_info:
             mutating.execute(
                 text(
@@ -1394,11 +1409,24 @@ def test_measurement_insert_locks_referenced_parent_rows(guarded_database):
                 ),
                 {"source_id": ids["source_b"], "job_id": ids["job_a"]},
             )
-        assert exc_info.value.orig.sqlstate == "55P03", (
-            "an uncommitted lineage insert did not hold its parent ingestion_jobs row: "
-            f"the competing UPDATE ended with {exc_info.value.orig.sqlstate} instead of "
-            "waiting for the lock and timing out (55P03)"
+        assert exc_info.value.orig.sqlstate == "23514", (
+            "moving a job to another source while its lineage insert is open must be "
+            "refused outright by trg_ingestion_jobs_immutable_source, not merely "
+            f"delayed: the UPDATE ended with {exc_info.value.orig.sqlstate}"
         )
+        mutating.rollback()
+        mutating.begin()
+        mutating.execute(text("SET LOCAL lock_timeout = '250ms'"))
+
+        progress = mutating.execute(
+            text("UPDATE ingestion_jobs SET current_step = 'parse' WHERE id = :job_id"),
+            {"job_id": ids["job_a"]},
+        ).rowcount
+        assert progress == 1, (
+            "a separate session must be able to commit lease and progress writes while "
+            "the scientific transaction is still inserting lineage rows (#639)"
+        )
+        mutating.rollback()
     engine.dispose()
 
 

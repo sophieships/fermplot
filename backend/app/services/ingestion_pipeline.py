@@ -55,6 +55,7 @@ from app.services.assay_csv import (
     summarize_assay_csv,
 )
 from app.services.audit import _is_strict, log_event
+from app.services.attempt_lease import AttemptProgress
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
@@ -118,8 +119,23 @@ class AssayRowResolutionError(CodedIngestionInputError):
 class IngestionPipeline:
     """Orchestrates the 5-step staged ingestion pipeline."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, *, progress: AttemptProgress | None = None):
         self._db = db
+        self._progress = progress
+
+    def _publish_progress(self, job: IngestionJob) -> None:
+        """Commit the attempt's step state outside the scientific transaction.
+
+        The pipeline never writes the job row from the scientific transaction for
+        a lease-fenced attempt; that row is the worker's to write (#639).
+        """
+        if self._progress is not None:
+            self._progress.record(job)
+
+    def _enter_step(self, job: IngestionJob, step: str) -> None:
+        """Mark the attempt as working on one step and publish that."""
+        job.current_step = step
+        self._publish_progress(job)
 
     def _job_audit_snapshot(self, job: IngestionJob) -> JobSnapshot:
         """Build the audit payload for one ingestion job state."""
@@ -402,6 +418,10 @@ class IngestionPipeline:
     ) -> None:
         """Finalise a job as completed, or failed when it produced no data."""
         failure = self._empty_ingestion_failure(job)
+        # Before the status: chk_ingestion_jobs_terminal_completed_at rejects a
+        # terminal row with no completion time, and anything between here and the
+        # flush may autoflush one.
+        job.completed_at = datetime.now(tz.utc)
         if failure is None:
             job.status = "completed"
             job.error_message = None
@@ -413,7 +433,6 @@ class IngestionPipeline:
             job.error_message = message
             job.error_detail = detail
             self._demote_empty_ingestion_artifacts(job, message)
-        job.completed_at = datetime.now(tz.utc)
         self._db.flush()
         log_event(
             self._db,
@@ -868,7 +887,7 @@ class IngestionPipeline:
         """Validate the file exists and record intake metadata."""
         step = "intake"
         t0 = time.monotonic()
-        job.current_step = step
+        self._enter_step(job, step)
         self._db.flush()
 
         import os
@@ -895,7 +914,7 @@ class IngestionPipeline:
         """Parse CSV into MeasurementRaw rows."""
         step = "parse"
         t0 = time.monotonic()
-        job.current_step = step
+        self._enter_step(job, step)
         self._db.flush()
 
         data_source = self._db.get(DataSource, data_source_id)
@@ -993,7 +1012,7 @@ class IngestionPipeline:
         """Resolve metrics via MetricResolver and create MeasurementNormalized rows."""
         step = "normalize"
         t0 = time.monotonic()
-        job.current_step = step
+        self._enter_step(job, step)
         self._db.flush()
 
         raw_rows: list[MeasurementRaw] = job_raw_measurements_query(self._db, job.id).all()
@@ -1244,7 +1263,7 @@ class IngestionPipeline:
         """Run configured quality rules and set validation_flags on normalized rows."""
         step = "validate"
         t0 = time.monotonic()
-        job.current_step = step
+        self._enter_step(job, step)
         self._db.flush()
 
         norm_rows: list[MeasurementNormalized] = (
@@ -1374,7 +1393,7 @@ class IngestionPipeline:
         """Promote normalized rows into the curated measurements table."""
         step = "curate"
         t0 = time.monotonic()
-        job.current_step = step
+        self._enter_step(job, step)
         self._db.flush()
 
         data_source = self._db.get(DataSource, data_source_id)
@@ -1463,7 +1482,7 @@ class IngestionPipeline:
         """Parse an assay CSV into run-linked Sample and AssayResult rows."""
         step = "assay_ingest"
         t0 = time.monotonic()
-        job.current_step = step
+        self._enter_step(job, step)
         self._db.flush()
 
         profile = interpretation or current_interpretation("assay", timezone)
@@ -1864,6 +1883,7 @@ class IngestionPipeline:
                 "error_message": None,
                 "terminal_failure": False,
                 "lease_owner": None,
+                "lease_token": None,
                 "lease_expires_at": None,
                 "heartbeat_at": None,
             },
@@ -1939,6 +1959,7 @@ class IngestionPipeline:
         updated[step] = step_info
         job.step_details = updated
         self._db.flush()
+        self._publish_progress(job)
 
     def _fail_step(
         self,

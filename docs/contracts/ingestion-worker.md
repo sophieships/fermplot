@@ -326,3 +326,144 @@ barrier — the canonical-replacement barrier is unreachable for an empty
 generation, which is the property under test — and proves the prior generation,
 its corrections and the run revision survive both the crash and the retry that
 dead-letters the empty attempt.
+
+## Attempt lease fence and independent progress amendment (2026-09-04)
+
+This amendment supersedes the "Heartbeat visibility during the scientific
+transaction" scope correction of 2026-08-30, the crash-barrier list in the
+"Production fault-injection proof amendment" of 2026-08-31, and the crash-barrier
+count in both the "Correction replay crash barrier amendment" of 2026-09-03 and the
+"Empty replacement amendment" of 2026-09-04. Those earlier texts stay where they are and
+describe what was true then; the property the first called a target is now
+delivered and proven (#639).
+
+### The attempt token
+
+`ingestion_jobs.lease_token` identifies one attempt, not one worker. A worker
+restarted under its old identity shares `lease_owner` with the attempt it lost,
+so ownership alone cannot tell a live attempt from a stale one. The claim mints a
+token, and every heartbeat, every progress write and the terminal publication
+match owner and token together, so the fence does not depend on how worker
+identities are assigned. A fenced write that matches no row means the
+attempt no longer owns the job; it raises and the attempt publishes nothing.
+
+Publication additionally requires the lease to be unexpired. Recording a failure
+does not: an expired lease nobody has reclaimed is still that attempt's to close
+out.
+
+### Progress commits beside the scientific transaction
+
+A queue attempt detaches its job row from the scientific session. Its step,
+step details and start time commit through short-lived fenced sessions bounded by
+their own statement and lock timeouts, and the whole lifecycle row is written
+once, in one fenced statement immediately before the commit, so the job row's
+write lock is held from that statement to commit rather than for the whole
+attempt. That last statement carries the lease writes' lock timeout too: it runs
+on the scientific session, which otherwise has no lock bound at all, and a
+publication that waited longer than the lease would be publishing a job somebody
+else owns.
+
+Observers therefore see `current_step`, `step_details`, `heartbeat_at` and
+`lease_expires_at` advance while the attempt's scientific transaction is still
+open, and none of that attempt's raw, normalized or curated rows. After a crash
+the committed progress survives and shows how far the attempt got, while every
+scientific row it staged is gone with the process. Progress is not a claim about
+data: only the attempt's terminal publication makes rows visible.
+
+An attempt run without a lease — `IngestionPipeline` driven directly, as the
+corpus loader drives it — keeps writing its job row through the scientific
+session, unchanged.
+
+### A lost lease stops the attempt at its next fenced write
+
+The heartbeat thread stops renewing and logs once when its renewal matches no
+row. It does not interrupt the scientific thread. The durable signal is the next
+fenced write: the following step's progress write, or the publication itself,
+raises and the whole attempt rolls back. Nothing between those points can commit
+scientific output, because publication is fenced too.
+
+### Lineage triggers key-share the job row
+
+`fermplot_check_raw_measurement_lineage` and
+`fermplot_check_normalized_measurement_lineage` take `FOR KEY SHARE` on the job
+row rather than `FOR SHARE`. `FOR SHARE` conflicts with the plain `UPDATE` a
+heartbeat or a progress write issues, so before this every measurement insert
+pinned the job row for the rest of the scientific transaction and no separate
+session could write it.
+
+What the weaker lock still guarantees: the job row cannot be deleted while the
+insert is uncommitted, and its `data_source_id` cannot change at all, because
+`trg_ingestion_jobs_immutable_source` refuses that outright.
+
+### The reaper cannot reassign a live attempt
+
+A leased attempt takes `FOR KEY SHARE` on its own job row as the first statement
+of its scientific transaction, so it does not depend on the lineage triggers to
+create that lock at the first measurement insert. `reap_expired_leases` selects
+`FOR UPDATE SKIP LOCKED`, which conflicts with `FOR KEY SHARE`. A job whose
+attempt still has an open transaction is therefore skipped by the reaper however
+stale its lease looks, and no second worker can claim it, because it is still
+`running` rather than `pending`. Reassignment happens only once that transaction
+ends. The fence is what makes reassignment safe whenever it does happen.
+
+What bounds that wait is the attempt's transaction, not its lease. A process that
+dies ends its transaction immediately. A process that is alive but stuck ends it
+at one of the two worker timeouts and no sooner:
+`idle_in_transaction_session_timeout`, 15 minutes, and `statement_timeout`,
+30 minutes (`app/workers/engine.py`). A process that keeps looping over short
+statements while its heartbeat has stopped renewing is bounded by neither: its
+lease expires, every reaper pass skips it, and the job stays assigned to it until
+its process ends. Ownership stays safe throughout, because the fence stops any
+attempt that lost its lease from publishing; liveness in that case is not the
+reaper's to restore.
+
+Before this rule was uniform, an attempt parked ahead of its first measurement
+insert — in intake or parse — held no job-row lock. An expired lease got it
+reaped and reassigned while it still held `audit_chain_head FOR UPDATE` from its
+own `started` audit event, so the successor blocked at its first audit write for
+a whole `statement_timeout`, stalling the single-threaded worker loop and burning
+the successor's attempt as a transient failure.
+
+### Lifecycle rules in the schema
+
+`ingestion_jobs` now enforces, against direct SQL as well as through the ORM
+(#659):
+
+- `status` is one of pending, running, completed, failed, superseded,
+  dead_letter.
+- `lease_owner`, `lease_token`, `lease_expires_at` and `heartbeat_at` are set
+  together or not at all.
+- completed, failed and dead_letter carry a `completed_at`.
+- Only a running job carries a lease. This one is a `DEFERRABLE INITIALLY
+  DEFERRED` constraint trigger rather than a check constraint, because
+  `IngestionWorker.run_job` called directly — as `CorrectionService` calls it —
+  runs an attached attempt whose terminal status `IngestionPipeline` flushes one
+  statement before the worker clears the lease. The rule holds of what a
+  transaction commits.
+
+Two rules this contract implies are deliberately not enforced:
+
+- A running job is **not** required to carry a lease. An inline pipeline run
+  creates a running job with no lease and no expiry, and that absent expiry is
+  what keeps it invisible to the reaper.
+- `superseded` is **not** required to carry a `completed_at`. Canonical
+  replacement supersedes a prior generation without touching its `completed_at`,
+  and writing one now would replace the time that generation actually finished.
+
+### Fault-injection coverage
+
+The production fault-injection suite has **four** crash barriers, not five. The
+"at a synthetic staging commit" case is gone: it committed the attempt's
+scientific transaction mid-attempt, which production does not do, and it stood in
+for a staging-then-publish split that this design does not build. What this
+design commits mid-attempt is the job row's progress, and the after-curate
+barrier already proves that survives a kill while the staged rows do not. The
+remaining barriers are after curate, at canonical replacement, after correction
+replay, and during rollback.
+
+Besides the two-process race, the suite runs two non-crash faults: a lease
+stolen from a live worker process before publication, which must fail the fence
+and leave no canonical rows and no revision increment; and a heartbeat observed
+advancing from another process while a worker holds an uncommitted scientific
+transaction. The race itself now proves exactly one publication, not only one
+owner: the run's data revision advances exactly once.

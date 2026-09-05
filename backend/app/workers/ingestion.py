@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg import sql
 from sqlalchemy import text
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
@@ -28,6 +29,14 @@ from app.models.domain import (
     MetricMapping,
     Run,
     UploadedFile,
+)
+from app.services.attempt_lease import (
+    LEASE_WRITE_LOCK_TIMEOUT_MS,
+    AttemptLease,
+    AttemptProgress,
+    LeaseLostError,
+    bound_lease_session,
+    fenced_job_update,
 )
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import worker_failure_snapshot
@@ -65,6 +74,31 @@ LISTENER_APPLICATION_NAME = "fermplot-ingestion-listener"
 LISTENER_MAX_BACKOFF_SECONDS = 60.0
 LISTENER_MAX_BACKOFF_EXPONENT = 16
 LISTENER_CONNECT_TIMEOUT_SECONDS = 10
+
+# One fenced write replaces all of these at once, so a column left out here is a
+# column a queue attempt can never change.
+_ATTEMPT_COLUMNS = (
+    "status",
+    "current_step",
+    "step_details",
+    "error_message",
+    "error_detail",
+    "job_attempt",
+    "lease_owner",
+    "lease_token",
+    "lease_expires_at",
+    "heartbeat_at",
+    "claimed_at",
+    "available_at",
+    "started_at",
+    "completed_at",
+    "terminal_failure",
+    "failure_kind",
+    "last_error_at",
+    "last_error_type",
+    "last_error_message",
+    "actor",
+)
 
 WorkerJobKind = Literal["ingest", "reprocess", "remap_metric", "reverse_remap", "assay"]
 
@@ -507,12 +541,23 @@ class IngestionWorker:
         self._worker_id = worker_id or f"ingestion-worker:{uuid4()}"
         self._lease_seconds = lease_seconds
         self._now = now or (lambda: datetime.now(timezone.utc))
-        if heartbeat_session_factory is not None:
-            self._heartbeat_session_factory = heartbeat_session_factory
-        elif hasattr(db, "get_bind"):
-            self._heartbeat_session_factory = sessionmaker(bind=db.get_bind())
-        else:
-            self._heartbeat_session_factory = None
+        self._heartbeat_session_factory = heartbeat_session_factory
+        if self._heartbeat_session_factory is None:
+            bind = db.get_bind() if hasattr(db, "get_bind") else None
+            # An Engine only: a factory derived from a Connection would share this
+            # session's transaction, so a progress commit would end the scientific
+            # one mid-attempt.
+            if isinstance(bind, Engine):
+                self._heartbeat_session_factory = sessionmaker(bind=bind)
+        if self._heartbeat_session_factory is None:
+            # Silence here is the failure mode: every heartbeat and progress write
+            # is skipped while the attempt still publishes, so its lease looks dead
+            # to the reaper for the whole run (#639).
+            logger.warning(
+                "Ingestion worker %s has no separate session; it cannot renew a "
+                "lease or commit progress while an attempt runs",
+                self._worker_id,
+            )
 
     def claim_next(self) -> IngestionJob | None:
         """Commit a lease for the oldest eligible job and return it."""
@@ -544,6 +589,7 @@ class IngestionWorker:
         job.status = "running"
         job.current_step = "claimed"
         job.lease_owner = self._worker_id
+        job.lease_token = uuid4()
         job.claimed_at = claimed_at
         job.heartbeat_at = claimed_at
         job.lease_expires_at = claimed_at + timedelta(seconds=self._lease_seconds)
@@ -555,19 +601,27 @@ class IngestionWorker:
         job.last_error_message = None
         self._db.flush()
 
-    def heartbeat(self, job_id: UUID) -> bool:
-        """Renew this worker's lease in an independently committed session."""
+    def heartbeat(self, job_id: UUID, lease_token: UUID) -> bool:
+        """Renew this worker's lease in an independently committed session.
+
+        Returns:
+            Whether the fence matched, so this attempt still owns the job. A
+            missing token would render as ``lease_token IS NULL`` and match no
+            leased row, which is why it is required rather than defaulted.
+        """
         if self._heartbeat_session_factory is None:
             raise RuntimeError("A separate heartbeat session is unavailable")
         now = self._now()
         heartbeat_db = self._heartbeat_session_factory()
         try:
+            bound_lease_session(heartbeat_db)
             updated = (
                 heartbeat_db.query(IngestionJob)
                 .filter(
                     IngestionJob.id == job_id,
                     IngestionJob.status == "running",
                     IngestionJob.lease_owner == self._worker_id,
+                    IngestionJob.lease_token == lease_token,
                 )
                 .update(
                     {
@@ -634,21 +688,101 @@ class IngestionWorker:
         actor: str | None = None,
         ctx: AuditContext | None = None,
     ) -> IngestionJob | CurationAction | None:
-        """Claim and execute one pending job, returning the job if one existed."""
+        """Claim and execute one pending job, returning the job if one existed.
+
+        The returned job is detached from this session: it carries the state the
+        attempt published, and re-reading the row is the only way to see what a
+        later attempt did with it.
+
+        Raises:
+            LeaseLostError: When another worker took the job before this attempt
+                could write its result, so nothing this attempt produced is
+                committed.
+        """
         job = self.claim_next()
         if job is None:
             return None
-        with self._lease_heartbeat(job.id):
+        lease = AttemptLease(
+            job_id=job.id,
+            owner=self._worker_id,
+            token=job.lease_token,
+        )
+        # Detached: the pipeline's step writes then stay in memory, so the only
+        # job-row lock the scientific transaction holds is FOR KEY SHARE, which a
+        # heartbeat's plain UPDATE does not conflict with (#639).
+        self._db.expunge(job)
+        with self._lease_heartbeat(lease):
             return self.run_job(
                 job,
                 actor=actor,
                 ctx=ctx,
                 persist_failure=True,
                 commit_lifecycle=True,
+                lease=lease,
+            )
+
+    def _attempt_progress(self, lease: AttemptLease) -> AttemptProgress | None:
+        """Build the fenced progress writer for one attempt, when a session exists."""
+        if self._heartbeat_session_factory is None:
+            return None
+        return AttemptProgress(
+            self._heartbeat_session_factory,
+            lease,
+            now=self._now,
+        )
+
+    def _key_share_leased_job(self, lease: AttemptLease) -> None:
+        """Hold the leased job row for the whole scientific transaction."""
+        execute = getattr(self._db, "execute", None)
+        if not callable(execute):
+            return
+        # FOR KEY SHARE conflicts with reap_expired_leases' FOR UPDATE but not with
+        # the non-key UPDATE a heartbeat or a progress write issues, so a live
+        # attempt is never reassigned. Without it an attempt parked before its
+        # first measurement insert is reaped while still holding audit_chain_head
+        # FOR UPDATE, and its successor blocks there for a whole statement_timeout
+        # (#639).
+        execute(
+            text("SELECT 1 FROM ingestion_jobs WHERE id = :job_id FOR KEY SHARE"),
+            {"job_id": lease.job_id},
+        )
+
+    def _write_attempt_state(
+        self,
+        db: Session,
+        job: IngestionJob,
+        lease: AttemptLease,
+        *,
+        require_unexpired: bool = False,
+    ) -> None:
+        """Write the attempt's in-memory lifecycle state behind the lease fence.
+
+        Raises:
+            LeaseLostError: When the fence matches no row, so another worker owns
+                the job and nothing this attempt produced may be published.
+        """
+        now = self._now()
+        values = {name: getattr(job, name) for name in _ATTEMPT_COLUMNS}
+        values["updated_at"] = now
+        # The science session inherits the worker engine's lock_timeout of 0, so
+        # without a bound here publication waits a whole statement_timeout on a job
+        # row somebody else is holding. SET LOCAL is safe because this is the last
+        # statement before the commit.
+        db.execute(text(f"SET LOCAL lock_timeout = {LEASE_WRITE_LOCK_TIMEOUT_MS}"))
+        statement = fenced_job_update(
+            db,
+            lease,
+            values,
+            unexpired_at=now if require_unexpired else None,
+        )
+        if statement.rowcount != 1:
+            raise LeaseLostError(
+                f"Ingestion job {lease.job_id} is no longer leased by {lease.owner} "
+                "on this attempt"
             )
 
     @contextmanager
-    def _lease_heartbeat(self, job_id: UUID):
+    def _lease_heartbeat(self, lease: AttemptLease):
         """Renew a claimed lease while its scientific transaction is running."""
         if self._heartbeat_session_factory is None:
             yield
@@ -660,15 +794,19 @@ class IngestionWorker:
         def renew() -> None:
             while not stopped.wait(interval):
                 try:
-                    if not self.heartbeat(job_id):
-                        logger.error("Ingestion worker lost lease for job %s", job_id)
+                    if not self.heartbeat(lease.job_id, lease.token):
+                        logger.error(
+                            "Ingestion worker lost lease for job %s", lease.job_id
+                        )
                         return
                 except Exception:
-                    logger.exception("Ingestion heartbeat failed for job %s", job_id)
+                    logger.exception(
+                        "Ingestion heartbeat failed for job %s", lease.job_id
+                    )
 
         heartbeat_thread = threading.Thread(
             target=renew,
-            name=f"ingestion-heartbeat-{job_id}",
+            name=f"ingestion-heartbeat-{lease.job_id}",
             daemon=True,
         )
         heartbeat_thread.start()
@@ -677,6 +815,12 @@ class IngestionWorker:
         finally:
             stopped.set()
             heartbeat_thread.join(timeout=interval + 1)
+            if heartbeat_thread.is_alive():
+                logger.error(
+                    "Ingestion heartbeat for job %s outlived its attempt and is "
+                    "still holding a database session",
+                    lease.job_id,
+                )
 
     def run_until_stopped(
         self,
@@ -702,6 +846,9 @@ class IngestionWorker:
                     self.reap_expired_leases()
                     if self.run_once(actor=actor) is None:
                         wakeup.wait()
+                except LeaseLostError as exc:
+                    logger.warning("Ingestion worker lost its attempt: %s", exc)
+                    self._rollback()
                 except Exception:
                     # Log before rolling back: a rollback on a dead connection raises
                     # and would replace the failure it was meant to report.
@@ -722,6 +869,7 @@ class IngestionWorker:
         ctx: AuditContext | None = None,
         persist_failure: bool = False,
         commit_lifecycle: bool = False,
+        lease: AttemptLease | None = None,
     ) -> IngestionJob | CurationAction:
         """Execute a job, committing lifecycle state only for queue-owned attempts."""
         if job.status == "completed":
@@ -745,10 +893,15 @@ class IngestionWorker:
         pipeline_actor = job.actor or worker_actor
         result: IngestionJob | CurationAction = job
         try:
+            if lease is not None:
+                self._key_share_leased_job(lease)
             payload = _worker_payload(job)
             self._validate_job_workspace(job, payload)
             ctx = ctx or AuditContext.from_worker(worker_actor, job_id=job.id)
-            pipeline = self._pipeline_cls(self._db)
+            pipeline = self._pipeline_cls(
+                self._db,
+                progress=self._attempt_progress(lease) if lease is not None else None,
+            )
             if payload.kind == "ingest":
                 if not payload.file_path or not payload.run_id:
                     raise CurationValidationError(
@@ -798,16 +951,27 @@ class IngestionWorker:
                 raise CurationValidationError(f"Unsupported ingestion job kind {payload.kind!r}")
         except Exception as exc:
             if commit_lifecycle or persist_failure:
-                self._record_persistent_failure(job, exc, attempt=attempt)
+                self._record_persistent_failure(job, exc, attempt=attempt, lease=lease)
             elif not isinstance(exc, SQLAlchemyError):
                 self._record_failure(job, exc)
             raise
         if job.status == "failed":
             failure = CurationValidationError(job.error_message or "Ingestion failed")
             self._record_failure(job, failure)
-        if commit_lifecycle and job.status == "completed":
+        published = commit_lifecycle and job.status == "completed"
+        if published:
             self._publish_terminal_result(job)
         self._clear_lease(job)
+        if lease is not None:
+            # One statement, immediately before the commit, so the job row's write
+            # lock is held from here to commit rather than for the whole attempt
+            # (#639).
+            self._write_attempt_state(
+                self._db,
+                job,
+                lease,
+                require_unexpired=published,
+            )
         if commit_lifecycle:
             self._commit()
         else:
@@ -1148,6 +1312,7 @@ class IngestionWorker:
     def _clear_lease(job: IngestionJob) -> None:
         """Clear ownership fields whenever an attempt stops running."""
         job.lease_owner = None
+        job.lease_token = None
         job.lease_expires_at = None
         job.heartbeat_at = None
 
@@ -1157,6 +1322,7 @@ class IngestionWorker:
         exc: Exception,
         *,
         attempt: int,
+        lease: AttemptLease | None = None,
     ) -> None:
         job_id = job.id
         rollback = getattr(self._db, "rollback", None)
@@ -1165,6 +1331,26 @@ class IngestionWorker:
             self._record_failure(job, exc)
             return
         rollback()
+        if lease is not None:
+            # The detached attempt keeps the pipeline's failure state across the
+            # rollback that discards the scientific rows.
+            job.job_attempt = attempt
+            self._record_failure(job, exc)
+            try:
+                self._write_attempt_state(self._db, job, lease)
+            except LeaseLostError:
+                # Without this the successor's fence is the only thing logged and
+                # the failure it replaced is never reported anywhere.
+                logger.error(
+                    "Ingestion job %s was reclaimed before this attempt could record "
+                    "%s: %s",
+                    job_id,
+                    type(exc).__name__,
+                    exc,
+                )
+                raise
+            self._commit()
+            return
         persistent_job = get(IngestionJob, job_id)
         if persistent_job is None and not callable(getattr(self._db, "commit", None)):
             persistent_job = job

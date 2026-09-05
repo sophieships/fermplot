@@ -1803,6 +1803,8 @@ class IngestionJob(Base):
         error_detail: Structured error detail on failure.
         job_attempt: Number of worker claims attempted for this job.
         lease_owner: Identity of the worker holding the committed lease.
+        lease_token: Identity of the attempt holding the lease; every fenced
+            write matches it so a reclaimed job cannot accept a stale attempt.
         claimed_at: Time the current attempt was claimed.
         lease_expires_at: Time after which another worker may recover the job.
         heartbeat_at: Most recent independently committed lease renewal.
@@ -1825,6 +1827,22 @@ class IngestionJob(Base):
         CheckConstraint(
             "job_attempt >= 0 AND max_attempts > 0",
             name="chk_ingestion_jobs_attempts_nonnegative",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'running', 'completed', 'failed', 'superseded',"
+            " 'dead_letter')",
+            name="chk_ingestion_jobs_status",
+        ),
+        CheckConstraint(
+            "(lease_owner IS NULL) = (lease_token IS NULL)"
+            " AND (lease_owner IS NULL) = (lease_expires_at IS NULL)"
+            " AND (lease_owner IS NULL) = (heartbeat_at IS NULL)",
+            name="chk_ingestion_jobs_lease_fields_together",
+        ),
+        CheckConstraint(
+            "status NOT IN ('completed', 'failed', 'dead_letter')"
+            " OR completed_at IS NOT NULL",
+            name="chk_ingestion_jobs_terminal_completed_at",
         ),
         Index("idx_ingestion_jobs_claim", "status", "available_at", "created_at"),
         Index("idx_ingestion_jobs_ds", "data_source_id"),
@@ -1850,6 +1868,7 @@ class IngestionJob(Base):
     error_detail = Column(JSONB, nullable=True)
     job_attempt = Column(Integer, nullable=False, server_default="0")
     lease_owner = Column(String(255), nullable=True)
+    lease_token = Column(UUID(as_uuid=True), nullable=True)
     claimed_at = Column(TIMESTAMP(timezone=True), nullable=True)
     lease_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
     heartbeat_at = Column(TIMESTAMP(timezone=True), nullable=True)

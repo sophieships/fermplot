@@ -184,6 +184,7 @@ def _seed_activity_rows(database_url: str) -> None:
                         id=uuid4(),
                         data_source_id=source.id,
                         status="completed",
+                        completed_at=BUSY_DAY + timedelta(minutes=index),
                         created_at=BUSY_DAY + timedelta(minutes=index),
                     )
                     for index in range(BUSY_DAY_JOBS)

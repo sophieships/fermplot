@@ -16,8 +16,8 @@ WORKER_APPLICATION_NAME = "fermplot-ingestion-worker"
 
 # Bounds a hung statement, and with it any wait for a row lock: the pipeline waits on
 # real ones (run_data_revisions, run_temporal_boundaries, the curation-replay source
-# lock) and a heartbeat waits behind the science transaction, so a separate
-# lock_timeout would fail those waits instead of bounding them.
+# lock), so an engine-wide lock_timeout would fail those waits instead of bounding
+# them. Lease writes set their own far shorter pair through bound_lease_session.
 WORKER_STATEMENT_TIMEOUT_MS = 1_800_000
 # The science transaction is open and idle for the whole of a pure-Python parse, so
 # this is a ceiling on one file's parse as well as on a leaked snapshot (#658). The

@@ -122,7 +122,7 @@ class FakePipeline:
 
     calls = []
 
-    def __init__(self, db):
+    def __init__(self, db, **kwargs):
         self.db = db
 
     def reprocess(

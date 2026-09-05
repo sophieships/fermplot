@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from datetime import datetime, timezone
 from uuid import UUID
 
 import pytest
@@ -57,7 +58,7 @@ class _RetryPipeline:
     calls: list[dict] = []
     fail = True
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, **kwargs):
         self.db = db
 
     def reprocess(self, **kwargs):
@@ -66,6 +67,7 @@ class _RetryPipeline:
             raise RuntimeError("transient retry probe")
         job = kwargs["job"]
         job.status = "completed"
+        job.completed_at = datetime.now(timezone.utc)
         self.db.flush()
         return job
 
@@ -626,28 +628,32 @@ def test_claim_and_retry_reuse_the_queued_workspace_snapshot(
             db.add(job)
             db.flush()
 
+            job_id = job.id
             worker = IngestionWorker(db, pipeline_cls=_RetryPipeline)
             with pytest.raises(RuntimeError, match="transient retry probe"):
                 worker.run_once()
-            assert job.status == "pending"
-            assert job.failure_kind == "transient"
-            assert job.job_attempt == 1
+            db.expire_all()
+            requeued = db.get(IngestionJob, job_id)
+            assert requeued is not None
+            assert requeued.status == "pending"
+            assert requeued.failure_kind == "transient"
+            assert requeued.job_attempt == 1
             assert _RetryPipeline.calls[0]["workspace_id"] == str(
                 DEVELOPMENT_SANDBOX_ID
             )
 
             _RetryPipeline.fail = False
-            result = worker.run_job(job)
-            assert result is job
-            assert job.status == "completed"
-            assert job.job_attempt == 2
+            result = worker.run_job(requeued)
+            assert result is requeued
+            assert requeued.status == "completed"
+            assert requeued.job_attempt == 2
             assert _RetryPipeline.calls[1]["workspace_id"] == str(
                 DEVELOPMENT_SANDBOX_ID
             )
-            assert job.step_details["worker"]["workspace_id"] == str(
+            assert requeued.step_details["worker"]["workspace_id"] == str(
                 DEVELOPMENT_SANDBOX_ID
             )
-            changed_details = dict(job.step_details)
+            changed_details = dict(requeued.step_details)
             changed_worker = dict(changed_details["worker"])
             changed_worker["workspace_id"] = str(COMPANY_HISTORY_ID)
             changed_details["worker"] = changed_worker
@@ -655,7 +661,7 @@ def test_claim_and_retry_reuse_the_queued_workspace_snapshot(
                 ProgrammingError,
                 match="workspace snapshot is immutable",
             ), db.begin_nested():
-                job.step_details = changed_details
+                requeued.step_details = changed_details
                 db.flush()
     finally:
         engine.dispose()
