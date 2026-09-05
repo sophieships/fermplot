@@ -201,7 +201,7 @@ describe('AssaysTab', () => {
     const qualityCells = screen
       .getAllByRole('row')
       .slice(1)
-      .map((row) => Array.from(row.querySelectorAll('td'))[7]);
+      .map((row) => Array.from(row.querySelectorAll('td'))[8]);
     expect(qualityCells.map((cell) => cell.textContent)).toEqual(['✓Good', '!Suspect', '✕Bad']);
     for (const cell of qualityCells) {
       expect(cell.querySelector('[aria-hidden="true"]')).not.toBeNull();
@@ -218,19 +218,44 @@ describe('AssaysTab', () => {
     const headers = Array.from(rows[0].querySelectorAll('th'));
     const hiddenHeaders = headers.filter(isSecondaryColumn);
     expect(hiddenHeaders.map((cell) => cell.textContent)).toEqual([
+      'Reported',
       'Method',
       'Dilution',
       'Created',
     ]);
-    expect(headers).toHaveLength(9);
+    expect(headers).toHaveLength(10);
 
     for (const row of rows.slice(1)) {
       const cells = Array.from(row.querySelectorAll('td'));
       const hiddenCells = cells
         .map((cell, index) => (isSecondaryColumn(cell) ? index : -1))
         .filter((index) => index >= 0);
-      expect(hiddenCells).toEqual([5, 6, 8]);
+      expect(hiddenCells).toEqual([5, 6, 7, 9]);
     }
+  });
+
+  it('shows the canonical value and unit beside the reported ones', async () => {
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [
+        {
+          ...results[0],
+          value_numeric: 1000,
+          unit_symbol: 'mg/L',
+          canonical_value_numeric: 1,
+          canonical_unit_symbol: 'g/L',
+        },
+      ],
+      total: 1,
+      truncated: false,
+    } as never);
+
+    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
+    const cells = Array.from(screen.getAllByRole('row')[1].querySelectorAll('td'));
+    expect(cells[3].textContent).toBe('1');
+    expect(cells[4].textContent).toBe('g/L');
+    expect(cells[5].textContent).toBe('1000 mg/L');
   });
 
   it('keeps the pagination controls on as many lines as they need', async () => {

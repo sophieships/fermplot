@@ -153,6 +153,9 @@ const assayResult = {
   metric_code: 'od_600',
   metric_display_name: 'Optical Density (600nm)',
   value_numeric: 4.2,
+  unit_symbol: '1',
+  canonical_value_numeric: 4.2,
+  canonical_unit_symbol: '1',
   quality: 'suspect',
 };
 
@@ -164,6 +167,7 @@ function runData(overrides: Record<string, unknown> = {}) {
     origin_kind: null,
     unified_time: [0, 6, 12],
     variables: variables.map((entry) => ({ ...entry })),
+    warnings: [],
     ...overrides,
   };
 }
@@ -338,6 +342,51 @@ describe('DataTab panel footnotes', () => {
     const panel = await screen.findByTestId('metric-panel');
     expect(panel).toHaveAttribute('data-metric', 'Optical Density (600nm)');
     expect(panel).toHaveAttribute('data-assays', '1');
+  });
+
+  it('keeps an unconvertible assay result off the panel and says so', async () => {
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [
+        {
+          ...assayResult,
+          unit_symbol: 'RPM',
+          canonical_value_numeric: null,
+          canonical_unit_symbol: null,
+        },
+      ],
+      total: 1,
+      truncated: false,
+    } as never);
+    renderTab();
+
+    const panel = await screen.findByTestId('metric-panel');
+    expect(panel).toHaveAttribute('data-assays', '0');
+    const notice = screen.getByTestId('unit-resolution-notice');
+    expect(notice).toHaveTextContent('od_600 (RPM)');
+    expect(notice).toHaveTextContent('1 results');
+  });
+
+  it('reports a column whose unit symbol matched no unit', async () => {
+    vi.mocked(runsAPI.getData).mockResolvedValue(
+      runData({
+        warnings: [
+          {
+            code: 'unit_unresolved',
+            message: '2 rows in 1 columns report a unit symbol that matches no unit',
+            count: 2,
+            detail: [
+              { column_name: 'Glucose (grams/L)', unit_symbol: 'grams/L', row_count: 2 },
+            ],
+          },
+        ],
+      }) as never
+    );
+    renderTab();
+
+    await screen.findByTestId('metric-panel');
+    expect(screen.getByTestId('unit-resolution-notice')).toHaveTextContent(
+      'Glucose (grams/L)'
+    );
   });
 });
 
