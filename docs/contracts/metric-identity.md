@@ -102,13 +102,9 @@ workspace ingestion path does not introduce a private `MeasurementType` family.
 
 ## Unit resolution amendment (2026-08-30)
 
-Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
-implementation tracked by `#634` and `#637`. This section states requirements
-that upcoming work must satisfy, **not** behavior the system delivers today: an
-unrecognized unit symbol currently falls back to the metric's default unit and
-the row stays `quality = 'good'`, and assay units are neither dimension-checked
-nor normalized. Until those issues close, nothing may cite this section as
-evidence of delivered behavior.
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation. The
+delivered behavior is described in the "Unit resolution delivery amendment
+(2026-09-04)" below; this section states the decisions it implements.
 
 It extends "Unit normalization" above. The existing decisions stay in force: one
 extended `Unit` model, no parallel conversion framework, offset-aware transforms,
@@ -148,6 +144,79 @@ contract.
 - Every converted row persists the original value, the original unit symbol as
   supplied, and the identity and version of the conversion rule applied, so a
   later correction to a rule can be located and reprocessed.
+
+## Unit resolution delivery amendment (2026-09-04)
+
+Delivered for `#634` and `#637` by revision `unit_resolution_20260904_01`. It
+states how the 2026-08-30 unit resolution amendment above is implemented; it
+changes none of those decisions.
+
+### The resolution service and its alias table
+
+`app/services/unit_resolution.py` is the one service. It takes the supplied
+symbol text and returns the state, the resolved `Unit`, and the text as supplied.
+Every write path that carries a unit calls it: time-series column mapping,
+operator mapping edits, assay CSV ingestion, and the manual assay-result API. No
+path keeps its own symbol dictionary.
+
+Matching is against `units.symbol` and the `unit_aliases` table, which pairs one
+alias text with one unit. A catalog symbol outranks an alias, so an alias cannot
+shadow a real unit. Two normalizations apply to the supplied text and to nothing
+else: surrounding whitespace is trimmed, and the micro sign U+00B5 is folded onto
+the Greek small letter mu U+03BC, so `µg/L` and `μg/L` are one symbol. Case is
+never folded: `mS` and `ms`, `Pa` and `pA`, `RPM` and `rpm` are different
+symbols, and a spelling that should match is added as an alias.
+
+### Where the state is persisted
+
+`metric_mappings.unit_resolution` and `measurements_normalized.unit_resolution`
+hold one of `absent`, `absent_default`, `resolved`, `explicit_unresolved`, under
+a database CHECK. `absent_default` is the recorded assumption that the metric's
+default unit was adopted because the source supplied no unit at all; the row also
+carries `norm_metadata.unit_assumption = "metric_default"`.
+`metric_mappings.unit_symbol_raw` keeps the header's unit text as supplied.
+
+An `explicit_unresolved` column keeps `unit_id` NULL on both the mapping and its
+normalized rows, keeps `original_unit_id` NULL, keeps the original value, and is
+`quality = 'suspect'`. It is not curated into `measurements`, so it never enters
+a canonical plot row. The normalize step counts such rows per column; the count
+reaches the reader as a `unit_unresolved` warning on `GET /runs/{id}/data` and as
+a job warning on `GET /ingestions/{job_id}`. A technician resolves the column
+through the metric-mapping API, which records `resolved` and the chosen unit.
+
+`original_unit_id` is the resolved source unit or NULL. It is never a substituted
+default.
+
+### Dimensional compatibility
+
+Two units are compatible exactly when their `base_unit` chains reach the same
+root, which is the condition under which the conversion service is defined.
+`Unit.unit_type` stays an informational label. Compatibility is checked before
+any conversion runs; an incompatible pair is refused, never converted and then
+flagged. A refused time-series row keeps its source unit and value and is
+`suspect`.
+
+A converted row records `norm_metadata.conversion_rule`, the ratios applied on
+both chains as text (`"°F[5/9,-160/9]>°C|°C"`), so a later correction to a unit's
+ratios can find the rows the old rule produced.
+
+### Assay dimensions and canonical values
+
+A `MeasurementType`'s canonical unit is its `default_unit_id`, and its dimension
+is that unit's root. On every assay write, a unit whose root differs from the
+canonical unit's root is refused with the row-scoped code
+`assay_unit_incompatible`, naming the row, analyte, unit, and canonical unit. The
+CSV path validates every parsed row before it writes a sample or a result, so a
+file with one bad row leaves the run untouched; the manual API returns 422 with
+the same code. A metric with no default unit accepts any unit and normalizes
+nothing.
+
+`assay_results.canonical_value_numeric` and `canonical_unit_id` hold the value in
+the analyte's canonical unit beside the reported `value_numeric` and `unit_id`,
+which are never overwritten. The assay read APIs return both. The chart overlay
+plots the canonical value; a result with no canonical value is excluded from the
+overlay and counted in a visible note rather than drawn on the curve's axis. No
+conversion happens in the frontend.
 
 ## Scientific series identity amendment (2026-08-30)
 

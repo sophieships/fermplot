@@ -214,3 +214,16 @@ measurements covers `(ingestion_job_id, measurement_type_id, ts_utc)` where
 `ts_utc IS NOT NULL`. Relative rows carry no instant and are outside it by
 design. Rows predating generation lineage carry a NULL `ingestion_job_id` and are
 outside it too, because NULLs are distinct in a unique index.
+
+## Unit resolution amendment (2026-09-04)
+
+A column header's parenthetical unit text is interpreted by one service, not by
+the parser: `docs/contracts/metric-identity.md`, "Unit resolution delivery
+amendment (2026-09-04)". A symbol that matches no unit and no alias is an
+`explicit_unresolved` column. Its rows are staged and normalized with the symbol
+intact, are never curated, and are reported as the `unit_unresolved` warning
+defined in `docs/contracts/run-data.md`. Unlike the duplicate-timestamp
+rejections above it is not a parse-time refusal of the file: the reading is real
+and only its unit is unknown, so the file is ingested and the column is held for
+operator resolution.
+

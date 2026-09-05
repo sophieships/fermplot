@@ -523,3 +523,16 @@ The count is therefore independent of the request: the metric, quality, and
 time-window filters and downsampling cannot hide a duplicate that the current
 view does not happen to return. The field is always present: a run with no
 duplicates returns an empty list.
+
+## Unresolved unit warning amendment (2026-09-04)
+
+`RunDataResponse.warnings` carries a second code, `unit_unresolved`, under the
+same one-entry-per-code rule. A column whose header supplied a unit symbol that
+matched no unit is normalized with the symbol intact and is never curated
+(`docs/contracts/metric-identity.md`, "Unit resolution delivery amendment
+(2026-09-04)"), so its readings are absent from the response and would otherwise
+be invisible. The entry's `count` is the number of such rows, and its `detail`
+names each column as `{column_name, unit_symbol, row_count}`. Like the duplicate
+entry it is read from the normalize summary of the completed job behind each data
+source's current generation, so it costs one small read and is independent of the
+request's filters.
