@@ -12,18 +12,19 @@ the ``unit_aliases`` table and its six seeded spellings, ``unit_resolution`` and
 ``assay_results``.
 
 No value is overwritten. A mapping's state is reconstructed from the header text
-``column_name`` still holds: the trailing parenthetical is written to
-``unit_symbol_raw`` and resolved against ``units.symbol`` and the aliases seeded above,
-under the resolution service's key rule (surrounding whitespace trimmed, the micro sign
-folded onto Greek mu, case never folded). A confirmed mapping that carries a unit keeps
-it and is ``resolved``: an operator's choice is a resolution, and ``unit_symbol_raw``
-still records the header text. Otherwise a symbol that resolves is ``resolved`` and keeps
-the unit the mapping already carries, or adopts the header's unit when it carries none; a
-symbol that resolves to nothing is ``explicit_unresolved`` and drops the unit, which is
-the #634 substitution; a header with no parenthetical is ``absent_default`` when the
-mapping carries a unit and ``absent`` when it does not. Resolving here rather than at
-the next reprocess is what makes ``unit_symbol_raw`` mean the same thing on every row,
-old and new: the header's unit text as supplied, NULL when the header supplied none.
+``column_name`` still holds: the first parenthetical, the one
+``CSVProcessor._extract_unit`` takes, is written to ``unit_symbol_raw`` and resolved
+against ``units.symbol`` and the aliases seeded above, under the resolution service's key
+rule (surrounding whitespace trimmed, the micro sign folded onto Greek mu, case never
+folded). A confirmed mapping that carries a unit keeps it and is ``resolved``: an
+operator's choice is a resolution, and ``unit_symbol_raw`` still records the header text.
+Otherwise a symbol that resolves is ``resolved`` and keeps the unit the mapping already
+carries, or adopts the header's unit when it carries none; a symbol that resolves to
+nothing is ``explicit_unresolved`` and drops the unit, which is the #634 substitution; a
+header with no parenthetical is ``absent_default`` when the mapping carries a unit and
+``absent`` when it does not. Resolving here rather than at the next reprocess is what
+makes ``unit_symbol_raw`` mean the same thing on every row, old and new: the header's
+unit text as supplied, NULL when the header supplied none.
 
 Every normalized row takes the state of the mapping that produced it, because the row's
 own columns cannot tell a converted row from a substituted one. Its value, ``unit_id``
@@ -92,10 +93,12 @@ END"""
 # exactly as it does in `app.services.unit_resolution.symbol_lookup_key`.
 _LOOKUP_KEY = "translate(btrim({expr}, E' \\t\\n\\r'), '\u00b5', '\u03bc')"
 
+# The header's first parenthetical, which is the one `CSVProcessor._extract_unit` takes,
+# matched against the catalog and the aliases under the resolution key rule.
 _HEADER_MATCH = """
 header AS (
     SELECT id,
-           substring(column_name from '\\(([^()]+)\\)\\s*$') AS symbol_raw
+           substring(column_name from '\\(([^)]+)\\)') AS symbol_raw
     FROM metric_mappings
 ),
 matched AS (

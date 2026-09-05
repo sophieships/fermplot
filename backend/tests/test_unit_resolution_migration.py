@@ -65,7 +65,10 @@ VALUES
     (uuid_generate_v4(), '{SOURCE}', 'OD 600', '{UNITLESS_METRIC}', NULL, 'exact', 100),
     (uuid_generate_v4(), '{SOURCE}', 'Glucose (probe A)', '{GLUCOSE}', '{GRAMS_PER_LITER}',
      'exact', 100),
-    (uuid_generate_v4(), '{SOURCE}', 'Temperature (°C)', NULL, NULL, 'exact', 100);
+    (uuid_generate_v4(), '{SOURCE}', 'Temperature (°C)', NULL, NULL, 'exact', 100),
+    -- Two parentheticals: the first is the one both the revision and `_extract_unit` read.
+    (uuid_generate_v4(), '{SOURCE}', 'Temperature (probe A) (°C)', NULL, NULL,
+     'exact', 100);
 
 -- A technician chose g/L for a header that resolves to nothing. The revision may not
 -- undo that choice: nothing a downgrade or a reprocess could do would restore it.
@@ -178,6 +181,9 @@ def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_databa
                 "Glucose (probe A)": ("explicit_unresolved", "probe A", None),
                 # Resolved through a seeded alias, in the same transaction that seeds it.
                 "Temperature (°C)": ("resolved", "°C", "C"),
+                # The first parenthetical, as `_extract_unit` reads it, not the trailing
+                # one, which would have resolved through the °C alias.
+                "Temperature (probe A) (°C)": ("explicit_unresolved", "probe A", None),
                 # A technician's confirmed choice survives a header that resolves to
                 # nothing; an operator's resolution is a resolution.
                 "Glucose confirmed (grams/L)": ("resolved", "grams/L", "g/L"),
