@@ -766,7 +766,7 @@ class IngestionPipeline:
                 raw, mapping, measurement_type, source_unit, target_unit
             )
         normalized_value = raw.value_numeric
-        normalized_unit_id = target_unit.id if target_unit is not None else mapping.unit_id
+        normalized_unit_id = target_unit.id if target_unit is not None else None
         norm_metadata: dict[str, Any] | None = resolve_error
         # Every adoption of the metric default is recorded, whichever absent state the
         # mapping holds: a row in a unit the source never named must say so.

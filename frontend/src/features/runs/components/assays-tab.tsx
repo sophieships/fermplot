@@ -65,7 +65,7 @@ function formatTimestamp(value: string | null | undefined): string {
 
 function displayValue(row: AssayRow): string {
   if (row.canonicalValue != null) return formatMeasurementValue(row.canonicalValue);
-  if (row.valueNumeric != null) return String(row.valueNumeric);
+  if (row.valueNumeric != null) return formatMeasurementValue(row.valueNumeric);
   if (row.valueText != null) return row.valueText;
   return '--';
 }
@@ -74,10 +74,15 @@ function displayUnit(row: AssayRow): string {
   return (row.canonicalValue != null ? row.canonicalUnit : row.unit) ?? '--';
 }
 
+function hasReportedProvenance(row: AssayRow): boolean {
+  return (
+    row.canonicalValue != null && row.valueNumeric != null && row.canonicalUnit !== row.unit
+  );
+}
+
 function reportedProvenance(row: AssayRow): string {
-  if (row.canonicalValue == null || row.valueNumeric == null) return '--';
-  if (row.canonicalUnit === row.unit) return '--';
-  return `${row.valueNumeric} ${row.unit ?? ''}`.trim();
+  if (!hasReportedProvenance(row)) return '--';
+  return `${formatMeasurementValue(row.valueNumeric)} ${row.unit ?? ''}`.trim();
 }
 
 function compareRows(a: AssayRow, b: AssayRow, key: SortKey): number {
@@ -191,6 +196,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
     return sortDir === 'asc' ? sorted : sorted.reverse();
   }, [results, samples, sortKey, sortDir]);
 
+  const showReported = useMemo(() => rows.some(hasReportedProvenance), [rows]);
   const tablePageCount = Math.max(1, Math.ceil(rows.length / TABLE_PAGE_SIZE));
   const displayedRows = useMemo(() => {
     const start = (tablePage - 1) * TABLE_PAGE_SIZE;
@@ -280,7 +286,9 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                     {sortableHeader('analyte', 'Analyte')}
                     {sortableHeader('value', 'Value')}
                     <TableHead>Unit</TableHead>
-                    <TableHead className={SECONDARY_COLUMN}>Reported</TableHead>
+                    {showReported && (
+                      <TableHead className={SECONDARY_COLUMN}>Reported</TableHead>
+                    )}
                     <TableHead className={SECONDARY_COLUMN}>Method</TableHead>
                     <TableHead className={SECONDARY_COLUMN}>Dilution</TableHead>
                     {sortableHeader('quality', 'Quality')}
@@ -295,9 +303,11 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                       <TableCell>{row.analyte}</TableCell>
                       <TableCell>{displayValue(row)}</TableCell>
                       <TableCell>{displayUnit(row)}</TableCell>
-                      <TableCell className={SECONDARY_COLUMN}>
-                        {reportedProvenance(row)}
-                      </TableCell>
+                      {showReported && (
+                        <TableCell className={SECONDARY_COLUMN}>
+                          {reportedProvenance(row)}
+                        </TableCell>
+                      )}
                       <TableCell className={SECONDARY_COLUMN}>{row.method ?? '--'}</TableCell>
                       <TableCell className={SECONDARY_COLUMN}>{row.dilution ?? '--'}</TableCell>
                       <TableCell>

@@ -87,9 +87,6 @@ END"""
 # exactly as it does in `app.services.unit_resolution.symbol_lookup_key`.
 _LOOKUP_KEY = "translate(btrim({expr}, E' \\t\\n\\r'), '\u00b5', '\u03bc')"
 
-# A header states its unit in a trailing parenthetical, and it is the only record of the
-# symbol a legacy mapping was given. Resolution runs against the catalog and the aliases
-# seeded above, in one transaction with them.
 _MAPPING_BACKFILL = """
 WITH header AS (
     SELECT id,

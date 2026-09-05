@@ -75,6 +75,8 @@ export function MetricHoverCard({
       {rows.map((row) => {
         const unit = showRowUnits ? formatUnitSymbol(row.unit) : null;
         const reportedUnit = formatUnitSymbol(row.reported?.unit);
+        // Rendered, not a `title`: the card follows the cursor, so a native tooltip on it
+        // never opens, and #637 asks for the reported value to be shown.
         const reportedLabel =
           row.reported && reportedUnit !== unit
             ? `reported ${formatMeasurementValue(row.reported.value)}${
@@ -117,7 +119,6 @@ export function MetricHoverCard({
             <span
               className="font-mono text-[13px] tabular-nums whitespace-nowrap"
               data-testid={`hover-row-value-${row.code}`}
-              title={reportedLabel ?? undefined}
             >
               {row.nearby && formatMeasurementValue(row.value)}
               {row.nearby && row.value !== null && (unit || differsFromCursor) && (
@@ -125,6 +126,9 @@ export function MetricHoverCard({
                   {unit ? ` ${unit}` : ''}
                   {differsFromCursor ? ` ${observationTime}` : ''}
                 </span>
+              )}
+              {row.nearby && row.value !== null && reportedLabel && (
+                <span className="text-xs text-muted-foreground"> ({reportedLabel})</span>
               )}
             </span>
             {quality ? (

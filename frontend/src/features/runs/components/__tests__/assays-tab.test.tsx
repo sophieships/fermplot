@@ -201,7 +201,7 @@ describe('AssaysTab', () => {
     const qualityCells = screen
       .getAllByRole('row')
       .slice(1)
-      .map((row) => Array.from(row.querySelectorAll('td'))[8]);
+      .map((row) => Array.from(row.querySelectorAll('td'))[7]);
     expect(qualityCells.map((cell) => cell.textContent)).toEqual(['✓Good', '!Suspect', '✕Bad']);
     for (const cell of qualityCells) {
       expect(cell.querySelector('[aria-hidden="true"]')).not.toBeNull();
@@ -217,20 +217,20 @@ describe('AssaysTab', () => {
     const rows = screen.getAllByRole('row');
     const headers = Array.from(rows[0].querySelectorAll('th'));
     const hiddenHeaders = headers.filter(isSecondaryColumn);
+    // No result here was converted, so the Reported column is not among them.
     expect(hiddenHeaders.map((cell) => cell.textContent)).toEqual([
-      'Reported',
       'Method',
       'Dilution',
       'Created',
     ]);
-    expect(headers).toHaveLength(10);
+    expect(headers).toHaveLength(9);
 
     for (const row of rows.slice(1)) {
       const cells = Array.from(row.querySelectorAll('td'));
       const hiddenCells = cells
         .map((cell, index) => (isSecondaryColumn(cell) ? index : -1))
         .filter((index) => index >= 0);
-      expect(hiddenCells).toEqual([5, 6, 7, 9]);
+      expect(hiddenCells).toEqual([5, 6, 8]);
     }
   });
 
@@ -257,6 +257,7 @@ describe('AssaysTab', () => {
     expect(cells[3].textContent).toBe('1');
     expect(cells[4].textContent).toBe('g/L');
     expect(cells[5].textContent).toBe('1000 mg/L');
+    expect(screen.getByRole('columnheader', { name: 'Reported' })).toBeInTheDocument();
   });
 
   it('keeps the pagination controls on as many lines as they need', async () => {

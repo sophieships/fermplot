@@ -45,7 +45,7 @@ describe('canonical value provenance', () => {
     const value = screen.getByTestId('hover-row-value-glucose');
     expect(value).toHaveTextContent('1');
     expect(value).toHaveTextContent('g/L');
-    expect(value).toHaveAttribute('title', 'reported 1000 mg/L');
+    expect(value).toHaveTextContent('(reported 1000 mg/L)');
   });
 
   it('omits the reported label when nothing was converted', () => {
@@ -59,7 +59,7 @@ describe('canonical value provenance', () => {
       />
     );
 
-    expect(screen.getByTestId('hover-row-value-glucose')).not.toHaveAttribute('title');
+    expect(screen.getByTestId('hover-row-value-glucose')).not.toHaveTextContent('reported');
   });
 
   it('gives the table sheet a Reported column only when a unit changed', () => {
