@@ -153,7 +153,8 @@ def test_the_scan_finds_the_codes_the_pipeline_is_known_to_raise():
     declared = _declared_codes()
     assert {
         "assay_csv_invalid",
-        "assay_reprocess_unsupported",
+        "assay_duplicate_result",
+        "assay_sample_metadata_conflict",
         "assay_unit_incompatible",
         "attempt_lease_expired",
         "curation_failed",

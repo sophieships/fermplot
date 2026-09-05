@@ -64,7 +64,6 @@ from app.services.audit import (
     warn_if_audit_not_staged,
 )
 from app.services.audit_context import AuditContext
-from app.services.source_kinds import refuse_assay_reprocess
 from app.services.upload_storage import (
     build_durable_upload_path,
     resolve_upload_path as resolve_stored_upload_path,
@@ -683,6 +682,12 @@ def upload_file(
                 interpretation.fingerprint,
             )
 
+        if existing_duplicate is not None and existing_duplicate.source_kind != file_kind:
+            raise HTTPException(status_code=409, detail={
+                "code": "source_kind_conflict",
+                "message": "An existing source cannot be reinterpreted as another kind.",
+            })
+
         if existing_duplicate is not None and not force_reprocess:
             active_job = _active_ingestion_job(db, existing_duplicate.id)
             if active_job is not None:
@@ -711,8 +716,6 @@ def upload_file(
             )
 
         if existing_duplicate is not None and force_reprocess:
-            # Before any job or upload state: reprocess cannot run an assay source (#644).
-            refuse_assay_reprocess(existing_duplicate)
             existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
             logger.info(
                 "Force reprocessing duplicate upload for run %s; "

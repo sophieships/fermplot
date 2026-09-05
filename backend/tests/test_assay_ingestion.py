@@ -185,6 +185,7 @@ def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch):
     )
 
     pipeline = IngestionPipeline(MagicMock())
+    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
@@ -225,6 +226,7 @@ def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch):
         for code in ("glucose", "lactate", "ethanol")
     }
     pipeline = IngestionPipeline(MagicMock())
+    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
@@ -264,6 +266,7 @@ def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch):
         id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
     )
     pipeline = IngestionPipeline(MagicMock())
+    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
@@ -292,6 +295,7 @@ def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch):
         id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
     )
     pipeline = IngestionPipeline(MagicMock())
+    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
@@ -315,6 +319,7 @@ def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch):
     )
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
     pipeline = IngestionPipeline(MagicMock())
+    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(pipeline, "_resolve_assay_lookups", lambda rows: ({}, UnitResolver([unit])))
     _fake_creators(monkeypatch)
 
@@ -336,6 +341,7 @@ def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch):
         id=uuid4(), code="glucose", current_version=1, default_unit_id=None
     )
     pipeline = IngestionPipeline(MagicMock())
+    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(
         pipeline, "_resolve_assay_lookups", lambda rows: ({"glucose": glucose}, UnitResolver([]))
     )
@@ -354,6 +360,7 @@ def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch):
 def test_step_assay_ingest_invalid_csv_fails_job(monkeypatch):
     path = _write_csv("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
     pipeline = IngestionPipeline(MagicMock())
+    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     _fake_creators(monkeypatch)
 
     job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
@@ -375,6 +382,7 @@ def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch):
         id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
     )
     pipeline = IngestionPipeline(MagicMock())
+    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
@@ -426,6 +434,7 @@ def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch):
         encoding="utf-8",
     )
     pipeline = IngestionPipeline(MagicMock())
+    pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     _fake_creators(monkeypatch)
     job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
     ctx = AuditContext(actor_name="worker", source="worker")

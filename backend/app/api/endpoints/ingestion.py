@@ -34,7 +34,6 @@ from app.schemas.ingestion import (
     RunIngestionHistoryResponse,
 )
 from app.services.ingestion_failure_messages import safe_failure_message
-from app.services.source_kinds import refuse_assay_reprocess
 from app.workers.failure_envelope import PRIVATE_CONTEXT_KEYS
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from app.workers.retry_policy import policy_for
@@ -453,7 +452,6 @@ def reprocess_data_source(
     if data_source is None:
         raise workspace_not_found(f"DataSource {data_source_id} not found")
     # Before the active-job check: an assay source is refused whatever its queue state (#644).
-    refuse_assay_reprocess(data_source)
     workspace_id = getattr(data_source, "workspace_id", LEGACY_QUARANTINE_ID)
     run = db.get(Run, data_source.run_id)
     if run is None:

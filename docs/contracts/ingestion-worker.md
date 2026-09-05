@@ -602,3 +602,44 @@ the envelope rather than recording its absence: after the kill and the reaper's
 requeue, the retry dead-letters permanently carrying `source_file_missing`, the
 failing step `intake`, the pipeline's message, and no server path, and the upload
 reads `failed` with that code on its metadata.
+
+## Stable assay generations amendment (2026-09-05)
+
+This supersedes the temporary assay-reprocess refusal above. Direct and forced
+reprocess dispatch using the immutable persisted source kind and parse the retained
+assay bytes with the stored interpretation. The database rejects any change to
+`data_sources.source_kind`.
+
+A sample is a stable physical identity unique within its run by `sample_code`.
+`sample_imports` associates that identity with each source generation; the old
+sample source/job fields retain historical first-import provenance only. Migration
+preserves all existing sample and result identifiers and backfills associations.
+Ingestion serializes sample resolution on the run, fills compatible absent metadata
+with an audit event, and rejects conflicting name, time, timestamp, or phase with
+`assay_sample_metadata_conflict`, identifying the row and existing source IDs.
+Manual sample metadata is identified as manual when no import source exists.
+
+Generation reset and canonical replacement delete generation-owned assay results
+and import associations, never physical samples. A failed attempt leaves the prior
+generation, sample metadata, manual results and other sources unchanged. Successful
+replacement uses current catalog unit conversion, supersedes prior source jobs and
+publishes exactly one run revision in the worker's scientific transaction.
+
+An assay generation supports exactly one result per sample/analyte. Exact duplicates
+and rows differing in method, preparation or dilution are rejected before writes
+with `assay_duplicate_result` and both physical CSV row numbers. These fields do not
+create replicate identities. The database unique key remains the final safeguard.
+
+## Assay crash-proof coverage amendment (2026-09-05)
+
+The production worker fault suite now drives assay CSVs through initial ingestion
+and reprocess and interrupts them after sample association staging, assay staging,
+completion/audit staging, terminal result/revision staging, fenced terminal state, and (for reprocess)
+canonical replacement. Every barrier is exercised with SIGKILL and with
+`pg_terminate_backend` on the scientific connection. Separate readers verify that
+only the prior canonical generation is visible; retry verifies stable sample IDs,
+exact result/association counts, unique audit event keys and one revision increment.
+The previous statement excluding all assay and connection-termination coverage is
+superseded by this matrix. Separate assay initial/reprocess tests SIGKILL the worker after its scientific
+commit and before acknowledgement, proving that completed work is neither reaped
+nor published again.

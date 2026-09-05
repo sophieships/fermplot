@@ -42,6 +42,7 @@ from app.models.domain import (
     MetricMapping,
     Run,
     Sample,
+    SampleImport,
     TargetType,
     Unit,
     UnitResolutionState,
@@ -50,6 +51,7 @@ from app.models.domain import (
 from app.services.assay_csv import (
     AssayCSVError,
     ParsedAssayRow,
+    ResolvedSampleMetadata,
     parse_assay_csv,
     resolve_sample_metadata,
     summarize_assay_csv,
@@ -63,7 +65,7 @@ from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import publish_run_time_frame
 from app.services.sample_writes import create_assay_result, create_sample
-from app.services.source_kinds import AssayReprocessUnsupportedError, is_assay_source
+from app.services.source_kinds import is_assay_source
 from app.services.unit_conversion import (
     NonFiniteValueError,
     conversion_rule_identity,
@@ -228,6 +230,7 @@ class IngestionPipeline:
         ctx: AuditContext | None = None,
         job: IngestionJob | None = None,
         workspace_id: str | UUID | None = None,
+        replace: bool = False,
     ) -> IngestionJob:
         """Ingest an assay-shaped CSV into Sample and AssayResult rows; return the finished job."""
         data_source = self._db.get(DataSource, data_source_id)
@@ -242,7 +245,7 @@ class IngestionPipeline:
         ctx = ctx or AuditContext(actor_name=actor, source="system")
         self._db.flush()
 
-        short_circuit = self._short_circuit_completed_job(
+        short_circuit = None if replace else self._short_circuit_completed_job(
             job, data_source, data_source_id, ctx, actor
         )
         if short_circuit is not None:
@@ -270,6 +273,8 @@ class IngestionPipeline:
                 interpretation=interpretation,
                 expected_checksum=data_source.checksum,
             )
+            if replace:
+                self._replace_canonical_generation(job, data_source)
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             job.status = "failed"
@@ -607,7 +612,7 @@ class IngestionPipeline:
         self._db.query(AssayResult).filter(
             AssayResult.ingestion_job_id == job.id
         ).delete(synchronize_session=False)
-        self._db.query(Sample).filter(Sample.ingestion_job_id == job.id).delete(
+        self._db.query(SampleImport).filter(SampleImport.ingestion_job_id == job.id).delete(
             synchronize_session=False
         )
         self._db.query(Measurement).filter(
@@ -1516,6 +1521,7 @@ class IngestionPipeline:
                 str(exc), code=exc.code, context=exc.context
             ) from exc
 
+        self._db.query(Run).filter(Run.id == run_id).with_for_update().one()
         samples_by_code: dict[str, Sample] = {}
         result_count = 0
         for row in rows:
@@ -1553,27 +1559,34 @@ class IngestionPipeline:
             sample = samples_by_code.get(row.sample_code)
             if sample is None:
                 sample_metadata = sample_metadata_by_code[row.sample_code]
-                sample = create_sample(
-                    self._db,
-                    ctx=ctx,
-                    workspace_id=workspace_id,
-                    run_id=run_id,
-                    sample_code=row.sample_code,
-                    sample_name=sample_metadata.sample_name,
-                    sample_time_hours=sample_metadata.sample_time_hours,
-                    sample_ts_utc=sample_metadata.sample_ts_utc,
-                    sample_ts_raw=sample_metadata.sample_ts_raw,
-                    timezone=sample_metadata.timestamp_timezone,
-                    time_source="export",
-                    source_type="csv_upload",
-                    phase_label=sample_metadata.phase_label,
-                    data_source_id=data_source_id,
-                    ingestion_job_id=job.id,
-                    audit_idempotency_key=self._worker_event_key(
-                        job, f"sample:{row.sample_code}"
-                    ),
-                    operation="assay_ingest_sample",
-                )
+                sample = self._db.query(Sample).filter(
+                    Sample.run_id == run_id, Sample.sample_code == row.sample_code
+                ).one_or_none()
+                if sample is not None:
+                    self._reconcile_assay_sample(
+                        sample, sample_metadata, row.row_number, data_source_id, job, ctx
+                    )
+                else:
+                    sample = create_sample(
+                        self._db,
+                        ctx=ctx,
+                        workspace_id=workspace_id,
+                        run_id=run_id,
+                        sample_code=row.sample_code,
+                        sample_name=sample_metadata.sample_name,
+                        sample_time_hours=sample_metadata.sample_time_hours,
+                        sample_ts_utc=sample_metadata.sample_ts_utc,
+                        sample_ts_raw=sample_metadata.sample_ts_raw,
+                        timezone=sample_metadata.timestamp_timezone,
+                        time_source="export",
+                        source_type="csv_upload",
+                        phase_label=sample_metadata.phase_label,
+                        audit_idempotency_key=self._worker_event_key(
+                            job, f"sample:{row.sample_code}"
+                        ),
+                        operation="assay_ingest_sample",
+                    )
+                self._stage_sample_import(sample, job, data_source_id)
                 samples_by_code[row.sample_code] = sample
 
             result_metadata = (
@@ -1615,6 +1628,58 @@ class IngestionPipeline:
                 "source_checksum": parsed.checksum,
             },
         )
+
+    def _stage_sample_import(
+        self, sample: Sample, job: IngestionJob, data_source_id: str
+    ) -> None:
+        """Persist the association without transferring ownership of the physical sample."""
+        self._db.add(SampleImport(
+            sample_id=sample.id, data_source_id=data_source_id, ingestion_job_id=job.id,
+        ))
+        self._db.flush()
+
+    def _reconcile_assay_sample(
+        self, sample: Sample, metadata: ResolvedSampleMetadata, row_number: int,
+        data_source_id: str, job: IngestionJob, ctx: AuditContext,
+    ) -> None:
+        """Fill absent sample metadata and reject conflicting physical identities."""
+        fields = ("sample_name", "sample_time_hours", "sample_ts_utc", "phase_label")
+        snapshot_fields = (*fields, "sample_ts_raw", "timezone")
+        before = {field: getattr(sample, field) for field in snapshot_fields}
+        for field in fields:
+            incoming = getattr(metadata, field)
+            existing = getattr(sample, field)
+            if incoming is None:
+                continue
+            if existing is not None and existing != incoming:
+                sources = [str(value) for value, in self._db.query(
+                    SampleImport.data_source_id
+                ).filter(SampleImport.sample_id == sample.id).distinct().all()]
+                if sample.data_source_id is not None:
+                    sources.append(str(sample.data_source_id))
+                raise AssayRowResolutionError(
+                    f"Row {row_number}: sample {sample.sample_code!r} has conflicting "
+                    f"{field} from source {data_source_id}; existing sources: "
+                    f"{', '.join(sorted(set(sources))) or 'manual'}",
+                    code="assay_sample_metadata_conflict",
+                    context={"row": row_number, "sample_code": sample.sample_code,
+                             "field": field, "data_source_id": str(data_source_id),
+                             "existing_source_ids": sorted(set(sources))},
+                )
+            if existing is None:
+                setattr(sample, field, incoming)
+        if sample.sample_ts_raw is None:
+            sample.sample_ts_raw = metadata.sample_ts_raw
+        if sample.timezone is None:
+            sample.timezone = metadata.timestamp_timezone
+        after = {field: getattr(sample, field) for field in snapshot_fields}
+        if before != after:
+            log_event(
+                self._db, ctx=ctx, action=AuditAction.UPDATE, target_type=TargetType.SAMPLE,
+                target_id=str(sample.id), before=before, after=after,
+                workspace_id=self._job_workspace_id(job),
+                idempotency_key=self._worker_event_key(job, f"sample_metadata:{sample.id}"),
+            )
 
     def _resolve_assay_lookups(
         self,
@@ -1665,18 +1730,22 @@ class IngestionPipeline:
         job: IngestionJob | None = None,
         workspace_id: str | UUID | None = None,
     ) -> IngestionJob:
-        """Re-run the pipeline for a data source as a new generation, keeping confirmed mappings.
-
-        Raises:
-            AssayReprocessUnsupportedError: When the source holds assay results;
-                the time-series pipeline would supersede the generation that
-                owns the samples and results (#644).
-        """
+        """Re-run the source's persisted pipeline as an atomic replacement generation."""
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
         if is_assay_source(data_source):
-            raise AssayReprocessUnsupportedError(str(data_source_id))
+            return self.run_assay(
+                file_path=self._resolve_file_path_for_data_source(data_source),
+                data_source_id=data_source_id,
+                run_id=str(data_source.run_id),
+                timezone=stored_interpretation(data_source).timezone,
+                actor=actor,
+                ctx=ctx,
+                job=job,
+                workspace_id=workspace_id,
+                replace=True,
+            )
         ctx = ctx or AuditContext(actor_name=actor, source="system")
 
         file_path = self._resolve_file_path_for_data_source(data_source)
@@ -1840,6 +1909,14 @@ class IngestionPipeline:
         data_source: DataSource,
     ) -> None:
         """Replace older source generations only after the new one is complete."""
+        self._db.query(AssayResult).filter(
+            AssayResult.data_source_id == data_source.id,
+            AssayResult.ingestion_job_id != job.id,
+        ).delete(synchronize_session=False)
+        self._db.query(SampleImport).filter(
+            SampleImport.data_source_id == data_source.id,
+            SampleImport.ingestion_job_id != job.id,
+        ).delete(synchronize_session=False)
         previous_job_ids = [
             row[0]
             for row in self._db.query(IngestionJob.id)

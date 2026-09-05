@@ -85,6 +85,8 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "unknown_unit": NEEDS_OPERATOR_ACTION,
     # A deployment carrying the stored parser profile lets the same job succeed.
     "source_interpretation_unsupported": NEEDS_OPERATOR_ACTION,
+    "assay_duplicate_result": MALFORMED_INPUT,
+    "assay_sample_metadata_conflict": NEEDS_OPERATOR_ACTION,
     "assay_csv_invalid": MALFORMED_INPUT,
     "assay_csv_encoding_invalid": MALFORMED_INPUT,
     "assay_header_duplicate": MALFORMED_INPUT,
@@ -103,7 +105,6 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     # A remap's own reprocess failed; the cause underneath may be transient.
     "remap_metric_reprocess_failed": TRANSIENT,
     # Every attempt reads the same immutable payload, so a refusal refuses again.
-    "assay_reprocess_unsupported": MALFORMED_INPUT,
     "curation_failed": MALFORMED_INPUT,
     "invalid_worker_payload": MALFORMED_INPUT,
     UNCLASSIFIED_FAILURE_CODE: DEFAULT_POLICY,

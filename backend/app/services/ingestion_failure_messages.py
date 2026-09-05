@@ -21,13 +21,11 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "assay_csv_invalid": "The assay file could not be processed.",
         "assay_header_duplicate": "The assay file repeats a column heading.",
         "assay_header_empty": "The assay file has a blank column heading.",
-        "assay_reprocess_unsupported": (
-            "Assay sources cannot be reprocessed; upload the file again to replace "
-            "its results."
-        ),
         "assay_source_checksum_mismatch": (
             "The retained source file no longer matches the uploaded file."
         ),
+        "assay_duplicate_result": "The file repeats a result for one sample and analyte.",
+        "assay_sample_metadata_conflict": "A sample conflicts with existing source metadata.",
         "assay_source_read_failed": "The retained source file could not be read.",
         "attempt_lease_expired": "The worker running this ingestion stopped.",
         "csv_parse_invalid": "The file could not be read as CSV.",
@@ -90,4 +88,18 @@ def safe_failure_message(code: str | None, detail: Mapping[str, object]) -> str:
     """Return the public cause for one stable failure code and its safe context."""
     if code == "assay_unit_incompatible":
         return _assay_unit_incompatible_message(detail)
+    if code == "assay_duplicate_result" and detail.get("previous_row") is not None:
+        return (
+            f"Rows {detail.get('previous_row')} and {detail.get('row')} repeat "
+            f"{detail.get('analyte')} for sample {detail.get('sample_code')}. "
+            "Only one result per sample/analyte is supported, including different methods."
+        )
+    if code == "assay_sample_metadata_conflict" and detail.get("row") is not None:
+        sources = detail.get("existing_source_ids") or ["manual metadata"]
+        return (
+            f"Row {detail.get('row')}: sample {detail.get('sample_code')} conflicts on "
+            f"{detail.get('field')} between source {detail.get('data_source_id')} "
+            f"and {', '.join(str(source) for source in sources)}. "
+            "Reconcile the sample metadata before retrying."
+        )
     return SAFE_FAILURE_MESSAGES.get(code or "", GENERIC_FAILURE_MESSAGE)
