@@ -224,3 +224,26 @@ def test_backoff_is_exponential_and_capped():
     policy = DEFAULT_POLICY
     assert [policy.backoff_seconds(attempt) for attempt in (1, 2, 3, 4)] == [1, 2, 4, 8]
     assert policy.backoff_seconds(64) == MAX_BACKOFF_SECONDS
+
+
+def test_a_dimension_refusal_names_the_row_it_came_from():
+    message = safe_failure_message(
+        "assay_unit_incompatible",
+        {"row": 4, "analyte": "glucose", "unit": "cm", "canonical_unit": "g/L"},
+    )
+
+    assert message == (
+        "Row 4 reports glucose in cm, which cannot be converted to g/L. "
+        "Correct the unit and upload the file again."
+    )
+
+
+@pytest.mark.parametrize("missing", ["row", "analyte", "unit", "canonical_unit"])
+def test_a_dimension_refusal_missing_one_field_still_says_what_happened(missing: str):
+    detail = {"row": 4, "analyte": "glucose", "unit": "cm", "canonical_unit": "g/L"}
+    del detail[missing]
+
+    message = safe_failure_message("assay_unit_incompatible", detail)
+
+    assert message == "A row reports a unit that cannot be converted to its analyte's unit."
+    assert message != GENERIC_FAILURE_MESSAGE
