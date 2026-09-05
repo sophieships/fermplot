@@ -129,7 +129,7 @@ def _compare(client: TestClient, run_ids: list[str], **overrides):
 
 
 def _curves(payload: dict) -> str:
-    """Series JSON without the identifiers and instants a calendar shift is allowed to move."""
+    """Series JSON with `run_id` and each point's `ts_utc` dropped."""
     curves = []
     for series in payload["series"]:
         curve = {key: value for key, value in series.items() if key != "run_id"}
@@ -143,6 +143,17 @@ def _curves(payload: dict) -> str:
 
 def _missing(payload: dict) -> list[tuple[str, str]]:
     return [(entry["run_id"], entry["reason"]) for entry in payload["missing_series"]]
+
+
+def _missing_roles(cohort: Cohort, payload: dict) -> list[tuple[str, str]]:
+    """Exclusions as (role, reason) pairs, so two separately seeded cohorts compare."""
+    roles = {
+        cohort.anchored: "anchored",
+        cohort.no_anchor: "no_anchor",
+        cohort.partial: "partial",
+        cohort.projected: "projected",
+    }
+    return [(roles[entry["run_id"]], entry["reason"]) for entry in payload["missing_series"]]
 
 
 @pytest.fixture
@@ -161,17 +172,28 @@ def test_shifting_the_whole_calendar_leaves_event_relative_curves_identical(
     shifted = _seed_cohort(guarded_database.database_url, CALENDAR_SHIFT)
 
     with TestClient(app) as client:
-        base_response = _compare(client, [base.anchored, base.projected])
-        shifted_response = _compare(client, [shifted.anchored, shifted.projected])
+        base_response = _compare(
+            client, [base.anchored, base.no_anchor, base.partial, base.projected]
+        )
+        shifted_response = _compare(
+            client, [shifted.anchored, shifted.no_anchor, shifted.partial, shifted.projected]
+        )
 
     assert base_response.status_code == 200, base_response.text
     assert shifted_response.status_code == 200, shifted_response.text
     base_body = base_response.json()
+    shifted_body = shifted_response.json()
     assert [series["frame"] for series in base_body["series"]] == [
         "anchor_relative",
         "anchor_relative",
     ]
-    assert _curves(base_body) == _curves(shifted_response.json())
+    assert _curves(base_body) == _curves(shifted_body)
+    # The exclusions are part of the invariant: a shifted calendar drops the same runs, in order.
+    assert _missing_roles(base, base_body) == _missing_roles(shifted, shifted_body)
+    assert _missing_roles(base, base_body) == [
+        ("no_anchor", "missing_anchor"),
+        ("partial", "missing_absolute_timestamps"),
+    ]
 
 
 @pytest.mark.integration
