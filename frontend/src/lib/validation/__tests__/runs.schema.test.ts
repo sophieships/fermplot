@@ -115,6 +115,7 @@ const baseComparisonResponse = {
       downsampled: false,
       median_interval_hours: 2,
       gap_after: [false, false],
+      frame: 'run_relative',
     },
     {
       run_id: runBId,
@@ -133,6 +134,7 @@ const baseComparisonResponse = {
       downsampled: false,
       median_interval_hours: null,
       gap_after: [false],
+      frame: 'run_relative',
     },
   ],
   missing_series: [
@@ -539,6 +541,43 @@ describe('RunComparisonResponseSchema', () => {
         ],
       })
     ).toThrow(/sorted by time_hours/);
+  });
+
+  it('rejects an anchor-relative series that names no anchor event', () => {
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        series: [
+          {
+            ...baseComparisonResponse.series[0],
+            frame: 'anchor_relative',
+          },
+        ],
+      })
+    ).toThrow(/anchor event/);
+  });
+
+  it('parses the exclusion reasons of a series dropped from the aligned result', () => {
+    const parsed = RunComparisonResponseSchema.parse({
+      ...baseComparisonResponse,
+      series: [
+        {
+          ...baseComparisonResponse.series[0],
+          frame: 'anchor_relative',
+          anchor_event_type: 'inoculation',
+        },
+      ],
+      missing_series: [
+        { run_id: runBId, variable_name: 'OD600', reason: 'missing_anchor' },
+        { run_id: runBId, variable_name: 'pH', reason: 'missing_absolute_timestamps' },
+      ],
+    });
+
+    expect(parsed.series[0].anchor_event_type).toBe('inoculation');
+    expect(parsed.missing_series.map((entry) => entry.reason)).toEqual([
+      'missing_anchor',
+      'missing_absolute_timestamps',
+    ]);
   });
 
   it('rejects series that reference absent runs or metrics', () => {
