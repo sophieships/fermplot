@@ -329,6 +329,8 @@ def _build_mapping_response(
         original_column=mapping.column_name,
         current_metric=_metric_summary(metric) if metric is not None else None,
         unit=_unit_summary(units_by_id.get(mapping.unit_id)),
+        unit_resolution=UnitResolutionState(mapping.unit_resolution),
+        unit_symbol_raw=mapping.unit_symbol_raw,
         resolution_method=mapping.resolution_method,
         confidence=mapping.confidence,
         candidates=_candidate_summaries(mapping, candidate_metrics_by_code),
@@ -515,6 +517,20 @@ def list_data_source_metric_mappings(
     )
 
 
+def _adopt_operator_unit(mapping: MetricMapping, unit: Unit) -> bool:
+    """Record an operator's chosen unit on a mapping, and say whether anything changed.
+
+    The state is rewritten even when the unit is the one already assumed, so confirming
+    an `absent_default` guess stops the rows claiming a metric-default assumption.
+    """
+    resolved = UnitResolutionState.RESOLVED.value
+    if mapping.unit_id == unit.id and mapping.unit_resolution == resolved:
+        return False
+    mapping.unit_id = unit.id
+    mapping.unit_resolution = resolved
+    return True
+
+
 @router.patch(
     "/metric-mappings/{mapping_id}",
     response_model=MetricMappingRead,
@@ -564,11 +580,9 @@ def update_metric_mapping(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Unit {payload.unit_id} not found",
             )
-        if mapping.unit_id != unit.id:
-            mapping.unit_id = unit.id
-            mapping.unit_resolution = UnitResolutionState.RESOLVED.value
-            changed = True
-            identity_changed = True
+        unit_changed = _adopt_operator_unit(mapping, unit)
+        changed = changed or unit_changed
+        identity_changed = identity_changed or unit_changed
     elif payload.unit_symbol is not None:
         unit = load_unit_resolver(db).resolve(payload.unit_symbol).unit
         if unit is None:
@@ -576,11 +590,9 @@ def update_metric_mapping(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Unit '{payload.unit_symbol}' not found",
             )
-        if mapping.unit_id != unit.id:
-            mapping.unit_id = unit.id
-            mapping.unit_resolution = UnitResolutionState.RESOLVED.value
-            changed = True
-            identity_changed = True
+        unit_changed = _adopt_operator_unit(mapping, unit)
+        changed = changed or unit_changed
+        identity_changed = identity_changed or unit_changed
     elif payload.clear_unit and mapping.unit_id is not None:
         mapping.unit_id = None
         mapping.unit_resolution = UnitResolutionState.ABSENT.value

@@ -21,6 +21,7 @@ from app.models.domain import (
     MetricMapping,
     TargetType,
     Unit,
+    UnitResolutionState,
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
@@ -49,6 +50,7 @@ from app.services.curation_errors import (
     RemapMetricError,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.unit_resolution import load_unit_resolver
 
 
 @dataclass(frozen=True)
@@ -388,7 +390,7 @@ class RemapHandler:
                 raise CurationNotFoundError("Unit", str(unit_id))
             return unit
         if unit_symbol is not None:
-            unit = self._db.query(Unit).filter(Unit.symbol == unit_symbol).first()
+            unit = load_unit_resolver(self._db).resolve(unit_symbol).unit
             if unit is None:
                 raise CurationNotFoundError("Unit", repr(unit_symbol))
             return unit
@@ -413,10 +415,14 @@ class RemapHandler:
         confirm_mapping: bool,
     ) -> None:
         mapping.measurement_type_id = target_metric.id
+        # The state describes the mapping's current unit, so it moves with it; leaving it
+        # behind would let a row claim a unit the mapping no longer carries.
         if clear_unit:
             mapping.unit_id = None
+            mapping.unit_resolution = UnitResolutionState.ABSENT.value
         elif target_unit is not None:
             mapping.unit_id = target_unit.id
+            mapping.unit_resolution = UnitResolutionState.RESOLVED.value
         mapping.resolution_method = "manual"
         mapping.confidence = 100.0
         mapping.candidates_json = []
