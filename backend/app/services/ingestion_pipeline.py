@@ -1523,6 +1523,7 @@ class IngestionPipeline:
 
         self._db.query(Run).filter(Run.id == run_id).with_for_update().one()
         samples_by_code: dict[str, Sample] = {}
+        samples_created = 0
         result_count = 0
         for row in rows:
             metric = metrics_by_code.get(row.analyte)
@@ -1586,6 +1587,7 @@ class IngestionPipeline:
                         ),
                         operation="assay_ingest_sample",
                     )
+                    samples_created += 1
                 self._stage_sample_import(sample, job, data_source_id)
                 samples_by_code[row.sample_code] = sample
 
@@ -1622,7 +1624,7 @@ class IngestionPipeline:
             t0,
             {
                 "rows_parsed": len(rows),
-                "samples_created": len(samples_by_code),
+                "samples_created": samples_created,
                 "assay_results_created": result_count,
                 "original_columns": summary["original_columns"],
                 "source_checksum": parsed.checksum,

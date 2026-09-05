@@ -92,6 +92,10 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
         IngestionWorker(db, heartbeat_session_factory=None).run_once()
     with SessionLocal() as db:
         assert db.get(IngestionJob, first_job).status == "superseded"
+        current_job = db.query(IngestionJob).filter(
+            IngestionJob.data_source_id == source_id, IngestionJob.status == "completed"
+        ).one()
+        assert current_job.step_details["assay_ingest"]["samples_created"] == 0
         assert db.get(Run, run_id).data_revision == revision + 1
         assert {sample.id for sample in db.query(Sample).filter(Sample.run_id == run_id)} == samples
         results = db.query(AssayResult).filter(AssayResult.run_id == run_id).all()
