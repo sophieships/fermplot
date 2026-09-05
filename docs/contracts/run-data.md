@@ -530,9 +530,13 @@ It covers `GET /api/runs/{run_id}/data` and `POST /api/runs/compare`.
 
 Both endpoints apply `("good", "suspect")` when the caller names no quality set.
 That set is `DEFAULT_QUALITY_FILTER` in `backend/app/core/quality.py`, the same
-constant the analysis path applies, so a point excluded from a computed µmax is
-no longer drawn on the chart above it. A caller that names a set containing
-`bad` is asking for the diagnostic read; no other behavior changes with it.
+constant a default analysis run applies, so a point a default analysis excludes
+is not drawn on the default chart. An analysis run that names its own set is
+unaffected; `AnalysisRun.quality_filter` records what it used.
+
+A caller that names a set containing `bad` is asking for the diagnostic read; no
+other behavior changes with it. An empty set is a malformed request on both
+endpoints — `422`, never "every quality" and never a fallback to the default.
 
 `RunDataResponse.quality_filter` is the applied set in canonical vocabulary
 order, so a client tells a default read from a diagnostic one without
@@ -576,15 +580,22 @@ from nor written into a default read's entry.
 | Retained selector | `backend/app/services/retained_measurements.py` (`_domain_filters`) | Applies the quality predicate in the base CTE, before counts, bucketing and extrema. |
 | Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | `qualities` pairs with `times`, `quality_filter` is non-empty, and no returned point carries a quality outside it. |
 | Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | Requires both fields and re-checks the `qualities` length on arrival. |
-| Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | Labels a diagnostic read and drives one selection into the chart, hover card and table sheet. |
+| Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | Labels a diagnostic read and drives one selection into the panel chart, hover card and table sheet. |
 
-### Known gap
+### Known gaps
 
 The run-summary sparkline and its min/max/mean/last aggregates
-(`_summary_sparklines` and `_summary_aggregates` in
+(`_summary_sparklines` and `_summary_metric_aggregates` in
 `backend/app/api/endpoints/runs.py`) still read every quality. They are outside
 this amendment; a `bad` outlier can still shape a run-list sparkline and its
 headline numbers.
+
+The run-detail overlay layout (`RunOverlayChart`) draws one shared axis and
+marks no point, so it cannot distinguish `suspect` from `good`. It therefore
+draws a default read's `suspect` points as ordinary data, which the 2026-08-30
+policy above says a surface that cannot distinguish should exclude. The
+diagnostic read is refused in that layout rather than drawing `bad` unmarked:
+the toggle is disabled and the request keeps the default set.
 
 ### Verification (amended)
 
