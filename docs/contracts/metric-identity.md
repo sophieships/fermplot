@@ -171,7 +171,9 @@ symbols, and a spelling that should match is added as an alias.
 
 `metric_mappings.unit_resolution` and `measurements_normalized.unit_resolution`
 hold one of `absent`, `absent_default`, `resolved`, `explicit_unresolved`,
-`incompatible`, under a database CHECK. The first, third and fourth are the three
+`incompatible`, under a database CHECK; the mapping's CHECK admits only the first
+four, because `incompatible` is a normalized row's record of a refused conversion.
+The first, third and fourth are the three
 outcomes the 2026-08-30 amendment names. The other two are the ingestion policy's
 record of what was done with an outcome, and only a normalized row can hold the
 second of them: `absent_default` says the metric's default unit was adopted

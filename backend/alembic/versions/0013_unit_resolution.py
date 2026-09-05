@@ -56,7 +56,10 @@ depends_on = None
 
 logger = logging.getLogger("alembic.runtime.migration")
 
-_STATES = ("absent", "absent_default", "resolved", "explicit_unresolved", "incompatible")
+_MAPPING_STATES = ("absent", "absent_default", "resolved", "explicit_unresolved")
+# `incompatible` is a normalized row's record of a conversion that was refused; a mapping
+# never holds it (docs/contracts/metric-identity.md, "Where the state is persisted").
+_NORMALIZED_STATES = (*_MAPPING_STATES, "incompatible")
 _ALIAS_SEED = (
     ("°C", "C"),
     ("degC", "C"),
@@ -132,8 +135,8 @@ WHERE m.id = matched.id
 )
 
 
-def _state_check(column: str) -> str:
-    allowed = ",".join(f"'{state}'" for state in _STATES)
+def _state_check(column: str, states: tuple[str, ...]) -> str:
+    allowed = ",".join(f"'{state}'" for state in states)
     return f"{column} IN ({allowed})"
 
 
@@ -164,7 +167,9 @@ def _seed_aliases() -> None:
     )
 
 
-def _add_state_column(table: str, *, backfill: Callable[[], None]) -> None:
+def _add_state_column(
+    table: str, *, states: tuple[str, ...], backfill: Callable[[], None]
+) -> None:
     op.add_column(
         table,
         sa.Column("unit_resolution", sa.String(length=20), nullable=True),
@@ -179,7 +184,7 @@ def _add_state_column(table: str, *, backfill: Callable[[], None]) -> None:
     op.create_check_constraint(
         f"chk_{table}_unit_resolution",
         table,
-        _state_check("unit_resolution"),
+        _state_check("unit_resolution", states),
     )
 
 
@@ -402,8 +407,14 @@ def upgrade() -> None:
         "metric_mappings",
         sa.Column("unit_symbol_raw", sa.String(length=50), nullable=True),
     )
-    _add_state_column("metric_mappings", backfill=_backfill_mapping_states)
-    _add_state_column("measurements_normalized", backfill=_backfill_normalized_states)
+    _add_state_column(
+        "metric_mappings", states=_MAPPING_STATES, backfill=_backfill_mapping_states
+    )
+    _add_state_column(
+        "measurements_normalized",
+        states=_NORMALIZED_STATES,
+        backfill=_backfill_normalized_states,
+    )
 
     op.add_column(
         "assay_results",

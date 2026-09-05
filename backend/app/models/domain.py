@@ -96,11 +96,18 @@ class UnitResolutionState(StrEnum):
 
 
 UNIT_RESOLUTION_STATES = tuple(state.value for state in UnitResolutionState)
+# `incompatible` is a normalized row's record of a conversion that was refused; a mapping
+# never holds it (docs/contracts/metric-identity.md, "Where the state is persisted").
+MAPPING_UNIT_RESOLUTION_STATES = tuple(
+    state for state in UNIT_RESOLUTION_STATES if state != UnitResolutionState.INCOMPATIBLE
+)
 
 
-def unit_resolution_check(column: str) -> str:
-    """Build the CHECK expression restricting a column to the persisted resolution states."""
-    allowed = ",".join(f"'{state}'" for state in UNIT_RESOLUTION_STATES)
+def unit_resolution_check(
+    column: str, states: tuple[str, ...] = UNIT_RESOLUTION_STATES
+) -> str:
+    """Build the CHECK expression restricting a column to the given resolution states."""
+    allowed = ",".join(f"'{state}'" for state in states)
     return f"{column} IN ({allowed})"
 
 
@@ -1899,7 +1906,7 @@ class MetricMapping(Base):
     __table_args__ = (
         UniqueConstraint("data_source_id", "column_name", name="uq_metric_mapping_ds_col"),
         CheckConstraint(
-            unit_resolution_check("unit_resolution"),
+            unit_resolution_check("unit_resolution", MAPPING_UNIT_RESOLUTION_STATES),
             name="chk_metric_mappings_unit_resolution",
         ),
     )
