@@ -4,67 +4,46 @@ Revision ID: lease_token_20260904_01
 Revises: dup_ts_index_20260904_01
 Create Date: 2026-09-04
 
-``lease_token`` identifies one attempt, not one worker. A worker that lost its
-lease and a worker that reclaimed the job share the same ``lease_owner`` string
-whenever a process is restarted under its old identity, so ownership alone cannot
-tell a live attempt from a stale one. Every heartbeat, progress write, and the
-terminal publication compares the token as well as the owner, and a write that
-matches no row means the attempt no longer owns the job.
+The design and what it guarantees are in docs/contracts/ingestion-worker.md,
+"Attempt lease fence and independent progress amendment (2026-09-04)". Recorded
+here are only the decisions a reader of this file could otherwise undo.
 
-A running row that already holds a lease is backfilled with a fresh token so
-every live attempt is fenced from the moment this revision lands.
+The lineage triggers take ``FOR KEY SHARE`` rather than ``FOR SHARE`` on the job
+row so a heartbeat's plain ``UPDATE`` does not wait behind the whole scientific
+transaction (#639). ``uq_ingestion_jobs_active_source`` gives that no help:
+PostgreSQL treats a unique index as key-bearing only when it has neither a
+predicate nor an expression, and that index is partial. What still refuses a
+source change is ``trg_ingestion_jobs_immutable_source``, which raises ``23514``
+outright.
 
-The two lineage triggers move from ``FOR SHARE`` to ``FOR KEY SHARE`` on the job
-row. ``FOR SHARE`` conflicts with the plain ``UPDATE`` a heartbeat or a progress
-write issues, so every raw and normalized measurement insert pinned the job row
-for the whole scientific transaction and no separate session could renew the
-lease behind it — the visibility gap #639 records. Both triggers only require
-the job row to survive with the ``data_source_id`` they read. ``FOR KEY SHARE``
-still blocks the row's deletion, and ``trg_ingestion_jobs_immutable_source``
-raises ``23514`` on any attempt to move a job to another source, which is
-stronger than a row lock. The partial index ``uq_ingestion_jobs_active_source``
-makes no column a key column: PostgreSQL treats a unique index as key-bearing
-only when it has no predicate.
+``trg_ingestion_jobs_lease_requires_running`` is a ``DEFERRABLE INITIALLY
+DEFERRED`` constraint trigger, not a check constraint, because
+``IngestionWorker.run_job`` called directly — as ``CorrectionService`` calls it —
+runs an attached attempt whose terminal status is flushed by ``IngestionPipeline``
+one statement before ``_clear_lease`` releases the lease. The rule holds of what a
+transaction commits.
 
-Four lifecycle rules move into the database, where direct SQL cannot get around
-them (#659, docs/contracts/ingestion-worker.md). Three hold of every single row
-write and are check constraints:
+Two rules the worker contract implies are deliberately not enforced. A running
+job is not required to carry a lease: ``IngestionPipeline`` run directly, as
+``app/db/corpus/loader.py`` runs it, creates a running job with no lease and no
+expiry, and that absent expiry is what keeps an inline run invisible to
+``reap_expired_leases``. ``superseded`` is not required to carry a
+``completed_at``: ``_replace_canonical_generation`` supersedes a prior generation
+without touching it, and writing one now would replace the time that generation
+actually finished.
 
-- ``status`` is one of pending, running, completed, failed, superseded,
-  dead_letter.
-- The four lease fields are set together or not at all.
-- completed, failed and dead_letter carry a completion time.
+The cleanup runs before the rules and logs a count for every row it changes. It
+gives each running row a lease the reaper can act on rather than clearing the
+fields that make it reapable, because a running row with no ``lease_expires_at``
+is claimable by nobody and blocks its source through
+``uq_ingestion_jobs_active_source`` for good. Values it does discard are lease
+bookkeeping from attempts that already ended; a status outside the vocabulary is
+kept in ``error_detail->>'pre_lease_token_status'`` rather than discarded, and a
+missing terminal ``completed_at`` is filled from ``updated_at`` or ``created_at``
+and is therefore an approximation, not an observation.
 
-The fourth — only a running job carries a lease — holds of what a transaction
-commits, not of every statement inside it. An attempt that keeps its job
-attached to the scientific session writes the terminal status from
-``IngestionPipeline`` and clears the lease from ``IngestionWorker`` one statement
-later, so a check constraint would reject a transition the worker completes
-correctly. ``trg_ingestion_jobs_lease_requires_running`` is therefore a
-``DEFERRABLE INITIALLY DEFERRED`` constraint trigger that re-reads the row at
-commit; the state a transaction leaves behind is what it judges.
-
-Two rules the worker contract implies are deliberately left unenforced:
-
-- A running job is **not** required to carry a lease. ``IngestionPipeline`` run
-  directly, as ``app/db/corpus/loader.py`` runs it, creates a running job with no
-  lease and no expiry, and that absent expiry is what keeps an inline run
-  invisible to ``reap_expired_leases``.
-- ``superseded`` is **not** required to carry a ``completed_at``.
-  ``_replace_canonical_generation`` supersedes a prior generation without
-  touching its ``completed_at``, and writing one now would replace the time that
-  generation actually finished.
-
-The cleanup ahead of the constraints is set-based and loses no recorded value:
-
-- A lease on a row that is not running is cleared; it is bookkeeping from an
-  attempt that already ended.
-- A running row with an owner gets a fresh ``lease_token``, and a
-  ``lease_expires_at`` of now when it has none, so the reaper can recover it.
-- A running row with no owner drops its half-written lease fields.
-- A terminal row with no ``completed_at`` takes ``updated_at``, else ``created_at``.
-- A status outside the vocabulary becomes ``failed`` and the original is kept in
-  ``error_detail->>'pre_lease_token_status'``. The count is logged.
+A live attempt loses its lease when this revision lands: its token is replaced by
+one no process knows, so its next fenced write fails and the reaper requeues it.
 
 The downgrade exists for disposable migration tests, not for durable databases.
 """
@@ -202,37 +181,32 @@ def _create_lease_release_trigger() -> None:
     )
 
 
-def _fold_unknown_statuses() -> None:
-    """Fold statuses outside the vocabulary to failed, keeping the original."""
-    folded = (
-        op.get_bind()
-        .execute(
-            sa.text(
-                f"""
-                UPDATE ingestion_jobs
-                SET error_detail = COALESCE(error_detail, '{{}}'::jsonb)
-                    || jsonb_build_object('pre_lease_token_status', status),
-                    status = 'failed',
-                    completed_at = COALESCE(completed_at, updated_at, created_at)
-                WHERE status NOT IN ({_quoted(_STATUSES)})
-                RETURNING id
-                """
-            )
-        )
-        .all()
-    )
-    if folded:
-        logger.warning(
-            "Ingestion lifecycle cleanup: folded %d job(s) with an unknown status "
-            "to failed; the original is in error_detail.pre_lease_token_status",
-            len(folded),
-        )
+ORPHANED_LEASE_OWNER = "pre-lease-token-orphan"
+
+
+def _cleanup(what: str, statement: str) -> None:
+    """Run one cleanup statement and log how many rows it changed."""
+    changed = op.get_bind().execute(sa.text(f"{statement} RETURNING id")).all()
+    if changed:
+        logger.warning("Ingestion lifecycle cleanup: %s (%d row(s))", what, len(changed))
 
 
 def _clean_lifecycle_rows() -> None:
-    """Make every existing row satisfy the four lifecycle constraints."""
-    _fold_unknown_statuses()
-    op.execute(
+    """Make every existing row satisfy the four lifecycle rules."""
+    _cleanup(
+        "folded an unknown status to failed, keeping the original in "
+        "error_detail.pre_lease_token_status",
+        f"""
+        UPDATE ingestion_jobs
+        SET error_detail = COALESCE(error_detail, '{{}}'::jsonb)
+            || jsonb_build_object('pre_lease_token_status', status),
+            status = 'failed',
+            completed_at = COALESCE(completed_at, updated_at, created_at)
+        WHERE status NOT IN ({_quoted(_STATUSES)})
+        """,
+    )
+    _cleanup(
+        "cleared a lease from a job that is not running",
         """
         UPDATE ingestion_jobs
         SET lease_owner = NULL,
@@ -245,33 +219,42 @@ def _clean_lifecycle_rows() -> None:
             OR lease_expires_at IS NOT NULL
             OR heartbeat_at IS NOT NULL
           )
-        """
+        """,
     )
-    op.execute(
+    _cleanup(
+        "gave a running job a fenced lease the reaper can recover",
         """
         UPDATE ingestion_jobs
         SET lease_token = COALESCE(lease_token, gen_random_uuid()),
             lease_expires_at = COALESCE(lease_expires_at, CURRENT_TIMESTAMP),
             heartbeat_at = COALESCE(heartbeat_at, claimed_at, created_at)
         WHERE status = 'running' AND lease_owner IS NOT NULL
-        """
+        """,
     )
-    op.execute(
-        """
+    # An owner, not NULL lease fields: a running row with no lease_expires_at is
+    # invisible to reap_expired_leases and unclaimable, and holds its source's
+    # uq_ingestion_jobs_active_source slot for good.
+    _cleanup(
+        "adopted a half-written lease on a running job so the reaper can requeue it",
+        f"""
         UPDATE ingestion_jobs
-        SET lease_token = NULL,
-            lease_expires_at = NULL,
-            heartbeat_at = NULL
-        WHERE status = 'running' AND lease_owner IS NULL
-        """
+        SET lease_owner = '{ORPHANED_LEASE_OWNER}',
+            lease_token = COALESCE(lease_token, gen_random_uuid()),
+            lease_expires_at = COALESCE(lease_expires_at, CURRENT_TIMESTAMP),
+            heartbeat_at = COALESCE(heartbeat_at, claimed_at, created_at)
+        WHERE status = 'running'
+          AND lease_owner IS NULL
+          AND (lease_expires_at IS NOT NULL OR heartbeat_at IS NOT NULL)
+        """,
     )
-    op.execute(
+    _cleanup(
+        "filled a terminal job's missing completed_at from updated_at or created_at",
         f"""
         UPDATE ingestion_jobs
         SET completed_at = COALESCE(completed_at, updated_at, created_at)
         WHERE status IN ({_quoted(_TERMINAL_WITH_COMPLETION)})
           AND completed_at IS NULL
-        """
+        """,
     )
 
 
