@@ -568,7 +568,8 @@ written only when the job dead-letters: a permanent code, a needs-operator code,
 exhausted ceiling, or the reaper's exhausted lease. The lease reaper writes nothing
 at all on a lease it returns to the queue: that lease has recorded no failure of the
 work, and a cause there would hide the one the next attempt records behind
-`attempt_lease_expired`.
+`attempt_lease_expired`. Its dead letter writes the same envelope an attempt would,
+so `GET /ingestions/{job_id}` and the upload name one cause.
 
 An upload that already reads `completed` is not touched: a failed reprocess keeps the
 prior canonical generation, which the empty-replacement amendment of 2026-09-04

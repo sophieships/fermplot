@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import inspect
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from app.api.endpoints import ingestion as ingestion_endpoint
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     AuditAction,
@@ -21,7 +24,10 @@ from app.models.domain import (
     MeasurementType,
     Run,
     TargetType,
+    UploadedFile,
+    Workspace,
 )
+from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.workers.ingestion import IngestionWorker, enqueue_ingestion_job
@@ -230,5 +236,153 @@ def test_crash_boundaries_replay_to_one_complete_generation(
             assert len(logical_events) == 1
             for previous, current in zip(audit_rows, audit_rows[1:], strict=False):
                 assert current.prev_hash == previous.row_hash
+    finally:
+        engine.dispose()
+
+
+def _seed_leased_job(engine, *, attempt: int, max_attempts: int, expires_at: datetime):
+    """Create one running generation whose lease has already expired."""
+    workspace_id = uuid4()
+    job_id = uuid4()
+    uploaded_file_id = uuid4()
+    source_id = uuid4()
+    with Session(engine) as db:
+        db.add(
+            Workspace(
+                id=workspace_id,
+                slug=f"reaper-{workspace_id.hex}",
+                name="Reaper tests",
+            )
+        )
+        db.flush()
+        run = Run(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            name=f"reaper-{job_id.hex}",
+            status="draft",
+            timezone="UTC",
+        )
+        db.add(run)
+        db.add(
+            UploadedFile(
+                id=uploaded_file_id,
+                workspace_id=workspace_id,
+                filename="reaper.csv",
+                file_path="/nonexistent/reaper.csv",
+                file_size=0,
+                status="processing",
+            )
+        )
+        db.flush()
+        db.add(
+            DataSource(
+                id=source_id,
+                workspace_id=workspace_id,
+                run_id=run.id,
+                uploaded_file_id=uploaded_file_id,
+                source_type="csv_upload",
+                source_kind="timeseries",
+                source_name="reaper.csv",
+                checksum=f"reaper-{job_id.hex}",
+            )
+        )
+        db.flush()
+        db.add(
+            IngestionJob(
+                id=job_id,
+                data_source_id=source_id,
+                status="running",
+                current_step="parse",
+                step_details={"worker": {"kind": "ingest"}},
+                job_attempt=attempt,
+                max_attempts=max_attempts,
+                lease_owner="dead-worker",
+                lease_token=uuid4(),
+                claimed_at=expires_at - timedelta(seconds=30),
+                heartbeat_at=expires_at - timedelta(seconds=30),
+                lease_expires_at=expires_at,
+            )
+        )
+        db.commit()
+    return workspace_id, job_id, uploaded_file_id
+
+
+def _viewer(workspace_id) -> Principal:
+    workspace = WorkspaceAccess(
+        id=workspace_id,
+        slug=f"reaper-{workspace_id.hex}",
+        name="Reaper tests",
+        role="viewer",
+    )
+    return Principal(
+        id=uuid4(),
+        display_name="Reaper viewer",
+        principal_type="user",
+        roles=["viewer"],
+        workspaces=[workspace],
+        active_workspace=workspace,
+    )
+
+
+@pytest.mark.integration
+def test_an_exhausted_lease_dead_letters_with_its_code_on_both_surfaces(
+    guarded_database,
+):
+    """#650: the reaper's own cause reaches the job resource and the upload."""
+    engine = create_engine(guarded_database.database_url)
+    now = datetime.now(timezone.utc)
+    try:
+        workspace_id, job_id, uploaded_file_id = _seed_leased_job(
+            engine, attempt=3, max_attempts=3, expires_at=now - timedelta(seconds=1)
+        )
+
+        with Session(engine) as db:
+            assert IngestionWorker(db, now=lambda: now).reap_expired_leases() == 1
+
+        with Session(engine) as db:
+            job = db.get(IngestionJob, job_id)
+            assert job.status == "dead_letter"
+            assert job.failure_kind == "exhausted"
+            assert job.error_detail["code"] == "attempt_lease_expired"
+            assert job.error_detail["step"] == "parse"
+            uploaded_file = db.get(UploadedFile, uploaded_file_id)
+            assert uploaded_file.status == "failed"
+            assert uploaded_file.upload_metadata["ingestion_error_code"] == (
+                "attempt_lease_expired"
+            )
+            detail = inspect.unwrap(ingestion_endpoint.get_ingestion_job)(
+                request=SimpleNamespace(),
+                job_id=str(job_id),
+                principal=_viewer(workspace_id),
+                db=db,
+            )
+        # Both surfaces name the same cause: the metadata said the lease expired
+        # while the job resource showed a null code and the generic sentence.
+        assert detail.error_code == "attempt_lease_expired"
+        assert detail.safe_error_message == "The worker running this ingestion stopped."
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_a_requeued_lease_leaves_the_upload_alone(guarded_database):
+    """#650: the next attempt's cause is not hidden behind an expired lease."""
+    engine = create_engine(guarded_database.database_url)
+    now = datetime.now(timezone.utc)
+    try:
+        _, job_id, uploaded_file_id = _seed_leased_job(
+            engine, attempt=1, max_attempts=3, expires_at=now - timedelta(seconds=1)
+        )
+
+        with Session(engine) as db:
+            assert IngestionWorker(db, now=lambda: now).reap_expired_leases() == 1
+
+        with Session(engine) as db:
+            job = db.get(IngestionJob, job_id)
+            assert job.status == "pending"
+            assert job.failure_kind == "expired_lease"
+            uploaded_file = db.get(UploadedFile, uploaded_file_id)
+            assert uploaded_file.status == "processing"
+            assert uploaded_file.upload_metadata is None
     finally:
         engine.dispose()

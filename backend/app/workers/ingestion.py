@@ -669,6 +669,14 @@ class IngestionWorker:
         for job in expired:
             message = f"Lease held by {job.lease_owner or 'unknown worker'} expired"
             if (job.job_attempt or 0) >= (job.max_attempts or DEFAULT_MAX_ATTEMPTS):
+                # No attempt reported this, so nothing else writes the envelope
+                # `GET /ingestions/{job_id}` reads; without it that resource shows
+                # a null code while the upload names the expired lease (#650).
+                job.error_detail = {
+                    "code": LEASE_EXPIRED_CODE,
+                    "step": job.current_step,
+                    "message": message,
+                }
                 self._dead_letter(job, message, failure_kind="exhausted", now=now)
                 # Only here: a requeued lease has recorded no failure of the work,
                 # and demoting the upload would hide the cause the next attempt
