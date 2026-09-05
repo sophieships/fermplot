@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])
 
 TERMINAL_FAILURE_STATUSES = {"failed", "dead_letter"}
+ACTIVE_SOURCE_CONSTRAINT = "uq_ingestion_jobs_active_source"
 
 
 def _public_step_details(job: IngestionJob) -> dict[str, object]:
@@ -114,6 +115,45 @@ def _retry_allowed(job: IngestionJob, principal: Principal) -> bool:
     if job.status not in TERMINAL_FAILURE_STATUSES or not _principal_can_retry(principal):
         return False
     return policy_for(_error_code(job)).operator_retry
+
+
+def _active_ingestion_job(
+    db: Session,
+    data_source_id: object,
+    *,
+    exclude_job_id: object = None,
+) -> IngestionJob | None:
+    """Return the generation currently holding this source's active slot."""
+    query = db.query(IngestionJob).filter(
+        IngestionJob.data_source_id == data_source_id,
+        IngestionJob.status.in_(("pending", "running")),
+    )
+    if exclude_job_id is not None:
+        query = query.filter(IngestionJob.id != exclude_job_id)
+    return query.order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc()).first()
+
+
+def _is_active_source_conflict(exc: IntegrityError) -> bool:
+    """Return whether this violation is the one active generation per source.
+
+    Any other integrity error is a defect rather than a race, and reporting it as
+    an active sibling would hide it behind a conflict the client can retry.
+    """
+    diagnostics = getattr(getattr(exc, "orig", None), "diag", None)
+    return getattr(diagnostics, "constraint_name", None) == ACTIVE_SOURCE_CONSTRAINT
+
+
+def _already_active(data_source_id: object, active_job: IngestionJob | None) -> HTTPException:
+    """Build the stable conflict naming the generation that holds the slot."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": "ingestion_already_active",
+            "data_source_id": str(data_source_id),
+            "job_id": str(active_job.id) if active_job is not None else None,
+            "message": "This data source already has active ingestion work",
+        },
+    )
 
 
 def _job_detail(
@@ -365,7 +405,22 @@ def retry_ingestion_job(
                 "message": "This ingestion job cannot be retried",
             },
         )
-    retried = IngestionWorker(db).operator_retry(job.id)
+    active_job = _active_ingestion_job(db, job.data_source_id, exclude_job_id=job.id)
+    if active_job is not None:
+        raise _already_active(job.data_source_id, active_job)
+    try:
+        retried = IngestionWorker(db).operator_retry(job.id)
+    except IntegrityError as exc:
+        # A sibling took the source's active slot between the precondition above
+        # and this commit, which is the whole reason the precondition is not the
+        # guard (#660).
+        db.rollback()
+        if not _is_active_source_conflict(exc):
+            raise
+        raise _already_active(
+            job.data_source_id,
+            _active_ingestion_job(db, job.data_source_id, exclude_job_id=job.id),
+        ) from exc
     return IngestionAcceptedResponse(
         id=str(retried.id),
         data_source_id=str(retried.data_source_id),
@@ -413,25 +468,9 @@ def reprocess_data_source(
     if run is None:
         raise workspace_not_found("Run not found")
 
-    active_job = (
-        db.query(IngestionJob)
-        .filter(
-            IngestionJob.data_source_id == data_source.id,
-            IngestionJob.status.in_(("pending", "running")),
-        )
-        .order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc())
-        .first()
-    )
+    active_job = _active_ingestion_job(db, data_source.id)
     if active_job is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "ingestion_already_active",
-                "data_source_id": data_source_id,
-                "job_id": str(active_job.id),
-                "message": "This data source already has active ingestion work",
-            },
-        )
+        raise _already_active(data_source_id, active_job)
     try:
         job = enqueue_reprocess_job(
             db,
@@ -451,13 +490,11 @@ def reprocess_data_source(
         )
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "ingestion_already_active",
-                "data_source_id": data_source_id,
-                "message": "This data source already has active ingestion work",
-            },
+        if not _is_active_source_conflict(exc):
+            raise
+        raise _already_active(
+            data_source_id,
+            _active_ingestion_job(db, data_source.id),
         ) from exc
     except Exception as exc:
         db.rollback()
