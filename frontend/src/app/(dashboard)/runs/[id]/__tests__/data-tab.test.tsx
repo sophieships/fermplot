@@ -346,6 +346,45 @@ describe('DataTab panel footnotes', () => {
   });
 });
 
+describe('DataTab diagnostic quality', () => {
+  it('asks for invalidated points, labels the view, and flags them on the panel', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined
+            ? runData()
+            : runData({
+                quality_filter: ['good', 'suspect', 'bad'],
+                variables: variables.map((entry) =>
+                  entry.variable_name === 'ph'
+                    ? { ...entry, qualities: ['good', 'bad', 'good'] }
+                    : { ...entry }
+                ),
+              })
+        ) as never
+    );
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
+
+    expect(await screen.findByTestId('diagnostic-quality-banner')).toHaveTextContent(
+      'Diagnostic view'
+    );
+    expect(runsAPI.getData).toHaveBeenCalledWith(
+      RUN_ID,
+      expect.objectContaining({ quality: 'good,suspect,bad' }),
+      expect.objectContaining({ signal: expect.anything() })
+    );
+    const acidity = screen
+      .getAllByTestId('metric-panel')
+      .find((panel) => panel.getAttribute('data-metric') === 'Acidity (pH)');
+    expect(acidity).toHaveAttribute('data-flagged', '1');
+  });
+});
+
 describe('DataTab controls', () => {
   it('debounces a bounded selected-metric read and keeps the last chart visible', async () => {
     state.search = 'preset=process';

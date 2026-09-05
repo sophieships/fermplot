@@ -29,6 +29,7 @@ import {
 } from '@/features/runs/lib/metric-presets';
 import {
   DEFAULT_RUN_DATA_MAX_POINTS,
+  DIAGNOSTIC_QUALITY_PARAM,
   type RunDataSelection,
 } from '@/features/runs/lib/run-data-query';
 import {
@@ -63,6 +64,7 @@ export function DataTab({
 }: DataTabProps) {
   const theme = useChartTheme();
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
+  const [showInvalidated, setShowInvalidated] = useState(false);
   const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
   const { data, availableVariables, overlay, loading, refreshing, error, reload } = useRunData(
     runId,
@@ -78,8 +80,16 @@ export function DataTab({
 
   useEffect(() => {
     setSelection({});
+    setShowInvalidated(false);
     setVisibleWindow(null);
   }, [runId]);
+
+  useEffect(() => {
+    setSelection((current) => ({
+      ...current,
+      quality: showInvalidated ? DIAGNOSTIC_QUALITY_PARAM : undefined,
+    }));
+  }, [showInvalidated]);
 
   const metrics = useMemo(
     () =>
@@ -274,6 +284,7 @@ export function DataTab({
       panel.flaggedPoints.length > 0 ||
       panel.assayPoints.some((point) => point.quality !== 'good')
   );
+  const diagnostic = data.quality_filter.includes('bad');
   const gridNotes = plot.layoutMode === 'panels' && panels.length > 0;
 
   return (
@@ -288,6 +299,14 @@ export function DataTab({
               <Button variant="outline" size="sm" className="ml-auto" onClick={reload}>
                 Retry
               </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+        {diagnostic && (
+          <Alert variant="warning" className="px-3 py-2" data-testid="diagnostic-quality-banner">
+            <AlertDescription className="block">
+              Diagnostic view: points curation marked invalid are plotted. They are excluded from
+              every default plot, table and calculation.
             </AlertDescription>
           </Alert>
         )}
@@ -319,6 +338,8 @@ export function DataTab({
           metricCount={metrics.length}
           showAll={plot.showAll}
           onShowAllChange={plot.setShowAll}
+          showInvalidated={showInvalidated}
+          onShowInvalidatedChange={setShowInvalidated}
           xMode={plot.xMode}
           onXModeChange={plot.setXMode}
           clockAvailable={originMs !== null}
