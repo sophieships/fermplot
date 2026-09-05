@@ -650,6 +650,45 @@ def test_an_expired_lease_stops_the_attempt_at_publication(
         engine.dispose()
 
 
+def test_an_attached_attempt_completes_under_the_terminal_completion_rule(
+    guarded_database,
+    tmp_path: Path,
+) -> None:
+    """The corpus loader's shape: the job row is in the session _complete_job queries."""
+    csv_path = tmp_path / "attached.csv"
+    _write_timeseries(csv_path)
+    run_id, source_id, job_id = _enqueue_timeseries_job(
+        guarded_database.database_url,
+        csv_path,
+        "attached",
+    )
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            job = db.get(IngestionJob, job_id)
+            # _complete_job's own reads autoflush the attached job, so a terminal
+            # status written before the completion time reaches
+            # chk_ingestion_jobs_terminal_completed_at as an incomplete row.
+            completed = IngestionPipeline(db).run(
+                file_path=str(csv_path),
+                data_source_id=str(source_id),
+                run_id=str(run_id),
+                timezone="UTC",
+                actor="attached-test",
+                job=job,
+                workspace_id=LEGACY_QUARANTINE_ID,
+            )
+            db.commit()
+            assert completed.status == "completed"
+        persisted = _job_row(engine, job_id)
+        assert persisted.status == "completed"
+        assert persisted.completed_at is not None
+        with Session(engine) as db:
+            assert db.get(Run, run_id).data_revision == 0
+    finally:
+        engine.dispose()
+
+
 def _seed_source(engine) -> UUID:
     run_id, source_id, uploaded_file_id = uuid4(), uuid4(), uuid4()
     with Session(engine) as db:
