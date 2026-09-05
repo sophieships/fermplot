@@ -572,7 +572,8 @@ describe('RunComparisonResponseSchema', () => {
   });
 
   it('requires the frame every series is expressed in', () => {
-    const { frame: _frame, ...withoutFrame } = baseComparisonResponse.series[0];
+    const withoutFrame = { ...baseComparisonResponse.series[0] };
+    delete (withoutFrame as { frame?: string }).frame;
 
     expect(() =>
       RunComparisonResponseSchema.parse({ ...baseComparisonResponse, series: [withoutFrame] })
