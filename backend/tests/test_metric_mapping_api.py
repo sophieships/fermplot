@@ -23,6 +23,7 @@ from app.models.domain import (
     MetricMapping,
     Run,
     Unit,
+    UnitAlias,
     UploadedFile,
 )
 from app.schemas.auth import Principal
@@ -171,6 +172,8 @@ class FakeMappingDb:
             query = FakeQuery(self.metrics)
         elif model is Unit:
             query = FakeQuery(self.units)
+        elif model is UnitAlias:
+            query = FakeQuery([])
         elif model is UploadedFile:
             query = FakeQuery([self.uploaded_file] if self.uploaded_file else [])
         elif model is MeasurementRaw:

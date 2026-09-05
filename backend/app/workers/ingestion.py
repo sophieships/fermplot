@@ -747,6 +747,13 @@ class IngestionWorker:
             warnings.append(
                 f"Left {len(unresolved)} columns unresolved for mapping review"
             )
+        unresolved_units = normalize.get("unresolved_units")
+        if isinstance(unresolved_units, dict) and unresolved_units.get("row_count"):
+            columns = unresolved_units.get("columns") or []
+            warnings.append(
+                f"Left {unresolved_units['row_count']} rows in {len(columns)} columns "
+                "uncurated: their unit symbol matched no unit"
+            )
         replay = (
             details.get("curation_replay")
             if isinstance(details.get("curation_replay"), dict)

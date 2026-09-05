@@ -25,6 +25,7 @@ from app.models.domain import (
     Run,
     TargetType,
     Unit,
+    UnitResolutionState,
     UploadedFile,
 )
 from app.schemas.auth import Principal
@@ -45,6 +46,7 @@ from app.schemas.metric_mappings import (
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import mapping_snapshot
+from app.services.unit_resolution import load_unit_resolver
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -564,10 +566,11 @@ def update_metric_mapping(
             )
         if mapping.unit_id != unit.id:
             mapping.unit_id = unit.id
+            mapping.unit_resolution = UnitResolutionState.RESOLVED.value
             changed = True
             identity_changed = True
     elif payload.unit_symbol is not None:
-        unit = db.query(Unit).filter(Unit.symbol == payload.unit_symbol).first()
+        unit = load_unit_resolver(db).resolve(payload.unit_symbol).unit
         if unit is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -575,10 +578,12 @@ def update_metric_mapping(
             )
         if mapping.unit_id != unit.id:
             mapping.unit_id = unit.id
+            mapping.unit_resolution = UnitResolutionState.RESOLVED.value
             changed = True
             identity_changed = True
     elif payload.clear_unit and mapping.unit_id is not None:
         mapping.unit_id = None
+        mapping.unit_resolution = UnitResolutionState.ABSENT.value
         changed = True
         identity_changed = True
 

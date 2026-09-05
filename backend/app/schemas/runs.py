@@ -371,13 +371,21 @@ class RunDataDuplicateTime(BaseModel):
     row_indexes: list[int]
 
 
+class RunDataUnresolvedUnit(BaseModel):
+    """One column whose supplied unit symbol resolved to nothing, and its row count."""
+
+    column_name: str
+    unit_symbol: Optional[str] = None
+    row_count: int = Field(gt=0)
+
+
 class RunDataWarning(BaseModel):
     """Run-level quality warning about the curated rows behind the response."""
 
-    code: Literal["duplicate_timestamp"]
+    code: Literal["duplicate_timestamp", "unit_unresolved"]
     message: str
     count: int = Field(gt=0)
-    detail: list[RunDataDuplicateTime] = Field(default_factory=list)
+    detail: list[RunDataDuplicateTime | RunDataUnresolvedUnit] = Field(default_factory=list)
 
 
 class RunDataResponse(BaseModel):

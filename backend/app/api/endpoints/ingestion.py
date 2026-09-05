@@ -70,6 +70,9 @@ def _safe_error_message(job: IngestionJob) -> str | None:
     messages = {
         "source_file_missing": "The retained source file is unavailable.",
         "assay_csv_invalid": "The assay file could not be processed.",
+        "assay_unit_incompatible": (
+            "A row reports a unit that cannot be converted to its analyte's unit."
+        ),
         "no_columns_matched_metric_catalog": (
             "No uploaded columns matched the metric catalog."
         ),
