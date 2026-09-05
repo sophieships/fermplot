@@ -80,6 +80,9 @@ class IngestionJobListItem(IngestionJobSummary):
     filename: Optional[str] = None
     file_size_bytes: Optional[int] = Field(default=None, ge=0)
     row_count: Optional[int] = Field(default=None, ge=0)
+    rows_processed: Optional[int] = Field(default=None, ge=0)
+    samples_created: Optional[int] = Field(default=None, ge=0)
+    assay_results_created: Optional[int] = Field(default=None, ge=0)
 
 
 class IngestionJobListResponse(BaseModel):

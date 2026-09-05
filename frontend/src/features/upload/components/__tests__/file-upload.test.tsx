@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APIError } from '@/lib/api/errors';
 import FileUpload from '../file-upload';
 
 const ingestionMocks = vi.hoisted(() => ({
@@ -92,14 +93,17 @@ function selectFile(): void {
 async function submitUpload(scopeKey = 'user:workspace') {
   const view = render(<FileUpload scopeKey={scopeKey} />);
   selectFile();
-  fireEvent.click(await screen.findByRole('button', { name: 'Upload' }));
-  await screen.findByText('Upload queued');
+  await act(async () => {});
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+  });
+  expect(screen.getByText('Upload queued')).toBeInTheDocument();
   return view;
 }
 
 describe('FileUpload durable ingestion progress', () => {
   beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers();
     vi.clearAllMocks();
     vi.mocked(apiClient.get).mockResolvedValue({ timezone: 'UTC' });
     vi.mocked(apiClient.upload).mockResolvedValue(accepted);
@@ -135,7 +139,7 @@ describe('FileUpload durable ingestion progress', () => {
 
     await act(async () => vi.advanceTimersByTimeAsync(1000));
 
-    expect(await screen.findByText('Ingestion complete')).toBeInTheDocument();
+    expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View run' })).toHaveAttribute(
       'href',
@@ -147,9 +151,11 @@ describe('FileUpload durable ingestion progress', () => {
     await submitUpload();
     expect(ingestionMocks.get).not.toHaveBeenCalled();
 
-    window.dispatchEvent(new Event('online'));
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
 
-    await waitFor(() => expect(ingestionMocks.get).toHaveBeenCalledTimes(1));
+    expect(ingestionMocks.get).toHaveBeenCalledTimes(1);
     expect(ingestionMocks.get.mock.calls[0][0]).toBe(accepted.job_id);
   });
 
@@ -189,7 +195,7 @@ describe('FileUpload durable ingestion progress', () => {
 
     view.rerender(<FileUpload scopeKey="user:workspace-b" />);
 
-    await waitFor(() => expect(screen.queryByText('Upload queued')).not.toBeInTheDocument());
+    expect(screen.queryByText('Upload queued')).not.toBeInTheDocument();
     expect(pollSignal?.aborted).toBe(true);
     expect(apiClient.upload).toHaveBeenCalledTimes(1);
   });
@@ -205,11 +211,53 @@ describe('FileUpload durable ingestion progress', () => {
     await submitUpload();
     await act(async () => vi.advanceTimersByTimeAsync(1000));
 
-    expect(await screen.findByText('Ingestion could not be completed')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry ingestion' }));
+    expect(screen.getByText('Ingestion could not be completed')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry ingestion' }));
+    });
 
-    await waitFor(() => expect(ingestionMocks.retry).toHaveBeenCalledTimes(1));
+    expect(ingestionMocks.retry).toHaveBeenCalledTimes(1);
     expect(ingestionMocks.retry).toHaveBeenCalledWith(accepted.job_id);
-    expect(await screen.findByText('Upload queued')).toBeInTheDocument();
+    expect(screen.getByText('Upload queued')).toBeInTheDocument();
+  });
+
+  it('preserves progress through rate limiting and clears the warning on recovery', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    ingestionMocks.get
+      .mockResolvedValueOnce(job('running'))
+      .mockRejectedValue(new APIError(429, 'Too many requests'));
+    await submitUpload();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByText('Processing upload')).toBeInTheDocument();
+    expect(screen.getByText(/Too many status requests/)).toBeInTheDocument();
+    expect(ingestionMocks.get.mock.calls[0][1].retry).toEqual({ times: 1 });
+    await act(async () => vi.advanceTimersByTimeAsync(1599));
+    expect(ingestionMocks.get).toHaveBeenCalledTimes(2);
+    ingestionMocks.get.mockResolvedValue(job('completed'));
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
+    expect(screen.queryByText('Status unavailable')).not.toBeInTheDocument();
+    vi.mocked(Math.random).mockRestore();
+  });
+
+  it.each([
+    401, 403, 404,
+  ])('pauses %s until manual retry, including focus and visibility', async (status) => {
+    ingestionMocks.get.mockRejectedValue(new APIError(status, 'Unavailable'));
+    await submitUpload();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+    expect(ingestionMocks.get).toHaveBeenCalledTimes(1);
+    ingestionMocks.get.mockResolvedValue(job('completed'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry status' }));
+    });
+    expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
   });
 });

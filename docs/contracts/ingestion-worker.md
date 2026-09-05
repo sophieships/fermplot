@@ -697,3 +697,31 @@ This supersedes the initial-ingestion exception in the empty replacement amendme
 This supersedes that code's transient retry policy above: a caller already received
 a synchronous failure, so later applying that job would contradict its response.
 See the synchronous remap and request replay amendment in `measurement-rw.md`.
+
+
+## Durable list polling and job statistics amendment (2026-09-05)
+
+This supersedes the Recent uploads rediscovery limitation above. Both Recent
+uploads and Data Library poll their bounded list while any returned job is
+nonterminal. A refresh rediscovers durable progress with one list request,
+including per-job statistics, without a detail request for each row.
+
+Successful polling retains the one, two, four, five-second cadence and five-second
+cap. Failed status reads use exponential backoff with jitter, capped at thirty
+seconds to reduce load during outages and rate limiting; jitter remains present
+at the cap. This failure-only cap supersedes the earlier five-second bound.
+The status poller owns retries: transport and query-layer retries are disabled.
+401, 403 and 404 pause automatic checks until manual retry. 429 identifies rate
+limiting explicitly and uses the failure backoff. Focus, visibility and reconnect
+refresh active checks; workspace changes and unmount cancel outstanding reads.
+
+An unavailable status is a polite warning with manual retry, preserving the last
+known progress rather than presenting an ingestion failure. A successful read
+clears the warning. The upload page suppresses a duplicate list warning while
+its current upload already displays that warning.
+
+List output counts come from that job's persisted curate, assay_ingest and result
+statistics, never the file's current canonical measurements. Missing statistics
+are unknown, not zero. Superseded jobs retain their own counts; assay jobs show
+samples and assay results. A retry resumes the same job and clears its previous
+attempt statistics under the existing operator-retry rule.

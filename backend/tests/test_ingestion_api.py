@@ -254,35 +254,14 @@ class _FakeIngestionQuery:
         ]
 
 
-class _FakeRowCountQuery:
-    """The grouped count per uploaded file; filters are recorded, not evaluated."""
-
-    def __init__(self, counts):
-        self.counts = counts
-
-    def filter(self, *args, **kwargs):
-        return self
-
-    def group_by(self, *args, **kwargs):
-        return self
-
-    def all(self):
-        return list(self.counts.items())
-
-
 class _FakeIngestionListDB:
-    """Session double returning one shared, stateful query; build a fresh instance per call."""
+    """Session double for a single bounded job listing, with no per-file count reads."""
 
-    def __init__(self, rows, row_counts=None):
+    def __init__(self, rows):
         self.query_object = _FakeIngestionQuery(rows)
-        self.row_count_query = _FakeRowCountQuery(row_counts or {})
 
     def query(self, *entities):
-        # The endpoint runs a second, unrelated query for the row counts; handing it the
-        # stateful listing double would let its filters mutate the rows under assertion.
-        first = entities[0] if entities else None
-        if getattr(first, "table", None) is not None and first.table.name == "measurements":
-            return self.row_count_query
+        assert entities[0] is IngestionJob
         return self.query_object
 
 
@@ -386,21 +365,27 @@ def test_list_ingestions_returns_run_and_file_context(workspace_enforcement):
 
 def test_list_ingestions_reports_what_each_job_landed(workspace_enforcement):
     workspace_id = uuid4()
-    landed = _row(workspace_id, filename="fedbatch.csv", file_size=4096)
-    landed_nothing = _row(workspace_id, filename="empty.csv", file_size=12)
-    from_an_api = _row(workspace_id, filename=None)
-    db = _FakeIngestionListDB(
-        [landed, landed_nothing, from_an_api],
-        row_counts={landed["file_id"]: 1_204},
-    )
-
-    jobs = {job.id: job for job in _list_ingestions(db, _viewer(workspace_id)).jobs}
-
-    assert jobs[str(landed["job"].id)].row_count == 1_204
-    assert jobs[str(landed["job"].id)].file_size_bytes == 4096
-    assert jobs[str(landed_nothing["job"].id)].row_count == 0
-    assert jobs[str(from_an_api["job"].id)].row_count is None
-    assert jobs[str(from_an_api["job"].id)].file_size_bytes is None
+    initial = _row(workspace_id, status="superseded")
+    replacement = _row(workspace_id)
+    failed = _row(workspace_id, status="failed")
+    assay = _row(workspace_id)
+    pending = _row(workspace_id, status="pending")
+    initial["job"].step_details = {"curate": {"rows_curated": 1204}}
+    replacement["file_id"] = initial["file_id"]
+    replacement["job"].data_source_id = initial["job"].data_source_id
+    replacement["job"].step_details = {"curate": {"rows_curated": 17}}
+    failed["file_id"] = initial["file_id"]
+    failed["job"].step_details = {"curate": {"rows_curated": 0}}
+    assay["job"].step_details = {
+        "assay_ingest": {"samples_created": 3, "assay_results_created": 8},
+        "result": {"rows_processed": 8},
+    }
+    rows = [initial, replacement, failed, assay, pending]
+    response = _list_ingestions(_FakeIngestionListDB(rows), _viewer(workspace_id))
+    jobs = {job.id: job for job in response.jobs}
+    assert [jobs[str(row["job"].id)].row_count for row in rows] == [1204, 17, 0, None, None]
+    assay_job = jobs[str(assay["job"].id)]
+    assert (assay_job.samples_created, assay_job.assay_results_created, assay_job.rows_processed) == (3, 8, 8)
 
 
 def test_list_ingestions_paginates_newest_first(workspace_enforcement):

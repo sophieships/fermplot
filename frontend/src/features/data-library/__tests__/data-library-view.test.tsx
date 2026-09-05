@@ -98,7 +98,7 @@ describe('DataLibraryView', () => {
       'href',
       '/runs/run-1'
     );
-    expect(screen.getByText('1,204')).toBeInTheDocument();
+    expect(screen.getByText('1,204 rows')).toBeInTheDocument();
     expect(screen.getByText('4.0 KB')).toBeInTheDocument();
   });
 
@@ -110,6 +110,23 @@ describe('DataLibraryView', () => {
       'href',
       '/runs/run-1?tab=mappings'
     );
+  });
+
+  it('shows each generation’s output and distinguishes assay counts', async () => {
+    listIngestions.mockResolvedValue(
+      listing([
+        job({ id: 'old', status: 'superseded', row_count: 1204 }),
+        job({ id: 'new', row_count: 17 }),
+        job({ id: 'failed', status: 'failed', row_count: 0 }),
+        job({ id: 'assay', row_count: null, samples_created: 3, assay_results_created: 8 }),
+      ])
+    );
+    renderView();
+    expect(await screen.findByText('1,204 rows')).toBeInTheDocument();
+    expect(screen.getByText('17 rows')).toBeInTheDocument();
+    expect(screen.getByText('0 rows')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /review mappings/ })).not.toBeInTheDocument();
+    expect(screen.getByText('3 samples · 8 results')).toBeInTheDocument();
   });
 
   it('offers the upload path when nothing has been ingested', async () => {
@@ -124,8 +141,8 @@ describe('DataLibraryView', () => {
     listIngestions.mockRejectedValue(new Error('Ingestions unreachable'));
     renderView();
 
-    expect(await screen.findByText('Data sources could not load.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(await screen.findByText('Status unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry status' })).toBeInTheDocument();
   });
 
   describe('paging the listing', () => {

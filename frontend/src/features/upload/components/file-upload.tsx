@@ -15,6 +15,8 @@ import {
   type FileUploadResponse,
 } from '@/lib/validation/file-upload.schema';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
+import { pollingFailureDelay, pollingMustPause, TERMINAL_JOB_STATUSES } from '../ingestion-polling';
+import { StatusUnavailable } from './status-unavailable';
 
 /** Exported: the page header's "Upload files" action is a `<label>` for this input. */
 export const FILE_BROWSE_INPUT_ID = 'file-browse-input';
@@ -43,9 +45,9 @@ interface FileUploadProps {
   onUploadComplete?: (success: boolean, fileName?: string) => void;
   onUploadQueued?: (fileName: string) => void;
   scopeKey?: string;
+  onStatusUnavailableChange?: (unavailable: boolean) => void;
 }
 
-const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'dead_letter', 'superseded']);
 const INITIAL_POLL_DELAY_MS = 1000;
 const MAX_POLL_DELAY_MS = 5000;
 
@@ -60,6 +62,7 @@ function formatTimeRange(range: number[]): string {
 export default function FileUpload({
   onUploadComplete,
   onUploadQueued,
+  onStatusUnavailableChange,
   scopeKey = 'unscoped',
 }: FileUploadProps): React.ReactElement {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -70,6 +73,8 @@ export default function FileUpload({
   const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
   const [acceptedUpload, setAcceptedUpload] = useState<FileUploadAcceptedResponse | null>(null);
   const [jobDetail, setJobDetail] = useState<IngestionJobDetail | null>(null);
+  const [pollError, setPollError] = useState<unknown>(null);
+  const pollNowRef = useRef<() => void>(() => {});
   const [isRetrying, setIsRetrying] = useState(false);
   const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
   const [timezoneStatus, setTimezoneStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -81,25 +86,35 @@ export default function FileUpload({
   onUploadQueuedRef.current = onUploadQueued;
 
   useEffect(() => {
+    onStatusUnavailableChange?.(pollError !== null);
+    return () => onStatusUnavailableChange?.(false);
+  }, [pollError, onStatusUnavailableChange]);
+
+  useEffect(() => {
     if (acceptedUpload && acceptedScope.current !== scopeKey) {
       setAcceptedUpload(null);
       setJobDetail(null);
       setBackendResponse(null);
       setUploadMessage(null);
+      setPollError(null);
     }
   }, [acceptedUpload, scopeKey]);
 
   useEffect(() => {
     if (!acceptedUpload || acceptedScope.current !== scopeKey) return;
 
+    setPollError(null);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | null = null;
     let delay = INITIAL_POLL_DELAY_MS;
+    let successDelay = INITIAL_POLL_DELAY_MS;
+    let failures = 0;
+    let paused = false;
     let requestInFlight = false;
     let stopped = false;
 
     const schedule = () => {
-      if (stopped || controller.signal.aborted) return;
+      if (stopped || paused || controller.signal.aborted) return;
       timer = setTimeout(() => void poll(), delay);
     };
 
@@ -109,8 +124,12 @@ export default function FileUpload({
       try {
         const job = await ingestionsAPI.get(acceptedUpload.job_id, {
           signal: controller.signal,
+          retry: { times: 1 },
         });
         if (stopped) return;
+        failures = 0;
+        paused = false;
+        setPollError(null);
         setJobDetail(job);
         if (TERMINAL_JOB_STATUSES.has(job.status)) {
           stopped = true;
@@ -130,11 +149,13 @@ export default function FileUpload({
           }
           return;
         }
-        delay = Math.min(delay * 2, MAX_POLL_DELAY_MS);
+        successDelay = Math.min(successDelay * 2, MAX_POLL_DELAY_MS);
+        delay = successDelay;
       } catch (error: unknown) {
         if (controller.signal.aborted) return;
-        logError(error, { operation: 'pollIngestionJob', jobId: acceptedUpload.job_id });
-        delay = Math.min(delay * 2, MAX_POLL_DELAY_MS);
+        setPollError(error);
+        paused = pollingMustPause(error);
+        delay = pollingFailureDelay(++failures);
       } finally {
         requestInFlight = false;
       }
@@ -142,17 +163,27 @@ export default function FileUpload({
     };
 
     const refreshNow = () => {
+      if (paused || document.visibilityState === 'hidden') return;
       if (timer) clearTimeout(timer);
       void poll();
     };
 
+    pollNowRef.current = () => {
+      paused = false;
+      failures = 0;
+      delay = INITIAL_POLL_DELAY_MS;
+      refreshNow();
+    };
     timer = setTimeout(() => void poll(), delay);
+    document.addEventListener('visibilitychange', refreshNow);
     window.addEventListener('focus', refreshNow);
     window.addEventListener('online', refreshNow);
     return () => {
       stopped = true;
       if (timer) clearTimeout(timer);
       controller.abort();
+      pollNowRef.current = () => {};
+      document.removeEventListener('visibilitychange', refreshNow);
       window.removeEventListener('focus', refreshNow);
       window.removeEventListener('online', refreshNow);
     };
@@ -225,6 +256,7 @@ export default function FileUpload({
     setBackendResponse(null);
     setAcceptedUpload(null);
     setJobDetail(null);
+    setPollError(null);
 
     try {
       const data = await apiClient.upload<FileUploadOutcome>('/upload', formData, {
@@ -301,8 +333,7 @@ export default function FileUpload({
   }
 
   const isSuccess = backendResponse !== null;
-  const isTerminalFailure =
-    jobDetail?.status === 'failed' || jobDetail?.status === 'dead_letter';
+  const isTerminalFailure = jobDetail?.status === 'failed' || jobDetail?.status === 'dead_letter';
   const isProcessing = acceptedUpload !== null && !backendResponse && !isTerminalFailure;
   const dropZoneClasses = isDragOver
     ? 'border-primary bg-primary/10'
@@ -470,6 +501,12 @@ export default function FileUpload({
         </div>
       )}
 
+      {isProcessing && pollError !== null && (
+        <div className="mt-4">
+          <StatusUnavailable error={pollError} retry={() => pollNowRef.current()} />
+        </div>
+      )}
+
       {isProcessing && acceptedUpload && (
         <Alert variant="info" className="mt-4 p-4">
           <AlertTitle className="mb-2">
@@ -485,7 +522,9 @@ export default function FileUpload({
             </div>
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
               <dt className="text-current/75">State</dt>
-              <dd className="font-medium capitalize">{jobDetail?.status ?? acceptedUpload.status}</dd>
+              <dd className="font-medium capitalize">
+                {jobDetail?.status ?? acceptedUpload.status}
+              </dd>
               <dt className="text-current/75">Current step</dt>
               <dd>{jobDetail?.current_step?.replaceAll('_', ' ') ?? 'Waiting for a worker'}</dd>
               <dt className="text-current/75">Job</dt>
@@ -525,9 +564,7 @@ export default function FileUpload({
       {backendResponse && (
         <Alert variant="success" className="mt-4 p-4">
           <AlertTitle className="mb-2">
-            {backendResponse.is_duplicate
-              ? 'Duplicate upload recognized'
-              : 'Ingestion complete'}
+            {backendResponse.is_duplicate ? 'Duplicate upload recognized' : 'Ingestion complete'}
           </AlertTitle>
           <AlertDescription className="block text-xs">
             {backendResponse.is_duplicate ? (

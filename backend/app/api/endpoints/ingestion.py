@@ -5,7 +5,6 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,7 +21,7 @@ from app.core.authorization import (
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import DataSource, IngestionJob, Measurement, Run, UploadedFile
+from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
     IngestionAcceptedResponse,
@@ -226,6 +225,21 @@ def list_run_ingestions(
     )
 
 
+def _job_counts(job: IngestionJob) -> dict[str, int | None]:
+    """Read generation statistics without borrowing a newer canonical file's rows."""
+    details = job.step_details or {}
+    fields = {
+        "row_count": ("curate", "rows_curated"),
+        "rows_processed": ("result", "rows_processed"),
+        "samples_created": ("assay_ingest", "samples_created"),
+        "assay_results_created": ("assay_ingest", "assay_results_created"),
+    }
+    return {
+        field: details.get(step, {}).get(counter)
+        for field, (step, counter) in fields.items()
+    }
+
+
 @router.get(
     "/ingestions",
     response_model=IngestionJobListResponse,
@@ -270,23 +284,6 @@ def list_ingestions(
         .all()
     )
 
-    file_ids = [file_id for _, _, _, file_id, _, _ in rows if file_id is not None]
-    row_counts = (
-        {
-            str(file_id): count
-            for file_id, count in scope_workspace_query(
-                db.query(Measurement.file_id, func.count(Measurement.id)),
-                Measurement.workspace_id,
-                principal,
-            )
-            .filter(Measurement.file_id.in_(file_ids))
-            .group_by(Measurement.file_id)
-            .all()
-        }
-        if file_ids
-        else {}
-    )
-
     return IngestionJobListResponse(
         jobs=[
             IngestionJobListItem(
@@ -300,8 +297,7 @@ def list_ingestions(
                 run_name=run_name,
                 filename=filename,
                 file_size_bytes=file_size,
-                # Zero when a file ingested no rows; null only when there is no file.
-                row_count=None if file_id is None else row_counts.get(str(file_id), 0),
+                **_job_counts(job),
             )
             for job, run_id, run_name, file_id, filename, file_size in rows
         ],

@@ -8,7 +8,7 @@ import { EmptyState } from '@/components/empty-state';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { TablePagination } from '@/components/table-pagination';
-import { StatusBadge } from '@/components/ui/badge';
+import { IngestionStatus } from '@/features/upload/components/ingestion-status';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -20,7 +20,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { getApiErrorMessage } from '@/lib/error-utils';
+import { JobOutput } from '@/features/upload/components/job-output';
+import { StatusUnavailable } from '@/features/upload/components/status-unavailable';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-jobs';
 
@@ -40,24 +41,6 @@ function formatWhen(iso: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
 }
 
-/** Zero renders as a link, not a dash: a completed job with no rows has columns that never mapped. */
-function RowCount({ job }: { job: IngestionJobListItem }): React.ReactElement {
-  if (job.row_count === null || job.row_count === undefined) {
-    return <span className="text-muted-foreground">—</span>;
-  }
-  if (job.row_count === 0) {
-    return (
-      <Link
-        href={`/runs/${job.run_id}?tab=mappings`}
-        className="text-primary underline underline-offset-4"
-      >
-        0 — review mappings
-      </Link>
-    );
-  }
-  return <span className="tabular-nums">{NUMBER.format(job.row_count)}</span>;
-}
-
 function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactElement {
   return (
     <div className="overflow-x-auto rounded-md border">
@@ -67,7 +50,7 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
             <TableHead>Source</TableHead>
             <TableHead>Run</TableHead>
             <TableHead>Status</TableHead>
-            <TableHead className="text-right">Rows</TableHead>
+            <TableHead className="text-right">Job output</TableHead>
             <TableHead className="text-right">Size</TableHead>
             <TableHead>Ingested</TableHead>
           </TableRow>
@@ -91,10 +74,10 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
                 </Link>
               </TableCell>
               <TableCell>
-                <StatusBadge status={job.status} />
+                <IngestionStatus status={job.status} />
               </TableCell>
               <TableCell className="text-right">
-                <RowCount job={job} />
+                <JobOutput job={job} />
               </TableCell>
               <TableCell className="text-right tabular-nums">
                 {formatFileSize(job.file_size_bytes)}
@@ -125,7 +108,7 @@ function DataLibraryContent(): React.ReactElement {
   const page = pageFromParams(searchParams);
   const offset = (page - 1) * INGESTION_PAGE_SIZE;
 
-  const { data, isPending, isError, error, refetch } = useIngestionJobs({ offset });
+  const { data, isPending, isError, error, refetch, isFetching } = useIngestionJobs({ offset });
   const jobs = data?.jobs ?? [];
   const total = data?.total ?? 0;
 
@@ -158,16 +141,8 @@ function DataLibraryContent(): React.ReactElement {
   const recoverToFirstPage = useCallback(() => writeOffset(0, 'replace'), [writeOffset]);
 
   let sources: React.ReactNode;
-  if (isError) {
-    sources = (
-      <div className="space-y-3">
-        <p className="text-sm font-medium">Data sources could not load.</p>
-        <p className="text-muted-foreground text-sm">{getApiErrorMessage(error)}</p>
-        <Button variant="outline" size="sm" onClick={() => void refetch()}>
-          Try again
-        </Button>
-      </div>
-    );
+  if (isError && !data) {
+    sources = null;
   } else if (isPending) {
     sources = <Skeleton className="h-64 w-full" />;
   } else if (jobs.length === 0 && total > 0) {
@@ -247,7 +222,12 @@ function DataLibraryContent(): React.ReactElement {
               : 'Newest ingestions first'}
           </CardDescription>
         </CardHeader>
-        <CardContent>{sources}</CardContent>
+        <CardContent className="space-y-3">
+          {isError && (
+            <StatusUnavailable error={error} retry={() => void refetch()} fetching={isFetching} />
+          )}
+          {sources}
+        </CardContent>
       </Card>
     </PageContainer>
   );

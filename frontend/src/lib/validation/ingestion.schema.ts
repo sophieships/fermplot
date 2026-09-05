@@ -60,8 +60,11 @@ export const IngestionJobListItemSchema = z.object({
   // Null when the data source has no uploaded file (API import, or cleared by SET NULL).
   filename: z.string().nullable().optional(),
   file_size_bytes: z.number().int().nonnegative().nullable().optional(),
-  // Zero means the file produced nothing; null means there was no file to count.
+  // Persisted statistics of this job; null means the step has no recorded count.
   row_count: z.number().int().nonnegative().nullable().optional(),
+  rows_processed: z.number().int().nonnegative().nullable().optional(),
+  samples_created: z.number().int().nonnegative().nullable().optional(),
+  assay_results_created: z.number().int().nonnegative().nullable().optional(),
 });
 
 export const IngestionJobListResponseSchema = z.object({
