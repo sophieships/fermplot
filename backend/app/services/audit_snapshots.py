@@ -110,6 +110,11 @@ class ErrorSnapshot(TypedDict):
     message: str
 
 
+# The code an attempt carries when nothing named its failure. A job showing it is
+# a job whose cause the pipeline never classified.
+UNCLASSIFIED_FAILURE_CODE = "ingestion_worker_failed"
+
+
 class WorkerFailureSnapshot(TypedDict):
     """Structured worker failure payload stored on ingestion jobs."""
 
@@ -394,12 +399,21 @@ def job_snapshot(job: IngestionJob) -> JobSnapshot:
 def worker_failure_snapshot(
     job: IngestionJob,
     exc: Exception,
+    *,
+    code: str | None = None,
+    message: str | None = None,
 ) -> WorkerFailureSnapshot:
-    """Build the canonical worker failure payload for an ingestion job."""
+    """Build the canonical worker failure payload for an ingestion job.
+
+    ``code`` and ``message`` carry the attempt's resolved stable code and its
+    public message. Without them the snapshot falls back to the exception class's
+    own code, and to the unclassified code and the exception text.
+    """
+    resolved = code or (exc.code if isinstance(exc, CodedCurationError) else None)
     return {
-        "code": exc.code if isinstance(exc, CodedCurationError) else "ingestion_worker_failed",
+        "code": resolved or UNCLASSIFIED_FAILURE_CODE,
         "error_type": type(exc).__name__,
-        "message": str(exc),
+        "message": message if message is not None else str(exc),
         "job_id": str(job.id),
         "data_source_id": str(job.data_source_id),
         "attempt": getattr(job, "job_attempt", 0) or 0,
