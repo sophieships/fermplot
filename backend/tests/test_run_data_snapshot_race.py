@@ -26,6 +26,19 @@ from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 
 
 @pytest.mark.integration
+def test_scientific_budget_settings_do_not_become_server_cursor_queries(guarded_database):
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with scientific_read_session(engine) as reader:
+            result = reader.execute(
+                text("SELECT generate_series(1, 5)"), execution_options={"yield_per": 2}
+            )
+            assert list(result.scalars()) == [1, 2, 3, 4, 5]
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
 @pytest.mark.parametrize("statement_ms,total_ms,delays", [(50, 500, [0.15]), (500, 250, [0.15, 0.15])])
 def test_scientific_timeout_closes_snapshot_and_restores_reused_connection(
     guarded_database, monkeypatch, statement_ms, total_ms, delays

@@ -23,7 +23,8 @@ def transaction_budget(
     """Limit each database call to the remaining transaction allowance.
 
     The deadline is checked at statement and commit boundaries, not during Python
-    processing. The caller owns rollback on failure. Connection checkout precedes the
+    processing or implicit server-cursor fetches. A streaming caller must check its
+    remaining budget between chunks. The caller owns rollback on failure. Checkout precedes the
     budget; network failure and rollback cleanup are not bounded by PostgreSQL timeouts.
     """
     if (
@@ -51,7 +52,9 @@ def transaction_budget(
             context.compiled.statement, RollbackToSavepointClause
         ):
             return
-        configure(cursor)
+        # Server-side cursors cannot execute SET LOCAL as their declared query.
+        with conn.connection.cursor() as settings_cursor:
+            configure(settings_cursor)
 
     def bound_commit(conn):
         try:
