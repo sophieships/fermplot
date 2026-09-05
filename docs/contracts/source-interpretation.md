@@ -214,3 +214,14 @@ measurements covers `(ingestion_job_id, measurement_type_id, ts_utc)` where
 `ts_utc IS NOT NULL`. Relative rows carry no instant and are outside it by
 design. Rows predating generation lineage carry a NULL `ingestion_job_id` and are
 outside it too, because NULLs are distinct in a unique index.
+
+## Comparison series frame amendment (2026-09-04)
+
+The value-fidelity oracle's comparison block pins `frame` and
+`anchor_event_type` on every series. Both are additive response fields decided by
+"Delivered single-frame alignment (2026-09-04)" in
+`docs/contracts/run-comparison.md`, and this amendment authorizes the changed
+expectation for `docs/contracts/fixtures/value-fidelity/expected.json`. Neither
+upload requests an anchor, so both read `frame: run_relative` with no
+`anchor_event_type`; every observed value, count, unit and flag the oracle pinned
+before is unchanged.
