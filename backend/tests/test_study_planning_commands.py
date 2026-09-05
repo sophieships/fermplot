@@ -19,6 +19,7 @@ from app.db.seeds.workspaces import (
     DEVELOPER_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
     membership_id,
+    WORKSPACE_ADMIN_USER_ID,
 )
 from app.main import app
 from app.models.domain import (
@@ -667,3 +668,85 @@ def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(plann
         assert db.query(ExperimentDesignUnit).count() == 0
         assert db.query(ExperimentUnitBinding).count() == 0
     assert _counts(engine) == (0, 0, 0, 1)
+
+
+def test_owner_discovery_is_bounded_workspace_local_and_active_human_only(planning):
+    from app.models.domain import ServicePrincipal
+
+    client, engine, _ = planning
+    with Session(engine) as db:
+        role_id = db.query(Role.id).filter(Role.name == "scientist").scalar()
+        for user_active, membership_active in ((False, True), (True, False)):
+            user_id = uuid4()
+            db.add(
+                User(
+                    id=user_id,
+                    display_name="Unavailable",
+                    email=f"{user_id}@example.test",
+                    is_active=user_active,
+                )
+            )
+            db.flush()
+            db.add(
+                WorkspaceMembership(
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    user_id=user_id,
+                    role_id=role_id,
+                    is_active=membership_active,
+                )
+            )
+        service_id = uuid4()
+        db.add(ServicePrincipal(id=service_id, name="Automaton", api_key_hash="c" * 64))
+        db.flush()
+        db.add(
+            WorkspaceMembership(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                service_principal_id=service_id,
+                role_id=role_id,
+            )
+        )
+        db.get(User, DEVELOPER_USER_ID).display_name = "Devel%oper"
+        db.commit()
+    response = client.get("/api/experiments/owners")
+    assert response.status_code == 200, response.text
+    assert response.json()["total"] == 2
+    options = response.json()["owners"]
+    assert {row["membership_id"] for row in options} == {
+        str(membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)),
+        str(membership_id(WORKSPACE_ADMIN_USER_ID, DEVELOPMENT_SANDBOX_ID)),
+    }
+    assert all(row["is_active"] is True and row["email"] for row in options)
+    assert response.headers["Cache-Control"] == "private, no-store"
+    page = client.get("/api/experiments/owners?limit=1&offset=1")
+    assert page.json()["total"] == 2
+    assert len(page.json()["owners"]) == 1
+    literal = client.get("/api/experiments/owners", params={"search": " % "})
+    assert [row["display_name"] for row in literal.json()["owners"]] == ["Devel%oper"]
+
+
+def test_program_discovery_deduplicates_and_excludes_other_workspaces(planning):
+    client, engine, _ = planning
+    with Session(engine) as db:
+        db.add_all(
+            [
+                Experiment(
+                    workspace_id=DEVELOPMENT_SANDBOX_ID, name=f"Study {index}", program=program
+                )
+                for index, program in enumerate(("A", "A", "B_2", None))
+            ]
+        )
+        db.add(Experiment(workspace_id=COMPANY_HISTORY_ID, name="Hidden", program="Secret"))
+        db.commit()
+    response = client.get("/api/experiments/facets?limit=1&offset=1")
+    assert response.status_code == 200, response.text
+    assert response.json() == {"programs": ["B_2"], "total": 2, "limit": 1, "offset": 1}
+    assert response.headers["Cache-Control"] == "private, no-store"
+    literal = client.get("/api/experiments/facets", params={"search": " _ "})
+    assert literal.json()["programs"] == ["B_2"]
+
+
+@pytest.mark.parametrize("path", ["owners", "facets"])
+@pytest.mark.parametrize("params", [{"limit": 201}, {"offset": -1}, {"search": "   "}])
+def test_discovery_rejects_invalid_search_and_page_boundaries(planning, path, params):
+    client, _, _ = planning
+    assert client.get(f"/api/experiments/{path}", params=params).status_code == 422

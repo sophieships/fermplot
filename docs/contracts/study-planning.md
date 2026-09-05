@@ -73,3 +73,14 @@ The guarded workspace reset deletes experiments before their runs, permitting
 experiment-owned history cleanup while retaining audit and identity. Parent deletion
 uses deferred history references; ordinary child deletion cannot discard evidence
 while the experiment exists.
+
+## Scoped discovery delivery (2026-09-05)
+
+GET /api/experiments/owners supplies paginated active human workspace memberships
+with membership ID, display name and email; selected inactive owners remain resolved
+by experiment detail. GET /api/experiments/facets supplies paginated distinct non-null
+program strings. Both use viewer authority, explicit workspace filters, literal
+substring search, default50/max200 pages and private/no-store. Optional programs
+remain free entry; discovery creates no catalog or membership. Whitespace-only search
+is 422 search_invalid; raw query length is bounded before trimming (255 owners,
+120 facets). Owner selection does not require the platform-admin users API.

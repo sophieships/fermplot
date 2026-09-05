@@ -30,6 +30,9 @@ from app.schemas.experiments import (
     ExperimentRead,
     ExperimentStatusFilter,
     ExperimentDetail,
+    ExperimentOwnerOption,
+    ExperimentOwnersResponse,
+    ExperimentFacetsResponse,
     ExperimentOwner,
     ExperimentPredecessor,
     ExperimentCreate,
@@ -168,6 +171,107 @@ def list_experiments(
             _experiment_read(experiment, run_count, planned, bound)
             for experiment, run_count, planned, bound in rows
         ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+def _trimmed_discovery_search(search: str | None) -> str | None:
+    if search is None:
+        return None
+    normalized = search.strip()
+    if not normalized:
+        raise HTTPException(status_code=422, detail={"code": "search_invalid"})
+    return normalized
+
+
+@router.get(
+    "/experiments/owners",
+    response_model=ExperimentOwnersResponse,
+    operation_id="list_experiment_owners",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def list_experiment_owners(
+    request: Request,
+    response: Response,
+    search: str | None = Query(None, min_length=1, max_length=255),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """List active human owner candidates in the selected workspace."""
+    search = _trimmed_discovery_search(search)
+    query = (
+        db.query(WorkspaceMembership.id, User.display_name, User.email)
+        .join(User, User.id == WorkspaceMembership.user_id)
+        .filter(
+            WorkspaceMembership.workspace_id == active_workspace(actor).id,
+            WorkspaceMembership.is_active.is_(True),
+            User.is_active.is_(True),
+        )
+    )
+    if search is not None:
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        query = query.filter(
+            or_(
+                User.display_name.ilike(f"%{escaped}%", escape="\\"),
+                User.email.ilike(f"%{escaped}%", escape="\\"),
+            )
+        )
+    total = query.count()
+    rows = (
+        query.order_by(User.display_name, WorkspaceMembership.id).offset(offset).limit(limit).all()
+    )
+    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    return ExperimentOwnersResponse(
+        owners=[
+            ExperimentOwnerOption(
+                membership_id=row.id, display_name=row.display_name, email=row.email
+            )
+            for row in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/experiments/facets",
+    response_model=ExperimentFacetsResponse,
+    operation_id="list_experiment_facets",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def list_experiment_facets(
+    request: Request,
+    response: Response,
+    search: str | None = Query(None, min_length=1, max_length=120),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """List existing workspace programs without requiring a catalog entry."""
+    search = _trimmed_discovery_search(search)
+    query = (
+        db.query(Experiment.program)
+        .filter(
+            Experiment.workspace_id == active_workspace(actor).id, Experiment.program.is_not(None)
+        )
+        .distinct()
+    )
+    if search is not None:
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        query = query.filter(Experiment.program.ilike(f"%{escaped}%", escape="\\"))
+    total = query.count()
+    rows = query.order_by(Experiment.program).offset(offset).limit(limit).all()
+    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    return ExperimentFacetsResponse(
+        programs=[row.program for row in rows],
         total=total,
         limit=limit,
         offset=offset,

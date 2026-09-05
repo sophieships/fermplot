@@ -163,3 +163,30 @@ class CommandReceiptRead(BaseModel):
     status_code: int
     committed_at: datetime
     result: CommandResultRead
+
+
+class ExperimentOwnerOption(BaseModel):
+    """An active human membership available for optional study ownership."""
+
+    membership_id: UUID
+    display_name: str
+    email: str
+    is_active: Literal[True] = True
+
+
+class ExperimentOwnersResponse(BaseModel):
+    """Bounded workspace directory for owner selection."""
+
+    owners: list[ExperimentOwnerOption]
+    total: int
+    limit: int
+    offset: int
+
+
+class ExperimentFacetsResponse(BaseModel):
+    """Bounded distinct program suggestions from workspace studies."""
+
+    programs: list[str]
+    total: int
+    limit: int
+    offset: int

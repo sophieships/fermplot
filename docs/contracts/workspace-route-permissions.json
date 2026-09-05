@@ -99,5 +99,7 @@
   "POST /api/curation/actions/{action_id}/reverse": "workspace_scientist",
   "POST /api/experiments": "workspace_scientist",
   "PATCH /api/experiments/{experiment_id}": "workspace_scientist",
-  "GET /api/experiments/{experiment_id}/activity": "workspace_viewer"
+  "GET /api/experiments/{experiment_id}/activity": "workspace_viewer",
+  "GET /api/experiments/owners": "workspace_viewer",
+  "GET /api/experiments/facets": "workspace_viewer"
 }
