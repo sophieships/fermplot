@@ -94,3 +94,22 @@ def test_design_page_limits_follow_the_bounded_list_contract():
         )
         assert limit["schema"]["default"] == 50
         assert limit["schema"]["maximum"] == 200
+
+
+@pytest.mark.parametrize("value", [True, 1.0, "1"])
+def test_design_positions_require_integer_input(value):
+    from app.schemas.experiment_design import FactorUpsert, UnitUpsert
+
+    for model in (FactorUpsert, UnitUpsert):
+        with pytest.raises(ValidationError):
+            model(id=uuid4(), position=value)
+
+
+@pytest.mark.parametrize("value", [1, 1.0, "true", False])
+def test_destructive_design_flags_require_explicit_true(value):
+    from app.schemas.experiment_design import ConditionClear, RetireDesignItem
+
+    with pytest.raises(ValidationError):
+        RetireDesignItem(id=uuid4(), retire=value)
+    with pytest.raises(ValidationError):
+        ConditionClear(unit_id=uuid4(), factor_id=uuid4(), kind="planned", clear=value)

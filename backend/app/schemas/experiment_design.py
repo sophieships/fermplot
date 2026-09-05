@@ -25,7 +25,7 @@ class FactorUpsert(BaseModel):
     id: UUID | None = None
     name: str | None = Field(None, min_length=1, max_length=120)
     kind: FactorKindInput | None = None
-    position: int | None = Field(None, ge=1, le=2147483647)
+    position: int | None = Field(None, ge=1, le=2147483647, strict=True)
     unit_id: UUID | None = None
     dimensionless: StrictBool | None = None
     levels: list[Annotated[str, Field(min_length=1, max_length=120)]] | None = Field(
@@ -54,6 +54,14 @@ class RetireDesignItem(BaseModel):
     id: UUID
     retire: Literal[True]
 
+    @field_validator("retire", mode="before")
+    @classmethod
+    def validate_explicit_retirement(cls, value):
+        """Require a JSON true boolean for an explicit retirement."""
+        if value is not True:
+            raise ValueError("Retirement requires true")
+        return value
+
 
 class FactorBatch(BaseModel):
     """Atomic batch of factor upserts and retirements."""
@@ -68,7 +76,7 @@ class UnitUpsert(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID | None = None
     label: Program = None
-    position: int | None = Field(None, ge=1, le=2147483647)
+    position: int | None = Field(None, ge=1, le=2147483647, strict=True)
     sample_role: SampleRoleInput | None = None
     design_role: DesignRoleInput | None = None
     replicate_kind: ReplicateKindInput | None = None
@@ -150,6 +158,14 @@ class ConditionClear(BaseModel):
     kind: ConditionKindInput
     clear: Literal[True]
     reason: str | None = Field(None, min_length=1, max_length=2000)
+
+    @field_validator("clear", mode="before")
+    @classmethod
+    def validate_explicit_clear(cls, value):
+        """Require a JSON true boolean for an explicit clear."""
+        if value is not True:
+            raise ValueError("Clearing requires true")
+        return value
 
     @model_validator(mode="after")
     def validate_recorded_reason(self) -> "ConditionClear":
