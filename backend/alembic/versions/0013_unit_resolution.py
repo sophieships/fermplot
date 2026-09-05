@@ -74,9 +74,9 @@ _ALIAS_SEED = (
 )
 _CONVERSION_BATCH = 500
 
-# float8 admits NaN and the infinities and the pre-#649 API accepted them; no canonical
-# value can hold one, so both branches of the assay backfill leave them NULL. `NOT IN`,
-# not `<>`: PostgreSQL holds `NaN = NaN` true, so `value <> value` never excludes a NaN.
+# float8 admits NaN and the infinities; no canonical value can hold one, so both branches
+# of the assay backfill leave them NULL. `NOT IN`, not `<>`: PostgreSQL holds `NaN = NaN`
+# true, so `value <> value` never excludes a NaN.
 _FINITE_VALUE = (
     "ar.value_numeric NOT IN "
     "('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)"
