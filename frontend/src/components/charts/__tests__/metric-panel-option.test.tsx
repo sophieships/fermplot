@@ -250,7 +250,7 @@ describe('buildMetricPanelOption', () => {
     ]);
   });
 
-  it('splits assay points by quality into a filled and a hollow mark', () => {
+  it('splits assay points by quality: filled, hollow, and hollow apart', () => {
     const option = buildMetricPanelOption(
       input({
         assayPoints: [
@@ -264,14 +264,17 @@ describe('buildMetricPanelOption', () => {
       (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
     );
 
-    expect(scatters).toHaveLength(2);
+    expect(scatters).toHaveLength(3);
     expect(scatters[0].itemStyle).toMatchObject({
       color: TEST_CHART_THEME.series[0],
       borderColor: TEST_CHART_THEME.card,
     });
     expect(scatters[0].data).toHaveLength(1);
+    expect(scatters.slice(1).map((entry) => entry.data)).toEqual([[[24, 6.9]], [[48, 6.8]]]);
+    // The contract names one symbol per quality, assay points included: a `bad` result drawn
+    // as the suspect circle is separable only in the hover card and the table.
+    expect(scatters[1].symbol).not.toBe(scatters[2].symbol);
     expect(scatters[1].itemStyle).toMatchObject({ color: 'transparent' });
-    expect(scatters[1].data).toHaveLength(2);
     expect(scatters[1].symbolSize).toBeGreaterThan(Number(scatters[0].symbolSize));
   });
 

@@ -23,11 +23,11 @@ export const FLAGGED_MARKER_SYMBOLS = [
 
 export type FlaggedMarkerSeries = ScatterSeriesOption & { name: string };
 
-export function flaggedMarkers(
+function flaggedMarkers(
   name: string,
   data: readonly (readonly [number, number])[],
   color: string,
-  symbol: string = 'circle'
+  symbol: string
 ): FlaggedMarkerSeries {
   return {
     name,

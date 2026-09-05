@@ -23,7 +23,7 @@ import {
   PANEL_Y_GUTTER_PX,
   placeEventLabels,
 } from './event-label-placement';
-import { type FlaggedPoint, flaggedMarkers, flaggedPointSeries } from './flagged-markers';
+import { type FlaggedPoint, flaggedPointSeries } from './flagged-markers';
 import { RUN_EVENT_SERIES_ID, type RunEventMarker, runEventMarkLine } from './run-event-markers';
 
 /** The ECharts option for one metric panel: one metric on its own y axis (#568). */
@@ -251,15 +251,7 @@ function assaySeries(entry: MetricPanelSeriesInput, theme: ChartTheme): ScatterS
       itemStyle: { color, borderColor: theme.card, borderWidth: 1 },
     });
   }
-  if (flagged.length > 0) {
-    series.push(
-      flaggedMarkers(
-        `${entry.name} (assay, flagged)`,
-        flagged.map((point) => [point.hours, point.value] as const),
-        color
-      )
-    );
-  }
+  series.push(...flaggedPointSeries(`${entry.name} (assay)`, flagged, color));
   return series;
 }
 
