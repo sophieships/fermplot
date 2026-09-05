@@ -77,6 +77,40 @@ class TargetType(StrEnum):
     USER = "user"
 
 
+class UnitResolutionState(StrEnum):
+    """Persisted outcome of resolving one supplied unit symbol.
+
+    ``ABSENT``, ``RESOLVED`` and ``EXPLICIT_UNRESOLVED`` are the three outcomes the
+    resolution service returns. ``ABSENT_DEFAULT`` and ``INCOMPATIBLE`` are the
+    ingestion policy's records of what was done with a resolution: a metric default was
+    adopted because the source supplied no unit, and a resolved unit shares no base-unit
+    root with the metric's canonical unit (``docs/contracts/metric-identity.md``, "Unit
+    resolution amendment (2026-08-30)" and its 2026-09-04 delivery amendment).
+    """
+
+    ABSENT = "absent"
+    ABSENT_DEFAULT = "absent_default"
+    RESOLVED = "resolved"
+    EXPLICIT_UNRESOLVED = "explicit_unresolved"
+    INCOMPATIBLE = "incompatible"
+
+
+UNIT_RESOLUTION_STATES = tuple(state.value for state in UnitResolutionState)
+# `incompatible` is a normalized row's record of a conversion that was refused; a mapping
+# never holds it (docs/contracts/metric-identity.md, "Where the state is persisted").
+MAPPING_UNIT_RESOLUTION_STATES = tuple(
+    state for state in UNIT_RESOLUTION_STATES if state != UnitResolutionState.INCOMPATIBLE
+)
+
+
+def unit_resolution_check(
+    column: str, states: tuple[str, ...] = UNIT_RESOLUTION_STATES
+) -> str:
+    """Build the CHECK expression restricting a column to the given resolution states."""
+    allowed = ",".join(f"'{state}'" for state in states)
+    return f"{column} IN ({allowed})"
+
+
 class Unit(Base):
     """Measurement units with conversion factors and base-unit relationships.
 
@@ -190,6 +224,39 @@ class Unit(Base):
         self.conversion_offset_numerator, self.conversion_offset_denominator = (
             ratio_to_columns(ratio)
         )
+
+
+class UnitAlias(Base):
+    """Controlled spelling that resolves to one catalog unit.
+
+    The resolution service matches a supplied symbol against ``Unit.symbol`` and these
+    aliases case-sensitively, so an alias is how a second spelling of a unit is admitted
+    (``docs/contracts/metric-identity.md``, "Unit resolution amendment (2026-08-30)").
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        unit_id: The unit this spelling resolves to.
+        alias: The alternative symbol text; unique across the catalog.
+        unit: The resolved unit.
+        created_at: Timestamp of alias creation.
+    """
+
+    __tablename__ = "unit_aliases"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    unit_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("units.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    alias = Column(String(50), nullable=False, unique=True)
+    unit = relationship("Unit")
+    created_at = Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
 
 
 class MeasurementType(Base):
@@ -1824,6 +1891,8 @@ class MetricMapping(Base):
         column_name: Original CSV column header.
         measurement_type_id: Resolved metric type.
         unit_id: Resolved unit (nullable).
+        unit_resolution: Persisted resolution state of the unit this mapping carries.
+        unit_symbol_raw: Unit text the column header supplied, as supplied.
         resolution_method: How the mapping was resolved
             (exact, fuzzy, auto_created, manual, fallback).
         confidence: Resolution confidence score (0-100).
@@ -1836,6 +1905,10 @@ class MetricMapping(Base):
     __tablename__ = "metric_mappings"
     __table_args__ = (
         UniqueConstraint("data_source_id", "column_name", name="uq_metric_mapping_ds_col"),
+        CheckConstraint(
+            unit_resolution_check("unit_resolution", MAPPING_UNIT_RESOLUTION_STATES),
+            name="chk_metric_mappings_unit_resolution",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -1851,6 +1924,13 @@ class MetricMapping(Base):
         nullable=True,
     )
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
+    unit_resolution = Column(
+        String(20),
+        nullable=False,
+        default=UnitResolutionState.ABSENT.value,
+        server_default="absent",
+    )
+    unit_symbol_raw = Column(String(50), nullable=True)
     resolution_method = Column(String(20), nullable=False)
     confidence = Column(Float, nullable=False, server_default="0")
     candidates_json = Column(JSONB, nullable=True)
@@ -1961,7 +2041,8 @@ class MeasurementNormalized(Base):
         time_source: Source of time data.
         timezone: IANA timezone.
         unit_id: Resolved unit.
-        original_unit_id: Source unit captured before normalization.
+        unit_resolution: Persisted unit-resolution state behind this row's units.
+        original_unit_id: Source unit captured before normalization, never a substituted default.
         value_numeric: Numeric value.
         original_value: Numeric value captured before normalization.
         value_text: Text value for non-numeric data.
@@ -1977,6 +2058,10 @@ class MeasurementNormalized(Base):
         CheckConstraint(
             "quality IN ('good','suspect','bad')",
             name="chk_measurements_normalized_quality",
+        ),
+        CheckConstraint(
+            unit_resolution_check("unit_resolution"),
+            name="chk_measurements_normalized_unit_resolution",
         ),
         CheckConstraint(
             "fermplot_validation_flags_are_valid(validation_flags)",
@@ -2035,6 +2120,12 @@ class MeasurementNormalized(Base):
     time_source = Column(String(20), nullable=False, server_default="export")
     timezone = Column(String(64), nullable=True)
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
+    unit_resolution = Column(
+        String(20),
+        nullable=False,
+        default=UnitResolutionState.ABSENT.value,
+        server_default="absent",
+    )
     original_unit_id = Column(
         UUID(as_uuid=True),
         ForeignKey("units.id", name="fk_measurements_normalized_original_unit_id_units"),
@@ -2148,9 +2239,12 @@ class AssayResult(Base):
         data_source_id: Optional source import or file that supplied the result.
         measurement_type_id: Canonical metric identity.
         measurement_type_version: Metric definition version used for the result.
-        unit_id: Optional unit identity.
+        unit_id: Optional unit identity, as reported.
+        canonical_unit_id: The analyte's canonical unit, set whenever a canonical value is.
         measurement_id: Optional curated measurement materialization.
-        value_numeric: Numeric assay value.
+        value_numeric: Numeric assay value, as reported.
+        canonical_value_numeric: The value in the analyte's canonical unit, or NULL when
+            no conversion is defined.
         value_text: Text assay value.
         value_json: Structured assay value.
         method: Analytical method or instrument family.
@@ -2169,6 +2263,10 @@ class AssayResult(Base):
         CheckConstraint(
             "quality IN ('good','suspect','bad')",
             name="chk_assay_results_quality",
+        ),
+        CheckConstraint(
+            "(canonical_value_numeric IS NULL) = (canonical_unit_id IS NULL)",
+            name="chk_assay_results_canonical_pair",
         ),
         CheckConstraint(
             "fermplot_validation_flags_are_valid(validation_flags)",
@@ -2206,10 +2304,16 @@ class AssayResult(Base):
     )
     measurement_type_version = Column(Integer, nullable=True)
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
+    canonical_unit_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("units.id", name="fk_assay_results_canonical_unit_id_units"),
+        nullable=True,
+    )
     measurement_id = Column(
         UUID(as_uuid=True), ForeignKey("measurements.id", ondelete="SET NULL"), nullable=True
     )
     value_numeric = Column(Float, nullable=True)
+    canonical_value_numeric = Column(Float, nullable=True)
     value_text = Column(Text, nullable=True)
     value_json = Column(JSONB, nullable=True)
     method = Column(String(100), nullable=True)

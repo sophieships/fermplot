@@ -158,7 +158,7 @@ export function MetricPanelGrid({
           return {
             code: panel.code,
             name: panel.name,
-            unit: panel.unit,
+            unit: isAssay ? observation.unit ?? panel.unit : panel.unit,
             value: match.withinTolerance
               ? isAssay
                 ? observation.value
@@ -172,6 +172,7 @@ export function MetricPanelGrid({
               : isAssay
                 ? observation.quality
                 : panel.qualities[match.observationIndex],
+            reported: match.withinTolerance && isAssay ? observation.reported : undefined,
           };
         });
 

@@ -6,7 +6,7 @@ import hashlib
 from dataclasses import dataclass
 from itertools import chain
 from datetime import datetime, timedelta, timezone
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Annotated
 from uuid import UUID
 
@@ -85,6 +85,7 @@ from app.schemas.runs import (
     RunDataDuplicateTime,
     RunDataResponse,
     RunDataVariable,
+    RunDataUnresolvedUnit,
     RunDataWarning,
     RunDetail,
     RunEventCreate,
@@ -669,18 +670,17 @@ def _comparison_warning(
     return RunComparisonWarning(**warning)
 
 
-def _duplicate_time_warnings(
+def _canonical_job_step_details(
     db: Session,
     actor: Principal,
     run_id: str,
-) -> list[RunDataWarning]:
-    """Warn when curated rows of one metric share a relative time.
+) -> list[dict]:
+    """Read the step details of the completed job behind each data source's rows.
 
-    The duplicates are counted while the rows are validated and recorded on the
-    ingestion job, so this reads one small summary per data source instead of
-    aggregating over the run's curated measurements on every request. Only the
-    completed job that produced each source's current generation is read; rows with no
-    ingestion lineage contribute nothing, because nothing recorded a summary for them.
+    Ingestion records its per-run summaries on the job, so a warning costs one small
+    payload per data source instead of an aggregate over the run's curated measurements
+    on every request. Rows with no ingestion lineage contribute nothing, because
+    nothing recorded a summary for them.
     """
     canonical_jobs = (
         scope_workspace_query(
@@ -698,11 +698,15 @@ def _duplicate_time_warnings(
         )
         .all()
     )
+    return [step_details or {} for (step_details,) in canonical_jobs]
 
+
+def _duplicate_time_warnings(job_details: Sequence[dict]) -> list[RunDataWarning]:
+    """Warn when curated rows of one metric share a relative time."""
     duplicate_rows = 0
     detail: list[RunDataDuplicateTime] = []
-    for (step_details,) in canonical_jobs:
-        summary = ((step_details or {}).get("validate") or {}).get("duplicate_time") or {}
+    for step_details in job_details:
+        summary = (step_details.get("validate") or {}).get("duplicate_time") or {}
         duplicate_rows += summary.get("row_count") or 0
         detail.extend(RunDataDuplicateTime(**group) for group in summary.get("groups") or [])
 
@@ -720,6 +724,43 @@ def _duplicate_time_warnings(
             detail=detail[:DUPLICATE_TIME_DETAIL_LIMIT],
         )
     ]
+
+
+def _unresolved_unit_warnings(job_details: Sequence[dict]) -> list[RunDataWarning]:
+    """Warn about columns whose unit the pipeline could not use.
+
+    A symbol that resolved to nothing and a unit on another dimension are both
+    normalized with their reported unit intact and never curated, so they are absent
+    from the response and would otherwise be invisible (#634, #637). Each detail entry
+    carries the reason.
+    """
+    unresolved_rows = 0
+    detail: list[RunDataUnresolvedUnit] = []
+    for step_details in job_details:
+        summary = (step_details.get("normalize") or {}).get("unresolved_units") or {}
+        unresolved_rows += summary.get("row_count") or 0
+        detail.extend(RunDataUnresolvedUnit(**column) for column in summary.get("columns") or [])
+
+    if not unresolved_rows:
+        return []
+    detail.sort(key=lambda column: (column.column_name, column.reason))
+    return [
+        RunDataWarning(
+            code="unit_unresolved",
+            message=(
+                f"{unresolved_rows} rows in {len(detail)} columns report a unit the "
+                "pipeline could not use, and are not plotted"
+            ),
+            count=unresolved_rows,
+            detail=detail,
+        )
+    ]
+
+
+def _run_data_warnings(db: Session, actor: Principal, run_id: str) -> list[RunDataWarning]:
+    """Collect every run-level warning about the curated rows behind a data response."""
+    job_details = _canonical_job_step_details(db, actor, run_id)
+    return _duplicate_time_warnings(job_details) + _unresolved_unit_warnings(job_details)
 
 
 def _no_curated_measurement_warnings(
@@ -2081,7 +2122,7 @@ def get_run_data(
             end_hours=end_hours,
         )
         phase.annotate(row_count=selection.hydrated_measurement_count)
-        warnings = _duplicate_time_warnings(db, actor, run_id)
+        warnings = _run_data_warnings(db, actor, run_id)
 
     transformation = performance_phase("python_transform")
     variables_dict: dict = {}

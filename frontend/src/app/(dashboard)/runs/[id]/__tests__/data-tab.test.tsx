@@ -161,6 +161,10 @@ const assayResult = {
   metric_code: 'od_600',
   metric_display_name: 'Optical Density (600nm)',
   value_numeric: 4.2,
+  unit_symbol: null,
+  canonical_value_numeric: null,
+  canonical_unit_symbol: null,
+  canonical_status: 'no_canonical_unit',
   quality: 'suspect',
 };
 
@@ -172,6 +176,7 @@ function runData(overrides: Record<string, unknown> = {}) {
     origin_kind: null,
     unified_time: [0, 6, 12],
     variables: variables.map((entry) => ({ ...entry })),
+    warnings: [],
     quality_filter: ['good', 'suspect'],
     ...overrides,
   };
@@ -348,6 +353,70 @@ describe('DataTab panel footnotes', () => {
     const panel = await screen.findByTestId('metric-panel');
     expect(panel).toHaveAttribute('data-metric', 'Optical Density (600nm)');
     expect(panel).toHaveAttribute('data-assays', '1');
+  });
+
+  it('keeps an unconvertible assay result off the panel and says so', async () => {
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [
+        {
+          ...assayResult,
+          unit_symbol: 'RPM',
+          canonical_status: 'unconvertible',
+        },
+      ],
+      total: 1,
+      truncated: false,
+    } as never);
+    renderTab();
+
+    const panel = await screen.findByTestId('metric-panel');
+    expect(panel).toHaveAttribute('data-assays', '0');
+    const notice = screen.getByTestId('unit-resolution-notice');
+    expect(notice).toHaveTextContent('od_600 (RPM)');
+    expect(notice).toHaveTextContent('1 results');
+  });
+
+  it('keeps an unconverted result off a panel whose axis states another unit', async () => {
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [{ ...assayResult, unit_symbol: 'mg/L' }],
+      total: 1,
+      truncated: false,
+    } as never);
+    renderTab();
+
+    const panel = await screen.findByTestId('metric-panel');
+    expect(panel).toHaveAttribute('data-assays', '0');
+    const notice = screen.getByTestId('unit-resolution-notice');
+    expect(notice).toHaveTextContent('od_600 (mg/L)');
+    expect(notice).toHaveTextContent('axis does not state');
+  });
+
+  it('reports a column whose unit symbol matched no unit', async () => {
+    vi.mocked(runsAPI.getData).mockResolvedValue(
+      runData({
+        warnings: [
+          {
+            code: 'unit_unresolved',
+            message: '2 rows in 1 columns report a unit symbol that matches no unit',
+            count: 2,
+            detail: [
+              {
+                column_name: 'Glucose (grams/L)',
+                unit_symbol: 'grams/L',
+                row_count: 2,
+                reason: 'unresolved',
+              },
+            ],
+          },
+        ],
+      }) as never
+    );
+    renderTab();
+
+    await screen.findByTestId('metric-panel');
+    expect(screen.getByTestId('unit-resolution-notice')).toHaveTextContent(
+      'Glucose (grams/L)'
+    );
   });
 });
 

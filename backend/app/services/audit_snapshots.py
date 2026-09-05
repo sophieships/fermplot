@@ -51,6 +51,8 @@ class MappingSnapshot(TypedDict):
     measurement_type_code: str | None
     unit_id: str | None
     unit_symbol: str | None
+    unit_resolution: str
+    unit_symbol_raw: str | None
     resolution_method: str
     confidence: float | None
     candidates: Sequence[JsonValue]
@@ -306,6 +308,8 @@ def mapping_snapshot(
         "measurement_type_code": metric.code if metric is not None else None,
         "unit_id": str(mapping.unit_id) if mapping.unit_id else None,
         "unit_symbol": unit.symbol if unit is not None else None,
+        "unit_resolution": mapping.unit_resolution,
+        "unit_symbol_raw": mapping.unit_symbol_raw,
         "resolution_method": mapping.resolution_method,
         "confidence": mapping.confidence,
         "candidates": cast(Sequence[JsonValue], mapping.candidates_json or []),

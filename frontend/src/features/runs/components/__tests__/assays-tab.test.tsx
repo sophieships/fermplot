@@ -217,6 +217,7 @@ describe('AssaysTab', () => {
     const rows = screen.getAllByRole('row');
     const headers = Array.from(rows[0].querySelectorAll('th'));
     const hiddenHeaders = headers.filter(isSecondaryColumn);
+    // No result here was converted, so the Reported column is not among them.
     expect(hiddenHeaders.map((cell) => cell.textContent)).toEqual([
       'Method',
       'Dilution',
@@ -231,6 +232,32 @@ describe('AssaysTab', () => {
         .filter((index) => index >= 0);
       expect(hiddenCells).toEqual([5, 6, 8]);
     }
+  });
+
+  it('shows the canonical value and unit beside the reported ones', async () => {
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [
+        {
+          ...results[0],
+          value_numeric: 1000,
+          unit_symbol: 'mg/L',
+          canonical_value_numeric: 1,
+          canonical_unit_symbol: 'g/L',
+          canonical_status: 'converted',
+        },
+      ],
+      total: 1,
+      truncated: false,
+    } as never);
+
+    render(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
+    const cells = Array.from(screen.getAllByRole('row')[1].querySelectorAll('td'));
+    expect(cells[3].textContent).toBe('1');
+    expect(cells[4].textContent).toBe('g/L');
+    expect(cells[5].textContent).toBe('1000 mg/L');
+    expect(screen.getByRole('columnheader', { name: 'Reported' })).toBeInTheDocument();
   });
 
   it('keeps the pagination controls on as many lines as they need', async () => {

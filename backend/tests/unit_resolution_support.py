@@ -1,0 +1,131 @@
+"""Shared setup for the unit-resolution ingestion tests (#634, #637)."""
+
+import hashlib
+import io
+from fractions import Fraction
+from uuid import uuid4
+
+from app.api.endpoints import upload as upload_endpoint
+from app.db.database import SessionLocal
+from app.db.seeds.runner import seed_metrics
+from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+from app.models.domain import (
+    DataSource,
+    Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
+    MeasurementType,
+    MetricMapping,
+    Run,
+    Unit,
+)
+from app.workers.ingestion import IngestionWorker
+
+MICRO_SIGN = "\u00b5"
+GREEK_MU = "\u03bc"
+
+
+def prepare_catalog() -> None:
+    """Seed metrics, give glucose a canonical unit, and add the derived units under it."""
+    with SessionLocal() as db:
+        seed_metrics(db)
+        grams_per_liter = db.query(Unit).filter(Unit.symbol == "g/L").one()
+        for symbol, factor in (
+            ("mg/L", Fraction(1, 1000)),
+            (f"{GREEK_MU}g/L", Fraction(1, 1_000_000)),
+        ):
+            unit = db.query(Unit).filter(Unit.symbol == symbol).first()
+            if unit is None:
+                unit = Unit(id=uuid4(), symbol=symbol, name=symbol, unit_type="concentration")
+                db.add(unit)
+            unit.base_unit_id = grams_per_liter.id
+            unit.set_conversion_factor(factor)
+        glucose = db.query(MeasurementType).filter(MeasurementType.code == "glucose").one()
+        glucose.default_unit_id = grams_per_liter.id
+        db.commit()
+
+
+def create_run(name: str) -> str:
+    with SessionLocal() as db:
+        run = Run(
+            workspace_id=LEGACY_QUARANTINE_ID,
+            name=name,
+            status="completed",
+            timezone="UTC",
+        )
+        db.add(run)
+        db.commit()
+        db.refresh(run)
+        return str(run.id)
+
+
+def upload(client, api_key, filename, csv_content, run_id, *, file_kind=None):
+    data = {"timezone": "UTC", "run_id": run_id}
+    if file_kind is not None:
+        data["file_kind"] = file_kind
+    files = {"file": (filename, io.BytesIO(csv_content.encode("utf-8")), "text/csv")}
+    return client.post(
+        "/api/upload",
+        data=data,
+        files=files,
+        headers={"X-Api-Key": api_key},
+    )
+
+
+def ingest(client, api_key, filename, csv_content, run_id, *, file_kind=None) -> dict:
+    """Upload one file, run the worker once, and return the public job detail."""
+    response = upload(client, api_key, filename, csv_content, run_id, file_kind=file_kind)
+    assert response.status_code == 202, response.text
+    payload = response.json()
+    with SessionLocal() as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+    detail = client.get(
+        f"/api/ingestions/{payload['job_id']}",
+        headers={"X-Api-Key": api_key},
+    )
+    assert detail.status_code == 200, detail.text
+    return detail.json()
+
+
+def mapping_for(run_id: str, column_name: str) -> MetricMapping:
+    with SessionLocal() as db:
+        return (
+            db.query(MetricMapping)
+            .join(DataSource, MetricMapping.data_source_id == DataSource.id)
+            .filter(DataSource.run_id == run_id, MetricMapping.column_name == column_name)
+            .one()
+        )
+
+
+def normalized_rows(run_id: str, column_name: str) -> list[MeasurementNormalized]:
+    with SessionLocal() as db:
+        return (
+            db.query(MeasurementNormalized)
+            .join(MeasurementRaw, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
+            .join(DataSource, MeasurementNormalized.data_source_id == DataSource.id)
+            .filter(DataSource.run_id == run_id, MeasurementRaw.column_name == column_name)
+            .order_by(MeasurementRaw.row_index)
+            .all()
+        )
+
+
+def curated_codes(run_id: str) -> set[str]:
+    with SessionLocal() as db:
+        rows = (
+            db.query(MeasurementType.code)
+            .join(Measurement, Measurement.measurement_type_id == MeasurementType.id)
+            .filter(Measurement.run_id == run_id)
+            .distinct()
+            .all()
+        )
+        return {code for (code,) in rows}
+
+
+def prepare_ingest_env(monkeypatch, tmp_path) -> str:
+    """Set an API key, isolate the upload directory, seed the catalog, and return the key."""
+    api_key = "test-unit-resolution-key"
+    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+    prepare_catalog()
+    return api_key

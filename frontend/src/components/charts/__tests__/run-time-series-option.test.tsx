@@ -509,6 +509,7 @@ describe('buildRunTimeSeriesOption flagged points', () => {
         metric_code: 'pH',
         metric_display_name: 'pH',
         value_numeric: value,
+        canonical_status: 'no_canonical_unit' as const,
         quality,
         created_at: '2026-01-01T00:00:00Z',
         updated_at: '2026-01-01T00:00:00Z',

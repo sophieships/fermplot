@@ -23,6 +23,7 @@ from app.models.domain import (
     MetricMapping,
     Run,
     Unit,
+    UnitAlias,
     UploadedFile,
 )
 from app.schemas.auth import Principal
@@ -171,6 +172,8 @@ class FakeMappingDb:
             query = FakeQuery(self.metrics)
         elif model is Unit:
             query = FakeQuery(self.units)
+        elif model is UnitAlias:
+            query = FakeQuery([])
         elif model is UploadedFile:
             query = FakeQuery([self.uploaded_file] if self.uploaded_file else [])
         elif model is MeasurementRaw:
@@ -233,6 +236,8 @@ def _mapping_fixture():
         column_name="OD 600 (AU)",
         measurement_type_id=metric_id,
         unit_id=unit_id,
+        unit_resolution="resolved",
+        unit_symbol_raw="AU",
         resolution_method="auto_created",
         confidence=0.0,
         candidates_json=["optical_density"],
@@ -418,9 +423,52 @@ def test_update_metric_mapping_uses_existing_metric_and_confirms(monkeypatch):
     assert result.is_confirmed is True
     assert fixture.mapping.measurement_type_id == manual_metric.id
     assert fixture.mapping.unit_id == percent_unit.id
+    assert fixture.mapping.unit_resolution == "resolved"
+    assert result.unit_resolution == "resolved"
     assert fixture.mapping.candidates_json == []
     assert fixture.db.commits == 1
     assert audit_calls[0]["target_type"] == "metric_mapping"
+
+
+def test_confirming_an_assumed_default_unit_stops_the_assumption(monkeypatch):
+    fixture = _mapping_fixture()
+    fixture.mapping.unit_resolution = "absent_default"
+    fixture.mapping.unit_symbol_raw = None
+    monkeypatch.setattr(
+        "app.api.endpoints.metric_mappings.log_event",
+        lambda *args, **kwargs: None,
+    )
+
+    result = update_metric_mapping(
+        request=_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
+        mapping_id=fixture.mapping.id,
+        payload=MetricMappingUpdate(unit_id=fixture.unit.id),
+        actor=_principal(),
+        db=fixture.db,
+    )
+
+    assert fixture.mapping.unit_id == fixture.unit.id
+    assert fixture.mapping.unit_resolution == "resolved"
+    assert result.resolution_method == "manual"
+
+
+def test_clearing_a_unit_records_that_none_is_supplied(monkeypatch):
+    fixture = _mapping_fixture()
+    monkeypatch.setattr(
+        "app.api.endpoints.metric_mappings.log_event",
+        lambda *args, **kwargs: None,
+    )
+
+    update_metric_mapping(
+        request=_request(method="PATCH", path=f"/api/metric-mappings/{fixture.mapping.id}"),
+        mapping_id=fixture.mapping.id,
+        payload=MetricMappingUpdate(clear_unit=True),
+        actor=_principal(),
+        db=fixture.db,
+    )
+
+    assert fixture.mapping.unit_id is None
+    assert fixture.mapping.unit_resolution == "absent"
 
 
 def test_update_metric_mapping_noop_does_not_relabel_or_audit(monkeypatch):

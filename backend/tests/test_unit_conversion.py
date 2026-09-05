@@ -7,6 +7,7 @@ import pytest
 
 from app.models.domain import Unit
 from app.services.unit_conversion import (
+    NonFiniteValueError,
     _lineage_to_root,
     denormalize_value,
     normalize_value,
@@ -83,6 +84,25 @@ def test_conversion_edge_cases():
 
     with pytest.raises(ValueError, match="not convertible"):
         normalize_value(12.5, psi, celsius)
+
+
+def test_a_non_finite_value_is_separable_from_a_catalog_defect():
+    celsius = _make_unit("°C")
+    fahrenheit = _make_unit(
+        "°F",
+        conversion_factor=Fraction(5, 9),
+        conversion_offset=Fraction(-160, 9),
+        base_unit=celsius,
+    )
+    broken = _make_unit("broken", base_unit=celsius)
+
+    with pytest.raises(NonFiniteValueError):
+        normalize_value(float("nan"), fahrenheit, celsius)
+
+    structural = pytest.raises(ValueError, match="missing a usable conversion_factor")
+    with structural as raised:
+        normalize_value(12.5, broken, celsius)
+    assert not isinstance(raised.value, NonFiniteValueError)
 
 
 def test_lineage_to_root_detects_direct_self_reference_cycle():
