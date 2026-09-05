@@ -355,6 +355,27 @@ def test_worker_records_payload_parse_failure_detail():
     }
 
 
+def test_a_previous_attempts_code_does_not_decide_this_attempt():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    job.step_details = {"worker": {"kind": "not_a_kind"}}
+    # A transient predecessor. The claim clears it, so this attempt cannot fail
+    # before its first step and be auto-retried under that code's policy (#661).
+    job.error_detail = {
+        "code": "assay_source_read_failed",
+        "step": "intake",
+        "message": "The retained source file could not be read.",
+    }
+
+    with pytest.raises(CurationValidationError, match="unsupported worker kind"):
+        IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once(actor="worker")
+
+    assert job.status == "dead_letter"
+    assert job.failure_kind == "permanent"
+    assert job.terminal_failure is True
+    assert job.error_detail["code"] == "invalid_worker_payload"
+
+
 def test_direct_job_execution_records_attempt():
     db = _FakeDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
