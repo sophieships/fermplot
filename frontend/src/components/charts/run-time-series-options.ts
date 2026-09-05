@@ -3,8 +3,13 @@ import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { sampleElapsedHours } from '@/lib/sample-elapsed-hours';
 import { formatMetricLabel } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import {
+  type FlaggedMarkerSeries,
+  type FlaggedPoint,
+  flaggedPointSeries,
+} from './flagged-markers';
 import { markerSymbolFor, seriesColorFor, showMarkers } from './run-time-series-layout';
 
 export interface RunTimeSeriesSeries {
@@ -35,6 +40,9 @@ export interface RunAssayScatterSeries {
 }
 
 export type RunChartSeries = RunTimeSeriesSeries | RunAssayScatterSeries;
+
+/** A hollow marker series; it is not a curve, so it stays out of the legend. */
+export type RunFlaggedScatterSeries = FlaggedMarkerSeries & { yAxisIndex: number };
 
 export interface RunAssayOverlay {
   results: AssayResultRead[];
@@ -94,6 +102,34 @@ export function buildRunAssayScatterSeries(
   });
 
   return series;
+}
+
+function flaggedPointsOf(variable: RunDataVariable): FlaggedPoint[] {
+  return variable.times.flatMap((hours, index) => {
+    const value = variable.values[index];
+    const quality = variable.qualities[index];
+    return value == null || quality === 'good' ? [] : [{ hours, value, quality }];
+  });
+}
+
+/** Hollow markers for the retained points whose stored quality is not `good`. */
+export function buildRunFlaggedScatterSeries(
+  data: RunDataResponse,
+  theme: ChartTheme,
+  layout: PlotLayout
+): RunFlaggedScatterSeries[] {
+  const hidden = new Set(layout.hidden);
+  return data.variables.flatMap((variable, index) => {
+    if (hidden.has(variable.variable_name)) return [];
+    return flaggedPointSeries(
+      formatMetricLabel(variable.variable_display_name, variable.unit),
+      flaggedPointsOf(variable),
+      seriesColorFor(index, theme)
+    ).map((series) => ({
+      ...series,
+      yAxisIndex: placementOf(layout, variable.variable_name).axisIndex,
+    }));
+  });
 }
 
 export function buildRunTimeSeriesSeries(

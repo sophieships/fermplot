@@ -21,12 +21,14 @@ export const FLAGGED_MARKER_SYMBOLS = [
   { quality: 'bad', symbol: 'diamond', label: 'invalidated' },
 ] as const satisfies readonly { quality: Quality; symbol: string; label: string }[];
 
+export type FlaggedMarkerSeries = ScatterSeriesOption & { name: string };
+
 export function flaggedMarkers(
   name: string,
   data: readonly (readonly [number, number])[],
   color: string,
   symbol: string = 'circle'
-): ScatterSeriesOption {
+): FlaggedMarkerSeries {
   return {
     name,
     type: 'scatter',
@@ -43,7 +45,7 @@ export function flaggedPointSeries(
   name: string,
   points: readonly FlaggedPoint[],
   color: string
-): ScatterSeriesOption[] {
+): FlaggedMarkerSeries[] {
   return FLAGGED_MARKER_SYMBOLS.flatMap(({ quality, symbol, label }) => {
     const matching = points.filter((point) => point.quality === quality);
     if (matching.length === 0) return [];

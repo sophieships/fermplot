@@ -581,6 +581,7 @@ from nor written into a default read's entry.
 | Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | `qualities` pairs with `times`, `quality_filter` is non-empty, and no returned point carries a quality outside it. |
 | Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | Requires both fields and re-checks the `qualities` length on arrival. |
 | Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | Labels a diagnostic read and drives one selection into the panel chart, hover card and table sheet. |
+| Flag markers | `frontend/src/components/charts/flagged-markers.ts` | One marker set for every plotting surface: a hollow circle for `suspect`, a hollow diamond for `bad`. The run panels, both overlays and the panel PNG draw it, so no surface shows a non-good point as ordinary data. |
 
 ### Known gaps
 
@@ -589,13 +590,6 @@ The run-summary sparkline and its min/max/mean/last aggregates
 `backend/app/api/endpoints/runs.py`) still read every quality. They are outside
 this amendment; a `bad` outlier can still shape a run-list sparkline and its
 headline numbers.
-
-The run-detail overlay layout (`RunOverlayChart`) draws one shared axis and
-marks no point, so it cannot distinguish `suspect` from `good`. It therefore
-draws a default read's `suspect` points as ordinary data, which the 2026-08-30
-policy above says a surface that cannot distinguish should exclude. The
-diagnostic read is refused in that layout rather than drawing `bad` unmarked:
-the toggle is disabled and the request keeps the default set.
 
 ### Verification (amended)
 

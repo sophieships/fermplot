@@ -1,3 +1,4 @@
+import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import { describe, expect, it } from 'vitest';
 import { panelSlotColor } from '@/components/charts/metric-panel-option';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
@@ -67,9 +68,19 @@ function optionFor(
   });
 }
 
-function runSeriesOf(option: ReturnType<typeof optionFor>) {
+function seriesOf(option: ReturnType<typeof optionFor>) {
   const series = Array.isArray(option.series) ? option.series : [];
   return series.filter((entry) => !String(entry.name ?? '').startsWith('__fermplot'));
+}
+
+function runSeriesOf(option: ReturnType<typeof optionFor>) {
+  return seriesOf(option).filter((entry): entry is LineSeriesOption => entry.type === 'line');
+}
+
+function flaggedSeriesOf(option: ReturnType<typeof optionFor>) {
+  return seriesOf(option).filter(
+    (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+  );
 }
 
 describe('overlayAxisGroup', () => {
@@ -165,6 +176,30 @@ describe('buildCompareOverlayOption', () => {
     const option = optionFor([panel()]);
 
     expect(runSeriesOf(option)[0].showSymbol).toBe(false);
+  });
+
+  // Without these the overlay drew a default read's `suspect` points as ordinary data.
+  it('marks a flagged point on its own hollow symbol, in the run’s colour', () => {
+    const option = optionFor([
+      panel({
+        series: [
+          runSeries({
+            flaggedPoints: [
+              { hours: 6, value: 3, quality: 'suspect' },
+              { hours: 12, value: 2, quality: 'bad' },
+            ],
+          }),
+        ],
+      }),
+    ]);
+    const flagged = flaggedSeriesOf(option);
+
+    expect(flagged.map((entry) => entry.data)).toEqual([[[6, 3]], [[12, 2]]]);
+    expect(flagged[0].symbol).not.toBe(flagged[1].symbol);
+    expect(flagged[0].itemStyle).toMatchObject({
+      color: 'transparent',
+      borderColor: TEST_CHART_THEME.series[0],
+    });
   });
 
   it("renders the comparison gap as a null and a span in the run's own colour", () => {

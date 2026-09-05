@@ -84,17 +84,12 @@ export function DataTab({
     setVisibleWindow(null);
   }, [runId]);
 
-  // The overlay layout draws one shared axis with no per-point marks, so an invalidated
-  // point would be indistinguishable there; it always reads the default quality set.
-  const invalidatedAvailable = plot.layoutMode === 'panels';
-
   useEffect(() => {
     setSelection((current) => ({
       ...current,
-      quality:
-        showInvalidated && invalidatedAvailable ? DIAGNOSTIC_QUALITY_PARAM : undefined,
+      quality: showInvalidated ? DIAGNOSTIC_QUALITY_PARAM : undefined,
     }));
-  }, [showInvalidated, invalidatedAvailable]);
+  }, [showInvalidated]);
 
   const metrics = useMemo(() => {
     // A metric with no good or suspect point is absent from every default read, so the
@@ -345,9 +340,8 @@ export function DataTab({
           metricCount={metrics.length}
           showAll={plot.showAll}
           onShowAllChange={plot.setShowAll}
-          showInvalidated={showInvalidated && invalidatedAvailable}
+          showInvalidated={showInvalidated}
           onShowInvalidatedChange={setShowInvalidated}
-          invalidatedAvailable={invalidatedAvailable}
           xMode={plot.xMode}
           onXModeChange={plot.setXMode}
           clockAvailable={originMs !== null}

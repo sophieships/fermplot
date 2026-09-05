@@ -454,7 +454,8 @@ describe('DataTab diagnostic quality', () => {
     expect(screen.queryByTestId('diagnostic-quality-banner')).not.toBeInTheDocument();
   });
 
-  it('keeps the overlay layout on the default read, which marks nothing', async () => {
+  // The overlay marks flagged points too now, so the layout no longer holds the toggle off.
+  it('asks for the diagnostic read in the overlay layout as well', async () => {
     state.search = 'preset=process&layout=overlay';
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>
@@ -464,11 +465,17 @@ describe('DataTab diagnostic quality', () => {
     );
     renderTab();
     await screen.findByTestId('run-overlay-chart');
+    const toggle = screen.getByRole('checkbox', { name: /Show invalidated points/ });
+    expect(toggle).not.toBeDisabled();
 
-    expect(screen.getByRole('checkbox', { name: /Show invalidated points/ })).toBeDisabled();
-    for (const call of vi.mocked(runsAPI.getData).mock.calls) {
-      expect(call[1]?.quality).toBeUndefined();
-    }
+    await userEvent.click(toggle);
+
+    expect(await screen.findByTestId('diagnostic-quality-banner')).toBeInTheDocument();
+    expect(runsAPI.getData).toHaveBeenCalledWith(
+      RUN_ID,
+      expect.objectContaining({ quality: 'good,suspect,bad' }),
+      expect.objectContaining({ signal: expect.anything() })
+    );
   });
 
   it('keeps the diagnostic toggle reachable when every point is invalidated', async () => {

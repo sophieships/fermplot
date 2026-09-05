@@ -29,7 +29,6 @@ interface DataTabControlsProps {
   onShowAllChange: (showAll: boolean) => void;
   showInvalidated: boolean;
   onShowInvalidatedChange: (showInvalidated: boolean) => void;
-  invalidatedAvailable: boolean;
   xMode: RunTimeAxisMode;
   onXModeChange: (mode: RunTimeAxisMode) => void;
   clockAvailable: boolean;
@@ -45,7 +44,6 @@ export function DataTabControls({
   onShowAllChange,
   showInvalidated,
   onShowInvalidatedChange,
-  invalidatedAvailable,
   xMode,
   onXModeChange,
   clockAvailable,
@@ -111,17 +109,12 @@ export function DataTabControls({
         <Checkbox
           id="show-invalidated-points"
           checked={showInvalidated}
-          disabled={!invalidatedAvailable}
           onCheckedChange={(checked) => onShowInvalidatedChange(checked === true)}
         />
         <Label
           htmlFor="show-invalidated-points"
           className="text-xs font-normal"
-          title={
-            invalidatedAvailable
-              ? 'Curation marked these points invalid. They are excluded from the plot, the table and every calculation unless this is on.'
-              : 'The overlay chart cannot mark an invalidated point, so it always shows the default reading.'
-          }
+          title="Curation marked these points invalid. They are excluded from the plot, the table and every calculation unless this is on."
         >
           Show invalidated points
         </Label>
