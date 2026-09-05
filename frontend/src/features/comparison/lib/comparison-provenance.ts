@@ -20,6 +20,8 @@ export function comparisonSnapshot(comparison: RunComparisonResponse): Compariso
 
 export function comparisonShareUrl(url: string, comparison: RunComparisonResponse): string {
   const target = new URL(url);
+  if (comparison.request.quality?.includes('bad')) target.searchParams.set('invalidated', '1');
+  else target.searchParams.delete('invalidated');
   target.searchParams.set('snapshot', JSON.stringify(comparisonSnapshot(comparison)));
   return target.toString();
 }

@@ -465,6 +465,7 @@ it('records the displayed revision map and fingerprint in comparison exports and
   expect(csv.split('\n')[0]).toContain('9007199254740993');
   const longCsv = cohortBundleLongCsv([TITER_PANEL], 'inoculation', provenance);
   expect(longCsv.split('\n')[0]).toBe(csv.split('\n')[0]);
-  const url = comparisonShareUrl('https://example.test/analytics/compare?runs=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', provenance as never);
+  const url = comparisonShareUrl('https://example.test/analytics/compare?runs=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', { ...provenance, request: { quality: ['good', 'suspect', 'bad'] } } as never);
+  expect(new URL(url).searchParams.get('invalidated')).toBe('1');
   expect(parseComparisonSnapshot(new URL(url).searchParams.get('snapshot'))).toEqual(provenance);
 });

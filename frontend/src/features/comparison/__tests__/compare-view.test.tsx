@@ -150,10 +150,13 @@ describe('CompareView', () => {
       quality_exclusions: [{ run_id: RUN_A, variable_name: 'product_concentration',
         unit: 'g/L', quality: 'bad', count: 12 }],
     } as never);
-    renderView(<CompareView />);
+    const view = renderView(<CompareView />);
     await screen.findByText('12 rows excluded by quality');
     expect(screen.getByText(/product_concentration \(g\/L\): 12 bad rows excluded/)).toBeInTheDocument();
     await user.click(screen.getByLabelText('Include invalidated data'));
+    mockSearchParams = new URLSearchParams((mockReplace.mock.lastCall?.[0] as string).split('?')[1]);
+    expect(mockSearchParams.get('invalidated')).toBe('1');
+    view.rerender(<CompareView />);
     await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledWith(
       expect.objectContaining({ quality: ['good', 'suspect', 'bad'] }), expect.anything()
     ));

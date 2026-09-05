@@ -95,3 +95,15 @@ describe('writing the URL', () => {
     expect(written).not.toContain('all=');
   });
 });
+
+
+it('restores diagnostic selection and clears its pinned snapshot when quality changes', () => {
+  const snapshot = JSON.stringify({
+    input_revisions: [{ run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', data_revision: '0' }],
+    catalog_fingerprint: 'a'.repeat(64), fingerprint: 'b'.repeat(64),
+  });
+  const result = params(`invalidated=1&snapshot=${encodeURIComponent(snapshot)}`);
+  expect(result.current.showInvalidated).toBe(true);
+  act(() => result.current.setShowInvalidated(false));
+  expect(mockReplace).toHaveBeenLastCalledWith('/analytics/compare');
+});

@@ -28,6 +28,7 @@ export interface ComparisonParams {
   selectedMetrics: string[] | null;
   preset: MetricPresetId;
   showAll: boolean;
+  showInvalidated: boolean;
   alignment: CompareAlignment;
   viewMode: ComparisonViewMode;
   units: UnitReconciliation;
@@ -39,6 +40,7 @@ const RUNS_PARAM = 'runs';
 const METRICS_PARAM = 'metrics';
 const PRESET_PARAM = 'preset';
 const SHOW_ALL_PARAM = 'all';
+const INVALIDATED_PARAM = 'invalidated';
 const ALIGN_PARAM = 'align';
 const VIEW_PARAM = 'view';
 const UNITS_PARAM = 'units';
@@ -70,6 +72,7 @@ export interface ComparisonParamsApi extends ComparisonParams {
   setMetrics: (codes: readonly string[]) => void;
   setPreset: (preset: MetricPresetId) => void;
   setShowAll: (showAll: boolean) => void;
+  setShowInvalidated: (showInvalidated: boolean) => void;
   setAlignment: (alignment: CompareAlignment) => void;
   setViewMode: (mode: ComparisonViewMode) => void;
   setUnits: (units: UnitReconciliation) => void;
@@ -99,7 +102,7 @@ export function useComparisonParams(): ComparisonParamsApi {
   const write = useCallback(
     (changes: Record<string, string | null>) => {
       const next = new URLSearchParams(searchParams.toString());
-      if ([RUNS_PARAM, METRICS_PARAM, PRESET_PARAM, SHOW_ALL_PARAM, ALIGN_PARAM].some((key) => key in changes)) next.delete('snapshot');
+      if ([RUNS_PARAM, METRICS_PARAM, PRESET_PARAM, SHOW_ALL_PARAM, ALIGN_PARAM, INVALIDATED_PARAM].some((key) => key in changes)) next.delete('snapshot');
       for (const [key, value] of Object.entries(changes)) {
         if (value === null || value === '') next.delete(key);
         else next.set(key, value);
@@ -117,6 +120,7 @@ export function useComparisonParams(): ComparisonParamsApi {
     snapshot,
     preset: parseMetricPreset(searchParams.get(PRESET_PARAM)),
     showAll: searchParams.get(SHOW_ALL_PARAM) === '1',
+    showInvalidated: searchParams.get(INVALIDATED_PARAM) === '1',
     alignment: parseCompareAlignment(searchParams.get(ALIGN_PARAM)),
     viewMode: parseViewMode(searchParams.get(VIEW_PARAM)),
     units: parseUnits(searchParams.get(UNITS_PARAM)),
@@ -147,6 +151,8 @@ export function useComparisonParams(): ComparisonParamsApi {
       }),
     setShowAll: (showAll) =>
       write({ [SHOW_ALL_PARAM]: showAll ? '1' : null, [METRICS_PARAM]: null }),
+    setShowInvalidated: (showInvalidated) =>
+      write({ [INVALIDATED_PARAM]: showInvalidated ? '1' : null }),
     setAlignment: (alignment) =>
       write({ [ALIGN_PARAM]: alignment === DEFAULT_COMPARE_ALIGNMENT ? null : alignment }),
     setViewMode: (mode) => write({ [VIEW_PARAM]: mode === 'grid' ? null : mode }),

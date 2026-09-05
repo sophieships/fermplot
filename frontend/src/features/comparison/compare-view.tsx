@@ -50,11 +50,10 @@ const CompareOverlay = dynamic(
 
 export default function CompareView() {
   const params = useComparisonParams();
-  const { selectedRunIds, selectedMetrics, preset, showAll, alignment, viewMode, units, columns } =
+  const { selectedRunIds, selectedMetrics, preset, showAll, showInvalidated, setShowInvalidated, alignment, viewMode, units, columns } =
     params;
 
   const theme = useChartTheme();
-  const [showInvalidated, setShowInvalidated] = useState(false);
   const [addRunsOpen, setAddRunsOpen] = useState(false);
   const [cohortSheetOpen, setCohortSheetOpen] = useState(false);
   const [tableCode, setTableCode] = useState<string | null>(null);
