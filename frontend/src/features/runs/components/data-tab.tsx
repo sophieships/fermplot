@@ -66,10 +66,19 @@ export function DataTab({
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
   const [showInvalidated, setShowInvalidated] = useState(false);
   const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
+  // Derived, not stored in `selection`: written back by an effect, the first render after
+  // a toggle still held the previous quality and read the wrong cache entry.
+  const read = useMemo(
+    () => ({
+      ...selection,
+      quality: showInvalidated ? DIAGNOSTIC_QUALITY_PARAM : undefined,
+    }),
+    [selection, showInvalidated]
+  );
   const { data, availableVariables, overlay, loading, refreshing, error, reload } = useRunData(
     runId,
     dataRevision,
-    selection,
+    read,
     onDataRevisionObserved
   );
   const catalog = useMetricsCatalog();
@@ -83,13 +92,6 @@ export function DataTab({
     setShowInvalidated(false);
     setVisibleWindow(null);
   }, [runId]);
-
-  useEffect(() => {
-    setSelection((current) => ({
-      ...current,
-      quality: showInvalidated ? DIAGNOSTIC_QUALITY_PARAM : undefined,
-    }));
-  }, [showInvalidated]);
 
   const metrics = useMemo(() => {
     // A metric with no good or suspect point is absent from every default read, so the
