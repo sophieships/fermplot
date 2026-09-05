@@ -54,8 +54,14 @@ def transaction_budget(
         configure(cursor)
 
     def bound_commit(conn):
-        with conn.connection.cursor() as cursor:
-            configure(cursor)
+        try:
+            with conn.connection.cursor() as cursor:
+                configure(cursor)
+        except TransactionBudgetExceeded:
+            # SQLAlchemy deactivates a failed commit before pool reset, so its
+            # later rollback cannot close this still-open DBAPI transaction.
+            conn.connection.rollback()
+            raise
 
     event.listen(connection, "before_cursor_execute", bound_statement)
     event.listen(connection, "commit", bound_commit)

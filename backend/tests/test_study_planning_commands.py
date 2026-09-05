@@ -1,12 +1,12 @@
 """Publication, receipt and live-authority contracts exercised against PostgreSQL."""
 
 from datetime import datetime, timedelta, timezone
-from time import monotonic
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import DBAPIError
 
@@ -377,6 +377,26 @@ def test_command_budget_spans_statements_and_rolls_back_all_publication(planning
         assert monotonic() - started < 1.0
         assert db.execute(text("SHOW statement_timeout")).scalar_one() == "0"
         db.rollback()
+    assert _counts(engine) == (0, 0, 0, 0)
+    retry = _create(client)
+    assert retry.status_code == 201, retry.text
+
+
+def test_command_budget_expiry_at_commit_rolls_back_staged_receipt(planning, monkeypatch):
+    client, engine, _ = planning
+    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "150")
+
+    def delay_publication(session):
+        if not session.in_nested_transaction():
+            sleep(0.2)
+
+    event.listen(Session, "before_commit", delay_publication)
+    try:
+        refused = _create(client)
+    finally:
+        event.remove(Session, "before_commit", delay_publication)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "command_busy"
     assert _counts(engine) == (0, 0, 0, 0)
     retry = _create(client)
     assert retry.status_code == 201, retry.text

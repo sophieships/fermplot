@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from time import sleep
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
@@ -13,13 +15,66 @@ from starlette.requests import Request
 
 from app.api.endpoints import runs as runs_endpoint
 from app.core.authorization import active_workspace
-from app.db.database import scientific_read_session
+from app.db import database as database_module
+from app.db.database import ScientificReadUnavailable, scientific_read_session
 from app.schemas.runs import RunComparisonRequest
 from app.models.domain import AssayResult, Sample, RunEvent, ProcessPhase, Measurement, MeasurementType, Run, Workspace
 from app.services.scientific_catalog import scientific_catalog_fingerprint
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.run_data_revisions import bump_run_data_revisions
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("statement_ms,total_ms,delays", [(50, 500, [0.15]), (500, 250, [0.15, 0.15])])
+def test_scientific_timeout_closes_snapshot_and_restores_reused_connection(
+    guarded_database, monkeypatch, statement_ms, total_ms, delays
+):
+    monkeypatch.setattr(database_module, "SCIENTIFIC_STATEMENT_TIMEOUT_MS", statement_ms)
+    monkeypatch.setattr(database_module, "SCIENTIFIC_READ_TIMEOUT_MS", total_ms)
+    engine = create_engine(guarded_database.database_url, pool_size=1, max_overflow=0)
+    observer_engine = create_engine(guarded_database.database_url)
+    try:
+        with engine.connect() as connection:
+            defaults = connection.execute(text("SELECT current_setting('statement_timeout'), current_setting('lock_timeout')")).one()
+        with pytest.raises(ScientificReadUnavailable):
+            with scientific_read_session(engine) as reader:
+                pid = reader.execute(text("SELECT pg_backend_pid()")).scalar_one()
+                for delay in delays:
+                    reader.execute(text("SELECT pg_sleep(:delay)"), {"delay": delay})
+        with observer_engine.connect() as observer:
+            assert observer.execute(text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}).scalar_one()
+        with engine.connect() as reused:
+            assert reused.execute(text("SELECT pg_backend_pid()")).scalar_one() == pid
+            assert reused.execute(text("SELECT current_setting('statement_timeout'), current_setting('lock_timeout')")).one() == defaults
+            assert reused.execute(text("SHOW transaction_read_only")).scalar_one() == "off"
+    finally:
+        engine.dispose()
+        observer_engine.dispose()
+
+
+@pytest.mark.integration
+def test_scientific_dependency_refuses_expired_preparation_before_response(
+    guarded_database, monkeypatch
+):
+    engine = create_engine(guarded_database.database_url)
+    monkeypatch.setattr(database_module, "engine", engine)
+    monkeypatch.setattr(database_module, "SCIENTIFIC_READ_TIMEOUT_MS", 50)
+    try:
+        with engine.connect() as observer:
+            with pytest.raises(HTTPException) as refused:
+                with contextmanager(database_module.get_scientific_db)() as reader:
+                    pid = reader.execute(text("SELECT pg_backend_pid()")).scalar_one()
+                    sleep(0.06)
+            assert observer.execute(text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}).scalar_one()
+            with engine.connect() as reused:
+                assert reused.execute(text("SELECT pg_backend_pid()")).scalar_one() == pid
+                assert reused.execute(text("SHOW transaction_read_only")).scalar_one() == "off"
+        assert refused.value.status_code == 503
+        assert refused.value.detail == {"code": "scientific_read_unavailable"}
+        assert refused.value.headers == {"Cache-Control": "private, no-store", "Retry-After": "1"}
+    finally:
+        engine.dispose()
 
 
 def _seed_revision_zero_run(engine) -> tuple[UUID, UUID, UUID]:

@@ -701,3 +701,19 @@ old clients and invalidate pre-existing immutable browser/application caches:
 old URLs did not include a catalog address or atomically versioned companions.
 The new client query identity includes the catalog digest and never reuses those
 old immutable addresses.
+
+## Scientific preparation deadline amendment (2026-09-05)
+
+The dedicated scientific snapshot limits each SQL statement to five seconds,
+lock acquisition to 250 milliseconds, and the transaction's SQL/commit work to
+the remainder of a ten-second preparation budget. The shared deadline is checked
+before each statement and before the snapshot closes successfully, including when
+Python response construction consumed the remaining allowance. These checks do
+not preempt Python processing or bound connection checkout, network failure, or
+rollback cleanup.
+
+An exhausted budget or database lock timeout closes the snapshot and returns
+`503 scientific_read_unavailable`, with `Retry-After: 1` and `private, no-store`.
+No partial dataset is returned. Transaction-local settings and listeners are
+removed before connection reuse. Existing revision/catalog assertions and the
+`scientific-dataset-v2` representation remain unchanged.
