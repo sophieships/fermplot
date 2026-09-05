@@ -172,8 +172,6 @@ describe('cohortPanelCsv', () => {
     expect(cohortPanelCsv(TITER_PANEL, 'inoculation').split('\n')[2]).toBe('12,2,');
   });
 
-  // One quality policy: the export reads the samples the chart plots, so the server's
-  // quality set governs the file too (`docs/contracts/run-data.md`, quality defaults).
   it('writes exactly the samples the panel plots, flagged ones included', () => {
     const flagged = {
       ...TITER_PANEL,

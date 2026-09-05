@@ -67,7 +67,7 @@ export function variablePoints(variable: RunDataVariable): [number, number | nul
   return variable.times.map((time, index) => [time, variable.values[index] ?? null]);
 }
 
-/** The retained points a quality rule flagged, so the chart can mark them. */
+/** Plottable points whose stored quality is not `good`. */
 export function variableFlaggedPoints(variable: RunDataVariable): [number, number][] {
   const flagged: [number, number][] = [];
   variable.times.forEach((time, index) => {

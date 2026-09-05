@@ -5,8 +5,8 @@ from typing import Any, TypedDict
 
 
 QUALITY_VALUES = ("good", "suspect", "bad")
-# A default scientific read excludes `bad`; only an explicit diagnostic request asks for it
-# (`docs/contracts/run-data.md`, "Quality display defaults amendment").
+# Widening this set changes every default plot, reduction, analysis and derived metric at
+# once (`docs/contracts/run-data.md`, "Quality display defaults amendment (2026-08-30)").
 DEFAULT_QUALITY_FILTER = ("good", "suspect")
 VALIDATION_FLAG_SEVERITIES = ("info", "warn", "error")
 

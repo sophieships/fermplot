@@ -82,7 +82,6 @@ export interface MetricPanelSeriesInput {
   points: readonly [number, number | null][];
   gapSpans: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
-  /** Curve points whose stored quality is not `good`, drawn as flagged markers. */
   flaggedPoints?: readonly [number, number][];
 }
 
@@ -232,7 +231,6 @@ function bandStyle(color: string, alpha: number): { color: string } {
   return { color: withAlpha(color, alpha) };
 }
 
-/** The hollow marker that names a point a quality rule flagged, assay or curve. */
 function flaggedMarkers(
   name: string,
   data: readonly (readonly [number, number])[],
