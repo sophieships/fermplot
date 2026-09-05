@@ -198,7 +198,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       panel.series.flatMap((entry) =>
         flaggedPointSeries(
           `${entry.runName} — ${panel.name}`,
-          entry.flaggedPoints,
+          panel.offline ? entry.assayPoints : entry.flaggedPoints,
           panelSlotColor(entry.slot, theme)
         ).map((series) => ({ ...series, yAxisIndex: axisIndex }))
       )

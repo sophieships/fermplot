@@ -508,6 +508,7 @@ describe('buildRunTimeSeriesOption flagged points', () => {
         measurement_type_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
         metric_code: 'pH',
         metric_display_name: 'pH',
+        unit_symbol: 'pH',
         value_numeric: value,
         canonical_status: 'no_canonical_unit' as const,
         quality,
@@ -542,7 +543,7 @@ describe('buildRunTimeSeriesOption flagged points', () => {
     expect(hollow.map((entry) => entry.data)).toEqual([[[1, 6.9]], [[2, 6.7]]]);
     expect(hollow[0].symbol).not.toBe(hollow[1].symbol);
     expect(hollow.map((entry) => entry.yAxisIndex)).toEqual([1, 1]);
-    expect(hollow.map((entry) => entry.tooltip?.show)).toEqual([false, false]);
+    expect(hollow.map((entry) => entry.tooltip?.show)).toEqual([true, true]);
     const legendNames = (option.legend as { data: string[] }).data;
     expect(legendNames).toContain(filled[0].name);
     expect(legendNames).not.toContain(hollow[0].name);
@@ -626,6 +627,16 @@ describe('buildRunTimeSeriesOption honesty', () => {
 });
 
 describe('formatRunTooltip', () => {
+  it('shows canonical assay units and reported provenance', () => {
+    const html = formatRunTooltip(
+      { axisValue: 1, seriesName: 'Titer (assay)', value: [1, 1] },
+      new Map([['Titer (assay)', 'g/L']]),
+      new Map([['Titer (assay)', [{ hours: 1, value: 1, quality: 'good', unit: 'g/L', reported: { value: 1000, unit: 'mg/L' } }]]])
+    );
+    expect(html).toContain('1 g/L');
+    expect(html).toContain('reported 1000 mg/L');
+  });
+
   const units = new Map([['Dissolved Oxygen (%)', '%']]);
 
   it('heads the tooltip with the elapsed time and gives every value its unit', () => {

@@ -274,3 +274,16 @@ describe('buildCompareOverlayOption', () => {
     expect(axes[0]).toMatchObject({ min: -2, max: 30 });
   });
 });
+
+
+describe('offline overlay quality', () => {
+  it('draws suspect offline observations with hollow markers on their axis', () => {
+    const option = optionFor([panel({ offline: true, series: [runSeries({
+      assayPoints: [{ hours: 0, value: 1, quality: 'suspect' }, { hours: 12, value: 2, quality: 'good' }],
+      flaggedPoints: [],
+    })] })]);
+    const markers = flaggedSeriesOf(option);
+    expect(markers).toHaveLength(1);
+    expect(markers[0]).toMatchObject({ data: [[0, 1]], yAxisIndex: 0, symbol: 'circle', itemStyle: { color: 'transparent' } });
+  });
+});

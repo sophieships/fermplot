@@ -593,7 +593,10 @@ def update_metric_mapping(
         unit_changed = _adopt_operator_unit(mapping, unit)
         changed = changed or unit_changed
         identity_changed = identity_changed or unit_changed
-    elif payload.clear_unit and mapping.unit_id is not None:
+    elif payload.clear_unit and (
+        mapping.unit_id is not None
+        or mapping.unit_resolution != UnitResolutionState.ABSENT.value
+    ):
         mapping.unit_id = None
         mapping.unit_resolution = UnitResolutionState.ABSENT.value
         changed = True

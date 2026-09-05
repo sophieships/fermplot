@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { assayPointsByMetric } from '@/features/runs/lib/run-panel-data';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
@@ -169,6 +170,22 @@ describe('run time-series chart options', () => {
 });
 
 describe('assay scatter overlay', () => {
+  it('shares canonical values and unit exclusions with Panels', () => {
+    const data = { ...runData, variables: [{ ...runData.variables[0], unit: 'g/L' }] };
+    const results = [
+      makeAssay({ value_numeric: 1000, unit_symbol: 'mg/L', canonical_status: 'converted', canonical_value_numeric: 1, canonical_unit_symbol: 'g/L' }),
+      makeAssay({ value_numeric: 37, unit_symbol: '°C', canonical_status: 'unconvertible' }),
+      makeAssay({ value_numeric: 2, unit_symbol: 'mg/L' }),
+    ];
+    const samples = [makeSample()];
+    const panels = assayPointsByMetric(results, samples, [{ code: 'OD600', unit: 'g/L' }]);
+    const overlay = buildRunAssayScatterSeries(data, TEST_CHART_THEME, layoutFor(data), { results, samples });
+    expect(overlay).toHaveLength(1);
+    expect(overlay[0].data).toEqual(panels.pointsByMetric.get('OD600')?.map(({ hours, value }) => [hours, value]));
+    expect(overlay[0].data).toEqual([[1, 1]]);
+    expect(panels.excluded.map(({ reason }) => reason)).toEqual(['axis_unit_mismatch', 'unconvertible']);
+  });
+
   it('builds a scatter series for analytes matching a continuous variable', () => {
     const series = buildRunAssayScatterSeries(runData, TEST_CHART_THEME, layoutFor(runData), {
       results: [makeAssay({ value_numeric: 0.5 })],
@@ -264,7 +281,7 @@ describe('assay scatter overlay', () => {
       TEST_CHART_THEME,
       layoutFor(twoVariableData),
       {
-        results: [makeAssay({ metric_code: 'pH', metric_display_name: 'pH' })],
+        results: [makeAssay({ metric_code: 'pH', metric_display_name: 'pH', unit_symbol: null })],
         samples: [makeSample()],
       }
     );

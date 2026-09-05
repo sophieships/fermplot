@@ -9,6 +9,8 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
+import { assayPointsByMetric } from '@/features/runs/lib/run-panel-data';
+import type { MetricPanelAssayPoint } from './metric-panel-option';
 import { baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
@@ -84,7 +86,8 @@ function entryValue(entry: RunTooltipEntry): number | null {
 /** Axis tooltip: the elapsed time, then one row per series with its unit. */
 export function formatRunTooltip(
   params: RunTooltipEntry | RunTooltipEntry[],
-  unitBySeriesName: ReadonlyMap<string, string | null>
+  unitBySeriesName: ReadonlyMap<string, string | null>,
+  assaysBySeriesName: ReadonlyMap<string, readonly MetricPanelAssayPoint[]> = new Map()
 ): string {
   const entries = Array.isArray(params) ? params : [params];
   const axisValue = entries[0]?.axisValue;
@@ -92,9 +95,16 @@ export function formatRunTooltip(
   const rows = entries.map((entry) => {
     const marker = typeof entry.marker === 'string' ? entry.marker : '';
     const name = entry.seriesName ?? '';
-    // An assay series is named `<metric> (assay)`, misses the lookup, and prints no unit.
     const unit = unitBySeriesName.get(name) ?? null;
-    return `${marker}${escapeHtml(name)}: ${escapeHtml(formatMeasurement(entryValue(entry), unit))}`;
+    const value = entryValue(entry);
+    const assay = assaysBySeriesName.get(name)?.find((point) =>
+      Array.isArray(entry.value) && point.hours === entry.value[0] && point.value === value
+    );
+    const reported = assay?.reported;
+    const provenance = reported && (reported.value !== value || reported.unit !== unit)
+      ? ` (reported ${formatMeasurement(reported.value, reported.unit)})`
+      : '';
+    return `${marker}${escapeHtml(name)}: ${escapeHtml(formatMeasurement(value, unit))}${escapeHtml(provenance)}`;
   });
   return [header, ...rows].join('<br/>');
 }
@@ -138,6 +148,21 @@ export function buildRunTimeSeriesOption(
     ])
   );
 
+  const assayPoints = overlay ? assayPointsByMetric(
+    overlay.results, overlay.samples,
+    data.variables.map((variable) => ({ code: variable.variable_name, unit: variable.unit ?? null })),
+    data.origin_ts_utc ? Date.parse(data.origin_ts_utc) : null
+  ).pointsByMetric : new Map<string, MetricPanelAssayPoint[]>();
+  const assaysBySeriesName = new Map<string, readonly MetricPanelAssayPoint[]>();
+  for (const variable of data.variables) {
+    const points = assayPoints.get(variable.variable_name) ?? [];
+    for (const suffix of ['', ' (suspect)', ' (invalidated)']) {
+      const name = `${variable.variable_display_name} (assay)${suffix}`;
+      unitBySeriesName.set(name, variable.unit ?? null);
+      assaysBySeriesName.set(name, points);
+    }
+  }
+
   const multiAxis = visible.axes.length > 1;
 
   const yAxis = visible.axes.map((axis, index) => ({
@@ -172,7 +197,7 @@ export function buildRunTimeSeriesOption(
     tooltip: {
       trigger: 'axis',
       formatter: (params: unknown) =>
-        formatRunTooltip(params as RunTooltipEntry | RunTooltipEntry[], unitBySeriesName),
+        formatRunTooltip(params as RunTooltipEntry | RunTooltipEntry[], unitBySeriesName, assaysBySeriesName),
       textStyle: { color: theme.foreground },
       backgroundColor: theme.card,
       borderColor: theme.grid,
