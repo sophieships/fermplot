@@ -540,9 +540,13 @@ endpoints — `422`, never "every quality" and never a fallback to the default.
 
 `RunDataResponse.quality_filter` is the applied set in canonical vocabulary
 order, so a client tells a default read from a diagnostic one without
-re-deriving it from its own request. The value is request-determined rather than
-run state — a fixed request URL always yields the same set — so it is a valid
-field of a body served as immutable under `data_revision`. The run-detail view
+re-deriving it from its own request. It is a valid field of a body served as
+immutable under `data_revision` because it is not run state: a default read
+pins `DEFAULT_QUALITY_FILTER` as it stood when the response was built, and
+nothing a writer does to the run can change it. The constant is not owned by
+`data_revision` either — a deploy that widens it changes what a fixed request
+URL returns, with no revision advance — so widening it is a cache-invalidating
+release, the same as any change to the response builder. The run-detail view
 labels a read whose set contains `bad` as diagnostic and offers the toggle that
 asks for one.
 
@@ -586,11 +590,13 @@ from nor written into a default read's entry.
 
 ### Known gaps
 
-The run-summary sparkline and its min/max/mean/last aggregates
-(`_summary_sparklines` and `_summary_metric_aggregates` in
-`backend/app/api/endpoints/runs.py`) still read every quality. They are outside
-this amendment; a `bad` outlier can still shape a run-list sparkline and its
-headline numbers.
+The run list still reads every quality in three places, all in
+`backend/app/api/endpoints/runs.py` and all outside this amendment:
+`_summary_sparklines` and `_summary_metric_aggregates`, so a `bad` outlier can
+shape a run-list sparkline and its headline numbers; and `_measured_durations`,
+which takes the min and max of `Measurement.time_hours` with no quality
+predicate, so a `bad` row at either end stretches the `duration_hours` the run
+list shows.
 
 ### Verification (amended)
 
