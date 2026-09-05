@@ -45,6 +45,7 @@ function input(overrides: Partial<MetricPanelInput> = {}): MetricPanelInput {
       [48, 6.88],
     ],
     assayPoints: [],
+    flaggedPoints: [],
     events: [
       { hours: 0, label: 'Inoculation' },
       { hours: 8, label: 'Feed start' },
@@ -250,7 +251,7 @@ describe('buildMetricPanelOption', () => {
     ]);
   });
 
-  it('splits assay points by quality into a filled and a hollow mark', () => {
+  it('splits assay points by quality: filled, hollow, and hollow apart', () => {
     const option = buildMetricPanelOption(
       input({
         assayPoints: [
@@ -264,15 +265,57 @@ describe('buildMetricPanelOption', () => {
       (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
     );
 
-    expect(scatters).toHaveLength(2);
+    expect(scatters).toHaveLength(3);
     expect(scatters[0].itemStyle).toMatchObject({
       color: TEST_CHART_THEME.series[0],
       borderColor: TEST_CHART_THEME.card,
     });
     expect(scatters[0].data).toHaveLength(1);
+    expect(scatters.slice(1).map((entry) => entry.data)).toEqual([[[24, 6.9]], [[48, 6.8]]]);
+    // The contract names one symbol per quality, assay points included: a `bad` result drawn
+    // as the suspect circle is separable only in the hover card and the table.
+    expect(scatters[1].symbol).not.toBe(scatters[2].symbol);
     expect(scatters[1].itemStyle).toMatchObject({ color: 'transparent' });
-    expect(scatters[1].data).toHaveLength(2);
     expect(scatters[1].symbolSize).toBeGreaterThan(Number(scatters[0].symbolSize));
+  });
+
+  it('marks a flagged curve point with the assay flag’s hollow symbol', () => {
+    const option = buildMetricPanelOption(
+      input({ flaggedPoints: [{ hours: 12, value: 6.98, quality: 'suspect' }] })
+    );
+    const scatters = seriesOf(option).filter(
+      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+    );
+
+    expect(scatters).toHaveLength(1);
+    expect(scatters[0].data).toEqual([[12, 6.98]]);
+    expect(scatters[0].itemStyle).toMatchObject({
+      color: 'transparent',
+      borderColor: TEST_CHART_THEME.series[0],
+    });
+  });
+
+  it('draws an invalidated point on its own symbol, in the slot colour', () => {
+    const option = buildMetricPanelOption(
+      input({
+        flaggedPoints: [
+          { hours: 12, value: 6.98, quality: 'suspect' },
+          { hours: 36, value: 6.9, quality: 'bad' },
+        ],
+      })
+    );
+    const scatters = seriesOf(option).filter(
+      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+    );
+
+    expect(scatters).toHaveLength(2);
+    expect(scatters[0].data).toEqual([[12, 6.98]]);
+    expect(scatters[1].data).toEqual([[36, 6.9]]);
+    expect(scatters[0].symbol).not.toBe(scatters[1].symbol);
+    expect(scatters[1].itemStyle).toMatchObject({
+      color: 'transparent',
+      borderColor: TEST_CHART_THEME.series[0],
+    });
   });
 
   it('takes its colour from the plot slot, not from the metric', () => {
@@ -555,6 +598,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
         [24, 3],
       ],
       gapSpans: [],
+      flaggedPoints: [],
     },
     {
       key: 'run-b',
@@ -565,6 +609,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
         [24, 9],
       ],
       gapSpans: [],
+      flaggedPoints: [],
     },
     {
       key: 'run-c',
@@ -573,6 +618,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
       dashed: true,
       points: [[0, 4]],
       gapSpans: [],
+      flaggedPoints: [],
     },
   ];
 

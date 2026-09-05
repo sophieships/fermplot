@@ -11,7 +11,11 @@ from sqlalchemy.orm import Session
 
 from app.core.calculations import BioprocessCalculator
 from app.core.measurement_identity import measurement_metric_identity, split_measurement_type_row
-from app.core.quality import normalize_quality_filter, quality_matches_filter
+from app.core.quality import (
+    DEFAULT_QUALITY_FILTER,
+    normalize_quality_filter,
+    quality_matches_filter,
+)
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
@@ -39,7 +43,6 @@ from app.services.analysis_errors import AnalysisValidationError
 
 METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V2
 ANALYSIS_TYPE = "growth_yield_productivity_peak"
-DEFAULT_QUALITY_FILTER = ("good", "suspect")
 logger = logging.getLogger(__name__)
 
 

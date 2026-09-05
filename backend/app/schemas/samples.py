@@ -75,6 +75,17 @@ class SampleListResponse(BaseModel):
     next_cursor: Optional[UUID] = None
 
 
+CanonicalStatus = Literal["converted", "no_canonical_unit", "unconvertible", "no_value"]
+"""Why a result does or does not carry a value in its analyte's canonical unit.
+
+``no_canonical_unit`` means the analyte defines no ``default_unit_id`` and ``no_value``
+that the result is not numeric, so nothing was expected of either; ``unconvertible``
+means one was expected and the stored value could not supply it, and only that is a
+defect. A write refuses an unconvertible unit outright, so ``unconvertible`` describes
+only rows written before revision ``unit_resolution_20260904_01``.
+"""
+
+
 class AssayResultRead(BaseModel):
     """Offline assay result linked to sample and metric identity."""
 
@@ -90,8 +101,12 @@ class AssayResultRead(BaseModel):
     measurement_type_version: Optional[int] = Field(default=None, ge=1)
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = None
+    canonical_unit_id: Optional[UUID] = None
+    canonical_unit_symbol: Optional[str] = None
+    canonical_status: CanonicalStatus
     measurement_id: Optional[UUID] = None
     value_numeric: Optional[float] = None
+    canonical_value_numeric: Optional[float] = None
     value_text: Optional[str] = None
     value_json: Optional[dict[str, Any] | list[Any]] = None
     method: Optional[str] = None
@@ -102,6 +117,14 @@ class AssayResultRead(BaseModel):
     result_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def _validate_canonical_pair(self) -> "AssayResultRead":
+        if (self.canonical_value_numeric is None) != (self.canonical_unit_id is None):
+            raise ValueError("canonical_value_numeric and canonical_unit_id are set together")
+        if (self.canonical_status == "converted") != (self.canonical_value_numeric is not None):
+            raise ValueError("canonical_status 'converted' requires a canonical value")
+        return self
 
 
 class AssayResultMutationResponse(AssayResultRead):

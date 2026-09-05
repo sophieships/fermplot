@@ -18,7 +18,12 @@ function series(
   runId: string,
   overrides: {
     unit?: string | null;
-    points?: { time_hours: number; value: number; ts_utc?: string | null }[];
+    points?: {
+      time_hours: number;
+      value: number;
+      ts_utc?: string | null;
+      quality?: 'good' | 'suspect' | 'bad';
+    }[];
     original?: number;
     downsampled?: boolean;
     variable?: string;
@@ -39,7 +44,7 @@ function series(
       time_hours: point.time_hours,
       ts_utc: point.ts_utc ?? null,
       value: point.value,
-      quality: 'good' as const,
+      quality: point.quality ?? ('good' as const),
     })),
     point_count: points.length,
     median_interval_hours: overrides.medianInterval === undefined ? 1 : overrides.medianInterval,
@@ -257,6 +262,49 @@ describe('cohortPanels — server-marked gaps', () => {
       [7, 3],
     ]);
     expect(panel.series[0].gapSpans).toEqual([{ from: 1, to: 7 }]);
+  });
+});
+
+describe('cohortPanels — flagged points', () => {
+  it('marks every non-good sample with the quality the server gave it', () => {
+    const [panel] = panelsOf([
+      series(RUN_A, {
+        points: [
+          { time_hours: 0, value: 1 },
+          { time_hours: 6, value: 4, quality: 'suspect' },
+          { time_hours: 12, value: 5, quality: 'bad' },
+        ],
+      }),
+    ]);
+
+    expect(panel.series[0].flaggedPoints).toEqual([
+      { hours: 6, value: 4, quality: 'suspect' },
+      { hours: 12, value: 5, quality: 'bad' },
+    ]);
+  });
+
+  it('leaves an offline metric to its assay scatter, which already splits by quality', () => {
+    const entries = [
+      series(RUN_A, {
+        points: [
+          { time_hours: 0, value: 1 },
+          { time_hours: 6, value: 4, quality: 'suspect' },
+        ],
+      }),
+    ];
+    const [panel] = cohortPanels({
+      comparison: comparisonOf(entries),
+      metricCodes: ['titer'],
+      runIds: [RUN_A],
+      runSlots: new Map([[RUN_A, 0]]),
+      runNames: NAMES,
+      units: 'strict',
+      mode: 'relative',
+      offlineCodes: new Set(['titer']),
+    });
+
+    expect(panel.series[0].flaggedPoints).toEqual([]);
+    expect(panel.series[0].assayPoints).toHaveLength(2);
   });
 });
 

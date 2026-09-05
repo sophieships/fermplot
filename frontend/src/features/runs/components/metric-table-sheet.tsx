@@ -22,6 +22,7 @@ interface MetricTableRow {
   hours: number;
   value: number | null;
   quality?: Quality;
+  reported?: { value: number; unit: string | null };
 }
 
 const features = tableFeatures({});
@@ -35,12 +36,17 @@ interface MetricTableSheetProps {
 
 function tableRows(panel: MetricPanelSpec): MetricTableRow[] {
   if (panel.points.length > 0) {
-    return panel.points.map(([hours, value]) => ({ hours, value }));
+    return panel.points.map(([hours, value], index) => ({
+      hours,
+      value,
+      quality: panel.qualities[index],
+    }));
   }
   return panel.assayPoints.map((point) => ({
     hours: point.hours,
     value: point.value,
     quality: point.quality,
+    reported: point.reported,
   }));
 }
 
@@ -49,6 +55,9 @@ export function MetricTableSheet({ panel, clockOriginMs, onOpenChange }: MetricT
   const total = panel ? tableRows(panel).length : 0;
   const unit = formatUnitSymbol(panel?.unit ?? null);
   const showQuality = rows.some((row) => row.quality !== undefined);
+  const showReported = rows.some(
+    (row) => row.reported !== undefined && formatUnitSymbol(row.reported.unit) !== unit
+  );
 
   // `helper.columns`, not a bare array: the accessors return different types and only the
   // helper keeps that list assignable to the table.
@@ -79,6 +88,22 @@ export function MetricTableSheet({ panel, clockOriginMs, onOpenChange }: MetricT
         ),
         cell: ({ getValue }) => formatMeasurementValue(getValue()),
       }),
+      ...(showReported
+        ? [
+            helper.accessor('reported', {
+              id: 'reported',
+              header: 'Reported',
+              cell: ({ getValue }) => {
+                const reported = getValue();
+                if (!reported) return NO_VALUE;
+                const reportedUnit = formatUnitSymbol(reported.unit);
+                return `${formatMeasurementValue(reported.value)}${
+                  reportedUnit ? ` ${reportedUnit}` : ''
+                }`;
+              },
+            }),
+          ]
+        : []),
       ...(showQuality
         ? [
             helper.accessor('quality', {
@@ -101,7 +126,7 @@ export function MetricTableSheet({ panel, clockOriginMs, onOpenChange }: MetricT
           ]
         : []),
       ]),
-    [panel?.name, unit, clockOriginMs, showQuality]
+    [panel?.name, unit, clockOriginMs, showQuality, showReported]
   );
 
   const table = useTable({ features, columns, data: rows });

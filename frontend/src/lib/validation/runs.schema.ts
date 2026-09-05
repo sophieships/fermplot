@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { RunStatus } from '../../features/runs/types';
-import { DatetimeSchema, DataRevisionSchema, RunDataRevisionSchema } from './common.schema';
+import {
+  DatetimeSchema,
+  DataRevisionSchema,
+  QualitySchema,
+  RunDataRevisionSchema,
+} from './common.schema';
 
 export const MAX_COMPARISON_RUNS = 12;
 export const RunOriginKindSchema = z.enum(['declared', 'derived']);
@@ -223,7 +228,6 @@ export const RunFacetsResponseSchema = z.object({
 
 export const RunComparisonAlignmentModeSchema = z.enum(['relative', 'absolute']);
 export const RunComparisonCompatibilityModeSchema = z.enum(['warn', 'strict']);
-export const RunComparisonQualitySchema = z.enum(['good', 'suspect', 'bad']);
 export const RunComparisonWarningCodeSchema = z.enum([
   'unit_mismatch',
   'basis_mismatch',
@@ -245,7 +249,7 @@ export const RunComparisonRequestSchema = z.object({
   metrics: z.array(z.string().trim().min(1)).min(1).nullable().optional(),
   alignment: RunComparisonAlignmentModeSchema.optional(),
   max_points_per_series: z.number().int().min(10).max(10000).optional(),
-  quality: z.array(RunComparisonQualitySchema).min(1).nullable().optional(),
+  quality: z.array(QualitySchema).min(1).nullable().optional(),
   event_anchor: z.string().trim().min(1).nullable().optional(),
   phase_filter: z.string().trim().min(1).nullable().optional(),
   requested_unit: z.string().trim().min(1).nullable().optional(),
@@ -274,7 +278,7 @@ export const RunComparisonPointSchema = z.object({
   time_hours: z.number(),
   ts_utc: z.string().datetime().nullable().optional(),
   value: z.number(),
-  quality: RunComparisonQualitySchema,
+  quality: QualitySchema,
 });
 
 export const RunComparisonSeriesSchema = z
@@ -352,6 +356,7 @@ export const RunComparisonResponseSchema = z
     series: z.array(RunComparisonSeriesSchema),
     missing_series: z.array(RunComparisonMissingSeriesSchema),
     warnings: z.array(RunComparisonWarningSchema),
+    quality_filter: z.array(QualitySchema).min(1),
   })
   .superRefine((comparison, ctx) => {
     if (comparison.request.alignment !== comparison.alignment.mode) {
@@ -444,6 +449,7 @@ export const RunDataVariableSchema = z
     unit: z.string().min(1).nullable().optional(),
     times: z.array(z.number()),
     values: z.array(z.number().nullable()),
+    qualities: z.array(QualitySchema),
     median_interval_hours: z.number().finite().positive().nullable(),
     gap_after: z.array(z.boolean()),
     // Optional for the same reason as `RunComparisonSeriesSchema.original_point_count`.
@@ -456,6 +462,13 @@ export const RunDataVariableSchema = z
         code: z.ZodIssueCode.custom,
         path: ['values'],
         message: `Length (${variable.values.length}) must match times length (${variable.times.length})`,
+      });
+    }
+    if (variable.times.length !== variable.qualities.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['qualities'],
+        message: `Length (${variable.qualities.length}) must match times length (${variable.times.length})`,
       });
     }
     if (variable.times.length !== variable.gap_after.length) {
@@ -484,12 +497,20 @@ export const RunDataDuplicateTimeSchema = z.object({
   row_indexes: z.array(z.number().int().nonnegative()),
 });
 
+/** Mirrors `RunDataUnresolvedUnit` (`backend/app/schemas/runs.py`). */
+export const RunDataUnresolvedUnitSchema = z.object({
+  column_name: z.string().min(1),
+  unit_symbol: z.string().nullable().optional(),
+  row_count: z.number().int().positive(),
+  reason: z.enum(['unresolved', 'incompatible']).default('unresolved'),
+});
+
 /** Mirrors `RunDataWarning` (`backend/app/schemas/runs.py`). */
 export const RunDataWarningSchema = z.object({
-  code: z.literal('duplicate_timestamp'),
+  code: z.enum(['duplicate_timestamp', 'unit_unresolved']),
   message: z.string().min(1),
   count: z.number().int().positive(),
-  detail: z.array(RunDataDuplicateTimeSchema),
+  detail: z.array(z.union([RunDataDuplicateTimeSchema, RunDataUnresolvedUnitSchema])),
 });
 
 export const RunDataResponseSchema = z
@@ -501,6 +522,7 @@ export const RunDataResponseSchema = z
     origin_kind: RunOriginKindSchema.nullable(),
     unified_time: z.array(z.number()),
     variables: z.array(RunDataVariableSchema),
+    quality_filter: z.array(QualitySchema).min(1),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     downsampled: z.boolean().optional(),
     downsample_method: z.literal('minmax').nullable().optional(),
@@ -595,7 +617,6 @@ export type RunFacetField = z.infer<typeof RunFacetFieldSchema>;
 export type RunFacets = z.infer<typeof RunFacetsSchema>;
 export type RunFacetsResponse = z.infer<typeof RunFacetsResponseSchema>;
 export type RunComparisonAlignmentMode = z.infer<typeof RunComparisonAlignmentModeSchema>;
-export type RunComparisonQuality = z.infer<typeof RunComparisonQualitySchema>;
 export type RunComparisonRequest = z.input<typeof RunComparisonRequestSchema>;
 export type ParsedRunComparisonRequest = z.infer<typeof RunComparisonRequestSchema>;
 export type RunComparisonAlignment = z.infer<typeof RunComparisonAlignmentSchema>;
@@ -608,6 +629,8 @@ export type RunComparisonWarning = z.infer<typeof RunComparisonWarningSchema>;
 export type RunComparisonResponse = z.infer<typeof RunComparisonResponseSchema>;
 export type RunDataVariable = z.infer<typeof RunDataVariableSchema>;
 export type RunDataResponse = z.infer<typeof RunDataResponseSchema>;
+export type RunDataWarning = z.infer<typeof RunDataWarningSchema>;
+export type RunDataUnresolvedUnit = z.infer<typeof RunDataUnresolvedUnitSchema>;
 export type RunEventSummary = z.infer<typeof RunEventSummarySchema>;
 export type RunEventsResponse = z.infer<typeof RunEventsResponseSchema>;
 export type ProcessPhase = z.infer<typeof ProcessPhaseSchema>;

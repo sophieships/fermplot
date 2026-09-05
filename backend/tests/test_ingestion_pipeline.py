@@ -28,6 +28,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.unit_resolution import UnitResolver
 from app.services.audit_context import AuditContext
 
 
@@ -507,6 +508,8 @@ class TestNormalizationHelpers:
             column_name="Temperature (°F)",
             measurement_type_id=measurement_type.id,
             unit_id=fahrenheit.id,
+            unit_resolution="resolved",
+            unit_symbol_raw="°F",
         )
         raw = MeasurementRaw(
             id=uuid4(),
@@ -527,14 +530,7 @@ class TestNormalizationHelpers:
             mapping,
             measurement_type,
             "UTC",
-            {
-                celsius.id: celsius,
-                fahrenheit.id: fahrenheit,
-            },
-            {
-                celsius.symbol: celsius,
-                fahrenheit.symbol: fahrenheit,
-            },
+            UnitResolver([celsius, fahrenheit]),
         )
 
         assert normalized.original_value == 68.0
@@ -543,11 +539,13 @@ class TestNormalizationHelpers:
         measurement_type.current_version = 4
         assert normalized.measurement_type_version == 3
         assert normalized.unit_id == celsius.id
+        assert normalized.unit_resolution == "resolved"
         assert normalized.value_numeric == 20.0
         assert normalized.norm_metadata == {
             "unit_normalized": True,
             "source_unit_symbol": "°F",
             "target_unit_symbol": "°C",
+            "conversion_rule": "°F[5/9,-160/9]>°C|°C",
         }
 
 

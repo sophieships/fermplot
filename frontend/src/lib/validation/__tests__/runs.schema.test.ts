@@ -24,10 +24,12 @@ const baseRunData = {
       unit: 'AU',
       times: [0, 1, 2],
       values: [0.1, 0.4, 0.8],
+      qualities: ['good', 'good', 'good'],
       median_interval_hours: 1,
       gap_after: [false, false, false],
     },
   ],
+  quality_filter: ['good', 'suspect'],
   metadata: {},
   warnings: [],
 };
@@ -46,6 +48,7 @@ const baseComparisonResponse = {
     sparse: true,
     interpolation: 'none',
   },
+  quality_filter: ['good', 'suspect'],
   input_revisions: [
     { run_id: runAId, data_revision: '7' },
     { run_id: runBId, data_revision: '11' },
@@ -164,6 +167,7 @@ describe('RunDataResponseSchema', () => {
             unit: 'C',
             times: [0, 2],
             values: [37, 36.8],
+            qualities: ['good', 'good'],
             median_interval_hours: 2,
             gap_after: [false, false],
           },
@@ -183,6 +187,7 @@ describe('RunDataResponseSchema', () => {
             unit: 'AU',
             times: [0, 1],
             values: [0.1],
+            qualities: ['good', 'good'],
             median_interval_hours: 1,
             gap_after: [false, false],
           },
@@ -212,6 +217,7 @@ describe('RunDataResponseSchema', () => {
             unit: 'AU',
             times: [0, 3],
             values: [0.1, 1.1],
+            qualities: ['good', 'good'],
             median_interval_hours: 3,
             gap_after: [false, false],
           },
@@ -231,12 +237,40 @@ describe('RunDataResponseSchema', () => {
             unit: 'AU',
             times: [1, 0],
             values: [0.4, 0.1],
+            qualities: ['good', 'good'],
             median_interval_hours: 1,
             gap_after: [false, false],
           },
         ],
       })
     ).toThrow(/sorted in ascending order/);
+  });
+
+  it('rejects a variable whose qualities do not pair with its times', () => {
+    expect(() =>
+      RunDataResponseSchema.parse({
+        ...baseRunData,
+        variables: [{ ...baseRunData.variables[0], qualities: ['good', 'good'] }],
+      })
+    ).toThrow(/must match times length/);
+  });
+
+  it('rejects a response that does not name the quality set it applied', () => {
+    const withoutFilter: Record<string, unknown> = { ...baseRunData };
+    delete withoutFilter.quality_filter;
+
+    expect(() => RunDataResponseSchema.parse(withoutFilter)).toThrow(/quality_filter/);
+  });
+
+  it('carries the diagnostic quality set the server applied', () => {
+    const parsed = RunDataResponseSchema.parse({
+      ...baseRunData,
+      quality_filter: ['good', 'suspect', 'bad'],
+      variables: [{ ...baseRunData.variables[0], qualities: ['good', 'suspect', 'bad'] }],
+    });
+
+    expect(parsed.quality_filter).toEqual(['good', 'suspect', 'bad']);
+    expect(parsed.variables[0].qualities).toEqual(['good', 'suspect', 'bad']);
   });
 
   it('parses a response that predates the downsampling fields', () => {
@@ -420,6 +454,24 @@ describe('RunComparisonResponseSchema', () => {
         ],
       })
     ).toThrow(/input_revisions must match request order and run revisions/);
+  });
+
+  // The echoed `request.quality` is null on a default read, so the applied set has to
+  // ride on its own field or a client cannot tell a default read from a diagnostic one.
+  it('requires the applied quality set beside the echoed request', () => {
+    const withoutFilter = { ...baseComparisonResponse };
+    delete (withoutFilter as { quality_filter?: unknown }).quality_filter;
+    expect(() => RunComparisonResponseSchema.parse(withoutFilter)).toThrow();
+    expect(() =>
+      RunComparisonResponseSchema.parse({ ...baseComparisonResponse, quality_filter: [] })
+    ).toThrow();
+    expect(
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        request: { ...baseComparisonResponse.request, quality: null },
+        quality_filter: ['good', 'suspect', 'bad'],
+      }).quality_filter
+    ).toEqual(['good', 'suspect', 'bad']);
   });
 
   it('accepts null optional request filters echoed by the backend', () => {

@@ -53,6 +53,7 @@ import {
   EXPORT_HEIGHT_PX,
   EXPORT_PIXEL_RATIO,
   EXPORT_WIDTH_PX,
+  exportMetricPanelChart,
   exportRunChart,
 } from '../export-run-chart';
 
@@ -89,6 +90,7 @@ const assayResult: AssayResultRead = {
   measurement_type_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
   metric_code: 'OD600',
   metric_display_name: 'OD600',
+  canonical_status: 'no_canonical_unit',
   value_numeric: 1.5,
   unit_symbol: 'AU',
   quality: 'good',
@@ -260,6 +262,41 @@ describe('exportRunChart SVG', () => {
     if (!blob) throw new Error('the SVG export never handed a blob to createObjectURL');
 
     expect(await blob.text()).toContain('>OD600 (assay)</text>');
+  });
+
+  // An option built without `flaggedPoints` exports an image that draws suspect and
+  // invalidated points as ordinary ones.
+  it('draws the flag markers the panel was given', () => {
+    exportMetricPanelChart({
+      runName: 'Fed-batch Run 42',
+      chart: {
+        metricName: 'Acidity (pH)',
+        unit: null,
+        points: [
+          [0, 7.05],
+          [12, 6.98],
+          [24, 6.9],
+        ],
+        gapSpans: [],
+        assayPoints: [],
+        flaggedPoints: [
+          { hours: 12, value: 6.98, quality: 'suspect' },
+          { hours: 24, value: 6.9, quality: 'bad' },
+        ],
+        events: [],
+        productionBand: null,
+        xDomain: [0, 24],
+        xMode: 'relative',
+        clockOriginMs: null,
+        slot: 0,
+      },
+    });
+
+    const series = (mocks.setOptions.at(-1)?.series as Array<Record<string, unknown>>) ?? [];
+    const scatters = series.filter((entry) => entry.type === 'scatter');
+    expect(scatters).toHaveLength(2);
+    expect(scatters.map((entry) => entry.data)).toEqual([[[12, 6.98]], [[24, 6.9]]]);
+    expect(scatters[0].symbol).not.toBe(scatters[1].symbol);
   });
 
   it('draws the run events it is given on their own annotation series', async () => {

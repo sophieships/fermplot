@@ -59,6 +59,11 @@ class FakeResolveQuery:
             return self.db.unit
         return None
 
+    def all(self):
+        if self.model is Unit:
+            return [unit for unit in (self.db.unit,) if unit is not None]
+        return []
+
 
 class FakeWriteDB:
     """DB double that records inserts, audit writes, and commit/rollback."""
@@ -200,10 +205,14 @@ def test_create_run_sample_409_on_duplicate_code():
 def _assay_fixture():
     run = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     sample = SimpleNamespace(id=uuid4(), run_id=run.id)
-    metric = SimpleNamespace(
-        id=uuid4(), code="glucose", name="Glucose concentration", current_version=3
-    )
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
+    metric = SimpleNamespace(
+        id=uuid4(),
+        code="glucose",
+        name="Glucose concentration",
+        current_version=3,
+        default_unit_id=unit.id,
+    )
     return run, sample, metric, unit
 
 

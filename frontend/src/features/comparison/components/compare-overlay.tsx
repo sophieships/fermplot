@@ -1,6 +1,6 @@
 'use client';
 
-import { LineChart } from 'echarts/charts';
+import { LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
   GridComponent,
@@ -32,6 +32,7 @@ echarts.use([
   MarkLineComponent,
   MarkAreaComponent,
   LineChart,
+  ScatterChart,
   CanvasRenderer,
 ]);
 

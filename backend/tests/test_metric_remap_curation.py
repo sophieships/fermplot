@@ -19,6 +19,7 @@ from app.models.domain import (
     MeasurementType,
     MetricMapping,
     Unit,
+    UnitAlias,
 )
 from app.schemas.auth import Principal
 from app.services.audit_context import AuditContext
@@ -47,6 +48,9 @@ class FakeQuery:
 
     def count(self):
         return self.count_value
+
+    def all(self):
+        return list(self.items)
 
 
 class FakeSession:
@@ -97,6 +101,8 @@ class FakeSession:
             return FakeQuery(list(self.metrics_by_code.values()))
         if model is Unit:
             return FakeQuery(list(self.units_by_symbol.values()))
+        if model is UnitAlias:
+            return FakeQuery([])
         if model is MeasurementRaw:
             return FakeQuery([], count_value=self.raw_count)
         if model is Measurement:

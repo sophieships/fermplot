@@ -4,6 +4,7 @@ import hashlib
 import logging
 import os
 import time
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime, timezone as tz
 from typing import Any, NoReturn
@@ -43,6 +44,7 @@ from app.models.domain import (
     Sample,
     TargetType,
     Unit,
+    UnitResolutionState,
     UploadedFile,
 )
 from app.services.assay_csv import (
@@ -62,7 +64,22 @@ from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import publish_run_time_frame
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.source_kinds import AssayReprocessUnsupportedError, is_assay_source
-from app.services.unit_conversion import normalize_value
+from app.services.unit_conversion import (
+    NonFiniteValueError,
+    conversion_rule_identity,
+    normalize_value,
+    units_share_dimension,
+)
+from app.services.unit_resolution import (
+    UNCURATABLE_UNIT_STATES,
+    UNIT_INCOMPATIBLE_CODE,
+    UNIT_NOTICE_REASONS,
+    UNIT_VALUE_NOT_FINITE_CODE,
+    AssayUnitIncompatibleError,
+    UnitResolver,
+    load_unit_resolver,
+    refuse_incompatible_assay_units,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -80,10 +97,6 @@ def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRa
     return db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id)
 
 
-class AssayRowResolutionError(ValueError):
-    """Report a row-level assay registry lookup failure."""
-
-
 class CodedIngestionInputError(ValueError):
     """Carry a stable parser code across the worker's rollback boundary."""
 
@@ -97,6 +110,10 @@ class CodedIngestionInputError(ValueError):
         self.code = code
         self.context = dict(context or {})
         super().__init__(message)
+
+
+class AssayRowResolutionError(CodedIngestionInputError):
+    """Report a row-level assay registry or dimension failure with its stable code."""
 
 
 class IngestionPipeline:
@@ -614,11 +631,11 @@ class IngestionPipeline:
         self,
         measurement_type: MeasurementType,
         source_unit: Unit | None,
-        units_by_id: dict[object, Unit],
+        resolver: UnitResolver,
     ) -> tuple[Unit | None, dict[str, Any] | None]:
         """Return ``(target_unit, error_metadata)``, the latter set when resolution fails."""
         if measurement_type.default_unit_id is not None:
-            resolved = units_by_id.get(measurement_type.default_unit_id)
+            resolved = resolver.by_id(measurement_type.default_unit_id)
             if resolved is None:
                 logger.error(
                     "Metric '%s' references default_unit_id=%s which is missing from DB",
@@ -637,36 +654,143 @@ class IngestionPipeline:
             return source_unit.base_unit, None
         return source_unit, None
 
+    def _unresolved_normalized_row(
+        self,
+        raw: MeasurementRaw,
+        mapping: MetricMapping,
+        measurement_type: MeasurementType,
+    ) -> MeasurementNormalized:
+        """Build the normalized row for a column whose supplied unit symbol did not resolve.
+
+        The row keeps its original value and symbol and carries no unit at all: adopting
+        the metric default here is the silent mutation #634 records, and the curate step
+        keeps such a row out of the canonical measurements.
+        """
+        supplied = mapping.unit_symbol_raw or raw.unit_raw
+        return MeasurementNormalized(
+            id=uuid4(),
+            raw_measurement_id=raw.id,
+            job_id=raw.job_id,
+            data_source_id=raw.data_source_id,
+            measurement_type_id=mapping.measurement_type_id,
+            measurement_type_version=measurement_type.current_version,
+            metric_mapping_id=mapping.id,
+            time_hours=raw.time_hours,
+            ts_utc=raw.ts_utc,
+            ts_raw=raw.time_raw,
+            time_source="export",
+            timezone=(raw.raw_metadata or {}).get("timestamp_timezone")
+            if raw.ts_utc is not None
+            else None,
+            unit_id=None,
+            unit_resolution=UnitResolutionState.EXPLICIT_UNRESOLVED.value,
+            original_unit_id=None,
+            value_numeric=raw.value_numeric,
+            original_value=raw.value_numeric,
+            quality="suspect",
+            norm_metadata={
+                "unit_normalized": False,
+                "unit_normalization_error": f"unresolved unit symbol {supplied!r}",
+                "source_unit_symbol": supplied,
+            },
+        )
+
+    def _incompatible_normalized_row(
+        self,
+        raw: MeasurementRaw,
+        mapping: MetricMapping,
+        measurement_type: MeasurementType,
+        source_unit: Unit,
+        target_unit: Unit,
+    ) -> MeasurementNormalized:
+        """Build the normalized row for a resolved unit outside the metric's dimension.
+
+        The value stays in the unit the source reported, because there is no conversion
+        into the metric's canonical unit to make. The curate step keeps the row out of
+        the canonical measurements: a reading on another dimension is not the metric.
+        """
+        return MeasurementNormalized(
+            id=uuid4(),
+            raw_measurement_id=raw.id,
+            job_id=raw.job_id,
+            data_source_id=raw.data_source_id,
+            measurement_type_id=mapping.measurement_type_id,
+            measurement_type_version=measurement_type.current_version,
+            metric_mapping_id=mapping.id,
+            time_hours=raw.time_hours,
+            ts_utc=raw.ts_utc,
+            ts_raw=raw.time_raw,
+            time_source="export",
+            timezone=(raw.raw_metadata or {}).get("timestamp_timezone")
+            if raw.ts_utc is not None
+            else None,
+            unit_id=source_unit.id,
+            unit_resolution=UnitResolutionState.INCOMPATIBLE.value,
+            original_unit_id=source_unit.id,
+            value_numeric=raw.value_numeric,
+            original_value=raw.value_numeric,
+            quality="suspect",
+            norm_metadata={
+                "unit_normalized": False,
+                "code": UNIT_INCOMPATIBLE_CODE,
+                "unit_normalization_error": (
+                    f"unit {source_unit.symbol!r} shares no dimension with "
+                    f"{target_unit.symbol!r}"
+                ),
+                "source_unit_symbol": source_unit.symbol,
+                "target_unit_symbol": target_unit.symbol,
+            },
+        )
+
     def _normalize_raw_measurement(
         self,
         raw: MeasurementRaw,
         mapping: MetricMapping,
         measurement_type: MeasurementType,
         timezone: str | None,
-        units_by_id: dict[object, Unit],
-        units_by_symbol: dict[str, Unit],
+        resolver: UnitResolver,
     ) -> MeasurementNormalized:
-        """Build one normalized row while preserving source-unit provenance."""
+        """Build one normalized row from the unit state its column mapping persisted."""
+        state = UnitResolutionState(mapping.unit_resolution)
+        if state is UnitResolutionState.EXPLICIT_UNRESOLVED:
+            return self._unresolved_normalized_row(raw, mapping, measurement_type)
+
         source_unit = None
-        if raw.unit_raw:
-            source_unit = units_by_symbol.get(raw.unit_raw)
+        if state is UnitResolutionState.RESOLVED:
+            source_unit = resolver.by_id(mapping.unit_id)
             if source_unit is None:
-                logger.warning(
-                    "Unrecognized unit symbol '%s' for raw measurement %s — normalization skipped",
-                    raw.unit_raw,
-                    raw.id,
+                # Falling through would adopt the metric default as the source unit,
+                # which is the substitution #634 removes.
+                logger.error(
+                    "Mapping %s is resolved to unit %s, which the catalog no longer holds",
+                    mapping.id,
+                    mapping.unit_id,
                 )
-        if source_unit is None and mapping.unit_id is not None:
-            source_unit = units_by_id.get(mapping.unit_id)
+                return self._unresolved_normalized_row(raw, mapping, measurement_type)
 
         target_unit, resolve_error = self._resolve_target_unit(
             measurement_type,
             source_unit,
-            units_by_id,
+            resolver,
         )
+        # Before any conversion, never converted and then flagged: a unit of another
+        # dimension is not this metric's reading at all.
+        if (
+            source_unit is not None
+            and target_unit is not None
+            and source_unit.id != target_unit.id
+            and not units_share_dimension(source_unit, target_unit)
+        ):
+            return self._incompatible_normalized_row(
+                raw, mapping, measurement_type, source_unit, target_unit
+            )
         normalized_value = raw.value_numeric
-        normalized_unit_id = target_unit.id if target_unit is not None else mapping.unit_id
+        normalized_unit_id = target_unit.id if target_unit is not None else None
         norm_metadata: dict[str, Any] | None = resolve_error
+        # Every adoption of the metric default is recorded, whichever absent state the
+        # mapping holds: a row in a unit the source never named must say so.
+        if norm_metadata is None and source_unit is None and target_unit is not None:
+            norm_metadata = {"unit_assumption": "metric_default"}
 
         if (
             raw.value_numeric is not None
@@ -674,27 +798,14 @@ class IngestionPipeline:
             and target_unit is not None
             and source_unit.id != target_unit.id
         ):
-            try:
-                normalized_value = normalize_value(raw.value_numeric, source_unit, target_unit)
-                normalized_unit_id = target_unit.id
-                norm_metadata = {
-                    "unit_normalized": True,
-                    "source_unit_symbol": source_unit.symbol,
-                    "target_unit_symbol": target_unit.symbol,
-                }
-            except ValueError as exc:
-                logger.warning(
-                    "Unable to normalize unit for raw measurement %s (%s -> %s): %s",
-                    raw.id,
-                    source_unit.symbol,
-                    target_unit.symbol,
-                    exc,
-                )
+            converted, norm_metadata = self._convert_normalized_value(
+                raw, source_unit, target_unit
+            )
+            if converted is None:
                 normalized_unit_id = source_unit.id
-                norm_metadata = {
-                    "unit_normalized": False,
-                    "unit_normalization_error": str(exc),
-                }
+            else:
+                normalized_value = converted
+                normalized_unit_id = target_unit.id
 
         normalization_failed = norm_metadata is not None and not norm_metadata.get(
             "unit_normalized", True
@@ -717,12 +828,55 @@ class IngestionPipeline:
             if raw.ts_utc is not None
             else None,
             unit_id=normalized_unit_id,
+            unit_resolution=state.value,
             original_unit_id=source_unit.id if source_unit is not None else None,
             value_numeric=normalized_value,
             original_value=raw.value_numeric,
             quality=quality,
             norm_metadata=norm_metadata,
         )
+
+    def _convert_normalized_value(
+        self,
+        raw: MeasurementRaw,
+        source_unit: Unit,
+        target_unit: Unit,
+    ) -> tuple[float | None, dict[str, Any]]:
+        """Convert one raw value into the target unit, which shares its dimension.
+
+        The caller has already refused an incompatible pair, so the only failure left
+        that belongs to one row is a value no conversion is defined on. A structural
+        fault in the catalog — a cyclic chain, an unloaded base unit, a unit with no
+        usable factor — is nobody's row and is left to fail the job.
+
+        Returns:
+            The converted value and its provenance, or ``None`` and the refusal metadata
+            when the value is not finite.
+        """
+        try:
+            converted = normalize_value(raw.value_numeric, source_unit, target_unit)
+            rule = conversion_rule_identity(source_unit, target_unit)
+        except NonFiniteValueError as exc:
+            logger.warning(
+                "Unable to normalize raw measurement %s (%s -> %s): %s",
+                raw.id,
+                source_unit.symbol,
+                target_unit.symbol,
+                exc,
+            )
+            return None, {
+                "unit_normalized": False,
+                "code": UNIT_VALUE_NOT_FINITE_CODE,
+                "unit_normalization_error": str(exc),
+                "source_unit_symbol": source_unit.symbol,
+                "target_unit_symbol": target_unit.symbol,
+            }
+        return converted, {
+            "unit_normalized": True,
+            "source_unit_symbol": source_unit.symbol,
+            "target_unit_symbol": target_unit.symbol,
+            "conversion_rule": rule,
+        }
 
     def _step_intake(
         self,
@@ -869,9 +1023,7 @@ class IngestionPipeline:
             require_db=True,
             allow_metric_creation=False,
         )
-        all_units = self._db.query(Unit).all()
-        units_by_id = {unit.id: unit for unit in all_units}
-        units_by_symbol = {unit.symbol: unit for unit in all_units}
+        unit_resolver = load_unit_resolver(self._db)
 
         column_names = sorted({r.column_name for r in raw_rows})
         mapping_cache: dict[str, MetricMapping] = {}
@@ -919,12 +1071,18 @@ class IngestionPipeline:
                     continue
 
             unit_raw = processor._extract_unit(col_name)
-            unit_id = None
-            if unit_raw:
-                unit_row = units_by_symbol.get(unit_raw)
-                unit_id = unit_row.id if unit_row else None
-            if unit_id is None and mt is not None:
+            resolution = unit_resolver.resolve(unit_raw)
+            unit_state = resolution.state
+            unit_id = resolution.unit.id if resolution.unit is not None else None
+            # A default is adopted only when the header supplied no unit at all; an
+            # unresolved symbol never inherits one (#634).
+            if (
+                unit_state is UnitResolutionState.ABSENT
+                and mt is not None
+                and mt.default_unit_id is not None
+            ):
                 unit_id = mt.default_unit_id
+                unit_state = UnitResolutionState.ABSENT_DEFAULT
 
             resolve_result = resolver.resolve(col_name)
             confidence = resolve_result.confidence
@@ -939,6 +1097,8 @@ class IngestionPipeline:
                 column_name=col_name,
                 measurement_type_id=mt.id if mt is not None else None,
                 unit_id=unit_id,
+                unit_resolution=unit_state.value,
+                unit_symbol_raw=unit_raw,
                 resolution_method=resolution_method,
                 confidence=confidence,
                 candidates_json=candidates_json,
@@ -970,6 +1130,7 @@ class IngestionPipeline:
         normalized_batch = []
         rows_skipped = 0
         rows_normalization_failed = 0
+        unusable_unit_rows: Counter[tuple[str, str]] = Counter()
         first_row_at_instant: dict[tuple[UUID, datetime], MeasurementRaw] = {}
         for raw in raw_rows:
             mapping = mapping_cache.get(raw.column_name)
@@ -1000,11 +1161,13 @@ class IngestionPipeline:
                 mapping,
                 measurement_type,
                 timezone,
-                units_by_id,
-                units_by_symbol,
+                unit_resolver,
             )
             if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
                 rows_normalization_failed += 1
+            reason = UNIT_NOTICE_REASONS.get(norm_row.unit_resolution)
+            if reason is not None:
+                unusable_unit_rows[(raw.column_name, reason)] += 1
             normalized_batch.append(norm_row)
 
         norm_count = len(normalized_batch)
@@ -1049,6 +1212,22 @@ class IngestionPipeline:
                 "rows_skipped": rows_skipped,
                 "rows_normalization_failed": rows_normalization_failed,
                 "resolution_status": resolution_status,
+                # Read back by GET /runs/{id}/data and GET /ingestions/{job_id}: a unit
+                # the pipeline could not use is a failure the scientist has to see.
+                "unresolved_units": {
+                    "row_count": sum(unusable_unit_rows.values()),
+                    "columns": [
+                        {
+                            "column_name": column_name,
+                            "unit_symbol": mapping_cache[column_name].unit_symbol_raw,
+                            "row_count": row_count,
+                            "reason": reason,
+                        }
+                        for (column_name, reason), row_count in sorted(
+                            unusable_unit_rows.items()
+                        )
+                    ],
+                },
             },
         )
 
@@ -1220,9 +1399,15 @@ class IngestionPipeline:
         data_source = self._db.get(DataSource, data_source_id)
         file_id = data_source.uploaded_file_id if data_source else None
 
+        # A unit that did not resolve, and a unit on another dimension, never enter a
+        # canonical plot row (docs/contracts/metric-identity.md, "Unit resolution
+        # amendment (2026-08-30)").
         norm_rows: list[MeasurementNormalized] = (
             self._db.query(MeasurementNormalized)
-            .filter(MeasurementNormalized.job_id == job.id)
+            .filter(
+                MeasurementNormalized.job_id == job.id,
+                MeasurementNormalized.unit_resolution.notin_(UNCURATABLE_UNIT_STATES),
+            )
             .all()
         )
 
@@ -1318,7 +1503,18 @@ class IngestionPipeline:
         summary = summarize_assay_csv(parsed)
 
         sample_metadata_by_code = resolve_sample_metadata(rows)
-        metrics_by_code, units_by_symbol = self._resolve_assay_lookups(rows)
+        metrics_by_code, resolver = self._resolve_assay_lookups(rows)
+        try:
+            refuse_incompatible_assay_units(
+                rows,
+                metrics_by_code=metrics_by_code,
+                resolver=resolver,
+            )
+        except AssayUnitIncompatibleError as exc:
+            self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
+            raise AssayRowResolutionError(
+                str(exc), code=exc.code, context=exc.context
+            ) from exc
 
         samples_by_code: dict[str, Sample] = {}
         result_count = 0
@@ -1333,8 +1529,12 @@ class IngestionPipeline:
                     code="unknown_analyte",
                     context={"row": row.row_number, "analyte": row.analyte},
                 )
-                raise AssayRowResolutionError(message)
-            unit = units_by_symbol.get(row.unit)
+                raise AssayRowResolutionError(
+                    message,
+                    code="unknown_analyte",
+                    context={"row": row.row_number, "analyte": row.analyte},
+                )
+            unit = resolver.resolve(row.unit).unit
             if unit is None:
                 message = f"Row {row.row_number}: unknown unit symbol {row.unit!r}"
                 self._fail_step(
@@ -1344,7 +1544,11 @@ class IngestionPipeline:
                     code="unknown_unit",
                     context={"row": row.row_number, "unit": row.unit},
                 )
-                raise AssayRowResolutionError(message)
+                raise AssayRowResolutionError(
+                    message,
+                    code="unknown_unit",
+                    context={"row": row.row_number, "unit": row.unit},
+                )
 
             sample = samples_by_code.get(row.sample_code)
             if sample is None:
@@ -1382,6 +1586,7 @@ class IngestionPipeline:
                 sample=sample,
                 metric=metric,
                 unit=unit,
+                resolver=resolver,
                 value_numeric=row.value,
                 method=row.method,
                 preparation=row.preparation,
@@ -1414,10 +1619,9 @@ class IngestionPipeline:
     def _resolve_assay_lookups(
         self,
         rows: Sequence[ParsedAssayRow],
-    ) -> tuple[dict[str, MeasurementType], dict[str, Unit]]:
-        """Load MeasurementType and Unit rows referenced by parsed assay rows."""
+    ) -> tuple[dict[str, MeasurementType], UnitResolver]:
+        """Return the metrics the parsed rows name, with a resolver over the catalog."""
         analyte_codes = {row.analyte for row in rows}
-        unit_symbols = {row.unit for row in rows}
         metrics = (
             self._db.query(MeasurementType)
             .filter(MeasurementType.code.in_(analyte_codes))
@@ -1425,15 +1629,7 @@ class IngestionPipeline:
             if analyte_codes
             else []
         )
-        units = (
-            self._db.query(Unit).filter(Unit.symbol.in_(unit_symbols)).all()
-            if unit_symbols
-            else []
-        )
-        return (
-            {metric.code: metric for metric in metrics},
-            {unit.symbol: unit for unit in units},
-        )
+        return {metric.code: metric for metric in metrics}, load_unit_resolver(self._db)
 
     def _resolve_file_path_for_data_source(self, data_source: DataSource) -> str:
         """Resolve the best available source-file path for ingestion or reprocessing."""

@@ -18,6 +18,7 @@ import {
 import { MetricTableSheet } from '@/features/runs/components/metric-table-sheet';
 import { RunDataEmptyState } from '@/features/runs/components/run-data-empty-state';
 import { RunOverlayChart } from '@/features/runs/components/run-overlay-chart';
+import { UnitResolutionNotice } from '@/features/runs/components/unit-resolution-notice';
 import { useMetricsCatalog } from '@/features/runs/hooks/use-metrics-catalog';
 import { overlayIsIncomplete, useRunData } from '@/features/runs/hooks/use-run-data';
 import { useRunPhases } from '@/features/runs/hooks/use-run-phases';
@@ -29,6 +30,7 @@ import {
 } from '@/features/runs/lib/metric-presets';
 import {
   DEFAULT_RUN_DATA_MAX_POINTS,
+  DIAGNOSTIC_QUALITY_PARAM,
   type RunDataSelection,
 } from '@/features/runs/lib/run-data-query';
 import {
@@ -39,6 +41,7 @@ import {
   productionBand,
   sharedXDomain,
   variableChartSeries,
+  variableFlaggedPoints,
   variablePoints,
 } from '@/features/runs/lib/run-panel-data';
 import { useChartTheme } from '@/lib/chart-theme';
@@ -62,11 +65,21 @@ export function DataTab({
 }: DataTabProps) {
   const theme = useChartTheme();
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
+  const [showInvalidated, setShowInvalidated] = useState(false);
   const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
+  // Derived, not stored in `selection`: an effect that writes it back leaves the first
+  // render after a toggle holding the previous quality, which reads the wrong cache entry.
+  const read = useMemo(
+    () => ({
+      ...selection,
+      quality: showInvalidated ? DIAGNOSTIC_QUALITY_PARAM : undefined,
+    }),
+    [selection, showInvalidated]
+  );
   const { data, availableVariables, overlay, loading, refreshing, error, reload } = useRunData(
     runId,
     dataRevision,
-    selection,
+    read,
     onDataRevisionObserved
   );
   const catalog = useMetricsCatalog();
@@ -77,17 +90,20 @@ export function DataTab({
 
   useEffect(() => {
     setSelection({});
+    setShowInvalidated(false);
     setVisibleWindow(null);
   }, [runId]);
 
-  const metrics = useMemo(
-    () =>
-      plottableMetrics(
-        availableVariables.length > 0 ? availableVariables : (data?.variables ?? []),
-        catalog.data
-      ),
-    [availableVariables, data, catalog.data]
-  );
+  const metrics = useMemo(() => {
+    // A metric with no good or suspect point is absent from every default read, so the
+    // diagnostic read is the only response that ever names it.
+    const known = [...availableVariables];
+    const seen = new Set(known.map((variable) => variable.variable_name));
+    for (const variable of data?.variables ?? []) {
+      if (!seen.has(variable.variable_name)) known.push(variable);
+    }
+    return plottableMetrics(known, catalog.data);
+  }, [availableVariables, data, catalog.data]);
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
 
   const requestedCodes = useMemo(() => {
@@ -147,9 +163,9 @@ export function DataTab({
     return Number.isFinite(parsed) ? parsed : null;
   }, [data?.origin_ts_utc]);
 
-  const assayPoints = useMemo(
-    () => assayPointsByMetric(overlay.results, overlay.samples, originMs),
-    [overlay.results, overlay.samples, originMs]
+  const assayOverlay = useMemo(
+    () => assayPointsByMetric(overlay.results, overlay.samples, metrics, originMs),
+    [overlay.results, overlay.samples, metrics, originMs]
   );
 
   const slotColor = useCallback(
@@ -178,7 +194,7 @@ export function DataTab({
       const chartSeries = variable
         ? variableChartSeries(variable)
         : { points: [], gapSpans: [] };
-      const assays = assayPoints.get(metric.code) ?? [];
+      const assays = assayOverlay.pointsByMetric.get(metric.code) ?? [];
       const toleranceHours = variable
         ? temporalToleranceHours({
             medianIntervalHours: variable.median_interval_hours,
@@ -192,14 +208,16 @@ export function DataTab({
         name: metric.name,
         unit: metric.unit,
         points,
+        qualities: variable ? [...variable.qualities] : [],
         chartPoints: chartSeries.points,
         gapSpans: chartSeries.gapSpans,
         assayPoints: assays,
+        flaggedPoints: variable ? variableFlaggedPoints(variable) : [],
         toleranceHours,
         footnote: panelFootnote(variable, assays.length),
       };
     });
-  }, [data, selectedMetrics, assayPoints, selection.max_points]);
+  }, [data, selectedMetrics, assayOverlay, selection.max_points]);
 
   const exportPanel = useCallback(
     async (slot: number) => {
@@ -218,6 +236,7 @@ export function DataTab({
             points: panel.chartPoints,
             gapSpans: panel.gapSpans,
             assayPoints: panel.assayPoints,
+            flaggedPoints: panel.flaggedPoints,
             events: markers,
             productionBand: band,
             xDomain: domain,
@@ -258,18 +277,23 @@ export function DataTab({
     );
   }
 
-  if (!domain) {
-    return <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />;
-  }
-
   const overlayVariables = selectedCodes.flatMap((code) => {
     const variable = data.variables.find((entry) => entry.variable_name === code);
     return variable ? [variable] : [];
   });
-  const flaggedAssays = panels.some((panel) =>
-    panel.assayPoints.some((point) => point.quality !== 'good')
+  const flagged = panels.some(
+    (panel) =>
+      panel.flaggedPoints.length > 0 ||
+      panel.assayPoints.some((point) => point.quality !== 'good')
   );
-  const gridNotes = plot.layoutMode === 'panels' && panels.length > 0;
+  const invalidatedDrawn = panels.some((panel) =>
+    panel.flaggedPoints.some((point) => point.quality === 'bad')
+  );
+  const diagnostic = data.quality_filter.includes('bad');
+  const plotted = domain !== null && panels.length > 0;
+  const gridNotes = plotted && plot.layoutMode === 'panels';
+  // Both layouts draw the hollow markers, so both need the note that reads them.
+  const flagNote = plotted && flagged;
 
   return (
     <FeatureErrorBoundary featureName="Chart">
@@ -283,6 +307,14 @@ export function DataTab({
               <Button variant="outline" size="sm" className="ml-auto" onClick={reload}>
                 Retry
               </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+        {diagnostic && (
+          <Alert variant="warning" className="px-3 py-2" data-testid="diagnostic-quality-banner">
+            <AlertDescription className="block">
+              Diagnostic view: points curation marked invalid are plotted. They are excluded from
+              every default plot, table and calculation.
             </AlertDescription>
           </Alert>
         )}
@@ -301,6 +333,11 @@ export function DataTab({
           </Alert>
         )}
 
+        <UnitResolutionNotice
+          warnings={data.warnings}
+          excludedAssays={assayOverlay.excluded}
+        />
+
         <MetricChipBar
           metrics={metrics}
           selected={selectedMetrics}
@@ -314,6 +351,8 @@ export function DataTab({
           metricCount={metrics.length}
           showAll={plot.showAll}
           onShowAllChange={plot.setShowAll}
+          showInvalidated={showInvalidated}
+          onShowInvalidatedChange={setShowInvalidated}
           xMode={plot.xMode}
           onXModeChange={plot.setXMode}
           clockAvailable={originMs !== null}
@@ -340,7 +379,9 @@ export function DataTab({
 
         {exportError && <output className="block text-sm text-destructive">{exportError}</output>}
 
-        {panels.length === 0 ? (
+        {domain === null ? (
+          <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />
+        ) : panels.length === 0 ? (
           <EmptyState
             className="rounded-lg border border-dashed bg-card"
             icon={IconChartLine}
@@ -374,9 +415,9 @@ export function DataTab({
           />
         )}
 
-        {(gridNotes || cappedOut > 0) && (
+        {(gridNotes || flagNote || cappedOut > 0) && (
           <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-            {gridNotes && (
+            {gridNotes && domain && (
               <>
                 <span>
                   Shared x-axis: elapsed hours from inoculation{' '}
@@ -392,8 +433,14 @@ export function DataTab({
                   </span>
                 )}
                 {markers.length > 0 && <span>Orange rules mark run events.</span>}
-                {flaggedAssays && <span>Hollow markers are assay points flagged suspect.</span>}
               </>
+            )}
+            {flagNote && (
+              <span data-testid="flag-marker-note">
+                {invalidatedDrawn
+                  ? 'Hollow circles are suspect points, hollow diamonds invalidated ones; the hover card and the table name each one.'
+                  : 'Hollow markers are points whose quality is not good; the hover card and the table name each one.'}
+              </span>
             )}
             {cappedOut > 0 && (
               <span data-testid="metric-cap-note">

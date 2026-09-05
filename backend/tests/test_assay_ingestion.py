@@ -20,6 +20,7 @@ from app.services.ingestion_pipeline import (
     CodedIngestionInputError,
     IngestionPipeline,
 )
+from app.services.unit_resolution import UnitResolver
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
 
 
@@ -175,15 +176,19 @@ def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch):
         "S-1,8,lactate,1.1,g/L,,,,\n"
         "S-2,24,glucose,3.0,g/L,,,,\n"
     )
-    glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=2)
-    lactate = SimpleNamespace(id=uuid4(), code="lactate", current_version=1)
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
+    glucose = SimpleNamespace(
+        id=uuid4(), code="glucose", current_version=2, default_unit_id=unit.id
+    )
+    lactate = SimpleNamespace(
+        id=uuid4(), code="lactate", current_version=1, default_unit_id=unit.id
+    )
 
     pipeline = IngestionPipeline(MagicMock())
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
-        lambda rows: ({"glucose": glucose, "lactate": lactate}, {"g/L": unit}),
+        lambda rows: ({"glucose": glucose, "lactate": lactate}, UnitResolver([unit])),
     )
     created_samples, created_results = _fake_creators(monkeypatch)
 
@@ -212,16 +217,18 @@ def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch):
         "S-1,Enriched,,2025-01-01T02:00:00-06:00,Production,lactate,1.1,g/L\n"
         "S-1,Enriched,8,2025-01-01T08:00:00Z,Production,ethanol,0.2,g/L\n"
     )
+    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
     metrics = {
-        code: SimpleNamespace(id=uuid4(), code=code, current_version=1)
+        code: SimpleNamespace(
+            id=uuid4(), code=code, current_version=1, default_unit_id=unit.id
+        )
         for code in ("glucose", "lactate", "ethanol")
     }
-    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
     pipeline = IngestionPipeline(MagicMock())
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
-        lambda rows: (metrics, {"g/L": unit}),
+        lambda rows: (metrics, UnitResolver([unit])),
     )
     created_samples, created_results = _fake_creators(monkeypatch)
 
@@ -252,11 +259,15 @@ def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch):
         "sample_code,sample_timestamp,analyte,value,unit\n"
         "S-1,2025-01-01T08:00:00Z,glucose,4.2,g/L\n"
     )
-    glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=1)
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
+    glucose = SimpleNamespace(
+        id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
+    )
     pipeline = IngestionPipeline(MagicMock())
     monkeypatch.setattr(
-        pipeline, "_resolve_assay_lookups", lambda rows: ({"glucose": glucose}, {"g/L": unit})
+        pipeline,
+        "_resolve_assay_lookups",
+        lambda rows: ({"glucose": glucose}, UnitResolver([unit])),
     )
     created_samples, _ = _fake_creators(monkeypatch)
 
@@ -276,11 +287,15 @@ def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch):
 
 def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch):
     path = _write_csv("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n")
-    glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=1)
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
+    glucose = SimpleNamespace(
+        id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
+    )
     pipeline = IngestionPipeline(MagicMock())
     monkeypatch.setattr(
-        pipeline, "_resolve_assay_lookups", lambda rows: ({"glucose": glucose}, {"g/L": unit})
+        pipeline,
+        "_resolve_assay_lookups",
+        lambda rows: ({"glucose": glucose}, UnitResolver([unit])),
     )
     created_samples, _ = _fake_creators(monkeypatch)
 
@@ -300,7 +315,7 @@ def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch):
     )
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
     pipeline = IngestionPipeline(MagicMock())
-    monkeypatch.setattr(pipeline, "_resolve_assay_lookups", lambda rows: ({}, {"g/L": unit}))
+    monkeypatch.setattr(pipeline, "_resolve_assay_lookups", lambda rows: ({}, UnitResolver([unit])))
     _fake_creators(monkeypatch)
 
     job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
@@ -317,10 +332,12 @@ def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch):
     path = _write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,furlongs\n"
     )
-    glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=1)
+    glucose = SimpleNamespace(
+        id=uuid4(), code="glucose", current_version=1, default_unit_id=None
+    )
     pipeline = IngestionPipeline(MagicMock())
     monkeypatch.setattr(
-        pipeline, "_resolve_assay_lookups", lambda rows: ({"glucose": glucose}, {})
+        pipeline, "_resolve_assay_lookups", lambda rows: ({"glucose": glucose}, UnitResolver([]))
     )
     _fake_creators(monkeypatch)
 
@@ -353,11 +370,15 @@ def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch):
     content = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
     path = _write_csv(content)
     expected_checksum = hashlib.sha256(content.encode()).hexdigest()
-    glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=1)
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
+    glucose = SimpleNamespace(
+        id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
+    )
     pipeline = IngestionPipeline(MagicMock())
     monkeypatch.setattr(
-        pipeline, "_resolve_assay_lookups", lambda rows: ({"glucose": glucose}, {"g/L": unit})
+        pipeline,
+        "_resolve_assay_lookups",
+        lambda rows: ({"glucose": glucose}, UnitResolver([unit])),
     )
     _fake_creators(monkeypatch)
 

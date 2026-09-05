@@ -313,13 +313,10 @@ chart visible, debounce zoom changes, and abort superseded requests.
 
 ## Quality display defaults amendment (2026-08-30)
 
-Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
-implementation tracked by `#636`, with the per-point quality exposure it depends
-on tracked by the existing `#584`. This section states requirements that upcoming
-work must satisfy, **not** behavior the system delivers today: default plots
-currently include `quality = 'bad'` measurements, and the run-data path strips
-quality before rendering. Nothing may cite this section as evidence of delivered
-behavior until those issues close.
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation. The
+rules below are the run-data and comparison policy; the delivered field names,
+enforcement sites and scope are in "Delivered quality semantics (2026-09-04)"
+further down.
 
 The `good` / `suspect` / `bad` vocabulary of
 `docs/contracts/measurement-rw.md` is unchanged; this fixes which of those
@@ -523,3 +520,104 @@ The count is therefore independent of the request: the metric, quality, and
 time-window filters and downsampling cannot hide a duplicate that the current
 view does not happen to return. The field is always present: a run with no
 duplicates returns an empty list.
+
+## Delivered quality semantics (2026-09-04)
+
+This amendment states the delivered form of the quality display defaults above.
+It covers `GET /api/runs/{run_id}/data` and `POST /api/runs/compare`.
+
+### Default and diagnostic reads
+
+Both endpoints apply `("good", "suspect")` when the caller names no quality set.
+That set is `DEFAULT_QUALITY_FILTER` in `backend/app/core/quality.py`, the same
+constant a default analysis run applies, so a point a default analysis excludes
+is not drawn on the default chart. An analysis run that names its own set is
+unaffected; `AnalysisRun.quality_filter` records what it used.
+
+A caller that names a set containing `bad` is asking for the diagnostic read; no
+other behavior changes with it. An empty set is a malformed request on both
+endpoints — `422`, never "every quality" and never a fallback to the default.
+
+`RunDataResponse.quality_filter` is the applied set in canonical vocabulary
+order, so a client tells a default read from a diagnostic one without
+re-deriving it from its own request. It is a valid field of a body served as
+immutable under `data_revision` because it is not run state: a default read
+pins `DEFAULT_QUALITY_FILTER` as it stood when the response was built, and
+nothing a writer does to the run can change it. The constant is not owned by
+`data_revision` either — a deploy that widens it changes what a fixed request
+URL returns, with no revision advance — so widening it is a cache-invalidating
+release, the same as any change to the response builder. The run-detail view
+labels a read whose set contains `bad` as diagnostic and offers the toggle that
+asks for one.
+
+### Per-point quality
+
+`RunDataVariable.qualities` is aligned with `times` and `values`, is always
+present, and carries each retained point's own stored `quality`. No bucket
+aggregation is defined or needed: quality is filtered before bucketing, so every
+row that competes for a bucket's extrema already passes the filter and a
+"worst quality in the bucket" rule would describe nothing.
+`RunComparisonPoint.quality` keeps its existing per-point shape.
+
+### Filtering before reduction is enforced
+
+The quality predicate is part of `_domain_filters` in
+`backend/app/services/retained_measurements.py`, which builds the
+`filtered_measurements` CTE that both the series aggregates and the retained-row
+windows read. `original_point_count`, the pinned endpoints, the bucket
+boundaries, the selected extrema, `median_interval_hours` and `gap_after` are
+therefore computed over quality-filtered rows only, and a `bad` outlier can
+neither win a bucket nor be counted.
+
+### Cache identity
+
+`runDataQueryKey` (`frontend/src/features/runs/lib/run-data-query.ts`) already
+carries the requested quality string, so a diagnostic read is neither served
+from nor written into a default read's entry.
+
+### Enforcement (amended)
+
+| Surface | Where | What it enforces |
+| --- | --- | --- |
+| Shared default | `backend/app/core/quality.py` (`DEFAULT_QUALITY_FILTER`) | One `("good", "suspect")` constant for run data, comparison, analysis and derived metrics. |
+| Backend endpoints | `backend/app/api/endpoints/runs.py` (`get_run_data`, `compare_runs`) | Resolve the default through `normalize_quality_filter` and publish the applied set. |
+| Retained selector | `backend/app/services/retained_measurements.py` (`_domain_filters`) | Applies the quality predicate in the base CTE, before counts, bucketing and extrema. |
+| Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | `qualities` pairs with `times`, `quality_filter` is non-empty, and no returned point carries a quality outside it. |
+| Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | Requires both fields and re-checks the `qualities` length on arrival. |
+| Frontend mirror | `frontend/src/lib/quality.ts` (`DEFAULT_QUALITY_FILTER`, `DIAGNOSTIC_QUALITY_FILTER`) | The one client-side copy of the default set. The analysis controls and the run-data diagnostic query value both read it, so widening the server constant leaves exactly one file to follow. |
+| Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | Labels a diagnostic read and drives one selection into the panel chart, hover card and table sheet. |
+| Flag markers | `frontend/src/components/charts/flagged-markers.ts` | One marker set for every plotting surface: a hollow circle for `suspect`, a hollow diamond for `bad`. The run panels, both overlays and the panel PNG draw it, so no surface shows a non-good point as ordinary data. |
+
+### Known gaps
+
+The run list still reads every quality in three places, all in
+`backend/app/api/endpoints/runs.py` and all outside this amendment:
+`_summary_sparklines` and `_summary_metric_aggregates`, so a `bad` outlier can
+shape a run-list sparkline and its headline numbers; and `_measured_durations`,
+which takes the min and max of `Measurement.time_hours` with no quality
+predicate, so a `bad` row at either end stretches the `duration_hours` the run
+list shows.
+
+### Verification (amended)
+
+```bash
+cd backend && uv run pytest tests/test_run_data_quality_defaults.py \
+  tests/test_retained_measurements_property.py
+cd frontend && bun run test:run src/lib/validation/__tests__/runs.schema.test.ts
+```
+
+## Unresolved unit warning amendment (2026-09-04)
+
+`RunDataResponse.warnings` carries a second code, `unit_unresolved`, under the
+same one-entry-per-code rule. A column whose header supplied a unit symbol that
+matched no unit, and a column whose unit is on another dimension than the metric,
+are both normalized with the reported symbol intact and never curated
+(`docs/contracts/metric-identity.md`, "Unit resolution delivery amendment
+(2026-09-04)"), so their readings are absent from the response and would otherwise
+be invisible. The entry's `count` is the number of such rows, and its `detail`
+names each column as `{column_name, unit_symbol, row_count, reason}`, where
+`reason` is `unresolved` or `incompatible`. One code carries both because they are
+one thing to the reader: a column the plot does not show for a unit reason. Like the duplicate
+entry it is read from the normalize summary of the completed job behind each data
+source's current generation, so it costs one small read and is independent of the
+request's filters.

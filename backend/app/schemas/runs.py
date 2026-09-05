@@ -13,7 +13,7 @@ from app.services.run_data_revisions import DataRevision, RunDataRevision
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
 RunComparisonCompatibilityMode = Literal["warn", "strict"]
 RunComparisonMissingReason = Literal["no_numeric_measurements"]
-RunComparisonQuality = Literal["good", "suspect", "bad"]
+MeasurementQuality = Literal["good", "suspect", "bad"]
 RunOriginKind = Literal["declared", "derived"]
 RunComparisonWarningCode = Literal[
     "unit_mismatch",
@@ -274,7 +274,7 @@ class RunComparisonRequest(BaseModel):
     metrics: Optional[list[str]] = None
     alignment: RunComparisonAlignmentMode = "relative"
     max_points_per_series: int = Field(default=1000, ge=10, le=10000)
-    quality: Optional[list[RunComparisonQuality]] = None
+    quality: Optional[list[MeasurementQuality]] = None
     event_anchor: Optional[str] = None
     phase_filter: Optional[str] = None
     requested_unit: Optional[str] = None
@@ -328,11 +328,14 @@ class RunComparisonRequest(BaseModel):
     @classmethod
     def _normalize_quality(
         cls,
-        value: Optional[list[RunComparisonQuality]],
-    ) -> Optional[list[RunComparisonQuality]]:
+        value: Optional[list[MeasurementQuality]],
+    ) -> Optional[list[MeasurementQuality]]:
         if value is None:
             return None
-        return list(dict.fromkeys(value))
+        normalized = list(dict.fromkeys(value))
+        if not normalized:
+            raise ValueError("quality must include at least one value when provided")
+        return normalized
 
 
 class RunDataVariable(BaseModel):
@@ -343,6 +346,7 @@ class RunDataVariable(BaseModel):
     unit: Optional[str] = None
     times: list[FiniteFloat]
     values: list[Optional[FiniteFloat]]
+    qualities: list[MeasurementQuality]
     median_interval_hours: Optional[FiniteFloat]
     gap_after: list[bool]
     original_point_count: int
@@ -352,6 +356,8 @@ class RunDataVariable(BaseModel):
     def _validate_series_lengths(self) -> "RunDataVariable":
         if len(self.times) != len(self.values):
             raise ValueError("times and values must have the same length")
+        if len(self.times) != len(self.qualities):
+            raise ValueError("times and qualities must have the same length")
         if len(self.times) != len(self.gap_after):
             raise ValueError("times and gap_after must have the same length")
         if self.times != sorted(self.times):
@@ -371,13 +377,26 @@ class RunDataDuplicateTime(BaseModel):
     row_indexes: list[int]
 
 
+class RunDataUnresolvedUnit(BaseModel):
+    """One column whose unit the pipeline could not use, why, and its row count.
+
+    ``reason`` defaults to ``unresolved`` for job summaries recorded before the
+    incompatible state existed.
+    """
+
+    column_name: str
+    unit_symbol: Optional[str] = None
+    row_count: int = Field(gt=0)
+    reason: Literal["unresolved", "incompatible"] = "unresolved"
+
+
 class RunDataWarning(BaseModel):
     """Run-level quality warning about the curated rows behind the response."""
 
-    code: Literal["duplicate_timestamp"]
+    code: Literal["duplicate_timestamp", "unit_unresolved"]
     message: str
     count: int = Field(gt=0)
-    detail: list[RunDataDuplicateTime] = Field(default_factory=list)
+    detail: list[RunDataDuplicateTime | RunDataUnresolvedUnit] = Field(default_factory=list)
 
 
 class RunDataResponse(BaseModel):
@@ -390,6 +409,7 @@ class RunDataResponse(BaseModel):
     origin_kind: Optional[RunOriginKind] = None
     unified_time: list[FiniteFloat]
     variables: list[RunDataVariable]
+    quality_filter: list[MeasurementQuality]
     metadata: Optional[dict[str, Any]] = None
     downsampled: bool = False
     downsample_method: Optional[Literal["minmax"]] = None
@@ -399,6 +419,16 @@ class RunDataResponse(BaseModel):
     def _validate_variable_times(self) -> "RunDataResponse":
         if self.unified_time != sorted(set(self.unified_time)):
             raise ValueError("unified_time must be sorted and unique")
+
+        if not self.quality_filter:
+            raise ValueError("quality_filter must name at least one quality value")
+        for variable in self.variables:
+            excluded = set(variable.qualities) - set(self.quality_filter)
+            if excluded:
+                raise ValueError(
+                    f"{variable.variable_name} carries qualities outside quality_filter: "
+                    + ", ".join(sorted(excluded))
+                )
 
         if self.downsampled != any(variable.downsampled for variable in self.variables):
             raise ValueError("downsampled must reflect the per-variable flags")
@@ -438,7 +468,7 @@ class RunComparisonPoint(BaseModel):
     time_hours: float
     ts_utc: Optional[datetime] = None
     value: float
-    quality: RunComparisonQuality
+    quality: MeasurementQuality
 
 
 class RunComparisonSeries(BaseModel):
@@ -520,6 +550,21 @@ class RunComparisonResponse(BaseModel):
     series: list[RunComparisonSeries]
     missing_series: list[RunComparisonMissingSeries]
     warnings: list[RunComparisonWarning]
+    quality_filter: list[MeasurementQuality]
+
+    @model_validator(mode="after")
+    def _validate_quality_filter(self) -> "RunComparisonResponse":
+        if not self.quality_filter:
+            raise ValueError("quality_filter must name at least one quality value")
+        allowed = set(self.quality_filter)
+        for entry in self.series:
+            excluded = {point.quality for point in entry.points} - allowed
+            if excluded:
+                raise ValueError(
+                    f"{entry.variable_name} carries qualities outside quality_filter: "
+                    + ", ".join(sorted(excluded))
+                )
+        return self
 
 
 class RunEventSummary(BaseModel):

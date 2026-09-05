@@ -1,0 +1,105 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { MetricPanelSpec } from '../metric-panel-grid';
+import { MetricHoverCard, type MetricHoverRow } from '../metric-hover-card';
+import { MetricTableSheet } from '../metric-table-sheet';
+
+const converted: MetricHoverRow = {
+  code: 'glucose',
+  name: 'Glucose',
+  unit: 'g/L',
+  value: 1,
+  observationHours: 6,
+  nearby: true,
+  slot: 0,
+  quality: 'good',
+  reported: { value: 1000, unit: 'mg/L' },
+};
+
+function panel(assayPoints: MetricPanelSpec['assayPoints']): MetricPanelSpec {
+  return {
+    code: 'glucose',
+    name: 'Glucose',
+    unit: 'g/L',
+    points: [],
+    chartPoints: [],
+    gapSpans: [],
+    qualities: [],
+    flaggedPoints: [],
+    assayPoints,
+    toleranceHours: 1,
+    footnote: '',
+  };
+}
+
+describe('canonical value provenance', () => {
+  it('labels the hover value with the canonical unit and the value as reported', () => {
+    render(
+      <MetricHoverCard
+        hours={6}
+        clockOriginMs={null}
+        rows={[converted]}
+        slotColor={() => '#000'}
+        position={{ left: 0, top: 0 }}
+      />
+    );
+
+    const value = screen.getByTestId('hover-row-value-glucose');
+    expect(value).toHaveTextContent('1');
+    expect(value).toHaveTextContent('g/L');
+    expect(value).toHaveTextContent('(reported 1000 mg/L)');
+  });
+
+  it('omits the reported label when nothing was converted', () => {
+    render(
+      <MetricHoverCard
+        hours={6}
+        clockOriginMs={null}
+        rows={[{ ...converted, reported: { value: 1, unit: 'g/L' } }]}
+        slotColor={() => '#000'}
+        position={{ left: 0, top: 0 }}
+      />
+    );
+
+    expect(screen.getByTestId('hover-row-value-glucose')).not.toHaveTextContent('reported');
+  });
+
+  it('gives the table sheet a Reported column only when a unit changed', () => {
+    const { rerender } = render(
+      <MetricTableSheet
+        panel={panel([
+          {
+            hours: 6,
+            value: 1,
+            unit: 'g/L',
+            quality: 'good',
+            reported: { value: 1000, unit: 'mg/L' },
+          },
+        ])}
+        clockOriginMs={null}
+        onOpenChange={() => undefined}
+      />
+    );
+
+    expect(screen.getByRole('columnheader', { name: 'Reported' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '1000 mg/L' })).toBeInTheDocument();
+
+    rerender(
+      <MetricTableSheet
+        panel={panel([
+          {
+            hours: 6,
+            value: 1,
+            unit: 'g/L',
+            quality: 'good',
+            reported: { value: 1, unit: 'g/L' },
+          },
+        ])}
+        clockOriginMs={null}
+        onOpenChange={() => undefined}
+      />
+    );
+
+    expect(screen.queryByRole('columnheader', { name: 'Reported' })).not.toBeInTheDocument();
+  });
+});

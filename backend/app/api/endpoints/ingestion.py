@@ -62,11 +62,28 @@ def _error_code(job: IngestionJob) -> str | None:
     return str(code) if code else None
 
 
+def _assay_unit_incompatible_message(detail: dict) -> str:
+    """Name the row a dimension refusal came from, so the file can be corrected."""
+    row = detail.get("row")
+    analyte = detail.get("analyte")
+    unit = detail.get("unit")
+    canonical = detail.get("canonical_unit")
+    if not all(value is not None for value in (row, analyte, unit, canonical)):
+        return "A row reports a unit that cannot be converted to its analyte's unit."
+    return (
+        f"Row {row} reports {analyte} in {unit}, which cannot be converted to "
+        f"{canonical}. Correct the unit and upload the file again."
+    )
+
+
 def _safe_error_message(job: IngestionJob) -> str | None:
     """Map internal worker failures to safe user-facing causes."""
     if job.status not in TERMINAL_FAILURE_STATUSES:
         return None
     code = _error_code(job)
+    detail = job.error_detail if isinstance(job.error_detail, dict) else {}
+    if code == "assay_unit_incompatible":
+        return _assay_unit_incompatible_message(detail)
     messages = {
         "source_file_missing": "The retained source file is unavailable.",
         "assay_csv_invalid": "The assay file could not be processed.",

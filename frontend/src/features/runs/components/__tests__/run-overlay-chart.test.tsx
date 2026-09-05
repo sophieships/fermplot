@@ -26,6 +26,7 @@ function variable(name: string, unit: string | null): RunDataVariable {
     unit,
     times: [0, 6],
     values: [1, 2],
+    qualities: ['good', 'good'],
     median_interval_hours: 6,
     gap_after: [false, false],
   };
@@ -42,6 +43,7 @@ function renderOverlay(variables: RunDataVariable[]) {
     run_name: 'run_1001_clean',
     unified_time: [0, 6],
     variables,
+    quality_filter: ['good', 'suspect'],
     warnings: [],
   };
   return render(

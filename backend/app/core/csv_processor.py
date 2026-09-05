@@ -589,9 +589,14 @@ class CSVProcessor:
         return "relative_frame" if kinds == {"hours"} else None
 
     def _extract_unit(self, column_name: str) -> Optional[str]:
-        """Extract unit symbol from parentheses in column header."""
+        """Extract the unit symbol from the first parenthetical in a column header.
+
+        The text is clamped to 50 characters, the width of both columns that store it
+        (``measurements_raw.unit_raw`` and ``metric_mappings.unit_symbol_raw``); a longer
+        one is longer than every alias, so it resolves to nothing either way.
+        """
         match = re.search(r"\(([^)]+)\)", column_name)
-        return match.group(1) if match else None
+        return match.group(1)[:50] if match else None
 
     def _standardize_name(self, column_name: str) -> str:
         """Convert column name to snake_case identifier, stripping units."""

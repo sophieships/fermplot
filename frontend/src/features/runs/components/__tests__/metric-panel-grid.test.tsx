@@ -64,9 +64,11 @@ function panel(name: string, overrides: Partial<MetricPanelSpec> = {}): MetricPa
     name,
     unit: 'g/L',
     points,
+    qualities: points.map(() => 'good' as const),
     chartPoints: overrides.chartPoints ?? points,
     gapSpans: [],
     assayPoints: [],
+    flaggedPoints: [],
     toleranceHours: 3,
     footnote: 'showing 2 points',
     ...overrides,
@@ -316,6 +318,25 @@ describe('MetricHoverCard', () => {
     expect(screen.getByTestId('hover-row-value-acidity')).toHaveTextContent('6.9 g/L @ 56.0 h');
   });
 
+  it('names the curated point’s own quality, not the series’ first', async () => {
+    const user = userEvent.setup();
+    renderGrid([
+      panel('Titer', {
+        points: [
+          [48, 4.2],
+          [50, 900],
+        ],
+        qualities: ['good', 'suspect'],
+      }),
+    ]);
+
+    fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
+    await user.click(screen.getByTestId('metric-panel'));
+
+    const card = screen.getByTestId('metric-hover-card');
+    expect(card.lastElementChild).toHaveTextContent('Suspect: Titer');
+  });
+
   it('passes the memoised panel tolerance into the linear nearest search', async () => {
     const user = userEvent.setup();
     renderGrid([panel('Titer', { points: [[48, 4.2]], toleranceHours: 2.75 })]);
@@ -364,6 +385,26 @@ describe('MetricTableSheet', () => {
       />
     );
 
+    expect(screen.getByRole('cell', { name: /Suspect/ })).toBeInTheDocument();
+  });
+
+  it('names each curated point’s quality in its own row', () => {
+    render(
+      <MetricTableSheet
+        panel={panel('Titer', {
+          points: [
+            [0, 1],
+            [6, 2],
+          ],
+          qualities: ['good', 'suspect'],
+        })}
+        clockOriginMs={null}
+        onOpenChange={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('columnheader', { name: 'Quality' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: /Good/ })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: /Suspect/ })).toBeInTheDocument();
   });
 
