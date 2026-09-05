@@ -21,7 +21,6 @@ from app.models.domain import (
     MetricMapping,
     Unit,
 )
-from app.services.curation_errors import CodedCurationError
 
 JsonValue: TypeAlias = (
     str | int | float | bool | None | Mapping[str, "JsonValue"] | Sequence["JsonValue"]
@@ -108,6 +107,10 @@ class ErrorSnapshot(TypedDict):
 
     type: str
     message: str
+
+
+# The code an attempt carries when nothing named its failure.
+UNCLASSIFIED_FAILURE_CODE = "ingestion_worker_failed"
 
 
 class WorkerFailureSnapshot(TypedDict):
@@ -388,21 +391,6 @@ def job_snapshot(job: IngestionJob) -> JobSnapshot:
                 str(value) for value in replay.get("orphaned_action_ids", [])
             ],
         },
-    }
-
-
-def worker_failure_snapshot(
-    job: IngestionJob,
-    exc: Exception,
-) -> WorkerFailureSnapshot:
-    """Build the canonical worker failure payload for an ingestion job."""
-    return {
-        "code": exc.code if isinstance(exc, CodedCurationError) else "ingestion_worker_failed",
-        "error_type": type(exc).__name__,
-        "message": str(exc),
-        "job_id": str(job.id),
-        "data_source_id": str(job.data_source_id),
-        "attempt": getattr(job, "job_attempt", 0) or 0,
     }
 
 

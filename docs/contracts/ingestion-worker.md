@@ -467,3 +467,138 @@ and leave no canonical rows and no revision increment; and a heartbeat observed
 advancing from another process while a worker holds an uncommitted scientific
 transaction. The race itself now proves exactly one publication, not only one
 owner: the run's data revision advances exactly once.
+
+## Failure envelope and retry policy amendment (2026-09-05)
+
+This amendment supersedes two earlier texts. Both stay where they are and describe
+what was true then.
+
+- The third bullet of "Retry and terminal states" — "Malformed files, invalid or
+  incomplete worker payloads, missing workspace snapshots, and other deterministic
+  input failures are permanent" — named the failures by kind and left the worker to
+  recognise them by Python exception class. Permanence is now declared per stable
+  failure code, in one registry, and the code decides (#661).
+- The "During rollback" bullet of the "Production fault-injection proof amendment"
+  of 2026-08-31 recorded that the retry's dead letter carried the generic worker
+  snapshot and left the upload in `processing`, and withheld the envelope fields as
+  a guarantee. They are guarantees now (#650).
+
+### The failure envelope
+
+An attempt captures a sanitized failure envelope from the in-memory job before it
+rolls back, because the pipeline records a step failure with `flush()` alone and the
+rollback that discards the attempt's scientific rows discards that record with them.
+The envelope carries the stable code, the public message, the failing step, the
+failure's safe context, and the job id and attempt that correlate it. Server
+filesystem paths and stored checksums are not in it.
+
+After the rollback, the attempt writes the envelope, its lifecycle timestamps and
+the retry behaviour its failure code selects, in the one fenced statement it already
+issued immediately before its commit. A terminal failure therefore reports through
+`GET /ingestions/{job_id}` the same code and failing step the pipeline named,
+whichever side of the rollback boundary it came from. `ingestion_worker_failed`
+appears only when nothing named the failure, and the worker logs a warning when it
+does, because an unnamed failure is a defect rather than a rejected file.
+
+A claim clears the previous attempt's `error_message` and `error_detail`, so the
+envelope can only read state the current attempt wrote. Without that, an attempt
+that failed before the pipeline reached its first step reported the previous
+attempt's code, and therefore the previous attempt's retry policy.
+
+### The registry
+
+`app/workers/retry_policy.py` is the single place that turns a failure code into a
+decision. Nothing classifies a failure by exception class. Each policy declares
+automatic retry, operator retry, the attempt ceiling and the backoff cap; automatic
+retry keeps the standard `min(2^(attempt-1), 300)` seconds of backoff and the
+five-attempt ceiling.
+
+| Code | Automatic | Operator | Why |
+| --- | --- | --- | --- |
+| `assay_source_read_failed` | yes | yes | The stored file could not be read now; storage may be back on the next attempt. |
+| `source_file_missing` | no | yes | The stored file is not there. Retrying reads the same absence; restoring it is an operator action. |
+| `no_columns_matched_metric_catalog` | no | yes | Seeding the metric catalog makes the same bytes normalize. |
+| `unknown_analyte` | no | yes | Adding the analyte makes the same bytes ingest. |
+| `unknown_unit` | no | yes | Adding the unit or an alias makes the same bytes ingest. |
+| `source_interpretation_unsupported` | no | yes | A deployment carrying the stored parser profile makes the same job succeed. |
+| `assay_csv_invalid`, `assay_csv_encoding_invalid`, `assay_header_empty`, `assay_header_duplicate`, `assay_source_checksum_mismatch` | no | no | The assay file is wrong; only a new upload changes it. |
+| `csv_parse_invalid`, `no_rows_parsed`, `non_finite_value`, `duplicate_timestamp` | no | no | The time-series file is wrong; only a new upload changes it. |
+| `assay_unit_incompatible` | no | no | A row reports a unit outside its analyte's dimension. |
+| `timestamp_format_invalid`, `timestamp_locale_ambiguous`, `timestamp_timezone_required`, `timestamp_nonexistent_local_time`, `timestamp_ambiguous_local_time` | no | no | The file's timestamps do not satisfy the strict policy the job was queued under. |
+| `assay_reprocess_unsupported`, `invalid_worker_payload`, `curation_failed` | no | no | The queued work is one this worker refuses on every attempt. |
+| `attempt_lease_expired` | yes | yes | The worker running the attempt stopped; another can run it. |
+| `remap_metric_reprocess_failed` | yes | yes | A remap's own reprocess failed, and the cause underneath may be transient. |
+
+Storage being temporarily unavailable is separated from the file being gone, and
+catalog identity is separated from malformed input: the first of each pair can change
+without a new upload, the second cannot. A job's own `max_attempts` can lower a
+policy's ceiling but never raise it.
+
+Two tests enumerate the codes from the ingestion modules themselves: one fails when a
+code has no policy, the other when the registry declares a code nothing raises. Every
+code also has a sentence in `app/services/ingestion_failure_messages.py`, which is
+the only source of what a client is told about a failure.
+
+### The default for an unclassified exception
+
+An exception nothing classified takes `ingestion_worker_failed` and the default
+policy: automatically retried on the standard backoff, up to the five-attempt
+ceiling, then `dead_letter` with `failure_kind = 'exhausted'`, and retryable by an
+operator after that. An unclassified exception is a bug rather than an input defect,
+and a bug is as likely to be a restart, a connection fault, or a deploy-time fault as
+a deterministic one. Retrying recovers those; refusing to retry would leave every job
+hit by such a fault permanently failed. The ceiling bounds a genuinely deterministic
+bug at five attempts.
+
+A row written before this rule generally carries `ingestion_worker_failed`, so a job
+that dead-lettered as `permanent` under the old exception-class rule becomes
+operator-retryable. One wasted attempt is the cost, and the operator learns the real
+cause from the retry.
+
+### The upload status rule
+
+Whenever the worker records a failure against an attempt — transient, permanent or
+exhausted — an upload still in `processing` carries the failure code and the sentence
+that code maps to on its `upload_metadata`, written in the same transaction.
+
+Its status follows the job. While the job returns to `pending` for an automatic
+retry the upload stays `processing`, because the queue still holds work for it and
+`failed` there tells the uploader an ingestion is over that is not. `failed` is
+written only when the job dead-letters: a permanent code, a needs-operator code, an
+exhausted ceiling, or the reaper's exhausted lease. The lease reaper writes nothing
+at all on a lease it returns to the queue: that lease has recorded no failure of the
+work, and a cause there would hide the one the next attempt records behind
+`attempt_lease_expired`. Its dead letter writes the same envelope an attempt would,
+so `GET /ingestions/{job_id}` and the upload name one cause.
+
+An upload that already reads `completed` is not touched: a failed reprocess keeps the
+prior canonical generation, which the empty-replacement amendment of 2026-09-04
+requires. A later attempt that curates rows drops the recorded cause and takes the
+upload to `completed`, from `failed` or from `processing`.
+
+The cause written there is built from the code, never from the exception.
+`GET /data/{file_id}` returns `upload_metadata` whole, and exception text carries
+server filesystem paths, SQL statements and bound parameters.
+
+### The retry conflict
+
+`POST /ingestions/{job_id}/retry` refuses a job whose source already has an active
+generation with `409 ingestion_already_active`, naming that generation's `job_id`,
+and translates a losing `uq_ingestion_jobs_active_source` violation into the same
+409. A sibling can take the source's active generation between that read and the
+commit, so the unique index is what enforces the rule and the precondition only
+saves a doomed write. Any other integrity error is logged and re-raised.
+`POST /ingestions/{data_source_id}/reprocess` names the active `job_id` on its race
+path too, which it previously omitted.
+
+`job_id` is null in one case: the winning generation reached a terminal state between
+the violation and the read that names it. The source has no active generation at that
+point, so the caller may retry immediately.
+
+### Fault-injection coverage
+
+The suite still has four crash barriers. The "during rollback" barrier now proves
+the envelope rather than recording its absence: after the kill and the reaper's
+requeue, the retry dead-letters permanently carrying `source_file_missing`, the
+failing step `intake`, the pipeline's message, and no server path, and the upload
+reads `failed` with that code on its metadata.

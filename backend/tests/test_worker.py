@@ -13,6 +13,8 @@ from app.services.attempt_lease import AttemptLease, LeaseLostError
 from app.services.audit_context import AuditContext
 from app.services.curation_errors import CurationValidationError
 from app.workers import ingestion as ingestion_module
+from app.workers import retry_policy as retry_policy_module
+from app.workers.retry_policy import RetryPolicy
 from app.workers.ingestion import (
     IngestionQueueWakeup,
     IngestionWorker,
@@ -243,12 +245,86 @@ def test_worker_records_structured_failure_detail():
     assert job.last_error_type == "RuntimeError"
     assert job.error_detail == {
         "code": "ingestion_worker_failed",
-        "error_type": "RuntimeError",
+        "step": "claimed",
         "message": "pipeline boom",
-        "job_id": str(job.id),
-        "data_source_id": str(job.data_source_id),
-        "attempt": 1,
+        "worker_failure": {
+            "code": "ingestion_worker_failed",
+            "error_type": "RuntimeError",
+            "message": "pipeline boom",
+            "job_id": str(job.id),
+            "data_source_id": str(job.data_source_id),
+            "attempt": 1,
+        },
     }
+
+
+class _BuggyPipeline(_RecordingPipeline):
+    """Stands in for a defect in pipeline code, not a defect in the file."""
+
+    def run(self, **kwargs):
+        raise KeyError("variables")
+
+
+def test_a_bug_is_retried_to_the_ceiling_then_exhausted():
+    db = _FakeDB()
+    job = enqueue_ingestion_job(
+        db,
+        file_path="/tmp/source.csv",
+        data_source_id=str(uuid4()),
+        run_id=str(uuid4()),
+        timezone_name="UTC",
+        actor="upload-user",
+    )
+    worker = IngestionWorker(db, pipeline_cls=_BuggyPipeline)
+
+    for attempt in range(1, 6):
+        with pytest.raises(KeyError):
+            worker.run_once(actor="worker")
+        assert job.job_attempt == attempt
+        if attempt < 5:
+            assert job.status == "pending"
+            assert job.failure_kind == "transient"
+            assert job.terminal_failure is False
+
+    assert job.status == "dead_letter"
+    assert job.failure_kind == "exhausted"
+    assert job.terminal_failure is True
+    assert job.error_detail["code"] == "ingestion_worker_failed"
+
+
+def test_a_tighter_policy_ceiling_dead_letters_before_the_job_ceiling(monkeypatch):
+    db = _FakeDB()
+    job = enqueue_ingestion_job(
+        db,
+        file_path="/tmp/source.csv",
+        data_source_id=str(uuid4()),
+        run_id=str(uuid4()),
+        timezone_name="UTC",
+        actor="upload-user",
+    )
+    monkeypatch.setattr(
+        ingestion_module,
+        "FAILURE_POLICIES",
+        {"ingestion_worker_failed": RetryPolicy(True, True, max_attempts=2)},
+    )
+    monkeypatch.setattr(
+        retry_policy_module,
+        "FAILURE_POLICIES",
+        {"ingestion_worker_failed": RetryPolicy(True, True, max_attempts=2)},
+    )
+    worker = IngestionWorker(db, pipeline_cls=_BuggyPipeline)
+
+    with pytest.raises(KeyError):
+        worker.run_once(actor="worker")
+    assert job.status == "pending"
+
+    with pytest.raises(KeyError):
+        worker.run_once(actor="worker")
+
+    assert job.max_attempts == 5
+    assert job.job_attempt == 2
+    assert job.status == "dead_letter"
+    assert job.failure_kind == "exhausted"
 
 
 def test_worker_records_payload_parse_failure_detail():
@@ -263,15 +339,41 @@ def test_worker_records_payload_parse_failure_detail():
     assert job.failure_kind == "permanent"
     assert job.terminal_failure is True
     assert job.job_attempt == 1
-    assert job.last_error_type == "CurationValidationError"
+    assert job.last_error_type == "WorkerPayloadError"
     assert job.error_detail == {
-        "code": "ingestion_worker_failed",
-        "error_type": "CurationValidationError",
+        "code": "invalid_worker_payload",
+        "step": "claimed",
         "message": f"Ingestion job {job.id} has unsupported worker kind 'nonsense'",
-        "job_id": str(job.id),
-        "data_source_id": str(job.data_source_id),
-        "attempt": 1,
+        "worker_failure": {
+            "code": "invalid_worker_payload",
+            "error_type": "WorkerPayloadError",
+            "message": f"Ingestion job {job.id} has unsupported worker kind 'nonsense'",
+            "job_id": str(job.id),
+            "data_source_id": str(job.data_source_id),
+            "attempt": 1,
+        },
     }
+
+
+def test_a_previous_attempts_code_does_not_decide_this_attempt():
+    db = _FakeDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    job.step_details = {"worker": {"kind": "not_a_kind"}}
+    # A transient predecessor. The claim clears it, so this attempt cannot fail
+    # before its first step and be auto-retried under that code's policy (#661).
+    job.error_detail = {
+        "code": "assay_source_read_failed",
+        "step": "intake",
+        "message": "The retained source file could not be read.",
+    }
+
+    with pytest.raises(CurationValidationError, match="unsupported worker kind"):
+        IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_once(actor="worker")
+
+    assert job.status == "dead_letter"
+    assert job.failure_kind == "permanent"
+    assert job.terminal_failure is True
+    assert job.error_detail["code"] == "invalid_worker_payload"
 
 
 def test_direct_job_execution_records_attempt():

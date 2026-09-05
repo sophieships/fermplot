@@ -724,14 +724,6 @@ def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_conv
         engine.dispose()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "#650: the raising failure path rolls the pipeline's intake envelope back and "
-        "persists the generic worker snapshot (code ingestion_worker_failed, step "
-        "claimed) while the upload stays in processing"
-    ),
-)
 def test_crash_during_rollback_retries_to_a_dead_letter_with_the_intake_envelope(
     guarded_database,
     tmp_path: Path,
@@ -761,6 +753,10 @@ def test_crash_during_rollback_retries_to_a_dead_letter_with_the_intake_envelope
     assert isinstance(terminal.error_detail, dict)
     assert terminal.error_detail["code"] == "source_file_missing"
     assert terminal.error_detail["step"] == "intake"
+    assert terminal.error_detail["message"] == "Source file not found"
+    assert terminal.error_detail["worker_failure"]["code"] == "source_file_missing"
+    assert "file_path" not in terminal.error_detail
+    assert str(missing_path) not in str(terminal.error_detail)
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
@@ -769,6 +765,9 @@ def test_crash_during_rollback_retries_to_a_dead_letter_with_the_intake_envelope
             uploaded_file = db.get(UploadedFile, data_source.uploaded_file_id)
             assert uploaded_file is not None
             assert uploaded_file.status == "failed"
+            assert uploaded_file.upload_metadata["ingestion_error_code"] == (
+                "source_file_missing"
+            )
     finally:
         engine.dispose()
 
