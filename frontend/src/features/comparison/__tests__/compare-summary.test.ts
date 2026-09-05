@@ -133,6 +133,7 @@ const TITER_PANEL = {
       points: [],
       gapSpans: [],
       assayPoints: [],
+      flaggedPoints: [],
       samples: [
         { hours: 0, value: 1, quality: 'good' as const, gapAfter: false },
         { hours: 12, value: 2, quality: 'good' as const, gapAfter: false },
@@ -151,6 +152,7 @@ const TITER_PANEL = {
       points: [],
       gapSpans: [],
       assayPoints: [],
+      flaggedPoints: [],
       samples: [{ hours: 0, value: 3, quality: 'good' as const, gapAfter: false }],
     },
   ],
@@ -164,12 +166,35 @@ describe('cohortPanelCsv', () => {
   it('writes one column per run, with the unit in the header once', () => {
     const rows = cohortPanelCsv(TITER_PANEL, 'inoculation').split('\n');
 
-    expect(rows[0]).toBe('t_hours_from_inoculation,"run_a, first (g/L)",run_b (g/L)');
-    expect(rows[1]).toBe('0,1,3');
+    expect(rows[0]).toBe(
+      't_hours_from_inoculation,"run_a, first (g/L)","run_a, first — quality",' +
+        'run_b (g/L),run_b — quality'
+    );
+    expect(rows[1]).toBe('0,1,good,3,good');
   });
 
   it('leaves a cell empty where a run had stopped, never zero', () => {
-    expect(cohortPanelCsv(TITER_PANEL, 'inoculation').split('\n')[2]).toBe('12,2,');
+    expect(cohortPanelCsv(TITER_PANEL, 'inoculation').split('\n')[2]).toBe('12,2,good,,');
+  });
+
+  it('names each sample’s quality, so a suspect point is never handed over as ordinary', () => {
+    const flagged = {
+      ...TITER_PANEL,
+      series: [
+        {
+          ...TITER_PANEL.series[0],
+          samples: [
+            { hours: 0, value: 1, quality: 'good' as const, gapAfter: false },
+            { hours: 12, value: 2, quality: 'suspect' as const, gapAfter: false },
+          ],
+        },
+      ],
+    } satisfies CohortPanel;
+
+    expect(cohortPanelCsv(flagged, 'inoculation').split('\n').slice(1)).toEqual([
+      '0,1,good',
+      '12,2,suspect',
+    ]);
   });
 });
 
@@ -191,6 +216,7 @@ const ACIDITY_PANEL = {
       points: [],
       gapSpans: [],
       assayPoints: [],
+      flaggedPoints: [],
       samples: [
         { hours: 0, value: 7, quality: 'good' as const, gapAfter: false },
         { hours: 6, value: 6.9, quality: 'good' as const, gapAfter: false },
@@ -234,7 +260,7 @@ describe('the CSV time column', () => {
     const rows = cohortPanelCsv(CLOCK_PANEL, 'clock').split('\n');
 
     expect(rows[0]).toMatch(/^timestamp_utc,/);
-    expect(rows[1]).toBe('2026-08-24T00:00:00.000Z,1');
+    expect(rows[1]).toBe('2026-08-24T00:00:00.000Z,1,good');
     expect(cohortBundleCsv([CLOCK_PANEL], 'clock').split('\n')[1]).toMatch(
       /^2026-08-24T00:00:00\.000Z,/
     );
@@ -244,14 +270,21 @@ describe('the CSV time column', () => {
 describe('cohortBundleCsv', () => {
   it('heads every column with the metric, its unit and the run', () => {
     expect(cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL], 'inoculation').split('\n')[0]).toBe(
-      't_hours_from_inoculation,"Titer (g/L) — run_a, first",Titer (g/L) — run_b,"Acidity — run_a, first"'
+      't_hours_from_inoculation,"Titer (g/L) — run_a, first",' +
+        '"Titer — run_a, first — quality",Titer (g/L) — run_b,' +
+        'Titer — run_b — quality,"Acidity — run_a, first",' +
+        '"Acidity — run_a, first — quality"'
     );
   });
 
   it('keys rows by time across every panel, leaving the gaps empty', () => {
     const rows = cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL], 'inoculation').split('\n');
 
-    expect(rows.slice(1)).toEqual(['0,1,3,7', '6,,,6.9', '12,2,,']);
+    expect(rows.slice(1)).toEqual([
+      '0,1,good,3,good,7,good',
+      '6,,,,,6.9,good',
+      '12,2,good,,,,',
+    ]);
   });
 });
 

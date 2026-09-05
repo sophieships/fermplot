@@ -23,6 +23,7 @@ import {
   PANEL_Y_GUTTER_PX,
   placeEventLabels,
 } from './event-label-placement';
+import { type FlaggedPoint, flaggedPointSeries } from './flagged-markers';
 import { RUN_EVENT_SERIES_ID, type RunEventMarker, runEventMarkLine } from './run-event-markers';
 
 /** The ECharts option for one metric panel: one metric on its own y axis (#568). */
@@ -50,7 +51,6 @@ const PHASE_BAND_ALPHA = 0.04;
 const EVENT_BAND_ALPHA = 0.06;
 
 const ASSAY_GOOD_RADIUS_PX = 2.6;
-const ASSAY_FLAGGED_RADIUS_PX = 3.2;
 
 /** X axis label mode; the domain is elapsed hours either way. */
 export type RunTimeAxisMode = 'relative' | 'clock';
@@ -60,6 +60,8 @@ export interface MetricPanelAssayPoint {
   value: number;
   quality: Quality;
 }
+
+export type MetricPanelFlaggedPoint = FlaggedPoint;
 
 export interface MetricPanelPhaseBand {
   from: number;
@@ -82,6 +84,8 @@ export interface MetricPanelSeriesInput {
   points: readonly [number, number | null][];
   gapSpans: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
+  /** Required: an omitted list draws a `suspect` or `bad` point as ordinary data. */
+  flaggedPoints: readonly MetricPanelFlaggedPoint[];
 }
 
 export interface MetricPanelInput {
@@ -91,6 +95,9 @@ export interface MetricPanelInput {
   points?: readonly [number, number | null][];
   gapSpans?: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
+  /** The shorthand curve's flagged points, ignored when `series` is given. Required either
+   * way: an omitted list draws a `suspect` or `bad` point as ordinary data. */
+  flaggedPoints: readonly MetricPanelFlaggedPoint[];
   series?: readonly MetricPanelSeriesInput[];
   events: readonly RunEventMarker[];
   eventBands?: readonly MetricPanelEventBand[];
@@ -119,6 +126,7 @@ export function metricPanelSeriesInputs(
       points: input.points ?? [],
       gapSpans: input.gapSpans ?? [],
       assayPoints: input.assayPoints ?? [],
+      flaggedPoints: input.flaggedPoints,
     },
   ];
 }
@@ -246,16 +254,7 @@ function assaySeries(entry: MetricPanelSeriesInput, theme: ChartTheme): ScatterS
       itemStyle: { color, borderColor: theme.card, borderWidth: 1 },
     });
   }
-  if (flagged.length > 0) {
-    series.push({
-      name: `${entry.name} (assay, flagged)`,
-      type: 'scatter',
-      data: flagged.map((point) => [point.hours, point.value]),
-      symbolSize: ASSAY_FLAGGED_RADIUS_PX * 2,
-      animation: CHART_ANIMATION,
-      itemStyle: { color: 'transparent', borderColor: color, borderWidth: 1.4 },
-    });
-  }
+  series.push(...flaggedPointSeries(`${entry.name} (assay)`, flagged, color));
   return series;
 }
 
@@ -379,6 +378,9 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
     series: [
       ...plotted.map((entry) => lineSeries(entry, theme)),
       ...plotted.flatMap((entry) => assaySeries(entry, theme)),
+      ...plotted.flatMap((entry) =>
+        flaggedPointSeries(entry.name, entry.flaggedPoints, panelSlotColor(entry.slot, theme))
+      ),
       ...(annotation ? [annotation] : []),
     ],
   };

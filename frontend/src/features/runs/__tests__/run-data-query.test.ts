@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { runDataQueryKey } from '@/features/runs/lib/run-data-query';
+import {
+  DIAGNOSTIC_QUALITY_PARAM,
+  runDataQueryKey,
+} from '@/features/runs/lib/run-data-query';
 
 describe('runDataQueryKey', () => {
   it('names workspace, revision, selectors, window, and budget', () => {
@@ -25,6 +28,12 @@ describe('runDataQueryKey', () => {
         maxPoints: 500,
       },
     ]);
+  });
+
+  it('gives the diagnostic read its own cache entry', () => {
+    expect(runDataQueryKey('p:w-a', 'run-a', { rev: '7' })).not.toEqual(
+      runDataQueryKey('p:w-a', 'run-a', { rev: '7', quality: DIAGNOSTIC_QUALITY_PARAM })
+    );
   });
 
   it('does not alias a different workspace or revision', () => {

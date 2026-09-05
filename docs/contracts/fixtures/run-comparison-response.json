@@ -13,6 +13,7 @@
     "sparse": true,
     "interpolation": "none"
   },
+  "quality_filter": ["good", "suspect"],
   "runs": [
     {
       "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",

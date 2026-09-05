@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,6 +17,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
     footnote,
     groupId,
     onZoomChange,
+    onCursorChange,
   }: {
     chart: {
       metricName: string;
@@ -26,11 +27,13 @@ vi.mock('@/components/charts/metric-panel', () => ({
       xMode: string;
       points: unknown[];
       assayPoints: unknown[];
+      flaggedPoints: unknown[];
       productionBand: { from: number; to: number } | null;
     };
     footnote: string;
     groupId: string;
     onZoomChange?: (window: [number, number] | null) => void;
+    onCursorChange?: (hours: number | null) => void;
   }) => (
     <section
       data-testid="metric-panel"
@@ -43,10 +46,14 @@ vi.mock('@/components/charts/metric-panel', () => ({
         chart.productionBand ? `${chart.productionBand.from}-${chart.productionBand.to}` : ''
       }
       data-assays={chart.assayPoints.length}
+      data-flagged={chart.flaggedPoints.length}
     >
       {footnote}
       <button type="button" onClick={() => onZoomChange?.([2, 8])}>
         Zoom {chart.metricName}
+      </button>
+      <button type="button" onClick={() => onCursorChange?.(6)}>
+        Hover {chart.metricName}
       </button>
     </section>
   ),
@@ -125,6 +132,7 @@ const variables = [
   // Six-hourly and continuous, as the server reports every fixture series here.
 ].map((entry) => ({
   ...entry,
+  qualities: entry.times.map(() => 'good'),
   median_interval_hours: 6,
   gap_after: entry.times.map(() => false),
 }));
@@ -164,6 +172,7 @@ function runData(overrides: Record<string, unknown> = {}) {
     origin_kind: null,
     unified_time: [0, 6, 12],
     variables: variables.map((entry) => ({ ...entry })),
+    quality_filter: ['good', 'suspect'],
     ...overrides,
   };
 }
@@ -178,6 +187,7 @@ const wideVariables = Array.from({ length: WIDE_METRIC_COUNT }, (_, index) => {
     unit: 'g/L',
     times: [0, 6, 12],
     values: [1, 2, 3],
+    qualities: ['good', 'good', 'good'],
     median_interval_hours: 6,
     gap_after: [false, false, false],
   };
@@ -338,6 +348,204 @@ describe('DataTab panel footnotes', () => {
     const panel = await screen.findByTestId('metric-panel');
     expect(panel).toHaveAttribute('data-metric', 'Optical Density (600nm)');
     expect(panel).toHaveAttribute('data-assays', '1');
+  });
+});
+
+describe('DataTab diagnostic quality', () => {
+  function diagnosticRunData() {
+    return runData({
+      quality_filter: ['good', 'suspect', 'bad'],
+      variables: variables.map((entry) =>
+        entry.variable_name === 'ph'
+          ? { ...entry, qualities: ['good', 'bad', 'good'] }
+          : { ...entry }
+      ),
+    });
+  }
+
+  it('asks for invalidated points, labels the view, and flags them on the panel', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined ? runData() : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
+
+    expect(await screen.findByTestId('diagnostic-quality-banner')).toHaveTextContent(
+      'Diagnostic view'
+    );
+    expect(runsAPI.getData).toHaveBeenCalledWith(
+      RUN_ID,
+      expect.objectContaining({ quality: 'good,suspect,bad' }),
+      expect.objectContaining({ signal: expect.anything() })
+    );
+    const acidity = screen
+      .getAllByTestId('metric-panel')
+      .find((panel) => panel.getAttribute('data-metric') === 'Acidity (pH)');
+    expect(acidity).toHaveAttribute('data-flagged', '1');
+  });
+
+  // The tab wires the server's per-point qualities into the panel spec; with no test that
+  // reads one back, `qualities: points.map(() => 'good')` passes the suite.
+  it('names the server’s own quality for the hovered point', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined ? runData() : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
+    await screen.findByTestId('diagnostic-quality-banner');
+
+    fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
+    await user.click(screen.getByRole('button', { name: 'Hover Acidity (pH)' }));
+
+    const card = await screen.findByTestId('metric-hover-card');
+    expect(card.lastElementChild).toHaveTextContent('Bad: Acidity (pH)');
+  });
+
+  it('names the invalidated marker only while invalidated points are drawn', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined ? runData() : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+
+    expect(screen.queryByTestId('flag-marker-note')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
+
+    expect(await screen.findByTestId('flag-marker-note')).toHaveTextContent(
+      'Hollow circles are suspect points, hollow diamonds invalidated ones'
+    );
+  });
+
+  it('returns to the default read when the reader turns the view off', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined ? runData() : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+    const toggle = screen.getByRole('checkbox', { name: /Show invalidated points/ });
+
+    await user.click(toggle);
+    await screen.findByTestId('diagnostic-quality-banner');
+    await user.click(toggle);
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('diagnostic-quality-banner')).not.toBeInTheDocument()
+    );
+    const acidity = screen
+      .getAllByTestId('metric-panel')
+      .find((panel) => panel.getAttribute('data-metric') === 'Acidity (pH)');
+    expect(acidity).toHaveAttribute('data-flagged', '0');
+  });
+
+  // The label follows the response, not the checkbox, so a server that ignores or
+  // clamps the request cannot leave the view claiming to show invalidated points.
+  it('leaves the label off when the server answers with the default set', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockResolvedValue(runData() as never);
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
+
+    await waitFor(() =>
+      expect(runsAPI.getData).toHaveBeenCalledWith(
+        RUN_ID,
+        expect.objectContaining({ quality: 'good,suspect,bad' }),
+        expect.anything()
+      )
+    );
+    expect(screen.queryByTestId('diagnostic-quality-banner')).not.toBeInTheDocument();
+  });
+
+  // The overlay marks flagged points, so no layout may hold the toggle off.
+  it('asks for the diagnostic read in the overlay layout as well', async () => {
+    state.search = 'preset=process&layout=overlay';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined ? runData() : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+    await screen.findByTestId('run-overlay-chart');
+    const toggle = screen.getByRole('checkbox', { name: /Show invalidated points/ });
+    expect(toggle).not.toBeDisabled();
+
+    await userEvent.click(toggle);
+
+    expect(await screen.findByTestId('diagnostic-quality-banner')).toBeInTheDocument();
+    expect(runsAPI.getData).toHaveBeenCalledWith(
+      RUN_ID,
+      expect.objectContaining({ quality: 'good,suspect,bad' }),
+      expect.objectContaining({ signal: expect.anything() })
+    );
+  });
+
+  // The note is the only place the hollow symbols are read; gated on the panel layout, the
+  // overlay draws circles and diamonds with nothing to name them.
+  it('names the markers in the overlay layout too', async () => {
+    state.search = 'preset=process&layout=overlay';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined ? runData() : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+    await screen.findByTestId('run-overlay-chart');
+
+    await userEvent.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
+
+    expect(await screen.findByTestId('flag-marker-note')).toHaveTextContent(
+      'Hollow circles are suspect points, hollow diamonds invalidated ones'
+    );
+  });
+
+  it('keeps the diagnostic toggle reachable when every point is invalidated', async () => {
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined
+            ? runData({ unified_time: [], variables: [] })
+            : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+
+    const toggle = await screen.findByRole('checkbox', {
+      name: /Show invalidated points/,
+    });
+    expect(screen.getByTestId('run-data-empty-state')).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+
+    expect(await screen.findByTestId('diagnostic-quality-banner')).toBeInTheDocument();
+    expect(await screen.findAllByTestId('metric-panel')).not.toHaveLength(0);
   });
 });
 

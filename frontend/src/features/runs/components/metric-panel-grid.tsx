@@ -6,6 +6,7 @@ import type { ChartWindow } from '@/components/charts/chart-window';
 import { MetricPanel } from '@/components/charts/metric-panel';
 import type {
   MetricPanelAssayPoint,
+  MetricPanelFlaggedPoint,
   MetricPanelPhaseBand,
   RunTimeAxisMode,
 } from '@/components/charts/metric-panel-option';
@@ -15,15 +16,20 @@ import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import type { ChartGapSpan } from '@/lib/chart-rules';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
+import type { Quality } from '@/lib/validation/common.schema';
 
 export interface MetricPanelSpec {
   code: string;
   name: string;
   unit: string | null;
   points: [number, number | null][];
+  // The hover card reads this by the matched point's own index into `points`, so a
+  // shorter or differently ordered array names another point's quality.
+  qualities: Quality[];
   chartPoints: [number, number | null][];
   gapSpans: ChartGapSpan[];
   assayPoints: MetricPanelAssayPoint[];
+  flaggedPoints: MetricPanelFlaggedPoint[];
   toleranceHours: number;
   footnote: string;
 }
@@ -103,6 +109,7 @@ export function MetricPanelGrid({
         points: panel.chartPoints,
         gapSpans: panel.gapSpans,
         assayPoints: panel.assayPoints,
+        flaggedPoints: panel.flaggedPoints,
         events,
         productionBand,
         xDomain,
@@ -160,7 +167,11 @@ export function MetricPanelGrid({
             observationHours: match.observationHours,
             nearby: match.withinTolerance,
             slot,
-            quality: match.withinTolerance && isAssay ? observation.quality : undefined,
+            quality: !match.withinTolerance
+              ? undefined
+              : isAssay
+                ? observation.quality
+                : panel.qualities[match.observationIndex],
           };
         });
 

@@ -5,10 +5,20 @@ import { CohortPanelGrid } from '../components/cohort-panel-grid';
 import type { CohortPanel } from '../lib/compare-cohort';
 
 vi.mock('@/components/charts/metric-panel', () => ({
-  MetricPanel: ({ onCursorChange }: { onCursorChange?: (hours: number | null) => void }) => (
+  MetricPanel: ({
+    chart,
+    onCursorChange,
+  }: {
+    chart: { series?: { flaggedPoints?: { quality: string }[] }[] };
+    onCursorChange?: (hours: number | null) => void;
+  }) => (
     <button
       type="button"
       data-testid="metric-panel"
+      data-flagged={(chart.series ?? [])
+        .flatMap((entry) => entry.flaggedPoints ?? [])
+        .map((point) => point.quality)
+        .join(',')}
       onClick={() => onCursorChange?.(70)}
     />
   ),
@@ -34,6 +44,7 @@ const PANEL: CohortPanel = {
       ],
       gapSpans: [],
       assayPoints: [],
+      flaggedPoints: [],
       unit: 'g/L',
       pointCount: 2,
       originalPointCount: 2,
@@ -46,6 +57,47 @@ const PANEL: CohortPanel = {
   yDomain: [4, 6],
   offline: false,
 };
+
+function renderGrid(panels: CohortPanel[]) {
+  return render(
+    <CohortPanelGrid
+      panels={panels}
+      groupId="cohort-test"
+      xDomain={[0, 72]}
+      xMode="relative"
+      clockOriginMs={null}
+      eventBands={[]}
+      units="strict"
+      slotColor={() => 'rgb(0, 0, 0)'}
+      onExportPanel={vi.fn()}
+      onExportCsv={vi.fn()}
+      onViewAsTable={vi.fn()}
+    />
+  );
+}
+
+describe('CohortPanelGrid flags', () => {
+  // Without this the comparison chart draws a default read's `suspect` as ordinary data,
+  // which `docs/contracts/run-data.md` forbids.
+  it('hands the chart the quality of every non-good point', () => {
+    renderGrid([
+      {
+        ...PANEL,
+        series: [
+          {
+            ...PANEL.series[0],
+            flaggedPoints: [
+              { hours: 48, value: 4.2, quality: 'suspect' },
+              { hours: 54, value: 5.1, quality: 'bad' },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    expect(screen.getByTestId('metric-panel')).toHaveAttribute('data-flagged', 'suspect,bad');
+  });
+});
 
 describe('CohortPanelGrid hover', () => {
   it('leaves value and quality glyph blank outside tolerance while naming the nearest time', async () => {

@@ -47,7 +47,11 @@ from app.core.measurement_identity import (
     metric_filter,
 )
 from app.core.performance import performance_phase
-from app.core.quality import parse_quality_filter
+from app.core.quality import (
+    DEFAULT_QUALITY_FILTER,
+    normalize_quality_filter,
+    parse_quality_filter,
+)
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -1466,6 +1470,11 @@ def compare_runs(
                     )
                 )
 
+    allowed_qualities = normalize_quality_filter(
+        comparison.quality,
+        default=DEFAULT_QUALITY_FILTER,
+    )
+
     with performance_phase("db_fetch") as phase:
         selection = select_retained_measurements(
             db,
@@ -1473,7 +1482,7 @@ def compare_runs(
             run_ids=comparison.run_ids,
             max_points=comparison.max_points_per_series,
             metric_codes=comparison.metrics,
-            qualities=comparison.quality,
+            qualities=allowed_qualities,
             phase_type=comparison.phase_filter,
         )
         phase.annotate(measurement_row_count=selection.hydrated_measurement_count)
@@ -1805,6 +1814,7 @@ def compare_runs(
             series=series,
             missing_series=missing_series,
             warnings=warnings,
+            quality_filter=list(allowed_qualities),
         )
         phase.annotate(warning_count=len(response.warnings))
         return response
@@ -2031,7 +2041,10 @@ def get_run_data(
     response.headers["Vary"] = RUN_DATA_PRIVATE_VARY
 
     try:
-        allowed_qualities = parse_quality_filter(quality)
+        allowed_qualities = normalize_quality_filter(
+            parse_quality_filter(quality),
+            default=DEFAULT_QUALITY_FILTER,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -2094,12 +2107,14 @@ def get_run_data(
                 "unit": row.unit,
                 "times": [],
                 "values": [],
+                "qualities": [],
                 "median_interval_hours": row.median_interval_hours,
                 "gap_after": [],
                 "original_point_count": row.original_point_count,
             }
         variables_dict[var_name]["times"].append(row.time_hours)
         variables_dict[var_name]["values"].append(row.value_numeric)
+        variables_dict[var_name]["qualities"].append(row.quality)
         variables_dict[var_name]["gap_after"].append(row.gap_after)
 
     variables: list[RunDataVariable] = []
@@ -2113,6 +2128,7 @@ def get_run_data(
                 unit=v["unit"],
                 times=v["times"],
                 values=v["values"],
+                qualities=v["qualities"],
                 median_interval_hours=v["median_interval_hours"],
                 gap_after=v["gap_after"],
                 original_point_count=v["original_point_count"],
@@ -2140,6 +2156,7 @@ def get_run_data(
             origin_kind=run.origin_kind,
             unified_time=unified_time,
             variables=variables,
+            quality_filter=list(allowed_qualities),
             metadata=run.run_metadata,
             downsampled=downsampled,
             downsample_method="minmax" if downsampled else None,

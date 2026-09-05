@@ -20,9 +20,9 @@ import {
   ANALYSIS_READ_DENIED,
   ANALYSIS_WRITE_DENIED,
   analysisErrorMessage,
-  DEFAULT_ANALYSIS_QUALITY,
   useRunAnalysis,
 } from '@/features/runs/hooks/use-run-analysis';
+import { DEFAULT_QUALITY_FILTER } from '@/lib/quality';
 import type { AnalysisWarning, DerivedMetricRead } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 
@@ -136,7 +136,7 @@ interface AnalysisTabProps {
 }
 
 export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
-  const [quality, setQuality] = useState<readonly Quality[]>(DEFAULT_ANALYSIS_QUALITY);
+  const [quality, setQuality] = useState<readonly Quality[]>(DEFAULT_QUALITY_FILTER);
   const {
     metrics,
     requestedQualityFilter,

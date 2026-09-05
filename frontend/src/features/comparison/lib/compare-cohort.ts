@@ -1,4 +1,7 @@
-import type { MetricPanelAssayPoint } from '@/components/charts/metric-panel-option';
+import type {
+  MetricPanelAssayPoint,
+  MetricPanelFlaggedPoint,
+} from '@/components/charts/metric-panel-option';
 import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
 import { numericExtent } from '@/lib/numeric-extent';
 import { gapAwareSeries, type ChartGapSpan } from '@/lib/chart-rules';
@@ -27,6 +30,7 @@ export interface CohortRunSeries {
   points: [number, number | null][];
   gapSpans: ChartGapSpan[];
   assayPoints: MetricPanelAssayPoint[];
+  flaggedPoints: MetricPanelFlaggedPoint[];
   unit: string | null;
   pointCount: number;
   originalPointCount: number;
@@ -77,6 +81,14 @@ function seriesSamples(series: RunComparisonSeries, mode: CohortAxisMode): Cohor
     });
   }
   return samples;
+}
+
+function flaggedSamples(samples: readonly CohortSample[]): MetricPanelFlaggedPoint[] {
+  return samples.flatMap((sample) =>
+    sample.value === null || !Number.isFinite(sample.value) || sample.quality === 'good'
+      ? []
+      : [{ hours: sample.hours, value: sample.value, quality: sample.quality }]
+  );
 }
 
 /** The unit most of the cohort stores the metric in; ties go to cohort order. */
@@ -187,6 +199,8 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
                 : [{ hours: sample.hours, value: sample.value, quality: sample.quality }]
             )
           : [],
+        // Empty for an offline metric: its scatter already splits the same samples by quality.
+        flaggedPoints: offline ? [] : flaggedSamples(samples),
         unit: entry.unit ?? null,
         pointCount: samples.length,
         originalPointCount: entry.original_point_count ?? entry.point_count,

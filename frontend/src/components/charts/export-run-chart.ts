@@ -141,6 +141,9 @@ export const PANEL_EXPORT_WIDTH_PX = 900;
 export const PANEL_EXPORT_HEIGHT_PX = 420;
 
 export interface ExportMetricPanelInput {
+  // `MetricPanelInput` requires `flaggedPoints` on the curve and on every series: an export
+  // that omits it draws suspect and invalidated points as ordinary data, which the quality
+  // display defaults in `docs/contracts/run-data.md` forbid.
   chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx'>;
   runName: string;
 }

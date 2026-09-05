@@ -1,0 +1,68 @@
+import type { ScatterSeriesOption } from 'echarts/charts';
+import { CHART_ANIMATION } from '@/lib/chart-rules';
+import type { Quality } from '@/lib/validation/common.schema';
+
+/** A plotted point whose stored quality is not `good`. */
+export interface FlaggedPoint {
+  hours: number;
+  value: number;
+  quality: Quality;
+}
+
+export const FLAGGED_MARKER_RADIUS_PX = 3.2;
+
+/**
+ * One marker per non-good quality. `bad` needs its own symbol, not only its own hover row:
+ * the diagnostic view draws it beside `suspect` in the same slot colour
+ * (`docs/contracts/run-data.md`, "Delivered quality semantics").
+ */
+export const FLAGGED_MARKER_SYMBOLS = [
+  { quality: 'suspect', symbol: 'circle', label: 'suspect' },
+  { quality: 'bad', symbol: 'diamond', label: 'invalidated' },
+] as const satisfies readonly { quality: Quality; symbol: string; label: string }[];
+
+/** Series id prefix: the legend is built by exclusion, and a marker is not a curve. */
+export const FLAGGED_MARKER_SERIES_ID = '__fermplot_flagged__';
+
+export type FlaggedMarkerSeries = ScatterSeriesOption & { id: string; name: string };
+
+function flaggedMarkers(
+  name: string,
+  data: readonly (readonly [number, number])[],
+  color: string,
+  symbol: string
+): FlaggedMarkerSeries {
+  return {
+    id: `${FLAGGED_MARKER_SERIES_ID}${name}`,
+    name,
+    type: 'scatter',
+    data: data.map((point) => [point[0], point[1]]),
+    symbol,
+    symbolSize: FLAGGED_MARKER_RADIUS_PX * 2,
+    animation: CHART_ANIMATION,
+    // Out of the axis tooltip: the marker sits on a curve point the tooltip already prints,
+    // and its own row would repeat the value under a suffixed name with no unit.
+    tooltip: { show: false },
+    itemStyle: { color: 'transparent', borderColor: color, borderWidth: 1.4 },
+  };
+}
+
+/** Scatter series per flagged quality, in `FLAGGED_MARKER_SYMBOLS` order; empty ones are dropped. */
+export function flaggedPointSeries(
+  name: string,
+  points: readonly FlaggedPoint[],
+  color: string
+): FlaggedMarkerSeries[] {
+  return FLAGGED_MARKER_SYMBOLS.flatMap(({ quality, symbol, label }) => {
+    const matching = points.filter((point) => point.quality === quality);
+    if (matching.length === 0) return [];
+    return [
+      flaggedMarkers(
+        `${name} (${label})`,
+        matching.map((point) => [point.hours, point.value] as const),
+        color,
+        symbol
+      ),
+    ];
+  });
+}

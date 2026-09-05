@@ -12,7 +12,11 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.quality import normalize_quality_filter, parse_quality_filter
+from app.core.quality import (
+    DEFAULT_QUALITY_FILTER,
+    normalize_quality_filter,
+    parse_quality_filter,
+)
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AnalysisRun, Run, UploadedFile
@@ -33,7 +37,7 @@ from app.services.analysis_errors import (
     AnalysisValidationError,
 )
 from app.services.audit_context import AuditContext
-from app.services.analysis_results import AnalysisService, DEFAULT_QUALITY_FILTER
+from app.services.analysis_results import AnalysisService
 from app.services.derived_metrics import (
     DerivedMetricRead as ServiceMetricRead,
     DerivedMetricService,

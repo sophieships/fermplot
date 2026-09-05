@@ -29,6 +29,7 @@ const PANEL: CohortPanel = {
       points: [],
       gapSpans: [],
       assayPoints: [],
+      flaggedPoints: [],
       samples: [{ hours: 0, value: 1, quality: 'good', gapAfter: false }],
     },
   ],
