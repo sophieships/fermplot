@@ -11,12 +11,14 @@ from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, given, settings, strategies as st
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.db.bulk import insert_models_in_batches
+from app.main import app
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import Measurement, MeasurementType, Run
@@ -228,6 +230,8 @@ def test_postgresql_selector_matches_python_oracle_for_generated_series(
 
 
 _BAD_PROPERTY_MAX_EXAMPLES = 25
+# The endpoint's own ceiling for this property; `kept` is always longer.
+_MAX_DEFAULT_POINTS = 40
 
 
 def _seed_series(
@@ -262,17 +266,30 @@ def _seed_series(
     return run
 
 
-def _published_series(result) -> list[tuple]:
-    return [
-        (
-            row.time_hours,
-            row.value_numeric,
-            row.original_point_count,
-            row.median_interval_hours,
-            row.gap_after,
-        )
-        for row in result.rows
-    ]
+_PUBLISHED_SERIES_FIELDS = (
+    "times",
+    "values",
+    "qualities",
+    "gap_after",
+    "median_interval_hours",
+    "original_point_count",
+    "downsampled",
+)
+
+
+def _published_series(payload: dict) -> dict:
+    variable = payload["variables"][0]
+    return {field: variable[field] for field in _PUBLISHED_SERIES_FIELDS}
+
+
+@pytest.fixture
+def quality_property_client(
+    retained_property_database: _PropertyDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    with TestClient(app) as client:
+        yield client
 
 
 @pytest.mark.integration
@@ -283,8 +300,11 @@ def _published_series(result) -> list[tuple]:
             st.floats(min_value=-1e6, max_value=1e6, allow_nan=False, allow_infinity=False),
             st.sampled_from(("good", "suspect")),
         ),
-        min_size=1,
-        max_size=60,
+        # Always more rows than the largest `max_points`, so every example is reduced.
+        # The property is about bucket boundaries and pinned extrema, and a read that
+        # returns every row never builds them.
+        min_size=_MAX_DEFAULT_POINTS + 1,
+        max_size=_MAX_DEFAULT_POINTS + 30,
         # Distinct times: source order is (time_hours, measurement_id), so a tie would be
         # broken by ids that necessarily differ between the two runs being compared.
         unique_by=lambda row: row[0],
@@ -294,9 +314,10 @@ def _published_series(result) -> list[tuple]:
             st.floats(min_value=0, max_value=500, allow_nan=False, allow_infinity=False),
             st.floats(min_value=-1e9, max_value=1e9, allow_nan=False, allow_infinity=False),
         ),
+        min_size=1,
         max_size=20,
     ),
-    max_points=st.integers(min_value=10, max_value=40),
+    max_points=st.integers(min_value=10, max_value=_MAX_DEFAULT_POINTS),
 )
 @settings(
     max_examples=_BAD_PROPERTY_MAX_EXAMPLES,
@@ -306,6 +327,7 @@ def _published_series(result) -> list[tuple]:
 )
 def test_bad_rows_cannot_change_a_default_quality_read(
     retained_property_database: _PropertyDatabase,
+    quality_property_client: TestClient,
     kept: list[tuple[float, float, str]],
     dropped: list[tuple[float, float]],
     max_points: int,
@@ -320,20 +342,19 @@ def test_bad_rows_cannot_change_a_default_quality_read(
     )
     db.commit()
 
-    actor = _actor()
-    baseline = select_retained_measurements(
-        db,
-        actor,
-        run_ids=[without_bad.id],
-        max_points=max_points,
-        qualities=DEFAULT_QUALITY_FILTER,
-    )
-    contaminated = select_retained_measurements(
-        db,
-        actor,
-        run_ids=[with_bad.id],
-        max_points=max_points,
-        qualities=DEFAULT_QUALITY_FILTER,
-    )
+    # Through the endpoint, with no `quality` parameter: naming the default here instead
+    # would keep passing after the endpoint stopped applying one.
+    params = {"max_points": max_points}
+    baseline = quality_property_client.get(f"/api/runs/{without_bad.id}/data", params=params)
+    contaminated = quality_property_client.get(f"/api/runs/{with_bad.id}/data", params=params)
 
-    assert _published_series(contaminated) == _published_series(baseline)
+    assert baseline.status_code == 200, baseline.text
+    assert contaminated.status_code == 200, contaminated.text
+    baseline_body = baseline.json()
+    assert baseline_body["quality_filter"] == list(DEFAULT_QUALITY_FILTER)
+    baseline_series = _published_series(baseline_body)
+    assert baseline_series["downsampled"] is True
+    assert len(baseline_series["times"]) < len(kept)
+    assert baseline_series["original_point_count"] == len(kept)
+
+    assert _published_series(contaminated.json()) == baseline_series
