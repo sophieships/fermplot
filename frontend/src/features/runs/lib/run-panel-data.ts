@@ -43,7 +43,7 @@ export function sharedXDomain(data: RunDataResponse): [number, number] | null {
   return numericExtent(times);
 }
 
-/** One metric's assay results that carry no canonical value, so nothing can plot them. */
+/** One metric's assay results that a conversion was expected of and could not be had. */
 export interface AssayOverlayExclusion {
   metricCode: string;
   count: number;
@@ -52,13 +52,16 @@ export interface AssayOverlayExclusion {
 
 export interface AssayOverlay {
   pointsByMetric: Map<string, MetricPanelAssayPoint[]>;
+  /** Only `canonical_status: 'unconvertible'` results; a result with no numeric value or
+   * no timed sample is not plottable for reasons that have nothing to do with units. */
   excluded: AssayOverlayExclusion[];
 }
 
 /**
- * Group assay results onto the shared elapsed-hours axis by canonical value. A result the
- * backend could not convert to its analyte's canonical unit is excluded rather than drawn
- * raw on a curve's axis (#637); no conversion happens here.
+ * Group assay results onto the shared elapsed-hours axis. A result whose analyte defines a
+ * canonical unit is plotted at its canonical value, and excluded when the backend could not
+ * produce one (#637). An analyte that defines no canonical unit expected no conversion, so
+ * its results are plotted as reported. No conversion happens here.
  */
 export function assayPointsByMetric(
   results: readonly AssayResultRead[],
@@ -73,7 +76,7 @@ export function assayPointsByMetric(
     if (result.value_numeric == null) continue;
     const hours = hoursBySampleId.get(result.sample_id);
     if (hours == null) continue;
-    if (result.canonical_value_numeric == null) {
+    if (result.canonical_status === 'unconvertible') {
       const entry = excludedByMetric.get(result.metric_code) ?? {
         count: 0,
         unitSymbols: new Set<string>(),
@@ -83,11 +86,12 @@ export function assayPointsByMetric(
       excludedByMetric.set(result.metric_code, entry);
       continue;
     }
+    const converted = result.canonical_status === 'converted';
     const points = pointsByMetric.get(result.metric_code) ?? [];
     points.push({
       hours,
-      value: result.canonical_value_numeric,
-      unit: result.canonical_unit_symbol ?? null,
+      value: converted ? (result.canonical_value_numeric ?? result.value_numeric) : result.value_numeric,
+      unit: converted ? (result.canonical_unit_symbol ?? null) : (result.unit_symbol ?? null),
       quality: result.quality,
       reported: { value: result.value_numeric, unit: result.unit_symbol ?? null },
     });

@@ -154,8 +154,9 @@ const assayResult = {
   metric_display_name: 'Optical Density (600nm)',
   value_numeric: 4.2,
   unit_symbol: '1',
-  canonical_value_numeric: 4.2,
-  canonical_unit_symbol: '1',
+  canonical_value_numeric: null,
+  canonical_unit_symbol: null,
+  canonical_status: 'no_canonical_unit',
   quality: 'suspect',
 };
 
@@ -350,8 +351,7 @@ describe('DataTab panel footnotes', () => {
         {
           ...assayResult,
           unit_symbol: 'RPM',
-          canonical_value_numeric: null,
-          canonical_unit_symbol: null,
+          canonical_status: 'unconvertible',
         },
       ],
       total: 1,

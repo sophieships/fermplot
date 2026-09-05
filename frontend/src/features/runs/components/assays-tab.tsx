@@ -22,6 +22,7 @@ import {
   samplesAPI,
 } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { AssayEntryForm } from './assay-entry-form';
@@ -63,13 +64,12 @@ function formatTimestamp(value: string | null | undefined): string {
 }
 
 function displayValue(row: AssayRow): string {
-  if (row.canonicalValue != null) return String(row.canonicalValue);
+  if (row.canonicalValue != null) return formatMeasurementValue(row.canonicalValue);
   if (row.valueNumeric != null) return String(row.valueNumeric);
   if (row.valueText != null) return row.valueText;
   return '--';
 }
 
-/** The unit the displayed value is in: canonical when the backend converted it. */
 function displayUnit(row: AssayRow): string {
   return (row.canonicalValue != null ? row.canonicalUnit : row.unit) ?? '--';
 }

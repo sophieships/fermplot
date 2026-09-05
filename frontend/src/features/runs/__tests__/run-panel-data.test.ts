@@ -128,6 +128,7 @@ describe('assayPointsByMetric', () => {
       unit_symbol: 'g/L',
       canonical_value_numeric: 4.2,
       canonical_unit_symbol: 'g/L',
+      canonical_status: 'converted',
       quality: 'good',
       ...overrides,
     }) as AssayResultRead;
@@ -161,6 +162,7 @@ describe('assayPointsByMetric', () => {
           unit_symbol: 'mg/L',
           canonical_value_numeric: 1,
           canonical_unit_symbol: 'g/L',
+          canonical_status: 'converted',
         }),
       ],
       [sample]
@@ -178,7 +180,33 @@ describe('assayPointsByMetric', () => {
     expect(overlay.excluded).toEqual([]);
   });
 
-  it('excludes a result with no canonical value and counts it by metric and unit', () => {
+  it('plots an analyte that defines no canonical unit at its reported value', () => {
+    const overlay = assayPointsByMetric(
+      [
+        result({
+          value_numeric: 7,
+          unit_symbol: 'AU/mL',
+          canonical_value_numeric: null,
+          canonical_unit_symbol: null,
+          canonical_status: 'no_canonical_unit',
+        }),
+      ],
+      [sample]
+    );
+
+    expect(overlay.pointsByMetric.get('od_600')).toEqual([
+      {
+        hours: 6,
+        value: 7,
+        unit: 'AU/mL',
+        quality: 'good',
+        reported: { value: 7, unit: 'AU/mL' },
+      },
+    ]);
+    expect(overlay.excluded).toEqual([]);
+  });
+
+  it('excludes a result the backend could not convert, and counts it by metric and unit', () => {
     const overlay = assayPointsByMetric(
       [
         result({
@@ -186,6 +214,7 @@ describe('assayPointsByMetric', () => {
           unit_symbol: 'RPM',
           canonical_value_numeric: null,
           canonical_unit_symbol: null,
+          canonical_status: 'unconvertible',
         }),
         result({ id: 'r4' }),
       ],

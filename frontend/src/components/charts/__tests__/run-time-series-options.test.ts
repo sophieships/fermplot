@@ -59,6 +59,7 @@ function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
     measurement_type_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
     metric_code: 'OD600',
     metric_display_name: 'OD600',
+    canonical_status: 'no_canonical_unit',
     value_numeric: 0.5,
     unit_symbol: 'AU',
     quality: 'good',

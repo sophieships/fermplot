@@ -243,6 +243,7 @@ describe('AssaysTab', () => {
           unit_symbol: 'mg/L',
           canonical_value_numeric: 1,
           canonical_unit_symbol: 'g/L',
+          canonical_status: 'converted',
         },
       ],
       total: 1,

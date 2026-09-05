@@ -32,7 +32,7 @@ function exclusionLabel(exclusion: AssayOverlayExclusion): string {
   return `${exclusion.metricCode}${suffix}: ${exclusion.count.toLocaleString()} results`;
 }
 
-/** What the plot is not showing because a unit did not resolve or could not be converted. */
+/** What the plot is not showing for a unit reason; other omissions are not counted here. */
 export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutionNoticeProps) {
   const columns = unresolvedColumns(warnings);
   if (columns.length === 0 && excludedAssays.length === 0) return null;
@@ -49,8 +49,8 @@ export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutio
         )}
         {excludedAssays.length > 0 && (
           <span className="block">
-            These assay results have no value in their analyte&rsquo;s canonical unit, so they
-            are not overlaid: {excludedAssays.map(exclusionLabel).join('; ')}.
+            These assay results could not be converted to their analyte&rsquo;s canonical
+            unit, so they are not overlaid: {excludedAssays.map(exclusionLabel).join('; ')}.
           </span>
         )}
       </AlertDescription>
