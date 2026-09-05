@@ -71,6 +71,8 @@ const mapping = {
     name: 'absorbance unit',
     unit_type: 'signal',
   },
+  unit_resolution: 'resolved',
+  unit_symbol_raw: 'AU',
   resolution_method: 'auto_created',
   confidence: 0,
   candidates: [],
@@ -300,6 +302,7 @@ describe('MappingReviewPanel', () => {
 
     expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(mapping.id);
     expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Reprocess the source to update existing data and plots.');
     expect(metricMappingsAPI.listForRun).toHaveBeenCalledTimes(1);
   });
 
@@ -328,6 +331,7 @@ describe('MappingReviewPanel', () => {
       measurement_type_code: 'glucose',
     });
     expect(await screen.findByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Confirm it, then reprocess the source');
   });
 
   it('says the catalog is empty rather than offering an empty picker', async () => {
@@ -339,7 +343,7 @@ describe('MappingReviewPanel', () => {
     expect(screen.getByRole('combobox', { name: 'Metric for OD 600 (AU)' })).toBeDisabled();
   });
 
-  it('distinguishes a dimensionless column from one whose unit is unknown', async () => {
+  it('shows persisted unit resolution and original symbols without guessing dimensionlessness', async () => {
     vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
       mappings: [
         {
@@ -347,6 +351,8 @@ describe('MappingReviewPanel', () => {
           id: 'unitless',
           original_column: 'pH',
           unit: null,
+          unit_resolution: 'absent',
+          unit_symbol_raw: null,
           source_data_context: { ...mapping.source_data_context, unit_raw_values: [] },
         },
         {
@@ -354,6 +360,22 @@ describe('MappingReviewPanel', () => {
           id: 'celsius',
           original_column: 'Temp',
           unit: { ...mapping.unit, symbol: 'C' },
+          unit_symbol_raw: 'C',
+        },
+        {
+          ...mapping,
+          id: 'unknown',
+          original_column: 'Glucose (mystery)',
+          unit: null,
+          unit_resolution: 'explicit_unresolved',
+          unit_symbol_raw: 'mystery',
+        },
+        {
+          ...mapping,
+          id: 'default',
+          original_column: 'OD 600',
+          unit_resolution: 'absent_default',
+          unit_symbol_raw: null,
         },
       ],
       total: 2,
@@ -364,7 +386,13 @@ describe('MappingReviewPanel', () => {
 
     render(<MappingReviewPanel runId={runId} />);
 
-    expect(await screen.findByLabelText(/Dimensionless/)).toHaveTextContent('—');
+    expect(await screen.findByText('No unit assigned')).toBeInTheDocument();
+    expect(screen.getByText('Resolved')).toBeInTheDocument();
+    expect(screen.getByText('Unknown unit')).toBeInTheDocument();
+    expect(screen.getByText('Metric default')).toBeInTheDocument();
+    expect(screen.getByText('File: mystery')).toBeInTheDocument();
+    expect(screen.getByText('File: C')).toBeInTheDocument();
     expect(screen.getByText('°C')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Dimensionless/)).not.toBeInTheDocument();
   });
 });

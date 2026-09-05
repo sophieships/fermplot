@@ -10,6 +10,13 @@ export const MappingResolutionMethodSchema = z.enum([
   'unresolved',
 ]);
 
+export const MappingUnitResolutionSchema = z.enum([
+  'absent',
+  'absent_default',
+  'resolved',
+  'explicit_unresolved',
+]);
+
 export const MappingConfirmationStateSchema = z.enum(['all', 'confirmed', 'unconfirmed']);
 
 export const MetricMappingMetricSummarySchema = z.object({
@@ -70,6 +77,8 @@ export const MetricMappingSchema = z.object({
   original_column: z.string().min(1),
   current_metric: MetricMappingMetricSummarySchema.nullable(),
   unit: MetricMappingUnitSummarySchema.nullable().optional(),
+  unit_resolution: MappingUnitResolutionSchema,
+  unit_symbol_raw: z.string().nullable(),
   resolution_method: MappingResolutionMethodSchema,
   confidence: z.number().min(0).max(100),
   candidates: z.array(MetricMappingCandidateSchema),

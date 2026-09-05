@@ -382,3 +382,17 @@ Adding those distinctions requires explicit persisted fields and an extension of
 the series key; this delivery neither infers them from filenames nor silently
 merges future recorded distinctions. The value-fidelity fixture gains only the
 new series identity fields; its numeric and timing oracle is unchanged.
+## Unit-resolution visibility (2026-09-05)
+
+`GET /data/normalized` exposes each row's persisted `unit_resolution` and its
+`norm_metadata` as `normalization_metadata`. These describe the generation that
+produced the row, including default-unit assumptions and refused conversions;
+they are not recomputed from a mapping that may have been edited afterward.
+
+The mapping review interface consumes `unit_resolution` and `unit_symbol_raw`
+from the mapping API. It distinguishes resolved units, absent assignments,
+metric-default assumptions and explicitly unresolved symbols, and shows the
+original file symbol independently of the resolved unit. An absent assignment is
+not presented as proof that a metric is dimensionless. Editing or confirming a
+mapping explicitly explains that existing data and plots remain unchanged until
+the source is reprocessed.

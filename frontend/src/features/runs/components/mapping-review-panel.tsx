@@ -25,12 +25,7 @@ import {
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import {
-  DIMENSIONLESS_LABEL,
-  DIMENSIONLESS_SYMBOL,
-  formatRawUnitSymbols,
-  formatUnitSymbol,
-} from '@/lib/units';
+import { formatUnitSymbol } from '@/lib/units';
 import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
 import type { MetricListItem } from '@/lib/validation/metrics.schema';
 
@@ -46,29 +41,30 @@ function methodLabel(value: string): string {
 }
 
 function UnitCell({ mapping }: { mapping: MetricMapping }): React.ReactElement {
-  const resolved = formatUnitSymbol(mapping.unit?.symbol);
-  if (resolved) return <span>{resolved}</span>;
-
-  const raw = formatRawUnitSymbols(mapping.source_data_context.unit_raw_values);
-  if (raw) {
-    return (
-      <span
-        className="text-muted-foreground"
-        title="As written in the uploaded file; not yet resolved to a known unit"
-      >
-        {raw}
-      </span>
-    );
-  }
+  const label = {
+    resolved: 'Resolved',
+    absent: 'No unit assigned',
+    absent_default: 'Metric default',
+    explicit_unresolved: 'Unknown unit',
+  }[mapping.unit_resolution];
+  const unresolved = mapping.unit_resolution === 'explicit_unresolved';
+  const unit = formatUnitSymbol(mapping.unit?.symbol);
 
   return (
-    <span
-      className="text-muted-foreground"
-      title={DIMENSIONLESS_LABEL}
-      aria-label={DIMENSIONLESS_LABEL}
-    >
-      {DIMENSIONLESS_SYMBOL}
-    </span>
+    <div className="min-w-36 space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        {unit && <span>{unit}</span>}
+        <Badge variant={unresolved ? 'outline' : 'secondary'}>{label}</Badge>
+      </div>
+      <div className="max-w-56 break-words text-xs text-muted-foreground">
+        {mapping.unit_symbol_raw === null ? 'No unit in file' : `File: ${mapping.unit_symbol_raw}`}
+      </div>
+      {unresolved && (
+        <div className="max-w-56 text-xs text-muted-foreground">
+          Resolve the unit before reprocessing this source.
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -182,8 +178,11 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        {message && <p className="text-sm text-muted-foreground">{message}</p>}
+        <p className="text-sm text-muted-foreground">
+          Mapping edits do not change existing data or plots. Confirm the mapping, then reprocess its source to apply the changes.
+        </p>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
         {emptyCatalog && (
           <Alert variant="warning" className="px-3 py-2">
             <AlertDescription className="block">
@@ -225,7 +224,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                           mapping,
                           () =>
                             metricMappingsAPI.update(mapping.id, { measurement_type_code: code }),
-                          `${mapping.original_column} mapped to ${code}. Confirm it to keep the mapping through a reprocess.`
+                          `${mapping.original_column} mapped to ${code}. Confirm it, then reprocess the source to update existing data and plots.`
                         )
                       }
                     />
@@ -252,7 +251,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                           void applyToRow(
                             mapping,
                             () => metricMappingsAPI.confirm(mapping.id),
-                            `${mapping.original_column} confirmed.`
+                            `${mapping.original_column} confirmed. Reprocess the source to update existing data and plots.`
                           )
                         }
                         disabled={pendingId !== null}
