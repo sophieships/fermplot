@@ -112,6 +112,27 @@ describe('comparisonEmptyState', () => {
     expect(comparisonEmptyState(comparison)?.kind).toBe('filtered');
   });
 
+  // The comparison UI has no quality control, so the copy must not send the reader
+  // looking for one.
+  it('says what comparison plots rather than naming a filter the UI has not got', () => {
+    const state = comparisonEmptyState(
+      buildComparison({
+        metrics: [
+          {
+            variable_name: 'od_600',
+            variable_display_name: 'OD 600',
+            units: [],
+            run_ids: [runAId],
+          },
+        ],
+      } as unknown as Partial<RunComparisonResponse>)
+    );
+
+    expect(state?.kind).toBe('no-match');
+    expect(state?.description).toContain('good and suspect points only');
+    expect(state?.description).not.toContain('quality filter');
+  });
+
   it('falls back to a neutral explanation with no warnings at all', () => {
     const state = comparisonEmptyState(buildComparison());
 
