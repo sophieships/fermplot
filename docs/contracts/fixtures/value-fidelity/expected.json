@@ -45,6 +45,10 @@
           }
         ],
         "missing_series": [],
+        "quality_filter": [
+          "good",
+          "suspect"
+        ],
         "request": {
           "alignment": "relative",
           "compatibility_mode": "warn",
@@ -867,6 +871,10 @@
           }
         ],
         "missing_series": [],
+        "quality_filter": [
+          "good",
+          "suspect"
+        ],
         "request": {
           "alignment": "relative",
           "compatibility_mode": "warn",
