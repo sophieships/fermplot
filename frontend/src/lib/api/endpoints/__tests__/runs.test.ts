@@ -75,6 +75,7 @@ const comparisonResponse = {
       downsampled: false,
       median_interval_hours: null,
       gap_after: [false],
+      frame: 'run_relative',
     },
   ],
   missing_series: [],

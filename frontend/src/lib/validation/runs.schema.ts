@@ -228,6 +228,16 @@ export const RunFacetsResponseSchema = z.object({
 
 export const RunComparisonAlignmentModeSchema = z.enum(['relative', 'absolute']);
 export const RunComparisonCompatibilityModeSchema = z.enum(['warn', 'strict']);
+export const RunComparisonSeriesFrameSchema = z.enum([
+  'anchor_relative',
+  'run_relative',
+  'absolute',
+]);
+export const RunComparisonMissingReasonSchema = z.enum([
+  'no_numeric_measurements',
+  'missing_anchor',
+  'missing_absolute_timestamps',
+]);
 export const RunComparisonWarningCodeSchema = z.enum([
   'unit_mismatch',
   'basis_mismatch',
@@ -294,8 +304,17 @@ export const RunComparisonSeriesSchema = z
     // Optional: servers predating per-variable downsampling send none.
     original_point_count: z.number().int().nonnegative().optional(),
     downsampled: z.boolean(),
+    frame: RunComparisonSeriesFrameSchema,
+    anchor_event_type: z.string().min(1).nullable().optional(),
   })
   .superRefine((series, ctx) => {
+    if ((series.frame === 'anchor_relative') !== Boolean(series.anchor_event_type)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['anchor_event_type'],
+        message: 'anchor_event_type is set when and only when frame is anchor_relative',
+      });
+    }
     if (series.point_count !== series.points.length) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -333,11 +352,22 @@ export const RunComparisonMetricSchema = z.object({
 export const RunComparisonMissingSeriesSchema = z.object({
   run_id: z.string().uuid(),
   variable_name: z.string().min(1),
-  reason: z.literal('no_numeric_measurements'),
+  reason: RunComparisonMissingReasonSchema,
 });
 
+// An unknown code parses and renders as itself: the warning list is open-ended for readers,
+// so a code this build predates must not fail the whole response (`docs/contracts/run-comparison.md`,
+// amendments 2026-08-23 and 2026-08-30). `reason` and `frame` stay strict; both are closed.
+const RunComparisonWarningCodeValueSchema = z.union([
+  RunComparisonWarningCodeSchema,
+  z
+    .string()
+    .min(1)
+    .transform((code) => code as RunComparisonWarningCode),
+]);
+
 export const RunComparisonWarningSchema = z.object({
-  code: RunComparisonWarningCodeSchema,
+  code: RunComparisonWarningCodeValueSchema,
   message: z.string().min(1),
   detail: z.record(z.string(), z.unknown()).default({}),
 });
@@ -624,6 +654,8 @@ export type RunComparisonPoint = z.infer<typeof RunComparisonPointSchema>;
 export type RunComparisonSeries = z.infer<typeof RunComparisonSeriesSchema>;
 export type RunComparisonMetric = z.infer<typeof RunComparisonMetricSchema>;
 export type RunComparisonMissingSeries = z.infer<typeof RunComparisonMissingSeriesSchema>;
+export type RunComparisonMissingReason = z.infer<typeof RunComparisonMissingReasonSchema>;
+export type RunComparisonSeriesFrame = z.infer<typeof RunComparisonSeriesFrameSchema>;
 export type RunComparisonWarningCode = z.infer<typeof RunComparisonWarningCodeSchema>;
 export type RunComparisonWarning = z.infer<typeof RunComparisonWarningSchema>;
 export type RunComparisonResponse = z.infer<typeof RunComparisonResponseSchema>;

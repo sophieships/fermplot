@@ -215,6 +215,17 @@ measurements covers `(ingestion_job_id, measurement_type_id, ts_utc)` where
 design. Rows predating generation lineage carry a NULL `ingestion_job_id` and are
 outside it too, because NULLs are distinct in a unique index.
 
+## Comparison series frame amendment (2026-09-04)
+
+The value-fidelity oracle's comparison block pins `frame` and
+`anchor_event_type` on every series. Both are additive response fields decided by
+"Delivered single-frame alignment (2026-09-04)" in
+`docs/contracts/run-comparison.md`, and this amendment authorizes the changed
+expectation for `docs/contracts/fixtures/value-fidelity/expected.json`. Neither
+upload requests an anchor, so both read `frame: run_relative` with no
+`anchor_event_type`; every observed value, count, unit and flag the oracle pinned
+before is unchanged.
+
 ## Unit resolution amendment (2026-09-04)
 
 A column header's parenthetical unit text is interpreted by one service, not by
@@ -228,4 +239,3 @@ and are reported as the `unit_unresolved` warning defined in
 rejections above this is not a parse-time refusal of the file: the reading is real
 and only its unit is wrong, so the file is ingested and the column waits for a
 technician to name the unit through the metric-mapping API.
-

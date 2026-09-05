@@ -89,6 +89,7 @@ def _run_comparison_series(**fields) -> RunComparisonSeries:
     return RunComparisonSeries(
         median_interval_hours=None,
         gap_after=[False] * len(points),
+        frame=fields.pop("frame", "run_relative"),
         **fields,
     )
 
@@ -1657,6 +1658,7 @@ class TestRunEndpointsWithMocks:
         ]
 
         run_a_od = result.series[0]
+        assert run_a_od.frame == "run_relative"
         assert [point.time_hours for point in run_a_od.points] == [0.0, 2.0]
         assert [point.value for point in run_a_od.points] == [0.5, 1.1]
         assert [item.model_dump() for item in result.missing_series] == [
@@ -1705,6 +1707,8 @@ class TestRunEndpointsWithMocks:
         )
 
         assert result.alignment.x_field == "ts_utc"
+        assert result.series[0].frame == "absolute"
+        assert result.series[0].anchor_event_type is None
         assert result.series[0].points[0].ts_utc is None
         assert [
             (warning.code, warning.run_id, warning.variable_name) for warning in result.warnings
@@ -2109,13 +2113,151 @@ class TestRunEndpointsWithMocks:
         assert result.series[0].points[0].time_hours == 2.0
         assert result.warnings == []
 
-    def test_compare_runs_warns_when_anchor_shift_falls_back_to_relative_time(self):
+    def _partial_timestamp_anchor_result(
+        self,
+        run,
+        compatibility_mode="warn",
+        alignment="relative",
+        second_ts_utc=None,
+    ):
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
         run_query = MagicMock()
         run_query.filter.return_value.all.return_value = [run]
+        event = self._create_mock_event(
+            run_id=RUN_A_ID,
+            event_type="inoculation",
+            event_ts_utc=datetime(2026, 1, 1, 13, tzinfo=timezone.utc),
+        )
+        event.run_id = RUN_A_ID
+        event_query = MagicMock()
+        event_query.filter.return_value.order_by.return_value.all.return_value = [event]
+        measurements = [
+            self._create_mock_measurement(
+                run_id=RUN_A_ID,
+                time_hours=2.0,
+                ts_utc=datetime(2026, 1, 1, 14, tzinfo=timezone.utc),
+                value_numeric=0.8,
+            ),
+            self._create_mock_measurement(
+                run_id=RUN_A_ID,
+                time_hours=3.0,
+                ts_utc=second_ts_utc,
+                value_numeric=0.5,
+            ),
+        ]
+        measurement_query = self._measurement_rows_query(measurements)
+        mock_db.query.side_effect = [run_query, event_query, measurement_query]
+
+        return compare_runs(
+            request=make_mock_request(),
+            comparison=RunComparisonRequest(
+                run_ids=[RUN_A_ID],
+                metrics=["OD600"],
+                alignment=alignment,
+                event_anchor="inoculation",
+                compatibility_mode=compatibility_mode,
+            ),
+            actor="test",
+            db=mock_db,
+        )
+
+    def test_compare_runs_excludes_a_series_holding_a_null_timestamp(self):
+        result = self._partial_timestamp_anchor_result(
+            self._create_mock_run(id=RUN_A_ID, name="Run A")
+        )
+
+        assert result.series == []
+        assert [item.model_dump() for item in result.missing_series] == [
+            {
+                "run_id": RUN_A_ID,
+                "variable_name": "OD600",
+                "reason": "missing_absolute_timestamps",
+            }
+        ]
+        assert [
+            (warning.code, warning.detail["missing_point_count"]) for warning in result.warnings
+        ] == [("missing_absolute_timestamps", 1)]
+
+    def test_compare_runs_excludes_partial_timestamps_under_a_derived_origin(self):
+        result = self._partial_timestamp_anchor_result(
+            self._create_mock_run(
+                id=RUN_A_ID,
+                name="Run A",
+                origin_ts_utc=datetime(2026, 1, 1, 11, tzinfo=timezone.utc),
+                origin_kind="derived",
+            )
+        )
+
+        assert result.series == []
+        assert [item.reason for item in result.missing_series] == ["missing_absolute_timestamps"]
+
+    def test_compare_runs_excludes_a_null_timestamp_under_a_declared_origin(self):
+        result = self._partial_timestamp_anchor_result(
+            self._create_mock_run(
+                id=RUN_A_ID,
+                name="Run A",
+                origin_ts_utc=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
+                origin_kind="declared",
+            )
+        )
+
+        assert result.series == []
+        assert [item.reason for item in result.missing_series] == ["missing_absolute_timestamps"]
+
+    def test_compare_runs_anchors_rows_the_pipeline_projected(self):
+        result = self._partial_timestamp_anchor_result(
+            self._create_mock_run(
+                id=RUN_A_ID,
+                name="Run A",
+                origin_ts_utc=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
+                origin_kind="declared",
+            ),
+            second_ts_utc=datetime(2026, 1, 1, 15, tzinfo=timezone.utc),
+        )
+
+        # Both rows carry a persisted ts_utc, the second one written by the projection the
+        # declared origin ran at ingestion; the anchor is 13:00.
+        assert [point.time_hours for point in result.series[0].points] == [1.0, 2.0]
+        assert result.series[0].frame == "anchor_relative"
+        assert result.series[0].anchor_event_type == "inoculation"
+        assert result.missing_series == []
+        assert result.warnings == []
+
+    def test_compare_runs_leaves_an_absolute_request_unanchored(self):
+        result = self._partial_timestamp_anchor_result(
+            self._create_mock_run(id=RUN_A_ID, name="Run A"),
+            alignment="absolute",
+        )
+
+        assert result.alignment.x_field == "ts_utc"
+        assert result.series[0].frame == "absolute"
+        assert result.series[0].anchor_event_type is None
+        # The persisted run-relative hours: the anchor rewrites nothing on a ts_utc axis.
+        assert [point.time_hours for point in result.series[0].points] == [2.0, 3.0]
+        assert result.missing_series == []
+        assert [warning.code for warning in result.warnings] == ["missing_absolute_timestamps"]
+
+    def test_compare_runs_strict_mode_fails_for_an_absolute_series_without_timestamps(self):
+        with pytest.raises(HTTPException) as exc:
+            self._partial_timestamp_anchor_result(
+                self._create_mock_run(id=RUN_A_ID, name="Run A"),
+                compatibility_mode="strict",
+                alignment="absolute",
+            )
+
+        assert exc.value.status_code == 422
+        assert exc.value.detail["warnings"][0]["code"] == "missing_absolute_timestamps"
+
+    def test_compare_runs_excludes_a_run_without_the_anchor(self):
+        from app.api.endpoints.runs import compare_runs
+
+        mock_db = MagicMock()
+        run_a = self._create_mock_run(id=RUN_A_ID, name="Run A")
+        run_b = self._create_mock_run(id=RUN_B_ID, name="Run B")
+        run_query = MagicMock()
+        run_query.filter.return_value.all.return_value = [run_a, run_b]
         event = self._create_mock_event(
             run_id=RUN_A_ID,
             event_type="inoculation",
@@ -2127,14 +2269,14 @@ class TestRunEndpointsWithMocks:
         measurements = [
             self._create_mock_measurement(
                 run_id=RUN_A_ID,
-                time_hours=0.0,
+                time_hours=2.0,
                 ts_utc=datetime(2026, 1, 1, 14, tzinfo=timezone.utc),
                 value_numeric=0.8,
             ),
             self._create_mock_measurement(
-                run_id=RUN_A_ID,
+                run_id=RUN_B_ID,
                 time_hours=1.0,
-                ts_utc=None,
+                ts_utc=datetime(2026, 1, 1, 9, tzinfo=timezone.utc),
                 value_numeric=0.5,
             ),
         ]
@@ -2144,7 +2286,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
-                run_ids=[RUN_A_ID],
+                run_ids=[RUN_A_ID, RUN_B_ID],
                 metrics=["OD600"],
                 event_anchor="inoculation",
             ),
@@ -2152,10 +2294,27 @@ class TestRunEndpointsWithMocks:
             db=mock_db,
         )
 
-        assert [point.time_hours for point in result.series[0].points] == [1.0, 2.0]
-        assert [(warning.code, warning.detail["event_anchor"]) for warning in result.warnings] == [
-            ("missing_absolute_timestamps", "inoculation")
+        assert [(item.run_id, item.frame) for item in result.series] == [
+            (RUN_A_ID, "anchor_relative")
         ]
+        assert [item.model_dump() for item in result.missing_series] == [
+            {
+                "run_id": RUN_B_ID,
+                "variable_name": "OD600",
+                "reason": "missing_anchor",
+            }
+        ]
+        assert [warning.code for warning in result.warnings] == ["missing_anchor"]
+
+    def test_compare_runs_strict_mode_fails_for_missing_absolute_timestamps(self):
+        with pytest.raises(HTTPException) as exc:
+            self._partial_timestamp_anchor_result(
+                self._create_mock_run(id=RUN_A_ID, name="Run A"),
+                compatibility_mode="strict",
+            )
+
+        assert exc.value.status_code == 422
+        assert exc.value.detail["warnings"][0]["code"] == "missing_absolute_timestamps"
 
     def test_compare_runs_strict_mode_fails_for_missing_phase(self):
         from app.api.endpoints.runs import compare_runs

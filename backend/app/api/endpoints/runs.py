@@ -77,6 +77,7 @@ from app.schemas.runs import (
     SPARKLINE_MAX_POINTS,
     RunComparisonAlignment,
     RunComparisonMetric,
+    RunComparisonMissingReason,
     RunComparisonMissingSeries,
     RunComparisonRequest,
     RunComparisonResponse,
@@ -123,7 +124,11 @@ from app.services.audit_snapshots import (
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
-from app.services.retained_measurements import retained_cte, select_retained_measurements
+from app.services.retained_measurements import (
+    RetainedMeasurementRow,
+    retained_cte,
+    select_retained_measurements,
+)
 from app.services.run_data_revisions import (
     RunDataRevision,
     bump_run_data_revisions,
@@ -155,6 +160,7 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.METHOD_MISMATCH.value,
     AnalysisWarningCode.MISSING_ANCHOR.value,
     AnalysisWarningCode.MISSING_PHASE.value,
+    AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS.value,
     AnalysisWarningCode.UNSAFE_CONVERSION.value,
 }
 DISCOVERY_STRING_FIELDS = (
@@ -668,6 +674,18 @@ def _comparison_warning(
 ) -> RunComparisonWarning:
     warning = analysis_warning_snapshot(code=code, message=message, detail=detail)
     return RunComparisonWarning(**warning)
+
+
+def _aligned_time_hours(
+    row: RetainedMeasurementRow,
+    anchor_ts: datetime | None,
+) -> float:
+    """Return one point's hours from the anchor, or its persisted run-relative hours."""
+    if anchor_ts is None:
+        return row.time_hours
+    # No None guard: an anchored series holding a point without ts_utc is excluded before
+    # it reaches here, and a fallback to run-relative hours would mix two frames (#638).
+    return (row.ts_utc - anchor_ts).total_seconds() / 3600
 
 
 def _canonical_job_step_details(
@@ -1690,6 +1708,10 @@ def compare_runs(
             )
 
     series: list[RunComparisonSeries] = []
+    excluded_series: dict[tuple[str, str], RunComparisonMissingReason] = {}
+    # Absolute alignment plots ts_utc, so an anchor has no axis to rewrite there and
+    # applying it would drop series the clock axis can still place.
+    anchored = comparison.event_anchor is not None and comparison.alignment != "absolute"
     for (run_id, variable_name), variable_rows in sorted(
         grouped_rows.items(),
         key=lambda item: (
@@ -1700,14 +1722,34 @@ def compare_runs(
         first_row = variable_rows[0]
         original_point_count = first_row.original_point_count
         downsampled = original_point_count > len(variable_rows)
+        anchor_ts = anchor_by_run.get(run_id) if anchored else None
+        if anchored and anchor_ts is None:
+            excluded_series[(run_id, variable_name)] = "missing_anchor"
+            continue
+        if anchor_ts is not None and any(row.ts_utc is None for row in variable_rows):
+            # Every anchored point comes from a persisted ts_utc. Deriving one here from a
+            # run origin would place exactly the rows the ingestion pipeline refused to
+            # place, against a relation nothing enforces (#638).
+            missing_count = sum(1 for row in variable_rows if row.ts_utc is None)
+            excluded_series[(run_id, variable_name)] = "missing_absolute_timestamps"
+            warnings.append(
+                _comparison_warning(
+                    AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS,
+                    f"Series '{variable_name}' for run '{run_id}' is excluded from "
+                    f"'{comparison.event_anchor}' alignment: {missing_count} point(s) "
+                    "have no ts_utc. Declaring a run origin persists one for the run's "
+                    "relative-frame rows.",
+                    run_id=run_id,
+                    variable_name=variable_name,
+                    event_anchor=comparison.event_anchor,
+                    missing_point_count=missing_count,
+                )
+            )
+            continue
         point_records = [
             {
                 "point": {
-                    "time_hours": (
-                        (row.ts_utc - anchor_by_run[run_id]).total_seconds() / 3600
-                        if run_id in anchor_by_run and row.ts_utc is not None
-                        else row.time_hours
-                    ),
+                    "time_hours": _aligned_time_hours(row, anchor_ts),
                     "ts_utc": row.ts_utc,
                     "value": row.value_numeric,
                     "quality": row.quality,
@@ -1731,6 +1773,12 @@ def compare_runs(
                 point_count=len(variable_rows),
                 original_point_count=original_point_count,
                 downsampled=downsampled,
+                frame=(
+                    "absolute"
+                    if comparison.alignment == "absolute"
+                    else "anchor_relative" if anchor_ts is not None else "run_relative"
+                ),
+                anchor_event_type=comparison.event_anchor if anchor_ts is not None else None,
             )
         )
 
@@ -1760,32 +1808,18 @@ def compare_runs(
                     variable_name=variable_name,
                 )
             )
-        if (
-            comparison.event_anchor
-            and run_id in anchor_by_run
-            and any(row.ts_utc is None for row in variable_rows)
-        ):
-            warnings.append(
-                _comparison_warning(
-                    AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS,
-                    "Event-anchor alignment uses persisted measurement ts_utc values; "
-                    "some returned points fell back to run-relative time_hours.",
-                    run_id=run_id,
-                    variable_name=variable_name,
-                    event_anchor=comparison.event_anchor,
-                )
-            )
 
     metric_names = comparison.metrics or sorted(metric_display_names)
+    series_keys = {(item.run_id, item.variable_name) for item in series}
     missing_series = [
         RunComparisonMissingSeries(
             run_id=run_id,
             variable_name=variable_name,
-            reason="no_numeric_measurements",
+            reason=excluded_series.get((run_id, variable_name), "no_numeric_measurements"),
         )
         for run_id in comparison.run_ids
         for variable_name in metric_names
-        if (run_id, variable_name) not in grouped_rows
+        if (run_id, variable_name) not in series_keys
     ]
     transformation.annotate(
         input_row_count=selection.hydrated_measurement_count,

@@ -15,12 +15,17 @@ This contract covers `POST /api/runs/compare`, the backend
   metadata `variable_name` is only a fallback for legacy rows that cannot be joined
   safely. When omitted, all returned numeric metrics are included.
 - `quality` is optional and uses the locked `good`, `suspect`, `bad` vocabulary.
-- `event_anchor` is optional. When provided, the endpoint resolves matching
-  `event_anchors` for each run and returns relative `time_hours` from the anchor
-  where persisted timestamps allow it. Runs without the requested anchor are retained
-  and emit `missing_anchor` warnings in warn mode. Sampled points that lack
-  `ts_utc` fall back to persisted run-relative `time_hours` and emit
-  `missing_absolute_timestamps`.
+- `event_anchor` is optional. Under `alignment=relative` it resolves matching
+  `event_anchors` for each run and returns `time_hours` measured from that anchor;
+  under `alignment=absolute` the x-axis is `ts_utc`, so the anchor rewrites nothing
+  and the rules below do not apply, though a run missing it still warns.
+  A series is returned only when every one of its points carries a persisted
+  `ts_utc`; any other series is excluded from `series` and listed in
+  `missing_series` with a reason. A run without the requested anchor emits
+  `missing_anchor` in warn mode, and its entries in the returned `missing_series`
+  carry that reason. A series holding a point with no `ts_utc` emits
+  `missing_absolute_timestamps` and carries that reason. No point is ever re-expressed in another frame and returned on the
+  same axis.
 - `phase_filter` is optional. When provided, the endpoint filters measurements through
   persisted `ProcessPhase` intervals. Runs without the requested phase are retained as
   missing series and emit `missing_phase` warnings in warn mode.
@@ -30,14 +35,18 @@ This contract covers `POST /api/runs/compare`, the backend
   compatibility warnings would otherwise be emitted.
 - Returned `series` entries are sparse per run and metric. Pair each point's
   `time_hours`, `ts_utc`, and `value` from the same object.
+- Each series names the one coordinate frame all of its points are in: `frame` is
+  `anchor_relative`, `run_relative`, or `absolute`, and `anchor_event_type` names the
+  event `time_hours` is measured from whenever an anchor was applied.
 - `alignment=relative` sets `alignment.x_field` to `time_hours`.
 - `alignment=absolute` sets `alignment.x_field` to `ts_utc`. The backend does not
   synthesize timestamps from run starts; points with no persisted `ts_utc` are retained
   with `ts_utc: null` and a `missing_absolute_timestamps` warning.
 - `max_points_per_series` applies independently to each run/metric series. Downsampled
   series include `downsampled: true` and a warning.
-- `missing_series` lists requested or discovered run/metric pairs that have no returned
-  numeric measurements after filtering.
+- `missing_series` lists requested or discovered run/metric pairs the response does not
+  plot. Its `reason` is a closed contract value: `no_numeric_measurements`,
+  `missing_anchor`, or `missing_absolute_timestamps`.
 - Warning payloads use the canonical `AnalysisWarning` shape from the audit snapshot
   module: `code`, `message`, and structured `detail`.
 - Warning order is not contractual.
@@ -90,6 +99,8 @@ Use these checks from the documented working directory:
 
 ```bash
 cd backend && uv run pytest tests/test_runs_api.py
+# Needs both test DSNs; see AGENTS.md.
+cd backend && uv run pytest tests/test_run_comparison_frames.py
 cd frontend && bun run test:run -- src/lib/validation/__tests__/runs.schema.test.ts
 cd frontend && bun run test:run -- src/lib/api/endpoints/__tests__/runs.test.ts
 cd frontend && bun run test:run -- src/features/comparison/__tests__/compare-view.test.tsx
@@ -155,13 +166,10 @@ and this amendment introduces no run-status filter.
 
 ## Amendment — 2026-08-30: single coordinate frame per aligned series
 
-Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation;
-implementation tracked by `#638`. This section states a requirement that upcoming
-work must satisfy, **not** current behavior. The Contract Summary above still
-describes what ships today: an event-anchored request retains points that lack
-`ts_utc` by falling back to persisted run-relative `time_hours` and emitting
-`missing_absolute_timestamps`. That per-point fallback is what this amendment
-removes, and it removes it only when `#638` is merged.
+Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation. These
+rules replace the per-point fallback that once let one event-anchored series carry
+both anchor-relative and run-relative hours; the fields that carry them are named in
+the delivery amendment below.
 
 - An aligned series has exactly one coordinate frame. Every point in it is
   expressed in the same frame — anchor-relative, run-relative, or absolute — and
@@ -192,3 +200,46 @@ vocabulary order, always present: the echoed `request.quality` is `null` on a
 default read, so it is not what a client reads to tell a default read from a
 diagnostic one. See "Delivered quality semantics (2026-09-04)" in
 `docs/contracts/run-data.md`.
+
+## Amendment — 2026-09-04: delivered single-frame alignment
+
+The 2026-08-30 rules ship in these fields, and this section states the transform
+they are computed with.
+
+- `RunComparisonSeries.frame` is a closed value: `anchor_relative` when
+  `time_hours` is measured from a requested event anchor, `run_relative` when it is
+  the persisted run-relative value, `absolute` when `alignment=absolute` positions
+  the series on `ts_utc`. `anchor_event_type` names the anchor event when and only
+  when the frame is `anchor_relative`, so the two fields can never disagree. Both are
+  additive.
+- Under `event_anchor`, every point transforms from its own persisted instant:
+  `time_hours = (ts_utc - anchor_ts_utc) / 3600`. A point with no `ts_utc` is not
+  placed on that axis by any other route, and the series holding it is excluded
+  whole. The comparison derives no instant of its own: a run origin is persisted
+  state, and the rows it can place are placed by the pipeline, not here. The
+  recovery is to give the run those instants — declaring a run origin through
+  `PATCH /api/runs/{run_id}` projects the run's relative-frame rows onto it and
+  persists their `ts_utc`, per the run-origin delivery amendment in
+  `docs/contracts/source-interpretation.md`; rows that stay NULL after that are
+  rows no origin can place, and they keep the source file's own frame.
+- `RunComparisonMissingReason` is closed: `no_numeric_measurements`,
+  `missing_anchor`, `missing_absolute_timestamps`. The last two are exclusions from
+  an aligned result, not an empty read; the run keeps its summary, its
+  `input_revisions` entry, and its entry in `metrics.run_ids`.
+- `missing_absolute_timestamps` joins the `compatibility_mode: strict` rejection
+  set, alongside `unit_mismatch`, `basis_mismatch`, `method_mismatch`,
+  `missing_anchor`, `missing_phase`, and `unsafe_conversion`.
+- `alignment=absolute` and `alignment=relative` without an anchor keep the semantics
+  stated in the Contract Summary. An absolute point with no `ts_utc` is still
+  retained with `ts_utc: null` and still warns: it is absent from that axis rather
+  than re-expressed in a second frame, so the single-frame rule does not reach it.
+  What changed for absolute alignment is only that its warning now rejects in strict
+  mode.
+- The anchor transform, and therefore the exclusions, apply under
+  `alignment=relative` only. An absolute request positions every point on `ts_utc`,
+  where an anchor has no axis to rewrite; applying one there would drop a series the
+  clock axis can still place. Such a request still resolves the anchor and still
+  emits `missing_anchor` for a run that lacks it.
+- `missing_anchor` is a run-level warning and carries no `variable_name`, because the
+  anchor is a property of the run; the `missing_series` entries name the metrics it
+  cost. `missing_absolute_timestamps` is per series and carries both.

@@ -5,8 +5,11 @@ import {
   alignmentRequestFields,
   alignmentWindowLabel,
   parseCompareAlignment,
+  returnedSeriesFrame,
+  seriesFrameAxisNote,
 } from '../lib/compare-alignment';
 import { bandsInDomain, cohortEventBands, runsMissingAnchor } from '../lib/compare-events';
+import type { RunComparisonSeries } from '@/lib/validation/runs.schema';
 
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';
@@ -145,5 +148,35 @@ describe('alignmentWindowLabel', () => {
     expect(label).not.toMatch(/h$/);
     expect(label).not.toMatch(/49\d{4}/);
     expect(label).toBe(`${clockLabel(start, 0)} – ${clockLabel(start + 48, 0)}`);
+  });
+});
+
+describe('returnedSeriesFrame', () => {
+  const series = (frame: string, anchor: string | null) =>
+    ({ frame, anchor_event_type: anchor }) as unknown as RunComparisonSeries;
+
+  it('reads the one frame every returned series is in', () => {
+    expect(
+      returnedSeriesFrame([series('anchor_relative', 'induction'), series('anchor_relative', 'induction')])
+    ).toEqual({ frame: 'anchor_relative', anchor_event_type: 'induction' });
+  });
+
+  it('names no frame when none came back or the series disagree', () => {
+    expect(returnedSeriesFrame([])).toBeNull();
+    expect(returnedSeriesFrame([series('anchor_relative', 'induction'), series('absolute', null)])).toBeNull();
+  });
+});
+
+describe('seriesFrameAxisNote', () => {
+  it('names the anchor the returned series is measured from', () => {
+    expect(
+      seriesFrameAxisNote({ frame: 'anchor_relative', anchor_event_type: 'induction' }, 'inoculation')
+    ).toBe('elapsed hours from each run’s own induction');
+  });
+
+  it('falls back to the control when no series came back', () => {
+    expect(seriesFrameAxisNote(null, 'clock')).toBe(
+      'wall-clock time, so each run sits where it happened'
+    );
   });
 });

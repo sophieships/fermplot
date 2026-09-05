@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { comparisonWarningLabel } from '@/features/comparison/lib/comparison-empty-state';
 import {
   RunComparisonRequestSchema,
   RunComparisonResponseSchema,
@@ -115,6 +116,7 @@ const baseComparisonResponse = {
       downsampled: false,
       median_interval_hours: 2,
       gap_after: [false, false],
+      frame: 'run_relative',
     },
     {
       run_id: runBId,
@@ -133,6 +135,7 @@ const baseComparisonResponse = {
       downsampled: false,
       median_interval_hours: null,
       gap_after: [false],
+      frame: 'run_relative',
     },
   ],
   missing_series: [
@@ -541,6 +544,75 @@ describe('RunComparisonResponseSchema', () => {
     ).toThrow(/sorted by time_hours/);
   });
 
+  it('rejects a series whose frame and anchor event disagree', () => {
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        series: [
+          {
+            ...baseComparisonResponse.series[0],
+            frame: 'anchor_relative',
+          },
+        ],
+      })
+    ).toThrow(/anchor_event_type/);
+
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        series: [
+          {
+            ...baseComparisonResponse.series[0],
+            frame: 'absolute',
+            anchor_event_type: 'inoculation',
+          },
+        ],
+      })
+    ).toThrow(/anchor_event_type/);
+  });
+
+  it('requires the frame every series is expressed in', () => {
+    const withoutFrame = { ...baseComparisonResponse.series[0] };
+    delete (withoutFrame as { frame?: string }).frame;
+
+    expect(() =>
+      RunComparisonResponseSchema.parse({ ...baseComparisonResponse, series: [withoutFrame] })
+    ).toThrow(/frame/);
+  });
+
+  it('keeps an unknown warning code rather than failing the response', () => {
+    const parsed = RunComparisonResponseSchema.parse({
+      ...baseComparisonResponse,
+      warnings: [{ code: 'anchor_drifted', message: 'A code this build predates.', detail: {} }],
+    });
+
+    expect(parsed.warnings[0].code).toBe('anchor_drifted');
+    expect(comparisonWarningLabel(parsed.warnings[0].code)).toBe('anchor_drifted');
+  });
+
+  it('parses the exclusion reasons of a series dropped from the aligned result', () => {
+    const parsed = RunComparisonResponseSchema.parse({
+      ...baseComparisonResponse,
+      series: [
+        {
+          ...baseComparisonResponse.series[0],
+          frame: 'anchor_relative',
+          anchor_event_type: 'inoculation',
+        },
+      ],
+      missing_series: [
+        { run_id: runBId, variable_name: 'OD600', reason: 'missing_anchor' },
+        { run_id: runBId, variable_name: 'pH', reason: 'missing_absolute_timestamps' },
+      ],
+    });
+
+    expect(parsed.series[0].anchor_event_type).toBe('inoculation');
+    expect(parsed.missing_series.map((entry) => entry.reason)).toEqual([
+      'missing_anchor',
+      'missing_absolute_timestamps',
+    ]);
+  });
+
   it('rejects series that reference absent runs or metrics', () => {
     expect(() =>
       RunComparisonResponseSchema.parse({
@@ -609,20 +681,6 @@ describe('RunComparisonResponseSchema', () => {
         ],
       })
     ).toThrow(/Warning variable_name/);
-  });
-
-  it('rejects unknown warning codes', () => {
-    expect(() =>
-      RunComparisonResponseSchema.parse({
-        ...baseComparisonResponse,
-        warnings: [
-          {
-            code: 'validated',
-            message: 'Nope',
-          },
-        ],
-      })
-    ).toThrow(/Invalid enum value/);
   });
 });
 

@@ -91,7 +91,9 @@
         ],
         "series": [
           {
+            "anchor_event_type": null,
             "downsampled": false,
+            "frame": "run_relative",
             "gap_after": [
               false,
               false,
@@ -140,7 +142,9 @@
             "variable_name": "glucose"
           },
           {
+            "anchor_event_type": null,
             "downsampled": false,
+            "frame": "run_relative",
             "gap_after": [
               false,
               false,
@@ -189,7 +193,9 @@
             "variable_name": "od_600"
           },
           {
+            "anchor_event_type": null,
             "downsampled": false,
+            "frame": "run_relative",
             "gap_after": [
               false,
               false,
@@ -917,7 +923,9 @@
         ],
         "series": [
           {
+            "anchor_event_type": null,
             "downsampled": false,
+            "frame": "run_relative",
             "gap_after": [
               false,
               false
@@ -945,7 +953,9 @@
             "variable_name": "glucose"
           },
           {
+            "anchor_event_type": null,
             "downsampled": false,
+            "frame": "run_relative",
             "gap_after": [
               false,
               false,
@@ -987,7 +997,9 @@
             "variable_name": "od_600"
           },
           {
+            "anchor_event_type": null,
             "downsampled": false,
+            "frame": "run_relative",
             "gap_after": [
               false,
               false,
@@ -1029,7 +1041,9 @@
             "variable_name": "product"
           },
           {
+            "anchor_event_type": null,
             "downsampled": false,
+            "frame": "run_relative",
             "gap_after": [
               false,
               false,

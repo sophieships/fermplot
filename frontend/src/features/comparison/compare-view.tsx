@@ -93,9 +93,10 @@ export default function CompareView() {
     panels,
     xDomain,
     eventBands,
-    missingAnchorRunIds,
+    exclusions,
     diagnostics,
     emptyResult,
+    seriesFrame,
     axisMode,
     metricsLoading,
   } = cohortData;
@@ -321,9 +322,10 @@ export default function CompareView() {
         {xDomain && panels.length > 0 && (
           <CompareAxisNote
             alignment={alignment}
+            seriesFrame={seriesFrame}
             xDomain={xDomain}
             eventBands={eventBands}
-            missingAnchorRunIds={missingAnchorRunIds}
+            exclusions={exclusions}
             eventAnchor={eventAnchor ?? null}
             runNames={runNames}
             diagnostics={diagnostics}

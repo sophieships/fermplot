@@ -71,7 +71,9 @@
         }
       ],
       "point_count": 2,
-      "downsampled": false
+      "downsampled": false,
+      "frame": "run_relative",
+      "anchor_event_type": null
     },
     {
       "run_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
@@ -87,7 +89,9 @@
         }
       ],
       "point_count": 1,
-      "downsampled": false
+      "downsampled": false,
+      "frame": "run_relative",
+      "anchor_event_type": null
     },
     {
       "run_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
@@ -103,7 +107,9 @@
         }
       ],
       "point_count": 1,
-      "downsampled": false
+      "downsampled": false,
+      "frame": "run_relative",
+      "anchor_event_type": null
     }
   ],
   "missing_series": [

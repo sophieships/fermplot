@@ -9,15 +9,25 @@ import {
   type MetricPresetId,
 } from '@/features/runs/lib/metric-presets';
 import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
-import type { RunComparisonResponse, RunSummary } from '@/lib/validation/runs.schema';
+import type {
+  RunComparisonResponse,
+  RunComparisonSeries,
+  RunSummary,
+} from '@/lib/validation/runs.schema';
 import {
   alignmentAxisMode,
   alignmentRequestFields,
   type CompareAlignment,
+  returnedSeriesFrame,
 } from '../lib/compare-alignment';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
 import { bandsInDomain, cohortEventBands, runsMissingAnchor } from '../lib/compare-events';
 import { type ComparisonEmptyState, comparisonEmptyState } from '../lib/comparison-empty-state';
+import {
+  type ComparisonExclusionGroup,
+  type ComparisonExclusionReason,
+  comparisonExclusions,
+} from '../lib/comparison-exclusions';
 import { type ComparisonWarningGroup, groupComparisonWarnings } from '../lib/comparison-warnings';
 import { useCohortEvents } from './use-cohort-events';
 import { useCohortMetrics } from './use-cohort-metrics';
@@ -54,9 +64,10 @@ export interface CohortPanelsResult {
   panels: CohortPanel[];
   xDomain: [number, number] | null;
   eventBands: MetricPanelEventBand[];
-  missingAnchorRunIds: ReadonlySet<string>;
+  exclusions: ComparisonExclusionGroup[];
   diagnostics: ComparisonWarningGroup[];
   emptyResult: ComparisonEmptyState | null;
+  seriesFrame: Pick<RunComparisonSeries, 'frame' | 'anchor_event_type'> | null;
   axisMode: 'relative' | 'clock';
   metricsLoading: boolean;
 }
@@ -104,11 +115,19 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     return names;
   }, [runsById]);
 
+  const exclusions = useMemo(
+    () => (comparison ? comparisonExclusions(comparison) : []),
+    [comparison]
+  );
+
+  // An excluded run did load; the axis note says why it is off the axis, so the
+  // "did not load" banner must not claim it failed.
   const failedRunIds = useMemo(() => {
     if (!comparison) return new Set<string>();
     const withSeries = new Set(comparison.series.map((series) => series.run_id));
-    return new Set(runIds.filter((runId) => !withSeries.has(runId)));
-  }, [comparison, runIds]);
+    const excluded = new Set(exclusions.flatMap((group) => group.runIds));
+    return new Set(runIds.filter((runId) => !withSeries.has(runId) && !excluded.has(runId)));
+  }, [comparison, runIds, exclusions]);
 
   // Memoised: this hook runs on every cursor move and the strip re-renders on a new array.
   const cohort: CohortRun[] = useMemo(
@@ -154,7 +173,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   const cohortRunEvents = useCohortEvents(runIds);
 
-  /** Runs the anchor event was not found on: their points are drawn from their own origin. */
+  /** Runs the server reported no anchor for. */
   const missingAnchorRunIds = useMemo(
     () => (comparison ? runsMissingAnchor(comparison.warnings) : new Set<string>()),
     [comparison]
@@ -163,11 +182,15 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const eventBands = useMemo(() => {
     if (!comparison) return [];
     const runs = runIds.map((runId) => {
+      // An unanchored run is off the anchored axis, so its bands would sit in the frame
+      // its own origin defines, next to curves measured from the anchor.
+      if (eventAnchor && missingAnchorRunIds.has(runId)) {
+        return { runId, events: [], originMs: null };
+      }
       const events = cohortRunEvents.get(runId) ?? [];
-      const anchor =
-        eventAnchor && !missingAnchorRunIds.has(runId)
-          ? events.find((event) => event.event_type === eventAnchor)?.event_ts_utc
-          : null;
+      const anchor = eventAnchor
+        ? events.find((event) => event.event_type === eventAnchor)?.event_ts_utc
+        : null;
       const originIso = anchor ?? runsById.get(runId)?.origin_ts_utc ?? null;
       const originMs = originIso ? Date.parse(originIso) : null;
       return {
@@ -188,20 +211,29 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     missingAnchorRunIds,
   ]);
 
-  /** Warnings not already stated by the footnotes (decimation) or their own sentences (anchor, unit). */
+  /** Warnings not already stated by the footnotes (decimation) or their own sentences (exclusions, unit). */
   const diagnostics = useMemo(() => {
     if (!comparison) return [];
+    // By group, not by code: a run can warn without being excluded -- an anchorless run
+    // whose metric has no numeric rows, or `missing_absolute_timestamps` on an absolute
+    // read that keeps its points -- and nothing else on the page would report those.
+    const spokenFor = new Set(exclusions.map((group) => group.reason));
     return groupComparisonWarnings(comparison, runNames).filter(
       (group) =>
         group.code !== 'series_downsampled' &&
-        group.code !== 'missing_anchor' &&
-        group.code !== 'unit_mismatch'
+        group.code !== 'unit_mismatch' &&
+        !spokenFor.has(group.code as ComparisonExclusionReason)
     );
-  }, [comparison, runNames]);
+  }, [comparison, runNames, exclusions]);
 
   const emptyResult = useMemo(
     () => (comparison ? comparisonEmptyState(comparison, runNames) : null),
     [comparison, runNames]
+  );
+
+  const seriesFrame = useMemo(
+    () => (comparison ? returnedSeriesFrame(comparison.series) : null),
+    [comparison]
   );
 
   return {
@@ -222,9 +254,10 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     panels,
     xDomain,
     eventBands,
-    missingAnchorRunIds,
+    exclusions,
     diagnostics,
     emptyResult,
+    seriesFrame,
     axisMode,
     metricsLoading: metricCatalog.loading,
   };
