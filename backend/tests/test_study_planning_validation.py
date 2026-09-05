@@ -81,3 +81,16 @@ def test_design_inputs_preserve_explicit_roles_and_recorded_provenance():
         ConditionValue(unit_id=uuid4(), factor_id=uuid4(), kind="recorded", value_numeric="7.2")
     value = ConditionValue(unit_id=uuid4(), factor_id=uuid4(), kind="planned", value_numeric="7.20")
     assert value.value_numeric == "7.20"
+
+
+def test_design_page_limits_follow_the_bounded_list_contract():
+    from app.main import app
+
+    paths = app.openapi()["paths"]
+    for resource in ("factors", "design-units", "conditions"):
+        operation = paths[f"/api/experiments/{{experiment_id}}/{resource}"]["get"]
+        limit = next(
+            parameter for parameter in operation["parameters"] if parameter["name"] == "limit"
+        )
+        assert limit["schema"]["default"] == 50
+        assert limit["schema"]["maximum"] == 200
