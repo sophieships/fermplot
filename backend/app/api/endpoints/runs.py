@@ -159,6 +159,7 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.METHOD_MISMATCH.value,
     AnalysisWarningCode.MISSING_ANCHOR.value,
     AnalysisWarningCode.MISSING_PHASE.value,
+    AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS.value,
     AnalysisWarningCode.UNSAFE_CONVERSION.value,
 }
 DISCOVERY_STRING_FIELDS = (

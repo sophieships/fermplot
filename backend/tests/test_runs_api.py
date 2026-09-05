@@ -2258,6 +2258,16 @@ class TestRunEndpointsWithMocks:
         ]
         assert [warning.code for warning in result.warnings] == ["missing_anchor"]
 
+    def test_compare_runs_strict_mode_fails_for_missing_absolute_timestamps(self):
+        with pytest.raises(HTTPException) as exc:
+            self._partial_timestamp_anchor_result(
+                self._create_mock_run(id=RUN_A_ID, name="Run A"),
+                compatibility_mode="strict",
+            )
+
+        assert exc.value.status_code == 422
+        assert exc.value.detail["warnings"][0]["code"] == "missing_absolute_timestamps"
+
     def test_compare_runs_strict_mode_fails_for_missing_phase(self):
         from app.api.endpoints.runs import compare_runs
 
