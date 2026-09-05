@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
 import type { CohortPanel } from '../lib/compare-cohort';
-import { cohortBundleCsv, cohortPanelCsv } from '../lib/compare-export';
+import { cohortBundleCsv, cohortBundleLongCsv, cohortPanelCsv } from '../lib/compare-export';
 import {
   aggregateSamples,
   columnHeaderText,
@@ -433,5 +433,22 @@ describe('formatComparisonError', () => {
   it('falls back to the exception’s own words when there is no detail to read', () => {
     expect(formatComparisonError(new Error('Network error'))).toBe('Network error');
     expect(formatComparisonError(apiError(500, { detail: null }))).toBe('API Error: 500 Not Found');
+  });
+});
+
+
+describe('cohortBundleLongCsv', () => {
+  it('keeps repeated times, missing values and flagged quality as separate rows', () => {
+    const panel = { ...TITER_PANEL, series: [{ ...TITER_PANEL.series[0], samples: [
+      { hours: 0, value: 1, quality: 'suspect' as const, gapAfter: false },
+      { hours: 0, value: null, quality: 'bad' as const, gapAfter: true },
+    ] }] };
+    const rows = cohortBundleLongCsv([panel], 'induction').split('\n');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain('unit,t_hours_from_induction,value,quality');
+    expect(rows[1]).toContain('"run_a, first"');
+    expect(rows[1]).toContain('g/L,0,1,suspect,false');
+    expect(rows[2]).toContain('g/L,0,,bad,true');
+    expect(cohortBundleLongCsv([CLOCK_PANEL], 'clock')).toContain('2026-08-24T00:00:00.000Z');
   });
 });
