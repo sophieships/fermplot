@@ -621,3 +621,18 @@ one thing to the reader: a column the plot does not show for a unit reason. Like
 entry it is read from the normalize summary of the completed job behind each data
 source's current generation, so it costs one small read and is independent of the
 request's filters.
+
+
+## Scientific snapshot delivery (2026-09-05)
+
+Run data and comparison use a dedicated `REPEATABLE READ, READ ONLY` transaction,
+configured before its first statement and independent of authentication's session.
+The same snapshot supplies revisions, retained measurements, warnings and alignment
+inputs. A writer committing during response construction cannot change that body.
+The function-scoped dependency closes the transaction after response construction,
+before transmission. A requested revision absent from that snapshot returns the
+existing private, no-store 409; otherwise the complete requested snapshot is valid.
+
+The PostgreSQL regression suite commits a writer between revision and measurement
+reads for run data and for comparisons with one or two advancing inputs. The
+run-data race is a required passing test, with no expected-failure marker.
