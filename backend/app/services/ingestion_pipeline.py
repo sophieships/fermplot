@@ -684,10 +684,19 @@ class IngestionPipeline:
         if state is UnitResolutionState.EXPLICIT_UNRESOLVED:
             return self._unresolved_normalized_row(raw, mapping, measurement_type)
 
-        # Only a resolved symbol is a source unit; an adopted default is a target.
-        source_unit = (
-            resolver.by_id(mapping.unit_id) if state is UnitResolutionState.RESOLVED else None
-        )
+        source_unit = None
+        if state is UnitResolutionState.RESOLVED:
+            source_unit = resolver.by_id(mapping.unit_id)
+            if source_unit is None:
+                # Falling through would adopt the metric default as the source unit,
+                # which is the substitution #634 removes.
+                logger.error(
+                    "Mapping %s is resolved to unit %s, which the catalog no longer holds",
+                    mapping.id,
+                    mapping.unit_id,
+                )
+                return self._unresolved_normalized_row(raw, mapping, measurement_type)
+
         target_unit, resolve_error = self._resolve_target_unit(
             measurement_type,
             source_unit,
@@ -696,7 +705,9 @@ class IngestionPipeline:
         normalized_value = raw.value_numeric
         normalized_unit_id = target_unit.id if target_unit is not None else mapping.unit_id
         norm_metadata: dict[str, Any] | None = resolve_error
-        if norm_metadata is None and state is UnitResolutionState.ABSENT_DEFAULT:
+        # Every adoption of the metric default is recorded, whichever absent state the
+        # mapping holds: a row in a unit the source never named must say so.
+        if norm_metadata is None and source_unit is None and target_unit is not None:
             norm_metadata = {"unit_assumption": "metric_default"}
 
         if (
@@ -751,33 +762,40 @@ class IngestionPipeline:
     ) -> tuple[float | None, dict[str, Any]]:
         """Convert one raw value into the target unit, refusing an undefined conversion.
 
-        Dimensional compatibility is checked before the conversion runs, so an
-        incompatible pair is never converted and then flagged.
+        Compatibility is checked before the conversion runs, so an incompatible pair is
+        never converted and then flagged.
 
         Returns:
             The converted value and its provenance, or ``None`` and the refusal metadata.
         """
-        if not units_share_dimension(source_unit, target_unit):
+        try:
+            if not units_share_dimension(source_unit, target_unit):
+                raise ValueError(
+                    f"Unit '{source_unit.symbol}' is not convertible to "
+                    f"'{target_unit.symbol}'"
+                )
+            converted = normalize_value(raw.value_numeric, source_unit, target_unit)
+            rule = conversion_rule_identity(source_unit, target_unit)
+        except ValueError as exc:
+            # A broken base-unit chain degrades one row; it does not fail the job.
             logger.warning(
-                "Raw measurement %s reports %s for a metric normalized to %s",
+                "Unable to normalize raw measurement %s (%s -> %s): %s",
                 raw.id,
                 source_unit.symbol,
                 target_unit.symbol,
+                exc,
             )
             return None, {
                 "unit_normalized": False,
-                "unit_normalization_error": (
-                    f"Unit '{source_unit.symbol}' is not convertible to "
-                    f"'{target_unit.symbol}'"
-                ),
+                "unit_normalization_error": str(exc),
                 "source_unit_symbol": source_unit.symbol,
                 "target_unit_symbol": target_unit.symbol,
             }
-        return normalize_value(raw.value_numeric, source_unit, target_unit), {
+        return converted, {
             "unit_normalized": True,
             "source_unit_symbol": source_unit.symbol,
             "target_unit_symbol": target_unit.symbol,
-            "conversion_rule": conversion_rule_identity(source_unit, target_unit),
+            "conversion_rule": rule,
         }
 
     def _step_intake(
@@ -941,6 +959,7 @@ class IngestionPipeline:
                 .first()
             )
             if existing:
+                self._repair_legacy_mapping_unit(existing, processor, unit_resolver)
                 mapping_cache[col_name] = existing
                 continue
 
@@ -1128,6 +1147,32 @@ class IngestionPipeline:
                 },
             },
         )
+
+    def _repair_legacy_mapping_unit(
+        self,
+        mapping: MetricMapping,
+        processor: CSVProcessor,
+        resolver: UnitResolver,
+    ) -> None:
+        """Re-resolve a confirmed mapping written before the resolution service existed.
+
+        Such a mapping has no ``unit_symbol_raw``, and revision
+        ``unit_resolution_20260904_01`` could only backfill its state from the unit it
+        carries, so a silently substituted default reads as ``resolved``. Reprocessing is
+        the one moment the header is available again. An operator's chosen unit is never
+        replaced; a header symbol that resolves to nothing drops the unit, because a
+        mapping that cannot be told apart from the #634 substitution may not keep it.
+        """
+        if mapping.unit_symbol_raw is not None:
+            return
+        unit_raw = processor._extract_unit(mapping.column_name)
+        mapping.unit_symbol_raw = unit_raw
+        resolution = resolver.resolve(unit_raw)
+        if resolution.state is UnitResolutionState.EXPLICIT_UNRESOLVED:
+            mapping.unit_id = None
+            mapping.unit_resolution = UnitResolutionState.EXPLICIT_UNRESOLVED.value
+        elif resolution.state is UnitResolutionState.ABSENT and mapping.unit_id is not None:
+            mapping.unit_resolution = UnitResolutionState.ABSENT_DEFAULT.value
 
     def _fail_duplicate_metric_instant(
         self,
@@ -1517,7 +1562,7 @@ class IngestionPipeline:
         self,
         rows: Sequence[ParsedAssayRow],
     ) -> tuple[dict[str, MeasurementType], UnitResolver]:
-        """Load the analytes parsed assay rows name, with the shared unit resolver."""
+        """Return the metrics the parsed rows name, with a resolver over the catalog."""
         analyte_codes = {row.analyte for row in rows}
         metrics = (
             self._db.query(MeasurementType)

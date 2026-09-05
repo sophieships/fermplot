@@ -3,7 +3,8 @@
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import Unit
+from app.models.domain import MeasurementType, MetricMapping, Unit
+from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     GREEK_MU,
     MICRO_SIGN,
@@ -187,3 +188,75 @@ def test_a_converted_row_records_the_rule_that_converted_it(ingest_env, client):
     with SessionLocal() as db:
         assert db.get(Unit, row.original_unit_id).symbol == "mg/L"
         assert db.get(Unit, row.unit_id).symbol == "g/L"
+
+
+@pytest.mark.integration
+def test_a_seeded_alias_resolves_a_spelling_the_catalog_does_not_hold(ingest_env, client):
+    run_id = create_run("alias-unit-run")
+    ingest(
+        client,
+        ingest_env,
+        "alias.csv",
+        "Time (h),Temperature (°C)\n0,37\n",
+        run_id,
+    )
+
+    mapping = mapping_for(run_id, "Temperature (°C)")
+    assert mapping.unit_resolution == "resolved"
+    assert mapping.unit_symbol_raw == "°C"
+    with SessionLocal() as db:
+        # The built-in catalog spells Celsius `C`; `°C` reaches it only through the alias.
+        assert db.query(Unit).filter(Unit.symbol == "°C").first() is None
+        assert db.get(Unit, mapping.unit_id).symbol == "C"
+
+
+@pytest.mark.integration
+def test_a_reprocess_re_resolves_a_confirmed_mapping_written_before_the_service(
+    ingest_env, client
+):
+    run_id = create_run("legacy-mapping-run")
+    detail = ingest(
+        client,
+        ingest_env,
+        "legacy.csv",
+        "Time (h),Glucose (grams/L),OD 600\n0,13.0,0.10\n2,15.0,0.25\n",
+        run_id,
+    )
+    assert detail["status"] == "completed", detail
+    data_source_id = detail["data_source_id"]
+
+    # The state revision could only backfill a legacy mapping from the unit it carried.
+    with SessionLocal() as db:
+        mapping = (
+            db.query(MetricMapping)
+            .filter(
+                MetricMapping.data_source_id == data_source_id,
+                MetricMapping.column_name == "Glucose (grams/L)",
+            )
+            .one()
+        )
+        mapping.is_confirmed = True
+        mapping.unit_symbol_raw = None
+        mapping.unit_resolution = "resolved"
+        mapping.unit_id = (
+            db.query(MeasurementType)
+            .filter(MeasurementType.code == "glucose")
+            .one()
+            .default_unit_id
+        )
+        db.commit()
+
+    response = client.post(
+        f"/api/ingestions/{data_source_id}/reprocess",
+        headers={"X-Api-Key": ingest_env},
+    )
+    assert response.status_code in {200, 202}, response.text
+    with SessionLocal() as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+
+    repaired = mapping_for(run_id, "Glucose (grams/L)")
+    assert repaired.unit_resolution == "explicit_unresolved"
+    assert repaired.unit_id is None
+    assert repaired.unit_symbol_raw == "grams/L"
+    assert "glucose" not in curated_codes(run_id)
+
