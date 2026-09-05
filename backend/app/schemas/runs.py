@@ -12,7 +12,12 @@ from app.services.run_data_revisions import DataRevision, RunDataRevision
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
 RunComparisonCompatibilityMode = Literal["warn", "strict"]
-RunComparisonMissingReason = Literal["no_numeric_measurements"]
+RunComparisonMissingReason = Literal[
+    "no_numeric_measurements",
+    "missing_anchor",
+    "missing_absolute_timestamps",
+]
+RunComparisonSeriesFrame = Literal["anchor_relative", "run_relative", "absolute"]
 MeasurementQuality = Literal["good", "suspect", "bad"]
 RunOriginKind = Literal["declared", "derived"]
 RunComparisonWarningCode = Literal[
@@ -459,7 +464,7 @@ class RunComparisonPoint(BaseModel):
 
 
 class RunComparisonSeries(BaseModel):
-    """Sparse measurements for one run and one metric."""
+    """Sparse measurements for one run and one metric, in a single coordinate frame."""
 
     run_id: str
     variable_name: str
@@ -471,6 +476,16 @@ class RunComparisonSeries(BaseModel):
     point_count: int
     original_point_count: int
     downsampled: bool = False
+    frame: RunComparisonSeriesFrame
+    anchor_event_type: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _validate_frame(self) -> "RunComparisonSeries":
+        if self.frame == "anchor_relative" and self.anchor_event_type is None:
+            raise ValueError("anchor_relative frame must name its anchor_event_type")
+        if self.frame == "run_relative" and self.anchor_event_type is not None:
+            raise ValueError("run_relative frame is measured from no anchor event")
+        return self
 
     @model_validator(mode="after")
     def _validate_points(self) -> "RunComparisonSeries":
@@ -499,7 +514,7 @@ class RunComparisonMetric(BaseModel):
 
 
 class RunComparisonMissingSeries(BaseModel):
-    """Requested or discovered run/metric pair with no returned numeric data."""
+    """Requested or discovered run/metric pair the response does not plot, and why."""
 
     run_id: str
     variable_name: str
