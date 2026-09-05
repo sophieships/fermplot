@@ -57,6 +57,8 @@ export function useCompareExports({
                 assayPoints: entry.assayPoints,
                 flaggedPoints: entry.flaggedPoints,
               })),
+              // Ignored beside `series`, which carries each run's own.
+              flaggedPoints: [],
               events: [],
               eventBands,
               productionBand: null,

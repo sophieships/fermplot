@@ -84,7 +84,8 @@ export interface MetricPanelSeriesInput {
   points: readonly [number, number | null][];
   gapSpans: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
-  flaggedPoints?: readonly MetricPanelFlaggedPoint[];
+  /** Required: an omitted list draws a `suspect` or `bad` point as ordinary data. */
+  flaggedPoints: readonly MetricPanelFlaggedPoint[];
 }
 
 export interface MetricPanelInput {
@@ -94,7 +95,9 @@ export interface MetricPanelInput {
   points?: readonly [number, number | null][];
   gapSpans?: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
-  flaggedPoints?: readonly MetricPanelFlaggedPoint[];
+  /** The shorthand curve's flagged points, ignored when `series` is given. Required either
+   * way: an omitted list draws a `suspect` or `bad` point as ordinary data. */
+  flaggedPoints: readonly MetricPanelFlaggedPoint[];
   series?: readonly MetricPanelSeriesInput[];
   events: readonly RunEventMarker[];
   eventBands?: readonly MetricPanelEventBand[];
@@ -123,7 +126,7 @@ export function metricPanelSeriesInputs(
       points: input.points ?? [],
       gapSpans: input.gapSpans ?? [],
       assayPoints: input.assayPoints ?? [],
-      flaggedPoints: input.flaggedPoints ?? [],
+      flaggedPoints: input.flaggedPoints,
     },
   ];
 }
@@ -376,7 +379,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       ...plotted.map((entry) => lineSeries(entry, theme)),
       ...plotted.flatMap((entry) => assaySeries(entry, theme)),
       ...plotted.flatMap((entry) =>
-        flaggedPointSeries(entry.name, entry.flaggedPoints ?? [], panelSlotColor(entry.slot, theme))
+        flaggedPointSeries(entry.name, entry.flaggedPoints, panelSlotColor(entry.slot, theme))
       ),
       ...(annotation ? [annotation] : []),
     ],

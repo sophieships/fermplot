@@ -45,6 +45,7 @@ function input(overrides: Partial<MetricPanelInput> = {}): MetricPanelInput {
       [48, 6.88],
     ],
     assayPoints: [],
+    flaggedPoints: [],
     events: [
       { hours: 0, label: 'Inoculation' },
       { hours: 8, label: 'Feed start' },
@@ -597,6 +598,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
         [24, 3],
       ],
       gapSpans: [],
+      flaggedPoints: [],
     },
     {
       key: 'run-b',
@@ -607,6 +609,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
         [24, 9],
       ],
       gapSpans: [],
+      flaggedPoints: [],
     },
     {
       key: 'run-c',
@@ -615,6 +618,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
       dashed: true,
       points: [[0, 4]],
       gapSpans: [],
+      flaggedPoints: [],
     },
   ];
 
