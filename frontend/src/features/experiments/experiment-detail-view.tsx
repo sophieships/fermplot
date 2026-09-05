@@ -9,6 +9,8 @@ import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ExperimentDesign } from './components/experiment-design';
 import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
@@ -178,6 +180,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   // without a request.
   const validId = UuidSchema.safeParse(experimentId).success ? experimentId : null;
   const query = useExperiment(validId);
+  const [tab, setTab] = useState('overview');
   const experiment = isExperimentAccessError(query.error) ? undefined : query.data;
 
   usePublishBreadcrumbTitle(experiment ? experimentDisplayName(experiment) : null);
@@ -252,57 +255,75 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
         </dl>
       </PageHeader>
 
-      <section aria-label="Study overview" className="space-y-4">
-        <div>
-          <h2 className="text-sm font-medium">Objective</h2>
-          <p className="mt-1.5 max-w-prose whitespace-pre-wrap break-words text-sm">
-            {experiment.objective || 'No objective set.'}
-          </p>
-        </div>
-        <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <dt className="text-muted-foreground text-xs">Experiment type</dt>
-            <dd className="mt-1 capitalize">{experiment.experiment_type.replaceAll('_', ' ')}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground text-xs">Program</dt>
-            <dd className="mt-1 break-words">{experiment.program || 'Not set'}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground text-xs">Owner</dt>
-            <dd className="mt-1 break-words">
-              {experiment.owner?.display_name ?? 'Not assigned'}
-              {experiment.owner && !experiment.owner.is_active && (
-                <span className="ml-2 rounded border px-1.5 text-xs">Inactive</span>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground text-xs">Predecessor</dt>
-            <dd className="mt-1 break-words">
-              {experiment.predecessor ? (
-                <Link
-                  className="text-primary underline underline-offset-4"
-                  href={`/experiments/${experiment.predecessor.id}`}
-                >
-                  {experiment.predecessor.name}
-                </Link>
-              ) : (
-                'Not assigned'
-              )}
-            </dd>
-          </div>
-        </dl>
-        {experiment.legacy_status && (
-          <p className="text-muted-foreground text-xs">
-            Original status: {experiment.legacy_status}
-          </p>
-        )}
-      </section>
-      <DescriptionSection experiment={experiment} />
-      {/* Keyed so the page offset resets when the route moves to another experiment. */}
-      <RunsSection key={experiment.id} experiment={experiment} />
-      <ExperimentActivity key={`activity-${experiment.id}`} experimentId={experiment.id} />
+      <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-5">
+        <TabsList aria-label="Experiment sections" className="max-w-full">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="runs">Runs</TabsTrigger>
+          <TabsTrigger value="design">Design</TabsTrigger>
+          <TabsTrigger value="activity">Activity</TabsTrigger>
+        </TabsList>
+        <TabsContent value="overview" className="min-w-0 space-y-5">
+          <section aria-label="Study overview" className="space-y-4">
+            <div>
+              <h2 className="text-sm font-medium">Objective</h2>
+              <p className="mt-1.5 max-w-prose whitespace-pre-wrap break-words text-sm">
+                {experiment.objective || 'No objective set.'}
+              </p>
+            </div>
+            <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <dt className="text-muted-foreground text-xs">Experiment type</dt>
+                <dd className="mt-1 capitalize">
+                  {experiment.experiment_type.replaceAll('_', ' ')}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground text-xs">Program</dt>
+                <dd className="mt-1 break-words">{experiment.program || 'Not set'}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground text-xs">Owner</dt>
+                <dd className="mt-1 break-words">
+                  {experiment.owner?.display_name ?? 'Not assigned'}
+                  {experiment.owner && !experiment.owner.is_active && (
+                    <span className="ml-2 rounded border px-1.5 text-xs">Inactive</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground text-xs">Predecessor</dt>
+                <dd className="mt-1 break-words">
+                  {experiment.predecessor ? (
+                    <Link
+                      className="text-primary underline underline-offset-4"
+                      href={`/experiments/${experiment.predecessor.id}`}
+                    >
+                      {experiment.predecessor.name}
+                    </Link>
+                  ) : (
+                    'Not assigned'
+                  )}
+                </dd>
+              </div>
+            </dl>
+            {experiment.legacy_status && (
+              <p className="text-muted-foreground text-xs">
+                Original status: {experiment.legacy_status}
+              </p>
+            )}
+          </section>
+          <DescriptionSection experiment={experiment} />
+        </TabsContent>
+        <TabsContent value="runs" className="min-w-0">
+          <RunsSection key={experiment.id} experiment={experiment} />
+        </TabsContent>
+        <TabsContent value="design" forceMount hidden={tab !== 'design'} className="min-w-0">
+          <ExperimentDesign experiment={experiment} active={tab === 'design'} />
+        </TabsContent>
+        <TabsContent value="activity" className="min-w-0">
+          <ExperimentActivity key={`activity-${experiment.id}`} experimentId={experiment.id} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

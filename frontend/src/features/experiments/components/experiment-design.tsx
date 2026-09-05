@@ -1,0 +1,76 @@
+'use client';
+
+import { useState } from 'react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { Experiment } from '@/lib/validation/experiments.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { designReadOnlyReason } from '../lib/design-utils';
+import { DesignFactorsPanel } from './design-factors-panel';
+import { DesignUnitsPanel } from './design-units-panel';
+import { DesignConditionsPanel } from './design-conditions-panel';
+
+function DesignContent({ experiment, active }: { experiment: Experiment; active: boolean }) {
+  const { principal } = useCurrentUser();
+  const [tab, setTab] = useState('factors');
+  const readOnlyReason = designReadOnlyReason(experiment.status, principal?.active_workspace?.role);
+  return (
+    <section aria-label="Study design" className="min-w-0 space-y-4">
+      <div>
+        <h2 className="text-base font-medium">Study design</h2>
+        <p className="text-muted-foreground mt-1 text-sm">
+          Define factors and planned units, then record their conditions. Saved changes appear in
+          Activity.
+        </p>
+      </div>
+      <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-4">
+        <TabsList aria-label="Design sections" className="max-w-full">
+          <TabsTrigger value="factors">Factors</TabsTrigger>
+          <TabsTrigger value="units">Units</TabsTrigger>
+          <TabsTrigger value="conditions">Conditions</TabsTrigger>
+        </TabsList>
+        <TabsContent value="factors" forceMount hidden={tab !== 'factors'} className="min-w-0">
+          <DesignFactorsPanel
+            experimentId={experiment.id}
+            active={active && tab === 'factors'}
+            readOnlyReason={readOnlyReason}
+          />
+        </TabsContent>
+        <TabsContent value="units" forceMount hidden={tab !== 'units'} className="min-w-0">
+          <DesignUnitsPanel
+            experimentId={experiment.id}
+            active={active && tab === 'units'}
+            readOnlyReason={readOnlyReason}
+          />
+        </TabsContent>
+        <TabsContent
+          value="conditions"
+          forceMount
+          hidden={tab !== 'conditions'}
+          className="min-w-0"
+        >
+          <DesignConditionsPanel
+            experimentId={experiment.id}
+            active={active && tab === 'conditions'}
+            readOnlyReason={readOnlyReason}
+          />
+        </TabsContent>
+      </Tabs>
+    </section>
+  );
+}
+export function ExperimentDesign({
+  experiment,
+  active,
+}: {
+  experiment: Experiment;
+  active: boolean;
+}) {
+  const { scopeKey, principal } = useCurrentUser();
+  return (
+    <DesignContent
+      key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}`}
+      experiment={experiment}
+      active={active}
+    />
+  );
+}

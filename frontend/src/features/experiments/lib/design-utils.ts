@@ -1,0 +1,60 @@
+import type {
+  DesignCatalogUnit,
+  FactorVersion,
+  PlannedUnit,
+} from '@/lib/validation/experiment-design.schema';
+
+export const DESIGN_PAGE_SIZE = 20;
+export const FACTOR_CAPACITY = 20;
+export const UNIT_CAPACITY = 500;
+export const designSelectClass =
+  'border-input bg-background focus-visible:ring-ring h-9 w-full rounded-md border px-2 text-sm focus-visible:ring-2 disabled:opacity-60';
+export const designTextareaClass =
+  'border-input bg-background focus-visible:ring-ring min-h-20 w-full rounded-md border px-3 py-2 text-sm focus-visible:ring-2';
+export const designFieldLabels: Record<string, string> = {
+  name: 'Name',
+  kind: 'Type',
+  position: 'Order',
+  unit_id: 'Unit',
+  dimensionless: 'Unit choice',
+  levels: 'Levels',
+  label: 'Label',
+  sample_role: 'Sample role',
+  design_role: 'Design role',
+  replicate_kind: 'Replicate kind',
+  block_label: 'Block',
+  replicate_group: 'Replicate group',
+  placement: 'Placement',
+  note: 'Note',
+  value_numeric: 'Numeric value',
+  value_categorical: 'Level',
+  provenance: 'Provenance',
+  reason: 'Reason',
+};
+export function designLabel(value: string): string {
+  return value.replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase());
+}
+export function plannedUnitLabel(unit: Pick<PlannedUnit, 'label' | 'position'>): string {
+  return unit.label || `Unit at position ${unit.position}`;
+}
+export function factorUnitLabel(
+  version: FactorVersion,
+  units: readonly DesignCatalogUnit[]
+): string {
+  if (version.kind === 'categorical') return 'Declared levels';
+  if (version.dimensionless) return 'Dimensionless';
+  const unit = units.find((item) => item.id === version.unit_id);
+  return unit ? unit.symbol : 'Unit unavailable';
+}
+export function designReadOnlyReason(status: string, role?: string): string | null {
+  if (status === 'legacy')
+    return 'An administrator must classify this legacy experiment before its design can be edited.';
+  if (status === 'completed' || status === 'archived')
+    return `${designLabel(status)} study designs are read-only.`;
+  return role === 'scientist' || role === 'admin'
+    ? null
+    : 'Only workspace scientists and administrators can edit the study design.';
+}
+export function nonblank(value: string): string | null {
+  return value.trim() || null;
+}

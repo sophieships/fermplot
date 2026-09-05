@@ -74,7 +74,7 @@ export const ExperimentFacetsSchema = PageSchema.extend({
 });
 export const ExperimentReceiptSchema = z.object({
   receipt_id: UuidSchema,
-  operation: z.enum(['experiment.create', 'experiment.update']),
+  operation: z.enum(['experiment.create', 'experiment.update', 'experiment.factors.edit', 'experiment.units.edit', 'experiment.conditions.edit']),
   idempotency_key: z.string(),
   status_code: z.number().int(),
   committed_at: z.string(),

@@ -1,0 +1,154 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import type { useDesignCommand } from '../hooks/use-design-command';
+import { DESIGN_PAGE_SIZE } from '../lib/design-utils';
+
+export function DesignLoadError({ retry }: { retry: () => void }) {
+  return (
+    <Alert variant="error">
+      <AlertDescription>
+        Could not load this design page.{' '}
+        <Button variant="outline" size="sm" onClick={retry}>
+          Retry
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+export function DesignUnavailable() {
+  return (
+    <Alert variant="error">
+      <AlertDescription>
+        This study design is unavailable. Reload the study to check your current workspace access.
+      </AlertDescription>
+    </Alert>
+  );
+}
+export function DesignPageNav({
+  offset,
+  total,
+  disabled,
+  label,
+  onChange,
+}: {
+  offset: number;
+  total: number;
+  disabled: boolean;
+  label: string;
+  onChange: (offset: number) => void;
+}) {
+  if (total <= DESIGN_PAGE_SIZE && offset === 0) return null;
+  return (
+    <nav aria-label={label} className="flex flex-wrap items-center gap-3">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={disabled || offset === 0}
+        onClick={() => onChange(offset - DESIGN_PAGE_SIZE)}
+      >
+        Previous
+      </Button>
+      <span className="text-muted-foreground text-xs">
+        Page {offset / DESIGN_PAGE_SIZE + 1} of {Math.max(1, Math.ceil(total / DESIGN_PAGE_SIZE))}
+      </span>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={disabled || offset + DESIGN_PAGE_SIZE >= total}
+        onClick={() => onChange(offset + DESIGN_PAGE_SIZE)}
+      >
+        Next
+      </Button>
+    </nav>
+  );
+}
+export function DesignCommandFeedback<T>({
+  command,
+  children,
+  canAccept = true,
+}: {
+  command: ReturnType<typeof useDesignCommand<T>>;
+  children?: ReactNode;
+  canAccept?: boolean;
+}) {
+  return (
+    <>
+      {command.error && (
+        <Alert variant="error">
+          <AlertDescription>
+            <p>{command.error}</p>
+            {command.diagnostics.length > 0 && (
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {command.diagnostics.map((message, index) => (
+                  <li key={`${index}:${message}`}>{message}</li>
+                ))}
+              </ul>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {command.conflict && (
+        <section
+          aria-label="Review latest design"
+          className="bg-muted space-y-3 rounded-md border p-4"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            disabled={command.busy}
+            onClick={() => void command.loadLatest()}
+          >
+            Load latest design
+          </Button>
+          {command.latest && (
+            <>
+              <h3 className="text-sm font-medium">Latest saved design</h3>
+              {children}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={command.busy || !canAccept}
+                onClick={command.acceptLatest}
+              >
+                Use reviewed revision for my changes
+              </Button>
+              {!canAccept && <p className="text-sm">This design can no longer be edited.</p>}
+            </>
+          )}
+        </section>
+      )}
+      {command.saved && (
+        <p role="status" className="text-success text-sm">
+          Design changes saved.
+        </p>
+      )}
+    </>
+  );
+}
+export function DesignSaveActions({
+  busy,
+  pending,
+  conflict,
+  onCancel,
+}: {
+  busy: boolean;
+  pending: boolean;
+  conflict: boolean;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+      <Button type="button" variant="outline" onClick={onCancel}>
+        {pending ? 'Close and recover later' : 'Cancel'}
+      </Button>
+      <Button type="submit" disabled={busy || conflict}>
+        {busy ? 'Saving…' : pending ? 'Retry saved batch' : 'Save changes'}
+      </Button>
+    </div>
+  );
+}

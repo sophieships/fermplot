@@ -145,6 +145,7 @@ describe('Experiment page', () => {
   it('lists the linked runs with a way into each one and into Compare', async () => {
     renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 
+    await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
     expect(await screen.findByRole('link', { name: 'Run 1' })).toHaveAttribute(
       'href',
       '/runs/run-1'
@@ -169,6 +170,7 @@ describe('Experiment page', () => {
     const user = userEvent.setup();
     renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 
+    await user.click(await screen.findByRole('tab', { name: 'Runs' }));
     await user.click(await screen.findByRole('button', { name: 'Compare 3 runs' }));
 
     expect(navigation.push).toHaveBeenCalledWith('/analytics/compare?runs=run-1%2Crun-2%2Crun-3');
@@ -179,6 +181,7 @@ describe('Experiment page', () => {
 
     renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 
+    await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
     const cap = await screen.findByTestId('experiment-compare-cap');
     expect(cap).toHaveTextContent('Compare takes at most 12 runs.');
     expect(within(cap).getByRole('link', { name: 'Choose a set in Runs' })).toHaveAttribute(
@@ -194,6 +197,7 @@ describe('Experiment page', () => {
 
     renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 
+    await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
     expect(await screen.findByTestId('experiment-runs-empty')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Compare/ })).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Experiment run pages' })).toBeNull();
@@ -205,6 +209,8 @@ describe('Experiment page', () => {
 
     renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 
+    await user.click(await screen.findByRole('tab', { name: 'Runs' }));
+    await user.click(await screen.findByRole('tab', { name: 'Runs' }));
     await screen.findByRole('link', { name: 'Run 1' });
     expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–25 of 30 runs');
     const pages = screen.getByRole('navigation', {
@@ -258,6 +264,7 @@ describe('Experiment page', () => {
 
     renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 
+    await user.click(await screen.findByRole('tab', { name: 'Runs' }));
     expect(
       await screen.findByText('Could not load runs: connection reset', {}, { timeout: 3000 })
     ).toBeVisible();
@@ -283,6 +290,7 @@ describe('Experiment page', () => {
     expect(await screen.findByTestId('experiment-detail-title')).toHaveTextContent(
       'Glucose feed screen'
     );
+    await user.click(await screen.findByRole('tab', { name: 'Runs' }));
     await waitFor(() => expect(listRuns).toHaveBeenCalled());
   });
 });
@@ -295,6 +303,7 @@ it('hides denied run data and Compare after a successful load', async () => {
       <RefreshQueries />
     </>
   );
+  await user.click(await screen.findByRole('tab', { name: 'Runs' }));
   await screen.findByRole('button', { name: 'Compare 3 runs' });
   listRuns.mockRejectedValue(new APIError(403, 'Forbidden'));
   await user.click(screen.getByRole('button', { name: 'Refresh queries' }));
@@ -311,6 +320,7 @@ it('warns when a run refetch fails and recovers through Retry', async () => {
       <RefreshQueries />
     </>
   );
+  await user.click(await screen.findByRole('tab', { name: 'Runs' }));
   await screen.findByRole('link', { name: 'Run 1' });
   listRuns.mockRejectedValue(new Error('offline'));
   await user.click(screen.getByRole('button', { name: 'Refresh queries' }));
@@ -331,6 +341,7 @@ it('returns to the last valid run page when the cohort shrinks', async () => {
       <RefreshQueries />
     </>
   );
+  await user.click(await screen.findByRole('tab', { name: 'Runs' }));
   await screen.findByRole('link', { name: 'Run 1' });
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await screen.findByRole('link', { name: 'Run 26' });

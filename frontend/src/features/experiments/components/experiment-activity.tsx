@@ -5,9 +5,14 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { designFieldLabels } from '../lib/design-utils';
 import { formatRunTimestamp } from '@/features/runs/lib/run-utils';
 
 const fieldLabels: Record<string, string> = {
+  ...designFieldLabels,
+  factors: 'Factor definitions',
+  units: 'Planned units',
+  assignments: 'Condition assignments',
   name: 'Name',
   objective: 'Objective',
   description: 'Description',
@@ -25,7 +30,96 @@ function readableValue(field: string, value: unknown): string {
       : value;
   return typeof value === 'number' || typeof value === 'boolean' ? String(value) : 'Value recorded';
 }
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+function DesignChange({
+  field,
+  before,
+  after,
+}: {
+  field: string;
+  before: unknown;
+  after: unknown;
+}) {
+  const [visible, setVisible] = useState(20);
+  const previous = asRecord(before),
+    recorded = asRecord(after);
+  const keys = Array.from(new Set([...Object.keys(previous), ...Object.keys(recorded)]));
+  return (
+    <div>
+      <dt className="font-medium">
+        {fieldLabels[field]} · {keys.length} changed
+      </dt>
+      <dd className="mt-2 space-y-3">
+        {keys.slice(0, visible).map((key) => {
+          const oldRow = asRecord(previous[key]),
+            row = asRecord(recorded[key]);
+          const fields = Array.from(new Set([...Object.keys(oldRow), ...Object.keys(row)]));
+          const name = row.name ?? oldRow.name ?? row.label ?? oldRow.label;
+          return (
+            <div key={key} className="rounded border p-3">
+              <p className="font-medium">
+                {typeof name === 'string'
+                  ? name
+                  : field === 'assignments'
+                    ? `${String(row.kind ?? oldRow.kind ?? 'Condition')} condition`
+                    : `Unit at position ${String(row.position ?? oldRow.position ?? 'not retained')}`}
+              </p>
+              <dl className="mt-1 space-y-1">
+                {fields
+                  .filter((item) => !item.endsWith('_id') && item !== 'id')
+                  .map((item) => (
+                    <div key={item}>
+                      <dt className="inline text-muted-foreground">
+                        {fieldLabels[item] ?? item.replaceAll('_', ' ')}:{' '}
+                      </dt>
+                      <dd className="inline break-words">
+                        {Array.isArray(oldRow[item])
+                          ? oldRow[item].join(', ')
+                          : readableValue(item, oldRow[item])}{' '}
+                        →{' '}
+                        {Array.isArray(row[item])
+                          ? row[item].join(', ')
+                          : readableValue(item, row[item])}
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
+              <details className="mt-2 text-xs">
+                <summary className="cursor-pointer">Retained identity evidence</summary>
+                <p className="break-all">{key}</p>
+                {fields
+                  .filter((item) => item.endsWith('_id'))
+                  .map((item) => (
+                    <p key={item} className="break-all">
+                      {item.replaceAll('_', ' ')}: {readableValue(item, oldRow[item])} →{' '}
+                      {readableValue(item, row[item])}
+                    </p>
+                  ))}
+              </details>
+            </div>
+          );
+        })}
+        {visible < keys.length && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setVisible((value) => value + 20)}
+          >
+            Show next 20 recorded changes
+          </Button>
+        )}
+      </dd>
+    </div>
+  );
+}
 function FieldChange({ field, before, after }: { field: string; before: unknown; after: unknown }) {
+  if (['factors', 'units', 'assignments'].includes(field))
+    return <DesignChange field={field} before={before} after={after} />;
   const label = fieldLabels[field] ?? 'Study metadata';
   const reference = field === 'owner_membership_id' || field === 'predecessor_id';
   return (
@@ -107,7 +201,13 @@ export function ExperimentActivity({ experimentId }: { experimentId: string }) {
                           ? 'Created experiment'
                           : change.operation === 'experiment.update'
                             ? 'Updated experiment'
-                            : 'Recorded a study change'}
+                            : change.operation === 'experiment.factors.edit'
+                              ? 'Edited factors'
+                              : change.operation === 'experiment.units.edit'
+                                ? 'Edited planned units'
+                                : change.operation === 'experiment.conditions.edit'
+                                  ? 'Edited conditions'
+                                  : 'Recorded a study change'}
                       </span>
                       <time
                         className="text-muted-foreground font-mono text-xs"
