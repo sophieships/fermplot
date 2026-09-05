@@ -150,6 +150,26 @@ def test_list_run_assay_results_returns_metric_and_lineage_fields():
     assert assay_result["metadata"] == {"instrument": "hplc-01"}
 
 
+def test_a_text_valued_result_is_not_reported_as_unconvertible():
+    run, sample, result, metric, unit, _ = _assay_fixture()
+    result.value_numeric = None
+    result.canonical_value_numeric = None
+    result.canonical_unit_id = None
+    result.value_text = "below detection limit"
+    metric.default_unit_id = uuid4()
+    db = FakeAssayDB(run, sample, [(result, metric, unit, None)])
+    app.dependency_overrides[require_auth] = _principal
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        with TestClient(app) as client:
+            response = client.get(f"/api/runs/{run.id}/assay-results")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json()["assay_results"][0]["canonical_status"] == "no_value"
+
+
 def test_list_run_assay_results_cursor_returns_stable_next_id():
     run, sample, first, metric, unit, canonical_unit = _assay_fixture()
     second = SimpleNamespace(**{**vars(first), "id": uuid4()})

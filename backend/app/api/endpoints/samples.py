@@ -152,9 +152,12 @@ def _sample_read(sample: Sample) -> SampleRead:
 def _canonical_status(result: AssayResult, metric: MeasurementType) -> CanonicalStatus:
     """Say why a result does or does not carry a canonical value.
 
-    An analyte with no ``default_unit_id`` defines no canonical unit, so nothing was
-    expected of the row; the reader must not read that as a failed conversion.
+    An analyte with no ``default_unit_id`` defines no canonical unit and a result with no
+    numeric value has nothing to convert, so nothing was expected of either row; the
+    reader must not read those as a failed conversion.
     """
+    if result.value_numeric is None:
+        return "no_value"
     if result.canonical_value_numeric is not None:
         return "converted"
     return "no_canonical_unit" if metric.default_unit_id is None else "unconvertible"

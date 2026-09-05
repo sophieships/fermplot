@@ -75,12 +75,14 @@ class SampleListResponse(BaseModel):
     next_cursor: Optional[UUID] = None
 
 
-CanonicalStatus = Literal["converted", "no_canonical_unit", "unconvertible"]
+CanonicalStatus = Literal["converted", "no_canonical_unit", "unconvertible", "no_value"]
 """Why a result does or does not carry a value in its analyte's canonical unit.
 
-``no_canonical_unit`` means the analyte defines no ``default_unit_id``, so nothing was
-expected; ``unconvertible`` means one was expected and the stored value could not supply
-it. A reader must not treat the two alike: only the second is a defect.
+``no_canonical_unit`` means the analyte defines no ``default_unit_id`` and ``no_value``
+that the result is not numeric, so nothing was expected of either; ``unconvertible``
+means one was expected and the stored value could not supply it, and only that is a
+defect. A write refuses an unconvertible unit outright, so ``unconvertible`` describes
+only rows written before revision ``unit_resolution_20260904_01``.
 """
 
 
