@@ -9,9 +9,11 @@ from app.models.domain import IngestionJob
 from app.services.audit_context import AuditContext
 from app.services.curation_errors import CurationValidationError
 from app.workers.ingestion import (
+    IngestionQueueWakeup,
     IngestionWorker,
     enqueue_ingestion_job,
     enqueue_reprocess_job,
+    listener_dsn,
 )
 
 
@@ -375,3 +377,35 @@ def test_operator_retry_resets_the_same_generation():
     assert retried.status == "pending"
     assert retried.job_attempt == 0
     assert retried.terminal_failure is False
+
+
+def test_wakeup_polls_and_backs_off_when_the_listener_cannot_connect():
+    attempts = []
+
+    def refuse(dsn):
+        attempts.append(dsn)
+        raise OSError("connection refused")
+
+    wakeup = IngestionQueueWakeup(
+        "postgresql://listener@localhost/fermplot",
+        poll_seconds=0.01,
+        connect=refuse,
+    )
+
+    assert wakeup.wait() is False
+    assert wakeup.wait() is False
+    assert attempts == ["postgresql://listener@localhost/fermplot"]
+    wakeup.close()
+
+
+def test_wakeup_polls_without_a_postgresql_bind():
+    assert listener_dsn(None) is None
+    assert IngestionQueueWakeup(None, poll_seconds=0.01).wait() is False
+
+
+def test_empty_claim_ends_the_control_transaction():
+    db = _FakeDB()
+
+    assert IngestionWorker(db).claim_next() is None
+    assert IngestionWorker(db).reap_expired_leases() == 0
+    assert db.rollbacks == 2
