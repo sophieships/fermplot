@@ -37,6 +37,7 @@ describe('comparisonEmptyState', () => {
       ],
       series: [
         {
+          series_id: 'od_600',
           run_id: runAId,
           variable_name: 'od_600',
           variable_display_name: 'OD 600',

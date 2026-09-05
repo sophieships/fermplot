@@ -144,7 +144,7 @@ def _curves(payload: dict) -> str:
     """Series JSON with `run_id` and each point's `ts_utc` dropped."""
     curves = []
     for series in payload["series"]:
-        curve = {key: value for key, value in series.items() if key != "run_id"}
+        curve = {key: value for key, value in series.items() if key not in {"run_id", "series_id"}}
         curve["points"] = [
             {key: value for key, value in point.items() if key != "ts_utc"}
             for point in series["points"]

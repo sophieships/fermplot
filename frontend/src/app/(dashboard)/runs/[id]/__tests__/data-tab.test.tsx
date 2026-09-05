@@ -88,6 +88,7 @@ const RUN_ID = 'run-1';
 
 const variables = [
   {
+    series_id: 'ph',
     variable_name: 'ph',
     variable_display_name: 'Acidity (pH)',
     unit: null,
@@ -95,6 +96,7 @@ const variables = [
     values: [7.1, 7, 6.9],
   },
   {
+    series_id: 'do',
     variable_name: 'do',
     variable_display_name: 'Dissolved Oxygen',
     unit: '%',
@@ -102,6 +104,7 @@ const variables = [
     values: [95, 60, 41],
   },
   {
+    series_id: 'temperature',
     variable_name: 'temperature',
     variable_display_name: 'Temperature',
     unit: 'C',
@@ -109,6 +112,7 @@ const variables = [
     values: [37, 37, 37],
   },
   {
+    series_id: 'agitation',
     variable_name: 'agitation',
     variable_display_name: 'Agitation Rate',
     unit: 'RPM',
@@ -116,6 +120,7 @@ const variables = [
     values: [95, 95, 135],
   },
   {
+    series_id: 'vessel_weight',
     variable_name: 'vessel_weight',
     variable_display_name: 'Vessel Weight',
     unit: 'kg',
@@ -123,6 +128,7 @@ const variables = [
     values: [1.7, 1.8, 1.9],
   },
   {
+    series_id: 'od_600',
     variable_name: 'od_600',
     variable_display_name: 'Optical Density (600nm)',
     unit: null,
@@ -187,6 +193,7 @@ const WIDE_METRIC_COUNT = 17;
 const wideVariables = Array.from({ length: WIDE_METRIC_COUNT }, (_, index) => {
   const code = `m${String(index + 1).padStart(2, '0')}`;
   return {
+    series_id: code,
     variable_name: code,
     variable_display_name: `Metric ${index + 1}`,
     unit: 'g/L',

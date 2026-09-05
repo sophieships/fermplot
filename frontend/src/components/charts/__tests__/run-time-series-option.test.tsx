@@ -407,6 +407,7 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
         fourUnitRun.variables[0],
         {
           ...fourUnitRun.variables[0],
+          series_id: 'CO2',
           variable_name: 'CO2',
           variable_display_name: 'Off-gas CO2',
         },

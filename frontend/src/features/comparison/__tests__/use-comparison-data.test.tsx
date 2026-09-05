@@ -33,6 +33,7 @@ function unplottableClockResponse(): RunComparisonResponse {
     alignment: { mode: 'absolute', x_field: 'ts_utc', sparse: true, interpolation: 'none' },
     series: [
       {
+        series_id: 'ph',
         run_id: RUN_A,
         variable_name: 'ph',
         variable_display_name: 'Acidity',
@@ -184,6 +185,7 @@ describe('the clock-time fallback', () => {
         alignment: { mode: 'absolute', x_field: 'ts_utc', sparse: true, interpolation: 'none' },
         series: [
           {
+            series_id: 'ph',
             run_id: RUN_A,
             variable_name: 'ph',
             variable_display_name: 'Acidity',

@@ -77,6 +77,7 @@ export function useComparisonData(
         runsAPI.compare(
           {
             run_ids: runIds,
+            compatibility_mode: 'warn',
             ...(metrics.length > 0 ? { metrics } : {}),
             ...alignmentRequestFields(mode),
           },

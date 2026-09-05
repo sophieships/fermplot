@@ -1225,6 +1225,7 @@ def _summary_metric_aggregates(
     if not codes:
         return {}
     code = metric_code_expression().label("code")
+    unit_symbol = func.coalesce(Unit.symbol, Measurement.measurement_metadata["unit_symbol"].astext)
     rows = (
         _summary_measurement_query(db, actor, run_ids, codes, measurement_type_ids)
         .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
@@ -1242,16 +1243,25 @@ def _summary_metric_aggregates(
                 ),
                 type_=ARRAY(Float),
             )[1].label("last"),
-            func.min(Unit.symbol).label("unit_low"),
-            func.max(Unit.symbol).label("unit_high"),
+            func.min(unit_symbol).label("unit_low"),
+            func.max(unit_symbol).label("unit_high"),
             # Aggregates skip NULLs, so min == max alone would call a half-NULL unit column
             # agreement; `unit_rows` is compared with `value_rows` below to catch that.
-            func.count(Unit.symbol).label("unit_rows"),
+            func.count(unit_symbol).label("unit_rows"),
             func.count().label("value_rows"),
         )
         .outerjoin(Unit, Measurement.unit_id == Unit.id)
         .filter(SUMMARY_USABLE_NUMERIC_VALUE)
         .group_by(Measurement.run_id, code)
+        .having(
+            or_(
+                func.count(unit_symbol) == 0,
+                and_(
+                    func.count(unit_symbol) == func.count(),
+                    func.count(func.distinct(unit_symbol)) == 1,
+                ),
+            )
+        )
         .all()
     )
     aggregates: dict[tuple[str, str], dict] = {}
@@ -1296,6 +1306,7 @@ def _summary_sparklines(
         .add_columns(
             Measurement.id.label("measurement_id"),
             literal(code).label("variable_name"),
+            Measurement.measurement_metadata["unit_symbol"].astext.label("unit"),
             Measurement.time_hours.label("time_hours"),
             Measurement.value_numeric.label("value_numeric"),
         )
@@ -1305,6 +1316,7 @@ def _summary_sparklines(
     rows = db.execute(
         select(
             points.c.run_id,
+            points.c.unit,
             points.c.time_hours,
             Measurement.value_numeric.label("value"),
             points.c.original_point_count,
@@ -1314,9 +1326,14 @@ def _summary_sparklines(
         .order_by(points.c.run_id, points.c.time_hours, points.c.measurement_id)
     ).all()
 
+    units_by_run: dict[str, set[str | None]] = {}
+    for row in rows:
+        units_by_run.setdefault(str(row.run_id), set()).add(row.unit)
     sparklines: dict[str, RunSummarySparkline] = {}
     for row in rows:
         run_id = str(row.run_id)
+        if len(units_by_run[run_id]) > 1:
+            continue
         sparkline = sparklines.get(run_id)
         if sparkline is None:
             sparkline = RunSummarySparkline(
@@ -1547,7 +1564,7 @@ def compare_runs(
         phase.annotate(measurement_row_count=selection.hydrated_measurement_count)
 
     transformation = performance_phase("python_transform")
-    grouped_rows: dict[tuple[str, str], list] = {}
+    grouped_rows: dict[tuple[str, str, str | None], list] = {}
     metric_display_names: dict[str, str] = {}
     metric_units: dict[str, set[str]] = {}
     metric_run_ids: dict[str, set[str]] = {}
@@ -1575,7 +1592,7 @@ def compare_runs(
 
     for row in selection.rows:
         variable_name = row.variable_name
-        key = (row.run_id, variable_name)
+        key = (row.run_id, variable_name, row.unit)
         grouped_rows.setdefault(key, []).append(row)
         metric_display_names.setdefault(
             variable_name, row.variable_display_name or variable_name
@@ -1712,11 +1729,12 @@ def compare_runs(
     # Absolute alignment plots ts_utc, so an anchor has no axis to rewrite there and
     # applying it would drop series the clock axis can still place.
     anchored = comparison.event_anchor is not None and comparison.alignment != "absolute"
-    for (run_id, variable_name), variable_rows in sorted(
+    for (run_id, variable_name, unit), variable_rows in sorted(
         grouped_rows.items(),
         key=lambda item: (
             run_index.get(item[0][0], len(run_index)),
             item[0][1],
+            item[0][2] or "",
         ),
     ):
         first_row = variable_rows[0]
@@ -1847,7 +1865,7 @@ def compare_runs(
                 db,
                 actor,
                 run_ids=comparison.run_ids,
-                runs_with_points={run_id for run_id, _ in grouped_rows},
+                runs_with_points={run_id for run_id, _, _ in grouped_rows},
             )
         )
 
@@ -2174,9 +2192,10 @@ def get_run_data(
 
     for row in selection.rows:
         var_name = row.variable_name
+        key = (var_name, row.unit)
 
-        if var_name not in variables_dict:
-            variables_dict[var_name] = {
+        if key not in variables_dict:
+            variables_dict[key] = {
                 "variable_name": var_name,
                 "variable_display_name": row.variable_display_name or var_name,
                 "unit": row.unit,
@@ -2187,10 +2206,10 @@ def get_run_data(
                 "gap_after": [],
                 "original_point_count": row.original_point_count,
             }
-        variables_dict[var_name]["times"].append(row.time_hours)
-        variables_dict[var_name]["values"].append(row.value_numeric)
-        variables_dict[var_name]["qualities"].append(row.quality)
-        variables_dict[var_name]["gap_after"].append(row.gap_after)
+        variables_dict[key]["times"].append(row.time_hours)
+        variables_dict[key]["values"].append(row.value_numeric)
+        variables_dict[key]["qualities"].append(row.quality)
+        variables_dict[key]["gap_after"].append(row.gap_after)
 
     variables: list[RunDataVariable] = []
     time_set: set[float] = set()
@@ -2208,6 +2227,32 @@ def get_run_data(
                 gap_after=v["gap_after"],
                 original_point_count=v["original_point_count"],
                 downsampled=v["original_point_count"] > len(v["times"]),
+            )
+        )
+
+    units_by_metric: dict[str, set[str | None]] = {}
+    for variable in variables:
+        units_by_metric.setdefault(variable.variable_name, set()).add(variable.unit)
+    mixed = {metric: units for metric, units in units_by_metric.items() if len(units) > 1}
+    if mixed:
+        warnings.append(
+            RunDataWarning(
+                code="unit_mismatch",
+                message=(
+                    "Different stored units are returned as separate series; "
+                    "values are not converted."
+                ),
+                count=sum(
+                    variable.original_point_count
+                    for variable in variables if variable.variable_name in mixed
+                ),
+                detail=[
+                    {
+                        "metric": metric,
+                        "units": sorted(units, key=lambda unit: (unit is not None, unit or "")),
+                    }
+                    for metric, units in sorted(mixed.items())
+                ],
             )
         )
 

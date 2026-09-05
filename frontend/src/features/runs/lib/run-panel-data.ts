@@ -28,7 +28,7 @@ export function plottableMetrics(
   const categoryByCode = new Map(
     (catalog ?? []).map((metric) => [metric.code, metric.measurement_category ?? null])
   );
-  return variables.map((variable) => ({
+  return [...new Map(variables.map((variable) => [variable.variable_name, variable])).values()].map((variable) => ({
     code: variable.variable_name,
     name: metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null),
     unit: variable.unit ?? null,
@@ -78,7 +78,7 @@ export interface MetricAxisUnit {
 // `axisUnitByMetric` has no panel and so no axis to disagree with.
 function exclusionReason(
   result: AssayResultRead,
-  axisUnitByMetric: ReadonlyMap<string, string | null>
+  axisUnitByMetric: ReadonlyMap<string, readonly (string | null)[]>
 ): AssayExclusionReason | null {
   if (result.canonical_status === 'unconvertible') return 'unconvertible';
   const axisUnit = axisUnitByMetric.get(result.metric_code);
@@ -87,7 +87,7 @@ function exclusionReason(
     result.canonical_status === 'converted'
       ? formatUnitSymbol(result.canonical_unit_symbol)
       : formatUnitSymbol(result.unit_symbol);
-  if (plottedUnit === axisUnit) return null;
+  if (axisUnit.includes(plottedUnit)) return null;
   return plottedUnit === null ? 'no_reported_unit' : 'axis_unit_mismatch';
 }
 
@@ -105,9 +105,12 @@ export function assayPointsByMetric(
   originMs: number | null = null
 ): AssayOverlay {
   const hoursBySampleId = sampleElapsedHours(samples, originMs);
-  const axisUnitByMetric = new Map(
-    axisMetrics.map((metric) => [metric.code, formatUnitSymbol(metric.unit)])
-  );
+  const axisUnitByMetric = new Map<string, (string | null)[]>();
+  for (const metric of axisMetrics) {
+    const units = axisUnitByMetric.get(metric.code) ?? [];
+    units.push(formatUnitSymbol(metric.unit));
+    axisUnitByMetric.set(metric.code, units);
+  }
 
   const pointsByMetric = new Map<string, MetricPanelAssayPoint[]>();
   const excludedByKey = new Map<

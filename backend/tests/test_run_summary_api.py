@@ -923,6 +923,7 @@ def test_run_summary_refuses_a_unit_only_half_the_rows_carry(
             params=[
                 ("ids", ids["half_united"]),
                 ("columns", "metric:summary_half:last"),
+                ("sparkline", "summary_half"),
             ],
         )
 
@@ -937,8 +938,9 @@ def test_run_summary_refuses_a_unit_only_half_the_rows_carry(
         }
     ]
     metric = payload["runs"][0]["metrics"][0]
-    assert metric["value"] == pytest.approx(2.5)
+    assert metric["value"] is None
     assert metric["unit"] is None
+    assert payload["runs"][0]["sparkline"] is None
 
 
 # The trend column's header prints the headline metric's unit, so the headline has to reach

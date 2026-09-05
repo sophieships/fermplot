@@ -1,7 +1,7 @@
 import { baseSeries, gapAwareSeries, GAP_SPAN_ALPHA } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { assayPointsByMetric } from '@/features/runs/lib/run-panel-data';
-import { formatMetricLabel } from '@/lib/units';
+import { formatMetricLabel, formatUnitSymbol } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
@@ -61,6 +61,11 @@ export interface RunAssayOverlay {
   samples: SampleRead[];
 }
 
+export function runAssaySeriesName(data: RunDataResponse, variable: RunDataVariable): string {
+  const split = data.variables.filter((entry) => entry.variable_name === variable.variable_name).length > 1;
+  return `${split ? formatMetricLabel(variable.variable_display_name, variable.unit) : variable.variable_display_name} (assay)`;
+}
+
 interface SeriesPlacement {
   axisIndex: number;
   seriesIndex: number;
@@ -100,16 +105,17 @@ export function buildRunAssayScatterSeries(
   const hidden = new Set(layout.hidden);
   const series: RunAssayChartSeries[] = [];
   data.variables.forEach((variable, i) => {
-    if (hidden.has(variable.variable_name)) return;
+    if (hidden.has(variable.series_id)) return;
     const good: [number, number][] = [];
     const flagged: FlaggedPoint[] = [];
     for (const point of pointsByMetric.get(variable.variable_name) ?? []) {
+      if (formatUnitSymbol(point.unit) !== formatUnitSymbol(variable.unit)) continue;
       if (point.quality === 'good') good.push([point.hours, point.value]);
       else flagged.push(point);
     }
-    const name = `${variable.variable_display_name} (assay)`;
+    const name = runAssaySeriesName(data, variable);
     const color = seriesColorFor(i, theme);
-    const axisIndex = placementOf(layout, variable.variable_name).axisIndex;
+    const axisIndex = placementOf(layout, variable.series_id).axisIndex;
     good.sort((a, b) => a[0] - b[0]);
     flagged.sort((a, b) => a.hours - b.hours);
     if (good.length > 0) {
@@ -151,14 +157,14 @@ export function buildRunFlaggedScatterSeries(
 ): RunFlaggedScatterSeries[] {
   const hidden = new Set(layout.hidden);
   return data.variables.flatMap((variable, index) => {
-    if (hidden.has(variable.variable_name)) return [];
+    if (hidden.has(variable.series_id)) return [];
     return flaggedPointSeries(
       formatMetricLabel(variable.variable_display_name, variable.unit),
       flaggedPointsOf(variable),
       seriesColorFor(index, theme)
     ).map((series) => ({
       ...series,
-      yAxisIndex: placementOf(layout, variable.variable_name).axisIndex,
+      yAxisIndex: placementOf(layout, variable.series_id).axisIndex,
     }));
   });
 }
@@ -173,8 +179,8 @@ export function buildRunTimeSeriesSeries(
   const lineSeries: RunTimeSeriesSeries[] = [];
 
   data.variables.forEach((variable, i) => {
-    if (hidden.has(variable.variable_name)) return;
-    const { axisIndex, seriesIndex } = placementOf(layout, variable.variable_name);
+    if (hidden.has(variable.series_id)) return;
+    const { axisIndex, seriesIndex } = placementOf(layout, variable.series_id);
     const nonNullCount = variable.values.reduce<number>(
       (count, value) => (value == null ? count : count + 1),
       0

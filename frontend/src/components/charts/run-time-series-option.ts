@@ -23,6 +23,7 @@ import {
   buildRunFlaggedScatterSeries,
   buildRunTimeSeriesSeries,
   isFlaggedScatterSeries,
+  runAssaySeriesName,
   type RunAssayOverlay,
 } from './run-time-series-options';
 
@@ -136,10 +137,10 @@ export function buildRunTimeSeriesOption(
   const placedIds = visible.axes.map((_, index) => (index + 1) as AxisId);
   const placement = axisLayout(width, placedIds);
   const displayNames = new Map(
-    data.variables.map((variable) => [variable.variable_name, variable.variable_display_name])
+    data.variables.map((variable) => [variable.series_id, variable.variable_display_name])
   );
   const colorByVariable = new Map(
-    data.variables.map((variable, index) => [variable.variable_name, seriesColorFor(index, theme)])
+    data.variables.map((variable, index) => [variable.series_id, seriesColorFor(index, theme)])
   );
   const unitBySeriesName = new Map(
     data.variables.map((variable) => [
@@ -157,7 +158,7 @@ export function buildRunTimeSeriesOption(
   for (const variable of data.variables) {
     const points = assayPoints.get(variable.variable_name) ?? [];
     for (const suffix of ['', ' (suspect)', ' (invalidated)']) {
-      const name = `${variable.variable_display_name} (assay)${suffix}`;
+      const name = `${runAssaySeriesName(data, variable)}${suffix}`;
       unitBySeriesName.set(name, variable.unit ?? null);
       assaysBySeriesName.set(name, points);
     }

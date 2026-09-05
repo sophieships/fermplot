@@ -253,6 +253,7 @@ BASE_POINT_COLUMNS = (
     "measurement_id",
     "run_id",
     "variable_name",
+    "unit",
     "time_hours",
     "original_point_count",
 )
@@ -269,6 +270,7 @@ def _cadenced_cte(ordered):
         select(
             intervals.c.run_id,
             intervals.c.variable_name,
+            intervals.c.unit,
             intervals.c.interval_hours,
         )
         .where(intervals.c.interval_hours > 0)
@@ -281,6 +283,7 @@ def _cadenced_cte(ordered):
         select(
             positive_intervals.c.run_id,
             positive_intervals.c.variable_name,
+            positive_intervals.c.unit,
             cast(
                 func.percentile_cont(0.5).within_group(
                     positive_intervals.c.interval_hours
@@ -291,6 +294,7 @@ def _cadenced_cte(ordered):
         .group_by(
             positive_intervals.c.run_id,
             positive_intervals.c.variable_name,
+            positive_intervals.c.unit,
         )
         .cte("plot_series_cadence")
         .prefix_with("MATERIALIZED")
@@ -308,7 +312,7 @@ def _cadenced_cte(ordered):
             else_=0,
         )
     ).over(
-        partition_by=(intervals.c.run_id, intervals.c.variable_name),
+        partition_by=(intervals.c.run_id, intervals.c.variable_name, intervals.c.unit),
         order_by=intervals.c.source_rank,
     )
     return (
@@ -322,6 +326,7 @@ def _cadenced_cte(ordered):
             and_(
                 cadence.c.run_id == intervals.c.run_id,
                 cadence.c.variable_name == intervals.c.variable_name,
+                cadence.c.unit.is_not_distinct_from(intervals.c.unit),
             ),
         )
         .cte("cadenced_plot_measurements")
@@ -331,7 +336,7 @@ def _cadenced_cte(ordered):
 def _gap_flagged_cte(decimated):
     """Flag each retained point that a stored gap separates from the next retained one."""
     next_gap_count = func.lead(decimated.c.preceding_gap_count).over(
-        partition_by=(decimated.c.run_id, decimated.c.variable_name),
+        partition_by=(decimated.c.run_id, decimated.c.variable_name, decimated.c.unit),
         order_by=(decimated.c.time_hours, decimated.c.measurement_id),
     )
     return select(
@@ -357,6 +362,7 @@ def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
             filtered.c.measurement_id,
             filtered.c.run_id,
             filtered.c.variable_name,
+            filtered.c.unit,
             filtered.c.time_hours,
             filtered.c.value_numeric,
         )
@@ -368,7 +374,7 @@ def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
         )
         .cte("plot_measurements")
     )
-    series_partition = (plottable.c.run_id, plottable.c.variable_name)
+    series_partition = (plottable.c.run_id, plottable.c.variable_name, plottable.c.unit)
     source_order = (plottable.c.time_hours, plottable.c.measurement_id)
     ordered = select(
         plottable,
@@ -427,6 +433,7 @@ def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
         bucket_partition = (
             bucketed.c.run_id,
             bucketed.c.variable_name,
+            bucketed.c.unit,
             bucketed.c.bucket,
         )
         ranked = select(

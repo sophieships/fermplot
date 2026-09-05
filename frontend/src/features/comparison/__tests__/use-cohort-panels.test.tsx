@@ -55,6 +55,7 @@ const COMPARISON = {
   ],
   series: [
     {
+      series_id: 'titer',
       run_id: RUN_ID,
       variable_name: 'titer',
       variable_display_name: 'Titer',

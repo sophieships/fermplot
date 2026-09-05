@@ -52,6 +52,7 @@ def _compiled_retained_sql(*, with_cadence: bool) -> str:
         Measurement.id.label("measurement_id"),
         Measurement.run_id.label("run_id"),
         literal("probe").label("variable_name"),
+        Measurement.measurement_metadata["unit_symbol"].astext.label("unit"),
         Measurement.time_hours.label("time_hours"),
         Measurement.value_numeric.label("value_numeric"),
     ).cte("filtered_measurements")
@@ -911,3 +912,48 @@ def test_legacy_metadata_only_metric_is_selected_by_the_shared_query(
     assert result.rows[0].variable_name == "bounded_legacy_metric"
     assert result.series_metadata[0].legacy_identity_count == 1
     assert result.series_metadata[0].plottable_count == 1
+
+
+@pytest.mark.integration
+def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_database, monkeypatch):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(id=uuid4(), code="mixed_unit_series", name="Titer", current_version=1)
+            run = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Mixed units", status="completed")
+            db.add_all([metric, run])
+            db.flush()
+            run_id = str(run.id)
+            for unit, scale in [("g/L", 1), ("mg/L", 1000), (None, 10)]:
+                for index in range(30):
+                    value = -5 if index == 7 else 80 if index == 14 else index
+                    db.add(Measurement(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, run_id=run.id, measurement_type_id=metric.id, measurement_type_version=1, time_hours=index, value_numeric=value * scale, quality="good", measurement_metadata={"unit_symbol": unit}))
+            db.commit()
+        with TestClient(app) as client:
+            detail = client.get(f"/api/runs/{run_id}/data", params={"max_points": 10})
+            comparison = client.post("/api/runs/compare", json={"run_ids": [run_id], "max_points_per_series": 10, "compatibility_mode": "warn"})
+        assert detail.status_code == comparison.status_code == 200
+        variables = detail.json()["variables"]
+        compared = comparison.json()["series"]
+        assert len(variables) == len(compared) == 3
+        assert len({variable["series_id"] for variable in variables}) == 3
+        assert len({series["series_id"] for series in compared}) == 3
+        for variable in variables:
+            scale = {"g/L": 1, "mg/L": 1000, None: 10}[variable["unit"]]
+            assert variable["original_point_count"] == 30
+            assert len(variable["times"]) <= 10
+            assert variable["times"][0] == 0 and variable["times"][-1] == 29
+            assert min(variable["values"]) == -5 * scale
+            assert max(variable["values"]) == 80 * scale
+            assert variable["median_interval_hours"] == 1
+            matching = next(series for series in compared if series["unit"] == variable["unit"])
+            assert [point["value"] for point in matching["points"]] == variable["values"]
+        warning = next(item for item in detail.json()["warnings"] if item["code"] == "unit_mismatch")
+        assert warning["count"] == 90
+        assert warning["detail"] == [{"metric": "mixed_unit_series", "units": [None, "g/L", "mg/L"]}]
+    finally:
+        engine.dispose()

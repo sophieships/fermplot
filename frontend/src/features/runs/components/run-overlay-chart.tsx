@@ -51,9 +51,9 @@ export function RunOverlayChart({
     axes: axes.map((group, index) => ({
       id: (index + 1) as 1 | 2,
       unit: group[0]?.unit ?? null,
-      variables: group.map((variable) => variable.variable_name),
+      variables: group.map((variable) => variable.series_id),
     })),
-    hidden: leftBehind.map((variable) => variable.variable_name),
+    hidden: leftBehind.map((variable) => variable.series_id),
   };
 
   return (

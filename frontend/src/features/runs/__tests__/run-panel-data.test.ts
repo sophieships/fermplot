@@ -16,6 +16,7 @@ import {
 
 function variable(overrides: Partial<RunDataVariable> = {}): RunDataVariable {
   return {
+    series_id: 'ph',
     variable_name: 'ph',
     variable_display_name: 'Acidity (pH)',
     unit: null,

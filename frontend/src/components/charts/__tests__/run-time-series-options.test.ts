@@ -25,6 +25,7 @@ const runData: RunDataResponse = {
   unified_time: [0, 1, 2],
   variables: [
     {
+      series_id: 'OD600',
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
@@ -89,6 +90,7 @@ describe('run time-series chart options', () => {
       ...runData,
       variables: [
         {
+          series_id: 'AGITATION',
           variable_name: 'AGITATION',
           variable_display_name: 'Agitation (RPM)',
           unit: 'RPM',
@@ -256,6 +258,7 @@ describe('assay scatter overlay', () => {
       ...runData,
       variables: [
         {
+          series_id: 'OD600',
           variable_name: 'OD600',
           variable_display_name: 'OD600',
           times: [0],
@@ -265,6 +268,7 @@ describe('assay scatter overlay', () => {
           gap_after: [false],
         },
         {
+          series_id: 'pH',
           variable_name: 'pH',
           variable_display_name: 'pH',
           times: [0],
@@ -335,6 +339,7 @@ describe('axis assignment', () => {
       unified_time: Array.from({ length: 60 }, (_, index) => index),
       variables: [
         {
+          series_id: 'OD600',
           variable_name: 'OD600',
           variable_display_name: 'OD600',
           unit: 'AU',
@@ -427,5 +432,25 @@ describe('buildRunFlaggedScatterSeries', () => {
         hidden: ['OD600'],
       })
     ).toEqual([]);
+  });
+});
+
+
+describe('mixed-unit series', () => {
+  it('keeps one metric on distinct unit axes and overlays only matching assay units', () => {
+    const data: RunDataResponse = { ...runData, variables: [
+      { ...runData.variables[0], series_id: 'od-g', unit: 'g/L', times: [0], values: [1], qualities: ['good'], gap_after: [false] },
+      { ...runData.variables[0], series_id: 'od-mg', unit: 'mg/L', times: [0], values: [1000], qualities: ['good'], gap_after: [false] },
+    ] };
+    const layout = layoutFor(data);
+    const all = buildRunTimeSeriesSeries(data, TEST_CHART_THEME, layout, {
+      results: [makeAssay({ value_numeric: 1000, unit_symbol: 'mg/L', canonical_status: 'converted', canonical_value_numeric: 1, canonical_unit_symbol: 'g/L' })],
+      samples: [makeSample()],
+    });
+    expect(all.map((entry) => entry.yAxisIndex)).toEqual([0, 1, 0]);
+    expect(all.map((entry) => entry.data)).toEqual([[[0, 1]], [[0, 1000]], [[1, 1]]]);
+    const hidden = buildRunTimeSeriesSeries(data, TEST_CHART_THEME, { ...layout, hidden: ['od-mg'] });
+    expect(hidden).toHaveLength(1);
+    expect(hidden[0].data).toEqual([[0, 1]]);
   });
 });

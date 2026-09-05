@@ -21,6 +21,7 @@ import { RunOverlayChart } from '../run-overlay-chart';
 
 function variable(name: string, unit: string | null): RunDataVariable {
   return {
+    series_id: name,
     variable_name: name,
     variable_display_name: name.toUpperCase(),
     unit,

@@ -294,6 +294,7 @@ export const RunComparisonPointSchema = z.object({
 export const RunComparisonSeriesSchema = z
   .object({
     run_id: z.string().uuid(),
+    series_id: z.string().min(1),
     variable_name: z.string().min(1),
     variable_display_name: z.string().min(1),
     unit: z.string().min(1).nullable().optional(),
@@ -474,6 +475,7 @@ export const RunComparisonResponseSchema = z
 
 export const RunDataVariableSchema = z
   .object({
+    series_id: z.string().min(1),
     variable_name: z.string().min(1),
     variable_display_name: z.string().min(1),
     unit: z.string().min(1).nullable().optional(),
@@ -537,10 +539,10 @@ export const RunDataUnresolvedUnitSchema = z.object({
 
 /** Mirrors `RunDataWarning` (`backend/app/schemas/runs.py`). */
 export const RunDataWarningSchema = z.object({
-  code: z.enum(['duplicate_timestamp', 'unit_unresolved']),
+  code: z.enum(['duplicate_timestamp', 'unit_unresolved', 'unit_mismatch']),
   message: z.string().min(1),
   count: z.number().int().positive(),
-  detail: z.array(z.union([RunDataDuplicateTimeSchema, RunDataUnresolvedUnitSchema])),
+  detail: z.array(z.union([RunDataDuplicateTimeSchema, RunDataUnresolvedUnitSchema, z.object({ metric: z.string(), units: z.array(z.string().nullable()) })])),
 });
 
 export const RunDataResponseSchema = z

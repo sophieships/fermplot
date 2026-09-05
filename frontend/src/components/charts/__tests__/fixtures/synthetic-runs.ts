@@ -30,6 +30,7 @@ export const fourUnitRun: RunDataResponse = {
   unified_time: [0, 1, 2, 3],
   variables: [
     {
+      series_id: 'DO',
       variable_name: 'DO',
       variable_display_name: 'Dissolved Oxygen',
       unit: '%',
@@ -37,6 +38,7 @@ export const fourUnitRun: RunDataResponse = {
       values: [98, 71, 42, 30],
     },
     {
+      series_id: 'pH',
       variable_name: 'pH',
       variable_display_name: 'pH',
       unit: 'pH',
@@ -44,6 +46,7 @@ export const fourUnitRun: RunDataResponse = {
       values: [7.0, 6.9, null, 6.8],
     },
     {
+      series_id: 'OD600',
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
@@ -51,6 +54,7 @@ export const fourUnitRun: RunDataResponse = {
       values: [0.1, 0.4, 1.2, 3.1],
     },
     {
+      series_id: 'TEMP',
       variable_name: 'TEMP',
       variable_display_name: 'Temperature',
       unit: '°C',
@@ -73,6 +77,7 @@ export const singleUnitRun: RunDataResponse = {
   unified_time: hours(60),
   variables: [
     {
+      series_id: 'DO',
       variable_name: 'DO',
       variable_display_name: 'Dissolved Oxygen',
       unit: '%',
@@ -80,6 +85,7 @@ export const singleUnitRun: RunDataResponse = {
       values: ramp(60, 100, -1),
     },
     {
+      series_id: 'CO2',
       variable_name: 'CO2',
       variable_display_name: 'Off-gas CO2',
       unit: '%',
@@ -102,6 +108,7 @@ export const sixUnitRun: RunDataResponse = {
   unified_time: [0, 1, 2],
   variables: [
     {
+      series_id: 'DO',
       variable_name: 'DO',
       variable_display_name: 'Dissolved Oxygen',
       unit: '%',
@@ -109,6 +116,7 @@ export const sixUnitRun: RunDataResponse = {
       values: [98, 71, 42],
     },
     {
+      series_id: 'pH',
       variable_name: 'pH',
       variable_display_name: 'pH',
       unit: 'pH',
@@ -116,6 +124,7 @@ export const sixUnitRun: RunDataResponse = {
       values: [7.0, 6.9, 6.8],
     },
     {
+      series_id: 'OD600',
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
@@ -123,6 +132,7 @@ export const sixUnitRun: RunDataResponse = {
       values: [0.1, 0.4, 1.2],
     },
     {
+      series_id: 'TEMP',
       variable_name: 'TEMP',
       variable_display_name: 'Temperature',
       unit: '°C',
@@ -130,6 +140,7 @@ export const sixUnitRun: RunDataResponse = {
       values: [37, 37.1, 37],
     },
     {
+      series_id: 'GLC',
       variable_name: 'GLC',
       variable_display_name: 'Glucose',
       unit: 'g/L',
@@ -137,6 +148,7 @@ export const sixUnitRun: RunDataResponse = {
       values: [20, 12, 4],
     },
     {
+      series_id: 'AGITATION',
       variable_name: 'AGITATION',
       variable_display_name: 'Agitation',
       unit: null,
@@ -158,6 +170,7 @@ export const narrowBandRun: RunDataResponse = {
   unified_time: [0, 1, 2, 3],
   variables: [
     {
+      series_id: 'OD600',
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',

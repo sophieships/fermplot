@@ -46,6 +46,7 @@ import {
 } from '@/features/runs/lib/run-panel-data';
 import { useChartTheme } from '@/lib/chart-theme';
 import { isChunkLoadError, logError } from '@/lib/error-utils';
+import { formatUnitSymbol } from '@/lib/units';
 import { temporalToleranceHours } from '@/lib/temporal-nearest';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunEventSummary } from '@/lib/validation/runs.schema';
@@ -98,9 +99,9 @@ export function DataTab({
     // A metric with no good or suspect point is absent from every default read, so the
     // diagnostic read is the only response that ever names it.
     const known = [...availableVariables];
-    const seen = new Set(known.map((variable) => variable.variable_name));
+    const seen = new Set(known.map((variable) => variable.series_id));
     for (const variable of data?.variables ?? []) {
-      if (!seen.has(variable.variable_name)) known.push(variable);
+      if (!seen.has(variable.series_id)) known.push(variable);
     }
     return plottableMetrics(known, catalog.data);
   }, [availableVariables, data, catalog.data]);
@@ -164,8 +165,8 @@ export function DataTab({
   }, [data?.origin_ts_utc]);
 
   const assayOverlay = useMemo(
-    () => assayPointsByMetric(overlay.results, overlay.samples, metrics, originMs),
-    [overlay.results, overlay.samples, metrics, originMs]
+    () => assayPointsByMetric(overlay.results, overlay.samples, (data?.variables ?? []).map((variable) => ({ code: variable.variable_name, unit: variable.unit ?? null })), originMs),
+    [overlay.results, overlay.samples, data, originMs]
   );
 
   const slotColor = useCallback(
@@ -188,13 +189,17 @@ export function DataTab({
 
   const panels: MetricPanelSpec[] = useMemo(() => {
     if (!data) return [];
-    return selectedMetrics.map((metric) => {
-      const variable = data.variables.find((entry) => entry.variable_name === metric.code);
+    return selectedMetrics.flatMap((metric) => {
+      const matching = data.variables.filter((entry) => entry.variable_name === metric.code);
+      return (matching.length ? matching : [undefined]).map((variable) => {
       const points = variable ? variablePoints(variable) : [];
       const chartSeries = variable
         ? variableChartSeries(variable)
         : { points: [], gapSpans: [] };
-      const assays = assayOverlay.pointsByMetric.get(metric.code) ?? [];
+      const unit = variable?.unit ?? metric.unit;
+      const assays = (assayOverlay.pointsByMetric.get(metric.code) ?? []).filter(
+        (point) => formatUnitSymbol(point.unit) === formatUnitSymbol(unit)
+      );
       const toleranceHours = variable
         ? temporalToleranceHours({
             medianIntervalHours: variable.median_interval_hours,
@@ -204,9 +209,9 @@ export function DataTab({
           })
         : 0;
       return {
-        code: metric.code,
+        code: variable?.series_id ?? metric.code,
         name: metric.name,
-        unit: metric.unit,
+        unit,
         points,
         qualities: variable ? [...variable.qualities] : [],
         chartPoints: chartSeries.points,
@@ -216,6 +221,7 @@ export function DataTab({
         toleranceHours,
         footnote: panelFootnote(variable, assays.length),
       };
+      });
     });
   }, [data, selectedMetrics, assayOverlay, selection.max_points]);
 
@@ -278,8 +284,7 @@ export function DataTab({
   }
 
   const overlayVariables = selectedCodes.flatMap((code) => {
-    const variable = data.variables.find((entry) => entry.variable_name === code);
-    return variable ? [variable] : [];
+    return data.variables.filter((entry) => entry.variable_name === code);
   });
   const flagged = panels.some(
     (panel) =>
