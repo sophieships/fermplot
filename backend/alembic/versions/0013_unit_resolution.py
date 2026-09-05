@@ -36,8 +36,8 @@ remaining convertible rows are converted with the same rational arithmetic the
 conversion service uses, rather than in SQL ``numeric``, which cannot take a binary64
 without going through its decimal text. Rows whose unit shares no base-unit root with
 the analyte's canonical unit, rows of an analyte with no default unit, and rows holding
-a non-finite value keep NULL canonical fields: no conversion is defined for them. The
-counts are logged.
+a non-finite value keep NULL canonical fields on both branches: no canonical value is
+defined for them. The counts are logged.
 """
 
 import logging
@@ -66,6 +66,14 @@ _ALIAS_SEED = (
     ("g/L/hr", "g/L/h"),
 )
 _CONVERSION_BATCH = 500
+
+# float8 admits NaN and the infinities and the pre-#649 API accepted them; no canonical
+# value can hold one, so both branches of the assay backfill leave them NULL. `NOT IN`,
+# not `<>`: PostgreSQL holds `NaN = NaN` true, so `value <> value` never excludes a NaN.
+_FINITE_VALUE = (
+    "ar.value_numeric NOT IN "
+    "('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)"
+)
 
 
 _NORMALIZED_STATE_CASE = """CASE
@@ -308,7 +316,8 @@ def _backfill_assay_canonicals() -> None:
               AND ar.unit_id IS NOT NULL
               AND ar.unit_id = mt.default_unit_id
               AND ar.value_numeric IS NOT NULL
-            """
+              AND {finite}
+            """.format(finite=_FINITE_VALUE)
         )
     )
     steps_by_id, root_by_id = _unit_chains()
@@ -334,7 +343,6 @@ def _backfill_assay_canonicals() -> None:
         if root is None or root != root_by_id.get(canonical_id):
             skipped_dimension += 1
             continue
-        # float8 admits NaN and the pre-#649 API accepted one; no rational can hold it.
         if not math.isfinite(float(value)):
             skipped_non_finite += 1
             continue

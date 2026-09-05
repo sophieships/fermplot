@@ -95,6 +95,7 @@ VALUES
     ('{SAMPLE}', '{RUN}', '{GLUCOSE}', '{GRAMS_PER_LITER}', 4.2, 'good'),
     ('{SAMPLE}', '{RUN}', '{GLUCOSE}', '{MILLIGRAMS_PER_LITER}', 1000, 'good'),
     ('{SAMPLE}', '{RUN}', '{GLUCOSE}', '{RPM}', 150, 'good'),
+    ('{SAMPLE}', '{RUN}', '{GLUCOSE}', '{GRAMS_PER_LITER}', 'NaN', 'suspect'),
     ('{SAMPLE}', '{RUN}', '{UNITLESS_METRIC}', '{GRAMS_PER_LITER}', 0.5, 'good');
 """
 
@@ -169,6 +170,13 @@ def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_databa
                 "Temperature (°C)": ("resolved", "°C", "C"),
             }
 
+            not_a_number = connection.execute(
+                text(
+                    "SELECT canonical_value_numeric, canonical_unit_id FROM assay_results "
+                    "WHERE value_numeric = 'NaN'::float8"
+                )
+            ).one()
+
             canonical = connection.execute(
                 text(
                     "SELECT u.symbol, r.value_numeric, r.canonical_value_numeric, "
@@ -176,6 +184,7 @@ def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_databa
                     "LEFT JOIN units u ON u.id = r.unit_id "
                     "LEFT JOIN units c ON c.id = r.canonical_unit_id "
                     "WHERE r.run_id = :run AND r.measurement_type_id = :metric "
+                    "AND r.value_numeric <> 'NaN'::float8 "
                     "ORDER BY r.value_numeric"
                 ),
                 {"run": RUN, "metric": GLUCOSE},
@@ -186,6 +195,8 @@ def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_databa
             ("RPM", 150.0, None, None),
             ("mg/L", 1000.0, 1.0, "g/L"),
         ]
+        # Already in the canonical unit, and still not copyable.
+        assert not_a_number == (None, None)
     finally:
         engine.dispose()
 
@@ -247,7 +258,7 @@ def test_downgrade_removes_everything_the_revision_added(guarded_database):
                     text("SELECT count(*) FROM assay_results WHERE run_id = :run"),
                     {"run": RUN},
                 ).scalar_one()
-                == 4
+                == 5
             )
     finally:
         engine.dispose()
