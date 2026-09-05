@@ -527,12 +527,20 @@ export const RunDataDuplicateTimeSchema = z.object({
   row_indexes: z.array(z.number().int().nonnegative()),
 });
 
+/** Mirrors `RunDataUnresolvedUnit` (`backend/app/schemas/runs.py`). */
+export const RunDataUnresolvedUnitSchema = z.object({
+  column_name: z.string().min(1),
+  unit_symbol: z.string().nullable().optional(),
+  row_count: z.number().int().positive(),
+  reason: z.enum(['unresolved', 'incompatible']).default('unresolved'),
+});
+
 /** Mirrors `RunDataWarning` (`backend/app/schemas/runs.py`). */
 export const RunDataWarningSchema = z.object({
-  code: z.literal('duplicate_timestamp'),
+  code: z.enum(['duplicate_timestamp', 'unit_unresolved']),
   message: z.string().min(1),
   count: z.number().int().positive(),
-  detail: z.array(RunDataDuplicateTimeSchema),
+  detail: z.array(z.union([RunDataDuplicateTimeSchema, RunDataUnresolvedUnitSchema])),
 });
 
 export const RunDataResponseSchema = z
@@ -653,6 +661,8 @@ export type RunComparisonWarning = z.infer<typeof RunComparisonWarningSchema>;
 export type RunComparisonResponse = z.infer<typeof RunComparisonResponseSchema>;
 export type RunDataVariable = z.infer<typeof RunDataVariableSchema>;
 export type RunDataResponse = z.infer<typeof RunDataResponseSchema>;
+export type RunDataWarning = z.infer<typeof RunDataWarningSchema>;
+export type RunDataUnresolvedUnit = z.infer<typeof RunDataUnresolvedUnitSchema>;
 export type RunEventSummary = z.infer<typeof RunEventSummarySchema>;
 export type RunEventsResponse = z.infer<typeof RunEventsResponseSchema>;
 export type ProcessPhase = z.infer<typeof ProcessPhaseSchema>;

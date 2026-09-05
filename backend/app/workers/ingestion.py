@@ -44,8 +44,19 @@ from app.services.ingestion_pipeline import (
 )
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.source_kinds import AssayReprocessUnsupportedError, is_assay_source
+from app.services.unit_resolution import UNIT_NOTICE_REASONS
 
 logger = logging.getLogger(__name__)
+
+# One sentence per reason a normalized row was left uncurated, keyed by the `reason` the
+# normalize step records (`UNIT_NOTICE_REASONS`).
+_UNIT_NOTICE_SENTENCES = {
+    "unresolved": "their unit symbol matched no unit",
+    "incompatible": "their unit is not on the metric's dimension",
+}
+# A reason with no sentence here is counted on the run data and silently absent from the
+# job warnings, so a third one must fail at import rather than at the reader.
+assert set(_UNIT_NOTICE_SENTENCES) == set(UNIT_NOTICE_REASONS.values())
 
 DEFAULT_LEASE_SECONDS = 60
 MAX_BACKOFF_SECONDS = 300
@@ -874,6 +885,19 @@ class IngestionWorker:
             warnings.append(
                 f"Left {len(unresolved)} columns unresolved for mapping review"
             )
+        unresolved_units = normalize.get("unresolved_units")
+        if isinstance(unresolved_units, dict):
+            for reason, sentence in _UNIT_NOTICE_SENTENCES.items():
+                columns = [
+                    column
+                    for column in unresolved_units.get("columns") or []
+                    if column.get("reason", "unresolved") == reason
+                ]
+                rows = sum(column.get("row_count") or 0 for column in columns)
+                if rows:
+                    warnings.append(
+                        f"Left {rows} rows in {len(columns)} columns uncurated: {sentence}"
+                    )
         replay = (
             details.get("curation_replay")
             if isinstance(details.get("curation_replay"), dict)

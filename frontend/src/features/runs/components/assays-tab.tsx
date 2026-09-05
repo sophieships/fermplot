@@ -22,6 +22,7 @@ import {
   samplesAPI,
 } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { AssayEntryForm } from './assay-entry-form';
@@ -48,6 +49,8 @@ interface AssayRow {
   valueNumeric: number | null;
   valueText: string | null;
   unit: string | null;
+  canonicalValue: number | null;
+  canonicalUnit: string | null;
   method: string | null;
   dilution: number | null;
   quality: Quality;
@@ -61,9 +64,25 @@ function formatTimestamp(value: string | null | undefined): string {
 }
 
 function displayValue(row: AssayRow): string {
-  if (row.valueNumeric != null) return String(row.valueNumeric);
+  if (row.canonicalValue != null) return formatMeasurementValue(row.canonicalValue);
+  if (row.valueNumeric != null) return formatMeasurementValue(row.valueNumeric);
   if (row.valueText != null) return row.valueText;
   return '--';
+}
+
+function displayUnit(row: AssayRow): string {
+  return (row.canonicalValue != null ? row.canonicalUnit : row.unit) ?? '--';
+}
+
+function hasReportedProvenance(row: AssayRow): boolean {
+  return (
+    row.canonicalValue != null && row.valueNumeric != null && row.canonicalUnit !== row.unit
+  );
+}
+
+function reportedProvenance(row: AssayRow): string {
+  if (!hasReportedProvenance(row)) return '--';
+  return `${formatMeasurementValue(row.valueNumeric)} ${row.unit ?? ''}`.trim();
 }
 
 function compareRows(a: AssayRow, b: AssayRow, key: SortKey): number {
@@ -82,7 +101,8 @@ function compareRows(a: AssayRow, b: AssayRow, key: SortKey): number {
       );
     case 'value':
       return (
-        (a.valueNumeric ?? Number.POSITIVE_INFINITY) - (b.valueNumeric ?? Number.POSITIVE_INFINITY)
+        (a.canonicalValue ?? a.valueNumeric ?? Number.POSITIVE_INFINITY) -
+        (b.canonicalValue ?? b.valueNumeric ?? Number.POSITIVE_INFINITY)
       );
     default:
       return 0;
@@ -164,6 +184,8 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
         valueNumeric: result.value_numeric ?? null,
         valueText: result.value_text ?? null,
         unit: result.unit_symbol ?? null,
+        canonicalValue: result.canonical_value_numeric ?? null,
+        canonicalUnit: result.canonical_unit_symbol ?? null,
         method: result.method ?? null,
         dilution: result.dilution_factor ?? null,
         quality: result.quality,
@@ -174,6 +196,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
     return sortDir === 'asc' ? sorted : sorted.reverse();
   }, [results, samples, sortKey, sortDir]);
 
+  const showReported = useMemo(() => rows.some(hasReportedProvenance), [rows]);
   const tablePageCount = Math.max(1, Math.ceil(rows.length / TABLE_PAGE_SIZE));
   const displayedRows = useMemo(() => {
     const start = (tablePage - 1) * TABLE_PAGE_SIZE;
@@ -263,6 +286,9 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                     {sortableHeader('analyte', 'Analyte')}
                     {sortableHeader('value', 'Value')}
                     <TableHead>Unit</TableHead>
+                    {showReported && (
+                      <TableHead className={SECONDARY_COLUMN}>Reported</TableHead>
+                    )}
                     <TableHead className={SECONDARY_COLUMN}>Method</TableHead>
                     <TableHead className={SECONDARY_COLUMN}>Dilution</TableHead>
                     {sortableHeader('quality', 'Quality')}
@@ -276,7 +302,12 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
                       <TableCell>{row.sampleTime ?? '--'}</TableCell>
                       <TableCell>{row.analyte}</TableCell>
                       <TableCell>{displayValue(row)}</TableCell>
-                      <TableCell>{row.unit ?? '--'}</TableCell>
+                      <TableCell>{displayUnit(row)}</TableCell>
+                      {showReported && (
+                        <TableCell className={SECONDARY_COLUMN}>
+                          {reportedProvenance(row)}
+                        </TableCell>
+                      )}
                       <TableCell className={SECONDARY_COLUMN}>{row.method ?? '--'}</TableCell>
                       <TableCell className={SECONDARY_COLUMN}>{row.dilution ?? '--'}</TableCell>
                       <TableCell>

@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.models.domain import UnitResolutionState
+
 MappingResolutionMethod = Literal[
     "exact",
     "fuzzy",
@@ -89,6 +91,8 @@ class MetricMappingRead(BaseModel):
     original_column: str = Field(..., min_length=1)
     current_metric: Optional[MetricMappingMetricSummary] = None
     unit: Optional[MetricMappingUnitSummary] = None
+    unit_resolution: UnitResolutionState
+    unit_symbol_raw: Optional[str] = None
     resolution_method: MappingResolutionMethod
     confidence: float = Field(..., ge=0, le=100)
     candidates: list[MetricMappingCandidate] = Field(default_factory=list)

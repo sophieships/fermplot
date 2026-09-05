@@ -18,6 +18,7 @@ import {
 import { MetricTableSheet } from '@/features/runs/components/metric-table-sheet';
 import { RunDataEmptyState } from '@/features/runs/components/run-data-empty-state';
 import { RunOverlayChart } from '@/features/runs/components/run-overlay-chart';
+import { UnitResolutionNotice } from '@/features/runs/components/unit-resolution-notice';
 import { useMetricsCatalog } from '@/features/runs/hooks/use-metrics-catalog';
 import { overlayIsIncomplete, useRunData } from '@/features/runs/hooks/use-run-data';
 import { useRunPhases } from '@/features/runs/hooks/use-run-phases';
@@ -162,9 +163,9 @@ export function DataTab({
     return Number.isFinite(parsed) ? parsed : null;
   }, [data?.origin_ts_utc]);
 
-  const assayPoints = useMemo(
-    () => assayPointsByMetric(overlay.results, overlay.samples, originMs),
-    [overlay.results, overlay.samples, originMs]
+  const assayOverlay = useMemo(
+    () => assayPointsByMetric(overlay.results, overlay.samples, metrics, originMs),
+    [overlay.results, overlay.samples, metrics, originMs]
   );
 
   const slotColor = useCallback(
@@ -193,7 +194,7 @@ export function DataTab({
       const chartSeries = variable
         ? variableChartSeries(variable)
         : { points: [], gapSpans: [] };
-      const assays = assayPoints.get(metric.code) ?? [];
+      const assays = assayOverlay.pointsByMetric.get(metric.code) ?? [];
       const toleranceHours = variable
         ? temporalToleranceHours({
             medianIntervalHours: variable.median_interval_hours,
@@ -216,7 +217,7 @@ export function DataTab({
         footnote: panelFootnote(variable, assays.length),
       };
     });
-  }, [data, selectedMetrics, assayPoints, selection.max_points]);
+  }, [data, selectedMetrics, assayOverlay, selection.max_points]);
 
   const exportPanel = useCallback(
     async (slot: number) => {
@@ -331,6 +332,11 @@ export function DataTab({
             </AlertDescription>
           </Alert>
         )}
+
+        <UnitResolutionNotice
+          warnings={data.warnings}
+          excludedAssays={assayOverlay.excluded}
+        />
 
         <MetricChipBar
           metrics={metrics}

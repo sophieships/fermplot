@@ -59,6 +59,9 @@ export interface MetricPanelAssayPoint {
   hours: number;
   value: number;
   quality: Quality;
+  /** Set when `value` is the analyte's canonical value: the unit it is in, and as reported. */
+  unit?: string | null;
+  reported?: { value: number; unit: string | null };
 }
 
 export type MetricPanelFlaggedPoint = FlaggedPoint;
