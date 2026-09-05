@@ -90,8 +90,11 @@ class AssayResultRead(BaseModel):
     measurement_type_version: Optional[int] = Field(default=None, ge=1)
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = None
+    canonical_unit_id: Optional[UUID] = None
+    canonical_unit_symbol: Optional[str] = None
     measurement_id: Optional[UUID] = None
     value_numeric: Optional[float] = None
+    canonical_value_numeric: Optional[float] = None
     value_text: Optional[str] = None
     value_json: Optional[dict[str, Any] | list[Any]] = None
     method: Optional[str] = None

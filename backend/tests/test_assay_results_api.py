@@ -88,8 +88,10 @@ def _assay_fixture():
         measurement_type_id=uuid4(),
         measurement_type_version=4,
         unit_id=uuid4(),
+        canonical_unit_id=uuid4(),
         measurement_id=uuid4(),
-        value_numeric=3.14,
+        value_numeric=3140.0,
+        canonical_value_numeric=3.14,
         value_text=None,
         value_json=None,
         method="HPLC",
@@ -113,13 +115,14 @@ def _assay_fixture():
         code="glucose",
         name="Glucose concentration",
     )
-    unit = SimpleNamespace(id=result.unit_id, symbol="g/L")
-    return run, sample, result, metric, unit
+    unit = SimpleNamespace(id=result.unit_id, symbol="mg/L")
+    canonical_unit = SimpleNamespace(id=result.canonical_unit_id, symbol="g/L")
+    return run, sample, result, metric, unit, canonical_unit
 
 
 def test_list_run_assay_results_returns_metric_and_lineage_fields():
-    run, sample, result, metric, unit = _assay_fixture()
-    db = FakeAssayDB(run, sample, [(result, metric, unit)])
+    run, sample, result, metric, unit, canonical_unit = _assay_fixture()
+    db = FakeAssayDB(run, sample, [(result, metric, unit, canonical_unit)])
     app.dependency_overrides[require_auth] = _principal
     app.dependency_overrides[get_db] = lambda: db
     try:
@@ -139,15 +142,22 @@ def test_list_run_assay_results_returns_metric_and_lineage_fields():
     assert assay_result["metric_code"] == "glucose"
     assert assay_result["metric_display_name"] == "Glucose concentration"
     assert assay_result["measurement_type_version"] == 4
-    assert assay_result["unit_symbol"] == "g/L"
+    assert assay_result["unit_symbol"] == "mg/L"
+    assert assay_result["value_numeric"] == 3140.0
+    assert assay_result["canonical_unit_symbol"] == "g/L"
+    assert assay_result["canonical_value_numeric"] == 3.14
     assert assay_result["measurement_id"] == str(result.measurement_id)
     assert assay_result["metadata"] == {"instrument": "hplc-01"}
 
 
 def test_list_run_assay_results_cursor_returns_stable_next_id():
-    run, sample, first, metric, unit = _assay_fixture()
+    run, sample, first, metric, unit, canonical_unit = _assay_fixture()
     second = SimpleNamespace(**{**vars(first), "id": uuid4()})
-    db = FakeAssayDB(run, sample, [(first, metric, unit), (second, metric, unit)])
+    db = FakeAssayDB(
+        run,
+        sample,
+        [(first, metric, unit, canonical_unit), (second, metric, unit, canonical_unit)],
+    )
     app.dependency_overrides[require_auth] = _principal
     app.dependency_overrides[get_db] = lambda: db
     try:
@@ -169,8 +179,8 @@ def test_list_run_assay_results_cursor_returns_stable_next_id():
 
 
 def test_list_sample_assay_results_uses_sample_scope():
-    run, sample, result, metric, unit = _assay_fixture()
-    db = FakeAssayDB(run, sample, [(result, metric, unit)])
+    run, sample, result, metric, unit, canonical_unit = _assay_fixture()
+    db = FakeAssayDB(run, sample, [(result, metric, unit, canonical_unit)])
     app.dependency_overrides[require_auth] = _principal
     app.dependency_overrides[get_db] = lambda: db
     try:
@@ -184,8 +194,8 @@ def test_list_sample_assay_results_uses_sample_scope():
 
 
 def test_list_run_assay_results_rejects_invalid_quality_filter():
-    run, sample, result, metric, unit = _assay_fixture()
-    db = FakeAssayDB(run, sample, [(result, metric, unit)])
+    run, sample, result, metric, unit, canonical_unit = _assay_fixture()
+    db = FakeAssayDB(run, sample, [(result, metric, unit, canonical_unit)])
     app.dependency_overrides[require_auth] = _principal
     app.dependency_overrides[get_db] = lambda: db
     try:

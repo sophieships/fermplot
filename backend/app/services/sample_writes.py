@@ -18,6 +18,7 @@ from app.models.domain import (
 )
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
+from app.services.unit_resolution import assay_canonical_value
 
 
 def create_sample(
@@ -107,7 +108,19 @@ def create_assay_result(
     audit_idempotency_key: str | None = None,
     operation: str = "create_assay_result",
 ) -> AssayResult:
-    """Build, flush, and audit one offline assay result without committing."""
+    """Build, flush, and audit one offline assay result without committing.
+
+    The value is also stored in the analyte's canonical unit, so the assay reads and the
+    chart overlay never depend on a conversion done later.
+
+    Raises:
+        AssayUnitIncompatibleError: the unit shares no dimension with the analyte's
+            canonical unit, so nothing is written.
+    """
+    canonical_unit = (
+        db.get(Unit, metric.default_unit_id) if metric.default_unit_id is not None else None
+    )
+    canonical_value = assay_canonical_value(metric, canonical_unit, unit, value_numeric)
     result = AssayResult(
         sample_id=sample.id,
         run_id=sample.run_id,
@@ -116,7 +129,9 @@ def create_assay_result(
         measurement_type_id=metric.id,
         measurement_type_version=measurement_type_version or metric.current_version,
         unit_id=unit.id if unit is not None else None,
+        canonical_unit_id=canonical_unit.id if canonical_value is not None else None,
         value_numeric=value_numeric,
+        canonical_value_numeric=canonical_value,
         value_text=value_text,
         value_json=value_json,
         method=method,
