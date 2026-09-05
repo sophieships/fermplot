@@ -538,6 +538,15 @@ class IngestionWorker:
             # one mid-attempt.
             if isinstance(bind, Engine):
                 self._heartbeat_session_factory = sessionmaker(bind=bind)
+        if self._heartbeat_session_factory is None:
+            # Silence here is the failure mode: every heartbeat and progress write
+            # is skipped while the attempt still publishes, so its lease looks dead
+            # to the reaper for the whole run (#639).
+            logger.warning(
+                "Ingestion worker %s has no separate session; it cannot renew a "
+                "lease or commit progress while an attempt runs",
+                self._worker_id,
+            )
 
     def claim_next(self) -> IngestionJob | None:
         """Commit a lease for the oldest eligible job and return it."""
