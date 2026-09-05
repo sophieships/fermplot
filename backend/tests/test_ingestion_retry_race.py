@@ -10,12 +10,13 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import ingestion as ingestion_endpoint
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
-from app.workers.ingestion import enqueue_reprocess_job
+from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 
 pytestmark = pytest.mark.integration
@@ -244,7 +245,6 @@ def test_a_retry_racing_a_requeue_conflicts_instead_of_failing(
 
         assert conflict.value.status_code == 409
         assert conflict.value.detail["code"] == "ingestion_already_active"
-        # The race path names the active job too, which it did not before (#660).
         assert conflict.value.detail["job_id"] == str(retried_id)
         assert _active_job_ids(engine, source_id) == [retried_id]
     finally:
@@ -299,5 +299,37 @@ def test_a_requeue_racing_a_retry_conflicts_instead_of_failing(
         assert conflict.value.detail["code"] == "ingestion_already_active"
         assert conflict.value.detail["job_id"] == str(requeued["id"])
         assert _active_job_ids(engine, source_id) == [requeued["id"]]
+    finally:
+        engine.dispose()
+
+
+def test_an_unrelated_integrity_error_is_not_reported_as_an_active_sibling(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        workspace_id, _source_id, [job_id, _spare_id] = _seed_source_with_two_terminal_jobs(
+            engine
+        )
+        principal = _technician(workspace_id)
+
+        def raise_unrelated(self, retried_job_id):
+            raise IntegrityError(
+                "INSERT INTO ingestion_jobs ...",
+                {},
+                Exception("violates foreign key constraint"),
+            )
+
+        monkeypatch.setattr(IngestionWorker, "operator_retry", raise_unrelated)
+        with Session(engine) as db:
+            with pytest.raises(IntegrityError):
+                _RETRY(
+                    request=SimpleNamespace(),
+                    job_id=str(job_id),
+                    principal=principal,
+                    db=db,
+                )
     finally:
         engine.dispose()

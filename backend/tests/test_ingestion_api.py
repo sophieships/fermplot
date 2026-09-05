@@ -166,8 +166,8 @@ def test_terminal_failure_exposes_safe_cause_and_authorized_retry():
     assert _safe_error_message(job) == "The retained source file is unavailable."
     assert _retry_allowed(job, principal) is True
 
-    # The registry, not the failure kind: a restored file makes the same generation
-    # ingest, while no operator action makes a malformed file parse.
+    # The registry, not the failure kind: a restored file lets the same generation
+    # ingest, and no operator action lets a malformed file parse.
     job.failure_kind = "permanent"
     assert _retry_allowed(job, principal) is True
 

@@ -309,6 +309,13 @@ def test_upload_pipeline_failure_preserves_durable_file(
         # Never `processing`: a failed attempt that leaves it there shows the
         # uploader a job that never ends (#650).
         assert uploaded_file.status == "failed"
+        # `GET /data/{file_id}` returns this metadata whole, so the cause is built
+        # from the failure code and never from the exception text.
+        ingestion_error = uploaded_file.upload_metadata["ingestion_error"]
+        assert ingestion_error == (
+            "Ingestion could not be completed. Retry later or contact an administrator."
+        )
+        assert "pipeline exploded" not in ingestion_error
 
 
 @pytest.mark.integration
@@ -687,7 +694,7 @@ def test_upload_multiple_files_to_existing_run_create_separate_data_sources(
 def test_malformed_upload_dead_letters_with_its_code_and_a_failed_upload(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """#650/#661: a deterministic parse refusal names itself and is never auto-retried."""
+    """#650, #661."""
     api_key = "test-malformed-upload-key"
     _set_api_key(monkeypatch, api_key)
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
@@ -717,7 +724,46 @@ def test_malformed_upload_dead_letters_with_its_code_and_a_failed_upload(
         uploaded_file = db.get(UploadedFile, payload["file_id"])
         assert uploaded_file.status == "failed"
         assert uploaded_file.upload_metadata["ingestion_error_code"] == "duplicate_timestamp"
-        # Permanent: nothing returned it to the queue for a second attempt.
         job = db.get(IngestionJob, payload["job_id"])
         assert job.terminal_failure is True
         assert job.lease_owner is None
+
+
+@pytest.mark.integration
+def test_a_missing_source_file_surfaces_its_code_through_the_job_resource(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    """#650: the code the rollback used to discard reaches GET /ingestions/{job_id}."""
+    api_key = "test-missing-source-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    response = _post_upload(
+        client,
+        api_key,
+        "vanished.csv",
+        "Time (h),OD 600\n0,0.10\n1,0.25\n",
+    )
+    assert response.status_code == 202, response.text
+    payload = response.json()
+
+    stored = list(tmp_path.rglob("vanished.csv"))
+    assert len(stored) == 1
+    stored[0].unlink()
+
+    with SessionLocal() as db:
+        with pytest.raises(FileNotFoundError):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+    detail = _job_detail(client, api_key, payload["job_id"])
+    assert detail["error_code"] == "source_file_missing"
+    assert detail["current_step"] == "intake"
+    assert detail["safe_error_message"] == "The retained source file is unavailable."
+    assert detail["status"] == "dead_letter"
+
+    with SessionLocal() as db:
+        uploaded_file = db.get(UploadedFile, payload["file_id"])
+        assert uploaded_file.status == "failed"
+        assert uploaded_file.upload_metadata["ingestion_error_code"] == "source_file_missing"
+        assert str(tmp_path) not in uploaded_file.upload_metadata["ingestion_error"]

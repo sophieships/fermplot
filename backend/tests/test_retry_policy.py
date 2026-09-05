@@ -8,6 +8,10 @@ from pathlib import Path
 import pytest
 
 from app.services.audit_snapshots import UNCLASSIFIED_FAILURE_CODE
+from app.services.ingestion_failure_messages import (
+    GENERIC_FAILURE_MESSAGE,
+    safe_failure_message,
+)
 from app.workers.retry_policy import (
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_POLICY,
@@ -18,18 +22,19 @@ from app.workers.retry_policy import (
 
 _APP = Path(__file__).resolve().parents[1] / "app"
 
-# Every module that can put a code on `IngestionJob.error_detail`: the pipeline
-# itself, the parsers it calls, and the worker's own refusals.
+# Every module that can put a code on `IngestionJob.error_detail`.
 _CODE_SOURCES = (
     "core/csv_processor.py",
     "core/duplicate_timestamps.py",
     "core/strict_timestamp.py",
     "services/assay_csv.py",
+    "services/curation/remap_handler.py",
     "services/curation_errors.py",
     "services/ingestion_pipeline.py",
     "services/source_kinds.py",
     "services/unit_resolution.py",
     "workers/ingestion.py",
+    "workers/retry_policy.py",
 )
 
 # Read back off a normalized row's `norm_metadata`, never off a job: a row left
@@ -148,17 +153,41 @@ def test_the_scan_finds_the_codes_the_pipeline_is_known_to_raise():
     declared = _declared_codes()
     assert {
         "assay_csv_invalid",
+        "assay_reprocess_unsupported",
         "assay_unit_incompatible",
+        "attempt_lease_expired",
+        "curation_failed",
         "duplicate_timestamp",
+        "invalid_worker_payload",
         "no_columns_matched_metric_catalog",
         "no_rows_parsed",
         "non_finite_value",
+        "remap_metric_reprocess_failed",
         "source_file_missing",
         "source_interpretation_unsupported",
         "timestamp_format_invalid",
         "unknown_analyte",
         "unknown_unit",
     } <= set(declared)
+
+
+def test_the_registry_declares_no_code_ingestion_cannot_raise():
+    # The unclassified code has no raise site by definition: it is what an
+    # unnamed failure falls back to.
+    assert set(FAILURE_POLICIES) - {UNCLASSIFIED_FAILURE_CODE} == set(_declared_codes())
+
+
+def test_every_failure_code_has_a_safe_user_facing_cause():
+    generic = sorted(
+        code
+        for code in FAILURE_POLICIES
+        if code != UNCLASSIFIED_FAILURE_CODE
+        and safe_failure_message(code, {}) == GENERIC_FAILURE_MESSAGE
+    )
+    assert generic == [], (
+        "these codes fall back to the generic cause; add a sentence to "
+        f"app/services/ingestion_failure_messages.py: {generic}"
+    )
 
 
 @pytest.mark.parametrize(

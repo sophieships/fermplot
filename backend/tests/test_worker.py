@@ -13,6 +13,8 @@ from app.services.attempt_lease import AttemptLease, LeaseLostError
 from app.services.audit_context import AuditContext
 from app.services.curation_errors import CurationValidationError
 from app.workers import ingestion as ingestion_module
+from app.workers import retry_policy as retry_policy_module
+from app.workers.retry_policy import RetryPolicy
 from app.workers.ingestion import (
     IngestionQueueWakeup,
     IngestionWorker,
@@ -288,6 +290,41 @@ def test_a_bug_is_retried_to_the_ceiling_then_exhausted():
     assert job.failure_kind == "exhausted"
     assert job.terminal_failure is True
     assert job.error_detail["code"] == "ingestion_worker_failed"
+
+
+def test_a_tighter_policy_ceiling_dead_letters_before_the_job_ceiling(monkeypatch):
+    db = _FakeDB()
+    job = enqueue_ingestion_job(
+        db,
+        file_path="/tmp/source.csv",
+        data_source_id=str(uuid4()),
+        run_id=str(uuid4()),
+        timezone_name="UTC",
+        actor="upload-user",
+    )
+    monkeypatch.setattr(
+        ingestion_module,
+        "FAILURE_POLICIES",
+        {"ingestion_worker_failed": RetryPolicy(True, True, max_attempts=2)},
+    )
+    monkeypatch.setattr(
+        retry_policy_module,
+        "FAILURE_POLICIES",
+        {"ingestion_worker_failed": RetryPolicy(True, True, max_attempts=2)},
+    )
+    worker = IngestionWorker(db, pipeline_cls=_BuggyPipeline)
+
+    with pytest.raises(KeyError):
+        worker.run_once(actor="worker")
+    assert job.status == "pending"
+
+    with pytest.raises(KeyError):
+        worker.run_once(actor="worker")
+
+    assert job.max_attempts == 5
+    assert job.job_attempt == 2
+    assert job.status == "dead_letter"
+    assert job.failure_kind == "exhausted"
 
 
 def test_worker_records_payload_parse_failure_detail():

@@ -658,7 +658,7 @@ def test_assay_upload_partial_failure_is_atomic(
 def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """#661: the unit catalog, not a new upload, is what makes this generation ingest."""
+    """#661."""
     import inspect
     from types import SimpleNamespace
 

@@ -755,7 +755,6 @@ def test_crash_during_rollback_retries_to_a_dead_letter_with_the_intake_envelope
     assert terminal.error_detail["step"] == "intake"
     assert terminal.error_detail["message"] == "Source file not found"
     assert terminal.error_detail["worker_failure"]["code"] == "source_file_missing"
-    # The envelope is sanitized: the server path the exception carried is not in it.
     assert "file_path" not in terminal.error_detail
     assert str(missing_path) not in str(terminal.error_detail)
     engine = create_engine(guarded_database.database_url)
