@@ -372,11 +372,16 @@ class RunDataDuplicateTime(BaseModel):
 
 
 class RunDataUnresolvedUnit(BaseModel):
-    """One column whose supplied unit symbol resolved to nothing, and its row count."""
+    """One column whose unit the pipeline could not use, why, and its row count.
+
+    ``reason`` defaults to ``unresolved`` for job summaries recorded before the
+    incompatible state existed.
+    """
 
     column_name: str
     unit_symbol: Optional[str] = None
     row_count: int = Field(gt=0)
+    reason: Literal["unresolved", "incompatible"] = "unresolved"
 
 
 class RunDataWarning(BaseModel):

@@ -45,6 +45,13 @@ from app.services.source_kinds import AssayReprocessUnsupportedError, is_assay_s
 
 logger = logging.getLogger(__name__)
 
+# One sentence per reason a normalized row was left uncurated, keyed by the `reason` the
+# normalize step records (`UNIT_NOTICE_REASONS`).
+_UNIT_NOTICE_SENTENCES = {
+    "unresolved": "their unit symbol matched no unit",
+    "incompatible": "their unit is not on the metric's dimension",
+}
+
 DEFAULT_LEASE_SECONDS = 60
 MAX_BACKOFF_SECONDS = 300
 INGESTION_NOTIFY_CHANNEL = "fermplot_ingestion_jobs"
@@ -748,12 +755,18 @@ class IngestionWorker:
                 f"Left {len(unresolved)} columns unresolved for mapping review"
             )
         unresolved_units = normalize.get("unresolved_units")
-        if isinstance(unresolved_units, dict) and unresolved_units.get("row_count"):
-            columns = unresolved_units.get("columns") or []
-            warnings.append(
-                f"Left {unresolved_units['row_count']} rows in {len(columns)} columns "
-                "uncurated: their unit symbol matched no unit"
-            )
+        if isinstance(unresolved_units, dict):
+            for reason, sentence in _UNIT_NOTICE_SENTENCES.items():
+                columns = [
+                    column
+                    for column in unresolved_units.get("columns") or []
+                    if column.get("reason", "unresolved") == reason
+                ]
+                rows = sum(column.get("row_count") or 0 for column in columns)
+                if rows:
+                    warnings.append(
+                        f"Left {rows} rows in {len(columns)} columns uncurated: {sentence}"
+                    )
         replay = (
             details.get("curation_replay")
             if isinstance(details.get("curation_replay"), dict)

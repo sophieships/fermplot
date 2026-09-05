@@ -390,7 +390,12 @@ describe('DataTab panel footnotes', () => {
             message: '2 rows in 1 columns report a unit symbol that matches no unit',
             count: 2,
             detail: [
-              { column_name: 'Glucose (grams/L)', unit_symbol: 'grams/L', row_count: 2 },
+              {
+                column_name: 'Glucose (grams/L)',
+                unit_symbol: 'grams/L',
+                row_count: 2,
+                reason: 'unresolved',
+              },
             ],
           },
         ],

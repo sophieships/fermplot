@@ -20,6 +20,15 @@ function unresolvedColumns(warnings: readonly RunDataWarning[]): RunDataUnresolv
     .filter((entry): entry is RunDataUnresolvedUnit => 'column_name' in entry);
 }
 
+const COLUMN_SENTENCE: Record<RunDataUnresolvedUnit['reason'], string> = {
+  unresolved:
+    'These columns report a unit symbol that matches no unit, so their readings are kept out of the plot with the reported symbol intact',
+  incompatible:
+    'These columns report a unit from a different dimension than the metric measures, so their readings are kept out of the plot in the unit they reported',
+};
+
+const COLUMN_ORDER: readonly RunDataUnresolvedUnit['reason'][] = ['unresolved', 'incompatible'];
+
 function columnLabel(column: RunDataUnresolvedUnit): string {
   const symbol = formatUnitSymbol(column.unit_symbol);
   const suffix = symbol ? ` (${symbol})` : '';
@@ -52,13 +61,15 @@ export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutio
   return (
     <Alert variant="warning" className="px-3 py-2" data-testid="unit-resolution-notice">
       <AlertDescription className="block">
-        {columns.length > 0 && (
-          <span className="block">
-            These columns report a unit symbol that matches no unit, so their readings are
-            kept out of the plot with the reported symbol intact:{' '}
-            {columns.map(columnLabel).join('; ')}.
-          </span>
-        )}
+        {COLUMN_ORDER.map((reason) => {
+          const group = columns.filter((column) => column.reason === reason);
+          if (group.length === 0) return null;
+          return (
+            <span className="block" key={reason}>
+              {COLUMN_SENTENCE[reason]}: {group.map(columnLabel).join('; ')}.
+            </span>
+          );
+        })}
         {EXCLUSION_ORDER.map((reason) => {
           const group = excludedAssays.filter((exclusion) => exclusion.reason === reason);
           if (group.length === 0) return null;

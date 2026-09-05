@@ -56,7 +56,7 @@ depends_on = None
 
 logger = logging.getLogger("alembic.runtime.migration")
 
-_STATES = ("absent", "absent_default", "resolved", "explicit_unresolved")
+_STATES = ("absent", "absent_default", "resolved", "explicit_unresolved", "incompatible")
 _ALIAS_SEED = (
     ("°C", "C"),
     ("degC", "C"),

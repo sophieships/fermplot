@@ -22,6 +22,16 @@ from app.services.unit_conversion import normalize_value, units_share_dimension
 logger = logging.getLogger(__name__)
 
 ASSAY_UNIT_INCOMPATIBLE_CODE = "assay_unit_incompatible"
+UNIT_INCOMPATIBLE_CODE = "unit_incompatible"
+
+# The two states a normalized row can hold that keep it out of the curated measurements,
+# each with the reason the reader is told. Curation and the reader-facing notice read one
+# definition, so a state can never be uncurated and silent.
+UNIT_NOTICE_REASONS: dict[str, str] = {
+    UnitResolutionState.EXPLICIT_UNRESOLVED.value: "unresolved",
+    UnitResolutionState.INCOMPATIBLE.value: "incompatible",
+}
+UNCURATABLE_UNIT_STATES = tuple(UNIT_NOTICE_REASONS)
 
 MICRO_SIGN = "µ"
 GREEK_SMALL_LETTER_MU = "μ"
@@ -69,18 +79,20 @@ class UnitResolution:
     """One symbol's resolution outcome, the unit it named, and the text as supplied.
 
     Raises:
-        ValueError: the state and the unit disagree, or the state is the ingestion
-            policy's ``ABSENT_DEFAULT``, which resolution never produces.
+        ValueError: the state and the unit disagree, or the state is one of the
+            ingestion policy's, which resolution never produces.
     """
 
     state: UnitResolutionState
     unit: Unit | None
     supplied_symbol: str | None
 
+    _POLICY_STATES = (UnitResolutionState.ABSENT_DEFAULT, UnitResolutionState.INCOMPATIBLE)
+
     def __post_init__(self) -> None:
         """Refuse a state and unit that contradict each other."""
-        if self.state is UnitResolutionState.ABSENT_DEFAULT:
-            raise ValueError("ABSENT_DEFAULT is an ingestion policy state, not a resolution")
+        if self.state in self._POLICY_STATES:
+            raise ValueError(f"{self.state} is an ingestion policy state, not a resolution")
         if (self.state is UnitResolutionState.RESOLVED) != (self.unit is not None):
             raise ValueError("a unit is carried by exactly the RESOLVED state")
 

@@ -29,7 +29,14 @@ describe('UnitResolutionNotice', () => {
             code: 'unit_unresolved',
             message: '3 rows in 1 columns report a unit symbol that matches no unit',
             count: 3,
-            detail: [{ column_name: 'Glucose (grams/L)', unit_symbol: 'grams/L', row_count: 3 }],
+            detail: [
+              {
+                column_name: 'Glucose (grams/L)',
+                unit_symbol: 'grams/L',
+                row_count: 3,
+                reason: 'unresolved',
+              },
+            ],
           },
         ]}
         excludedAssays={[]}
@@ -39,6 +46,40 @@ describe('UnitResolutionNotice', () => {
     const notice = screen.getByTestId('unit-resolution-notice');
     expect(notice).toHaveTextContent('Glucose (grams/L)');
     expect(notice).toHaveTextContent('3 rows');
+  });
+
+  it('separates a column on another dimension from one that matched no unit', () => {
+    render(
+      <UnitResolutionNotice
+        warnings={[
+          {
+            code: 'unit_unresolved',
+            message: '4 rows in 2 columns report a unit the pipeline could not use',
+            count: 4,
+            detail: [
+              {
+                column_name: 'Glucose (grams/L)',
+                unit_symbol: 'grams/L',
+                row_count: 3,
+                reason: 'unresolved',
+              },
+              {
+                column_name: 'Glucose (RPM)',
+                unit_symbol: 'RPM',
+                row_count: 1,
+                reason: 'incompatible',
+              },
+            ],
+          },
+        ]}
+        excludedAssays={[]}
+      />
+    );
+
+    const notice = screen.getByTestId('unit-resolution-notice');
+    expect(notice).toHaveTextContent('matches no unit');
+    expect(notice).toHaveTextContent('different dimension');
+    expect(notice).toHaveTextContent('Glucose (RPM) (RPM): 1 rows');
   });
 
   it('counts the assay results excluded from the overlay and names their units', () => {

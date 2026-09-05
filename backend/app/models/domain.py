@@ -81,15 +81,18 @@ class UnitResolutionState(StrEnum):
     """Persisted outcome of resolving one supplied unit symbol.
 
     ``ABSENT``, ``RESOLVED`` and ``EXPLICIT_UNRESOLVED`` are the three outcomes the
-    resolution service returns. ``ABSENT_DEFAULT`` is the ingestion policy's record
-    that a metric default was adopted because the source supplied no unit
-    (``docs/contracts/metric-identity.md``, "Unit resolution amendment (2026-08-30)").
+    resolution service returns. ``ABSENT_DEFAULT`` and ``INCOMPATIBLE`` are the
+    ingestion policy's records of what was done with a resolution: a metric default was
+    adopted because the source supplied no unit, and a resolved unit shares no base-unit
+    root with the metric's canonical unit (``docs/contracts/metric-identity.md``, "Unit
+    resolution amendment (2026-08-30)" and its 2026-09-04 delivery amendment).
     """
 
     ABSENT = "absent"
     ABSENT_DEFAULT = "absent_default"
     RESOLVED = "resolved"
     EXPLICIT_UNRESOLVED = "explicit_unresolved"
+    INCOMPATIBLE = "incompatible"
 
 
 UNIT_RESOLUTION_STATES = tuple(state.value for state in UnitResolutionState)

@@ -489,6 +489,7 @@ export const RunDataUnresolvedUnitSchema = z.object({
   column_name: z.string().min(1),
   unit_symbol: z.string().nullable().optional(),
   row_count: z.number().int().positive(),
+  reason: z.enum(['unresolved', 'incompatible']).default('unresolved'),
 });
 
 /** Mirrors `RunDataWarning` (`backend/app/schemas/runs.py`). */

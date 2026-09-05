@@ -69,6 +69,9 @@ from app.services.unit_conversion import (
     units_share_dimension,
 )
 from app.services.unit_resolution import (
+    UNCURATABLE_UNIT_STATES,
+    UNIT_INCOMPATIBLE_CODE,
+    UNIT_NOTICE_REASONS,
     AssayUnitIncompatibleError,
     UnitResolver,
     load_unit_resolver,
@@ -671,6 +674,53 @@ class IngestionPipeline:
             },
         )
 
+    def _incompatible_normalized_row(
+        self,
+        raw: MeasurementRaw,
+        mapping: MetricMapping,
+        measurement_type: MeasurementType,
+        source_unit: Unit,
+        target_unit: Unit,
+    ) -> MeasurementNormalized:
+        """Build the normalized row for a resolved unit outside the metric's dimension.
+
+        The value stays in the unit the source reported, because there is no conversion
+        into the metric's canonical unit to make. The curate step keeps the row out of
+        the canonical measurements: a reading on another dimension is not the metric.
+        """
+        return MeasurementNormalized(
+            id=uuid4(),
+            raw_measurement_id=raw.id,
+            job_id=raw.job_id,
+            data_source_id=raw.data_source_id,
+            measurement_type_id=mapping.measurement_type_id,
+            measurement_type_version=measurement_type.current_version,
+            metric_mapping_id=mapping.id,
+            time_hours=raw.time_hours,
+            ts_utc=raw.ts_utc,
+            ts_raw=raw.time_raw,
+            time_source="export",
+            timezone=(raw.raw_metadata or {}).get("timestamp_timezone")
+            if raw.ts_utc is not None
+            else None,
+            unit_id=source_unit.id,
+            unit_resolution=UnitResolutionState.INCOMPATIBLE.value,
+            original_unit_id=source_unit.id,
+            value_numeric=raw.value_numeric,
+            original_value=raw.value_numeric,
+            quality="suspect",
+            norm_metadata={
+                "unit_normalized": False,
+                "code": UNIT_INCOMPATIBLE_CODE,
+                "unit_normalization_error": (
+                    f"unit {source_unit.symbol!r} shares no dimension with "
+                    f"{target_unit.symbol!r}"
+                ),
+                "source_unit_symbol": source_unit.symbol,
+                "target_unit_symbol": target_unit.symbol,
+            },
+        )
+
     def _normalize_raw_measurement(
         self,
         raw: MeasurementRaw,
@@ -702,6 +752,17 @@ class IngestionPipeline:
             source_unit,
             resolver,
         )
+        # Before any conversion, never converted and then flagged: a unit of another
+        # dimension is not this metric's reading at all.
+        if (
+            source_unit is not None
+            and target_unit is not None
+            and source_unit.id != target_unit.id
+            and not units_share_dimension(source_unit, target_unit)
+        ):
+            return self._incompatible_normalized_row(
+                raw, mapping, measurement_type, source_unit, target_unit
+            )
         normalized_value = raw.value_numeric
         normalized_unit_id = target_unit.id if target_unit is not None else mapping.unit_id
         norm_metadata: dict[str, Any] | None = resolve_error
@@ -1050,7 +1111,7 @@ class IngestionPipeline:
         normalized_batch = []
         rows_skipped = 0
         rows_normalization_failed = 0
-        unresolved_unit_rows: Counter[str] = Counter()
+        unusable_unit_rows: Counter[tuple[str, str]] = Counter()
         first_row_at_instant: dict[tuple[UUID, datetime], MeasurementRaw] = {}
         for raw in raw_rows:
             mapping = mapping_cache.get(raw.column_name)
@@ -1085,8 +1146,9 @@ class IngestionPipeline:
             )
             if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
                 rows_normalization_failed += 1
-            if norm_row.unit_resolution == UnitResolutionState.EXPLICIT_UNRESOLVED.value:
-                unresolved_unit_rows[raw.column_name] += 1
+            reason = UNIT_NOTICE_REASONS.get(norm_row.unit_resolution)
+            if reason is not None:
+                unusable_unit_rows[(raw.column_name, reason)] += 1
             normalized_batch.append(norm_row)
 
         norm_count = len(normalized_batch)
@@ -1131,17 +1193,20 @@ class IngestionPipeline:
                 "rows_skipped": rows_skipped,
                 "rows_normalization_failed": rows_normalization_failed,
                 "resolution_status": resolution_status,
-                # Read back by GET /runs/{id}/data and GET /ingestions/{job_id}: an
-                # unresolved unit is a resolution failure the scientist has to see.
+                # Read back by GET /runs/{id}/data and GET /ingestions/{job_id}: a unit
+                # the pipeline could not use is a failure the scientist has to see.
                 "unresolved_units": {
-                    "row_count": sum(unresolved_unit_rows.values()),
+                    "row_count": sum(unusable_unit_rows.values()),
                     "columns": [
                         {
                             "column_name": column_name,
                             "unit_symbol": mapping_cache[column_name].unit_symbol_raw,
                             "row_count": row_count,
+                            "reason": reason,
                         }
-                        for column_name, row_count in sorted(unresolved_unit_rows.items())
+                        for (column_name, reason), row_count in sorted(
+                            unusable_unit_rows.items()
+                        )
                     ],
                 },
             },
@@ -1315,14 +1380,14 @@ class IngestionPipeline:
         data_source = self._db.get(DataSource, data_source_id)
         file_id = data_source.uploaded_file_id if data_source else None
 
-        # An explicitly unresolved unit never enters a canonical plot row
-        # (docs/contracts/metric-identity.md, "Unit resolution amendment (2026-08-30)").
+        # A unit that did not resolve, and a unit on another dimension, never enter a
+        # canonical plot row (docs/contracts/metric-identity.md, "Unit resolution
+        # amendment (2026-08-30)").
         norm_rows: list[MeasurementNormalized] = (
             self._db.query(MeasurementNormalized)
             .filter(
                 MeasurementNormalized.job_id == job.id,
-                MeasurementNormalized.unit_resolution
-                != UnitResolutionState.EXPLICIT_UNRESOLVED.value,
+                MeasurementNormalized.unit_resolution.notin_(UNCURATABLE_UNIT_STATES),
             )
             .all()
         )

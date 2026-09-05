@@ -50,7 +50,12 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
     assert detail["step_details"]["normalize"]["unresolved_units"] == {
         "row_count": 2,
         "columns": [
-            {"column_name": "Glucose (grams/L)", "unit_symbol": "grams/L", "row_count": 2}
+            {
+                "column_name": "Glucose (grams/L)",
+                "unit_symbol": "grams/L",
+                "row_count": 2,
+                "reason": "unresolved",
+            }
         ],
     }
     assert any("unit symbol matched no unit" in w for w in detail["result"]["warnings"])
@@ -62,7 +67,12 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
     warning = next(w for w in data["warnings"] if w["code"] == "unit_unresolved")
     assert warning["count"] == 2
     assert warning["detail"] == [
-        {"column_name": "Glucose (grams/L)", "unit_symbol": "grams/L", "row_count": 2}
+        {
+            "column_name": "Glucose (grams/L)",
+            "unit_symbol": "grams/L",
+            "row_count": 2,
+            "reason": "unresolved",
+        }
     ]
 
 @pytest.mark.integration
@@ -149,7 +159,7 @@ def test_an_absent_unit_records_the_default_it_adopted(ingest_env, client):
 @pytest.mark.integration
 def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client):
     run_id = create_run("incompatible-unit-run")
-    ingest(
+    detail = ingest(
         client,
         ingest_env,
         "incompatible.csv",
@@ -161,13 +171,42 @@ def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client
     assert mapping.unit_resolution == "resolved"
 
     row = normalized_rows(run_id, "Glucose (RPM)")[0]
-    assert row.unit_resolution == "resolved"
+    assert row.unit_resolution == "incompatible"
     assert row.value_numeric == 150.0
     assert row.unit_id == mapping.unit_id
     assert row.original_unit_id == mapping.unit_id
     assert row.quality == "suspect"
     assert row.norm_metadata["unit_normalized"] is False
+    assert row.norm_metadata["code"] == "unit_incompatible"
     assert "conversion_rule" not in row.norm_metadata
+
+    assert "glucose" not in curated_codes(run_id)
+    assert detail["step_details"]["normalize"]["unresolved_units"] == {
+        "row_count": 1,
+        "columns": [
+            {
+                "column_name": "Glucose (RPM)",
+                "unit_symbol": "RPM",
+                "row_count": 1,
+                "reason": "incompatible",
+            }
+        ],
+    }
+    assert any("not on the metric's dimension" in w for w in detail["result"]["warnings"])
+
+    data = client.get(
+        f"/api/runs/{run_id}/data",
+        headers={"X-Api-Key": ingest_env},
+    ).json()
+    warning = next(w for w in data["warnings"] if w["code"] == "unit_unresolved")
+    assert warning["detail"] == [
+        {
+            "column_name": "Glucose (RPM)",
+            "unit_symbol": "RPM",
+            "row_count": 1,
+            "reason": "incompatible",
+        }
+    ]
 
 @pytest.mark.integration
 def test_a_converted_row_records_the_rule_that_converted_it(ingest_env, client):
