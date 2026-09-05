@@ -99,6 +99,7 @@ def record_experiment_change(
     after: dict,
     *,
     change_id: UUID | None = None,
+    reason: str | None = None,
 ) -> None:
     """Stage bounded immutable evidence and its required compact audit event."""
     payload = {
@@ -108,6 +109,8 @@ def record_experiment_change(
         "record_revision": str(experiment.record_revision),
         "context_revision": str(experiment.context_revision),
     }
+    if reason is not None:
+        payload["reason"] = reason
     digest = hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
     ).hexdigest()
@@ -150,6 +153,7 @@ def record_experiment_change(
             workspace_id=context.workspace_id,
             experiment_id=experiment.id,
             operation=context.request.operation,
+            reason=reason,
             actor_name=context.audit.actor_name,
             actor_principal_id=context.actor.id,
             request_id=context.audit.request_id,

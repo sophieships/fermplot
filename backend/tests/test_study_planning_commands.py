@@ -997,3 +997,218 @@ def test_design_references_precede_permission_and_validation_is_bounded(planning
         headers={"Content-Type": "application/json"},
     )
     assert oversized.status_code == 413
+
+
+def _execution_rows(engine, *, statuses=("completed",), experiment_id=None):
+    from app.models.domain import Run, RunEvent
+
+    identifiers = [uuid4() for _ in statuses]
+    with Session(engine) as db:
+        db.add_all(
+            [
+                Run(
+                    id=identifier,
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    experiment_id=experiment_id,
+                    name=f"Execution {index}",
+                    status=status,
+                    data_revision=7,
+                )
+                for index, (identifier, status) in enumerate(
+                    zip(identifiers, statuses, strict=True)
+                )
+            ]
+        )
+        db.flush()
+        db.add(
+            RunEvent(
+                run_id=identifiers[0],
+                event_type="harvest",
+                event_ts_utc=datetime(2026, 9, 1, tzinfo=timezone.utc),
+            )
+        )
+        db.commit()
+    return [str(identifier) for identifier in identifiers]
+
+
+def _binding_command(client, experiment_id, body, *, key=None, etag=None):
+    if etag is None:
+        etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    return client.post(
+        f"/api/experiments/{experiment_id}/runs",
+        json=body,
+        headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag},
+    )
+
+
+def _unassign_command(client, experiment_id, run_id, *, reason="Wrong execution"):
+    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    return client.post(
+        f"/api/experiments/{experiment_id}/runs/{run_id}/unassign",
+        json={"reason": reason},
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
+    )
+
+
+def test_binding_activation_replay_unassign_and_rebind_preserve_execution_and_plan(planning):
+    from app.models.domain import (
+        ConditionAssignment,
+        ExperimentDesignUnit,
+        ExperimentUnitBinding,
+        Run,
+        RunEvent,
+    )
+
+    client, engine, _ = planning
+    experiment_id, factors, units = _design_seed(client)
+    runs = _execution_rows(engine, statuses=("completed", "completed", "completed"))
+    condition = _design_edit(
+        client,
+        experiment_id,
+        "conditions",
+        {
+            "assignments": [
+                {
+                    "unit_id": units[0]["id"],
+                    "factor_id": factors[0]["id"],
+                    "kind": "planned",
+                    "value_numeric": "7.2",
+                }
+            ]
+        },
+    )
+    assert condition.status_code == 200
+    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    body = {"bindings": [{"run_id": runs[0], "unit_id": units[0]["id"]}]}
+    bound = _binding_command(client, experiment_id, body, key="binding-first-01", etag=etag)
+    assert bound.status_code == 200, bound.text
+    detail = client.get(f"/api/experiments/{experiment_id}").json()
+    assert detail["status"] == "active"
+    assert detail["bound_unit_count"] == 1
+    assert detail["record_revision"] == detail["context_revision"] == "5"
+    replay = _binding_command(client, experiment_id, body, key="binding-first-01", etag=etag)
+    assert replay.json() == bound.json()
+    assert replay.headers["Command-Replayed"] == "true"
+    noop = _binding_command(client, experiment_id, body)
+    assert noop.json()["result"] == bound.json()["result"]
+    inline = _binding_command(
+        client,
+        experiment_id,
+        {
+            "bindings": [
+                {"run_id": runs[1], "unit": {"label": "New slot", "sample_role": "treatment"}}
+            ]
+        },
+    )
+    assert inline.status_code == 200, inline.text
+    unassigned = _unassign_command(
+        client, experiment_id, runs[0], reason="Culture belongs elsewhere"
+    )
+    assert unassigned.status_code == 200, unassigned.text
+    repeated = _unassign_command(client, experiment_id, runs[0])
+    assert repeated.json()["result"] == unassigned.json()["result"]
+    rebound = _binding_command(
+        client, experiment_id, {"bindings": [{"run_id": runs[2], "unit_id": units[0]["id"]}]}
+    )
+    assert rebound.status_code == 200, rebound.text
+    with Session(engine) as db:
+        execution = db.get(Run, runs[0])
+        assert execution.experiment_id is None
+        assert execution.data_revision == 7
+        assert db.query(RunEvent).filter(RunEvent.run_id == execution.id).count() == 1
+        unit = db.get(ExperimentDesignUnit, units[0]["id"])
+        assert str(unit.current_run_id) == runs[2]
+        assert (unit.sample_role, unit.label, unit.placement) == ("control", "Control", "A1")
+        assert (
+            db.query(ConditionAssignment).filter(ConditionAssignment.unit_id == unit.id).count()
+            == 1
+        )
+        intervals = db.query(ExperimentUnitBinding).order_by(ExperimentUnitBinding.created_at).all()
+        assert len(intervals) == 3
+        closed = next(row for row in intervals if str(row.run_id) == runs[0])
+        assert closed.bound_change_id is not None and closed.unbound_change_id is not None
+        assert closed.unbound_at >= closed.bound_at
+        change = db.get(ExperimentChange, closed.unbound_change_id)
+        assert change.reason == "Culture belongs elsewhere"
+        assert db.query(Run).filter(Run.data_revision != 7).count() == 0
+
+
+def test_binding_batch_conflicts_roll_back_and_hide_wrong_parent_units(planning):
+    from app.models.domain import Run
+
+    client, engine, _ = planning
+    experiment_id, _, units = _design_seed(client)
+    other = _create(client, key="another-study-01").json()["result"]["id"]
+    free_run = _execution_rows(engine)[0]
+    owned_run = _execution_rows(engine, experiment_id=other)[0]
+    counts = _counts(engine)
+    refused = _binding_command(
+        client,
+        experiment_id,
+        {
+            "bindings": [
+                {"run_id": free_run, "unit_id": units[0]["id"]},
+                {"run_id": owned_run, "unit_id": units[1]["id"]},
+            ]
+        },
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "run_home_conflict"
+    assert _counts(engine) == counts
+    with Session(engine) as db:
+        assert db.get(Run, free_run).experiment_id is None
+        assert str(db.get(Run, owned_run).experiment_id) == other
+    hidden = _binding_command(
+        client, other, {"bindings": [{"run_id": free_run, "unit_id": units[0]["id"]}]}
+    )
+    assert hidden.status_code == 404
+    assert _counts(engine) == counts
+
+
+def test_binding_running_and_archived_execution_rules_preserve_historical_noops(planning):
+    from app.models.domain import Run
+
+    client, engine, _ = planning
+    experiment_id, _, units = _design_seed(client)
+    running, archived = _execution_rows(engine, statuses=("running", "archived"))
+    refused = _binding_command(
+        client, experiment_id, {"bindings": [{"run_id": archived, "unit_id": units[1]["id"]}]}
+    )
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "run_archived"
+    body = {"bindings": [{"run_id": running, "unit_id": units[0]["id"]}]}
+    bound = _binding_command(client, experiment_id, body)
+    assert bound.status_code == 200, bound.text
+    assert _unassign_command(client, experiment_id, running).status_code == 409
+    with Session(engine) as db:
+        db.get(Run, running).status = "archived"
+        db.commit()
+    noop = _binding_command(client, experiment_id, body)
+    assert noop.status_code == 200
+    assert noop.json()["result"] == bound.json()["result"]
+    assert _unassign_command(client, experiment_id, running).status_code == 409
+
+
+def test_binding_replay_rechecks_live_role_and_foreign_run_visibility(planning):
+    client, engine, _ = planning
+    experiment_id, _, units = _design_seed(client)
+    run_id = _execution_rows(engine)[0]
+    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    body = {"bindings": [{"run_id": run_id, "unit_id": units[0]["id"]}]}
+    assert (
+        _binding_command(client, experiment_id, body, key="binding-role-01", etag=etag).status_code
+        == 200
+    )
+    with Session(engine) as db:
+        db.get(
+            WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
+        ).role_id = db.query(Role.id).filter(Role.name == "viewer").scalar()
+        db.commit()
+    assert (
+        _binding_command(client, experiment_id, body, key="binding-role-01", etag=etag).status_code
+        == 403
+    )
+    hidden = _binding_command(
+        client, experiment_id, {"bindings": [{"run_id": str(uuid4()), "unit_id": units[0]["id"]}]}
+    )
+    assert hidden.status_code == 404

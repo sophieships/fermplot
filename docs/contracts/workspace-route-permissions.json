@@ -107,5 +107,7 @@
   "GET /api/experiments/{experiment_id}/conditions": "workspace_viewer",
   "PUT /api/experiments/{experiment_id}/factors": "workspace_scientist",
   "PUT /api/experiments/{experiment_id}/design-units": "workspace_scientist",
-  "PUT /api/experiments/{experiment_id}/conditions": "workspace_scientist"
+  "PUT /api/experiments/{experiment_id}/conditions": "workspace_scientist",
+  "POST /api/experiments/{experiment_id}/runs": "workspace_scientist",
+  "POST /api/experiments/{experiment_id}/runs/{run_id}/unassign": "workspace_scientist"
 }

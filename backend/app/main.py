@@ -27,6 +27,7 @@ from app.api.endpoints import (
     docs,
     experiments,
     experiment_design,
+    experiment_membership,
     ingestion,
     metric_mappings,
     metrics,
@@ -236,6 +237,7 @@ app.include_router(curation.router, prefix="/api", tags=["curation"])
 app.include_router(data.router, prefix="/api", tags=["data"])
 app.include_router(experiments.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_design.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_membership.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(samples.router, prefix="/api", tags=["samples"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])

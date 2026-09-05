@@ -57,7 +57,7 @@ class DesignRoute(APIRoute):
         handler = super().get_route_handler()
 
         async def bounded_handler(request: Request):
-            if request.method == "PUT":
+            if request.method in {"PUT", "POST"}:
                 chunks = []
                 size = 0
                 async for chunk in request.stream():

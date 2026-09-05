@@ -126,6 +126,14 @@ def test_populated_planning_upgrade_preserves_identity_and_unknown_science(guard
             )
         head = _alembic(target, "upgrade", "head")
         assert head.returncode == 0, head.stderr
+        with engine.connect() as connection:
+            retained = connection.execute(
+                text(
+                    "SELECT run_id, bound_at, bound_change_id FROM experiment_unit_bindings ORDER BY run_id"
+                )
+            ).all()
+            assert [row.run_id for row in retained] == runs
+            assert all(row.bound_at is row.bound_change_id is None for row in retained)
         checked = _alembic(target, "check")
         assert checked.returncode == 0, checked.stdout + checked.stderr
     finally:
@@ -278,7 +286,21 @@ def test_run_home_and_binding_are_serialized_from_both_sides(design, first_write
     engine, ids = design
     run_move = text("UPDATE runs SET experiment_id = :other_experiment WHERE id = :run")
     unit_bind = text("UPDATE experiment_design_units SET current_run_id = :run WHERE id = :unit")
-    first, second = (run_move, unit_bind) if first_writer == "run" else (unit_bind, run_move)
+
+    def move(db):
+        db.execute(run_move, ids)
+
+    def bind(db):
+        db.execute(unit_bind, ids)
+        db.execute(
+            text("""
+            INSERT INTO experiment_unit_bindings (workspace_id, experiment_id, unit_id, run_id)
+            VALUES (:workspace, :experiment, :unit, :run)
+        """),
+            ids,
+        )
+
+    first, second = (move, bind) if first_writer == "run" else (bind, move)
     steps = [
         SessionStep("first", "write"),
         SessionStep("second", "blocked"),
@@ -288,11 +310,11 @@ def test_run_home_and_binding_are_serialized_from_both_sides(design, first_write
     with PostgresSessionBarrier(
         engine, session_names=["first", "second"], steps=steps, timeout_seconds=0.15
     ) as barrier:
-        barrier.step("first", "write", lambda db: db.execute(first, ids))
+        barrier.step("first", "write", first)
 
         def blocked(db):
             with pytest.raises(DBAPIError) as caught:
-                db.execute(second, ids)
+                second(db)
             assert caught.value.orig.sqlstate in {"55P03", "57014"}
             db.rollback()
 
@@ -301,7 +323,7 @@ def test_run_home_and_binding_are_serialized_from_both_sides(design, first_write
 
         def contradiction(db):
             with pytest.raises(IntegrityError) as caught:
-                db.execute(second, ids)
+                second(db)
             assert caught.value.orig.sqlstate == "23514"
             db.rollback()
 
@@ -348,3 +370,93 @@ def test_condition_numeric_storage_preserves_precision_without_rounding(design, 
             with pytest.raises(IntegrityError):
                 db.commit()
             db.rollback()
+
+
+@pytest.mark.parametrize("mutation", ["pointer_only", "interval_only", "clear_only", "close_only"])
+def test_binding_correspondence_rejects_partial_publication(design, mutation):
+    engine, ids = design
+    pointer = text("UPDATE experiment_design_units SET current_run_id = :run WHERE id = :unit")
+    interval = text("""
+        INSERT INTO experiment_unit_bindings (workspace_id, experiment_id, unit_id, run_id)
+        VALUES (:workspace, :experiment, :unit, :run)
+    """)
+    if mutation in {"clear_only", "close_only"}:
+        with engine.begin() as connection:
+            connection.execute(pointer, ids)
+            connection.execute(interval, ids)
+    with pytest.raises(IntegrityError) as caught:
+        with engine.begin() as connection:
+            if mutation == "pointer_only":
+                connection.execute(pointer, ids)
+            elif mutation == "interval_only":
+                connection.execute(interval, ids)
+            elif mutation == "clear_only":
+                connection.execute(
+                    text(
+                        "UPDATE experiment_design_units SET current_run_id = NULL WHERE id = :unit"
+                    ),
+                    ids,
+                )
+            else:
+                connection.execute(
+                    text("""
+                    UPDATE experiment_unit_bindings SET unbound_at = CURRENT_TIMESTAMP,
+                        unbound_change_id = :change WHERE unit_id = :unit
+                """),
+                    ids,
+                )
+    assert caught.value.orig.sqlstate == "23514"
+
+
+def test_two_units_cannot_publish_the_same_execution_binding(design):
+    engine, ids = design
+    other_unit = uuid4()
+    with engine.begin() as connection:
+        connection.execute(
+            text("""
+            INSERT INTO experiment_design_units (id, workspace_id, experiment_id, position)
+            VALUES (:id, :workspace, :experiment, 2)
+        """),
+            {**ids, "id": other_unit},
+        )
+    steps = [
+        SessionStep("first", "bind"),
+        SessionStep("second", "blocked"),
+        SessionStep("first", "commit"),
+        SessionStep("second", "conflict"),
+    ]
+    with PostgresSessionBarrier(
+        engine, session_names=["first", "second"], steps=steps, timeout_seconds=0.15
+    ) as barrier:
+
+        def bind(db, unit_id):
+            db.execute(
+                text("UPDATE experiment_design_units SET current_run_id = :run WHERE id = :target"),
+                {**ids, "target": unit_id},
+            )
+            db.execute(
+                text("""
+                INSERT INTO experiment_unit_bindings (workspace_id, experiment_id, unit_id, run_id)
+                VALUES (:workspace, :experiment, :target, :run)
+            """),
+                {**ids, "target": unit_id},
+            )
+
+        barrier.step("first", "bind", lambda db: bind(db, ids["unit"]))
+
+        def blocked(db):
+            with pytest.raises(DBAPIError) as caught:
+                bind(db, other_unit)
+            assert caught.value.orig.sqlstate in {"55P03", "57014"}
+            db.rollback()
+
+        barrier.step("second", "blocked", blocked)
+        barrier.step("first", "commit", lambda db: db.commit())
+
+        def conflict(db):
+            with pytest.raises(IntegrityError) as caught:
+                bind(db, other_unit)
+            assert caught.value.orig.sqlstate == "23505"
+            db.rollback()
+
+        barrier.step("second", "conflict", conflict)

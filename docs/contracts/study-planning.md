@@ -1,8 +1,8 @@
 # Study planning command foundations
 
 Decision: 2026-09-05. This contract covers planned experiment creation, metadata
-editing, detail/list reads and authored activity. Unit/factor/condition/binding
-commands and lifecycle/reference/response features are subsequent increments.
+and design authoring, execution binding, detail/list reads and authored activity.
+Lifecycle, reference and response features are subsequent increments.
 
 New authoring requires a scientist in the selected workspace. Create accepts an
 explicit known experiment type and starts planned, with both revisions at one.
@@ -63,8 +63,10 @@ Existing home runs receive one unclassified unit in created-at/UUID order, inclu
 archived runs. Backfilled binding time and authored change are null; migration does
 not invent role, condition, replication, ownership or scientific time.
 
-The implemented routes are GET/POST /api/experiments, GET/PATCH
-/api/experiments/{experiment_id}, and GET /api/experiments/{experiment_id}/activity.
+The implemented routes include GET/POST /api/experiments, GET/PATCH
+/api/experiments/{experiment_id}, GET /api/experiments/{experiment_id}/activity, the
+scoped discovery and design GET/PUT routes, and the execution membership POST routes
+described below.
 Reads preserve the existing list envelope and detail fields, add bounded counts and
 resolved references, and send private, no-store. The activity page is bounded to
 200 changes; each stored snapshot contains only changed bounded metadata fields.
@@ -84,3 +86,28 @@ substring search, default50/max200 pages and private/no-store. Optional programs
 remain free entry; discovery creates no catalog or membership. Whitespace-only search
 is 422 search_invalid; raw query length is bounded before trimming (255 owners,
 120 facets). Owner selection does not require the platform-admin users API.
+
+## Execution binding delivery (2026-09-05)
+
+Scientist commands POST /api/experiments/{experiment_id}/runs and
+POST /api/experiments/{experiment_id}/runs/{run_id}/unassign use the shared retained
+receipt and exact experiment If-Match protocol. Binding explicitly selects an existing
+empty unit or supplies a new unit with a confirmed role. Omitted inline unit position
+appends after the highest retained position. A different existing run home conflicts;
+only a reasoned move command may transfer that home. Active planned units and
+non-archived home runs are each capped at 500, with no growth for oversized legacy
+cohorts. A successful changed binding activates a planned experiment and advances
+record/context revisions once. Same-binding no-ops advance neither counter.
+
+A running unhomed execution may be bound; a new archived binding is rejected. Existing
+archived binding no-ops remain valid in editable studies. Unassign requires a reason
+and a non-running, non-archived run; it closes the old interval, clears home/current
+pointer, and retains the planned unit, roles, conditions, placement and all scientific
+execution data. Run.data_revision never changes. Rebinding creates a new interval
+without rewriting previous evidence. Existing unclassified roles are not inferred.
+
+At transaction commit every current unit pointer and open binding interval must name
+the same unit/run/experiment/workspace, and the Run home must agree. Existing data is
+validated before enforcement; migration never invents binding timestamps or evidence.
+Commands flush Run home before binding a unit and clear unit pointers before unhoming
+a Run, preserving the original immediate home guards and their demonstrated lock order.

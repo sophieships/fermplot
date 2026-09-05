@@ -319,3 +319,16 @@ actual source-cell origin on synthetic assay observations. No writer infers a
 shared stream from run, sample, metric, or timestamp equality. Explicit segment
 association requires an existing acquisition in the same run/workspace/source
 kind and the caller's matching native-origin declaration.
+
+## Execution membership writers (2026-09-05)
+
+`app/api/endpoints/experiment_membership.py` owns scientist-only existing execution
+binding and reasoned unassignment commands. `app/services/experiment_membership.py`
+scopes all run and unit IDs before permission checks and receipt replay, locks the
+experiment then runs and units, and publishes Run home, current unit pointer, retained
+binding interval, parent revisions, authored change, strict audit and receipt together.
+New inline units explicitly declare sample role; existing unclassified roles stay
+unchanged. Binding an execution activates a planned study. Unassign preserves unit
+roles, conditions, placement and scientific execution data; it never changes
+Run.data_revision. Correspondence between current pointers and open intervals is
+enforced by deferred database triggers in addition to existing run/home guards.

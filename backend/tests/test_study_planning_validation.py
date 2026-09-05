@@ -113,3 +113,29 @@ def test_destructive_design_flags_require_explicit_true(value):
         RetireDesignItem(id=uuid4(), retire=value)
     with pytest.raises(ValidationError):
         ConditionClear(unit_id=uuid4(), factor_id=uuid4(), kind="planned", clear=value)
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        {},
+        {"unit_id": str(uuid4()), "unit": {"sample_role": "control"}},
+        {"unit": {"label": "Missing role"}},
+    ],
+)
+def test_execution_binding_requires_one_explicit_classified_destination(destination):
+    from app.schemas.experiment_membership import ExecutionBinding
+
+    with pytest.raises(ValidationError):
+        ExecutionBinding(run_id=uuid4(), **destination)
+
+
+def test_binding_unit_append_and_reasoned_unassignment_contracts():
+    from app.schemas.experiment_membership import ExecutionBinding, ExecutionUnassign
+
+    binding = ExecutionBinding(run_id=uuid4(), unit={"sample_role": "control"})
+    assert binding.unit.position is None
+    assert binding.unit.design_role == "unspecified"
+    with pytest.raises(ValidationError):
+        ExecutionUnassign(reason="  ")
+    assert ExecutionUnassign(reason=" Source correction ").reason == "Source correction"
