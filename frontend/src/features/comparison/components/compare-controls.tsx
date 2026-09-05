@@ -31,6 +31,8 @@ const SEGMENTED_ITEM_CLASS = [
 ].join(' ');
 
 interface CompareControlsProps {
+  showInvalidated: boolean;
+  onShowInvalidatedChange: (value: boolean) => void;
   preset: MetricPresetId;
   onPresetChange: (preset: MetricPresetId) => void;
   alignment: CompareAlignment;
@@ -42,6 +44,8 @@ interface CompareControlsProps {
 }
 
 export function CompareControls({
+  showInvalidated,
+  onShowInvalidatedChange,
   preset,
   onPresetChange,
   alignment,
@@ -145,6 +149,15 @@ export function CompareControls({
         </Tooltip>
       </span>
 
+      <label className="inline-flex shrink-0 items-center gap-1.5 text-xs">
+        <input
+          type="checkbox"
+          checked={showInvalidated}
+          onChange={(event) => onShowInvalidatedChange(event.target.checked)}
+          className="accent-primary"
+        />
+        Include invalidated data
+      </label>
       <span className="flex-1" />
 
       <ToggleGroup

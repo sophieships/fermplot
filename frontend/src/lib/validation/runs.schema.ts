@@ -373,6 +373,16 @@ export const RunComparisonWarningSchema = z.object({
   detail: z.record(z.string(), z.unknown()).default({}),
 });
 
+export const RunQualityExclusionSchema = z.object({
+  run_id: z.string(),
+  variable_name: z.string(),
+  unit: z.string().nullable(),
+  quality: QualitySchema,
+  count: z.number().int().positive(),
+});
+
+export type RunQualityExclusion = z.infer<typeof RunQualityExclusionSchema>;
+
 export const RunComparisonResponseSchema = z
   .object({
     request: RunComparisonRequestSchema.extend({
@@ -388,6 +398,7 @@ export const RunComparisonResponseSchema = z
     missing_series: z.array(RunComparisonMissingSeriesSchema),
     warnings: z.array(RunComparisonWarningSchema),
     quality_filter: z.array(QualitySchema).min(1),
+    quality_exclusions: z.array(RunQualityExclusionSchema).default([]),
   })
   .superRefine((comparison, ctx) => {
     if (comparison.request.alignment !== comparison.alignment.mode) {
@@ -555,6 +566,7 @@ export const RunDataResponseSchema = z
     unified_time: z.array(z.number()),
     variables: z.array(RunDataVariableSchema),
     quality_filter: z.array(QualitySchema).min(1),
+    quality_exclusions: z.array(RunQualityExclusionSchema).default([]),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     downsampled: z.boolean().optional(),
     downsample_method: z.literal('minmax').nullable().optional(),

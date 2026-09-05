@@ -1,5 +1,7 @@
 'use client';
 
+import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
+
 import { IconChartLine, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
@@ -381,6 +383,8 @@ export function DataTab({
             )}
           </div>
         )}
+
+        <QualityExclusionNotice exclusions={data.quality_exclusions} />
 
         {exportError && <output className="block text-sm text-destructive">{exportError}</output>}
 

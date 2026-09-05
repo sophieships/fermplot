@@ -504,7 +504,7 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
         assert visible["metrics"][0]["unit"] == "g/L"
         assert visible["metrics"][1]["value"] == pytest.approx(SERIES_POINTS - 1)
         sparkline = visible["sparkline"]
-        assert sparkline["original_point_count"] == SERIES_POINTS
+        assert sparkline["original_point_count"] == SERIES_POINTS - 1
         assert len(sparkline["times"]) <= SPARKLINE_MAX_POINTS
         assert sparkline["values"][0] == pytest.approx(0.0)
         assert sparkline["values"][-1] == pytest.approx(SERIES_POINTS - 1)
@@ -567,7 +567,7 @@ def test_run_summary_counts_a_legacy_row_without_a_type(
     assert response.status_code == 200, response.text
     run = response.json()["runs"][0]
     assert run["metrics"][0]["value"] == pytest.approx(legacy_last)
-    assert run["sparkline"]["original_point_count"] == SERIES_POINTS + 1
+    assert run["sparkline"]["original_point_count"] == SERIES_POINTS
 
 
 @pytest.mark.integration
@@ -1107,3 +1107,34 @@ def test_run_summary_rejects_more_runs_than_a_page_holds(
         )
 
     assert response.status_code == 422
+
+
+@pytest.mark.integration
+def test_run_list_default_science_excludes_bad_extrema(guarded_database, monkeypatch):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    run_id, code = _seed_sparkline_rows(guarded_database.database_url, [2.0, 3.0, 4.0])
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        metric = db.scalar(select(MeasurementType).where(MeasurementType.code == code))
+        db.add(Measurement(
+            id=uuid4(), run_id=UUID(run_id), workspace_id=DEVELOPMENT_SANDBOX_ID,
+            measurement_type_id=metric.id, measurement_type_version=1,
+            time_hours=1000.0, quality="bad", value_numeric=1_000_000.0,
+        ))
+        db.commit()
+    with TestClient(app) as client:
+        summary = client.get("/api/runs/summary", params=[
+            ("ids", run_id), ("sparkline", code), ("columns", f"metric:{code}:max"),
+        ])
+        runs = client.get("/api/runs")
+    engine.dispose()
+    assert summary.status_code == runs.status_code == 200
+    row = summary.json()["runs"][0]
+    assert row["metrics"][0]["value"] == 4.0
+    assert row["sparkline"]["values"] == [2.0, 3.0, 4.0]
+    assert row["sparkline"]["original_point_count"] == 3
+    assert row["quality"]["bad"] == 1
+    listed = next(run for run in runs.json()["runs"] if run["id"] == run_id)
+    assert listed["duration_hours"] == 1.0

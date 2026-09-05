@@ -37,6 +37,7 @@ const runData: RunDataResponse = {
     },
   ],
   quality_filter: ['good', 'suspect'],
+    quality_exclusions: [],
   metadata: {},
   warnings: [],
 };

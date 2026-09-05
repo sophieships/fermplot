@@ -101,6 +101,11 @@ def test_default_run_data_read_excludes_bad_before_reduction(
     assert default.status_code == 200, default.text
     default_body = default.json()
     assert default_body["quality_filter"] == ["good", "suspect"]
+    exclusions = default_body["quality_exclusions"]
+    assert exclusions[0] == {
+        "run_id": run_id, "variable_name": METRIC_CODE, "unit": None,
+        "quality": "bad", "count": 1,
+    }
     default_variable = _variables(default_body)[METRIC_CODE]
     assert default_variable["times"] == DEFAULT_TIMES
     assert default_variable["values"] == DEFAULT_TIMES
@@ -112,6 +117,7 @@ def test_default_run_data_read_excludes_bad_before_reduction(
     assert diagnostic.status_code == 200, diagnostic.text
     diagnostic_body = diagnostic.json()
     assert diagnostic_body["quality_filter"] == ["good", "suspect", "bad"]
+    assert diagnostic_body["quality_exclusions"] == []
     diagnostic_variable = _variables(diagnostic_body)[METRIC_CODE]
     assert diagnostic_variable["times"] == DIAGNOSTIC_TIMES
     assert diagnostic_variable["original_point_count"] == len(_GOOD_HOURS) + 2
@@ -124,6 +130,10 @@ def test_default_run_data_read_excludes_bad_before_reduction(
     # A metric whose every row is invalidated has no default series at all; the
     # diagnostic read is the only place its name and its points appear.
     assert INVALIDATED_METRIC_CODE not in _variables(default_body)
+    assert exclusions[1] == {
+        "run_id": run_id, "variable_name": INVALIDATED_METRIC_CODE, "unit": None,
+        "quality": "bad", "count": 2,
+    }
     invalidated_variable = _variables(diagnostic_body)[INVALIDATED_METRIC_CODE]
     assert invalidated_variable["times"] == [0.0, 1.0]
     assert invalidated_variable["qualities"] == ["bad", "bad"]
@@ -162,6 +172,11 @@ def test_default_comparison_read_excludes_bad(
     # The applied set, not the echoed request: `request.quality` is null on a default read.
     assert default_body["request"]["quality"] is None
     assert default_body["quality_filter"] == ["good", "suspect"]
+    exclusions = default_body["quality_exclusions"]
+    assert exclusions[0] == {
+        "run_id": run_id, "variable_name": METRIC_CODE, "unit": None,
+        "quality": "bad", "count": 1,
+    }
     default_series = default_body["series"][0]
     assert [point["time_hours"] for point in default_series["points"]] == DEFAULT_TIMES
     assert {point["quality"] for point in default_series["points"]} == {"good"}
@@ -170,6 +185,7 @@ def test_default_comparison_read_excludes_bad(
     assert diagnostic.status_code == 200, diagnostic.text
     diagnostic_body = diagnostic.json()
     assert diagnostic_body["quality_filter"] == ["good", "suspect", "bad"]
+    assert diagnostic_body["quality_exclusions"] == []
     diagnostic_series = diagnostic_body["series"][0]
     assert [point["time_hours"] for point in diagnostic_series["points"]] == DIAGNOSTIC_TIMES
     assert diagnostic_series["original_point_count"] == len(_GOOD_HOURS) + 2

@@ -86,6 +86,7 @@ function comparison(entries: ReturnType<typeof series>[], runIds: string[] = [RU
     ],
     series: entries,
     missing_series: [],
+    quality_exclusions: [],
     warnings: [],
   };
 }
@@ -138,6 +139,23 @@ beforeEach(() => {
 });
 
 describe('CompareView', () => {
+  it('refetches the diagnostic quality set and explains exclusions', async () => {
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...comparison([series(RUN_A)]),
+      quality_exclusions: [{ run_id: RUN_A, variable_name: 'product_concentration',
+        unit: 'g/L', quality: 'bad', count: 12 }],
+    } as never);
+    renderView(<CompareView />);
+    await screen.findByText('12 rows excluded by quality');
+    expect(screen.getByText(/product_concentration \(g\/L\): 12 bad rows excluded/)).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Include invalidated data'));
+    await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledWith(
+      expect.objectContaining({ quality: ['good', 'suspect', 'bad'] }), expect.anything()
+    ));
+    expect(screen.getByText(/Diagnostic mode includes invalidated data/)).toBeInTheDocument();
+  });
+
   it('reserves the panels the catalog resolved to, not a fixed four', async () => {
     vi.mocked(runsAPI.compare).mockImplementation(((body: { max_points_per_series?: number }) =>
       body.max_points_per_series === 10

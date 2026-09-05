@@ -422,6 +422,16 @@ class RunDataWarning(BaseModel):
     )
 
 
+class RunQualityExclusion(BaseModel):
+    """Quality-excluded rows in one run, metric and stored-unit population."""
+
+    run_id: str
+    variable_name: str
+    unit: str | None
+    quality: MeasurementQuality
+    count: int = Field(gt=0)
+
+
 class RunDataResponse(BaseModel):
     """Run time-series response with global and per-variable time grids."""
 
@@ -433,6 +443,7 @@ class RunDataResponse(BaseModel):
     unified_time: list[FiniteFloat]
     variables: list[RunDataVariable]
     quality_filter: list[MeasurementQuality]
+    quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
     metadata: Optional[dict[str, Any]] = None
     downsampled: bool = False
     downsample_method: Optional[Literal["minmax"]] = None
@@ -591,6 +602,7 @@ class RunComparisonResponse(BaseModel):
     missing_series: list[RunComparisonMissingSeries]
     warnings: list[RunComparisonWarning]
     quality_filter: list[MeasurementQuality]
+    quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_quality_filter(self) -> "RunComparisonResponse":

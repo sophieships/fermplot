@@ -45,6 +45,7 @@
           }
         ],
         "missing_series": [],
+        "quality_exclusions": [],
         "quality_filter": [
           "good",
           "suspect"
@@ -667,6 +668,7 @@
         "metadata": null,
         "origin_kind": null,
         "origin_ts_utc": null,
+        "quality_exclusions": [],
         "quality_filter": [
           "good",
           "suspect"
@@ -883,6 +885,7 @@
           }
         ],
         "missing_series": [],
+        "quality_exclusions": [],
         "quality_filter": [
           "good",
           "suspect"
@@ -1432,6 +1435,7 @@
         "metadata": null,
         "origin_kind": "derived",
         "origin_ts_utc": "2025-11-02T07:15:00Z",
+        "quality_exclusions": [],
         "quality_filter": [
           "good",
           "suspect"

@@ -502,7 +502,10 @@ def _measured_durations(db: Session, actor: Principal, run_ids: list) -> dict[st
             Measurement.workspace_id,
             actor,
         )
-        .filter(Measurement.run_id.in_(run_ids))
+        .filter(
+            Measurement.run_id.in_(run_ids),
+            Measurement.quality.in_(DEFAULT_QUALITY_FILTER),
+        )
         .group_by(Measurement.run_id)
         .all()
     )
@@ -1166,6 +1169,7 @@ def _summary_measurement_query(
         .filter(
             Measurement.run_id.in_(run_ids),
             metric_filter(codes, type_ids),
+            Measurement.quality.in_(DEFAULT_QUALITY_FILTER),
         )
     )
 
@@ -1908,6 +1912,7 @@ def compare_runs(
             missing_series=missing_series,
             warnings=warnings,
             quality_filter=list(allowed_qualities),
+            quality_exclusions=list(selection.quality_exclusions),
         )
         phase.annotate(warning_count=len(response.warnings))
         return response
@@ -2277,6 +2282,7 @@ def get_run_data(
             unified_time=unified_time,
             variables=variables,
             quality_filter=list(allowed_qualities),
+            quality_exclusions=list(selection.quality_exclusions),
             metadata=run.run_metadata,
             downsampled=downsampled,
             downsample_method="minmax" if downsampled else None,
