@@ -19,6 +19,7 @@ METRIC_CODE = "frame_alpha"
 ANCHOR = "inoculation"
 BASE_TS = datetime(2026, 5, 1, 12, tzinfo=timezone.utc)
 CALENDAR_SHIFT = timedelta(days=37, hours=5, minutes=13)
+FILE_FRAME_SHIFT = 9.0
 
 
 @dataclass(frozen=True)
@@ -70,8 +71,12 @@ def _measurement(run: Run, metric_id, time_hours: float, value: float, ts_utc: d
     )
 
 
-def _seed_cohort(database_url: str, shift: timedelta) -> Cohort:
-    """Seed one cohort whose whole calendar is `shift` later than the base cohort."""
+def _seed_cohort(database_url: str, shift: timedelta, file_hours_offset: float = 0.0) -> Cohort:
+    """Seed one cohort `shift` later on the calendar, its file-relative hours rebased.
+
+    `file_hours_offset` moves only the rows a `Time (h)` source contributed, which carry
+    no instant and are in the file's own frame, not the run's calendar.
+    """
     origin = BASE_TS + shift
     anchor_ts = origin + timedelta(hours=1)
     engine = create_engine(database_url)
@@ -104,11 +109,11 @@ def _seed_cohort(database_url: str, shift: timedelta) -> Cohort:
                     _measurement(anchored, metric_id, 8.0, 2.5, origin + timedelta(hours=8)),
                     _measurement(no_anchor, metric_id, 2.0, 0.8, origin + timedelta(hours=2)),
                     _measurement(partial, metric_id, 2.0, 0.9, origin + timedelta(hours=2)),
-                    _measurement(partial, metric_id, 22.0, 1.9, None),
+                    _measurement(partial, metric_id, 22.0 + file_hours_offset, 1.9, None),
                     _measurement(
                         declared_partial, metric_id, 2.0, 0.6, origin + timedelta(hours=2)
                     ),
-                    _measurement(declared_partial, metric_id, 22.0, 1.6, None),
+                    _measurement(declared_partial, metric_id, 22.0 + file_hours_offset, 1.6, None),
                     _measurement(projected, metric_id, 2.0, 0.7, origin + timedelta(hours=2)),
                     _measurement(projected, metric_id, 6.0, 1.7, origin + timedelta(hours=6)),
                 ]
@@ -172,12 +177,18 @@ def compare_env(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.integration
-def test_shifting_the_whole_calendar_leaves_event_relative_curves_identical(
+def test_shifting_the_calendar_and_the_file_frame_leaves_curves_identical(
     guarded_database,
     compare_env,
 ):
     base = _seed_cohort(guarded_database.database_url, timedelta(0))
-    shifted = _seed_cohort(guarded_database.database_url, CALENDAR_SHIFT)
+    # Two independent moves in one cohort: every instant is CALENDAR_SHIFT later, and the
+    # rows that carry no instant are FILE_FRAME_SHIFT further into their own file's frame.
+    # An anchored curve is built from persisted instants alone, so neither move reaches it,
+    # and a per-point fallback onto the file frame would show up as a moved curve (#638).
+    shifted = _seed_cohort(
+        guarded_database.database_url, CALENDAR_SHIFT, file_hours_offset=FILE_FRAME_SHIFT
+    )
     base_ids = [base.anchored, base.no_anchor, base.partial, base.declared_partial, base.projected]
     shifted_ids = [
         shifted.anchored,
@@ -195,11 +206,11 @@ def test_shifting_the_whole_calendar_leaves_event_relative_curves_identical(
     assert shifted_response.status_code == 200, shifted_response.text
     base_body = base_response.json()
     shifted_body = shifted_response.json()
+    assert _curves(base_body) == _curves(shifted_body)
     assert [series["frame"] for series in base_body["series"]] == [
         "anchor_relative",
         "anchor_relative",
     ]
-    assert _curves(base_body) == _curves(shifted_body)
     # The exclusions are part of the invariant: a shifted calendar drops the same runs, in order.
     assert _missing_roles(base, base_body) == _missing_roles(shifted, shifted_body)
     assert _missing_roles(base, base_body) == [
