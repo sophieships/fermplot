@@ -101,5 +101,11 @@
   "PATCH /api/experiments/{experiment_id}": "workspace_scientist",
   "GET /api/experiments/{experiment_id}/activity": "workspace_viewer",
   "GET /api/experiments/owners": "workspace_viewer",
-  "GET /api/experiments/facets": "workspace_viewer"
+  "GET /api/experiments/facets": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/factors": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/design-units": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/conditions": "workspace_viewer",
+  "PUT /api/experiments/{experiment_id}/factors": "workspace_scientist",
+  "PUT /api/experiments/{experiment_id}/design-units": "workspace_scientist",
+  "PUT /api/experiments/{experiment_id}/conditions": "workspace_scientist"
 }

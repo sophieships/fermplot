@@ -91,9 +91,16 @@ def check_references(
                 )
 
 
-def _record_change(
-    db: Session, context: CommandContext, experiment: Experiment, before: dict | None, after: dict
+def record_experiment_change(
+    db: Session,
+    context: CommandContext,
+    experiment: Experiment,
+    before: dict | None,
+    after: dict,
+    *,
+    change_id: UUID | None = None,
 ) -> None:
+    """Stage bounded immutable evidence and its required compact audit event."""
     payload = {
         "operation": context.request.operation,
         "before": before,
@@ -104,7 +111,9 @@ def _record_change(
     digest = hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
     ).hexdigest()
-    change_id = uuid4()
+    change_id = change_id or uuid4()
+    if len(json.dumps(payload, default=str).encode()) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail={"code": "context_snapshot_too_large"})
     staged = log_event(
         db,
         ctx=context.audit,
@@ -170,7 +179,7 @@ def create_experiment(db: Session, context: CommandContext) -> CommandResult:
     )
     db.add(experiment)
     db.flush()
-    _record_change(db, context, experiment, None, fields)
+    record_experiment_change(db, context, experiment, None, fields)
     return CommandResult(201, "experiment", experiment.id, 1, 1, experiment.id)
 
 
@@ -191,15 +200,7 @@ def update_experiment(db: Session, context: CommandContext, experiment_id: UUID)
     current_predecessor = str(experiment.predecessor_id) if experiment.predecessor_id else None
     if predecessor_requested and predecessor != current_predecessor and not relationship_locked:
         raise CommandBusyError("predecessor changed while locking")
-    etag = versioned_etag("experiment", experiment.id, experiment.record_revision)
-    if context.request.precondition is None:
-        raise PreconditionRequiredError()
-    if context.request.precondition != etag:
-        raise PreconditionFailedError(current_record_revision=experiment.record_revision, etag=etag)
-    if experiment.status == "legacy":
-        raise HTTPException(status_code=409, detail={"code": "experiment_legacy_unclassified"})
-    if experiment.status in {"completed", "archived"}:
-        raise HTTPException(status_code=409, detail={"code": "experiment_not_editable"})
+    assert_experiment_editable(experiment, context.request.precondition)
     before, after = {}, {}
     for field, value in fields.items():
         current = getattr(experiment, field)
@@ -234,7 +235,7 @@ def update_experiment(db: Session, context: CommandContext, experiment_id: UUID)
             setattr(experiment, field, value)
         experiment.record_revision += 1
         db.flush()
-        _record_change(db, context, experiment, before, after)
+        record_experiment_change(db, context, experiment, before, after)
     return CommandResult(
         200,
         "experiment",
@@ -243,3 +244,16 @@ def update_experiment(db: Session, context: CommandContext, experiment_id: UUID)
         experiment.context_revision,
         experiment.id,
     )
+
+
+def assert_experiment_editable(experiment: Experiment, precondition: str | None) -> None:
+    """Require the current authored revision and an editable lifecycle state."""
+    etag = versioned_etag("experiment", experiment.id, experiment.record_revision)
+    if precondition is None:
+        raise PreconditionRequiredError()
+    if precondition != etag:
+        raise PreconditionFailedError(current_record_revision=experiment.record_revision, etag=etag)
+    if experiment.status == "legacy":
+        raise HTTPException(status_code=409, detail={"code": "experiment_legacy_unclassified"})
+    if experiment.status in {"completed", "archived"}:
+        raise HTTPException(status_code=409, detail={"code": "experiment_not_editable"})

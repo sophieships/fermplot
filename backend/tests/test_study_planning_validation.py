@@ -61,3 +61,23 @@ def test_command_identity_canonicalizes_body_order_but_includes_path_and_precond
         path=common["path"],
         precondition='"experiment:one:2"',
     )
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "1e999", "0.0000000000000000001", "9" * 39])
+def test_condition_numeric_values_are_bounded_finite_decimal_strings(value):
+    from app.schemas.experiment_design import ConditionValue
+
+    with pytest.raises(ValidationError):
+        ConditionValue(unit_id=uuid4(), factor_id=uuid4(), kind="planned", value_numeric=value)
+
+
+def test_design_inputs_preserve_explicit_roles_and_recorded_provenance():
+    from app.schemas.experiment_design import ConditionValue, UnitUpsert
+
+    with pytest.raises(ValidationError):
+        UnitUpsert(position=1)
+    assert UnitUpsert(position=1, sample_role="control").sample_role == "control"
+    with pytest.raises(ValidationError):
+        ConditionValue(unit_id=uuid4(), factor_id=uuid4(), kind="recorded", value_numeric="7.2")
+    value = ConditionValue(unit_id=uuid4(), factor_id=uuid4(), kind="planned", value_numeric="7.20")
+    assert value.value_numeric == "7.20"

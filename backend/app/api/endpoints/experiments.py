@@ -1,5 +1,6 @@
 """Workspace experiment discovery and guarded study authoring."""
 
+from collections.abc import Callable
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -48,6 +49,8 @@ from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key, ve
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
     CommandBusyError,
+    CommandContext,
+    CommandResult,
     CommandRequest,
     IdempotencyKeyMismatchError,
     PreconditionFailedError,
@@ -364,12 +367,17 @@ def _command_response(
     actor: Principal,
     command: CommandRequest,
     experiment_id: UUID | None = None,
+    *,
+    handler: Callable[[CommandContext], CommandResult] | None = None,
+    design_visibility: Callable[[], None] | None = None,
 ) -> CommandReceiptRead:
     def check_visibility():
         workspace_id = active_workspace(actor).id
         if experiment_id is not None:
             visible_experiment(db, workspace_id, experiment_id)
         check_references(db, workspace_id, dict(command.body))
+        if design_visibility is not None:
+            design_visibility()
 
     try:
         outcome = execute_command(
@@ -379,10 +387,13 @@ def _command_response(
             minimum_role="scientist",
             request=command,
             check_visibility=check_visibility,
-            handler=lambda context: (
-                create_experiment(db, context)
-                if experiment_id is None
-                else update_experiment(db, context, experiment_id)
+            handler=handler
+            or (
+                lambda context: (
+                    create_experiment(db, context)
+                    if experiment_id is None
+                    else update_experiment(db, context, experiment_id)
+                )
             ),
         )
     except CommandBusyError as exc:

@@ -296,3 +296,14 @@ The additive planning tables inherit same-experiment, same-workspace lineage thr
 composite foreign keys. Their sole writer in this increment is migration backfill:
 one unclassified design unit and unknown-time binding per existing home run. Public
 unit, factor, condition and binding commands are subsequent increments.
+
+### Design authoring writers (2026-09-05)
+
+`app/api/endpoints/experiment_design.py` owns the scientist-only factor, design-unit,
+and condition PUT batches. `app/services/experiment_design.py` derives ownership
+from the resolved workspace, scopes every supplied child identity before permission
+checks and replay, locks the parent experiment and checks its revision before editing.
+Each command atomically publishes its receipt, change, audit, record revision and
+context revision. Factor versions remain immutable; condition replacements retain
+the previous assignment and definition pin. Planned units require explicit sample roles.
+No design writer updates execution identity or run data revisions.

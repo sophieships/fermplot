@@ -750,3 +750,250 @@ def test_program_discovery_deduplicates_and_excludes_other_workspaces(planning):
 def test_discovery_rejects_invalid_search_and_page_boundaries(planning, path, params):
     client, _, _ = planning
     assert client.get(f"/api/experiments/{path}", params=params).status_code == 422
+
+
+def _design_edit(client, experiment_id, path, body, *, key=None, etag=None):
+    if etag is None:
+        etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    return client.put(
+        f"/api/experiments/{experiment_id}/{path}",
+        headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag},
+        json=body,
+    )
+
+
+def _design_seed(client):
+    experiment_id = _create(client).json()["result"]["id"]
+    factor = _design_edit(
+        client,
+        experiment_id,
+        "factors",
+        {
+            "factors": [
+                {"name": "pH", "kind": "numeric", "dimensionless": True, "position": 1},
+                {"name": "Feed", "kind": "categorical", "levels": ["A", "B"], "position": 2},
+            ]
+        },
+    )
+    assert factor.status_code == 200, factor.text
+    units = _design_edit(
+        client,
+        experiment_id,
+        "design-units",
+        {
+            "units": [
+                {"label": "Control", "sample_role": "control", "position": 1, "placement": "A1"},
+                {
+                    "label": "Treatment",
+                    "sample_role": "treatment",
+                    "position": 2,
+                    "placement": "A2",
+                },
+            ]
+        },
+    )
+    assert units.status_code == 200, units.text
+    factor_read = client.get(f"/api/experiments/{experiment_id}/factors")
+    unit_read = client.get(f"/api/experiments/{experiment_id}/design-units")
+    assert factor_read.status_code == unit_read.status_code == 200
+    return experiment_id, factor_read.json()["factors"], unit_read.json()["units"]
+
+
+def test_design_versions_pin_conditions_and_keep_recorded_history(planning):
+    from app.models.domain import ConditionAssignment, FactorDefinitionVersion
+
+    client, engine, _ = planning
+    experiment_id, factors, units = _design_seed(client)
+    numeric, category = factors
+    cell = {"unit_id": units[0]["id"], "factor_id": numeric["id"]}
+    first = _design_edit(
+        client,
+        experiment_id,
+        "conditions",
+        {
+            "assignments": [
+                {**cell, "kind": "planned", "value_numeric": "7.20"},
+                {**cell, "kind": "recorded", "value_numeric": "7.1", "provenance": "batch record"},
+            ]
+        },
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["result"]["context_revision"] == "4"
+    edited = _design_edit(
+        client,
+        experiment_id,
+        "factors",
+        {
+            "factors": [
+                {"id": numeric["id"], "name": "Initial pH"},
+                {"id": category["id"], "levels": ["A", "C"]},
+            ]
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    retained = client.get(f"/api/experiments/{experiment_id}/conditions").json()["assignments"]
+    assert {row["factor_version"]["name"] for row in retained} == {"pH"}
+    assert {row["factor_version"]["id"] for row in retained} == {numeric["active_version"]["id"]}
+    correction = {
+        "assignments": [
+            {
+                **cell,
+                "kind": "recorded",
+                "value_numeric": "7.3",
+                "provenance": "batch record",
+                "reason": "transcription correction",
+            }
+        ]
+    }
+    corrected = _design_edit(client, experiment_id, "conditions", correction)
+    assert corrected.status_code == 200, corrected.text
+    current = client.get(f"/api/experiments/{experiment_id}/conditions?kind=recorded").json()
+    assert current["total"] == 1
+    assert current["assignments"][0]["value_numeric"] == "7.3"
+    assert current["assignments"][0]["factor_version"]["name"] == "Initial pH"
+    with Session(engine) as db:
+        assert db.query(ConditionAssignment).count() == 3
+        assert (
+            db.query(ConditionAssignment)
+            .filter(ConditionAssignment.superseded_at.is_not(None))
+            .count()
+            == 1
+        )
+        assert db.query(FactorDefinitionVersion).count() == 4
+    cleared = _design_edit(
+        client,
+        experiment_id,
+        "conditions",
+        {"assignments": [{**cell, "kind": "recorded", "clear": True, "reason": "invalid source"}]},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert (
+        client.get(f"/api/experiments/{experiment_id}/conditions?kind=recorded").json()["total"]
+        == 0
+    )
+
+
+def test_design_batch_replay_noop_swaps_and_atomic_rejections(planning):
+    client, engine, _ = planning
+    experiment_id, factors, units = _design_seed(client)
+    before = _counts(engine)
+    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    invalid = _design_edit(
+        client,
+        experiment_id,
+        "design-units",
+        {
+            "units": [
+                {"id": units[0]["id"], "label": "Changed"},
+                {"id": units[1]["id"], "placement": "A1"},
+            ]
+        },
+    )
+    assert invalid.status_code == 422, invalid.text
+    assert _counts(engine) == before
+    body = {
+        "units": [
+            {"id": units[0]["id"], "placement": "A2"},
+            {"id": units[1]["id"], "placement": "A1"},
+        ]
+    }
+    swapped = _design_edit(
+        client, experiment_id, "design-units", body, key="design-swap-units", etag=etag
+    )
+    assert swapped.status_code == 200, swapped.text
+    replay = _design_edit(
+        client, experiment_id, "design-units", body, key="design-swap-units", etag=etag
+    )
+    assert replay.json() == swapped.json()
+    assert replay.headers["Command-Replayed"] == "true"
+    noop = _design_edit(client, experiment_id, "design-units", body)
+    assert noop.json()["result"] == swapped.json()["result"]
+    factors_swapped = _design_edit(
+        client,
+        experiment_id,
+        "factors",
+        {
+            "factors": [
+                {"id": factors[0]["id"], "name": "Feed"},
+                {"id": factors[1]["id"], "name": "pH"},
+            ]
+        },
+    )
+    assert factors_swapped.status_code == 200, factors_swapped.text
+    rows = client.get(f"/api/experiments/{experiment_id}/design-units").json()["units"]
+    assert [row["placement"] for row in rows] == ["A2", "A1"]
+    assert rows[0]["label"] == "Control"
+
+
+def test_design_retirements_hide_current_items_but_preserve_evidence(planning):
+    client, _, _ = planning
+    experiment_id, factors, units = _design_seed(client)
+    cell = {
+        "unit_id": units[0]["id"],
+        "factor_id": factors[1]["id"],
+        "kind": "planned",
+        "value_categorical": "A",
+    }
+    assert (
+        _design_edit(client, experiment_id, "conditions", {"assignments": [cell]}).status_code
+        == 200
+    )
+    for path, key, item in [
+        ("factors", "factors", factors[1]),
+        ("design-units", "units", units[0]),
+    ]:
+        result = _design_edit(
+            client, experiment_id, path, {key: [{"id": item["id"], "retire": True}]}
+        )
+        assert result.status_code == 200, result.text
+        assert client.get(f"/api/experiments/{experiment_id}/{path}").json()["total"] == 1
+        assert (
+            client.get(f"/api/experiments/{experiment_id}/{path}?include_retired=true").json()[
+                "total"
+            ]
+            == 2
+        )
+    retained = client.get(f"/api/experiments/{experiment_id}/conditions").json()
+    assert retained["total"] == 1
+    rejected = _design_edit(client, experiment_id, "conditions", {"assignments": [cell]})
+    assert rejected.status_code == 409
+
+
+def test_design_references_precede_permission_and_validation_is_bounded(planning):
+    client, engine, actor = planning
+    experiment_id, factors, units = _design_seed(client)
+    with Session(engine) as db:
+        db.query(WorkspaceMembership).filter(
+            WorkspaceMembership.id == membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
+        ).update({"role_id": db.query(Role.id).filter(Role.name == "viewer").scalar()})
+        db.commit()
+    body = {"units": [{"id": str(uuid4()), "label": "Foreign"}]}
+    hidden = _design_edit(client, experiment_id, "design-units", body)
+    assert hidden.status_code == 404, hidden.text
+    visible = _design_edit(
+        client,
+        experiment_id,
+        "design-units",
+        {"units": [{"id": units[0]["id"], "label": "Visible"}]},
+    )
+    assert visible.status_code == 403
+    with Session(engine) as db:
+        db.query(WorkspaceMembership).filter(
+            WorkspaceMembership.id == membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
+        ).update({"role_id": db.query(Role.id).filter(Role.name == "scientist").scalar()})
+        db.commit()
+    invalid = client.put(
+        f"/api/experiments/{experiment_id}/design-units",
+        json={"units": [{"position": index} for index in range(150)]},
+        headers={"Idempotency-Key": "design-invalid-01"},
+    )
+    assert invalid.status_code == 422
+    detail = invalid.json()["detail"]
+    assert len(detail["errors"]) == 100
+    assert detail["error_total"] > 100
+    oversized = client.put(
+        f"/api/experiments/{experiment_id}/conditions",
+        content=b" " * (4 * 1024 * 1024 + 1),
+        headers={"Content-Type": "application/json"},
+    )
+    assert oversized.status_code == 413
