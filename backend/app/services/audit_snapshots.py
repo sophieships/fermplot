@@ -21,7 +21,6 @@ from app.models.domain import (
     MetricMapping,
     Unit,
 )
-from app.services.curation_errors import CodedCurationError
 
 JsonValue: TypeAlias = (
     str | int | float | bool | None | Mapping[str, "JsonValue"] | Sequence["JsonValue"]
@@ -110,8 +109,7 @@ class ErrorSnapshot(TypedDict):
     message: str
 
 
-# The code an attempt carries when nothing named its failure. A job showing it is
-# a job whose cause the pipeline never classified.
+# The code an attempt carries when nothing named its failure.
 UNCLASSIFIED_FAILURE_CODE = "ingestion_worker_failed"
 
 
@@ -393,30 +391,6 @@ def job_snapshot(job: IngestionJob) -> JobSnapshot:
                 str(value) for value in replay.get("orphaned_action_ids", [])
             ],
         },
-    }
-
-
-def worker_failure_snapshot(
-    job: IngestionJob,
-    exc: Exception,
-    *,
-    code: str | None = None,
-    message: str | None = None,
-) -> WorkerFailureSnapshot:
-    """Build the canonical worker failure payload for an ingestion job.
-
-    ``code`` and ``message`` carry the attempt's resolved stable code and its
-    public message. Without them the snapshot falls back to the exception class's
-    own code, and to the unclassified code and the exception text.
-    """
-    resolved = code or (exc.code if isinstance(exc, CodedCurationError) else None)
-    return {
-        "code": resolved or UNCLASSIFIED_FAILURE_CODE,
-        "error_type": type(exc).__name__,
-        "message": message if message is not None else str(exc),
-        "job_id": str(job.id),
-        "data_source_id": str(job.data_source_id),
-        "attempt": getattr(job, "job_attempt", 0) or 0,
     }
 
 

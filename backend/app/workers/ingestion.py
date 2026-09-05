@@ -46,12 +46,19 @@ from app.services.curation_errors import (
     CurationNotFoundError,
     CurationValidationError,
 )
+from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.source_kinds import AssayReprocessUnsupportedError, is_assay_source
 from app.services.unit_resolution import UNIT_NOTICE_REASONS
 from app.workers.failure_envelope import FailureEnvelope, capture_failure_envelope
-from app.workers.retry_policy import DEFAULT_POLICY, RetryPolicy
+from app.workers.retry_policy import (
+    DEFAULT_MAX_ATTEMPTS,
+    DEFAULT_POLICY,
+    FAILURE_POLICIES,
+    LEASE_EXPIRED_CODE,
+    RetryPolicy,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -606,6 +613,10 @@ class IngestionWorker:
         job.last_error_at = None
         job.last_error_type = None
         job.last_error_message = None
+        # The envelope reads `error_detail` to find this attempt's code, so a
+        # previous attempt's detail left here would decide this attempt's retry.
+        job.error_message = None
+        job.error_detail = None
         self._db.flush()
 
     def heartbeat(self, job_id: UUID, lease_token: UUID) -> bool:
@@ -657,8 +668,12 @@ class IngestionWorker:
         expired = query.all()
         for job in expired:
             message = f"Lease held by {job.lease_owner or 'unknown worker'} expired"
-            if (job.job_attempt or 0) >= (job.max_attempts or 5):
+            if (job.job_attempt or 0) >= (job.max_attempts or DEFAULT_MAX_ATTEMPTS):
                 self._dead_letter(job, message, failure_kind="exhausted", now=now)
+                # Only here: a requeued lease has recorded no failure of the work,
+                # and demoting the upload would hide the cause the next attempt
+                # records behind this one.
+                self._fail_uploaded_file(job, code=LEASE_EXPIRED_CODE, context={})
             else:
                 self._schedule_retry(job, message, failure_kind="expired_lease", now=now)
         if expired:
@@ -963,21 +978,16 @@ class IngestionWorker:
             if commit_lifecycle or persist_failure:
                 self._record_persistent_failure(
                     job,
-                    exc,
                     envelope=envelope,
                     attempt=attempt,
                     lease=lease,
                 )
             elif not isinstance(exc, SQLAlchemyError):
-                self._record_failure(job, exc, envelope)
+                self._record_failure(job, envelope)
             raise
         if job.status == "failed":
             failure = CurationValidationError(job.error_message or "Ingestion failed")
-            self._record_failure(
-                job,
-                failure,
-                capture_failure_envelope(job, failure, attempt=attempt),
-            )
+            self._record_failure(job, capture_failure_envelope(job, failure, attempt=attempt))
         published = commit_lifecycle and job.status == "completed"
         if published:
             self._publish_terminal_result(job)
@@ -1254,20 +1264,23 @@ class IngestionWorker:
         job.step_details = details
         self._db.flush()
 
-    def _record_failure(
-        self,
-        job: IngestionJob,
-        exc: Exception,
-        envelope: FailureEnvelope,
-    ) -> None:
-        """Write one attempt's failure envelope and the retry its code declares."""
+    def _record_failure(self, job: IngestionJob, envelope: FailureEnvelope) -> None:
+        """Write one attempt's failure envelope and the retry its failure code selects."""
         now = self._now()
         policy = envelope.policy
+        if envelope.code not in FAILURE_POLICIES:
+            # The default applies, which is the most permissive cell in the table.
+            logger.warning(
+                "Ingestion job %s failed with code %r, which has no declared retry policy",
+                job.id,
+                envelope.code,
+            )
         job.last_error_at = now
         job.last_error_type = envelope.error_type
         job.last_error_message = envelope.internal_message
         job.error_message = envelope.message
-        job.error_detail = envelope.as_error_detail(job, exc)
+        job.error_detail = envelope.as_error_detail()
+        self._fail_uploaded_file(job, code=envelope.code, context=envelope.context)
         ceiling = min(policy.max_attempts, job.max_attempts or policy.max_attempts)
         if not policy.automatic_retry:
             self._dead_letter(job, envelope.message, failure_kind="permanent", now=now)
@@ -1331,28 +1344,24 @@ class IngestionWorker:
     def _record_persistent_failure(
         self,
         job: IngestionJob,
-        exc: Exception,
         *,
         envelope: FailureEnvelope,
         attempt: int,
         lease: AttemptLease | None = None,
     ) -> None:
-        """Commit one attempt's failure envelope after its science rolls back."""
+        """Persist one attempt's failure envelope on a session that outlives its rollback."""
         job_id = job.id
         rollback = getattr(self._db, "rollback", None)
         get = getattr(self._db, "get", None)
         if not callable(rollback) or not callable(get):
-            self._record_failure(job, exc, envelope)
+            self._record_failure(job, envelope)
             return
         rollback()
         if lease is not None:
-            # The detached attempt keeps the pipeline's failure state across the
-            # rollback that discards the scientific rows.
             job.job_attempt = attempt
-            self._record_failure(job, exc, envelope)
-            # Before the fenced write, so a lost lease leaves the upload untouched
-            # along with everything else this attempt would have published.
-            self._fail_uploaded_file(job, envelope)
+            # Before the fenced write, so a lost lease discards the failure and the
+            # upload write with everything else this attempt would have published.
+            self._record_failure(job, envelope)
             try:
                 self._write_attempt_state(self._db, job, lease)
             except LeaseLostError:
@@ -1362,8 +1371,8 @@ class IngestionWorker:
                     "Ingestion job %s was reclaimed before this attempt could record "
                     "%s: %s",
                     job_id,
-                    type(exc).__name__,
-                    exc,
+                    envelope.error_type,
+                    envelope.internal_message,
                 )
                 raise
             self._commit()
@@ -1378,21 +1387,28 @@ class IngestionWorker:
             )
             return
         persistent_job.job_attempt = attempt
-        self._record_failure(persistent_job, exc, envelope)
-        self._fail_uploaded_file(persistent_job, envelope)
+        self._record_failure(persistent_job, envelope)
         self._commit()
 
-    def _fail_uploaded_file(self, job: IngestionJob, envelope: FailureEnvelope) -> None:
+    def _fail_uploaded_file(
+        self,
+        job: IngestionJob,
+        *,
+        code: str,
+        context: Mapping[str, object],
+    ) -> None:
         """Take an upload that has no result yet out of `processing`.
 
-        A failed attempt that left the upload `processing` showed the uploader a job
-        that never ends (#650). A later attempt that curates rows restores the upload
-        through `_restore_demoted_ingestion_artifacts`.
+        Only a `processing` upload is written. An upload that already reads
+        `completed` belongs to a prior canonical generation, which the
+        empty-replacement rule of `docs/contracts/ingestion-worker.md` requires a
+        failed reprocess to leave exactly as it was. A later attempt that curates
+        rows restores a demoted upload through
+        `_restore_demoted_ingestion_artifacts`.
 
-        A `completed` upload is left alone: a failed reprocess keeps the prior
-        canonical generation, and the empty-replacement rule of
-        `docs/contracts/ingestion-worker.md` requires its uploaded-file record to be
-        exactly as it was.
+        The cause written here comes from the failure code, never from the
+        exception: `GET /data/{file_id}` returns `upload_metadata` whole, and
+        exception text carries server paths, SQL and bound parameters (#650).
         """
         get = getattr(self._db, "get", None)
         if not callable(get):
@@ -1401,11 +1417,19 @@ class IngestionWorker:
         if data_source is None or data_source.uploaded_file_id is None:
             return
         uploaded_file = get(UploadedFile, data_source.uploaded_file_id)
-        if uploaded_file is None or uploaded_file.status != "processing":
+        if uploaded_file is None:
+            logger.error(
+                "Ingestion job %s references uploaded file %s, which no longer "
+                "exists; the upload stays in processing",
+                job.id,
+                data_source.uploaded_file_id,
+            )
+            return
+        if uploaded_file.status != "processing":
             return
         uploaded_file.status = "failed"
         uploaded_file.upload_metadata = {
             **(uploaded_file.upload_metadata or {}),
-            "ingestion_error": envelope.message,
-            "ingestion_error_code": envelope.code,
+            "ingestion_error": safe_failure_message(code, context),
+            "ingestion_error_code": code,
         }

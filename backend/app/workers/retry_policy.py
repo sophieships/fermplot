@@ -9,11 +9,16 @@ automatic retry waits. Nothing classifies a failure by exception class (#661).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Mapping
 
 from app.services.audit_snapshots import UNCLASSIFIED_FAILURE_CODE
 
 MAX_BACKOFF_SECONDS = 300
 DEFAULT_MAX_ATTEMPTS = 5
+
+# The reaper's own cause: no attempt reported it, so no step names it.
+LEASE_EXPIRED_CODE = "attempt_lease_expired"
 
 
 @dataclass(frozen=True)
@@ -26,7 +31,7 @@ class RetryPolicy:
             same generation, which is only useful when something outside the file
             can change: a catalog row, a restored file, a deployed parser.
         max_attempts: Ceiling on automatic attempts before the job dead-letters
-            as `exhausted`.
+            as `exhausted`. A job's own `max_attempts` can only lower it.
         max_backoff_seconds: Cap on the exponential delay between attempts.
     """
 
@@ -34,6 +39,17 @@ class RetryPolicy:
     operator_retry: bool
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
     max_backoff_seconds: int = MAX_BACKOFF_SECONDS
+
+    def __post_init__(self) -> None:
+        """Reject bounds that would dead-letter on the first failure or never wait.
+
+        Raises:
+            ValueError: When either bound is below one.
+        """
+        if self.max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
+        if self.max_backoff_seconds < 1:
+            raise ValueError("max_backoff_seconds must be at least 1")
 
     def backoff_seconds(self, attempt: int) -> int:
         """Return the delay before the attempt after ``attempt``."""
@@ -52,28 +68,23 @@ MALFORMED_INPUT = RetryPolicy(automatic_retry=False, operator_retry=False)
 # operator retry is the one that resumes the same generation.
 NEEDS_OPERATOR_ACTION = RetryPolicy(automatic_retry=False, operator_retry=True)
 
-# An unclassified exception is a bug rather than an input defect, and a bug is as
-# likely to be a deploy-time or connection fault as a deterministic one. Retrying
-# it on the standard backoff recovers the transient ones and bounds the rest: five
-# attempts, then `dead_letter` with `failure_kind = 'exhausted'`, which an operator
-# can still retry once the bug is fixed. Refusing to retry would instead strand
-# every job that a restart or a network blip touched.
+# An unclassified failure is a bug, and a bug is as likely to be a restart or a
+# connection fault as a deterministic defect; the ceiling bounds the rest (#661).
 DEFAULT_POLICY = TRANSIENT
 
-FAILURE_POLICIES: dict[str, RetryPolicy] = {
-    # Storage: a file the worker cannot read now may be readable later, while a
-    # file that is not there is not coming back without an operator restoring it.
+FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
+    # A file the worker cannot read now may be readable later; a file that is not
+    # there needs an operator to restore it.
     "assay_source_read_failed": TRANSIENT,
     "source_file_missing": NEEDS_OPERATOR_ACTION,
-    # Catalog identity: seeding a metric, analyte, or unit makes the same bytes
-    # ingest, so the generation is worth resuming.
+    "attempt_lease_expired": TRANSIENT,
+    # Seeding a metric, analyte or unit lets the same file ingest, so the
+    # generation is worth resuming.
     "no_columns_matched_metric_catalog": NEEDS_OPERATOR_ACTION,
     "unknown_analyte": NEEDS_OPERATOR_ACTION,
     "unknown_unit": NEEDS_OPERATOR_ACTION,
-    # Runtime identity: the stored parser profile is one this deployment cannot
-    # reproduce, so a deployment that carries it makes the same job succeed.
+    # A deployment carrying the stored parser profile lets the same job succeed.
     "source_interpretation_unsupported": NEEDS_OPERATOR_ACTION,
-    # Malformed or unusable input.
     "assay_csv_invalid": MALFORMED_INPUT,
     "assay_csv_encoding_invalid": MALFORMED_INPUT,
     "assay_header_duplicate": MALFORMED_INPUT,
@@ -89,13 +100,14 @@ FAILURE_POLICIES: dict[str, RetryPolicy] = {
     "timestamp_locale_ambiguous": MALFORMED_INPUT,
     "timestamp_nonexistent_local_time": MALFORMED_INPUT,
     "timestamp_timezone_required": MALFORMED_INPUT,
-    # Refusals the queue can never satisfy: the payload names work this worker
-    # cannot run, so the same job will refuse again on every attempt.
+    # A remap's own reprocess failed; the cause underneath may be transient.
+    "remap_metric_reprocess_failed": TRANSIENT,
+    # Every attempt reads the same immutable payload, so a refusal refuses again.
     "assay_reprocess_unsupported": MALFORMED_INPUT,
     "curation_failed": MALFORMED_INPUT,
     "invalid_worker_payload": MALFORMED_INPUT,
     UNCLASSIFIED_FAILURE_CODE: DEFAULT_POLICY,
-}
+})
 
 
 def policy_for(code: str | None) -> RetryPolicy:
