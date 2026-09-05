@@ -1062,6 +1062,24 @@ class TestRunEndpointsWithMocks:
             for criterion in criteria
         ]
 
+    def test_list_runs_filters_unassigned_in_count_and_page(self):
+        from dataclasses import replace
+        from app.api.endpoints.runs import list_runs
+
+        query = self._list_runs_query([self._create_mock_run(experiment_id=None)])
+        db = MagicMock()
+        db.query.return_value = query
+        result = list_runs(request=make_mock_request(), filters=replace(self._no_filters(), unassigned=True, ids=(uuid4(),)), sort="created_at", order="desc", limit=10, offset=0, actor="test", db=db)
+        predicates = self._compiled([call.args[0] for call in query.filter.call_args_list])
+        assert predicates.count("runs.experiment_id IS NULL") == 2
+        assert sum("runs.id IN" in predicate for predicate in predicates) == 2
+        assert result.runs[0].experiment_id is None
+
+    def test_list_runs_rejects_unassigned_with_experiment(self):
+        from app.api.endpoints.runs import _run_discovery_filters
+        with pytest.raises(HTTPException, match="unassigned cannot be combined"):
+            _run_discovery_filters(unassigned=True, experiment_id=uuid4())
+
     def test_list_runs_defaults_to_newest_first(self):
         from app.api.endpoints.runs import list_runs
 

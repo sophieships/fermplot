@@ -215,6 +215,8 @@ class RunDiscoveryFilters:
     # the following midnight. A run with no absolute start is outside every window.
     started_after: datetime | None = None
     started_before: datetime | None = None
+    unassigned: bool = False
+    ids: tuple[UUID, ...] = ()
 
 
 def _parse_started_bound(
@@ -250,6 +252,8 @@ def _run_discovery_filters(
     started_after: str | None = Query(None),
     started_before: str | None = Query(None),
     experiment_id: UUID | None = Query(None),
+    unassigned: bool = False,
+    ids: Annotated[list[UUID] | None, Query(max_length=200)] = None,
     search: str | None = Query(None, min_length=1),
     program: str | None = Query(None, min_length=1),
     site: str | None = Query(None, min_length=1),
@@ -264,6 +268,10 @@ def _run_discovery_filters(
     scale_l_max: float | None = Query(None),
     tag: list[str] | None = Query(None),
 ) -> RunDiscoveryFilters:
+    if unassigned and experiment_id is not None:
+        raise HTTPException(
+            status_code=422, detail="unassigned cannot be combined with experiment_id"
+        )
     normalized_statuses: list[str] = []
     for raw_status in status or []:
         normalized_status = raw_status.strip()
@@ -301,6 +309,8 @@ def _run_discovery_filters(
     return RunDiscoveryFilters(
         statuses=tuple(normalized_statuses),
         experiment_id=experiment_id,
+        unassigned=unassigned,
+        ids=tuple(ids or ()),
         search=search,
         program=program,
         site=site,
@@ -394,6 +404,8 @@ def _metadata_tags():
 
 
 def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
+    if filters.ids:
+        query = query.filter(Run.id.in_(filters.ids))
     if filters.statuses:
         query = query.filter(Run.status.in_(filters.statuses))
     else:
@@ -401,6 +413,8 @@ def _apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
         query = query.filter(Run.status != ARCHIVED_RUN_STATUS)
     if filters.experiment_id is not None:
         query = query.filter(Run.experiment_id == filters.experiment_id)
+    if filters.unassigned:
+        query = query.filter(Run.experiment_id.is_(None))
     if filters.search is not None:
         escaped = filters.search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{escaped}%"
