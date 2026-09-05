@@ -273,8 +273,8 @@ at all — because drawing a reported `1000 mg/L` on a `g/L` axis is the defect
 `#637` names, and a canonical `1 g/L` on an axis labelled `RPM` is the same
 defect. Symbols are compared after the display normalisation only, so a result
 reporting the dimensionless `1` is not drawn on an axis that states no unit. That
-is a comparison of
-unit symbols, not a conversion: no conversion happens in the frontend.
+is a comparison of unit symbols, not a conversion: no conversion happens in the
+frontend.
 
 The built-in metric catalog sets no `default_unit_id`, so until a platform
 administrator gives an analyte a canonical unit, its assay results are
