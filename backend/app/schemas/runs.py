@@ -481,10 +481,8 @@ class RunComparisonSeries(BaseModel):
 
     @model_validator(mode="after")
     def _validate_frame(self) -> "RunComparisonSeries":
-        if self.frame == "anchor_relative" and self.anchor_event_type is None:
-            raise ValueError("anchor_relative frame must name its anchor_event_type")
-        if self.frame == "run_relative" and self.anchor_event_type is not None:
-            raise ValueError("run_relative frame is measured from no anchor event")
+        if (self.frame == "anchor_relative") != (self.anchor_event_type is not None):
+            raise ValueError("anchor_event_type is set when and only when frame is anchor_relative")
         return self
 
     @model_validator(mode="after")

@@ -543,7 +543,7 @@ describe('RunComparisonResponseSchema', () => {
     ).toThrow(/sorted by time_hours/);
   });
 
-  it('rejects an anchor-relative series that names no anchor event', () => {
+  it('rejects a series whose frame and anchor event disagree', () => {
     expect(() =>
       RunComparisonResponseSchema.parse({
         ...baseComparisonResponse,
@@ -554,7 +554,20 @@ describe('RunComparisonResponseSchema', () => {
           },
         ],
       })
-    ).toThrow(/anchor event/);
+    ).toThrow(/anchor_event_type/);
+
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        series: [
+          {
+            ...baseComparisonResponse.series[0],
+            frame: 'absolute',
+            anchor_event_type: 'inoculation',
+          },
+        ],
+      })
+    ).toThrow(/anchor_event_type/);
   });
 
   it('parses the exclusion reasons of a series dropped from the aligned result', () => {

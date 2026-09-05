@@ -2113,7 +2113,12 @@ class TestRunEndpointsWithMocks:
         assert result.series[0].points[0].time_hours == 2.0
         assert result.warnings == []
 
-    def _partial_timestamp_anchor_result(self, run, compatibility_mode="warn"):
+    def _partial_timestamp_anchor_result(
+        self,
+        run,
+        compatibility_mode="warn",
+        alignment="relative",
+    ):
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -2122,7 +2127,7 @@ class TestRunEndpointsWithMocks:
         event = self._create_mock_event(
             run_id=RUN_A_ID,
             event_type="inoculation",
-            event_ts_utc=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
+            event_ts_utc=datetime(2026, 1, 1, 13, tzinfo=timezone.utc),
         )
         event.run_id = RUN_A_ID
         event_query = MagicMock()
@@ -2149,6 +2154,7 @@ class TestRunEndpointsWithMocks:
             comparison=RunComparisonRequest(
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
+                alignment=alignment,
                 event_anchor="inoculation",
                 compatibility_mode=compatibility_mode,
             ),
@@ -2196,11 +2202,38 @@ class TestRunEndpointsWithMocks:
             )
         )
 
-        assert [point.time_hours for point in result.series[0].points] == [2.0, 3.0]
+        # Anchor-relative: the anchor is 13:00, and the declared origin places the point
+        # that has no ts_utc at 15:00 (#638).
+        assert [point.time_hours for point in result.series[0].points] == [1.0, 2.0]
         assert result.series[0].frame == "anchor_relative"
         assert result.series[0].anchor_event_type == "inoculation"
         assert result.missing_series == []
         assert result.warnings == []
+
+    def test_compare_runs_leaves_an_absolute_request_unanchored(self):
+        result = self._partial_timestamp_anchor_result(
+            self._create_mock_run(id=RUN_A_ID, name="Run A"),
+            alignment="absolute",
+        )
+
+        assert result.alignment.x_field == "ts_utc"
+        assert result.series[0].frame == "absolute"
+        assert result.series[0].anchor_event_type is None
+        # The persisted run-relative hours: the anchor rewrites nothing on a ts_utc axis.
+        assert [point.time_hours for point in result.series[0].points] == [2.0, 3.0]
+        assert result.missing_series == []
+        assert [warning.code for warning in result.warnings] == ["missing_absolute_timestamps"]
+
+    def test_compare_runs_strict_mode_fails_for_an_absolute_series_without_timestamps(self):
+        with pytest.raises(HTTPException) as exc:
+            self._partial_timestamp_anchor_result(
+                self._create_mock_run(id=RUN_A_ID, name="Run A"),
+                compatibility_mode="strict",
+                alignment="absolute",
+            )
+
+        assert exc.value.status_code == 422
+        assert exc.value.detail["warnings"][0]["code"] == "missing_absolute_timestamps"
 
     def test_compare_runs_excludes_a_run_without_the_anchor(self):
         from app.api.endpoints.runs import compare_runs

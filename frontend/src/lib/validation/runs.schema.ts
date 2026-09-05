@@ -308,11 +308,11 @@ export const RunComparisonSeriesSchema = z
     anchor_event_type: z.string().min(1).nullable().optional(),
   })
   .superRefine((series, ctx) => {
-    if (series.frame === 'anchor_relative' && !series.anchor_event_type) {
+    if ((series.frame === 'anchor_relative') !== Boolean(series.anchor_event_type)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['anchor_event_type'],
-        message: 'An anchor_relative series must name its anchor event',
+        message: 'anchor_event_type is set when and only when frame is anchor_relative',
       });
     }
     if (series.point_count !== series.points.length) {

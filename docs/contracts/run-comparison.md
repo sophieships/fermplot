@@ -15,8 +15,10 @@ This contract covers `POST /api/runs/compare`, the backend
   metadata `variable_name` is only a fallback for legacy rows that cannot be joined
   safely. When omitted, all returned numeric metrics are included.
 - `quality` is optional and uses the locked `good`, `suspect`, `bad` vocabulary.
-- `event_anchor` is optional. When provided, the endpoint resolves matching
-  `event_anchors` for each run and returns `time_hours` measured from that anchor.
+- `event_anchor` is optional. Under `alignment=relative` it resolves matching
+  `event_anchors` for each run and returns `time_hours` measured from that anchor;
+  under `alignment=absolute` the x-axis is `ts_utc`, so the anchor rewrites nothing
+  and the rules below do not apply, though a run missing it still warns.
   A series is returned only when every one of its points transforms against the
   anchor; any other series is excluded from `series` and listed in `missing_series`
   with a reason. A run without the requested anchor emits `missing_anchor` in warn
@@ -207,9 +209,9 @@ they are computed with.
 - `RunComparisonSeries.frame` is a closed value: `anchor_relative` when
   `time_hours` is measured from a requested event anchor, `run_relative` when it is
   the persisted run-relative value, `absolute` when `alignment=absolute` positions
-  the series on `ts_utc`. `anchor_event_type` names the anchor event and is present
-  whenever the anchor transform was applied. Both fields are additive; no field was
-  removed.
+  the series on `ts_utc`. `anchor_event_type` names the anchor event when and only
+  when the frame is `anchor_relative`, so the two fields can never disagree. Both are
+  additive.
 - Under `event_anchor`, a point that carries `ts_utc` transforms directly:
   `time_hours = (ts_utc - anchor_ts_utc) / 3600`. A point with no `ts_utc`
   transforms only through a **declared** run origin, as
@@ -227,8 +229,16 @@ they are computed with.
   set, alongside `unit_mismatch`, `basis_mismatch`, `method_mismatch`,
   `missing_anchor`, `missing_phase`, and `unsafe_conversion`.
 - `alignment=absolute` and `alignment=relative` without an anchor keep the semantics
-  stated in the Contract Summary. An absolute-aligned point with no `ts_utc` is
-  still retained with `ts_utc: null` and still warns: it is absent from the axis
-  rather than re-expressed in a second frame, so the single-frame rule does not
-  reach it. What changed for absolute alignment is only that its warning now
-  rejects in strict mode.
+  stated in the Contract Summary. An absolute point with no `ts_utc` is still
+  retained with `ts_utc: null` and still warns: it is absent from that axis rather
+  than re-expressed in a second frame, so the single-frame rule does not reach it.
+  What changed for absolute alignment is only that its warning now rejects in strict
+  mode.
+- The anchor transform, and therefore the exclusions, apply under
+  `alignment=relative` only. An absolute request positions every point on `ts_utc`,
+  where an anchor has no axis to rewrite; applying one there would drop a series the
+  clock axis can still place. Such a request still resolves the anchor and still
+  emits `missing_anchor` for a run that lacks it.
+- `missing_anchor` is a run-level warning and carries no `variable_name`, because the
+  anchor is a property of the run; the `missing_series` entries name the metrics it
+  cost. `missing_absolute_timestamps` is per series and carries both.

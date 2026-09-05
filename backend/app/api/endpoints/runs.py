@@ -678,11 +678,9 @@ def _comparison_warning(
 def _relative_frame_origin(run: Run) -> datetime | None:
     """Return the origin a run's timestamp-less rows may be projected onto, else None.
 
-    Only a declared origin qualifies. The run-origin contract projects a relative-frame
-    source onto a declared origin as ``ts_utc = origin_ts_utc + time_hours``, the same
-    relation that gives the run's timestamped rows their ``time_hours``, so both forms
-    place points in one frame. Under a derived origin those rows keep the file's own
-    frame and are never rebased, so no relation to the run's absolute clock exists.
+    Declared only: the run-origin section of `docs/contracts/source-interpretation.md`
+    rebases relative-frame rows onto a declared origin and never onto a derived one, so
+    projecting under a derived origin would invent an instant the run never recorded.
     """
     if run.origin_kind != "declared" or run.origin_ts_utc is None:
         return None
@@ -705,6 +703,14 @@ def _aligned_time_hours(
     ts_utc = row.ts_utc
     if ts_utc is None:
         if projection_origin is None:
+            logger.error(
+                "Comparison point reached the anchor transform with no frame",
+                extra={
+                    "run_id": row.run_id,
+                    "variable_name": row.variable_name,
+                    "measurement_id": str(row.measurement_id),
+                },
+            )
             raise ValueError(f"point {row.measurement_id} cannot be placed against the anchor")
         ts_utc = projection_origin + timedelta(hours=row.time_hours)
     return (ts_utc - anchor_ts).total_seconds() / 3600
@@ -1701,9 +1707,12 @@ def compare_runs(
         first_row = variable_rows[0]
         original_point_count = first_row.original_point_count
         downsampled = original_point_count > len(variable_rows)
-        anchor_ts = anchor_by_run.get(run_id) if comparison.event_anchor else None
+        # Absolute alignment plots ts_utc, so an anchor has no axis to rewrite there and
+        # applying it would drop series the clock axis can still place.
+        anchored = comparison.event_anchor is not None and comparison.alignment != "absolute"
+        anchor_ts = anchor_by_run.get(run_id) if anchored else None
         projection_origin = _relative_frame_origin(runs_by_id[run_id])
-        if comparison.event_anchor and anchor_ts is None:
+        if anchored and anchor_ts is None:
             excluded_series[(run_id, variable_name)] = "missing_anchor"
             continue
         if (
@@ -1791,20 +1800,14 @@ def compare_runs(
 
     metric_names = comparison.metrics or sorted(metric_display_names)
     series_keys = {(item.run_id, item.variable_name) for item in series}
-    reported_pairs = dict.fromkeys(
-        [(run_id, variable_name) for run_id in comparison.run_ids for variable_name in metric_names]
-        + sorted(
-            excluded_series,
-            key=lambda pair: (run_index.get(pair[0], len(run_index)), pair[1]),
-        )
-    )
     missing_series = [
         RunComparisonMissingSeries(
             run_id=run_id,
             variable_name=variable_name,
             reason=excluded_series.get((run_id, variable_name), "no_numeric_measurements"),
         )
-        for run_id, variable_name in reported_pairs
+        for run_id in comparison.run_ids
+        for variable_name in metric_names
         if (run_id, variable_name) not in series_keys
     ]
     transformation.annotate(
