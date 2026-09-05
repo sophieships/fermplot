@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { comparisonWarningLabel } from '@/features/comparison/lib/comparison-empty-state';
 import {
   RunComparisonRequestSchema,
   RunComparisonResponseSchema,
@@ -570,6 +571,16 @@ describe('RunComparisonResponseSchema', () => {
     ).toThrow(/anchor_event_type/);
   });
 
+  it('keeps an unknown warning code rather than failing the response', () => {
+    const parsed = RunComparisonResponseSchema.parse({
+      ...baseComparisonResponse,
+      warnings: [{ code: 'anchor_drifted', message: 'A code this build predates.', detail: {} }],
+    });
+
+    expect(parsed.warnings[0].code).toBe('anchor_drifted');
+    expect(comparisonWarningLabel(parsed.warnings[0].code)).toBe('anchor_drifted');
+  });
+
   it('parses the exclusion reasons of a series dropped from the aligned result', () => {
     const parsed = RunComparisonResponseSchema.parse({
       ...baseComparisonResponse,
@@ -661,20 +672,6 @@ describe('RunComparisonResponseSchema', () => {
         ],
       })
     ).toThrow(/Warning variable_name/);
-  });
-
-  it('rejects unknown warning codes', () => {
-    expect(() =>
-      RunComparisonResponseSchema.parse({
-        ...baseComparisonResponse,
-        warnings: [
-          {
-            code: 'validated',
-            message: 'Nope',
-          },
-        ],
-      })
-    ).toThrow(/Invalid enum value/);
   });
 });
 

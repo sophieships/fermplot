@@ -355,8 +355,19 @@ export const RunComparisonMissingSeriesSchema = z.object({
   reason: RunComparisonMissingReasonSchema,
 });
 
+// An unknown code parses and renders as itself: the warning list is open-ended for readers,
+// so a code this build predates must not fail the whole response (`docs/contracts/run-comparison.md`,
+// amendments 2026-08-23 and 2026-08-30). `reason` and `frame` stay strict; both are closed.
+const RunComparisonWarningCodeValueSchema = z.union([
+  RunComparisonWarningCodeSchema,
+  z
+    .string()
+    .min(1)
+    .transform((code) => code as RunComparisonWarningCode),
+]);
+
 export const RunComparisonWarningSchema = z.object({
-  code: RunComparisonWarningCodeSchema,
+  code: RunComparisonWarningCodeValueSchema,
   message: z.string().min(1),
   detail: z.record(z.string(), z.unknown()).default({}),
 });
