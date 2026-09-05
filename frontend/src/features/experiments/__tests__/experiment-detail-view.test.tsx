@@ -7,14 +7,14 @@ import { RunStatus } from '@/features/runs/types';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import type { Experiment } from '@/lib/validation/experiments.schema';
+import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import ExperimentDetailView from '../experiment-detail-view';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
-  experimentsAPI: { list: vi.fn(), get: vi.fn() },
+  experimentsAPI: { list: vi.fn(), get: vi.fn(), activity: vi.fn() },
 }));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
@@ -35,7 +35,7 @@ const experimentId = 'ffffffff-1111-4222-8333-444444444444';
 const getExperiment = vi.mocked(experimentsAPI.get);
 const listRuns = vi.mocked(runsAPI.list);
 
-function experiment(overrides: Partial<Experiment> = {}): Experiment {
+function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail {
   return {
     id: experimentId,
     name: 'Glucose feed screen',
@@ -44,6 +44,18 @@ function experiment(overrides: Partial<Experiment> = {}): Experiment {
     run_count: 3,
     created_at: '2026-08-01T09:00:00Z',
     updated_at: '2026-08-02T09:00:00Z',
+    owner: null,
+    predecessor: null,
+    objective: null,
+    experiment_type: 'unknown',
+    program: null,
+    legacy_status: null,
+    owner_membership_id: null,
+    predecessor_id: null,
+    record_revision: '0',
+    context_revision: '0',
+    planned_unit_count: 0,
+    bound_unit_count: 0,
     ...overrides,
   };
 }
@@ -76,7 +88,12 @@ function serveRuns(all: readonly RunSummary[]) {
   listRuns.mockImplementation(async (params?: RunsListParams) => {
     const offset = params?.offset ?? 0;
     const limit = params?.limit ?? 50;
-    return { runs: all.slice(offset, offset + limit), total: all.length, limit, offset };
+    return {
+      runs: all.slice(offset, offset + limit),
+      total: all.length,
+      limit,
+      offset,
+    };
   });
 }
 
@@ -97,6 +114,12 @@ function RefreshQueries() {
 beforeEach(() => {
   vi.clearAllMocks();
   getExperiment.mockResolvedValue(experiment());
+  vi.mocked(experimentsAPI.activity).mockResolvedValue({
+    changes: [],
+    total: 0,
+    limit: 20,
+    offset: 0,
+  });
   serveRuns([run(1), run(2), run(3)]);
 });
 
@@ -113,7 +136,6 @@ describe('Experiment page', () => {
     );
     const facts = screen.getByTestId('experiment-detail-facts');
     expect(facts).toHaveTextContent('3 runs');
-    expect(facts).toHaveTextContent(experimentId);
     expect(screen.getByRole('link', { name: 'View in Runs' })).toHaveAttribute(
       'href',
       `/runs?experiment_id=${experimentId}`
@@ -185,12 +207,17 @@ describe('Experiment page', () => {
 
     await screen.findByRole('link', { name: 'Run 1' });
     expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–25 of 30 runs');
-    const pages = screen.getByRole('navigation', { name: 'Experiment run pages' });
+    const pages = screen.getByRole('navigation', {
+      name: 'Experiment run pages',
+    });
 
     await user.click(within(pages).getByRole('button', { name: 'Next' }));
 
     expect(await screen.findByRole('link', { name: 'Run 26' })).toBeInTheDocument();
-    expect(listRuns.mock.lastCall?.[0]).toMatchObject({ experiment_id: experimentId, offset: 25 });
+    expect(listRuns.mock.lastCall?.[0]).toMatchObject({
+      experiment_id: experimentId,
+      offset: 25,
+    });
     expect(screen.queryByRole('button', { name: /^Compare/ })).toBeNull();
   });
 

@@ -20,6 +20,8 @@ import {
 } from './components/experiment-detail-states';
 import { ExperimentRunsTable } from './components/experiment-runs-table';
 import { ExperimentStatusBadge } from './components/experiment-status-badge';
+import { ExperimentAuthoring } from './components/experiment-authoring';
+import { ExperimentActivity } from './components/experiment-activity';
 import { LibraryFooter } from './components/library-footer';
 import { isExperimentNotFound, useExperiment } from './hooks/use-experiment';
 import { EXPERIMENT_RUNS_PAGE_SIZE, useExperimentRuns } from './hooks/use-experiment-runs';
@@ -216,12 +218,15 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
         }}
         titleAside={<ExperimentStatusBadge status={experiment.status} className="text-xs" />}
         actions={
-          <Button variant="outline" size="sm" asChild>
-            <Link href={experimentRunsHref(experiment.id)}>
-              <IconRoute2 aria-hidden="true" />
-              View in Runs
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ExperimentAuthoring experiment={experiment} />
+            <Button variant="outline" size="sm" asChild>
+              <Link href={experimentRunsHref(experiment.id)}>
+                <IconRoute2 aria-hidden="true" />
+                View in Runs
+              </Link>
+            </Button>
+          </div>
         }
       >
         <div
@@ -234,10 +239,6 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
             </span>{' '}
             {experiment.run_count === 1 ? 'run' : 'runs'}
           </span>
-          <span aria-hidden="true" className="text-muted-foreground/55">
-            ·
-          </span>
-          <span className="font-mono break-all">{experiment.id}</span>
         </div>
         <dl className="mt-[13px] flex min-w-0 flex-wrap gap-x-[26px] gap-y-2.5">
           {meta.map((entry) => (
@@ -251,9 +252,57 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
         </dl>
       </PageHeader>
 
+      <section aria-label="Study overview" className="space-y-4">
+        <div>
+          <h2 className="text-sm font-medium">Objective</h2>
+          <p className="mt-1.5 max-w-prose whitespace-pre-wrap break-words text-sm">
+            {experiment.objective || 'No objective set.'}
+          </p>
+        </div>
+        <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <dt className="text-muted-foreground text-xs">Experiment type</dt>
+            <dd className="mt-1 capitalize">{experiment.experiment_type.replaceAll('_', ' ')}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground text-xs">Program</dt>
+            <dd className="mt-1 break-words">{experiment.program || 'Not set'}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground text-xs">Owner</dt>
+            <dd className="mt-1 break-words">
+              {experiment.owner?.display_name ?? 'Not assigned'}
+              {experiment.owner && !experiment.owner.is_active && (
+                <span className="ml-2 rounded border px-1.5 text-xs">Inactive</span>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground text-xs">Predecessor</dt>
+            <dd className="mt-1 break-words">
+              {experiment.predecessor ? (
+                <Link
+                  className="text-primary underline underline-offset-4"
+                  href={`/experiments/${experiment.predecessor.id}`}
+                >
+                  {experiment.predecessor.name}
+                </Link>
+              ) : (
+                'Not assigned'
+              )}
+            </dd>
+          </div>
+        </dl>
+        {experiment.legacy_status && (
+          <p className="text-muted-foreground text-xs">
+            Original status: {experiment.legacy_status}
+          </p>
+        )}
+      </section>
       <DescriptionSection experiment={experiment} />
       {/* Keyed so the page offset resets when the route moves to another experiment. */}
       <RunsSection key={experiment.id} experiment={experiment} />
+      <ExperimentActivity key={`activity-${experiment.id}`} experimentId={experiment.id} />
     </div>
   );
 }

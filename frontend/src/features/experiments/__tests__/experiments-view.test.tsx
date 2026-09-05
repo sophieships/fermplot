@@ -39,6 +39,16 @@ function experiment(index: number, overrides: Partial<Experiment> = {}): Experim
     run_count: index,
     created_at: '2026-08-01T09:00:00Z',
     updated_at: '2026-08-02T09:00:00Z',
+    objective: null,
+    experiment_type: 'unknown',
+    program: null,
+    legacy_status: null,
+    owner_membership_id: null,
+    predecessor_id: null,
+    record_revision: '0',
+    context_revision: '0',
+    planned_unit_count: 0,
+    bound_unit_count: 0,
     ...overrides,
   };
 }
@@ -92,18 +102,25 @@ describe('Experiment library', () => {
         description: 'Two-factor DOE on feed rate and pH',
         run_count: 4,
       }),
-      experiment(2, { name: 'Legacy pilot', status: 'pilot_2019', run_count: 0 }),
+      experiment(2, {
+        name: 'Legacy pilot',
+        status: 'legacy',
+        legacy_status: 'pilot_2019',
+        run_count: 0,
+      }),
     ]);
 
     renderWithProviders(<ExperimentsView />);
 
-    const link = await screen.findByRole('link', { name: 'Glucose feed screen' });
+    const link = await screen.findByRole('link', {
+      name: 'Glucose feed screen',
+    });
     expect(link).toHaveAttribute('href', '/experiments/00000001-1111-4222-8333-444444444444');
     expect(screen.getByText('Two-factor DOE on feed rate and pH')).toBeInTheDocument();
     const [first, second] = tableRows();
     expect(within(first).getByText('Active')).toBeInTheDocument();
     expect(within(first).getAllByRole('cell')[2]).toHaveTextContent('4');
-    expect(within(second).getByText('Pilot 2019')).toBeInTheDocument();
+    expect(within(second).getByText('Legacy')).toBeInTheDocument();
     expect(screen.getByText('experiments in this workspace')).toBeInTheDocument();
     expect(lastListParams()).toEqual({ limit: 50, offset: 0 });
   });
@@ -121,7 +138,11 @@ describe('Experiment library', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search experiments' }), 'glucose');
 
     await waitFor(() =>
-      expect(lastListParams()).toEqual({ limit: 50, offset: 0, search: 'glucose' })
+      expect(lastListParams()).toEqual({
+        limit: 50,
+        offset: 0,
+        search: 'glucose',
+      })
     );
     await waitFor(() =>
       expect(navigation.replace).toHaveBeenLastCalledWith('/experiments?search=glucose')
@@ -143,7 +164,11 @@ describe('Experiment library', () => {
     await user.click(screen.getByRole('radio', { name: 'Archived' }));
 
     await waitFor(() =>
-      expect(lastListParams()).toEqual({ limit: 50, offset: 0, status: 'archived' })
+      expect(lastListParams()).toEqual({
+        limit: 50,
+        offset: 0,
+        status: 'archived',
+      })
     );
     expect(navigation.replace).toHaveBeenLastCalledWith('/experiments?status=archived');
 
@@ -160,7 +185,9 @@ describe('Experiment library', () => {
     renderWithProviders(<ExperimentsView />);
 
     await screen.findByRole('link', { name: 'Experiment 1' });
-    const pages = screen.getByRole('navigation', { name: 'Experiment library pages' });
+    const pages = screen.getByRole('navigation', {
+      name: 'Experiment library pages',
+    });
     expect(within(pages).getByRole('button', { name: 'Previous' })).toBeDisabled();
     expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–50 of 120 experiments');
 
@@ -201,7 +228,12 @@ describe('Experiment library', () => {
     renderWithProviders(<ExperimentsView />);
 
     expect(await screen.findByTestId('experiments-no-matches')).toBeInTheDocument();
-    expect(lastListParams()).toEqual({ limit: 50, offset: 0, search: 'zzz', status: 'archived' });
+    expect(lastListParams()).toEqual({
+      limit: 50,
+      offset: 0,
+      search: 'zzz',
+      status: 'archived',
+    });
     expect(screen.getByText('experiments match these filters')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
@@ -274,7 +306,11 @@ it('follows external URL changes while a search write is pending', async () => {
   await screen.findByRole('link', { name: 'Experiment 51' });
   expect(screen.getByRole('searchbox')).toHaveValue('Experiment');
   await waitFor(() =>
-    expect(lastListParams()).toEqual({ search: 'Experiment', limit: 50, offset: 50 })
+    expect(lastListParams()).toEqual({
+      search: 'Experiment',
+      limit: 50,
+      offset: 50,
+    })
   );
   expect(navigation.replace).not.toHaveBeenCalledWith('/experiments?search=abandoned');
 });

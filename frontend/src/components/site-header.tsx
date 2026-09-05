@@ -34,7 +34,7 @@ function HeaderBreadcrumbs(): React.ReactElement {
           const isLast = index === crumbs.length - 1;
           return (
             <Fragment key={crumb.href ?? crumb.label}>
-              <BreadcrumbItem className="min-w-0">
+              <BreadcrumbItem className={isLast ? 'min-w-0 flex-1' : 'shrink-0'}>
                 {isLast ? (
                   <BreadcrumbPage className="truncate font-medium">{crumb.label}</BreadcrumbPage>
                 ) : crumb.href ? (
@@ -45,7 +45,7 @@ function HeaderBreadcrumbs(): React.ReactElement {
                   <span className="whitespace-nowrap">{crumb.label}</span>
                 )}
               </BreadcrumbItem>
-              {isLast ? null : <BreadcrumbSeparator />}
+              {isLast ? null : <BreadcrumbSeparator className="shrink-0" />}
             </Fragment>
           );
         })}

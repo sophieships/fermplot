@@ -14,6 +14,18 @@ const experimentId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 const experiment = {
   id: experimentId,
+  objective: null,
+  experiment_type: 'unknown',
+  program: null,
+  legacy_status: null,
+  owner_membership_id: null,
+  predecessor_id: null,
+  record_revision: '0',
+  context_revision: '0',
+  planned_unit_count: 0,
+  bound_unit_count: 0,
+  owner: null,
+  predecessor: null,
   name: 'DOE-1',
   description: 'Two-factor screen',
   status: 'active',
@@ -38,7 +50,12 @@ describe('experimentsAPI', () => {
 
   it('lists experiments with the filters the backend supports', async () => {
     mockFetch.mockResolvedValueOnce(
-      jsonResponse({ experiments: [experiment], total: 1, limit: 50, offset: 0 })
+      jsonResponse({
+        experiments: [experiment],
+        total: 1,
+        limit: 50,
+        offset: 0,
+      })
     );
 
     const result = await experimentsAPI.list({ status: 'active', limit: 50 });
@@ -71,15 +88,25 @@ describe('experimentsAPI', () => {
     await expect(experimentsAPI.get(experimentId)).rejects.toThrow(ValidationError);
   });
 
-  it('accepts a status outside the two documented values', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse({ ...experiment, status: 'draft' }));
+  it('reads the normalized legacy status with its preserved original value', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ ...experiment, status: 'legacy', legacy_status: 'draft' })
+    );
 
-    await expect(experimentsAPI.get(experimentId)).resolves.toMatchObject({ status: 'draft' });
+    await expect(experimentsAPI.get(experimentId)).resolves.toMatchObject({
+      status: 'legacy',
+      legacy_status: 'draft',
+    });
   });
 
   it('accepts an experiment with a blank name', async () => {
     mockFetch.mockResolvedValueOnce(
-      jsonResponse({ experiments: [{ ...experiment, name: '' }], total: 1, limit: 50, offset: 0 })
+      jsonResponse({
+        experiments: [{ ...experiment, name: '' }],
+        total: 1,
+        limit: 50,
+        offset: 0,
+      })
     );
 
     await expect(experimentsAPI.list()).resolves.toMatchObject({

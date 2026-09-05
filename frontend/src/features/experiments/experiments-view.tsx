@@ -7,12 +7,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { ExperimentsListParams } from '@/lib/api/endpoints/experiments';
 import { ExperimentsNoMatches, ExperimentsOnboarding } from './components/experiments-empty-state';
-import {
-  ExperimentsSkeleton,
-  ExperimentsTableSkeleton,
-} from './components/experiments-skeleton';
+import { ExperimentsSkeleton, ExperimentsTableSkeleton } from './components/experiments-skeleton';
 import { ExperimentsTable } from './components/experiments-table';
 import { ExperimentsToolbar } from './components/experiments-toolbar';
+import { ExperimentAuthoring } from './components/experiment-authoring';
 import { LibraryFooter } from './components/library-footer';
 import { EXPERIMENTS_PAGE_SIZE, useExperimentList } from './hooks/use-experiment-list';
 import { useExperimentsFilters } from './hooks/use-experiments-filters';
@@ -72,7 +70,10 @@ function ExperimentsViewContent() {
       <PageHeader
         className="shrink-0"
         title="Experiments"
-        titleProps={{ className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]' }}
+        actions={<ExperimentAuthoring />}
+        titleProps={{
+          className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]',
+        }}
       >
         <p className="text-muted-foreground mt-[7px] text-xs">
           {firstLoad ? (

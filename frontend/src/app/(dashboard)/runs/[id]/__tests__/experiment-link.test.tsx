@@ -68,6 +68,17 @@ function experiment(overrides: Partial<Experiment> = {}): Experiment {
     id: experimentId,
     name: 'Glucose feed screen',
     description: 'Two-factor DOE',
+    objective: null,
+    experiment_type: 'unknown',
+    program: null,
+    legacy_status: null,
+    owner_membership_id: null,
+    predecessor_id: null,
+    record_revision: '0',
+    context_revision: '0',
+    planned_unit_count: 0,
+    bound_unit_count: 0,
+
     status: 'active',
     run_count: 4,
     created_at: '2026-08-01T00:00:00Z',
@@ -77,7 +88,9 @@ function experiment(overrides: Partial<Experiment> = {}): Experiment {
 }
 
 function renderPage(): RenderResult {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(<RunDetailPage />, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -102,7 +115,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.get.mockResolvedValue(run());
   state.getEvents.mockResolvedValue({ events: [], total: 0 });
-  state.listAnalysisRuns.mockResolvedValue({ analysis_runs: [], total: 0, has_more: false });
+  state.listAnalysisRuns.mockResolvedValue({
+    analysis_runs: [],
+    total: 0,
+    has_more: false,
+  });
 });
 
 describe('run detail experiment link', () => {

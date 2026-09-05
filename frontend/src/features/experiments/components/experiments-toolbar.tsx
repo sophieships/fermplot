@@ -8,9 +8,15 @@ import {
   ExperimentStatusFilterSchema,
 } from '@/lib/validation/experiments.schema';
 
-const STATUS_OPTIONS: readonly { value: ExperimentStatusFilter | 'all'; label: string }[] = [
+const STATUS_OPTIONS: readonly {
+  value: ExperimentStatusFilter | 'all';
+  label: string;
+}[] = [
   { value: 'all', label: 'All' },
+  { value: 'planned', label: 'Planned' },
   { value: 'active', label: 'Active' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'legacy', label: 'Legacy' },
   { value: 'archived', label: 'Archived' },
 ];
 
@@ -37,7 +43,7 @@ export function ExperimentsToolbar({
         <Input
           type="search"
           aria-label="Search experiments"
-          placeholder="Search by name or description"
+          placeholder="Search experiments"
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
           className="h-8 pl-9"
@@ -57,7 +63,7 @@ export function ExperimentsToolbar({
           const parsed = ExperimentStatusFilterSchema.safeParse(value);
           if (parsed.success) onStatusChange(parsed.data);
         }}
-        className="bg-card gap-0.5 rounded-md border p-0.5"
+        className="bg-card flex-wrap gap-0.5 rounded-md border p-0.5"
       >
         {STATUS_OPTIONS.map((option) => (
           <ToggleGroupItem
