@@ -27,9 +27,16 @@ REQUIRED_REVISION = _current_schema_revision()
 DIRECT_OWNER_TABLES = frozenset(
     {
         "analysis_runs",
+        "command_receipts",
+        "condition_assignments",
         "curation_actions",
         "data_sources",
+        "experiment_changes",
+        "experiment_design_units",
+        "experiment_unit_bindings",
         "experiments",
+        "factor_definition_versions",
+        "factor_definitions",
         "measurements",
         "runs",
         "uploaded_files",

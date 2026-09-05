@@ -1,0 +1,649 @@
+"""Publication, receipt and live-authority contracts exercised against PostgreSQL."""
+
+from datetime import datetime, timedelta, timezone
+from time import monotonic
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+from sqlalchemy.exc import DBAPIError
+
+from app.core.auth import require_auth
+from app.core.authorization import get_authorization_context
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    COMPANY_SCIENTIST_USER_ID,
+    DEVELOPER_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
+    membership_id,
+)
+from app.main import app
+from app.models.domain import (
+    AuditLog,
+    CommandReceipt,
+    Experiment,
+    ExperimentChange,
+    Role,
+    User,
+    UserSession,
+    Workspace,
+    WorkspaceMembership,
+)
+from app.schemas.auth import Principal, WorkspaceAccess
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def planning(guarded_database, monkeypatch):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "150")
+    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "1000")
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        seed_development(db)
+        db.commit()
+    actor = Principal(
+        id=DEVELOPER_USER_ID,
+        display_name="Developer",
+        principal_type="user",
+        roles=["scientist"],
+        active_workspace=WorkspaceAccess(
+            id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
+        ),
+    )
+    app.dependency_overrides[require_auth] = lambda: actor
+    try:
+        with TestClient(app) as client:
+            yield client, engine, actor
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
+
+
+def _create(client, *, key="planning-create-01", **fields):
+    return client.post(
+        "/api/experiments",
+        headers={"Idempotency-Key": key},
+        json={
+            "name": "pH screen",
+            "experiment_type": "optimization",
+            **fields,
+        },
+    )
+
+
+def _counts(engine):
+    with Session(engine) as db:
+        return tuple(
+            db.query(model).count()
+            for model in (Experiment, ExperimentChange, CommandReceipt, AuditLog)
+        )
+
+
+def test_create_replay_edit_noop_and_activity_commit_as_one(planning):
+    client, engine, _ = planning
+    first = _create(client, objective=" Rank titer ")
+    assert first.status_code == 201, first.text
+    receipt = first.json()
+    assert set(receipt) == {
+        "receipt_id",
+        "operation",
+        "idempotency_key",
+        "status_code",
+        "committed_at",
+        "result",
+    }
+    experiment_id = receipt["result"]["id"]
+    assert receipt["result"]["record_revision"] == "1"
+    assert receipt["result"]["context_revision"] == "1"
+    assert _counts(engine) == (1, 1, 1, 1)
+    replay = _create(client, objective="Rank titer")
+    assert replay.status_code == 201
+    assert replay.json() == receipt
+    assert replay.headers["Command-Replayed"] == "true"
+    mismatch = _create(client, objective="Different")
+    assert mismatch.status_code == 409
+    assert mismatch.json()["detail"]["code"] == "idempotency_key_mismatch"
+    detail = client.get(f"/api/experiments/{experiment_id}")
+    assert detail.json()["status"] == "planned"
+    assert detail.json()["objective"] == "Rank titer"
+    assert detail.headers["Cache-Control"] == "private, no-store"
+    headers = {"Idempotency-Key": "planning-update-01", "If-Match": detail.headers["ETag"]}
+    changed = client.patch(
+        f"/api/experiments/{experiment_id}", headers=headers, json={"name": "pH screen B"}
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["result"]["record_revision"] == "2"
+    assert changed.json()["result"]["context_revision"] == "1"
+    assert (
+        client.patch(
+            f"/api/experiments/{experiment_id}", headers=headers, json={"name": "pH screen B"}
+        ).json()
+        == changed.json()
+    )
+    noop = client.patch(
+        f"/api/experiments/{experiment_id}",
+        headers={"Idempotency-Key": "planning-noop-01", "If-Match": changed.headers["ETag"]},
+        json={"name": "pH screen B"},
+    )
+    assert noop.status_code == 200
+    assert noop.json()["result"]["record_revision"] == "2"
+    assert _counts(engine) == (1, 2, 3, 2)
+    activity = client.get(f"/api/experiments/{experiment_id}/activity?limit=1")
+    assert activity.status_code == 200
+    assert activity.json()["total"] == 2
+    change = activity.json()["changes"][0]
+    assert change["changed_fields"] == ["name"]
+    assert change["before"] == {"name": "pH screen"}
+    assert change["after"] == {"name": "pH screen B"}
+    with Session(engine) as db:
+        assert all(row.audit_log_id is not None for row in db.query(ExperimentChange))
+
+
+@pytest.mark.parametrize("header, status", [(None, 428), ("*", 412), ('"experiment:bad:0"', 412)])
+def test_edit_preconditions_fail_without_receipt(planning, header, status):
+    client, engine, _ = planning
+    first = _create(client)
+    experiment_id = first.json()["result"]["id"]
+    headers = {"Idempotency-Key": "planning-update-01"}
+    if header is not None:
+        headers["If-Match"] = header
+    response = client.patch(
+        f"/api/experiments/{experiment_id}", headers=headers, json={"name": "new"}
+    )
+    assert response.status_code == status
+    assert _counts(engine) == (1, 1, 1, 1)
+
+
+@pytest.mark.parametrize("field", ["owner_membership_id", "predecessor_id"])
+@pytest.mark.parametrize("foreign", [False, True])
+def test_hidden_references_are_generic_404_even_for_viewer(planning, field, foreign):
+    client, engine, actor = planning
+    identifier = uuid4()
+    with Session(engine) as db:
+        if foreign and field == "owner_membership_id":
+            identifier = membership_id(COMPANY_SCIENTIST_USER_ID, COMPANY_HISTORY_ID)
+        elif foreign:
+            experiment = Experiment(id=identifier, workspace_id=COMPANY_HISTORY_ID, name="Hidden")
+            db.add(experiment)
+        membership = db.get(
+            WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
+        )
+        membership.role_id = db.query(Role.id).filter(Role.name == "viewer").scalar()
+        db.commit()
+    actor.active_workspace.role = "viewer"
+    response = _create(client, **{field: str(identifier)})
+    assert response.status_code == 404, response.text
+    assert response.json() == {"detail": {"code": "not_found"}}
+    with Session(engine) as db:
+        assert db.query(CommandReceipt).count() == 0
+
+
+def test_visible_insufficient_permission_is_403(planning):
+    client, engine, actor = planning
+    actor.active_workspace.role = "viewer"
+    app.dependency_overrides[get_authorization_context] = lambda: actor
+    response = _create(client)
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "workspace_permission_denied"
+    assert _counts(engine) == (0, 0, 0, 0)
+
+
+def test_inactive_owner_is_retained_but_cannot_be_assigned(planning):
+    client, engine, _ = planning
+    owner_id = membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
+    first = _create(client, owner_membership_id=str(owner_id))
+    assert first.status_code == 201, first.text
+    with Session(engine) as db:
+        owner = db.get(WorkspaceMembership, owner_id)
+        owner.is_active = False
+        db.commit()
+    # Another live reader is needed after revoking the authoring membership.
+    from app.db.seeds.workspaces import WORKSPACE_ADMIN_USER_ID
+
+    actor = Principal(
+        id=WORKSPACE_ADMIN_USER_ID, display_name="Admin", principal_type="user", roles=["admin"]
+    )
+    app.dependency_overrides[require_auth] = lambda: actor
+    headers = {"X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID)}
+    detail = client.get(f"/api/experiments/{first.json()['result']['id']}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["owner"]["is_active"] is False
+    response = client.post(
+        "/api/experiments",
+        headers={**headers, "Idempotency-Key": "inactive-owner-01"},
+        json={"name": "New", "experiment_type": "other", "owner_membership_id": str(owner_id)},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "owner_membership_unavailable"
+
+
+@pytest.mark.parametrize(
+    "revocation",
+    ["workspace", "user", "membership", "role", "session", "expired", "missing_session"],
+)
+def test_live_authority_rejects_stale_dependency_on_replay(planning, revocation):
+    client, engine, actor = planning
+    session_id = uuid4()
+    with Session(engine) as db:
+        db.add(UserSession(id=session_id, user_id=actor.id, current_token_id=uuid4().hex))
+        db.commit()
+    actor.credential_type = "session"
+    actor.session_id = session_id
+    actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    first = _create(client)
+    assert first.status_code == 201, first.text
+    app.dependency_overrides[get_authorization_context] = lambda: actor
+    with Session(engine) as db:
+        if revocation == "workspace":
+            db.get(Workspace, DEVELOPMENT_SANDBOX_ID).status = "archived"
+        elif revocation == "user":
+            db.get(User, actor.id).is_active = False
+        elif revocation == "membership":
+            db.get(
+                WorkspaceMembership, membership_id(actor.id, DEVELOPMENT_SANDBOX_ID)
+            ).is_active = False
+        elif revocation == "role":
+            db.get(WorkspaceMembership, membership_id(actor.id, DEVELOPMENT_SANDBOX_ID)).role_id = (
+                db.query(Role.id).filter(Role.name == "viewer").scalar()
+            )
+        elif revocation == "session":
+            db.get(UserSession, session_id).revoked_at = datetime.now(timezone.utc)
+        elif revocation == "expired":
+            actor.credential_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        else:
+            actor.session_id = None
+        db.commit()
+    response = _create(client)
+    expected = (
+        404 if revocation in {"workspace", "membership"} else 403 if revocation == "role" else 401
+    )
+    assert response.status_code == expected, response.text
+    assert _counts(engine) == (1, 1, 1, 1)
+
+
+def test_audit_failure_rolls_back_even_in_non_strict_environment(
+    planning, guarded_database, monkeypatch
+):
+    client, engine, _ = planning
+    monkeypatch.setenv("AUDIT_STRICT", "false")
+    owner = create_engine(guarded_database.migration_database_url)
+    with owner.begin() as connection:
+        connection.execute(
+            text("""
+            CREATE FUNCTION reject_planning_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'forced audit failure'; END $$;
+            CREATE TRIGGER reject_planning_audit BEFORE INSERT ON audit_logs
+            FOR EACH ROW EXECUTE FUNCTION reject_planning_audit();
+        """)
+        )
+    try:
+        with pytest.raises(DBAPIError, match="forced audit failure"):
+            _create(client)
+        assert _counts(engine) == (0, 0, 0, 0)
+    finally:
+        with owner.begin() as connection:
+            connection.execute(
+                text(
+                    "DROP TRIGGER reject_planning_audit ON audit_logs; DROP FUNCTION reject_planning_audit()"
+                )
+            )
+        owner.dispose()
+    retry = _create(client)
+    assert retry.status_code == 201, retry.text
+
+
+def test_ingestion_audit_lock_returns_bounded_busy_and_same_key_retry(planning, guarded_database):
+    client, engine, _ = planning
+    owner = create_engine(guarded_database.migration_database_url)
+    try:
+        with owner.connect() as blocker:
+            blocker.execute(text("SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE"))
+            started = monotonic()
+            busy = _create(client)
+            assert busy.status_code == 409, busy.text
+            assert busy.json()["detail"]["code"] == "command_busy"
+            assert busy.headers["Retry-After"] == "1"
+            assert monotonic() - started < 2.0
+            assert _counts(engine) == (0, 0, 0, 0)
+            blocker.rollback()
+        retry = _create(client)
+        assert retry.status_code == 201, retry.text
+        assert _counts(engine) == (1, 1, 1, 1)
+    finally:
+        owner.dispose()
+
+
+def test_predecessors_reject_cycles_and_self(planning):
+    client, _, _ = planning
+    first = _create(client)
+    first_id = first.json()["result"]["id"]
+    second = _create(client, key="planning-create-02", predecessor_id=first_id)
+    assert second.status_code == 201, second.text
+    first_path = f"/api/experiments/{first_id}"
+    for key, predecessor, expected in (
+        ("self", first_id, 422),
+        ("cycle", second.json()["result"]["id"], 409),
+    ):
+        response = client.patch(
+            first_path,
+            headers={"Idempotency-Key": f"planning-{key}-01", "If-Match": first.headers["ETag"]},
+            json={"predecessor_id": predecessor},
+        )
+        assert response.status_code == expected, response.text
+
+
+def test_command_budget_spans_statements_and_rolls_back_all_publication(planning, monkeypatch):
+    from app.schemas.experiments import ExperimentCreate
+    from app.services.audit_context import AuditContext
+    from app.services.command_receipts import CommandBusyError, CommandRequest, execute_command
+    from app.services.experiments import create_experiment
+
+    client, engine, actor = planning
+    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "300")
+    command = CommandRequest(
+        operation="experiment.create",
+        idempotency_key="planning-create-01",
+        path={},
+        body=ExperimentCreate(name="pH screen", experiment_type="optimization").model_dump(
+            mode="json"
+        ),
+    )
+    with Session(engine) as db:
+
+        def slow_handler(context):
+            result = create_experiment(db, context)
+            db.execute(text("SELECT pg_sleep(0.2)"))
+            db.execute(text("SELECT pg_sleep(0.2)"))
+            return result
+
+        started = monotonic()
+        with pytest.raises(CommandBusyError):
+            execute_command(
+                db,
+                actor=actor,
+                audit=AuditContext.test(actor),
+                minimum_role="scientist",
+                request=command,
+                check_visibility=lambda: None,
+                handler=slow_handler,
+            )
+        assert monotonic() - started < 1.0
+        assert db.execute(text("SHOW statement_timeout")).scalar_one() == "0"
+        db.rollback()
+    assert _counts(engine) == (0, 0, 0, 0)
+    retry = _create(client)
+    assert retry.status_code == 201, retry.text
+
+
+@pytest.mark.parametrize(
+    "status, legacy, code",
+    [
+        ("legacy", "prototype", "experiment_legacy_unclassified"),
+        ("completed", None, "experiment_not_editable"),
+        ("archived", None, "experiment_not_editable"),
+    ],
+)
+def test_noneditable_studies_reject_metadata_mutation(planning, status, legacy, code):
+    client, engine, _ = planning
+    experiment_id = uuid4()
+    with Session(engine) as db:
+        db.add(
+            Experiment(
+                id=experiment_id,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Historical",
+                status=status,
+                legacy_status=legacy,
+            )
+        )
+        db.commit()
+    detail = client.get(f"/api/experiments/{experiment_id}")
+    assert detail.status_code == 200
+    response = client.patch(
+        f"/api/experiments/{experiment_id}",
+        headers={"Idempotency-Key": "planning-update-01", "If-Match": detail.headers["ETag"]},
+        json={"name": "Changed"},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == code
+    assert _counts(engine) == (1, 0, 0, 0)
+
+
+def test_service_key_rotation_revokes_command_replay(planning):
+    from app.models.domain import ServicePrincipal
+
+    client, engine, _ = planning
+    service_id = uuid4()
+    with Session(engine) as db:
+        db.add(ServicePrincipal(id=service_id, name="Service", api_key_hash="a" * 64))
+        db.flush()
+        db.add(
+            WorkspaceMembership(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                service_principal_id=service_id,
+                role_id=db.query(Role.id).filter(Role.name == "scientist").scalar(),
+            )
+        )
+        db.commit()
+    actor = Principal(
+        id=service_id,
+        display_name="Service",
+        principal_type="service",
+        roles=["scientist"],
+        credential_type="api_key",
+        api_key_hash="a" * 64,
+        active_workspace=WorkspaceAccess(
+            id=DEVELOPMENT_SANDBOX_ID, slug="sandbox", name="Sandbox", role="scientist"
+        ),
+    )
+    app.dependency_overrides[require_auth] = lambda: actor
+    first = _create(client)
+    assert first.status_code == 201, first.text
+    with Session(engine) as db:
+        db.get(ServicePrincipal, service_id).api_key_hash = "b" * 64
+        db.commit()
+    app.dependency_overrides[get_authorization_context] = lambda: actor
+    replay = _create(client)
+    assert replay.status_code == 401
+    assert _counts(engine) == (1, 1, 1, 1)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "UPDATE command_receipts SET result_record_revision = 100 WHERE id = :id",
+        "DELETE FROM command_receipts WHERE id = :id",
+        "DELETE FROM experiment_changes WHERE receipt_id = :id",
+    ],
+)
+def test_committed_receipt_and_history_are_retained(planning, mutation):
+    client, engine, _ = planning
+    first = _create(client)
+    assert first.status_code == 201, first.text
+    with engine.connect() as connection:
+        with pytest.raises(DBAPIError) as caught:
+            with connection.begin():
+                connection.execute(text(mutation), {"id": first.json()["receipt_id"]})
+        assert caught.value.orig.sqlstate == "23514"
+    assert _create(client).json() == first.json()
+
+
+def test_history_cannot_reference_another_experiment_receipt(planning):
+    client, engine, _ = planning
+    first = _create(client)
+    second = _create(client, key="planning-create-02")
+    assert first.status_code == second.status_code == 201
+    with engine.connect() as connection:
+        with pytest.raises(DBAPIError) as caught:
+            with connection.begin():
+                connection.execute(
+                    text("""
+                    INSERT INTO experiment_changes
+                    (workspace_id, experiment_id, operation, actor_name, receipt_id,
+                     after_snapshot, record_revision, context_revision, digest)
+                    VALUES (:workspace,:experiment,'experiment.update','Actor',:receipt,'{}',2,1,:digest)
+                    """),
+                    {
+                        "workspace": DEVELOPMENT_SANDBOX_ID,
+                        "experiment": first.json()["result"]["id"],
+                        "receipt": second.json()["receipt_id"],
+                        "digest": "0" * 64,
+                    },
+                )
+        assert caught.value.orig.sqlstate == "23503"
+    assert _counts(engine) == (2, 2, 2, 2)
+
+
+@pytest.mark.parametrize(
+    "revocation",
+    [
+        "UPDATE workspaces SET status = 'archived' WHERE id = :workspace",
+        "UPDATE users SET is_active = false WHERE id = :actor",
+        "UPDATE workspace_memberships SET is_active = false WHERE id = :membership",
+        "UPDATE user_sessions SET revoked_at = clock_timestamp() WHERE id = :session",
+    ],
+)
+def test_live_authority_locks_prevent_revocation_during_publication(planning, revocation):
+    from app.schemas.experiments import ExperimentCreate
+    from app.services.audit_context import AuditContext
+    from app.services.command_receipts import CommandRequest, execute_command
+    from app.services.experiments import create_experiment
+
+    _, engine, actor = planning
+    session_id = uuid4()
+    with Session(engine) as db:
+        db.add(UserSession(id=session_id, user_id=actor.id, current_token_id=uuid4().hex))
+        db.commit()
+    actor.credential_type = "session"
+    actor.session_id = session_id
+    actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(minutes=1)
+    command = CommandRequest(
+        operation="experiment.create",
+        idempotency_key="authority-lock-01",
+        path={},
+        body=ExperimentCreate(name="Study", experiment_type="other").model_dump(mode="json"),
+    )
+    with Session(engine) as db, engine.connect() as revoker:
+        revoker.execute(text("SET lock_timeout = 100"))
+        revoker.commit()
+
+        def handler(context):
+            with pytest.raises(DBAPIError) as caught:
+                revoker.execute(
+                    text(revocation),
+                    {
+                        "workspace": DEVELOPMENT_SANDBOX_ID,
+                        "actor": actor.id,
+                        "membership": membership_id(actor.id, DEVELOPMENT_SANDBOX_ID),
+                        "session": session_id,
+                    },
+                )
+            assert caught.value.orig.sqlstate == "55P03"
+            revoker.rollback()
+            return create_experiment(db, context)
+
+        outcome = execute_command(
+            db,
+            actor=actor,
+            audit=AuditContext.test(actor),
+            minimum_role="scientist",
+            request=command,
+            check_visibility=lambda: None,
+            handler=handler,
+        )
+        assert outcome.receipt.status_code == 201
+    assert _counts(engine) == (1, 1, 1, 1)
+
+
+def test_access_expiring_during_command_cannot_publish(planning):
+    from fastapi import HTTPException
+    from app.schemas.experiments import ExperimentCreate
+    from app.services.audit_context import AuditContext
+    from app.services.command_receipts import CommandRequest, execute_command
+    from app.services.experiments import create_experiment
+
+    _, engine, actor = planning
+    session_id = uuid4()
+    with Session(engine) as db:
+        db.add(UserSession(id=session_id, user_id=actor.id, current_token_id=uuid4().hex))
+        db.commit()
+    actor.credential_type = "session"
+    actor.session_id = session_id
+    actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(milliseconds=150)
+    command = CommandRequest(
+        operation="experiment.create",
+        idempotency_key="expiry-during-01",
+        path={},
+        body=ExperimentCreate(name="Study", experiment_type="other").model_dump(mode="json"),
+    )
+    with Session(engine) as db:
+
+        def handler(context):
+            result = create_experiment(db, context)
+            db.execute(text("SELECT pg_sleep(0.2)"))
+            return result
+
+        with pytest.raises(HTTPException) as caught:
+            execute_command(
+                db,
+                actor=actor,
+                audit=AuditContext.test(actor),
+                minimum_role="scientist",
+                request=command,
+                check_visibility=lambda: None,
+                handler=handler,
+            )
+        assert caught.value.status_code == 401
+    assert _counts(engine) == (0, 0, 0, 0)
+
+
+def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(planning, tmp_path):
+    from app.models.domain import ExperimentDesignUnit, ExperimentUnitBinding, Run
+    from scripts.synth_data.demo_reset import reset_workspace
+
+    client, engine, _ = planning
+    first = _create(client)
+    assert first.status_code == 201, first.text
+    experiment_id = first.json()["result"]["id"]
+    with Session(engine) as db:
+        run = Run(
+            id=uuid4(),
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            experiment_id=experiment_id,
+            name="Execution",
+        )
+        db.add(run)
+        db.flush()
+        unit = ExperimentDesignUnit(
+            id=uuid4(),
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            experiment_id=experiment_id,
+            current_run_id=run.id,
+            position=1,
+        )
+        db.add(unit)
+        db.flush()
+        db.add(
+            ExperimentUnitBinding(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                experiment_id=experiment_id,
+                unit_id=unit.id,
+                run_id=run.id,
+            )
+        )
+        db.commit()
+        workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
+        reset_workspace(
+            db, workspace=workspace, confirmation=f"RESET {workspace.slug}", storage_root=tmp_path
+        )
+        assert db.query(Run).count() == 0
+        assert db.query(ExperimentDesignUnit).count() == 0
+        assert db.query(ExperimentUnitBinding).count() == 0
+    assert _counts(engine) == (0, 0, 0, 1)

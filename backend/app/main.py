@@ -218,9 +218,14 @@ else:
             "Content-Type",
             "X-API-Key",
             "X-Workspace-ID",
+            "If-Match",
+            "Idempotency-Key",
         ],
     }
 
+cors_config["expose_headers"] = [
+    "ETag", "Command-Receipt-ID", "Command-Replayed", "Location", "Retry-After"
+]
 app.add_middleware(CORSMiddleware, **cors_config)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])

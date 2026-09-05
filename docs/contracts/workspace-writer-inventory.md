@@ -278,3 +278,21 @@ legacy corpus writer's explicit stored header, bumps each changed run once, and 
 under the same workspace. Catalog history and catalog audit remain global. Dry-run
 changes nothing, and a failure rolls back the catalog, assays, revisions and audits.
 Cross-workspace positive and failure coverage is in `test_canonical_unit_rollout.py`.
+
+## Planned experiment authoring (2026-09-05)
+
+`app/api/endpoints/experiments.py` owns `POST /api/experiments` and
+`PATCH /api/experiments/{experiment_id}`. `app/services/experiments.py` stages
+workspace-derived experiments and immutable `experiment_changes`; the shared
+`app/services/command_receipts.py` owns the transaction and retained reference-only
+receipt. Scientist authority, workspace and body-reference visibility are checked
+before publication and on receipt replay. Identity, session and membership locks
+protect live authority; experiment locks protect revisions. Changed domain rows,
+change evidence, strict audit and receipt commit together. No-op edits retain only
+a receipt. These metadata fields change only record_revision; new experiments start
+both counters at one. No Run.data_revision changes here.
+
+The additive planning tables inherit same-experiment, same-workspace lineage through
+composite foreign keys. Their sole writer in this increment is migration backfill:
+one unclassified design unit and unknown-time binding per existing home run. Public
+unit, factor, condition and binding commands are subsequent increments.

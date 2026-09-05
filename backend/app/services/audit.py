@@ -175,13 +175,16 @@ def log_event(
     after: dict[str, Any] | None = None,
     workspace_id: UUID | None = None,
     idempotency_key: str | None = None,
+    strict: bool | None = None,
 ) -> bool:
     """Stage an audit log row; the ``audit_logs`` trigger computes ``prev_hash`` and ``row_hash``.
 
     Returns:
         ``True`` when staged, ``False`` when the failure was swallowed, which
-        only happens with ``AUDIT_STRICT=false``.
+        only happens in non-strict mode. ``strict`` overrides the environment
+        for callers whose publication requires an audit row.
     """
+    strict_mode = _is_strict() if strict is None else strict
     try:
         target = TargetType(target_type)
         values = {
@@ -205,7 +208,7 @@ def log_event(
             target_id or "no-target-id",
             exc_info=True,
         )
-        if _is_strict():
+        if strict_mode:
             raise
         return False
 
@@ -213,7 +216,7 @@ def log_event(
         nested = db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
         with nested:
             if not _add_audit_log_row(db, values):
-                if _is_strict():
+                if strict_mode:
                     raise RuntimeError(
                         f"Audit log write rejected: unsupported db object {type(db).__name__}"
                     )
@@ -229,7 +232,7 @@ def log_event(
             target_id or "no-target-id",
             exc_info=True,
         )
-        if _is_strict():
+        if strict_mode:
             raise
         return False
     except Exception:
@@ -240,7 +243,7 @@ def log_event(
             target_id or "no-target-id",
             exc_info=True,
         )
-        if _is_strict():
+        if strict_mode:
             raise
         return False
 

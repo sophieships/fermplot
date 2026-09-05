@@ -96,5 +96,8 @@
   "POST /api/curation/measurements/{measurement_id}/edit-value": "workspace_scientist",
   "POST /api/curation/metric-mappings/{mapping_id}/remap": "workspace_scientist",
   "POST /api/curation/data-sources/{data_source_id}/columns/remap-metric": "workspace_scientist",
-  "POST /api/curation/actions/{action_id}/reverse": "workspace_scientist"
+  "POST /api/curation/actions/{action_id}/reverse": "workspace_scientist",
+  "POST /api/experiments": "workspace_scientist",
+  "PATCH /api/experiments/{experiment_id}": "workspace_scientist",
+  "GET /api/experiments/{experiment_id}/activity": "workspace_viewer"
 }

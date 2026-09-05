@@ -166,8 +166,8 @@ def reset_workspace(
         db.execute(delete(AnalysisRun).where(AnalysisRun.workspace_id == workspace.id))
         db.execute(delete(AssayResult).where(AssayResult.run_id.in_(run_ids)))
         db.execute(delete(Measurement).where(Measurement.workspace_id == workspace.id))
-        db.execute(delete(Run).where(Run.workspace_id == workspace.id))
         db.execute(delete(Experiment).where(Experiment.workspace_id == workspace.id))
+        db.execute(delete(Run).where(Run.workspace_id == workspace.id))
         db.execute(delete(UploadedFile).where(UploadedFile.workspace_id == workspace.id))
         db.commit()
 

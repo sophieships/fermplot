@@ -177,3 +177,90 @@ def get_scoped_object_or_404(
             detail={"code": "object_not_found"},
         )
     return result
+
+
+def assert_live_workspace_authority(db: Session, principal: Principal, minimum_role: str) -> None:
+    """Protect live workspace, identity, credential and membership authority until commit."""
+    from app.core.auth import AuthMode, get_auth_mode
+    from app.models.domain import (
+        Role,
+        ServicePrincipal,
+        User,
+        UserSession,
+        Workspace,
+        WorkspaceMembership,
+    )
+
+    workspace_id = active_workspace(principal).id
+    workspace = (
+        db.query(Workspace.status)
+        .filter(Workspace.id == workspace_id)
+        .with_for_update(read=True)
+        .first()
+    )
+    if workspace is None or workspace.status != "active":
+        raise workspace_not_found("Workspace not found")
+    identity_model = User if principal.principal_type == "user" else ServicePrincipal
+    identity = (
+        db.query(identity_model)
+        .filter(identity_model.id == principal.id)
+        .populate_existing()
+        .with_for_update(read=True)
+        .first()
+    )
+    if identity is None or not identity.is_active:
+        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    if principal.credential_type == "session":
+        if principal.principal_type != "user" or principal.session_id is None:
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+        session = (
+            db.query(UserSession)
+            .filter(UserSession.id == principal.session_id)
+            .populate_existing()
+            .with_for_update(read=True)
+            .first()
+        )
+        if (
+            session is None
+            or session.user_id != principal.id
+            or session.revoked_at is not None
+        ):
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+        assert_command_credential_current(principal)
+    elif principal.credential_type == "api_key":
+        if (
+            principal.principal_type != "service"
+            or not principal.api_key_hash
+            or identity.api_key_hash != principal.api_key_hash
+        ):
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    elif get_auth_mode() != AuthMode.DISABLED or not principal.registered:
+        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    principal_column = (
+        WorkspaceMembership.user_id
+        if principal.principal_type == "user"
+        else WorkspaceMembership.service_principal_id
+    )
+    membership = (
+        db.query(WorkspaceMembership.is_active, Role.name)
+        .join(Role, Role.id == WorkspaceMembership.role_id)
+        .filter(WorkspaceMembership.workspace_id == workspace_id, principal_column == principal.id)
+        .with_for_update(read=True, of=WorkspaceMembership)
+        .first()
+    )
+    if membership is None or not membership.is_active:
+        raise workspace_not_found("Workspace not found")
+    if WORKSPACE_ROLE_LEVEL.get(membership.name, -1) < WORKSPACE_ROLE_LEVEL[minimum_role]:
+        raise HTTPException(status_code=403, detail={"code": "workspace_permission_denied"})
+
+
+
+def assert_command_credential_current(principal: Principal) -> None:
+    """Reject a session credential that expired before command publication."""
+    from datetime import datetime, timezone
+
+    if principal.credential_type == "session" and (
+        principal.credential_expires_at is None
+        or principal.credential_expires_at <= datetime.now(timezone.utc)
+    ):
+        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})

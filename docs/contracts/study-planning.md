@@ -1,0 +1,75 @@
+# Study planning command foundations
+
+Decision: 2026-09-05. This contract covers planned experiment creation, metadata
+editing, detail/list reads and authored activity. Unit/factor/condition/binding
+commands and lifecycle/reference/response features are subsequent increments.
+
+New authoring requires a scientist in the selected workspace. Create accepts an
+explicit known experiment type and starts planned, with both revisions at one.
+Existing experiments retain their IDs, metadata, objectives, home runs and original
+timestamps. Known lifecycle values survive; every other stored status, including a
+literal `legacy`, becomes compatibility state `legacy` with its original value in
+`legacy_status`. Existing revisions start at zero and type is unknown. Legacy
+classification and completed/archived reopening/restoration require later dedicated
+commands; metadata PATCH refuses those states.
+
+Metadata edits change record_revision once when a supplied value actually changes.
+They never change context_revision or Run.data_revision. A no-op retains a receipt
+without adding authored history or audit. Revisions are decimal strings on the wire;
+detail ETags are `"experiment:<uuid>:<record_revision>"`. Edit requires exact If-Match:
+missing 428, stale/malformed 412 with current revision and ETag.
+
+Every new command requires an 8–128 character Idempotency-Key matching
+`[A-Za-z0-9._~:-]+`. A successful command retains a reference-only receipt identified
+by workspace, principal, operation and key. SHA-256 of canonical validated body,
+path and If-Match distinguishes identical replay from key mismatch (409). Original
+success and replay return the same receipt body and original status; current state
+is fetched separately. Replay checks current workspace, authority and reference
+visibility before returning the retained receipt, and precedes precondition checks.
+
+The transaction acquires the scoped key mutex, Workspace FOR SHARE, human User or
+ServicePrincipal FOR SHARE, UserSession FOR SHARE when applicable, and Membership
+FOR SHARE, in that order. It checks active workspace/identity/membership, live role,
+signed access expiry and the matching unrevoked session family, or the current API
+key hash. A credential-free identity is accepted only in registered development
+with disabled authentication. Dependency-time authorization is rechecked during
+publication. Target and non-null body references are also scoped before the route
+role gate, so hidden references return generic 404 even to a visible viewer.
+
+Changed domain state, immutable authored evidence, required audit and receipt
+commit together. Audit strictness is a per-call requirement and never changes the
+process environment. A failed audit or publication rolls the entire transaction
+back. A 409 command_busy with Retry-After 1 represents bounded contention, and the
+same key remains safe to retry. The default command budget is 15 seconds, with a
+5-second lock-wait cap. Remaining time is recalculated before each statement and
+commit, so repeated statements do not each receive a fresh full allowance. The
+clock is checked at SQL/commit boundaries; pool checkout, network failures and
+rollback cleanup are outside PostgreSQL timeout guarantees.
+
+Owner assignment requires an active human membership and active user in the same
+workspace. Unknown/foreign references return generic 404; a visible inactive or
+service membership returns 422 owner_membership_unavailable. Inactive selected
+owners remain resolved in detail. Predecessor self-reference returns 422 and a
+cycle returns 409; actual predecessor changes serialize on a workspace relationship
+mutex before experiment locking.
+
+History, receipt, factor-version, condition and binding evidence is retained while
+its experiment exists. Composite foreign keys enforce same workspace and experiment
+lineage; unit/run checks protect the two sides of current binding versus run home.
+Factor versions pin immutable content and must match their stable parent's kind.
+Condition NUMERIC storage has explicit finite, 38-digit/18-fractional limits, avoiding
+typemod rounding and permitting 21–38 digit integers.
+Existing home runs receive one unclassified unit in created-at/UUID order, including
+archived runs. Backfilled binding time and authored change are null; migration does
+not invent role, condition, replication, ownership or scientific time.
+
+The implemented routes are GET/POST /api/experiments, GET/PATCH
+/api/experiments/{experiment_id}, and GET /api/experiments/{experiment_id}/activity.
+Reads preserve the existing list envelope and detail fields, add bounded counts and
+resolved references, and send private, no-store. The activity page is bounded to
+200 changes; each stored snapshot contains only changed bounded metadata fields.
+
+The guarded workspace reset deletes experiments before their runs, permitting
+experiment-owned history cleanup while retaining audit and identity. Parent deletion
+uses deferred history references; ordinary child deletion cannot discard evidence
+while the experiment exists.

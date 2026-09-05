@@ -1,0 +1,245 @@
+"""Workspace study authoring with retained receipts and immutable change evidence."""
+
+import hashlib
+import json
+from typing import Any
+from uuid import UUID, uuid4
+
+from fastapi import HTTPException
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.core.authorization import workspace_not_found
+from app.core.commands import versioned_etag
+from app.models.domain import (
+    AuditAction,
+    AuditLog,
+    Experiment,
+    ExperimentChange,
+    TargetType,
+    User,
+    WorkspaceMembership,
+)
+from app.services.audit import log_event
+from app.services.command_receipts import (
+    CommandBusyError,
+    CommandContext,
+    CommandResult,
+    PreconditionFailedError,
+    PreconditionRequiredError,
+    _advisory_lock_key,
+)
+
+
+def visible_experiment(
+    db: Session, workspace_id: UUID, experiment_id: UUID, *, lock: bool = False
+) -> Experiment:
+    """Load a visible experiment, optionally protecting its authored revision."""
+    query = (
+        db.query(Experiment)
+        .filter(Experiment.workspace_id == workspace_id, Experiment.id == experiment_id)
+        .populate_existing()
+    )
+    if lock:
+        query = query.with_for_update()
+    experiment = query.first()
+    if experiment is None:
+        raise workspace_not_found("Experiment not found")
+    return experiment
+
+
+def check_references(
+    db: Session, workspace_id: UUID, fields: dict[str, Any], *, assigning: bool = False
+) -> None:
+    """Hide unknown references and require active human ownership on assignment."""
+    if fields.get("predecessor_id") is not None:
+        visible_experiment(db, workspace_id, UUID(str(fields["predecessor_id"])))
+    if fields.get("owner_membership_id") is not None:
+        query = (
+            db.query(WorkspaceMembership)
+            .filter(
+                WorkspaceMembership.id == fields["owner_membership_id"],
+                WorkspaceMembership.workspace_id == workspace_id,
+            )
+            .populate_existing()
+        )
+        membership = query.first()
+        if membership is None:
+            raise workspace_not_found("Owner not found")
+        if assigning:
+            user = None
+            if membership.user_id is not None:
+                user = (
+                    db.query(User)
+                    .filter(User.id == membership.user_id)
+                    .populate_existing()
+                    .with_for_update(read=True)
+                    .first()
+                )
+            membership = query.with_for_update(read=True).first()
+            if membership is None:
+                raise workspace_not_found("Owner not found")
+            if (
+                not membership.is_active
+                or membership.user_id is None
+                or user is None
+                or not user.is_active
+                or membership.user_id != user.id
+            ):
+                raise HTTPException(
+                    status_code=422, detail={"code": "owner_membership_unavailable"}
+                )
+
+
+def _record_change(
+    db: Session, context: CommandContext, experiment: Experiment, before: dict | None, after: dict
+) -> None:
+    payload = {
+        "operation": context.request.operation,
+        "before": before,
+        "after": after,
+        "record_revision": str(experiment.record_revision),
+        "context_revision": str(experiment.context_revision),
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
+    ).hexdigest()
+    change_id = uuid4()
+    staged = log_event(
+        db,
+        ctx=context.audit,
+        action=AuditAction.CREATE if before is None else AuditAction.UPDATE,
+        target_type=TargetType.EXPERIMENT,
+        target_id=str(experiment.id),
+        before=None if before is None else {"record_revision": str(experiment.record_revision - 1)},
+        after={
+            "change_id": str(change_id),
+            "digest": digest,
+            "record_revision": str(experiment.record_revision),
+            "changed_fields": sorted(after),
+        },
+        workspace_id=context.workspace_id,
+        strict=True,
+    )
+    if staged is not True:
+        raise RuntimeError("Experiment audit was not staged")
+    audit_id = (
+        db.query(AuditLog.id)
+        .filter(
+            AuditLog.workspace_id == context.workspace_id,
+            AuditLog.target_type == TargetType.EXPERIMENT.value,
+            AuditLog.target_id == str(experiment.id),
+            AuditLog.after_json["change_id"].astext == str(change_id),
+        )
+        .scalar()
+    )
+    if audit_id is None:
+        raise RuntimeError("Experiment audit reference is missing")
+    db.add(
+        ExperimentChange(
+            id=change_id,
+            workspace_id=context.workspace_id,
+            experiment_id=experiment.id,
+            operation=context.request.operation,
+            actor_name=context.audit.actor_name,
+            actor_principal_id=context.actor.id,
+            request_id=context.audit.request_id,
+            receipt_id=context.receipt_id,
+            before_snapshot=before,
+            after_snapshot=after,
+            record_revision=experiment.record_revision,
+            context_revision=experiment.context_revision,
+            digest=digest,
+            audit_log_id=audit_id,
+        )
+    )
+    db.flush()
+
+
+def create_experiment(db: Session, context: CommandContext) -> CommandResult:
+    """Stage a planned experiment and its initial authored evidence."""
+    fields = dict(context.request.body)
+    check_references(db, context.workspace_id, fields, assigning=True)
+    experiment = Experiment(
+        id=uuid4(),
+        workspace_id=context.workspace_id,
+        status="planned",
+        record_revision=1,
+        context_revision=1,
+        **fields,
+    )
+    db.add(experiment)
+    db.flush()
+    _record_change(db, context, experiment, None, fields)
+    return CommandResult(201, "experiment", experiment.id, 1, 1, experiment.id)
+
+
+def update_experiment(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
+    """Apply one metadata edit after replay, visibility and version checks."""
+    fields = dict(context.request.body)
+    initial = visible_experiment(db, context.workspace_id, experiment_id)
+    predecessor_requested = "predecessor_id" in fields
+    predecessor = fields.get("predecessor_id")
+    initial_predecessor = str(initial.predecessor_id) if initial.predecessor_id else None
+    relationship_locked = predecessor_requested and predecessor != initial_predecessor
+    if relationship_locked:
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": _advisory_lock_key("experiment-predecessors", context.workspace_id)},
+        )
+    experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
+    current_predecessor = str(experiment.predecessor_id) if experiment.predecessor_id else None
+    if predecessor_requested and predecessor != current_predecessor and not relationship_locked:
+        raise CommandBusyError("predecessor changed while locking")
+    etag = versioned_etag("experiment", experiment.id, experiment.record_revision)
+    if context.request.precondition is None:
+        raise PreconditionRequiredError()
+    if context.request.precondition != etag:
+        raise PreconditionFailedError(current_record_revision=experiment.record_revision, etag=etag)
+    if experiment.status == "legacy":
+        raise HTTPException(status_code=409, detail={"code": "experiment_legacy_unclassified"})
+    if experiment.status in {"completed", "archived"}:
+        raise HTTPException(status_code=409, detail={"code": "experiment_not_editable"})
+    before, after = {}, {}
+    for field, value in fields.items():
+        current = getattr(experiment, field)
+        current = str(current) if isinstance(current, UUID) else current
+        if current != value:
+            before[field], after[field] = current, value
+    if after:
+        check_references(db, context.workspace_id, after, assigning=True)
+        if after.get("predecessor_id") is not None:
+            if predecessor == str(experiment_id):
+                raise HTTPException(status_code=422, detail={"code": "predecessor_invalid"})
+            cyclic = db.execute(
+                text("""
+                WITH RECURSIVE ancestors AS (
+                    SELECT id, predecessor_id FROM experiments
+                    WHERE id = :predecessor AND workspace_id = :workspace
+                    UNION
+                    SELECT e.id, e.predecessor_id FROM experiments e
+                    JOIN ancestors a ON e.id = a.predecessor_id
+                    WHERE e.workspace_id = :workspace
+                ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id = :experiment)
+                """),
+                {
+                    "predecessor": predecessor,
+                    "workspace": context.workspace_id,
+                    "experiment": experiment_id,
+                },
+            ).scalar_one()
+            if cyclic:
+                raise HTTPException(status_code=409, detail={"code": "predecessor_cycle"})
+        for field, value in after.items():
+            setattr(experiment, field, value)
+        experiment.record_revision += 1
+        db.flush()
+        _record_change(db, context, experiment, before, after)
+    return CommandResult(
+        200,
+        "experiment",
+        experiment.id,
+        experiment.record_revision,
+        experiment.context_revision,
+        experiment.id,
+    )
