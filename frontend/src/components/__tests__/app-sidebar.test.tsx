@@ -58,6 +58,7 @@ describe('AppSidebar information architecture', () => {
     }
     for (const [name, href] of [
       ['Dashboard', '/'],
+      ['Experiments', '/experiments'],
       ['Runs', '/runs'],
       ['Compare', '/analytics/compare'],
       ['Analytics', '/analytics'],
@@ -149,6 +150,8 @@ describe('AppSidebar active item', () => {
 
   it.each([
     ['/', 'Dashboard'],
+    ['/experiments', 'Experiments'],
+    ['/experiments/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Experiments'],
     ['/runs', 'Runs'],
     ['/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Runs'],
     ['/analytics', 'Analytics'],

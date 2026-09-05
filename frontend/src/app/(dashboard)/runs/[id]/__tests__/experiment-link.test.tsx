@@ -93,7 +93,7 @@ async function expectExperimentLinks(label: string): Promise<void> {
     expect(links).toHaveLength(2);
     for (const link of links) {
       expect(link).toHaveTextContent(label);
-      expect(link.getAttribute('href')).toBe(`/runs?experiment_id=${experimentId}`);
+      expect(link.getAttribute('href')).toBe(`/experiments/${experimentId}`);
     }
   });
 }
@@ -106,13 +106,13 @@ beforeEach(() => {
 });
 
 describe('run detail experiment link', () => {
-  it("labels the link with the experiment name and points it at that experiment's runs", async () => {
+  it('labels the link with the experiment name and points it at the experiment page', async () => {
     state.getExperiment.mockResolvedValue(experiment());
 
     renderPage();
 
     await expectExperimentLinks('Glucose feed screen');
-    expect(state.getExperiment).toHaveBeenCalledWith(experimentId);
+    expect(state.getExperiment).toHaveBeenCalledWith(experimentId, expect.anything());
     expect(state.getExperiment).toHaveBeenCalledTimes(1);
   });
 

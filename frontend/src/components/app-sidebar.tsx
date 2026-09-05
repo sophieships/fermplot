@@ -4,6 +4,7 @@ import type { Icon } from '@tabler/icons-react';
 import {
   IconChartBar,
   IconDatabase,
+  IconFlask,
   IconFlask2,
   IconFolder,
   IconGitCompare,
@@ -77,6 +78,7 @@ const plannedPrimary: NavItem[] = [
 const plannedData: NavItem[] = [{ title: 'Reports', url: '/reports', icon: IconReport }];
 
 const analyzeItems: NavItem[] = [
+  { title: 'Experiments', url: '/experiments', icon: IconFlask },
   { title: 'Runs', url: '/runs', icon: IconRoute2 },
   { title: 'Compare', url: '/analytics/compare', icon: IconGitCompare },
   { title: 'Analytics', url: '/analytics', icon: IconChartBar },

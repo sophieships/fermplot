@@ -349,6 +349,30 @@ describe('AuthProvider workspace resolution', () => {
     await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/runs'));
   });
 
+  it.each([
+    ['/experiments/old-workspace-experiment', ''],
+    ['/experiments', 'search=private-study&status=archived&page=2'],
+  ])('clears experiment context when switching from %s', async (pathname, search) => {
+    navigationMocks.pathname = pathname;
+    navigationMocks.search = search;
+    navigationMocks.autoComplete = false;
+    vi.mocked(authAPI.me)
+      .mockResolvedValueOnce(adminPrincipal(sandboxId))
+      .mockResolvedValueOnce(adminPrincipal(companyId));
+    const user = userEvent.setup();
+    const { rerender } = renderProvider();
+    await screen.findByText('Development Sandbox');
+
+    await user.click(screen.getByRole('button', { name: 'Select company' }));
+    await waitFor(() => expect(navigationMocks.replace).toHaveBeenCalledWith('/experiments'));
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+    navigationMocks.pathname = '/experiments';
+    navigationMocks.search = '';
+    rerender();
+    expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(companyId);
+  });
+
   it('rolls back a persona when safe navigation times out', async () => {
     navigationMocks.pathname = '/runs/old-workspace-run';
     navigationMocks.autoComplete = false;

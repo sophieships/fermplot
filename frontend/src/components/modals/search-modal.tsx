@@ -4,6 +4,7 @@ import type { Icon } from '@tabler/icons-react';
 import {
   IconChartBar,
   IconFilter,
+  IconFlask,
   IconHistory,
   IconLayoutDashboard,
   IconRoute2,
@@ -40,6 +41,7 @@ const RECENT_LIMIT = 5;
 // destination has to be added here by hand.
 const PAGES: ReadonlyArray<{ label: string; href: string; icon: Icon }> = [
   { label: 'Dashboard', href: '/', icon: IconLayoutDashboard },
+  { label: 'Experiments', href: '/experiments', icon: IconFlask },
   { label: 'Runs', href: '/runs', icon: IconRoute2 },
   { label: 'Upload', href: '/upload', icon: IconUpload },
   { label: 'Analytics', href: '/analytics', icon: IconChartBar },
