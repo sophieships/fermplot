@@ -21,6 +21,7 @@ source is right; `bash scripts/discover.sh` prints the current state.
 Locked decisions. Amend by appending a dated section; never edit an original decision
 (`../AGENTS.md`, "Contracts are locked").
 
+- `scientific-workbench.md` — accepted experiment, scientific evidence, publication and delegation boundaries.
 - `metric-identity.md` — metric codes, qualifiers, versioning, unit normalisation.
 - `measurement-rw.md` — measurement read/write, quality, curation, comparison reads.
 - `run-data.md` — `GET /api/runs/{run_id}/data` sparse per-variable series.
