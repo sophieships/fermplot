@@ -1,4 +1,4 @@
-.PHONY: help acceptance ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-performance-baseline db-compile-statements db-backup publish-images
+.PHONY: help acceptance ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
@@ -39,6 +39,8 @@ help:
 	@echo "                             (worker and template databases; keeps the base)"
 	@echo "                             PRUNE_ARGS='--all-test-databases' lists every test database"
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
+	@echo "  make db-worker-diagnostics Read-only lease, transaction, and audit-wait report"
+	@echo "  make audit-contention-benchmark Measure production ingestion on an explicit test DB"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-performance-baseline  Redacted read-only storage/query/connection report"
 	@echo "  make db-compile-statements Print the four baseline query shapes as placeholder SQL"
@@ -217,6 +219,14 @@ dev-db-rebuild:
 
 db-inventory:
 	cd backend && uv run python -m app.db.operator_database inventory
+
+WORKER_DIAGNOSTIC_ARGS ?=
+db-worker-diagnostics:
+	cd backend && uv run python -m app.db.operator_database worker-diagnostics $(WORKER_DIAGNOSTIC_ARGS)
+
+AUDIT_BENCHMARK_ARGS ?=
+audit-contention-benchmark: test-db-check
+	cd backend && $(INTEGRATION_ENV) uv run python -m scripts.performance.audit_contention $(AUDIT_BENCHMARK_ARGS)
 
 BASELINE_ARGS ?=
 db-performance-baseline:

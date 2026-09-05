@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from threading import Event
+from uuid import uuid4
 from pathlib import Path
 
 import pytest
@@ -14,6 +19,7 @@ from app.db.operator_database import (
     _parse_url,
     backup,
     performance_baseline,
+    worker_diagnostics,
 )
 
 DATABASE_URL = (
@@ -209,3 +215,114 @@ def test_performance_baseline_counts_each_worker_listener_connection(guarded_dat
     assert projection["connection_ceiling_per_process"] == 5
     assert projection["listener_connections_per_worker"] == 1
     assert projection["projected_app_connection_ceiling"] == 2 * 5 + 3 * 6
+
+
+@pytest.mark.parametrize("seconds", [0, -1, float("inf"), float("nan")])
+def test_worker_diagnostics_requires_a_finite_positive_warning_age(seconds):
+    with pytest.raises(OperatorDatabaseError, match="positive"):
+        worker_diagnostics(DATABASE_URL, warning_seconds=seconds)
+
+
+@pytest.mark.integration
+def test_worker_diagnostics_detects_expired_lease_and_live_short_statement_transaction(guarded_database):
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
+    from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+    from app.models.domain import AuditLog, DataSource, IngestionJob, Run
+    from app.workers.engine import create_worker_engine
+    from app.workers.ingestion import IngestionWorker
+
+    engine = create_worker_engine(guarded_database.database_url)
+    now = datetime.now(timezone.utc)
+    try:
+        with Session(engine) as db:
+            run = Run(workspace_id=LEGACY_QUARANTINE_ID, name="Diagnostic run")
+            db.add(run)
+            db.flush()
+            source = DataSource(workspace_id=LEGACY_QUARANTINE_ID, run_id=run.id,
+                                source_type="csv_upload", source_name="private-source-name")
+            db.add(source)
+            db.flush()
+            job = IngestionJob(data_source_id=source.id, status="running", current_step="curate",
+                               job_attempt=2, started_at=now - timedelta(days=1),
+                               claimed_at=now - timedelta(seconds=1900),
+                               lease_owner="diagnostic-test", lease_token=uuid4(),
+                               heartbeat_at=now - timedelta(seconds=120),
+                               lease_expires_at=now - timedelta(seconds=60))
+            db.add(job)
+            db.commit()
+            job_id = job.id
+            before_audit = db.query(AuditLog).count()
+        with engine.connect() as worker_connection:
+            pid = worker_connection.exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
+            worker_connection.execute(text("SELECT id FROM ingestion_jobs WHERE id = :id FOR KEY SHARE"),
+                                      {"id": job_id})
+            first = worker_diagnostics(guarded_database.database_url, warning_seconds=0.000001)
+            worker_connection.exec_driver_sql("SELECT 1")
+            second = worker_diagnostics(guarded_database.database_url, warning_seconds=0.000001)
+            first_tx = next(tx for tx in first["worker_transactions"] if tx["pid"] == pid)
+            second_tx = next(tx for tx in second["worker_transactions"] if tx["pid"] == pid)
+            assert first_tx["transaction_started_at"] == second_tx["transaction_started_at"]
+            assert first_tx["query_started_at"] != second_tx["query_started_at"]
+            assert second_tx["over_warning_age"] is True
+            assert second["signals"]["expired_running_jobs"] == 1
+            assert second["signals"]["long_worker_transactions"] >= 1
+            assert second["running_jobs"][0]["job_id"] == str(job_id)
+            assert 1800 < second["running_jobs"][0]["attempt_age_seconds"] < 3600
+            assert "private-source-name" not in json.dumps(second)
+            assert "SELECT" not in json.dumps(second)
+            with Session(engine) as reaper:
+                assert IngestionWorker(reaper).reap_expired_leases() == 0
+        with Session(engine) as db:
+            assert db.get(IngestionJob, job_id).status == "running"
+            assert db.query(AuditLog).count() == before_audit
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_worker_diagnostics_names_blocked_audit_append_without_query_payload(guarded_database):
+    from sqlalchemy.orm import Session
+
+    from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+    from app.models.domain import AuditAction, TargetType
+    from app.services.audit import log_event
+    from app.services.audit_context import AuditContext
+    from app.workers.engine import create_worker_engine
+
+    engine = create_worker_engine(guarded_database.database_url)
+    started = Event()
+    try:
+        with Session(engine) as blocker, ThreadPoolExecutor(max_workers=1) as executor:
+            blocker_pid = blocker.connection().exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
+            log_event(blocker, ctx=AuditContext.system(), action=AuditAction.UPDATE,
+                      target_type=TargetType.RUN, target_id=str(uuid4()),
+                      workspace_id=LEGACY_QUARANTINE_ID, after={"private": "bound-private-value"})
+
+            def append():
+                with Session(engine) as waiter:
+                    started.set()
+                    log_event(waiter, ctx=AuditContext.system(), action=AuditAction.UPDATE,
+                              target_type=TargetType.RUN, target_id=str(uuid4()),
+                              workspace_id=LEGACY_QUARANTINE_ID, after={"private": "bound-private-value"})
+                    waiter.commit()
+
+            future = executor.submit(append)
+            try:
+                assert started.wait(2)
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    report = worker_diagnostics(guarded_database.database_url)
+                    if report["audit_insert_waiters"]:
+                        break
+                    time.sleep(0.01)
+                assert report["signals"]["blocked_audit_inserts"] == 1
+                assert report["audit_insert_waiters"][0]["blockers_touching_audit_head"] == [blocker_pid]
+                assert "bound-private-value" not in json.dumps(report)
+                assert "INSERT" not in json.dumps(report)
+            finally:
+                blocker.rollback()
+                future.result(timeout=5)
+    finally:
+        engine.dispose()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 from datetime import UTC, datetime
@@ -14,6 +15,8 @@ import psycopg
 from psycopg import sql
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
+
+from app.db.worker_diagnostics import collect_worker_diagnostics
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BACKUP_DIR = BACKEND_ROOT / "backups"
@@ -71,6 +74,20 @@ def inventory(database_url: str) -> dict[str, object]:
         "alembic_revision": revision_row[0] if revision_row else None,
         "estimated_rows": tables,
     }
+
+
+def worker_diagnostics(
+    database_url: str, *, warning_seconds: float = 1800,
+) -> dict[str, object]:
+    """Report expired leases, old worker transactions and blocked audit inserts."""
+    if not math.isfinite(warning_seconds) or warning_seconds <= 0:
+        raise OperatorDatabaseError("warning_seconds must be positive")
+    with psycopg.connect(_psycopg_dsn(database_url)) as connection:
+        connection.read_only = True
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT set_config('statement_timeout', '5000', true)")
+            cursor.execute("SELECT set_config('lock_timeout', '500', true)")
+            return collect_worker_diagnostics(cursor, warning_seconds=warning_seconds)
 
 
 def performance_baseline(
@@ -568,6 +585,10 @@ def main() -> int:
     baseline_parser.add_argument("--worker-processes", type=int, default=0)
     baseline_parser.add_argument("--pool-size", type=int, default=10)
     baseline_parser.add_argument("--pool-max-overflow", type=int, default=20)
+    worker_parser = subparsers.add_parser(
+        "worker-diagnostics", help="report worker liveness and audit contention without writes",
+    )
+    worker_parser.add_argument("--warning-seconds", type=float, default=1800)
     backup_parser = subparsers.add_parser("backup", help="write a custom-format pg_dump")
     backup_parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -576,6 +597,10 @@ def main() -> int:
         database_url = _database_url()
         if args.action == "inventory":
             print(json.dumps(inventory(database_url), indent=2, sort_keys=True))
+        elif args.action == "worker-diagnostics":
+            print(json.dumps(worker_diagnostics(
+                database_url, warning_seconds=args.warning_seconds,
+            ), indent=2, sort_keys=True))
         elif args.action == "performance-baseline":
             print(
                 json.dumps(
