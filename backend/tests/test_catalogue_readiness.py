@@ -1,0 +1,221 @@
+"""Independent pilot conversion checks and refusal of ambiguous catalogue meanings."""
+
+from datetime import datetime, timezone
+from fractions import Fraction
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from app.models.domain import MeasurementType, Unit, UnitAlias
+from app.schemas.catalogue_readiness import ConversionExpectation, PilotCataloguePlan
+from app.services.catalogue_readiness import catalogue_snapshot, validate_pilot_catalogue
+
+
+def _unit(symbol, *, parent=None, factor=None, offset=None):
+    unit = Unit(
+        id=uuid4(),
+        symbol=symbol,
+        name=symbol,
+        unit_type="test",
+        base_unit_id=parent.id if parent else None,
+    )
+    unit.base_unit = parent
+    unit.set_conversion_factor(factor)
+    unit.set_conversion_offset(offset)
+    return unit
+
+
+def _metric(code, target=None):
+    return MeasurementType(
+        id=uuid4(),
+        code=code,
+        name=code,
+        data_type="numeric",
+        default_unit_id=target.id if target else None,
+        is_active=True,
+        is_reviewed=True,
+        current_version=1,
+    )
+
+
+def _plan(metrics, units, aliases=(), *, approvals=None):
+    return PilotCataloguePlan(
+        schema_version=1,
+        expected_catalogue_digest=catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
+        reviewer="Fixture scientist",
+        reviewed_at=datetime(2026, 9, 5, tzinfo=timezone.utc),
+        metrics=approvals
+        or [
+            dict(
+                metric_id=metric.id,
+                canonical_unit_id=metric.default_unit_id,
+                dimensionless=metric.default_unit_id is None,
+                source_unit_ids=[],
+                rationale="Explicit synthetic fixture",
+            )
+            for metric in metrics
+        ],
+    )
+
+
+def _codes(report):
+    return {issue["code"] for issue in report["issues"]}
+
+
+def test_pilot_checks_exact_mass_and_affine_temperature_oracles():
+    grams = _unit("g/L")
+    milligrams = _unit("mg/L", parent=grams, factor=Fraction(1, 1000))
+    celsius = _unit("°C")
+    fahrenheit = _unit("°F", parent=celsius, factor=Fraction(5, 9), offset=Fraction(-160, 9))
+    metrics, units = (
+        [_metric("product", grams), _metric("temperature", celsius)],
+        [grams, milligrams, celsius, fahrenheit],
+    )
+    approvals = [
+        dict(
+            metric_id=metric.id,
+            canonical_unit_id=target.id,
+            dimensionless=False,
+            source_unit_ids=[source.id],
+            rationale="Independently specified textbook conversion",
+            conversions=[
+                dict(source_unit_id=source.id, input_value=given, expected_value=expected)
+            ],
+        )
+        for metric, target, source, given, expected in [
+            (metrics[0], grams, milligrams, "1000", "1"),
+            (metrics[1], celsius, fahrenheit, "68", "20"),
+        ]
+    ]
+    plan = _plan(metrics, units, approvals=approvals)
+    report = validate_pilot_catalogue(plan, metrics, units, [])
+    assert report["ready"]
+    assert report["checked_conversions"] == 2
+    assert report["definitions"]["units"]
+    plan.metrics[1].conversions[0].expected_value = "21"
+    assert _codes(validate_pilot_catalogue(plan, metrics, units, [])) == {
+        "conversion_fixture_mismatch"
+    }
+
+
+@pytest.mark.parametrize("same_meaning", [True, False])
+def test_normalized_symbol_and_shadowed_alias_collisions_compare_exact_meaning(same_meaning):
+    root = _unit("g/L")
+    micro = _unit("µg/L", parent=root, factor=Fraction(1, 1_000_000))
+    competing = _unit("other", parent=root, factor=Fraction(1, 1_000_000 if same_meaning else 1000))
+    aliases = [UnitAlias(id=uuid4(), alias=" μg/L ", unit_id=competing.id)]
+    metric = _metric("product", micro)
+    units = [root, micro, competing]
+    report = validate_pilot_catalogue(_plan([metric], units, aliases), [metric], units, aliases)
+    assert report["ready"] is same_meaning
+    assert _codes(report) == (set() if same_meaning else {"ambiguous_unit_symbol"})
+
+
+def test_case_distinct_symbols_do_not_collide():
+    units = [_unit("mS"), _unit("ms")]
+    metric = _metric("conductivity", units[0])
+    assert validate_pilot_catalogue(_plan([metric], units), [metric], units, [])["ready"]
+
+
+@pytest.mark.parametrize(
+    "defect,code",
+    [
+        ("cycle", "unit_cycle"),
+        ("parent", "unit_missing"),
+        ("zero", "unit_factor_missing"),
+        ("missing", "unit_factor_missing"),
+        ("denominator", "invalid_ratio"),
+        ("unreduced", "invalid_ratio"),
+        ("offset", "invalid_ratio"),
+    ],
+)
+def test_all_consumed_chain_steps_are_validated_even_for_identity_targets(defect, code):
+    root = _unit("root")
+    target = _unit("target", parent=root, factor=Fraction(2))
+    if defect == "cycle":
+        root.base_unit_id = target.id
+        root.set_conversion_factor(Fraction(1))
+    elif defect == "parent":
+        target.base_unit_id = uuid4()
+    elif defect == "zero":
+        target.set_conversion_factor(Fraction(0))
+    elif defect == "missing":
+        target.set_conversion_factor(None)
+    elif defect == "denominator":
+        target.conversion_factor_denominator = 0
+    elif defect == "unreduced":
+        target.conversion_factor_numerator, target.conversion_factor_denominator = 4, 2
+    else:
+        target.conversion_offset_numerator, target.conversion_offset_denominator = 1, None
+    metric = _metric("value", target)
+    units = [root, target]
+    assert code in _codes(validate_pilot_catalogue(_plan([metric], units), [metric], units, []))
+
+
+@pytest.mark.parametrize("changed", ["basis", "alias", "ratio"])
+def test_approval_pins_qualifiers_aliases_and_exact_ratios(changed):
+    root = _unit("g/L")
+    unit = _unit("mg/L", parent=root, factor=Fraction(1, 1000))
+    metric = _metric("product", unit)
+    alias = UnitAlias(id=uuid4(), alias="mg per L", unit_id=unit.id)
+    plan = _plan([metric], [root, unit], [alias])
+    if changed == "basis":
+        metric.basis = "dry_weight"
+    elif changed == "alias":
+        alias.alias = "mg / L"
+    else:
+        unit.set_conversion_factor(Fraction(1, 100))
+    assert "catalogue_changed" in _codes(
+        validate_pilot_catalogue(plan, [metric], [root, unit], [alias])
+    )
+
+
+def test_missing_target_is_dimensionless_only_with_explicit_review():
+    metric = _metric("ph")
+    plan = _plan([metric], [])
+    assert validate_pilot_catalogue(plan, [metric], [], [])["ready"]
+    payload = plan.model_dump()
+    payload["metrics"][0]["dimensionless"] = False
+    with pytest.raises(ValidationError, match="explicit dimensionless approval"):
+        PilotCataloguePlan.model_validate(payload)
+
+
+def test_incompatible_source_is_not_a_contextual_conversion():
+    target, source = _unit("g/L"), _unit("mol/L")
+    metric = _metric("product", target)
+    metric.molar_mass = 100
+    plan = _plan(
+        [metric],
+        [target, source],
+        approvals=[
+            dict(
+                metric_id=metric.id,
+                canonical_unit_id=target.id,
+                dimensionless=False,
+                source_unit_ids=[source.id],
+                rationale="Fixture must be refused",
+            )
+        ],
+    )
+    assert "incompatible_source_unit" in _codes(
+        validate_pilot_catalogue(plan, [metric], [target, source], [])
+    )
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "five", "1e999", "1e-999", True, 1.0])
+def test_conversion_expectations_reject_invalid_or_coerced_values(value):
+    with pytest.raises(ValidationError):
+        ConversionExpectation(source_unit_id=uuid4(), input_value=value, expected_value="1")
+
+
+def test_snapshot_is_order_independent_and_plan_versions_are_strict():
+    units = [_unit("A"), _unit("B")]
+    metrics = [_metric("A", units[0]), _metric("B", units[1])]
+    assert catalogue_snapshot(metrics, units, []) == catalogue_snapshot(
+        metrics[::-1], units[::-1], []
+    )
+    payload = _plan(metrics, units).model_dump()
+    payload["schema_version"] = True
+    with pytest.raises(ValidationError):
+        PilotCataloguePlan.model_validate(payload)

@@ -37,6 +37,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 
 ## `ops/`
 
+- `pilot-catalogue.md` — explicit catalogue snapshots and validation of reviewed pilot units.
+
 - `deploy-production.md` — `beta.fermplot.com`: topology, host prep, image publishing,
   first and routine deploys, TLS, rollback, backups, cost checklist, corpus load.
 - `audit-partitions.md` — audit-log partition maintenance.

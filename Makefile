@@ -386,6 +386,9 @@ publish-images:
 		fi; \
 	fi
 
-.PHONY: canonical-unit-rollout
+.PHONY: canonical-unit-rollout pilot-catalogue
 canonical-unit-rollout: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.adopt_canonical_units $(ROLLOUT_ARGS)
+
+pilot-catalogue: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.pilot_catalogue $(CATALOGUE_ARGS)
