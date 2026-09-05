@@ -23,6 +23,28 @@ def ingest_env(requires_postgres, monkeypatch, tmp_path):
 
 
 @pytest.mark.integration
+def test_a_header_unit_too_long_for_the_column_is_truncated(ingest_env, client):
+    symbol = "grams-per-liter-" * 5
+    header = f"Glucose ({symbol})"
+    run_id = create_run("long-unit-run")
+    detail = ingest(
+        client,
+        ingest_env,
+        "long-unit.csv",
+        f"Time (h),{header}\n0,13.0\n",
+        run_id,
+    )
+    # `measurements_raw.unit_raw` is varchar(50) too, so an unclamped header fails the
+    # whole job on the raw copy before a mapping is written at all.
+    assert detail["status"] == "completed", detail
+
+    mapping = mapping_for(run_id, header)
+    assert mapping.unit_symbol_raw == symbol[:50]
+    assert mapping.unit_resolution == "explicit_unresolved"
+    assert mapping.unit_id is None
+
+
+@pytest.mark.integration
 def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, client):
     run_id = create_run("unresolved-unit-run")
     detail = ingest(

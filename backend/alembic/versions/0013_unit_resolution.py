@@ -24,7 +24,8 @@ nothing is ``explicit_unresolved`` and drops the unit, which is the #634 substit
 header with no parenthetical is ``absent_default`` when the mapping carries a unit and
 ``absent`` when it does not. Resolving here rather than at the next reprocess is what
 makes ``unit_symbol_raw`` mean the same thing on every row, old and new: the header's
-unit text as supplied, NULL when the header supplied none.
+unit text as supplied, clamped to the column's 50 characters, NULL when the header
+supplied none.
 
 Every normalized row takes the state of the mapping that produced it, because the row's
 own columns cannot tell a converted row from a substituted one. Its value, ``unit_id``
@@ -125,8 +126,8 @@ matched AS (
 _MAPPING_BACKFILL = f"""
 WITH {_HEADER_MATCH}
 UPDATE metric_mappings m
--- `left`: a parenthetical longer than the column is not a unit symbol either, since
--- `units.symbol` and `unit_aliases.alias` are the same width, so it cannot resolve.
+-- `left`: a parenthetical over 50 characters is longer than `unit_aliases.alias` (50),
+-- so it equals no symbol or alias and cannot resolve.
 SET unit_symbol_raw = left(matched.symbol_raw, 50),
     unit_id = CASE
         WHEN m.is_confirmed AND m.unit_id IS NOT NULL THEN m.unit_id

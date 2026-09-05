@@ -180,8 +180,10 @@ second of them: `absent_default` says the metric's default unit was adopted
 because the source supplied no unit at all, and the row also carries
 `norm_metadata.unit_assumption = "metric_default"`; `incompatible` says the
 resolved unit shares no base-unit root with the metric's canonical unit.
-`metric_mappings.unit_symbol_raw` keeps the header's unit text as supplied, and
-is NULL exactly when the header supplied none.
+`metric_mappings.unit_symbol_raw` keeps the header's unit text as supplied,
+truncated to the column's 50 characters, and is NULL exactly when the header
+supplied none. A symbol that long is longer than every alias, so it resolves to
+nothing whether it is truncated or not.
 
 An `explicit_unresolved` column keeps `unit_id` NULL on both the mapping and its
 normalized rows, keeps `original_unit_id` NULL, keeps the original value, and is
