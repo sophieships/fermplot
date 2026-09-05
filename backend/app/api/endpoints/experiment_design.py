@@ -352,6 +352,7 @@ def get_units(
     response: Response,
     experiment_id: UUID,
     unit_id: UUID | None = None,
+    unit_ids: list[UUID] | None = Query(None, min_length=1, max_length=200),
     include_retired: bool = False,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
@@ -360,12 +361,16 @@ def get_units(
 ):
     """Read a bounded snapshot of planned units with explicit scientific roles."""
     workspace_id = _read_headers(db, actor, experiment_id, response)
+    if unit_id is not None and unit_ids is not None:
+        raise HTTPException(422, detail={"code": "unit_filter_conflict"})
     query = db.query(ExperimentDesignUnit).filter(
         ExperimentDesignUnit.workspace_id == workspace_id,
         ExperimentDesignUnit.experiment_id == experiment_id,
     )
     if unit_id is not None:
         query = query.filter(ExperimentDesignUnit.id == unit_id)
+    if unit_ids is not None:
+        query = query.filter(ExperimentDesignUnit.id.in_(unit_ids))
     if not include_retired:
         query = query.filter(ExperimentDesignUnit.retired_at.is_(None))
     total = query.count()

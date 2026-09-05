@@ -934,12 +934,25 @@ def test_design_unit_id_filter_preserves_scope_retirement_and_etag(planning):
     assert selected.json()["units"] == [units[1]]
     assert selected.json()["total"] == 1
     assert selected.headers["ETag"] == client.get(path).headers["ETag"]
+    batch = client.get(path, params=[("unit_ids", unit["id"]) for unit in units])
+    assert batch.json()["units"] == units
+    assert batch.json()["total"] == 2
+    assert batch.headers["ETag"] == selected.headers["ETag"]
+    conflicting = client.get(path, params={"unit_id": units[0]["id"], "unit_ids": units[1]["id"]})
+    assert conflicting.status_code == 422
+    assert conflicting.json()["detail"]["code"] == "unit_filter_conflict"
+    oversized = client.get(path, params=[("unit_ids", str(uuid4())) for _ in range(201)])
+    assert oversized.status_code == 422
     other = _create(client, key="unit-filter-other").json()["result"]["id"]
     foreign = client.get(
         f"/api/experiments/{other}/design-units", params={"unit_id": units[1]["id"]}
     )
     assert foreign.status_code == 200 and foreign.json()["total"] == 0
     assert foreign.json()["units"] == []
+    foreign_batch = client.get(
+        f"/api/experiments/{other}/design-units", params=[("unit_ids", unit["id"]) for unit in units]
+    )
+    assert foreign_batch.json()["total"] == 0 and foreign_batch.json()["units"] == []
     assert _design_edit(
         client, experiment_id, "design-units",
         {"units": [{"id": units[1]["id"], "retire": True}]},
