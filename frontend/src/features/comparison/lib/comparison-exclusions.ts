@@ -23,7 +23,7 @@ function isExclusion(reason: RunComparisonMissingReason): reason is ComparisonEx
   return EXCLUSION_REASONS.includes(reason as ComparisonExclusionReason);
 }
 
-/** Series the backend refused to place on the shared axis, grouped by why, in response order. */
+/** Series excluded from the aligned result, grouped by reason; a pair with no numeric rows is not one. */
 export function comparisonExclusions(
   comparison: RunComparisonResponse
 ): ComparisonExclusionGroup[] {
@@ -41,7 +41,6 @@ export function comparisonExclusions(
   return [...groups.values()];
 }
 
-/** What the axis note says about one exclusion group; the reader sees names, never UUIDs. */
 export function exclusionSentence(
   group: ComparisonExclusionGroup,
   runNames: ReadonlyMap<string, string>,
