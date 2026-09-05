@@ -649,3 +649,10 @@ The previous statement excluding all assay and connection-termination coverage i
 superseded by this matrix. Separate assay initial/reprocess tests SIGKILL the worker after its scientific
 commit and before acknowledgement, proving that completed work is neither reaped
 nor published again.
+
+## Historical synthetic assay preservation (2026-09-05)
+
+Canonical assay-result replacement is limited to assay sources. Historical corpus
+imports attached synthetic assay results without generation IDs to time-series
+sources. Reprocessing a time-series source preserves those samples and results,
+since the time-series pipeline cannot regenerate them.

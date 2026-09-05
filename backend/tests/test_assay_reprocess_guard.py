@@ -303,3 +303,56 @@ def test_rebase_preserves_sample_coordinates_on_reprocess(
         assert sample.sample_ts_utc == timestamp
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 1
         assert db.get(Run, run_id).data_revision == revision + int(same_instant)
+
+
+@pytest.mark.integration
+def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    from app.db.database import SessionLocal
+    from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+    from app.models.domain import AssayResult, MeasurementType, Sample
+
+    headers = _api_key(monkeypatch, "legacy-timeseries-assay-key")
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    response = client.post(
+        "/api/upload", headers=headers, data={"timezone": "UTC"},
+        files={"file": ("historical.csv", io.BytesIO(
+            b"Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n"
+        ), "text/csv")},
+    )
+    assert response.status_code == 202, response.text
+    source_id = response.json()["data_source_id"]
+    with SessionLocal() as db:
+        IngestionWorker(db, heartbeat_session_factory=None).run_once()
+        source = db.get(DataSource, source_id)
+        assert source.source_kind == "timeseries"
+        run_id = source.run_id
+        sample = Sample(run_id=run_id, sample_code="legacy-synthetic", sample_time_hours=2)
+        db.add(sample)
+        db.flush()
+        metric = db.query(MeasurementType).filter(MeasurementType.code == "glucose").one()
+        result = AssayResult(
+            sample_id=sample.id, run_id=run_id, data_source_id=source.id,
+            measurement_type_id=metric.id, measurement_type_version=metric.current_version,
+            value_numeric=15, result_metadata={"synthetic": True, "column_name": "Glucose (g/L)"},
+        )
+        db.add(result)
+        db.commit()
+        result_id, sample_id = result.id, sample.id
+        revision = db.get(Run, run_id).data_revision
+        assert db.get(Run, run_id).workspace_id == LEGACY_QUARANTINE_ID
+    response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=headers)
+    assert response.status_code == 202, response.text
+    with SessionLocal() as db:
+        IngestionWorker(db, heartbeat_session_factory=None).run_once()
+    with SessionLocal() as db:
+        assert db.query(IngestionJob).filter(
+            IngestionJob.data_source_id == source_id, IngestionJob.status == "completed"
+        ).count() == 1
+        retained = db.get(AssayResult, result_id)
+        assert retained is not None
+        assert retained.sample_id == sample_id
+        assert retained.value_numeric == 15
+        assert retained.ingestion_job_id is None
+        assert db.get(Run, run_id).data_revision == revision + 1

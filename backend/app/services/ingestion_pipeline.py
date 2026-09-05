@@ -1920,14 +1920,15 @@ class IngestionPipeline:
         data_source: DataSource,
     ) -> None:
         """Replace older source generations only after the new one is complete."""
-        self._db.query(AssayResult).filter(
-            AssayResult.data_source_id == data_source.id,
-            AssayResult.ingestion_job_id.is_distinct_from(job.id),
-        ).delete(synchronize_session=False)
-        self._db.query(SampleImport).filter(
-            SampleImport.data_source_id == data_source.id,
-            SampleImport.ingestion_job_id != job.id,
-        ).delete(synchronize_session=False)
+        if data_source.source_kind == "assay":
+            self._db.query(AssayResult).filter(
+                AssayResult.data_source_id == data_source.id,
+                AssayResult.ingestion_job_id.is_distinct_from(job.id),
+            ).delete(synchronize_session=False)
+            self._db.query(SampleImport).filter(
+                SampleImport.data_source_id == data_source.id,
+                SampleImport.ingestion_job_id != job.id,
+            ).delete(synchronize_session=False)
         previous_job_ids = [
             row[0]
             for row in self._db.query(IngestionJob.id)
