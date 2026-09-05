@@ -330,9 +330,10 @@ dead-letters the empty attempt.
 ## Attempt lease fence and independent progress amendment (2026-09-04)
 
 This amendment supersedes the "Heartbeat visibility during the scientific
-transaction" scope correction of 2026-08-30, and the crash-barrier count in both
-the "Correction replay crash barrier amendment" of 2026-09-03 and the "Empty
-replacement amendment" of 2026-09-04. Those earlier texts stay where they are and
+transaction" scope correction of 2026-08-30, the crash-barrier list in the
+"Production fault-injection proof amendment" of 2026-08-31, and the crash-barrier
+count in both the "Correction replay crash barrier amendment" of 2026-09-03 and the
+"Empty replacement amendment" of 2026-09-04. Those earlier texts stay where they are and
 describe what was true then; the property the first called a target is now
 delivered and proven (#639).
 

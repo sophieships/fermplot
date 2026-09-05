@@ -566,9 +566,9 @@ def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
     try:
         _expire_lease(engine, job_id)
 
-        # The reaper takes FOR UPDATE, which the lineage triggers' FOR KEY SHARE on
-        # this row refuses, so a live attempt's job cannot be reaped out from under
-        # it. Only the non-key UPDATE every fenced write uses reaches the row.
+        # The reaper takes FOR UPDATE, which the attempt's own FOR KEY SHARE on this
+        # row refuses, so a live attempt's job cannot be reaped out from under it.
+        # Only the non-key UPDATE every fenced write uses reaches the row.
         with Session(engine) as db:
             assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 0
 
