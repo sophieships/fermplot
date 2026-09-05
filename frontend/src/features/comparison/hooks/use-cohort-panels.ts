@@ -58,7 +58,6 @@ export interface CohortPanelsResult {
   panels: CohortPanel[];
   xDomain: [number, number] | null;
   eventBands: MetricPanelEventBand[];
-  missingAnchorRunIds: ReadonlySet<string>;
   exclusions: ComparisonExclusionGroup[];
   diagnostics: ComparisonWarningGroup[];
   emptyResult: ComparisonEmptyState | null;
@@ -167,7 +166,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   const cohortRunEvents = useCohortEvents(runIds);
 
-  /** Runs the anchor event was not found on: they contribute no event band. */
+  // The anchor is not a band origin for a run the server could not anchor; its own origin is.
   const missingAnchorRunIds = useMemo(
     () => (comparison ? runsMissingAnchor(comparison.warnings) : new Set<string>()),
     [comparison]
@@ -176,11 +175,15 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const eventBands = useMemo(() => {
     if (!comparison) return [];
     const runs = runIds.map((runId) => {
+      // An unanchored run is off the anchored axis, so its bands would sit in the frame
+      // its own origin defines, next to curves measured from the anchor.
+      if (eventAnchor && missingAnchorRunIds.has(runId)) {
+        return { runId, events: [], originMs: null };
+      }
       const events = cohortRunEvents.get(runId) ?? [];
-      const anchor =
-        eventAnchor && !missingAnchorRunIds.has(runId)
-          ? events.find((event) => event.event_type === eventAnchor)?.event_ts_utc
-          : null;
+      const anchor = eventAnchor
+        ? events.find((event) => event.event_type === eventAnchor)?.event_ts_utc
+        : null;
       const originIso = anchor ?? runsById.get(runId)?.origin_ts_utc ?? null;
       const originMs = originIso ? Date.parse(originIso) : null;
       return {
@@ -236,7 +239,6 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     panels,
     xDomain,
     eventBands,
-    missingAnchorRunIds,
     exclusions,
     diagnostics,
     emptyResult,

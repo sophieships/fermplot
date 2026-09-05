@@ -29,7 +29,7 @@ vi.mock('../hooks/use-cohort-events', () => ({
 
 vi.mock('../hooks/use-comparison-data', () => ({
   useComparisonData: () => ({
-    comparison: { ...COMPARISON, runs: [currentRun] },
+    comparison: { ...COMPARISON, runs: [currentRun], warnings: currentWarnings },
     loading: false,
     error: null,
     fallbackNotice: null,
@@ -87,9 +87,11 @@ function runSummary(overrides: Partial<RunSummary>): RunSummary {
 }
 
 let currentRun: RunSummary = runSummary({});
+let currentWarnings: RunComparisonResponse['warnings'] = [];
 
-function panelsFor(run: RunSummary) {
+function panelsFor(run: RunSummary, warnings: RunComparisonResponse['warnings'] = []) {
   currentRun = run;
+  currentWarnings = warnings;
   return renderHook(() =>
     useCohortPanels({
       runIds: [RUN_ID],
@@ -112,6 +114,15 @@ describe('cohort event bands', () => {
     );
 
     expect(result.eventBands).toEqual([{ label: 'Induction', from: 24, to: 24 }]);
+  });
+
+  it('drops the bands of a run the server could not anchor', () => {
+    const result = panelsFor(
+      runSummary({ origin_ts_utc: '2025-01-01T00:00:00Z', origin_kind: 'derived' }),
+      [{ code: 'missing_anchor', message: 'no inoculation', detail: { run_id: RUN_ID } }]
+    );
+
+    expect(result.eventBands).toEqual([]);
   });
 
   it('draws no absolute band for a run with no origin', () => {
