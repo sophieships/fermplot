@@ -26,6 +26,7 @@ from app.core.auth import (
     _verify_api_key,
 )
 from app.core.measurement_identity import measurement_metric_identity
+from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import AuditAction, Measurement, Run
@@ -71,6 +72,14 @@ def _run_data_variable(**fields) -> RunDataVariable:
     return RunDataVariable(
         median_interval_hours=None,
         gap_after=[False] * len(times),
+        qualities=fields.pop("qualities", ["good"] * len(times)),
+        **fields,
+    )
+
+
+def _run_data_response(**fields) -> RunDataResponse:
+    return RunDataResponse(
+        quality_filter=fields.pop("quality_filter", list(DEFAULT_QUALITY_FILTER)),
         **fields,
     )
 
@@ -267,7 +276,7 @@ class TestRunSchemas:
 
     def test_run_data_response_structure(self):
         run_id = uuid4()
-        response = RunDataResponse(
+        response = _run_data_response(
             run_id=str(run_id),
             run_name="Test Run",
             data_revision=0,
@@ -293,7 +302,7 @@ class TestRunSchemas:
         assert response.metadata["source_file"] == "test.csv"
 
     def test_run_data_response_flags_downsampled_variables(self):
-        response = RunDataResponse(
+        response = _run_data_response(
             run_id=str(uuid4()),
             run_name="Test Run",
             data_revision=0,
@@ -339,7 +348,7 @@ class TestRunSchemas:
 
     def test_run_data_response_requires_method_with_downsampled_flag(self):
         with pytest.raises(ValidationError, match="downsample_method is set"):
-            RunDataResponse(
+            _run_data_response(
                 run_id=str(uuid4()),
                 run_name="Test Run",
                 data_revision=0,
@@ -402,7 +411,7 @@ class TestRunSchemas:
 
     def test_run_data_response_rejects_non_finite_unified_time(self):
         with pytest.raises(ValidationError, match="finite"):
-            RunDataResponse(
+            _run_data_response(
                 run_id=str(uuid4()),
                 run_name="Test Run",
                 data_revision=0,
@@ -417,7 +426,7 @@ class TestRunSchemas:
 
     def test_run_data_response_rejects_variable_times_outside_unified_time(self):
         with pytest.raises(ValidationError, match="OD600 times"):
-            RunDataResponse(
+            _run_data_response(
                 run_id=str(uuid4()),
                 run_name="Test Run",
                 data_revision=0,
@@ -436,7 +445,7 @@ class TestRunSchemas:
     def test_run_data_response_rejects_unsorted_or_duplicate_unified_time(self):
         for unified_time in ([1.0, 0.0], [0.0, 0.0]):
             with pytest.raises(ValidationError, match="unified_time"):
-                RunDataResponse(
+                _run_data_response(
                     run_id=str(uuid4()),
                     run_name="Test Run",
                     data_revision=0,
@@ -460,6 +469,51 @@ class TestRunSchemas:
         assert request.event_anchor == "inoculation"
         assert request.phase_filter == "production"
         assert request.requested_unit == "g/L"
+
+    def test_run_comparison_request_rejects_an_empty_quality_list(self):
+        with pytest.raises(ValidationError, match="quality must include at least one value"):
+            RunComparisonRequest(run_ids=[RUN_A_ID], quality=[])
+
+    def test_run_data_variable_rejects_qualities_not_paired_with_times(self):
+        with pytest.raises(ValidationError, match="times and qualities"):
+            _run_data_variable(
+                variable_name="OD600",
+                variable_display_name="OD600",
+                times=[0.0, 1.0],
+                values=[0.1, 0.5],
+                qualities=["good"],
+                original_point_count=2,
+            )
+
+    def test_run_data_response_rejects_an_empty_quality_filter(self):
+        with pytest.raises(ValidationError, match="quality_filter must name at least one"):
+            _run_data_response(
+                run_id=str(uuid4()),
+                run_name="Test Run",
+                data_revision=0,
+                unified_time=[],
+                variables=[],
+                quality_filter=[],
+            )
+
+    def test_run_data_response_rejects_a_quality_the_filter_excludes(self):
+        with pytest.raises(ValidationError, match="OD600 carries qualities outside"):
+            _run_data_response(
+                run_id=str(uuid4()),
+                run_name="Test Run",
+                data_revision=0,
+                unified_time=[0.0],
+                variables=[
+                    _run_data_variable(
+                        variable_name="OD600",
+                        variable_display_name="OD600",
+                        times=[0.0],
+                        values=[0.1],
+                        qualities=["bad"],
+                        original_point_count=1,
+                    )
+                ],
+            )
 
     def test_run_comparison_request_deduplicates_ids(
         self,

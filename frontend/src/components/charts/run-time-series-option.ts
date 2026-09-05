@@ -17,7 +17,12 @@ import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { runEventAnnotationSeries, runEventMarkers } from './run-event-markers';
 import { axisLayout, axisTitle, drawnAxes, seriesColorFor } from './run-time-series-layout';
-import { buildRunTimeSeriesSeries, type RunAssayOverlay } from './run-time-series-options';
+import {
+  buildRunFlaggedScatterSeries,
+  buildRunTimeSeriesSeries,
+  isFlaggedScatterSeries,
+  type RunAssayOverlay,
+} from './run-time-series-options';
 
 /** Narrows series to the charts `run-time-series-chart.tsx` registers. */
 export type RunTimeSeriesOption = ComposeOption<
@@ -153,10 +158,13 @@ export function buildRunTimeSeriesOption(
   }));
 
   const variableSeries = buildRunTimeSeriesSeries(data, theme, visible, overlay);
+  // Not in `variableSeries`: the legend is built from that list, and a hollow marker set is
+  // an annotation on a curve, not a curve the reader toggles.
+  const flaggedSeries = buildRunFlaggedScatterSeries(data, theme, visible);
   // Own series: a markLine on `series[0]` vanishes when the legend hides that series.
   // Appended last so the rules draw over the curves.
   const eventSeries = runEventAnnotationSeries(runEventMarkers(data, events), theme);
-  const series = eventSeries ? [...variableSeries, eventSeries] : variableSeries;
+  const series = [...variableSeries, ...flaggedSeries, ...(eventSeries ? [eventSeries] : [])];
 
   return {
     animation: CHART_ANIMATION,
@@ -175,7 +183,10 @@ export function buildRunTimeSeriesOption(
       top: 0,
       textStyle: { color: theme.foreground },
       // Explicit so the event annotation series gets no legend entry; `selected` is untouched.
-      data: variableSeries.map((entry) => entry.name),
+      // The overlay's flagged assay markers are annotations too, and are filtered out here.
+      data: variableSeries
+        .filter((entry) => !isFlaggedScatterSeries(entry))
+        .map((entry) => entry.name),
     },
     // No saveAsImage: the data tab's Export menu replaces it (#466).
     toolbox: {

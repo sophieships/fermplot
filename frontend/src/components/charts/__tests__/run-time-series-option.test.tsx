@@ -1,3 +1,4 @@
+import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import type { ToolboxComponentOption } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
@@ -11,6 +12,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 import '../run-time-series-chart';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { NO_VALUE } from '@/lib/format-measurement';
+import type { Quality } from '@/lib/validation/common.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { axisLayout } from '../run-time-series-layout';
@@ -22,7 +24,7 @@ import {
   type RunTimeSeriesOption,
   X_AXIS_BAND_PX,
 } from '../run-time-series-option';
-import type { RunTimeSeriesSeries } from '../run-time-series-options';
+import type { RunAssayOverlay, RunTimeSeriesSeries } from '../run-time-series-options';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
 import {
   fourUnitRun,
@@ -449,6 +451,101 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     expect(yAxes(option)).toHaveLength(4);
     expect(lineSeries(option)).toEqual([]);
     expect(() => renderExpectingNoMissingModules(option)).not.toThrow();
+  });
+});
+
+describe('buildRunTimeSeriesOption flagged points', () => {
+  const flaggedRun: RunDataResponse = {
+    ...fourUnitRun,
+    quality_filter: ['good', 'suspect', 'bad'],
+    variables: fourUnitRun.variables.map((variable) =>
+      variable.variable_name === 'pH'
+        ? { ...variable, qualities: ['good', 'suspect', 'good', 'bad'] as const }
+        : variable
+    ),
+  };
+
+  function scatterSeries(option: RunTimeSeriesOption): ScatterSeriesOption[] {
+    return (option.series as (LineSeriesOption | ScatterSeriesOption)[]).filter(
+      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+    );
+  }
+
+  // Dropping the flagged series from the option leaves the curves untouched, so a default
+  // read's `suspect` and a diagnostic read's `bad` draw as ordinary points.
+  it('draws suspect and invalidated apart, on the variable’s own axis', () => {
+    const option = buildRunTimeSeriesOption(
+      flaggedRun,
+      defaultAxisAssignment(flaggedRun.variables),
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
+    );
+    const flagged = scatterSeries(option);
+
+    expect(flagged.map((entry) => entry.data)).toEqual([[[1, 6.9]], [[3, 6.8]]]);
+    expect(flagged[0].symbol).not.toBe(flagged[1].symbol);
+    expect(flagged.map((entry) => entry.yAxisIndex)).toEqual([1, 1]);
+    expect(flagged.map((entry) => entry.tooltip?.show)).toEqual([false, false]);
+    const legendNames = (option.legend as { data: string[] }).data;
+    expect(legendNames).not.toContain(flagged[0].name);
+    expect(legendNames).not.toContain(flagged[1].name);
+  });
+
+  function assayOverlay(points: readonly [number, number, Quality][]): RunAssayOverlay {
+    return {
+      samples: points.map(([hours], index) => ({
+        id: `sample-${index}`,
+        run_id: fourUnitRun.run_id,
+        sample_code: `S-${index}`,
+        sample_time_hours: hours,
+        time_source: 'manual' as const,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      })),
+      results: points.map(([, value, quality], index) => ({
+        id: `result-${index}`,
+        sample_id: `sample-${index}`,
+        run_id: fourUnitRun.run_id,
+        measurement_type_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+        metric_code: 'pH',
+        metric_display_name: 'pH',
+        value_numeric: value,
+        quality,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      })),
+    };
+  }
+
+  // The overlay's assay scatter drew every result filled, so a `suspect` or `bad` assay value
+  // was handed over as ordinary data while the curve beside it carried its quality.
+  it('marks a flagged assay result apart from the filled ones', () => {
+    const option = buildRunTimeSeriesOption(
+      fourUnitRun,
+      defaultAxisAssignment(fourUnitRun.variables),
+      {
+        theme: TEST_CHART_THEME,
+        width: RENDER_WIDTH,
+        overlay: assayOverlay([
+          [0, 7.1, 'good'],
+          [1, 6.9, 'suspect'],
+          [2, 6.7, 'bad'],
+        ]),
+      }
+    );
+    const scatters = scatterSeries(option);
+    const filled = scatters.filter((entry) => entry.itemStyle?.color !== 'transparent');
+    const hollow = scatters.filter((entry) => entry.itemStyle?.color === 'transparent');
+
+    expect(filled).toHaveLength(1);
+    expect(filled[0].data).toEqual([[0, 7.1]]);
+    expect(hollow.map((entry) => entry.data)).toEqual([[[1, 6.9]], [[2, 6.7]]]);
+    expect(hollow[0].symbol).not.toBe(hollow[1].symbol);
+    expect(hollow.map((entry) => entry.yAxisIndex)).toEqual([1, 1]);
+    expect(hollow.map((entry) => entry.tooltip?.show)).toEqual([false, false]);
+    const legendNames = (option.legend as { data: string[] }).data;
+    expect(legendNames).toContain(filled[0].name);
+    expect(legendNames).not.toContain(hollow[0].name);
+    expect(legendNames).not.toContain(hollow[1].name);
   });
 });
 

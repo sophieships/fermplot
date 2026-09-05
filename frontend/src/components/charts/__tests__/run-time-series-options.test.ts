@@ -4,6 +4,7 @@ import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schem
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import {
   buildRunAssayScatterSeries,
+  buildRunFlaggedScatterSeries,
   buildRunTimeSeriesSeries,
   hasRunTimeSeriesPoints,
 } from '../run-time-series-options';
@@ -28,10 +29,12 @@ const runData: RunDataResponse = {
       unit: 'AU',
       times: [0, 2],
       values: [0.1, 0.8],
+      qualities: ['good', 'good'],
       median_interval_hours: 2,
       gap_after: [false, false],
     },
   ],
+  quality_filter: ['good', 'suspect'],
   metadata: {},
   warnings: [],
 };
@@ -90,6 +93,7 @@ describe('run time-series chart options', () => {
           unit: 'RPM',
           times: [0, 2],
           values: [100, 200],
+          qualities: ['good', 'good'],
           median_interval_hours: 2,
           gap_after: [false, false],
         },
@@ -239,6 +243,7 @@ describe('assay scatter overlay', () => {
           variable_display_name: 'OD600',
           times: [0],
           values: [0.1],
+          qualities: ['good'],
           median_interval_hours: null,
           gap_after: [false],
         },
@@ -247,6 +252,7 @@ describe('assay scatter overlay', () => {
           variable_display_name: 'pH',
           times: [0],
           values: [7],
+          qualities: ['good'],
           median_interval_hours: null,
           gap_after: [false],
         },
@@ -265,7 +271,7 @@ describe('assay scatter overlay', () => {
 
     expect(series).toHaveLength(1);
     expect(series[0].name).toBe('pH (assay)');
-    expect(series[0].itemStyle.color).toBe(TEST_CHART_THEME.series[1]);
+    expect(series[0]).toMatchObject({ itemStyle: { color: TEST_CHART_THEME.series[1] } });
   });
 });
 
@@ -317,6 +323,7 @@ describe('axis assignment', () => {
           unit: 'AU',
           times: Array.from({ length: 60 }, (_, index) => index),
           values: Array.from({ length: 60 }, (_, index) => (index % 3 === 0 ? null : index / 10)),
+          qualities: Array.from({ length: 60 }, () => 'good' as const),
           median_interval_hours: 1,
           gap_after: Array.from({ length: 60 }, () => false),
         },
@@ -351,5 +358,57 @@ describe('axis assignment', () => {
       'pH (pH)',
       'Temperature (°C)',
     ]);
+  });
+});
+
+
+describe('buildRunFlaggedScatterSeries', () => {
+  function withQualities(qualities: ('good' | 'suspect' | 'bad')[]): RunDataResponse {
+    return {
+      ...runData,
+      quality_filter: ['good', 'suspect', 'bad'],
+      variables: [
+        {
+          ...runData.variables[0],
+          times: [0, 1, 2],
+          values: [0.1, 0.4, 0.8],
+          qualities,
+          gap_after: [false, false, false],
+        },
+      ],
+    };
+  }
+
+  // Without these the overlay draws a default read's `suspect` points as ordinary data.
+  it('marks suspect and invalidated points on separate symbols', () => {
+    const series = buildRunFlaggedScatterSeries(
+      withQualities(['good', 'suspect', 'bad']),
+      TEST_CHART_THEME,
+      layoutFor(runData)
+    );
+
+    expect(series.map((entry) => entry.data)).toEqual([[[1, 0.4]], [[2, 0.8]]]);
+    expect(series[0].symbol).not.toBe(series[1].symbol);
+    expect(series.every((entry) => entry.itemStyle?.color === 'transparent')).toBe(true);
+  });
+
+  it('marks nothing when every retained point is good', () => {
+    expect(
+      buildRunFlaggedScatterSeries(
+        withQualities(['good', 'good', 'good']),
+        TEST_CHART_THEME,
+        layoutFor(runData)
+      )
+    ).toEqual([]);
+  });
+
+  it('skips a variable the layout hides', () => {
+    const data = withQualities(['good', 'suspect', 'bad']);
+    expect(
+      buildRunFlaggedScatterSeries(data, TEST_CHART_THEME, {
+        axes: [],
+        hidden: ['OD600'],
+      })
+    ).toEqual([]);
   });
 });

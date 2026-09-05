@@ -36,7 +36,11 @@ interface MetricTableSheetProps {
 
 function tableRows(panel: MetricPanelSpec): MetricTableRow[] {
   if (panel.points.length > 0) {
-    return panel.points.map(([hours, value]) => ({ hours, value }));
+    return panel.points.map(([hours, value], index) => ({
+      hours,
+      value,
+      quality: panel.qualities[index],
+    }));
   }
   return panel.assayPoints.map((point) => ({
     hours: point.hours,

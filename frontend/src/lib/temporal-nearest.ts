@@ -1,5 +1,7 @@
 export interface TemporalMatch<T> {
   observation: T | null;
+  /** -1 when there is no observation. */
+  observationIndex: number;
   observationHours: number | null;
   toleranceHours: number;
   withinTolerance: boolean;
@@ -71,6 +73,7 @@ export function nearestTemporalObservation<T>(
 
   return {
     observation,
+    observationIndex,
     observationHours,
     toleranceHours: effectiveTolerance,
     withinTolerance: observation !== null && distance <= effectiveTolerance,

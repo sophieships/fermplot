@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { analysisAPI } from '@/lib/api/endpoints/analysis';
 import { isAPIError, isNetworkError, isTimeoutError, isValidationError } from '@/lib/api/errors';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { qualityParam } from '@/lib/quality';
 import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -12,13 +13,7 @@ import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 // Query keys embed scopeKey so a workspace switch does not serve the previous workspace's rows.
 
-export const DEFAULT_ANALYSIS_QUALITY: readonly Quality[] = ['good', 'suspect'];
-
 export const ANALYSIS_RUN_HISTORY_LIMIT = 20;
-
-export function qualityParam(qualities: readonly Quality[]): string {
-  return qualities.join(',');
-}
 
 export const ANALYSIS_WRITE_DENIED = 'Running analysis needs the scientist role in this workspace.';
 

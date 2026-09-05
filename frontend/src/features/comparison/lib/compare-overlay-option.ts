@@ -1,4 +1,4 @@
-import type { LineSeriesOption } from 'echarts/charts';
+import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import type {
   DataZoomComponentOption,
   GridComponentOption,
@@ -7,6 +7,7 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
+import { flaggedPointSeries } from '@/components/charts/flagged-markers';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { panelSlotColor, panelXAxisLabel } from '@/components/charts/metric-panel-option';
 import {
@@ -27,6 +28,7 @@ export type CompareOverlayOption = ComposeOption<
   | LineSeriesOption
   | MarkAreaComponentOption
   | MarkLineComponentOption
+  | ScatterSeriesOption
   | TooltipComponentOption
 >;
 
@@ -189,6 +191,20 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
     )
   );
 
+  // The overlay cannot mark quality on the curve itself, so without these it draws a
+  // default read's `suspect` points as ordinary data (`docs/contracts/run-data.md`).
+  const flagged: ScatterSeriesOption[] = axes.flatMap((group, axisIndex) =>
+    group.flatMap((panel) =>
+      panel.series.flatMap((entry) =>
+        flaggedPointSeries(
+          `${entry.runName} — ${panel.name}`,
+          entry.flaggedPoints,
+          panelSlotColor(entry.slot, theme)
+        ).map((series) => ({ ...series, yAxisIndex: axisIndex }))
+      )
+    )
+  );
+
   const events = overlayEventSeries(input);
 
   return {
@@ -268,6 +284,6 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
         undefined
       ),
     })),
-    series: [...series, ...(events ? [events] : [])],
+    series: [...series, ...flagged, ...(events ? [events] : [])],
   };
 }

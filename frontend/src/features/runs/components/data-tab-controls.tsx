@@ -27,6 +27,8 @@ interface DataTabControlsProps {
   metricCount: number;
   showAll: boolean;
   onShowAllChange: (showAll: boolean) => void;
+  showInvalidated: boolean;
+  onShowInvalidatedChange: (showInvalidated: boolean) => void;
   xMode: RunTimeAxisMode;
   onXModeChange: (mode: RunTimeAxisMode) => void;
   clockAvailable: boolean;
@@ -40,6 +42,8 @@ export function DataTabControls({
   metricCount,
   showAll,
   onShowAllChange,
+  showInvalidated,
+  onShowInvalidatedChange,
   xMode,
   onXModeChange,
   clockAvailable,
@@ -98,6 +102,21 @@ export function DataTabControls({
               Show all <span className="font-mono tabular-nums">{metricCount}</span> metrics
             </>
           )}
+        </Label>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Checkbox
+          id="show-invalidated-points"
+          checked={showInvalidated}
+          onCheckedChange={(checked) => onShowInvalidatedChange(checked === true)}
+        />
+        <Label
+          htmlFor="show-invalidated-points"
+          className="text-xs font-normal"
+          title="Curation marked these points invalid. They are excluded from the plot, the table and every calculation unless this is on."
+        >
+          Show invalidated points
         </Label>
       </div>
 

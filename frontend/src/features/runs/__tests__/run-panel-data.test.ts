@@ -10,6 +10,7 @@ import {
   productionBand,
   sharedXDomain,
   variableChartSeries,
+  variableFlaggedPoints,
   variablePoints,
 } from '../lib/run-panel-data';
 
@@ -20,6 +21,7 @@ function variable(overrides: Partial<RunDataVariable> = {}): RunDataVariable {
     unit: null,
     times: [0, 6, 12],
     values: [7.1, 7, 6.9],
+    qualities: ['good', 'good', 'good'],
     median_interval_hours: 6,
     gap_after: [false, false, false],
     ...overrides,
@@ -32,9 +34,29 @@ function response(overrides: Partial<RunDataResponse> = {}): RunDataResponse {
     run_name: 'run_1001_clean',
     unified_time: [0, 6, 12],
     variables: [variable()],
+    quality_filter: ['good', 'suspect'],
     ...overrides,
   } as RunDataResponse;
 }
+
+describe('variableFlaggedPoints', () => {
+  it('pairs each flagged point with its own time, value and quality', () => {
+    expect(
+      variableFlaggedPoints(variable({ qualities: ['good', 'suspect', 'bad'] }))
+    ).toEqual([
+      { hours: 6, value: 7, quality: 'suspect' },
+      { hours: 12, value: 6.9, quality: 'bad' },
+    ]);
+  });
+
+  it('has nothing to mark where a flagged point has no value to plot', () => {
+    expect(
+      variableFlaggedPoints(
+        variable({ values: [7.1, null, 6.9], qualities: ['good', 'suspect', 'good'] })
+      )
+    ).toEqual([]);
+  });
+});
 
 function phase(overrides: Partial<ProcessPhase> = {}): ProcessPhase {
   return {

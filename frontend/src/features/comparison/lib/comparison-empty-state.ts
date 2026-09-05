@@ -119,8 +119,9 @@ export function comparisonEmptyState(
       comparison.metrics.length === 0
         ? 'The selected runs returned no numeric metrics. Try different runs, or clear the ' +
           'metric filter.'
-        : 'The selected runs and metrics returned no points. Try a different metric or a ' +
-          'wider quality filter.',
+        : 'The selected runs and metrics returned no points. Comparison plots good and ' +
+          'suspect points only; points curation marked invalid are never included. Try a ' +
+          'different metric.',
     causes: emptyRunWarnings.map((warning) => toCause(warning, runNames)),
   };
 }
