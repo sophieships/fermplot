@@ -40,6 +40,9 @@ pytestmark = [pytest.mark.integration, pytest.mark.fault_injection]
 # two-CPU VM is far slower than a lone `-n 1` run, so leave headroom.
 _PROCESS_TIMEOUT_SECONDS = 60
 _EXPECTED_ROW_COUNT = 4
+# Renewal runs at a third of this. Short enough to watch, long enough that a stall
+# in the two-CPU VM does not expire the lease and fail the publication fence.
+_OBSERVED_LEASE_SECONDS = 9
 
 
 def _run_worker_at_pipeline_barrier(
@@ -915,7 +918,12 @@ def test_a_heartbeat_advances_while_a_real_worker_holds_a_long_write(
     )
     process, control = _start_barrier_process(
         _run_worker_at_pipeline_barrier,
-        (guarded_database.database_url, "long-write-worker", "_step_curate", 3),
+        (
+            guarded_database.database_url,
+            "long-write-worker",
+            "_step_curate",
+            _OBSERVED_LEASE_SECONDS,
+        ),
         expected_event="_step_curate",
     )
     engine = create_engine(guarded_database.database_url)

@@ -31,6 +31,10 @@ pytestmark = pytest.mark.integration
 
 _DEADLINE_SECONDS = 30.0
 _EXPECTED_ROW_COUNT = 4
+# Renewal runs at a third of this. Short enough to watch, long enough that a stall
+# on the oversubscribed integration lane does not expire the lease and turn a
+# passing run into a publication fence failure.
+_OBSERVED_LEASE_SECONDS = 9
 
 
 def _write_timeseries(path: Path) -> None:
@@ -124,6 +128,7 @@ class _AttemptAtBarrier:
         self._lease_seconds = lease_seconds
         self.reached = threading.Event()
         self._release = threading.Event()
+        self._arm = threading.Lock()
         self._armed = True
         self._thread: threading.Thread | None = None
         self.outcome: dict[str, object] = {}
@@ -133,8 +138,9 @@ class _AttemptAtBarrier:
 
         def barrier(pipeline: IngestionPipeline, *args, **kwargs):
             result = original(pipeline, *args, **kwargs)
-            if self._armed:
-                self._armed = False
+            with self._arm:
+                hold, self._armed = self._armed, False
+            if hold:
                 self.reached.set()
                 assert self._release.wait(_DEADLINE_SECONDS), "barrier was never released"
             return result
@@ -160,7 +166,11 @@ class _AttemptAtBarrier:
 
         self._thread = threading.Thread(target=attempt, name=self._worker_id, daemon=True)
         self._thread.start()
-        assert self.reached.wait(_DEADLINE_SECONDS), "attempt never reached its barrier"
+        if not self.reached.wait(_DEADLINE_SECONDS):
+            # Release it before failing: a thread parked on the barrier holds the
+            # monkeypatched class method and a database session past teardown.
+            self.release()
+            raise AssertionError("attempt never reached its barrier")
 
     def release(self) -> None:
         assert self._thread is not None
@@ -192,7 +202,7 @@ def test_progress_and_heartbeat_commit_while_the_science_transaction_is_open(
     attempt = _AttemptAtBarrier(
         guarded_database.database_url,
         "observed-worker",
-        lease_seconds=3,
+        lease_seconds=_OBSERVED_LEASE_SECONDS,
     )
     attempt.wrap("_step_curate", monkeypatch)
     attempt.start()
@@ -311,12 +321,19 @@ def test_a_reaped_attempt_loses_the_fence_after_the_replacement_publishes(
         engine.dispose()
 
 
+@pytest.mark.parametrize("successor_owner", ["successor-worker", "stale-worker"])
 def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
     guarded_database,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    successor_owner: str,
 ) -> None:
-    """Reassignment after the stale attempt's last progress write."""
+    """Reassignment after the stale attempt's last progress write.
+
+    The second parameter reuses the stale attempt's own ``lease_owner``, which is
+    what a worker restarted under its old identity produces: only the token tells
+    the attempts apart, so it is the token half of the fence under test.
+    """
     csv_path = tmp_path / "stolen-late.csv"
     _write_timeseries(csv_path)
     run_id, _, job_id = _enqueue_timeseries_job(
@@ -358,7 +375,7 @@ def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
                     " WHERE id = :id"
                 ),
                 {
-                    "owner": "successor-worker",
+                    "owner": successor_owner,
                     "token": successor_token,
                     "expires": datetime.now(timezone.utc) + timedelta(minutes=5),
                     "now": datetime.now(timezone.utc),
@@ -376,8 +393,52 @@ def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
             assert db.get(Run, run_id).data_revision == 0
         fenced = _job_row(engine, job_id)
         assert fenced.status == "running"
-        assert fenced.lease_owner == "successor-worker"
+        assert fenced.lease_owner == successor_owner
         assert fenced.lease_token == successor_token
+        assert fenced.completed_at is None
+    finally:
+        engine.dispose()
+
+
+def test_an_expired_lease_stops_the_attempt_at_publication(
+    guarded_database,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Owner and token still match; only the expiry has passed."""
+    csv_path = tmp_path / "expired-lease.csv"
+    _write_timeseries(csv_path)
+    run_id, _, job_id = _enqueue_timeseries_job(
+        guarded_database.database_url,
+        csv_path,
+        "expired-lease",
+    )
+    attempt = _AttemptAtBarrier(guarded_database.database_url, "expiring-worker")
+    attempt.wrap("_step_curate", monkeypatch)
+    attempt.start()
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        held = _job_row(engine, job_id)
+        with Session(engine) as db:
+            db.execute(
+                text(
+                    "UPDATE ingestion_jobs SET lease_expires_at = :expired WHERE id = :id"
+                ),
+                {"expired": datetime.now(timezone.utc) - timedelta(seconds=1), "id": job_id},
+            )
+            db.commit()
+
+        attempt.release()
+        assert isinstance(attempt.outcome.get("error"), LeaseLostError), attempt.outcome
+
+        with Session(engine) as db:
+            assert _generation_counts(db, job_id) == (0, 0, 0)
+            assert db.get(Run, run_id).data_revision == 0
+        fenced = _job_row(engine, job_id)
+        assert fenced.status == "running"
+        assert fenced.lease_owner == held.lease_owner
+        assert fenced.lease_token == held.lease_token
         assert fenced.completed_at is None
     finally:
         engine.dispose()
@@ -452,10 +513,19 @@ def _job_values(source_id: UUID, **overrides) -> dict[str, object]:
     return values
 
 
+_HALF_A_LEASE = {
+    "lease_owner": "half-a-lease",
+    "lease_token": uuid4(),
+    "lease_expires_at": datetime(2026, 9, 4, tzinfo=timezone.utc),
+    "heartbeat_at": datetime(2026, 9, 4, tzinfo=timezone.utc),
+}
+
+
 @pytest.mark.parametrize(
     ("overrides", "constraint"),
     [
         ({"status": "archived"}, "chk_ingestion_jobs_status"),
+        ({"status": ""}, "chk_ingestion_jobs_status"),
         (
             {"status": "failed", "completed_at": None},
             "chk_ingestion_jobs_terminal_completed_at",
@@ -465,9 +535,18 @@ def _job_values(source_id: UUID, **overrides) -> dict[str, object]:
             "chk_ingestion_jobs_terminal_completed_at",
         ),
         (
-            {"status": "running", "lease_owner": "half-a-lease"},
-            "chk_ingestion_jobs_lease_fields_together",
+            {"status": "dead_letter", "completed_at": None},
+            "chk_ingestion_jobs_terminal_completed_at",
         ),
+    ]
+    # One field at a time, so no one conjunct of the lease-fields rule can be
+    # dropped without a failing test.
+    + [
+        (
+            {"status": "running", field: value},
+            "chk_ingestion_jobs_lease_fields_together",
+        )
+        for field, value in _HALF_A_LEASE.items()
     ],
 )
 def test_direct_sql_cannot_write_an_impossible_lifecycle_state(

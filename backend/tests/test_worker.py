@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import create_engine
 
 from app.models.domain import IngestionJob
+from app.services.attempt_lease import AttemptLease, LeaseLostError
 from app.services.audit_context import AuditContext
 from app.services.curation_errors import CurationValidationError
 from app.workers import ingestion as ingestion_module
@@ -314,6 +315,30 @@ def test_completed_job_retry_is_idempotent():
 
     assert result is job
     assert _RecordingPipeline.calls == []
+
+
+def test_a_lost_fence_stops_the_attempt_before_it_commits():
+    db = _FakeDB()
+    enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    db.fence_matches = False
+    worker = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-a")
+
+    committed_after_claim = None
+    with pytest.raises(LeaseLostError):
+        worker.claim_next()
+        committed_after_claim = db.commits
+        worker.run_job(
+            db.jobs[0],
+            commit_lifecycle=True,
+            persist_failure=True,
+            lease=AttemptLease(
+                job_id=db.jobs[0].id,
+                owner="worker-a",
+                token=db.jobs[0].lease_token,
+            ),
+        )
+
+    assert db.commits == committed_after_claim
 
 
 def test_second_worker_cannot_claim_an_active_lease():
