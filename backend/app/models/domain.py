@@ -117,6 +117,24 @@ def unit_resolution_check(
     return f"{column} IN ({allowed})"
 
 
+class ScientificCatalogEpoch(Base):
+    """Transactional publication identity shared by metrics, units and unit aliases.
+
+    Attributes:
+        id: Retained singleton identity, always one.
+        revision: Monotonic revision advanced in the catalogue writer's transaction.
+    """
+
+    __tablename__ = "scientific_catalog_epoch"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="chk_scientific_catalog_epoch_singleton"),
+        CheckConstraint("revision >= 0", name="chk_scientific_catalog_epoch_revision"),
+    )
+
+    id = Column(SmallInteger, primary_key=True, autoincrement=False)
+    revision = Column(BigInteger, nullable=False)
+
+
 class Unit(Base):
     """Measurement units with conversion factors and base-unit relationships.
 
