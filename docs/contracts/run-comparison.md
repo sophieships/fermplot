@@ -181,3 +181,10 @@ removes, and it removes it only when `#638` is merged.
   vocabulary of this contract rather than a new parallel channel. Warning codes
   remain closed contract values; clients continue to treat the warning list as
   open-ended and render an unknown code without failing.
+
+## Amendment — 2026-09-04: default quality set
+
+A request that omits `quality` is served with `("good", "suspect")`, the shared
+`DEFAULT_QUALITY_FILTER`; naming a set that includes `bad` is the explicit
+diagnostic request. See "Delivered quality semantics (2026-09-04)" in
+`docs/contracts/run-data.md`.
