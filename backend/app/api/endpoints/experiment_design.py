@@ -351,6 +351,7 @@ def get_units(
     request: Request,
     response: Response,
     experiment_id: UUID,
+    unit_id: UUID | None = None,
     include_retired: bool = False,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
@@ -363,6 +364,8 @@ def get_units(
         ExperimentDesignUnit.workspace_id == workspace_id,
         ExperimentDesignUnit.experiment_id == experiment_id,
     )
+    if unit_id is not None:
+        query = query.filter(ExperimentDesignUnit.id == unit_id)
     if not include_retired:
         query = query.filter(ExperimentDesignUnit.retired_at.is_(None))
     total = query.count()

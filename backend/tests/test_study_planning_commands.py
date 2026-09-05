@@ -925,6 +925,31 @@ def test_design_batch_replay_noop_swaps_and_atomic_rejections(planning):
     assert rows[0]["label"] == "Control"
 
 
+def test_design_unit_id_filter_preserves_scope_retirement_and_etag(planning):
+    client, _, _ = planning
+    experiment_id, _, units = _design_seed(client)
+    path = f"/api/experiments/{experiment_id}/design-units"
+    selected = client.get(path, params={"unit_id": units[1]["id"]})
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["units"] == [units[1]]
+    assert selected.json()["total"] == 1
+    assert selected.headers["ETag"] == client.get(path).headers["ETag"]
+    other = _create(client, key="unit-filter-other").json()["result"]["id"]
+    foreign = client.get(
+        f"/api/experiments/{other}/design-units", params={"unit_id": units[1]["id"]}
+    )
+    assert foreign.status_code == 200 and foreign.json()["total"] == 0
+    assert foreign.json()["units"] == []
+    assert _design_edit(
+        client, experiment_id, "design-units",
+        {"units": [{"id": units[1]["id"], "retire": True}]},
+    ).status_code == 200
+    assert client.get(path, params={"unit_id": units[1]["id"]}).json()["total"] == 0
+    retained = client.get(path, params={"unit_id": units[1]["id"], "include_retired": True})
+    assert retained.json()["total"] == 1
+    assert retained.json()["units"][0]["retired_at"] is not None
+
+
 def test_design_retirements_hide_current_items_but_preserve_evidence(planning):
     client, _, _ = planning
     experiment_id, factors, units = _design_seed(client)
