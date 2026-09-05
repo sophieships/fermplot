@@ -3,13 +3,15 @@
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { MAX_PLOTTED_METRICS } from '@/features/runs/lib/metric-presets';
 import type { CompareAlignment } from '../lib/compare-alignment';
-import { alignmentAxisNote, alignmentWindowLabel } from '../lib/compare-alignment';
+import { alignmentWindowLabel, seriesFrameAxisNote } from '../lib/compare-alignment';
 import type { ComparisonExclusionGroup } from '../lib/comparison-exclusions';
 import { exclusionSentence } from '../lib/comparison-exclusions';
 import type { ComparisonWarningGroup } from '../lib/comparison-warnings';
+import type { RunComparisonSeries } from '@/lib/validation/runs.schema';
 
 interface CompareAxisNoteProps {
   alignment: CompareAlignment;
+  seriesFrame: Pick<RunComparisonSeries, 'frame' | 'anchor_event_type'> | null;
   xDomain: readonly [number, number];
   eventBands: readonly MetricPanelEventBand[];
   exclusions: readonly ComparisonExclusionGroup[];
@@ -21,6 +23,7 @@ interface CompareAxisNoteProps {
 
 export function CompareAxisNote({
   alignment,
+  seriesFrame,
   xDomain,
   eventBands,
   exclusions,
@@ -32,7 +35,7 @@ export function CompareAxisNote({
   return (
     <p className="mt-3 flex flex-wrap gap-x-2 text-xs text-balance text-muted-foreground">
       <span>
-        Shared x-axis: {alignmentAxisNote(alignment)}{' '}
+        Shared x-axis: {seriesFrameAxisNote(seriesFrame, alignment)}{' '}
         <span className="font-mono tabular-nums" data-testid="axis-window">
           {alignmentWindowLabel(alignment, xDomain)}
         </span>{' '}

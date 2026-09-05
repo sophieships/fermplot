@@ -96,6 +96,7 @@ export default function CompareView() {
     exclusions,
     diagnostics,
     emptyResult,
+    seriesFrame,
     axisMode,
     metricsLoading,
   } = cohortData;
@@ -321,6 +322,7 @@ export default function CompareView() {
         {xDomain && panels.length > 0 && (
           <CompareAxisNote
             alignment={alignment}
+            seriesFrame={seriesFrame}
             xDomain={xDomain}
             eventBands={eventBands}
             exclusions={exclusions}

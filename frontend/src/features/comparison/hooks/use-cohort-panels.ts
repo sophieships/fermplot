@@ -9,11 +9,16 @@ import {
   type MetricPresetId,
 } from '@/features/runs/lib/metric-presets';
 import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
-import type { RunComparisonResponse, RunSummary } from '@/lib/validation/runs.schema';
+import type {
+  RunComparisonResponse,
+  RunComparisonSeries,
+  RunSummary,
+} from '@/lib/validation/runs.schema';
 import {
   alignmentAxisMode,
   alignmentRequestFields,
   type CompareAlignment,
+  returnedSeriesFrame,
 } from '../lib/compare-alignment';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
 import { bandsInDomain, cohortEventBands, runsMissingAnchor } from '../lib/compare-events';
@@ -62,6 +67,7 @@ export interface CohortPanelsResult {
   exclusions: ComparisonExclusionGroup[];
   diagnostics: ComparisonWarningGroup[];
   emptyResult: ComparisonEmptyState | null;
+  seriesFrame: Pick<RunComparisonSeries, 'frame' | 'anchor_event_type'> | null;
   axisMode: 'relative' | 'clock';
   metricsLoading: boolean;
 }
@@ -225,6 +231,11 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     [comparison, runNames]
   );
 
+  const seriesFrame = useMemo(
+    () => (comparison ? returnedSeriesFrame(comparison.series) : null),
+    [comparison]
+  );
+
   return {
     metrics,
     availableCodes,
@@ -246,6 +257,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     exclusions,
     diagnostics,
     emptyResult,
+    seriesFrame,
     axisMode,
     metricsLoading: metricCatalog.loading,
   };

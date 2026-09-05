@@ -1,5 +1,5 @@
 import { clockLabel } from '@/components/charts/metric-panel-option';
-import type { RunComparisonRequest } from '@/lib/validation/runs.schema';
+import type { RunComparisonRequest, RunComparisonSeries } from '@/lib/validation/runs.schema';
 
 export type CompareAlignment = 'inoculation' | 'induction' | 'clock';
 
@@ -69,6 +69,29 @@ export function alignmentWindowLabel(
     return `${clockLabel(xDomain[0], 0)} – ${clockLabel(xDomain[1], 0)}`;
   }
   return `${Math.round(xDomain[0])}–${Math.round(xDomain[1])} h`;
+}
+
+/** The one frame every returned series is in, or null when none came back or they disagree. */
+export function returnedSeriesFrame(
+  series: readonly RunComparisonSeries[]
+): Pick<RunComparisonSeries, 'frame' | 'anchor_event_type'> | null {
+  const first = series[0];
+  if (!first) return null;
+  const single = series.every(
+    (entry) => entry.frame === first.frame && entry.anchor_event_type === first.anchor_event_type
+  );
+  return single ? { frame: first.frame, anchor_event_type: first.anchor_event_type ?? null } : null;
+}
+
+/** The axis words for the frame the response returned; the control's own words are the fallback. */
+export function seriesFrameAxisNote(
+  frame: Pick<RunComparisonSeries, 'frame' | 'anchor_event_type'> | null,
+  alignment: CompareAlignment
+): string {
+  if (frame === null) return alignmentAxisNote(alignment);
+  if (frame.frame === 'absolute') return 'wall-clock time, so each run sits where it happened';
+  if (frame.frame === 'run_relative') return 'elapsed hours from each run’s own start';
+  return `elapsed hours from each run’s own ${frame.anchor_event_type}`;
 }
 
 export function alignmentAxisNote(alignment: CompareAlignment): string {

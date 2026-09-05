@@ -73,6 +73,7 @@ describe('CompareAxisNote', () => {
     render(
       <CompareAxisNote
         alignment="inoculation"
+        seriesFrame={{ frame: 'anchor_relative', anchor_event_type: 'inoculation' }}
         xDomain={[0, 48]}
         eventBands={[]}
         exclusions={[{ reason: 'missing_anchor', runIds: [RUN_B], seriesCount: 1 }]}
@@ -87,5 +88,25 @@ describe('CompareAxisNote', () => {
       'FP-232 has no inoculation event'
     );
     expect(screen.queryByText(/drawn from its own start/)).not.toBeInTheDocument();
+  });
+});
+
+describe('the axis words', () => {
+  it('names the frame the series came back in, not the control', () => {
+    render(
+      <CompareAxisNote
+        alignment="inoculation"
+        seriesFrame={{ frame: 'run_relative', anchor_event_type: null }}
+        xDomain={[0, 48]}
+        eventBands={[]}
+        exclusions={[]}
+        eventAnchor="inoculation"
+        runNames={RUN_NAMES}
+        diagnostics={[]}
+        cappedOut={0}
+      />
+    );
+
+    expect(screen.getByText(/elapsed hours from each run/)).toHaveTextContent('own start');
   });
 });
