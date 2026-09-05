@@ -75,6 +75,15 @@ class SampleListResponse(BaseModel):
     next_cursor: Optional[UUID] = None
 
 
+CanonicalStatus = Literal["converted", "no_canonical_unit", "unconvertible"]
+"""Why a result does or does not carry a value in its analyte's canonical unit.
+
+``no_canonical_unit`` means the analyte defines no ``default_unit_id``, so nothing was
+expected; ``unconvertible`` means one was expected and the stored value could not supply
+it. A reader must not treat the two alike: only the second is a defect.
+"""
+
+
 class AssayResultRead(BaseModel):
     """Offline assay result linked to sample and metric identity."""
 
@@ -92,6 +101,7 @@ class AssayResultRead(BaseModel):
     unit_symbol: Optional[str] = None
     canonical_unit_id: Optional[UUID] = None
     canonical_unit_symbol: Optional[str] = None
+    canonical_status: CanonicalStatus
     measurement_id: Optional[UUID] = None
     value_numeric: Optional[float] = None
     canonical_value_numeric: Optional[float] = None
@@ -105,6 +115,14 @@ class AssayResultRead(BaseModel):
     result_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def _validate_canonical_pair(self) -> "AssayResultRead":
+        if (self.canonical_value_numeric is None) != (self.canonical_unit_id is None):
+            raise ValueError("canonical_value_numeric and canonical_unit_id are set together")
+        if (self.canonical_status == "converted") != (self.canonical_value_numeric is not None):
+            raise ValueError("canonical_status 'converted' requires a canonical value")
+        return self
 
 
 class AssayResultMutationResponse(AssayResultRead):

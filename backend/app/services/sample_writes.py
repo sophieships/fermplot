@@ -18,7 +18,7 @@ from app.models.domain import (
 )
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
-from app.services.unit_resolution import assay_canonical_value
+from app.services.unit_resolution import assay_canonical_value, load_unit_resolver
 
 
 def create_sample(
@@ -116,10 +116,9 @@ def create_assay_result(
     Raises:
         AssayUnitIncompatibleError: the unit shares no dimension with the analyte's
             canonical unit, so nothing is written.
+        ValueError: the analyte names a unit the catalog no longer holds.
     """
-    canonical_unit = (
-        db.get(Unit, metric.default_unit_id) if metric.default_unit_id is not None else None
-    )
+    canonical_unit = load_unit_resolver(db).canonical_unit(metric)
     canonical_value = assay_canonical_value(metric, canonical_unit, unit, value_numeric)
     result = AssayResult(
         sample_id=sample.id,

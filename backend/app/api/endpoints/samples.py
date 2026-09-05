@@ -26,6 +26,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.samples import (
     AssayResultCreateRequest,
+    CanonicalStatus,
     AssayResultListResponse,
     AssayResultMutationResponse,
     AssayResultRead,
@@ -144,11 +145,22 @@ def _sample_read(sample: Sample) -> SampleRead:
     )
 
 
+def _canonical_status(result: AssayResult, metric: MeasurementType) -> CanonicalStatus:
+    """Say why a result does or does not carry a canonical value.
+
+    An analyte with no ``default_unit_id`` defines no canonical unit, so nothing was
+    expected of the row; the reader must not read that as a failed conversion.
+    """
+    if result.canonical_value_numeric is not None:
+        return "converted"
+    return "no_canonical_unit" if metric.default_unit_id is None else "unconvertible"
+
+
 def _assay_result_read(
     result: AssayResult,
     metric: MeasurementType,
     unit: Unit | None,
-    canonical_unit: Unit | None = None,
+    canonical_unit: Unit | None,
 ) -> AssayResultRead:
     return AssayResultRead(
         id=result.id,
@@ -163,6 +175,7 @@ def _assay_result_read(
         unit_symbol=unit.symbol if unit else None,
         canonical_unit_id=result.canonical_unit_id,
         canonical_unit_symbol=canonical_unit.symbol if canonical_unit else None,
+        canonical_status=_canonical_status(result, metric),
         measurement_id=result.measurement_id,
         value_numeric=result.value_numeric,
         canonical_value_numeric=result.canonical_value_numeric,
