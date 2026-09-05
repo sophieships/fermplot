@@ -571,6 +571,14 @@ describe('RunComparisonResponseSchema', () => {
     ).toThrow(/anchor_event_type/);
   });
 
+  it('requires the frame every series is expressed in', () => {
+    const { frame: _frame, ...withoutFrame } = baseComparisonResponse.series[0];
+
+    expect(() =>
+      RunComparisonResponseSchema.parse({ ...baseComparisonResponse, series: [withoutFrame] })
+    ).toThrow(/frame/);
+  });
+
   it('keeps an unknown warning code rather than failing the response', () => {
     const parsed = RunComparisonResponseSchema.parse({
       ...baseComparisonResponse,
