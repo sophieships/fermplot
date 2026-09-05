@@ -43,24 +43,67 @@ export function sharedXDomain(data: RunDataResponse): [number, number] | null {
   return numericExtent(times);
 }
 
+/** One metric's assay results that carry no canonical value, so nothing can plot them. */
+export interface AssayOverlayExclusion {
+  metricCode: string;
+  count: number;
+  unitSymbols: string[];
+}
+
+export interface AssayOverlay {
+  pointsByMetric: Map<string, MetricPanelAssayPoint[]>;
+  excluded: AssayOverlayExclusion[];
+}
+
+/**
+ * Group assay results onto the shared elapsed-hours axis by canonical value. A result the
+ * backend could not convert to its analyte's canonical unit is excluded rather than drawn
+ * raw on a curve's axis (#637); no conversion happens here.
+ */
 export function assayPointsByMetric(
   results: readonly AssayResultRead[],
   samples: readonly SampleRead[],
   originMs: number | null = null
-): Map<string, MetricPanelAssayPoint[]> {
+): AssayOverlay {
   const hoursBySampleId = sampleElapsedHours(samples, originMs);
 
-  const byMetric = new Map<string, MetricPanelAssayPoint[]>();
+  const pointsByMetric = new Map<string, MetricPanelAssayPoint[]>();
+  const excludedByMetric = new Map<string, { count: number; unitSymbols: Set<string> }>();
   for (const result of results) {
     if (result.value_numeric == null) continue;
     const hours = hoursBySampleId.get(result.sample_id);
     if (hours == null) continue;
-    const points = byMetric.get(result.metric_code) ?? [];
-    points.push({ hours, value: result.value_numeric, quality: result.quality });
-    byMetric.set(result.metric_code, points);
+    if (result.canonical_value_numeric == null) {
+      const entry = excludedByMetric.get(result.metric_code) ?? {
+        count: 0,
+        unitSymbols: new Set<string>(),
+      };
+      entry.count += 1;
+      if (result.unit_symbol) entry.unitSymbols.add(result.unit_symbol);
+      excludedByMetric.set(result.metric_code, entry);
+      continue;
+    }
+    const points = pointsByMetric.get(result.metric_code) ?? [];
+    points.push({
+      hours,
+      value: result.canonical_value_numeric,
+      unit: result.canonical_unit_symbol ?? null,
+      quality: result.quality,
+      reported: { value: result.value_numeric, unit: result.unit_symbol ?? null },
+    });
+    pointsByMetric.set(result.metric_code, points);
   }
-  for (const points of byMetric.values()) points.sort((left, right) => left.hours - right.hours);
-  return byMetric;
+  for (const points of pointsByMetric.values()) {
+    points.sort((left, right) => left.hours - right.hours);
+  }
+  const excluded = [...excludedByMetric.entries()]
+    .map(([metricCode, entry]) => ({
+      metricCode,
+      count: entry.count,
+      unitSymbols: [...entry.unitSymbols].sort(),
+    }))
+    .sort((left, right) => left.metricCode.localeCompare(right.metricCode));
+  return { pointsByMetric, excluded };
 }
 
 export function variablePoints(variable: RunDataVariable): [number, number | null][] {

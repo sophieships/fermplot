@@ -16,6 +16,8 @@ export interface MetricHoverRow {
   nearby: boolean;
   slot: number;
   quality?: Quality;
+  /** An assay result's value and unit as reported, when `value` is a converted one. */
+  reported?: { value: number; unit: string | null };
 }
 
 interface MetricHoverCardProps {
@@ -72,6 +74,13 @@ export function MetricHoverCard({
       )}
       {rows.map((row) => {
         const unit = showRowUnits ? formatUnitSymbol(row.unit) : null;
+        const reportedUnit = formatUnitSymbol(row.reported?.unit);
+        const reportedLabel =
+          row.reported && reportedUnit !== unit
+            ? `reported ${formatMeasurementValue(row.reported.value)}${
+                reportedUnit ? ` ${reportedUnit}` : ''
+              }`
+            : null;
         const quality = row.nearby && row.quality ? QUALITY_META[row.quality] : null;
         const observationTime =
           row.observationHours === null
@@ -108,6 +117,7 @@ export function MetricHoverCard({
             <span
               className="font-mono text-[13px] tabular-nums whitespace-nowrap"
               data-testid={`hover-row-value-${row.code}`}
+              title={reportedLabel ?? undefined}
             >
               {row.nearby && formatMeasurementValue(row.value)}
               {row.nearby && row.value !== null && (unit || differsFromCursor) && (

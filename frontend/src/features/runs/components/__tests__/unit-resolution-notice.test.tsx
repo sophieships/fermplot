@@ -1,0 +1,57 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { UnitResolutionNotice } from '../unit-resolution-notice';
+
+describe('UnitResolutionNotice', () => {
+  it('renders nothing when every unit resolved and every assay converted', () => {
+    const { container } = render(
+      <UnitResolutionNotice
+        warnings={[
+          {
+            code: 'duplicate_timestamp',
+            message: '2 curated rows share a time',
+            count: 2,
+            detail: [],
+          },
+        ]}
+        excludedAssays={[]}
+      />
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('names the columns whose unit symbol matched no unit, with their row counts', () => {
+    render(
+      <UnitResolutionNotice
+        warnings={[
+          {
+            code: 'unit_unresolved',
+            message: '3 rows in 1 columns report a unit symbol that matches no unit',
+            count: 3,
+            detail: [{ column_name: 'Glucose (grams/L)', unit_symbol: 'grams/L', row_count: 3 }],
+          },
+        ]}
+        excludedAssays={[]}
+      />
+    );
+
+    const notice = screen.getByTestId('unit-resolution-notice');
+    expect(notice).toHaveTextContent('Glucose (grams/L)');
+    expect(notice).toHaveTextContent('3 rows');
+  });
+
+  it('counts the assay results excluded from the overlay and names their units', () => {
+    render(
+      <UnitResolutionNotice
+        warnings={[]}
+        excludedAssays={[{ metricCode: 'glucose', count: 2, unitSymbols: ['RPM'] }]}
+      />
+    );
+
+    const notice = screen.getByTestId('unit-resolution-notice');
+    expect(notice).toHaveTextContent('glucose (RPM)');
+    expect(notice).toHaveTextContent('2 results');
+    expect(notice).toHaveTextContent('not overlaid');
+  });
+});

@@ -125,29 +125,77 @@ describe('assayPointsByMetric', () => {
       sample_id: 's1',
       metric_code: 'od_600',
       value_numeric: 4.2,
+      unit_symbol: 'g/L',
+      canonical_value_numeric: 4.2,
+      canonical_unit_symbol: 'g/L',
       quality: 'good',
       ...overrides,
     }) as AssayResultRead;
 
   it('keys results by the metric they measured, in time order', () => {
-    const byMetric = assayPointsByMetric(
+    const overlay = assayPointsByMetric(
       [result({ id: 'r2', value_numeric: 1 }), result({ id: 'r1' })],
       [sample]
     );
 
-    expect(byMetric.get('od_600')).toHaveLength(2);
+    expect(overlay.pointsByMetric.get('od_600')).toHaveLength(2);
   });
 
   it('drops a result whose sample has no elapsed time', () => {
-    const byMetric = assayPointsByMetric([result({ sample_id: 's2' })], [untimed]);
+    const overlay = assayPointsByMetric([result({ sample_id: 's2' })], [untimed]);
 
-    expect(byMetric.size).toBe(0);
+    expect(overlay.pointsByMetric.size).toBe(0);
   });
 
   it('drops a result with no numeric value', () => {
-    const byMetric = assayPointsByMetric([result({ value_numeric: null })], [sample]);
+    const overlay = assayPointsByMetric([result({ value_numeric: null })], [sample]);
 
-    expect(byMetric.size).toBe(0);
+    expect(overlay.pointsByMetric.size).toBe(0);
+  });
+
+  it('plots the canonical value and keeps the reported one as provenance', () => {
+    const overlay = assayPointsByMetric(
+      [
+        result({
+          value_numeric: 1000,
+          unit_symbol: 'mg/L',
+          canonical_value_numeric: 1,
+          canonical_unit_symbol: 'g/L',
+        }),
+      ],
+      [sample]
+    );
+
+    expect(overlay.pointsByMetric.get('od_600')).toEqual([
+      {
+        hours: 6,
+        value: 1,
+        unit: 'g/L',
+        quality: 'good',
+        reported: { value: 1000, unit: 'mg/L' },
+      },
+    ]);
+    expect(overlay.excluded).toEqual([]);
+  });
+
+  it('excludes a result with no canonical value and counts it by metric and unit', () => {
+    const overlay = assayPointsByMetric(
+      [
+        result({
+          id: 'r3',
+          unit_symbol: 'RPM',
+          canonical_value_numeric: null,
+          canonical_unit_symbol: null,
+        }),
+        result({ id: 'r4' }),
+      ],
+      [sample]
+    );
+
+    expect(overlay.pointsByMetric.get('od_600')).toHaveLength(1);
+    expect(overlay.excluded).toEqual([
+      { metricCode: 'od_600', count: 1, unitSymbols: ['RPM'] },
+    ]);
   });
 });
 

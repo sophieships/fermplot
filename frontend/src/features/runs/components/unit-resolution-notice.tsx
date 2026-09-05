@@ -1,0 +1,59 @@
+'use client';
+
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import type { AssayOverlayExclusion } from '@/features/runs/lib/run-panel-data';
+import { formatUnitSymbol } from '@/lib/units';
+import type { RunDataUnresolvedUnit, RunDataWarning } from '@/lib/validation/runs.schema';
+
+interface UnitResolutionNoticeProps {
+  warnings: readonly RunDataWarning[];
+  excludedAssays: readonly AssayOverlayExclusion[];
+}
+
+function unresolvedColumns(warnings: readonly RunDataWarning[]): RunDataUnresolvedUnit[] {
+  return warnings
+    .filter((warning) => warning.code === 'unit_unresolved')
+    .flatMap((warning) => warning.detail)
+    .filter((entry): entry is RunDataUnresolvedUnit => 'column_name' in entry);
+}
+
+function columnLabel(column: RunDataUnresolvedUnit): string {
+  const symbol = formatUnitSymbol(column.unit_symbol);
+  const suffix = symbol ? ` (${symbol})` : '';
+  return `${column.column_name}${suffix}: ${column.row_count.toLocaleString()} rows`;
+}
+
+function exclusionLabel(exclusion: AssayOverlayExclusion): string {
+  const symbols = exclusion.unitSymbols
+    .map((symbol) => formatUnitSymbol(symbol))
+    .filter((symbol): symbol is string => symbol !== null)
+    .join(', ');
+  const suffix = symbols ? ` (${symbols})` : '';
+  return `${exclusion.metricCode}${suffix}: ${exclusion.count.toLocaleString()} results`;
+}
+
+/** What the plot is not showing because a unit did not resolve or could not be converted. */
+export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutionNoticeProps) {
+  const columns = unresolvedColumns(warnings);
+  if (columns.length === 0 && excludedAssays.length === 0) return null;
+
+  return (
+    <Alert variant="warning" className="px-3 py-2" data-testid="unit-resolution-notice">
+      <AlertDescription className="block">
+        {columns.length > 0 && (
+          <span className="block">
+            These columns report a unit symbol that matches no unit, so their readings are
+            kept out of the plot with the reported symbol intact:{' '}
+            {columns.map(columnLabel).join('; ')}.
+          </span>
+        )}
+        {excludedAssays.length > 0 && (
+          <span className="block">
+            These assay results have no value in their analyte&rsquo;s canonical unit, so they
+            are not overlaid: {excludedAssays.map(exclusionLabel).join('; ')}.
+          </span>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
+}
