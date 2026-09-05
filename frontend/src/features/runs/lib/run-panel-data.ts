@@ -1,5 +1,6 @@
 import type {
   MetricPanelAssayPoint,
+  MetricPanelFlaggedPoint,
   MetricPanelPhaseBand,
 } from '@/components/charts/metric-panel-option';
 import { numericExtent } from '@/lib/numeric-extent';
@@ -67,12 +68,13 @@ export function variablePoints(variable: RunDataVariable): [number, number | nul
   return variable.times.map((time, index) => [time, variable.values[index] ?? null]);
 }
 
-/** Plottable points whose stored quality is not `good`. */
-export function variableFlaggedPoints(variable: RunDataVariable): [number, number][] {
-  const flagged: [number, number][] = [];
-  variable.times.forEach((time, index) => {
+/** Plottable points whose stored quality is not `good`, each carrying that quality. */
+export function variableFlaggedPoints(variable: RunDataVariable): MetricPanelFlaggedPoint[] {
+  const flagged: MetricPanelFlaggedPoint[] = [];
+  variable.times.forEach((hours, index) => {
     const value = variable.values[index];
-    if (value != null && variable.qualities[index] !== 'good') flagged.push([time, value]);
+    const quality = variable.qualities[index];
+    if (value != null && quality !== 'good') flagged.push({ hours, value, quality });
   });
   return flagged;
 }

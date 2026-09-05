@@ -6,6 +6,7 @@ import type { ChartWindow } from '@/components/charts/chart-window';
 import { MetricPanel } from '@/components/charts/metric-panel';
 import type {
   MetricPanelAssayPoint,
+  MetricPanelFlaggedPoint,
   MetricPanelPhaseBand,
   RunTimeAxisMode,
 } from '@/components/charts/metric-panel-option';
@@ -27,7 +28,7 @@ export interface MetricPanelSpec {
   chartPoints: [number, number | null][];
   gapSpans: ChartGapSpan[];
   assayPoints: MetricPanelAssayPoint[];
-  flaggedPoints: [number, number][];
+  flaggedPoints: MetricPanelFlaggedPoint[];
   toleranceHours: number;
   footnote: string;
 }

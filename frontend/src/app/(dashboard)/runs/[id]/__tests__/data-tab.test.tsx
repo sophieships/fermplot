@@ -386,6 +386,27 @@ describe('DataTab diagnostic quality', () => {
     expect(acidity).toHaveAttribute('data-flagged', '1');
   });
 
+  it('names the invalidated marker only while invalidated points are drawn', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined ? runData() : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+
+    expect(screen.queryByTestId('flag-marker-note')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
+
+    expect(await screen.findByTestId('flag-marker-note')).toHaveTextContent(
+      'Hollow circles are suspect points, hollow diamonds invalidated ones'
+    );
+  });
+
   it('returns to the default read when the reader turns the view off', async () => {
     state.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation(

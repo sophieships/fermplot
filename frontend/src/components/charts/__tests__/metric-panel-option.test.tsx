@@ -276,7 +276,9 @@ describe('buildMetricPanelOption', () => {
   });
 
   it('marks a flagged curve point with the assay flag’s hollow symbol', () => {
-    const option = buildMetricPanelOption(input({ flaggedPoints: [[12, 6.98]] }));
+    const option = buildMetricPanelOption(
+      input({ flaggedPoints: [{ hours: 12, value: 6.98, quality: 'suspect' }] })
+    );
     const scatters = seriesOf(option).filter(
       (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
     );
@@ -284,6 +286,29 @@ describe('buildMetricPanelOption', () => {
     expect(scatters).toHaveLength(1);
     expect(scatters[0].data).toEqual([[12, 6.98]]);
     expect(scatters[0].itemStyle).toMatchObject({
+      color: 'transparent',
+      borderColor: TEST_CHART_THEME.series[0],
+    });
+  });
+
+  it('draws an invalidated point on its own symbol, in the slot colour', () => {
+    const option = buildMetricPanelOption(
+      input({
+        flaggedPoints: [
+          { hours: 12, value: 6.98, quality: 'suspect' },
+          { hours: 36, value: 6.9, quality: 'bad' },
+        ],
+      })
+    );
+    const scatters = seriesOf(option).filter(
+      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+    );
+
+    expect(scatters).toHaveLength(2);
+    expect(scatters[0].data).toEqual([[12, 6.98]]);
+    expect(scatters[1].data).toEqual([[36, 6.9]]);
+    expect(scatters[0].symbol).not.toBe(scatters[1].symbol);
+    expect(scatters[1].itemStyle).toMatchObject({
       color: 'transparent',
       borderColor: TEST_CHART_THEME.series[0],
     });

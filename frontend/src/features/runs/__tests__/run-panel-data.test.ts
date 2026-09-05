@@ -40,12 +40,12 @@ function response(overrides: Partial<RunDataResponse> = {}): RunDataResponse {
 }
 
 describe('variableFlaggedPoints', () => {
-  it('pairs each flagged point with its own time and value', () => {
+  it('pairs each flagged point with its own time, value and quality', () => {
     expect(
       variableFlaggedPoints(variable({ qualities: ['good', 'suspect', 'bad'] }))
     ).toEqual([
-      [6, 7],
-      [12, 6.9],
+      { hours: 6, value: 7, quality: 'suspect' },
+      { hours: 12, value: 6.9, quality: 'bad' },
     ]);
   });
 

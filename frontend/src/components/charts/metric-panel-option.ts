@@ -23,6 +23,7 @@ import {
   PANEL_Y_GUTTER_PX,
   placeEventLabels,
 } from './event-label-placement';
+import { type FlaggedPoint, flaggedMarkers, flaggedPointSeries } from './flagged-markers';
 import { RUN_EVENT_SERIES_ID, type RunEventMarker, runEventMarkLine } from './run-event-markers';
 
 /** The ECharts option for one metric panel: one metric on its own y axis (#568). */
@@ -50,7 +51,6 @@ const PHASE_BAND_ALPHA = 0.04;
 const EVENT_BAND_ALPHA = 0.06;
 
 const ASSAY_GOOD_RADIUS_PX = 2.6;
-const ASSAY_FLAGGED_RADIUS_PX = 3.2;
 
 /** X axis label mode; the domain is elapsed hours either way. */
 export type RunTimeAxisMode = 'relative' | 'clock';
@@ -60,6 +60,8 @@ export interface MetricPanelAssayPoint {
   value: number;
   quality: Quality;
 }
+
+export type MetricPanelFlaggedPoint = FlaggedPoint;
 
 export interface MetricPanelPhaseBand {
   from: number;
@@ -82,7 +84,7 @@ export interface MetricPanelSeriesInput {
   points: readonly [number, number | null][];
   gapSpans: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
-  flaggedPoints?: readonly [number, number][];
+  flaggedPoints?: readonly MetricPanelFlaggedPoint[];
 }
 
 export interface MetricPanelInput {
@@ -92,7 +94,7 @@ export interface MetricPanelInput {
   points?: readonly [number, number | null][];
   gapSpans?: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
-  flaggedPoints?: readonly [number, number][];
+  flaggedPoints?: readonly MetricPanelFlaggedPoint[];
   series?: readonly MetricPanelSeriesInput[];
   events: readonly RunEventMarker[];
   eventBands?: readonly MetricPanelEventBand[];
@@ -231,21 +233,6 @@ function bandStyle(color: string, alpha: number): { color: string } {
   return { color: withAlpha(color, alpha) };
 }
 
-function flaggedMarkers(
-  name: string,
-  data: readonly (readonly [number, number])[],
-  color: string
-): ScatterSeriesOption {
-  return {
-    name,
-    type: 'scatter',
-    data: data.map((point) => [point[0], point[1]]),
-    symbolSize: ASSAY_FLAGGED_RADIUS_PX * 2,
-    animation: CHART_ANIMATION,
-    itemStyle: { color: 'transparent', borderColor: color, borderWidth: 1.4 },
-  };
-}
-
 function assaySeries(entry: MetricPanelSeriesInput, theme: ChartTheme): ScatterSeriesOption[] {
   const points = entry.assayPoints ?? [];
   if (points.length === 0) return [];
@@ -274,17 +261,6 @@ function assaySeries(entry: MetricPanelSeriesInput, theme: ChartTheme): ScatterS
     );
   }
   return series;
-}
-
-function flaggedCurveSeries(
-  entry: MetricPanelSeriesInput,
-  theme: ChartTheme
-): ScatterSeriesOption[] {
-  const points = entry.flaggedPoints ?? [];
-  if (points.length === 0) return [];
-  return [
-    flaggedMarkers(`${entry.name} (flagged)`, points, panelSlotColor(entry.slot, theme)),
-  ];
 }
 
 const DASHED_SERIES_PATTERN: [number, number] = [6, 3];
@@ -407,7 +383,9 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
     series: [
       ...plotted.map((entry) => lineSeries(entry, theme)),
       ...plotted.flatMap((entry) => assaySeries(entry, theme)),
-      ...plotted.flatMap((entry) => flaggedCurveSeries(entry, theme)),
+      ...plotted.flatMap((entry) =>
+        flaggedPointSeries(entry.name, entry.flaggedPoints ?? [], panelSlotColor(entry.slot, theme))
+      ),
       ...(annotation ? [annotation] : []),
     ],
   };

@@ -287,6 +287,9 @@ export function DataTab({
       panel.flaggedPoints.length > 0 ||
       panel.assayPoints.some((point) => point.quality !== 'good')
   );
+  const invalidatedDrawn = panels.some((panel) =>
+    panel.flaggedPoints.some((point) => point.quality === 'bad')
+  );
   const diagnostic = data.quality_filter.includes('bad');
   const gridNotes = domain !== null && plot.layoutMode === 'panels' && panels.length > 0;
 
@@ -425,9 +428,10 @@ export function DataTab({
                 )}
                 {markers.length > 0 && <span>Orange rules mark run events.</span>}
                 {flagged && (
-                  <span>
-                    Hollow markers are points whose quality is not good; the hover card and
-                    the table name each one.
+                  <span data-testid="flag-marker-note">
+                    {invalidatedDrawn
+                      ? 'Hollow circles are suspect points, hollow diamonds invalidated ones; the hover card and the table name each one.'
+                      : 'Hollow markers are points whose quality is not good; the hover card and the table name each one.'}
                   </span>
                 )}
               </>
