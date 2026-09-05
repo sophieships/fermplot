@@ -1,0 +1,108 @@
+"""Generation-pinned source-unit evidence shared by scientific reads and inventory."""
+
+from sqlalchemy import String, and_, case, cast, literal, null
+from sqlalchemy.dialects.postgresql import JSONB
+
+from app.models.domain import MeasurementNormalized, MeasurementType, MetricMapping
+
+EVIDENCE_KEY = "scientific_unit_evidence"
+REVIEW_KEY = "scientific_unit_review"
+
+
+def record_normalization_unit_evidence(
+    normalized: MeasurementNormalized,
+    mapping: MetricMapping,
+    metric: MeasurementType,
+    *,
+    catalogue_fingerprint: str,
+) -> None:
+    """Capture the actual mapping decision when a new normalization row is authored.
+
+    This records source-unit meaning independently of numeric availability and quality.
+    Catalogue approval and acquisition selection are separate scientific requirements.
+    """
+    evidence = {
+        "schema_version": 1,
+        "catalogue_fingerprint": catalogue_fingerprint,
+        "mapping_id": str(mapping.id),
+        "mapping_confirmed": mapping.is_confirmed,
+        "metric_id": str(metric.id),
+        "metric_version": metric.current_version,
+        "source_unit_id": str(normalized.original_unit_id)
+        if normalized.original_unit_id is not None
+        else None,
+        "effective_unit_id": str(normalized.unit_id) if normalized.unit_id is not None else None,
+        "canonical_unit_id": str(metric.default_unit_id)
+        if metric.default_unit_id is not None
+        else None,
+        "unit_resolution": normalized.unit_resolution,
+    }
+    normalized.norm_metadata = {**(normalized.norm_metadata or {}), EVIDENCE_KEY: evidence}
+
+
+def measurement_ineligibility_reason(measurement, normalized, *, catalogue_fingerprint: str):
+    """Return a SQL primary unit-ineligibility reason, or NULL for admitted evidence.
+
+    Callers must outer-join the normalized row and count exclusions before reduction.
+    Neither finite values nor quality choose which acquisition is eligible. A review
+    can establish missing historical evidence; it cannot override an unresolved unit,
+    a substituted default or a different generation's metric/unit identity.
+    """
+    evidence = normalized.norm_metadata[EVIDENCE_KEY]
+    review = measurement.measurement_metadata[REVIEW_KEY]
+    one = cast(literal("1"), JSONB)
+    same_review_target = and_(
+        review["schema_version"] == one,
+        review["normalized_id"].astext == cast(normalized.id, String),
+        review["metric_id"].astext == cast(measurement.measurement_type_id, String),
+        review["unit_id"].astext.is_not_distinct_from(cast(measurement.unit_id, String)),
+    )
+    recorded = and_(
+        evidence["schema_version"] == one,
+        evidence["catalogue_fingerprint"].astext == catalogue_fingerprint,
+        evidence["metric_id"].astext == cast(normalized.measurement_type_id, String),
+        evidence["metric_version"].astext == cast(normalized.measurement_type_version, String),
+        evidence["source_unit_id"].astext == cast(normalized.original_unit_id, String),
+        evidence["effective_unit_id"].astext == cast(normalized.unit_id, String),
+        evidence["canonical_unit_id"].astext == cast(normalized.unit_id, String),
+        evidence["unit_resolution"].astext == "resolved",
+    )
+    reviewed = and_(
+        same_review_target,
+        review["decision"].astext == "safe",
+        review["catalogue_fingerprint"].astext == catalogue_fingerprint,
+        review["manifest_digest"].astext.op("~")("^[0-9a-f]{64}$"),
+    )
+    reviewed_dimensionless = and_(
+        reviewed,
+        review["dimensionless"] == cast(literal("true"), JSONB),
+        normalized.unit_resolution == "absent",
+        normalized.original_unit_id.is_(None),
+        normalized.unit_id.is_(None),
+        normalized.norm_metadata["unit_assumption"].astext.is_(None),
+    )
+    return case(
+        (and_(same_review_target, review["decision"].astext == "withheld"), "observation_withheld"),
+        (
+            and_(same_review_target, review["decision"].astext == "unresolved"),
+            "evidence_unresolved",
+        ),
+        (normalized.id.is_(None), "unit_provenance_missing"),
+        (
+            measurement.measurement_type_id.is_distinct_from(normalized.measurement_type_id),
+            "metric_lineage_mismatch",
+        ),
+        (measurement.unit_id.is_distinct_from(normalized.unit_id), "unit_lineage_mismatch"),
+        (reviewed_dimensionless, null()),
+        (normalized.unit_resolution == "explicit_unresolved", "reported_unit_unresolved"),
+        (normalized.unit_resolution == "incompatible", "reported_unit_incompatible"),
+        (normalized.unit_resolution.in_(("absent", "absent_default")), "reported_unit_missing"),
+        (normalized.original_unit_id.is_(None), "reported_unit_missing"),
+        (normalized.unit_id.is_(None), "canonical_unit_missing"),
+        (
+            normalized.norm_metadata["unit_assumption"].astext.is_not(None),
+            "source_unit_assumed",
+        ),
+        (recorded | reviewed, null()),
+        else_="unit_evidence_unreviewed",
+    )

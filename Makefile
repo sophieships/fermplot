@@ -24,6 +24,7 @@ help:
 	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to it)"
 	@echo "  make ci-security           Run backend dependency audit"
 	@echo "  make canonical-unit-rollout  Preview/apply a reviewed global catalog and historical assay plan"
+	@echo "  make pilot-catalogue       Inspect the catalogue or validate an explicit reviewed pilot plan"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"

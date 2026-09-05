@@ -29,6 +29,7 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 - `source-interpretation.md` — source timestamp interpretation and run time origin.
 - `scientific-specifications.md` — pure scalar specs, methods and input-resolution boundary;
   preliminary scientist review remains pending.
+- `scientific-unit-evidence.md` — generation-pinned source units and shared exclusion decisions.
 - `ingestion-worker.md` — ingestion lease, retry, replay, asynchronous upload.
 - `workspace-ownership.md` — workspace ownership and authorisation boundary.
 - `workspace-writer-inventory.md` — per-writer workspace duties for every database writer.

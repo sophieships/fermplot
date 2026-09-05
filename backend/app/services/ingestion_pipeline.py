@@ -57,6 +57,8 @@ from app.services.assay_csv import (
     summarize_assay_csv,
 )
 from app.services.acquisitions import ASSAY_CHANNEL, ensure_source_segment, source_cell_origin
+from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.scientific_eligibility import record_normalization_unit_evidence
 from app.services.audit import _is_strict, log_event
 from app.services.attempt_lease import AttemptProgress
 from app.services.audit_context import AuditContext
@@ -1153,6 +1155,7 @@ class IngestionPipeline:
         measurement_type_map = {
             measurement_type.id: measurement_type for measurement_type in measurement_types
         }
+        catalogue_fingerprint = scientific_catalog_fingerprint(self._db)
         normalized_batch = []
         rows_skipped = 0
         rows_normalization_failed = 0
@@ -1190,6 +1193,10 @@ class IngestionPipeline:
                 measurement_type,
                 timezone,
                 unit_resolver,
+            )
+            record_normalization_unit_evidence(
+                norm_row, mapping, measurement_type,
+                catalogue_fingerprint=catalogue_fingerprint,
             )
             if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
                 rows_normalization_failed += 1
