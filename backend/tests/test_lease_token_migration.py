@@ -13,7 +13,7 @@ from sqlalchemy import create_engine, text
 from app.db.test_database import reset_test_database
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-PREVIOUS_REVISION = "dup_ts_index_20260904_01"
+PREVIOUS_REVISION = "unit_resolution_20260904_01"
 LEASE_REVISION = "lease_token_20260904_01"
 ORPHANED_LEASE_OWNER = "pre-lease-token-orphan"
 

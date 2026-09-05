@@ -1,7 +1,7 @@
 """Fence ingestion attempts with a lease token and encode the lifecycle in the schema.
 
 Revision ID: lease_token_20260904_01
-Revises: dup_ts_index_20260904_01
+Revises: unit_resolution_20260904_01
 Create Date: 2026-09-04
 
 The design and what it guarantees are in docs/contracts/ingestion-worker.md,
@@ -55,7 +55,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "lease_token_20260904_01"
-down_revision = "dup_ts_index_20260904_01"
+down_revision = "unit_resolution_20260904_01"
 branch_labels = None
 depends_on = None
 
