@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from datetime import datetime, timezone
 from uuid import UUID
 
 import pytest
@@ -66,6 +67,7 @@ class _RetryPipeline:
             raise RuntimeError("transient retry probe")
         job = kwargs["job"]
         job.status = "completed"
+        job.completed_at = datetime.now(timezone.utc)
         self.db.flush()
         return job
 

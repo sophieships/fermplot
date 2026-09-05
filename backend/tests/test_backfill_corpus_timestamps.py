@@ -154,7 +154,11 @@ def _relative_frame_measurements(
     )
     db.add(source)
     db.flush()
-    job = IngestionJob(data_source_id=source.id, status="completed")
+    job = IngestionJob(
+        data_source_id=source.id,
+        status="completed",
+        completed_at=datetime.now(timezone.utc),
+    )
     db.add(job)
     db.flush()
     for index in range(4):

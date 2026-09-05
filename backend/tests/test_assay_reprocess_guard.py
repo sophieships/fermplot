@@ -428,6 +428,7 @@ def test_operator_sweep_skips_assay_sources(requires_postgres):
                     data_source_id=source.id,
                     status="completed",
                     current_step="curate",
+                    completed_at=datetime.now(timezone.utc),
                 )
             )
             sources[kind] = str(source.id)

@@ -104,8 +104,8 @@ def _seed_measurement_dependencies(conn: sa.Connection) -> dict[str, str]:
     conn.execute(
         text(
             """
-            INSERT INTO ingestion_jobs (id, data_source_id, status)
-            VALUES (:id, :data_source_id, :status)
+            INSERT INTO ingestion_jobs (id, data_source_id, status, completed_at)
+            VALUES (:id, :data_source_id, :status, CURRENT_TIMESTAMP)
             """
         ),
         {"id": job_id, "data_source_id": data_source_id, "status": "completed"},

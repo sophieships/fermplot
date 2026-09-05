@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import zipfile
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
@@ -160,6 +161,7 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     id=uuid4(),
                     data_source_id=source.id,
                     status="completed",
+                    completed_at=datetime.now(timezone.utc),
                 )
                 mapping = MetricMapping(
                     id=uuid4(),

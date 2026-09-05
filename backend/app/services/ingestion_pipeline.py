@@ -402,6 +402,10 @@ class IngestionPipeline:
     ) -> None:
         """Finalise a job as completed, or failed when it produced no data."""
         failure = self._empty_ingestion_failure(job)
+        # Ahead of the status: both branches then run a query whose autoflush would
+        # otherwise write a terminal row with no completion time
+        # (chk_ingestion_jobs_terminal_completed_at).
+        job.completed_at = datetime.now(tz.utc)
         if failure is None:
             job.status = "completed"
             job.error_message = None
@@ -413,7 +417,6 @@ class IngestionPipeline:
             job.error_message = message
             job.error_detail = detail
             self._demote_empty_ingestion_artifacts(job, message)
-        job.completed_at = datetime.now(tz.utc)
         self._db.flush()
         log_event(
             self._db,

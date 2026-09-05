@@ -1761,6 +1761,22 @@ class IngestionJob(Base):
             "job_attempt >= 0 AND max_attempts > 0",
             name="chk_ingestion_jobs_attempts_nonnegative",
         ),
+        CheckConstraint(
+            "status IN ('pending', 'running', 'completed', 'failed', 'superseded',"
+            " 'dead_letter')",
+            name="chk_ingestion_jobs_status",
+        ),
+        CheckConstraint(
+            "(lease_owner IS NULL) = (lease_token IS NULL)"
+            " AND (lease_owner IS NULL) = (lease_expires_at IS NULL)"
+            " AND (lease_owner IS NULL) = (heartbeat_at IS NULL)",
+            name="chk_ingestion_jobs_lease_fields_together",
+        ),
+        CheckConstraint(
+            "status NOT IN ('completed', 'failed', 'dead_letter')"
+            " OR completed_at IS NOT NULL",
+            name="chk_ingestion_jobs_terminal_completed_at",
+        ),
         Index("idx_ingestion_jobs_claim", "status", "available_at", "created_at"),
         Index("idx_ingestion_jobs_ds", "data_source_id"),
         Index("idx_ingestion_jobs_status", "status"),
