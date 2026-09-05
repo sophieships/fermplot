@@ -30,7 +30,8 @@ export function comparisonWarningLabel(code: string): string {
 const FILTER_HINTS: Partial<Record<RunComparisonWarningCode, string>> = {
   missing_anchor: 'Clear the event anchor in Context, or add that event to these runs.',
   missing_phase: 'Clear the phase filter in Context, or define that phase on these runs.',
-  missing_absolute_timestamps: 'Switch the alignment from Absolute to Relative time.',
+  missing_absolute_timestamps:
+    'These points carry no absolute timestamp, so no anchor or clock can place them.',
   missing_relative_time: 'Switch the alignment from Relative to Absolute time.',
   metadata_incomplete: 'These points are missing the metric metadata a comparison needs.',
   non_numeric_skipped: 'The source values behind these points are not numeric.',

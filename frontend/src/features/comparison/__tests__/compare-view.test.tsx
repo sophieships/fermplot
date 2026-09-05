@@ -286,6 +286,27 @@ describe('CompareView', () => {
     );
   });
 
+  it('explains an excluded run in the axis note instead of calling it failed', async () => {
+    vi.mocked(runsAPI.compare).mockResolvedValue({
+      ...comparison([series(RUN_A)]),
+      missing_series: [
+        { run_id: RUN_B, variable_name: 'product_concentration', reason: 'missing_anchor' },
+      ],
+      warnings: [
+        {
+          code: 'missing_anchor',
+          message: `Run '${RUN_B}' is missing event anchor 'inoculation'.`,
+          detail: { run_id: RUN_B, event_anchor: 'inoculation' },
+        },
+      ],
+    } as never);
+    renderView(<CompareView />);
+
+    const note = await screen.findByTestId('compare-exclusion-missing_anchor');
+    expect(note).toHaveTextContent('run_b has no inoculation event');
+    expect(screen.queryByTestId('failed-run-banner')).not.toBeInTheDocument();
+  });
+
   it('reads "not loaded" in a failed run’s cells, never a dash', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)]) as never);
     renderView(<CompareView />);

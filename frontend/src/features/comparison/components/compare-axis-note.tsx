@@ -4,13 +4,15 @@ import type { MetricPanelEventBand } from '@/components/charts/metric-panel-opti
 import { MAX_PLOTTED_METRICS } from '@/features/runs/lib/metric-presets';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import { alignmentAxisNote, alignmentWindowLabel } from '../lib/compare-alignment';
+import type { ComparisonExclusionGroup } from '../lib/comparison-exclusions';
+import { exclusionSentence } from '../lib/comparison-exclusions';
 import type { ComparisonWarningGroup } from '../lib/comparison-warnings';
 
 interface CompareAxisNoteProps {
   alignment: CompareAlignment;
   xDomain: readonly [number, number];
   eventBands: readonly MetricPanelEventBand[];
-  missingAnchorRunIds: ReadonlySet<string>;
+  exclusions: readonly ComparisonExclusionGroup[];
   eventAnchor: string | null;
   runNames: ReadonlyMap<string, string>;
   diagnostics: readonly ComparisonWarningGroup[];
@@ -21,15 +23,12 @@ export function CompareAxisNote({
   alignment,
   xDomain,
   eventBands,
-  missingAnchorRunIds,
+  exclusions,
   eventAnchor,
   runNames,
   diagnostics,
   cappedOut,
 }: CompareAxisNoteProps) {
-  const unaligned = [...missingAnchorRunIds].map((runId) => runNames.get(runId) ?? runId);
-  const one = unaligned.length === 1;
-
   return (
     <p className="mt-3 flex flex-wrap gap-x-2 text-xs text-balance text-muted-foreground">
       <span>
@@ -42,12 +41,11 @@ export function CompareAxisNote({
       {eventBands.some((band) => band.to > band.from) && (
         <span>Event bands span the cohort’s earliest and latest.</span>
       )}
-      {unaligned.length > 0 && eventAnchor && (
-        <span data-testid="missing-anchor-note">
-          {unaligned.join(', ')} {one ? 'has' : 'have'} no {eventAnchor} event and{' '}
-          {one ? 'is' : 'are'} drawn from {one ? 'its' : 'their'} own start.
+      {exclusions.map((group) => (
+        <span key={group.reason} data-testid={`compare-exclusion-${group.reason}`}>
+          {exclusionSentence(group, runNames, eventAnchor)}
         </span>
-      )}
+      ))}
       {diagnostics.map((group) => (
         <span key={group.code} data-testid={`compare-diagnostic-${group.code}`}>
           {group.summary}

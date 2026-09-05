@@ -18,6 +18,10 @@ import {
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
 import { bandsInDomain, cohortEventBands, runsMissingAnchor } from '../lib/compare-events';
 import { type ComparisonEmptyState, comparisonEmptyState } from '../lib/comparison-empty-state';
+import {
+  type ComparisonExclusionGroup,
+  comparisonExclusions,
+} from '../lib/comparison-exclusions';
 import { type ComparisonWarningGroup, groupComparisonWarnings } from '../lib/comparison-warnings';
 import { useCohortEvents } from './use-cohort-events';
 import { useCohortMetrics } from './use-cohort-metrics';
@@ -55,6 +59,7 @@ export interface CohortPanelsResult {
   xDomain: [number, number] | null;
   eventBands: MetricPanelEventBand[];
   missingAnchorRunIds: ReadonlySet<string>;
+  exclusions: ComparisonExclusionGroup[];
   diagnostics: ComparisonWarningGroup[];
   emptyResult: ComparisonEmptyState | null;
   axisMode: 'relative' | 'clock';
@@ -104,11 +109,19 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     return names;
   }, [runsById]);
 
+  const exclusions = useMemo(
+    () => (comparison ? comparisonExclusions(comparison) : []),
+    [comparison]
+  );
+
+  // An excluded run did load; the axis note says why it is off the axis, so the
+  // "did not load" banner must not claim it failed.
   const failedRunIds = useMemo(() => {
     if (!comparison) return new Set<string>();
     const withSeries = new Set(comparison.series.map((series) => series.run_id));
-    return new Set(runIds.filter((runId) => !withSeries.has(runId)));
-  }, [comparison, runIds]);
+    const excluded = new Set(exclusions.flatMap((group) => group.runIds));
+    return new Set(runIds.filter((runId) => !withSeries.has(runId) && !excluded.has(runId)));
+  }, [comparison, runIds, exclusions]);
 
   // Memoised: this hook runs on every cursor move and the strip re-renders on a new array.
   const cohort: CohortRun[] = useMemo(
@@ -154,7 +167,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   const cohortRunEvents = useCohortEvents(runIds);
 
-  /** Runs the anchor event was not found on: their points are drawn from their own origin. */
+  /** Runs the anchor event was not found on: they contribute no event band. */
   const missingAnchorRunIds = useMemo(
     () => (comparison ? runsMissingAnchor(comparison.warnings) : new Set<string>()),
     [comparison]
@@ -188,13 +201,14 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     missingAnchorRunIds,
   ]);
 
-  /** Warnings not already stated by the footnotes (decimation) or their own sentences (anchor, unit). */
+  /** Warnings not already stated by the footnotes (decimation) or their own sentences (exclusions, unit). */
   const diagnostics = useMemo(() => {
     if (!comparison) return [];
     return groupComparisonWarnings(comparison, runNames).filter(
       (group) =>
         group.code !== 'series_downsampled' &&
         group.code !== 'missing_anchor' &&
+        group.code !== 'missing_absolute_timestamps' &&
         group.code !== 'unit_mismatch'
     );
   }, [comparison, runNames]);
@@ -223,6 +237,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     xDomain,
     eventBands,
     missingAnchorRunIds,
+    exclusions,
     diagnostics,
     emptyResult,
     axisMode,

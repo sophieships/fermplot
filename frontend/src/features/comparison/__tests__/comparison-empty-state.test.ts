@@ -84,7 +84,7 @@ describe('comparisonEmptyState', () => {
     expect(state?.causes[0].hint).toContain('Clear the phase filter in Context');
   });
 
-  it('points at the alignment toggle when absolute time has no timestamps', () => {
+  it('explains that no alignment can place a point with no timestamp', () => {
     const comparison = buildComparison({
       alignment: {
         mode: 'absolute',
@@ -98,7 +98,7 @@ describe('comparisonEmptyState', () => {
     const state = comparisonEmptyState(comparison);
 
     expect(state?.kind).toBe('filtered');
-    expect(state?.causes[0].hint).toContain('Absolute to Relative');
+    expect(state?.causes[0].hint).toContain('no absolute timestamp');
   });
 
   it('prefers the filter explanation when both kinds of warning are present', () => {

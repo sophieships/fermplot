@@ -93,7 +93,7 @@ export default function CompareView() {
     panels,
     xDomain,
     eventBands,
-    missingAnchorRunIds,
+    exclusions,
     diagnostics,
     emptyResult,
     axisMode,
@@ -323,7 +323,7 @@ export default function CompareView() {
             alignment={alignment}
             xDomain={xDomain}
             eventBands={eventBands}
-            missingAnchorRunIds={missingAnchorRunIds}
+            exclusions={exclusions}
             eventAnchor={eventAnchor ?? null}
             runNames={runNames}
             diagnostics={diagnostics}
