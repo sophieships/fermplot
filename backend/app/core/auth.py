@@ -531,6 +531,7 @@ def require_auth(
         principal = _resolve_user_principal(db, user)
         principal.credential_type = "session"
         principal.session_id = claims.session_id
+        principal.credential_expires_at = claims.expires_at
         return principal
 
     raise HTTPException(
@@ -603,6 +604,7 @@ def get_current_actor(
                 principal = _resolve_user_principal(db, user)
                 principal.credential_type = "session"
                 principal.session_id = claims.session_id
+                principal.credential_expires_at = claims.expires_at
                 return principal
             logger.warning(
                 "Authentication downgraded to anonymous: session token names unknown "

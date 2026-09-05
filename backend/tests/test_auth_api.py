@@ -615,6 +615,8 @@ def test_require_auth_resolves_a_principal_from_the_access_cookie(jwt_mode):
 
     assert principal.credential_type == "session"
     assert principal.session_id == session_id
+    assert principal.credential_expires_at > datetime.now(UTC)
+    assert "credential_expires_at" not in principal.model_dump()
     assert "session_id" not in principal.model_dump()
     assert "credential_type" not in principal.model_dump()
 
@@ -747,6 +749,8 @@ def test_get_current_actor_resolves_a_session_token(jwt_mode):
 
     assert principal.credential_type == "session"
     assert principal.session_id == session_id
+    assert principal.credential_expires_at > datetime.now(UTC)
+    assert "credential_expires_at" not in principal.model_dump()
     assert "session_id" not in principal.model_dump()
     assert "credential_type" not in principal.model_dump()
 

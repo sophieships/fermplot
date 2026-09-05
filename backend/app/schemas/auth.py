@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
@@ -37,6 +38,7 @@ class Principal(BaseModel):
     registered: bool = Field(default=True, exclude=True)
     credential_type: Literal["session", "api_key"] | None = Field(default=None, exclude=True)
     session_id: UUID | None = Field(default=None, exclude=True)
+    credential_expires_at: datetime | None = Field(default=None, exclude=True)
     api_key_hash: str | None = Field(default=None, exclude=True, repr=False)
 
     @classmethod
