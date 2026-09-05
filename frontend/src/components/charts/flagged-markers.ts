@@ -36,6 +36,9 @@ function flaggedMarkers(
     symbol,
     symbolSize: FLAGGED_MARKER_RADIUS_PX * 2,
     animation: CHART_ANIMATION,
+    // Out of the axis tooltip: the marker sits on a curve point the tooltip already prints,
+    // and its own row would repeat the value under a suffixed name with no unit.
+    tooltip: { show: false },
     itemStyle: { color: 'transparent', borderColor: color, borderWidth: 1.4 },
   };
 }

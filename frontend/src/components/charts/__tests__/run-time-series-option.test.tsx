@@ -483,6 +483,7 @@ describe('buildRunTimeSeriesOption flagged points', () => {
     expect(flagged.map((entry) => entry.data)).toEqual([[[1, 6.9]], [[3, 6.8]]]);
     expect(flagged[0].symbol).not.toBe(flagged[1].symbol);
     expect(flagged.map((entry) => entry.yAxisIndex)).toEqual([1, 1]);
+    expect(flagged.map((entry) => entry.tooltip?.show)).toEqual([false, false]);
     const legendNames = (option.legend as { data: string[] }).data;
     expect(legendNames).not.toContain(flagged[0].name);
     expect(legendNames).not.toContain(flagged[1].name);
