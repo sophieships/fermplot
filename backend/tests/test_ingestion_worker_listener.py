@@ -4,20 +4,26 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import Run, UploadedFile
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    MeasurementRaw,
+    Run,
+    UploadedFile,
+)
 from app.workers.engine import (
     WORKER_APPLICATION_NAME,
     WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS,
-    WORKER_LOCK_TIMEOUT_MS,
     WORKER_STATEMENT_TIMEOUT_MS,
     create_worker_engine,
 )
@@ -262,37 +268,133 @@ def test_control_reads_release_their_snapshot(guarded_database) -> None:
         engine.dispose()
 
 
+def test_a_heartbeat_waits_out_the_science_transaction(guarded_database) -> None:
+    engine = create_worker_engine(guarded_database.database_url)
+    factory = sessionmaker(bind=engine)
+    ids = {}
+    try:
+        with factory() as db:
+            ids["run"] = uuid4()
+            ids["file"] = uuid4()
+            ids["source"] = uuid4()
+            db.add(
+                Run(
+                    id=ids["run"],
+                    workspace_id=LEGACY_QUARANTINE_ID,
+                    name="heartbeat-wait",
+                    status="draft",
+                    timezone="UTC",
+                )
+            )
+            db.flush()
+            db.add(
+                UploadedFile(
+                    id=ids["file"],
+                    workspace_id=LEGACY_QUARANTINE_ID,
+                    filename="heartbeat-wait.csv",
+                    file_path="/tmp/heartbeat-wait.csv",
+                    file_size=1,
+                    status="processing",
+                )
+            )
+            db.flush()
+            db.add(
+                DataSource(
+                    id=ids["source"],
+                    workspace_id=LEGACY_QUARANTINE_ID,
+                    run_id=ids["run"],
+                    uploaded_file_id=ids["file"],
+                    source_type="csv_upload",
+                    source_kind="timeseries",
+                    source_name="heartbeat-wait.csv",
+                    checksum=f"hb-{uuid4()}",
+                )
+            )
+            job = IngestionJob(
+                data_source_id=ids["source"],
+                status="running",
+                current_step="claimed",
+                step_details={"workspace_id": str(LEGACY_QUARANTINE_ID)},
+                lease_owner="heartbeat-wait-worker",
+            )
+            db.add(job)
+            db.commit()
+            job_id = job.id
+
+        science = factory()
+        try:
+            science.add(
+                MeasurementRaw(
+                    job_id=job_id,
+                    data_source_id=ids["source"],
+                    row_index=0,
+                    column_name="x",
+                    value_raw="1",
+                    time_raw="0",
+                )
+            )
+            science.flush()
+
+            outcome: dict[str, object] = {}
+
+            def renew() -> None:
+                try:
+                    with factory() as heartbeat:
+                        heartbeat.query(IngestionJob).filter(
+                            IngestionJob.id == job_id
+                        ).update(
+                            {"heartbeat_at": datetime.now(timezone.utc)},
+                            synchronize_session=False,
+                        )
+                        heartbeat.commit()
+                    outcome["renewed"] = True
+                except Exception as exc:  # noqa: BLE001 - the failure is the finding
+                    outcome["error"] = f"{type(exc).__name__}: {exc}"
+
+            thread = threading.Thread(target=renew)
+            thread.start()
+            time.sleep(1.0)
+            science.commit()
+            thread.join(timeout=_DEADLINE_SECONDS)
+        finally:
+            science.close()
+
+        # A lock_timeout on the worker engine turns this wait into a failure and
+        # every heartbeat with it, because the heartbeat shares that engine.
+        assert outcome == {"renewed": True}
+        with factory() as db:
+            assert db.get(IngestionJob, job_id).heartbeat_at is not None
+    finally:
+        engine.dispose()
+
+
 def test_worker_sessions_carry_the_role_timeouts(guarded_database) -> None:
     engine = create_worker_engine(guarded_database.database_url)
     settings = text(
         "SELECT name, setting FROM pg_settings WHERE name = ANY(:names) ORDER BY name"
     )
-    names = [
-        "idle_in_transaction_session_timeout",
-        "lock_timeout",
-        "statement_timeout",
-    ]
-    worker_settings = [
-        (
-            "idle_in_transaction_session_timeout",
-            str(WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS),
-        ),
-        ("lock_timeout", str(WORKER_LOCK_TIMEOUT_MS)),
-        ("statement_timeout", str(WORKER_STATEMENT_TIMEOUT_MS)),
-    ]
+    names = ["idle_in_transaction_session_timeout", "lock_timeout", "statement_timeout"]
     try:
         with Session(engine) as db:
-            assert db.execute(settings, {"names": names}).all() == worker_settings
+            worker_values = dict(db.execute(settings, {"names": names}).all())
     finally:
         engine.dispose()
 
     api_engine = create_engine(guarded_database.database_url)
     try:
         with Session(api_engine) as db:
-            unbounded = db.execute(settings, {"names": names}).all()
+            api_values = dict(db.execute(settings, {"names": names}).all())
     finally:
         api_engine.dispose()
 
-    assert [name for name, _ in unbounded] == names
-    for (name, api_value), (_, worker_value) in zip(unbounded, worker_settings):
-        assert api_value != worker_value, name
+    assert worker_values["idle_in_transaction_session_timeout"] == str(
+        WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS
+    )
+    assert worker_values["statement_timeout"] == str(WORKER_STATEMENT_TIMEOUT_MS)
+    # The heartbeat and the pipeline both wait on real locks and share this engine,
+    # so a lock_timeout here would fail those waits instead of bounding them.
+    assert worker_values["lock_timeout"] == api_values["lock_timeout"]
+    assert api_values["idle_in_transaction_session_timeout"] != str(
+        WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS
+    )
+    assert api_values["statement_timeout"] != str(WORKER_STATEMENT_TIMEOUT_MS)

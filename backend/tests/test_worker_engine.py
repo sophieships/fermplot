@@ -1,22 +1,37 @@
 """Tests for the ingestion worker's engine and process wiring."""
 
-import pytest
+import importlib
+import sys
+from contextlib import contextmanager
 
-from app.workers import engine as worker_engine
+import pytest
+import sqlalchemy
+
+from app.api.endpoints.upload import MAX_FILE_SIZE
 from app.workers import __main__ as worker_main
 from app.workers.engine import (
     WORKER_APPLICATION_NAME,
     WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS,
-    WORKER_LOCK_TIMEOUT_MS,
-    WORKER_STATEMENT_TIMEOUT_MS,
-    create_worker_engine,
     worker_session_options,
 )
 
 WORKER_DATABASE_URL = "postgresql+psycopg://test:test@localhost:5532/test"
 
+# A pure-Python parse holds the science transaction idle for its whole duration.
+# One second per megabyte is far slower than any real parse, so a ceiling below
+# this would kill a legitimate upload rather than bound a leaked snapshot.
+_PESSIMISTIC_PARSE_MS_PER_MB = 1_000
 
-def test_worker_engine_configuration(monkeypatch: pytest.MonkeyPatch):
+
+@contextmanager
+def _reloaded_worker_engine(monkeypatch: pytest.MonkeyPatch, **env: str):
+    """Import the worker engine afresh under a given pool environment."""
+    monkeypatch.setenv("DATABASE_URL", WORKER_DATABASE_URL)
+    for key in ("POOL_SIZE", "POOL_MAX_OVERFLOW", "POOL_TIMEOUT"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+
     captured: dict[str, object] = {}
     fake_engine = object()
 
@@ -25,30 +40,59 @@ def test_worker_engine_configuration(monkeypatch: pytest.MonkeyPatch):
         captured["kwargs"] = kwargs
         return fake_engine
 
-    monkeypatch.setattr(worker_engine, "create_engine", fake_create_engine)
+    monkeypatch.setattr(sqlalchemy, "create_engine", fake_create_engine)
+    saved = {name: sys.modules.get(name) for name in ("app.db.database", "app.workers.engine")}
+    try:
+        for name in saved:
+            sys.modules.pop(name, None)
+        module = importlib.import_module("app.workers.engine")
+        yield module, fake_engine, captured
+    finally:
+        for name, original in saved.items():
+            if original is not None:
+                sys.modules[name] = original
+            else:
+                sys.modules.pop(name, None)
 
-    assert create_worker_engine(WORKER_DATABASE_URL) is fake_engine
-    assert captured == {
-        "url": WORKER_DATABASE_URL,
-        "kwargs": {
-            "pool_size": worker_engine.POOL_SIZE,
-            "max_overflow": worker_engine.POOL_MAX_OVERFLOW,
-            "pool_timeout": worker_engine.POOL_TIMEOUT,
-            "pool_pre_ping": True,
-            # A DBAPI error otherwise logs whole measurement rows from a bulk insert.
-            "hide_parameters": True,
-            "connect_args": {
-                "options": worker_session_options(),
-                "application_name": WORKER_APPLICATION_NAME,
+
+def test_worker_engine_reads_the_pool_environment(monkeypatch: pytest.MonkeyPatch):
+    with _reloaded_worker_engine(
+        monkeypatch,
+        POOL_SIZE="3",
+        POOL_MAX_OVERFLOW="4",
+        POOL_TIMEOUT="7",
+    ) as (module, fake_engine, captured):
+        assert module.create_worker_engine(WORKER_DATABASE_URL) is fake_engine
+        assert captured == {
+            "url": WORKER_DATABASE_URL,
+            "kwargs": {
+                "pool_size": 3,
+                "max_overflow": 4,
+                "pool_timeout": 7,
+                "pool_pre_ping": True,
+                "hide_parameters": True,
+                "connect_args": {
+                    "options": worker_session_options(),
+                    "application_name": WORKER_APPLICATION_NAME,
+                },
             },
-        },
-    }
+        }
 
 
-def test_worker_timeouts_are_ordered_and_plausible():
-    assert 0 < WORKER_LOCK_TIMEOUT_MS < WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS
-    assert WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS < WORKER_STATEMENT_TIMEOUT_MS
-    assert 60_000 <= WORKER_STATEMENT_TIMEOUT_MS <= 3_600_000
+def test_worker_engine_defaults_without_pool_environment(monkeypatch: pytest.MonkeyPatch):
+    with _reloaded_worker_engine(monkeypatch) as (module, _, captured):
+        module.create_worker_engine()
+        assert captured["url"] == WORKER_DATABASE_URL
+        assert captured["kwargs"]["pool_size"] == 10
+        assert captured["kwargs"]["max_overflow"] == 20
+
+
+def test_idle_timeout_clears_a_full_size_parse():
+    megabytes = MAX_FILE_SIZE / (1024 * 1024)
+    assert (
+        WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS
+        >= megabytes * _PESSIMISTIC_PARSE_MS_PER_MB
+    )
 
 
 def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPatch):

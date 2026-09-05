@@ -14,16 +14,15 @@ from app.db.database import (
 
 WORKER_APPLICATION_NAME = "fermplot-ingestion-worker"
 
-# The longest real ingestion statement is a bulk insert well under half an hour, and
-# a hung one holds its locks until the connection is cut.
+# Bounds a hung statement, and with it any wait for a row lock: the pipeline waits on
+# real ones (run_data_revisions, run_temporal_boundaries, the curation-replay source
+# lock) and a heartbeat waits behind the science transaction, so a separate
+# lock_timeout would fail those waits instead of bounding them.
 WORKER_STATEMENT_TIMEOUT_MS = 1_800_000
 # The science transaction is open and idle for the whole of a pure-Python parse, so
-# this is a ceiling on one file's parse as well as on a leaked snapshot (#658).
+# this is a ceiling on one file's parse as well as on a leaked snapshot (#658). The
+# 50 MB upload cap keeps a real parse orders of magnitude below it.
 WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS = 900_000
-# Nothing in ingestion waits on a row lock — claims use SKIP LOCKED — so a wait this
-# long means a migration or another writer holds the table; failing fast leaves the
-# attempt to the lease reaper.
-WORKER_LOCK_TIMEOUT_MS = 30_000
 
 
 def worker_session_options() -> str:
@@ -31,7 +30,6 @@ def worker_session_options() -> str:
     return (
         f"-c statement_timeout={WORKER_STATEMENT_TIMEOUT_MS}"
         f" -c idle_in_transaction_session_timeout={WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS}"
-        f" -c lock_timeout={WORKER_LOCK_TIMEOUT_MS}"
     )
 
 
