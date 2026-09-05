@@ -1,3 +1,4 @@
+import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import type { ToolboxComponentOption } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
@@ -449,6 +450,42 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     expect(yAxes(option)).toHaveLength(4);
     expect(lineSeries(option)).toEqual([]);
     expect(() => renderExpectingNoMissingModules(option)).not.toThrow();
+  });
+});
+
+describe('buildRunTimeSeriesOption flagged points', () => {
+  const flaggedRun: RunDataResponse = {
+    ...fourUnitRun,
+    quality_filter: ['good', 'suspect', 'bad'],
+    variables: fourUnitRun.variables.map((variable) =>
+      variable.variable_name === 'pH'
+        ? { ...variable, qualities: ['good', 'suspect', 'good', 'bad'] as const }
+        : variable
+    ),
+  };
+
+  function flaggedSeries(option: RunTimeSeriesOption): ScatterSeriesOption[] {
+    return (option.series as (LineSeriesOption | ScatterSeriesOption)[]).filter(
+      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+    );
+  }
+
+  // Dropping the flagged series from the option leaves the curves untouched, so a default
+  // read's `suspect` and a diagnostic read's `bad` draw as ordinary points.
+  it('draws suspect and invalidated apart, on the variable’s own axis', () => {
+    const option = buildRunTimeSeriesOption(
+      flaggedRun,
+      defaultAxisAssignment(flaggedRun.variables),
+      { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
+    );
+    const flagged = flaggedSeries(option);
+
+    expect(flagged.map((entry) => entry.data)).toEqual([[[1, 6.9]], [[3, 6.8]]]);
+    expect(flagged[0].symbol).not.toBe(flagged[1].symbol);
+    expect(flagged.map((entry) => entry.yAxisIndex)).toEqual([1, 1]);
+    const legendNames = (option.legend as { data: string[] }).data;
+    expect(legendNames).not.toContain(flagged[0].name);
+    expect(legendNames).not.toContain(flagged[1].name);
   });
 });
 
