@@ -673,10 +673,10 @@ def _canonical_job_step_details(
 ) -> list[dict]:
     """Read the step details of the completed job behind each data source's rows.
 
-    Ingestion records its per-run summaries on the job, so the warnings below read one
-    small payload per data source instead of aggregating over the run's curated
-    measurements on every request. Rows with no ingestion lineage contribute nothing,
-    because nothing recorded a summary for them.
+    Ingestion records its per-run summaries on the job, so a warning costs one small
+    payload per data source instead of an aggregate over the run's curated measurements
+    on every request. Rows with no ingestion lineage contribute nothing, because
+    nothing recorded a summary for them.
     """
     canonical_jobs = (
         scope_workspace_query(

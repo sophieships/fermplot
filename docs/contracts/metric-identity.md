@@ -181,11 +181,24 @@ normalized rows, keeps `original_unit_id` NULL, keeps the original value, and is
 `quality = 'suspect'`. It is not curated into `measurements`, so it never enters
 a canonical plot row. The normalize step counts such rows per column; the count
 reaches the reader as a `unit_unresolved` warning on `GET /runs/{id}/data` and as
-a job warning on `GET /ingestions/{job_id}`. A technician resolves the column
-through the metric-mapping API, which records `resolved` and the chosen unit.
+a job warning on `GET /ingestions/{job_id}`. `MetricMappingRead` carries the state
+and the supplied symbol, so a review screen can name the columns that need a
+technician. Resolving one through the metric-mapping API records `resolved` and
+the chosen unit; the rows already written keep their state until the data source
+is reprocessed, which is when normalization runs again.
 
 `original_unit_id` is the resolved source unit or NULL. It is never a substituted
-default.
+default. Whenever a metric default is adopted in place of a unit the source did
+not supply, the row records `norm_metadata.unit_assumption = "metric_default"`,
+whichever absent state its mapping holds.
+
+Revision `unit_resolution_20260904_01` could reconstruct a mapping's state only
+from the columns the mapping already carried, and a header symbol that failed to
+resolve before the service existed is indistinguishable there from one that
+matched. Such a mapping is repaired the first time its data source is
+reprocessed: a confirmed mapping with no recorded symbol has its header
+re-resolved, and a symbol that resolves to nothing drops the unit rather than
+keeping a substituted default.
 
 ### Dimensional compatibility
 
@@ -213,10 +226,20 @@ nothing.
 
 `assay_results.canonical_value_numeric` and `canonical_unit_id` hold the value in
 the analyte's canonical unit beside the reported `value_numeric` and `unit_id`,
-which are never overwritten. The assay read APIs return both. The chart overlay
-plots the canonical value; a result with no canonical value is excluded from the
-overlay and counted in a visible note rather than drawn on the curve's axis. No
+which are never overwritten. The database keeps the two canonical fields set or
+unset together.
+
+The assay read APIs return both, plus `canonical_status`, which separates the two
+reasons a canonical value can be missing: `no_canonical_unit` when the analyte
+defines none, and `unconvertible` when one was expected and could not be produced.
+Only the second is a defect, and only the second is excluded from the chart overlay
+and counted in a visible note. An analyte with no canonical unit expected no
+conversion, so its results are overlaid at the value and unit they reported. No
 conversion happens in the frontend.
+
+The built-in metric catalog sets no `default_unit_id`, so until a platform
+administrator gives an analyte a canonical unit, its assay results are
+`no_canonical_unit` and the dimension check has nothing to check against.
 
 ## Scientific series identity amendment (2026-08-30)
 
