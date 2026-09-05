@@ -34,31 +34,39 @@ interface CsvColumn {
   samples: readonly CohortSample[];
 }
 
-/** Columns joined on the times they share. A cell with no reading is empty, never zero. */
+/**
+ * Columns joined on the times they share. A cell with no reading is empty, never zero.
+ * Every value column is followed by its quality column: the reader gets `suspect` rows in
+ * the export, and `docs/contracts/run-data.md` forbids handing them over as ordinary data.
+ */
 function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
   const hours = new Set<number>();
   const byColumn = columns.map((column) => {
-    const values = new Map<number, number | null>();
+    const cells = new Map<number, CohortSample>();
     for (const sample of column.samples) {
-      values.set(sample.hours, sample.value);
+      cells.set(sample.hours, sample);
       hours.add(sample.hours);
     }
-    return values;
+    return cells;
   });
 
   const rows = [...hours]
     .sort((left, right) => left - right)
     .map((hour) => [
       time.format(hour),
-      ...byColumn.map((values) => {
-        const value = values.get(hour);
-        return value === undefined || value === null ? '' : String(value);
+      ...byColumn.flatMap((cells) => {
+        const sample = cells.get(hour);
+        return sample === undefined || sample.value === null
+          ? ['', '']
+          : [String(sample.value), sample.quality];
       }),
     ]);
 
-  return [[time.header, ...columns.map((column) => column.header)], ...rows]
-    .map((row) => row.map(csvCell).join(','))
-    .join('\n');
+  const header = [
+    time.header,
+    ...columns.flatMap((column) => [column.header, `${column.header} quality`]),
+  ];
+  return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
 }
 
 export function cohortPanelCsv(panel: CohortPanel, alignment: CompareAlignment): string {
