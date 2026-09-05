@@ -165,6 +165,10 @@ def _fake_creators(monkeypatch):
 
     monkeypatch.setattr(ingestion_pipeline, "create_sample", fake_create_sample)
     monkeypatch.setattr(ingestion_pipeline, "create_assay_result", fake_create_assay_result)
+    monkeypatch.setattr(
+        ingestion_pipeline, "ensure_source_segment",
+        lambda *_args, **_kwargs: SimpleNamespace(id=uuid4(), acquisition_id=uuid4()),
+    )
     return created_samples, created_results
 
 
@@ -207,7 +211,9 @@ def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch):
     assert first_kwargs["method"] == "HPLC"
     assert first_kwargs["preparation"] == "filtered"
     assert first_kwargs["dilution_factor"] == 5.0
-    assert first_kwargs["result_metadata"] == {"deviation_note": "late draw"}
+    assert first_kwargs["result_metadata"] == {
+        "deviation_note": "late draw", "source_row_number": 2, "source_field": "value",
+    }
 
 
 def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch):

@@ -124,6 +124,8 @@ def test_populated_planning_upgrade_preserves_identity_and_unknown_science(guard
                 connection.execute(text("SELECT count(*) FROM condition_assignments")).scalar_one()
                 == 0
             )
+        head = _alembic(target, "upgrade", "head")
+        assert head.returncode == 0, head.stderr
         checked = _alembic(target, "check")
         assert checked.returncode == 0, checked.stdout + checked.stderr
     finally:

@@ -402,6 +402,11 @@ class CSVProcessor:
                         record: dict[str, Any] = {
                             "row_index": int(row_idx),
                             "column_name": var_col_name,
+                            "column_position": int(var_col_idx),
+                            "time_column_position": int(time_col_idx),
+                            "coordinate_frame": (
+                                "source_relative" if kind == "hours" else "absolute_utc"
+                            ),
                             "value_raw": val_cell,
                             "value_numeric": value_numeric,
                             "unit_raw": unit,

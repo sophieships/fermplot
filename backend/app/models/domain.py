@@ -827,6 +827,9 @@ class Measurement(Base):
         run_id: Reference to parent run (nullable for legacy data).
         measurement_type_id: Reference to measurement type definition.
         measurement_type_version: Metric definition version used to create the row.
+        acquisition_id: Recorded observation stream, or NULL for unresolved legacy lineage.
+        acquisition_source_segment_id: Source channel that supplied the observation.
+        observation_origin: Stable source coordinates or manual-entry identity.
         time_hours: Time point in hours since experiment start.
         ts_utc: Absolute timestamp in UTC (nullable for hours-only data).
         ts_raw: Original timestamp string from source.
@@ -893,12 +896,10 @@ class Measurement(Base):
                 "ingestion_job_id IS NOT NULL AND normalized_measurement_id IS NOT NULL"
             ),
         ),
-        # One metric cannot hold two values at one instant within one ingestion
-        # generation (docs/contracts/source-interpretation.md, "Duplicate timestamp
-        # amendment (2026-09-04)"). Relative rows carry no instant and are outside it.
         Index(
-            "uq_measurements_generation_metric_instant",
+            "uq_measurements_generation_acquisition_metric_instant",
             "ingestion_job_id",
+            "acquisition_id",
             "measurement_type_id",
             "ts_utc",
             unique=True,
@@ -925,6 +926,26 @@ class Measurement(Base):
             name="measurements_run_id_fkey",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["acquisition_id", "workspace_id", "run_id"],
+            ["acquisitions.id", "acquisitions.workspace_id", "acquisitions.run_id"],
+            name="measurements_acquisition_id_fkey",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+        ForeignKeyConstraint(
+            ["acquisition_source_segment_id", "acquisition_id"],
+            ["acquisition_source_segments.id", "acquisition_source_segments.acquisition_id"],
+            name="measurements_acquisition_source_segment_id_fkey",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+        CheckConstraint(
+            "acquisition_id IS NULL OR (run_id IS NOT NULL AND observation_origin IS NOT NULL)",
+            name="chk_measurements_acquisition_origin",
+        ),
+        Index("idx_measurements_acquisition_id", "acquisition_id"),
+        Index("idx_measurements_acquisition_source_segment_id", "acquisition_source_segment_id"),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -935,6 +956,9 @@ class Measurement(Base):
     )
     file_id = Column(UUID(as_uuid=True), nullable=True)
     run_id = Column(UUID(as_uuid=True), nullable=True)
+    acquisition_id = Column(UUID(as_uuid=True), nullable=True)
+    acquisition_source_segment_id = Column(UUID(as_uuid=True), nullable=True)
+    observation_origin = Column(JSONB, nullable=True)
     measurement_type_id = Column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
     )
@@ -2620,6 +2644,142 @@ class DataSource(Base):
     )
 
 
+class Acquisition(Base):
+    """A recorded observation stream with immutable native coordinates and ownership.
+
+    Identity evidence does not approve a metric, unit conversion or scientific method.
+
+    Attributes:
+        id: Stable stream UUID.
+        workspace_id: Required direct workspace owner.
+        run_id: Run that owns the stream.
+        source_kind: Native source pipeline, timeseries or assay.
+        native_origin: Versioned description of the original coordinate frame.
+        identity_status: Recorded or proved historical stream identity.
+        instrument_label: Explicit instrument label, when supplied.
+        channel_label: Explicit scientific channel label, when supplied.
+        technical_replicate_label: Explicit technical replicate label, when supplied.
+        created_at: Timestamp at which the identity was recorded.
+    """
+
+    __tablename__ = "acquisitions"
+    __table_args__ = (
+        UniqueConstraint("id", "workspace_id", "run_id", name="uq_acquisitions_id_workspace_run"),
+        ForeignKeyConstraint(
+            ["run_id", "workspace_id"],
+            ["runs.id", "runs.workspace_id"],
+            name="acquisitions_run_id_fkey",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "source_kind IN ('timeseries', 'assay')", name="chk_acquisitions_source_kind"
+        ),
+        CheckConstraint(
+            "identity_status IN ('recorded', 'legacy_proven')",
+            name="chk_acquisitions_identity_status",
+        ),
+        CheckConstraint(
+            "(jsonb_typeof(native_origin) = 'object' "
+            "AND native_origin->'schema_version' = '1'::jsonb "
+            "AND native_origin->>'kind' IN "
+            "('absolute_utc', 'source_relative', 'sample_collection', 'manual_entry')) IS TRUE",
+            name="chk_acquisitions_native_origin",
+        ),
+        Index("idx_acquisitions_workspace_run", "workspace_id", "run_id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    run_id = Column(UUID(as_uuid=True), nullable=False)
+    source_kind = Column(String(20), nullable=False)
+    native_origin = Column(JSONB, nullable=False)
+    identity_status = Column(String(20), nullable=False)
+    instrument_label = Column(String(255), nullable=True)
+    channel_label = Column(String(255), nullable=True)
+    technical_replicate_label = Column(String(255), nullable=True)
+    created_at = Column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
+class AcquisitionSourceSegment(Base):
+    """An immutable assignment of a complete parsed source channel to one acquisition.
+
+    Multiple segments share an acquisition only through an explicit declared mapping.
+
+    Attributes:
+        id: Stable source-segment UUID.
+        workspace_id: Required direct workspace owner.
+        run_id: Run shared by the source and acquisition.
+        acquisition_id: Acquisition to which the channel belongs.
+        data_source_id: Source whose interpretation produced the channel.
+        channel_key: Persisted parser column token or the long-assay result channel.
+        channel_kind: Parser column or long-format assay results.
+        mapping_policy: New channel identity or explicitly declared segment association.
+        segment_metadata: Versioned whole-channel parser provenance.
+        created_at: Timestamp at which the assignment was recorded.
+    """
+
+    __tablename__ = "acquisition_source_segments"
+    __table_args__ = (
+        UniqueConstraint(
+            "data_source_id", "channel_kind", "channel_key",
+            name="uq_acquisition_segments_source_channel",
+        ),
+        UniqueConstraint("id", "acquisition_id", name="uq_acquisition_segments_id_acquisition"),
+        ForeignKeyConstraint(
+            ["acquisition_id", "workspace_id", "run_id"],
+            ["acquisitions.id", "acquisitions.workspace_id", "acquisitions.run_id"],
+            name="acquisition_source_segments_acquisition_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["data_source_id", "workspace_id"],
+            ["data_sources.id", "data_sources.workspace_id"],
+            name="acquisition_source_segments_data_source_id_fkey",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "channel_kind IN ('parser_column', 'assay_results')",
+            name="chk_acquisition_segments_channel_kind",
+        ),
+        CheckConstraint("length(channel_key) > 0", name="chk_acquisition_segments_channel_key"),
+        CheckConstraint(
+            "mapping_policy IN ('new_channel', 'explicit_segment')",
+            name="chk_acquisition_segments_mapping_policy",
+        ),
+        CheckConstraint(
+            "(jsonb_typeof(segment_metadata) = 'object' "
+            "AND segment_metadata->'schema_version' = '1'::jsonb "
+            "AND segment_metadata->>'kind' = 'whole_channel') IS TRUE",
+            name="chk_acquisition_segments_metadata",
+        ),
+        Index("idx_acquisition_segments_acquisition_id", "acquisition_id"),
+        Index(
+            "uq_acquisition_segments_new_channel", "acquisition_id", unique=True,
+            postgresql_where=text("mapping_policy = 'new_channel'"),
+        ),
+        Index("idx_acquisition_segments_workspace_run", "workspace_id", "run_id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    run_id = Column(UUID(as_uuid=True), nullable=False)
+    acquisition_id = Column(UUID(as_uuid=True), nullable=False)
+    data_source_id = Column(UUID(as_uuid=True), nullable=False)
+    channel_key = Column(String(255), nullable=False)
+    channel_kind = Column(String(20), nullable=False)
+    mapping_policy = Column(String(20), nullable=False)
+    segment_metadata = Column(JSONB, nullable=False)
+    created_at = Column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
 class IngestionJob(Base):
     """Tracks a single ingestion pipeline execution for a data source.
 
@@ -2806,8 +2966,10 @@ class MeasurementRaw(Base):
         id: Primary key UUID.
         job_id: Reference to the ingestion job.
         data_source_id: Reference to the data source.
+        acquisition_id: Recorded stream, or NULL for unresolved legacy lineage.
+        acquisition_source_segment_id: Source channel supplying this row.
         row_index: Row position in the source CSV.
-        column_name: Original CSV column header.
+        column_name: Persisted parser column token, including parser duplicate suffixes.
         time_raw: Original time string from CSV.
         time_hours: Parsed time in hours.
         ts_utc: Parsed absolute timestamp in UTC.
@@ -2839,6 +3001,19 @@ class MeasurementRaw(Base):
             "column_name",
             unique=True,
         ),
+        ForeignKeyConstraint(
+            ["acquisition_source_segment_id", "acquisition_id"],
+            ["acquisition_source_segments.id", "acquisition_source_segments.acquisition_id"],
+            name="measurements_raw_acquisition_source_segment_id_fkey",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+        CheckConstraint(
+            "(acquisition_id IS NULL) = (acquisition_source_segment_id IS NULL)",
+            name="chk_measurements_raw_acquisition_pair",
+        ),
+        Index("idx_raw_acquisition_id", "acquisition_id"),
+        Index("idx_raw_acquisition_source_segment_id", "acquisition_source_segment_id"),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -2853,6 +3028,8 @@ class MeasurementRaw(Base):
         nullable=False,
     )
     row_index = Column(Integer, nullable=False)
+    acquisition_id = Column(UUID(as_uuid=True), ForeignKey("acquisitions.id"), nullable=True)
+    acquisition_source_segment_id = Column(UUID(as_uuid=True), nullable=True)
     column_name = Column(String(255), nullable=False)
     time_raw = Column(String(100), nullable=True)
     time_hours = Column(Float, nullable=True)
@@ -2881,6 +3058,8 @@ class MeasurementNormalized(Base):
         raw_measurement_id: Reference to the raw measurement.
         job_id: Reference to the ingestion job.
         data_source_id: Reference to the data source.
+        acquisition_id: Recorded stream inherited from the raw row.
+        acquisition_source_segment_id: Source channel inherited from the raw row.
         measurement_type_id: Resolved measurement type.
         measurement_type_version: Metric definition version used to normalize the row.
         metric_mapping_id: Reference to the metric mapping used.
@@ -2934,6 +3113,19 @@ class MeasurementNormalized(Base):
             "raw_measurement_id",
             unique=True,
         ),
+        ForeignKeyConstraint(
+            ["acquisition_source_segment_id", "acquisition_id"],
+            ["acquisition_source_segments.id", "acquisition_source_segments.acquisition_id"],
+            name="measurements_normalized_acquisition_source_segment_id_fkey",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+        CheckConstraint(
+            "(acquisition_id IS NULL) = (acquisition_source_segment_id IS NULL)",
+            name="chk_measurements_normalized_acquisition_pair",
+        ),
+        Index("idx_norm_acquisition_id", "acquisition_id"),
+        Index("idx_norm_acquisition_source_segment_id", "acquisition_source_segment_id"),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -2942,6 +3134,8 @@ class MeasurementNormalized(Base):
         ForeignKey("measurements_raw.id", ondelete="CASCADE"),
         nullable=False,
     )
+    acquisition_id = Column(UUID(as_uuid=True), ForeignKey("acquisitions.id"), nullable=True)
+    acquisition_source_segment_id = Column(UUID(as_uuid=True), nullable=True)
     job_id = Column(
         UUID(as_uuid=True),
         ForeignKey("ingestion_jobs.id", ondelete="CASCADE"),
@@ -3112,6 +3306,9 @@ class AssayResult(Base):
         sample_id: Reference to the source sample.
         run_id: Denormalized run reference for efficient run-scoped reads.
         data_source_id: Optional source import or file that supplied the result.
+        acquisition_id: Recorded stream, or NULL for unresolved legacy lineage.
+        acquisition_source_segment_id: Source channel, absent for a manual result.
+        observation_origin: Stable source/sample/analyte or manual-entry identity.
         measurement_type_id: Canonical metric identity.
         measurement_type_version: Metric definition version used for the result.
         unit_id: Optional unit identity, as reported.
@@ -3159,12 +3356,28 @@ class AssayResult(Base):
             unique=True,
             postgresql_where=text("ingestion_job_id IS NOT NULL"),
         ),
+        ForeignKeyConstraint(
+            ["acquisition_source_segment_id", "acquisition_id"],
+            ["acquisition_source_segments.id", "acquisition_source_segments.acquisition_id"],
+            name="assay_results_acquisition_source_segment_id_fkey",
+            deferrable=True,
+            initially="IMMEDIATE",
+        ),
+        CheckConstraint(
+            "acquisition_id IS NULL OR observation_origin IS NOT NULL",
+            name="chk_assay_results_acquisition_origin",
+        ),
+        Index("idx_assay_results_acquisition_id", "acquisition_id"),
+        Index("idx_assay_results_acquisition_source_segment_id", "acquisition_source_segment_id"),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     sample_id = Column(
         UUID(as_uuid=True), ForeignKey("samples.id", ondelete="CASCADE"), nullable=False
     )
+    acquisition_id = Column(UUID(as_uuid=True), ForeignKey("acquisitions.id"), nullable=True)
+    acquisition_source_segment_id = Column(UUID(as_uuid=True), nullable=True)
+    observation_origin = Column(JSONB, nullable=True)
     run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
     data_source_id = Column(
         UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="SET NULL"), nullable=True

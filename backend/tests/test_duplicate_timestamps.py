@@ -185,7 +185,7 @@ def test_duplicate_instant_upload_fails_the_job_and_stages_no_rows(
 
 
 @pytest.mark.integration
-def test_two_columns_spelling_one_metric_at_one_instant_stage_nothing(
+def test_independent_columns_record_one_metric_at_the_same_instant(
     requires_postgres, client, monkeypatch
 ):
     accepted = _ingest(
@@ -193,28 +193,16 @@ def test_two_columns_spelling_one_metric_at_one_instant_stage_nothing(
         monkeypatch,
         "duplicate-metric.csv",
         DUPLICATE_METRIC_CSV,
-        expect_input_failure=True,
     )
 
     with SessionLocal() as db:
         job = db.get(IngestionJob, UUID(accepted["job_id"]))
-        assert job.status == "dead_letter"
-        assert job.error_detail["code"] == "duplicate_timestamp"
-        assert job.error_detail["metric"] == "od_600"
-        assert job.error_detail["ts_utc"] == "2025-01-15T08:00:00+00:00"
-        assert job.error_detail["columns"] == ["OD 600", "OD600"]
-        source_id = UUID(accepted["data_source_id"])
-        assert (
-            db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id).count()
-            == 0
-        )
-        assert (
-            db.query(MeasurementNormalized)
-            .filter(MeasurementNormalized.data_source_id == source_id)
-            .count()
-            == 0
-        )
-        assert db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).count() == 0
+        assert job.status == "completed"
+        rows = db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).all()
+        assert sorted(row.value_numeric for row in rows) == [0.1, 0.3]
+        assert len({row.acquisition_id for row in rows}) == 2
+        assert all(row.acquisition_id is not None and row.quality == "good" for row in rows)
+        assert {row.observation_origin["column_name"] for row in rows} == {"OD 600", "OD600"}
 
 
 @pytest.mark.integration
@@ -247,6 +235,24 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
             "detail": [{"metric": "od_600", "time_hours": 0.5, "row_indexes": [1, 2]}],
         }
     ]
+
+
+@pytest.mark.integration
+def test_interleaved_probes_keep_separate_origins_without_time_collisions(
+    requires_postgres, client, monkeypatch
+):
+    accepted = _ingest(
+        client, monkeypatch, "interleaved.csv",
+        "Time (h),OD 600,OD600\n0,1,\n1,,100\n2,3,\n3,,200\n",
+    )
+    with SessionLocal() as db:
+        rows = db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).all()
+        by_acquisition = {}
+        for row in rows:
+            by_acquisition.setdefault(row.acquisition_id, []).append(row.value_numeric)
+        assert sorted(sorted(values) for values in by_acquisition.values()) == [[1, 3], [100, 200]]
+        assert sorted(sum(values) / len(values) for values in by_acquisition.values()) == [2, 150]
+        assert all(row.acquisition_id is not None for row in rows)
 
 
 @pytest.mark.integration

@@ -71,6 +71,7 @@ def _load_fixture_normalized_rows(
     return [
         MeasurementNormalized(
             id=uuid4(),
+            acquisition_id=measurement_type_id,
             raw_measurement_id=uuid4(),
             job_id=job_id,
             data_source_id=data_source_id,
@@ -140,17 +141,28 @@ class TestStepParse:
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+        source = DataSource(
+            id=job.data_source_id, run_id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID,
+            source_kind="timeseries", parser_version="fermplot_csv_v2",
+            timestamp_policy="strict_iso8601_v1",
+        )
+        db.get.side_effect = lambda model, _id: (
+            source if model is DataSource else Run(id=source.run_id)
+        )
+        db.scalar.return_value = None
 
         df = pd.DataFrame({"Time (h)": [0.0, 1.0], "OD 600": [0.1, 0.5]})
         file_path = _write_csv(df)
 
         batches, patcher = _capture_bulk_inserts()
         with patcher:
-            pipeline._step_parse(job, file_path, str(uuid4()))
+            pipeline._step_parse(job, file_path, str(source.id))
 
         assert len(batches) == 1
         assert len(batches[0]) == 2
         assert all(row.id is not None for row in batches[0])
+        assert len({row.acquisition_id for row in batches[0]}) == 1
+        assert all(row.acquisition_source_segment_id is not None for row in batches[0])
         assert "parse" in job.step_details
         assert job.step_details["parse"]["rows_parsed"] == 2
 
@@ -168,6 +180,34 @@ class TestStepParse:
 
 
 class TestStepValidate:
+    def test_interleaved_acquisitions_keep_independent_flatline_evaluations(self):
+        metric = MeasurementType(
+            id=uuid4(), code="probe", name="Probe",
+            quality_rules=[{
+                "rule": "flatline", "params": {"min_consecutive": 3, "epsilon": 0},
+                "severity": "warn",
+            }],
+        )
+        acquisition_ids = [uuid4(), uuid4()]
+        rows = [
+            MeasurementNormalized(
+                id=uuid4(), acquisition_id=acquisition_ids[index % 2],
+                measurement_type_id=metric.id, time_hours=float(index),
+                value_numeric=1.0 if index % 2 == 0 else 100.0, quality="good",
+            )
+            for index in range(6)
+        ]
+        db = MagicMock()
+        db.query.return_value.filter.return_value.all.side_effect = [rows, [metric]]
+        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+
+        IngestionPipeline(db)._step_validate(job)
+
+        assert all(row.quality == "suspect" for row in rows)
+        assert [[flag["rule"] for flag in row.validation_flags] for row in rows] == [
+            ["flatline"] for _ in rows
+        ]
+
     def test_validate_flags_out_of_range(self):
         mt = MeasurementType(
             id=uuid4(),
@@ -179,6 +219,7 @@ class TestStepValidate:
 
         norm = MeasurementNormalized(
             id=uuid4(),
+            acquisition_id=mt.id,
             raw_measurement_id=uuid4(),
             job_id=uuid4(),
             data_source_id=uuid4(),
@@ -219,6 +260,7 @@ class TestStepValidate:
 
         norm = MeasurementNormalized(
             id=uuid4(),
+            acquisition_id=mt.id,
             raw_measurement_id=uuid4(),
             job_id=uuid4(),
             data_source_id=uuid4(),
@@ -260,6 +302,7 @@ class TestStepValidate:
         norms = [
             MeasurementNormalized(
                 id=uuid4(),
+                acquisition_id=mt.id,
                 raw_measurement_id=uuid4(),
                 job_id=uuid4(),
                 data_source_id=uuid4(),

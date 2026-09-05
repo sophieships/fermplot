@@ -292,10 +292,9 @@ change evidence, strict audit and receipt commit together. No-op edits retain on
 a receipt. These metadata fields change only record_revision; new experiments start
 both counters at one. No Run.data_revision changes here.
 
-The additive planning tables inherit same-experiment, same-workspace lineage through
-composite foreign keys. Their sole writer in this increment is migration backfill:
-one unclassified design unit and unknown-time binding per existing home run. Public
-unit, factor, condition and binding commands are subsequent increments.
+The planning tables enforce same-experiment, same-workspace lineage through composite
+foreign keys. Migration backfill preserves one unclassified design unit and an
+unknown-time binding per existing home run.
 
 ### Design authoring writers (2026-09-05)
 
@@ -307,3 +306,16 @@ Each command atomically publishes its receipt, change, audit, record revision an
 context revision. Factor versions remain immutable; condition replacements retain
 the previous assignment and definition pin. Planned units require explicit sample roles.
 No design writer updates execution identity or run data revisions.
+
+## Acquisition writer amendment (2026-09-05)
+
+The timeseries pipeline records one acquisition per parser channel through
+`services.acquisitions.ensure_source_segment`, then propagates the mapping through
+normalization, validation, curation, and replacement generations. The assay pipeline
+uses the same service for its source's long-assay channel; `sample_writes` requires
+that mapping for imports and creates one source-free acquisition for each manual
+assay entry. The corpus loader reuses its parsed channel mapping and records the
+actual source-cell origin on synthetic assay observations. No writer infers a
+shared stream from run, sample, metric, or timestamp equality. Explicit segment
+association requires an existing acquisition in the same run/workspace/source
+kind and the caller's matching native-origin declaration.

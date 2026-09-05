@@ -249,7 +249,7 @@ def test_create_assay_result_round_trips_method_prep_dilution():
     assert body["metadata"] == {"instrument": "hplc-01", "note": "diluted before assay"}
     assert db.committed is True
     assert db.audit_target_types == ["assay_result"]
-    assert isinstance(db.added[0], AssayResult)
+    assert len([row for row in db.added if isinstance(row, AssayResult)]) == 1
 
 
 def test_create_assay_result_404_for_missing_sample():

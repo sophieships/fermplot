@@ -23,6 +23,7 @@ from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
+    AcquisitionSourceSegment,
     AuditLog,
     CurationAction,
     IngestionJob,
@@ -34,6 +35,8 @@ from app.models.domain import (
     Run,
     UploadedFile,
 )
+from app.services.curation_replay import resolve_current_measurement_targets
+from app.services.curation_target_identity import measurement_target_identities
 from app.schemas.auth import Principal
 from app.schemas.curation import DataSourceColumnMetricRemapRequest
 from app.services.audit_context import AuditContext
@@ -233,6 +236,10 @@ def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_vali
         )
         invalid_action_id = str(invalid_action.id)
         invalid_target_id = invalid_target.id
+        origins_before = [
+            (row.acquisition_id, row.acquisition_source_segment_id, row.observation_origin)
+            for row in (invalid_target, edit_target)
+        ]
         db.commit()
         edit_action = service.edit_value(
             edit_target.id,
@@ -287,6 +294,10 @@ def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_vali
         )
         assert replayed_invalid.quality == "bad"
         assert replayed_edit.value_numeric == 0.5
+        assert [
+            (row.acquisition_id, row.acquisition_source_segment_id, row.observation_origin)
+            for row in (replayed_invalid, replayed_edit)
+        ] == origins_before
         invalid_reversal = CorrectionService(
             db,
             workspace_id=LEGACY_QUARANTINE_ID,
@@ -334,6 +345,36 @@ def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_vali
         }
         assert {event.target_id for event in replay_events} == set(action_ids)
         assert verification.valid is True
+
+
+@pytest.mark.integration
+def test_secondary_correction_identity_never_selects_the_first_independent_probe(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    payload = _upload_and_ingest(
+        client, monkeypatch, tmp_path,
+        content="Time (h),OD 600,OD600\n0,1,100\n2,3,200\n",
+    )
+    with SessionLocal() as db:
+        target = _measurement_for_source_cell(
+            db, source_id=payload["data_source_id"], column_name="OD 600", row_index=0,
+        )
+        identity, = measurement_target_identities(db, [target])
+        secondary = {"kind": "measurement", "secondary": identity["secondary"]}
+        legacy = {
+            "kind": "measurement",
+            "secondary": {
+                key: value for key, value in identity["secondary"].items()
+                if key != "acquisition_id"
+            },
+        }
+        assert resolve_current_measurement_targets(
+            db, identities=[legacy], workspace_id=LEGACY_QUARANTINE_ID,
+        ) == []
+        for selected in (identity, secondary):
+            assert resolve_current_measurement_targets(
+                db, identities=[selected], workspace_id=LEGACY_QUARANTINE_ID,
+            ) == [target]
 
 
 @pytest.mark.integration
@@ -447,6 +488,9 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
         db.commit()
         rows_before = _generation_rows(db, initial_job_id)
         mappings_before = _mapping_rows(db, source_id)
+        acquisition_segments_before = db.query(AcquisitionSourceSegment.id).filter(
+            AcquisitionSourceSegment.data_source_id == source_id,
+        ).order_by(AcquisitionSourceSegment.id).all()
         uploaded_before = db.get(UploadedFile, file_id)
         upload_status_before = uploaded_before.status
         upload_metadata_before = dict(uploaded_before.upload_metadata or {})
@@ -465,6 +509,9 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
 
     with SessionLocal() as db:
         replacement = db.get(IngestionJob, replacement_job_id)
+        assert db.query(AcquisitionSourceSegment.id).filter(
+            AcquisitionSourceSegment.data_source_id == source_id,
+        ).order_by(AcquisitionSourceSegment.id).all() == acquisition_segments_before
         assert replacement.status == "dead_letter"
         assert replacement.failure_kind == "permanent"
         assert replacement.error_detail["code"] == expected_code

@@ -239,3 +239,46 @@ and are reported as the `unit_unresolved` warning defined in
 rejections above this is not a parse-time refusal of the file: the reading is real
 and only its unit is wrong, so the file is ingested and the column waits for a
 technician to name the unit through the metric-mapping API.
+
+## Acquisition identity amendment (2026-09-05)
+
+A source channel records an acquisition before normalization. Distinct parser
+columns and distinct sources create distinct acquisitions by default, even when
+metric resolution assigns the same metric. Sharing an acquisition requires an
+explicit segment mapping and an exact declaration of its native coordinate
+origin; matching metric names, timestamps, sample codes, or run membership never
+supply that declaration. No automatic offset, rebase, or concatenation occurs.
+
+The duplicate-instant rule above applies within one acquisition and metric.
+Independent acquisitions may retain observations of the same metric at the same
+instant. The curated partial unique index is therefore
+`uq_measurements_generation_acquisition_metric_instant`, covering
+`(ingestion_job_id, acquisition_id, measurement_type_id, ts_utc)` where
+`ts_utc IS NOT NULL`. Duplicate relative coordinates remain real observations and
+receive the existing warning within their acquisition. Quality rules evaluate
+one acquisition, metric, unit, and native time frame at a time.
+
+An acquisition records its run, workspace, source kind, native coordinate frame,
+and optional explicitly supplied instrument, channel, and technical replicate
+labels. A segment records the immutable source interpretation and parser channel;
+new parser output also supplies the actual column and time-column positions.
+Backfill does not guess positions or labels. Absolute instants use `absolute_utc`;
+relative channels use `source_relative` with the originating source identity.
+Assay imports use `sample_collection`, which does not invent an assay timestamp.
+Manual assay entries each record their own `manual_entry` origin.
+
+Raw, normalized, curated, and assay rows retain acquisition and segment identity.
+Source-cell origins retain source ID, parser row index, and parser column token.
+Long-assay origins use the parser's unique source/sample/metric tuple. A physical
+sample and its source-specific `SampleImport` occurrences remain separate from
+an assay acquisition. An explicit curated-measurement projection identifies the
+same observation and must preserve its acquisition and origin.
+
+Historical channels are backfilled only when retained source coordinates prove
+a consistent native frame. Unproven rows keep NULL acquisition identity and must
+be treated as unresolved, never as one shared stream. `legacy_proven` describes
+this identity evidence; it does not approve the units, catalogue mapping, quality,
+or analytical use of a retained value. Existing values and curation records are
+preserved. Correction replay keeps source coordinates as its primary identity;
+its secondary metric/time match includes acquisition for new records, while a
+legacy secondary match succeeds only when exactly one observation is eligible.

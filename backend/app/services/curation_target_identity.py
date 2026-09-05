@@ -46,6 +46,8 @@ def measurement_target_identities(
         secondary: TargetIdentity = {
             "measurement_type_id": str(measurement.measurement_type_id),
         }
+        if measurement.acquisition_id is not None:
+            secondary["acquisition_id"] = str(measurement.acquisition_id)
         if measurement.ts_utc is not None:
             secondary["ts_utc"] = measurement.ts_utc.isoformat()
         else:

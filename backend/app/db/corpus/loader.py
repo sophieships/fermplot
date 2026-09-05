@@ -40,6 +40,7 @@ from app.models.domain import (
     Workspace,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.acquisitions import ensure_source_segment, source_cell_origin
 from app.services.metric_resolver import MetricResolver
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.run_data_revisions import bump_run_data_revisions
@@ -951,6 +952,7 @@ def _create_samples_and_assays(
         for column_name in sorted(assay_metrics)
     }
     sample_by_time: dict[float, Sample] = {}
+    segments = {}
     assay_results: list[AssayResult] = []
     for record in parsed["raw_records"]:
         if record["column_name"] not in assay_metrics:
@@ -974,17 +976,32 @@ def _create_samples_and_assays(
         if metric is None:
             print(f"warning: unresolved assay metric {record['column_name']!r} for run {run.name}")
             continue
+        channel = record["column_name"]
+        if channel not in segments:
+            segments[channel] = ensure_source_segment(
+                db, source, channel_key=channel, channel_kind="parser_column",
+                coordinate_frame=record["coordinate_frame"],
+                column_position=record["column_position"],
+                time_column_position=record["time_column_position"],
+            )
+        segment = segments[channel]
         assay_results.append(
             AssayResult(
                 id=uuid4(),
                 sample_id=sample.id,
                 run_id=run.id,
                 data_source_id=source.id,
+                acquisition_id=segment.acquisition_id,
+                acquisition_source_segment_id=segment.id,
+                observation_origin=source_cell_origin(source.id, record["row_index"], channel),
                 measurement_type_id=metric.id,
                 value_numeric=record["value_numeric"],
                 method="synthetic_csv",
                 quality="good",
-                result_metadata={"synthetic": True, "column_name": record["column_name"]},
+                result_metadata={
+                    "synthetic": True, "column_name": channel,
+                    "source_row_index": record["row_index"],
+                },
             )
         )
     insert_models_in_batches(db, list(sample_by_time.values()))

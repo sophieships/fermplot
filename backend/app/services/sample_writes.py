@@ -4,18 +4,21 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
+    AcquisitionSourceSegment,
     AssayResult,
     AuditAction,
     MeasurementType,
+    Run,
     Sample,
     TargetType,
     Unit,
 )
+from app.services.acquisitions import assay_result_origin, create_manual_acquisition
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 from app.services.unit_resolution import UnitResolver, assay_canonical_value
@@ -106,6 +109,7 @@ def create_assay_result(
     result_metadata: dict[str, Any] | None = None,
     data_source_id: UUID | str | None = None,
     ingestion_job_id: UUID | str | None = None,
+    acquisition_source_segment: AcquisitionSourceSegment | None = None,
     audit_idempotency_key: str | None = None,
     operation: str = "create_assay_result",
 ) -> AssayResult:
@@ -122,11 +126,38 @@ def create_assay_result(
     """
     canonical_unit = resolver.canonical_unit(metric)
     canonical_value = assay_canonical_value(metric, canonical_unit, unit, value_numeric)
+    result_id = uuid4()
+    if data_source_id is None:
+        if acquisition_source_segment is not None or ingestion_job_id is not None:
+            raise ValueError("A manual assay cannot carry source-generation identity")
+        run = db.get(Run, sample.run_id)
+        if run is None or run.workspace_id != workspace_id:
+            raise ValueError("A manual assay requires its owning run and workspace")
+        acquisition = create_manual_acquisition(db, run=run, entry_id=result_id)
+        acquisition_id = acquisition.id
+        segment_id = None
+        origin = {"kind": "manual_entry", "entry_id": str(result_id)}
+    else:
+        segment = acquisition_source_segment
+        if (
+            segment is None
+            or str(segment.data_source_id) != str(data_source_id)
+            or str(segment.run_id) != str(sample.run_id)
+            or segment.workspace_id != workspace_id
+        ):
+            raise ValueError("An imported assay requires its source's acquisition mapping")
+        acquisition_id = segment.acquisition_id
+        segment_id = segment.id
+        origin = assay_result_origin(data_source_id, sample.id, metric.id)
     result = AssayResult(
+        id=result_id,
         sample_id=sample.id,
         run_id=sample.run_id,
         data_source_id=data_source_id,
         ingestion_job_id=ingestion_job_id,
+        acquisition_id=acquisition_id,
+        acquisition_source_segment_id=segment_id,
+        observation_origin=origin,
         measurement_type_id=metric.id,
         measurement_type_version=measurement_type_version or metric.current_version,
         unit_id=unit.id if unit is not None else None,
