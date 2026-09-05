@@ -82,7 +82,7 @@ def test_crash_boundaries_replay_to_one_complete_generation(
             class CrashPipeline:
                 boundary: str | None = crash_after
 
-                def __init__(self, pipeline_db: Session):
+                def __init__(self, pipeline_db: Session, **kwargs):
                     self.db = pipeline_db
 
                 def run(self, **kwargs):

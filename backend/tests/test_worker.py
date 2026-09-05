@@ -53,7 +53,18 @@ class _FakeQuery:
         return updated
 
 
+class _FakeResult:
+    def __init__(self, rowcount):
+        self.rowcount = rowcount
+
+
 class _FakeDB:
+    """An in-memory session whose `execute` answers the lease fence.
+
+    `fence_matches` stands in for what PostgreSQL would report; the predicate
+    itself is proven in tests/test_ingestion_worker_lease.py.
+    """
+
     def __init__(self):
         self.jobs = []
         self.query_obj = _FakeQuery(self.jobs)
@@ -61,6 +72,7 @@ class _FakeDB:
         self.commits = 0
         self.rollbacks = 0
         self.closed = False
+        self.fence_matches = True
 
     def add(self, obj):
         if isinstance(obj, IngestionJob):
@@ -100,12 +112,18 @@ class _FakeDB:
     def close(self):
         self.closed = True
 
+    def expunge(self, obj):
+        pass
+
+    def execute(self, statement, params=None):
+        return _FakeResult(1 if self.fence_matches else 0)
+
 
 class _RecordingPipeline:
     calls = []
     fail = False
 
-    def __init__(self, db):
+    def __init__(self, db, **kwargs):
         self.db = db
 
     def run(self, **kwargs):

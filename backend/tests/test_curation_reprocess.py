@@ -167,9 +167,12 @@ def _run_reprocess(
             heartbeat_session_factory=None,
         ).run_once()
         assert isinstance(result, IngestionJob)
-        db.refresh(result)
-        db.expunge(result)
-        return result
+        # A queue attempt returns its in-memory state; read the stored row back.
+        db.expire_all()
+        stored = db.get(IngestionJob, result.id)
+        assert stored is not None
+        db.expunge(stored)
+        return stored
 
 
 def _run_failing_reprocess() -> None:

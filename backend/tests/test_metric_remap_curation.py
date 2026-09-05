@@ -142,7 +142,7 @@ class FakePipeline:
     should_fail = False
     replay_summary = {"replayed_action_ids": [], "orphaned_action_ids": []}
 
-    def __init__(self, db, workspace_id=None):
+    def __init__(self, db, workspace_id=None, **kwargs):
         self.db = db
         self.workspace_id = workspace_id
 

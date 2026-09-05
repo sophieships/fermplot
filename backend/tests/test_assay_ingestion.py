@@ -49,7 +49,18 @@ class _FakeQuery:
         return next((job for job in self.jobs if job.status == "pending"), None)
 
 
+class _FakeResult:
+    def __init__(self, rowcount):
+        self.rowcount = rowcount
+
+
 class _FakeDB:
+    """An in-memory session whose `execute` always answers the lease fence a match.
+
+    The fence predicate itself is proven against PostgreSQL in
+    tests/test_ingestion_worker_lease.py.
+    """
+
     def __init__(self):
         self.jobs = []
         self.query_obj = _FakeQuery(self.jobs)
@@ -71,11 +82,17 @@ class _FakeDB:
         assert model is IngestionJob
         return self.query_obj
 
+    def expunge(self, obj):
+        pass
+
+    def execute(self, statement, params=None):
+        return _FakeResult(1)
+
 
 class _RecordingAssayPipeline:
     calls: list = []
 
-    def __init__(self, db):
+    def __init__(self, db, **kwargs):
         self.db = db
 
     def run_assay(self, **kwargs):

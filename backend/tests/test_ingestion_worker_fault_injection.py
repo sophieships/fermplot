@@ -275,8 +275,9 @@ def _recover_expired_job(
 ) -> IngestionJob:
     """Reap the killed attempt's lease, then run the production retry to its end.
 
-    ``run_once`` re-raises after persisting a failure, so the terminal row is read back from
-    the database instead of the return value.
+    The terminal row is read back from the database rather than taken from the
+    return value: a queue attempt keeps its state in memory and writes the row
+    only behind the lease fence, so only the stored row proves what was published.
     """
     engine = create_engine(database_url)
     expired_at = datetime.now(timezone.utc) + timedelta(hours=1)
@@ -298,14 +299,13 @@ def _recover_expired_job(
                 now=lambda: expired_at + timedelta(seconds=2),
             )
             if expected_exception is None:
-                recovered = retry.run_once()
-                assert isinstance(recovered, IngestionJob)
+                assert isinstance(retry.run_once(), IngestionJob)
             else:
                 with pytest.raises(expected_exception):
                     retry.run_once()
-                recovered = db.get(IngestionJob, job_id)
-                assert recovered is not None
-            db.refresh(recovered)
+            db.expire_all()
+            recovered = db.get(IngestionJob, job_id)
+            assert recovered is not None
             db.expunge(recovered)
             return recovered
     finally:
@@ -352,7 +352,9 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
             interrupted = db.get(IngestionJob, job_id)
             assert interrupted is not None
             assert interrupted.status == "running"
-            assert interrupted.current_step == "claimed"
+            # Progress commits beside the scientific transaction, so the killed
+            # attempt's last step is visible while none of its rows are.
+            assert interrupted.current_step == "curate"
             assert _generation_counts(db, job_id) == (0, 0, 0)
             assert db.get(Run, run_id).data_revision == 0
 
@@ -454,7 +456,7 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
             replacement = db.get(IngestionJob, replacement_job_id)
             assert replacement is not None
             assert replacement.status == "running"
-            assert replacement.current_step == "claimed"
+            assert replacement.current_step == "curate"
             assert _generation_counts(db, initial_job_id) == (
                 _EXPECTED_ROW_COUNT,
                 _EXPECTED_ROW_COUNT,
