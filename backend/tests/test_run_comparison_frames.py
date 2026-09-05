@@ -1,0 +1,225 @@
+"""PostgreSQL coverage for the single coordinate frame of an event-anchored comparison."""
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.main import app
+from app.models.domain import Measurement, MeasurementType, Run, RunEvent
+
+METRIC_CODE = "frame_alpha"
+ANCHOR = "inoculation"
+BASE_TS = datetime(2026, 5, 1, 12, tzinfo=timezone.utc)
+CALENDAR_SHIFT = timedelta(days=37, hours=5, minutes=13)
+
+
+@dataclass(frozen=True)
+class Cohort:
+    """Run ids of one seeded cohort, one run per alignment case."""
+
+    anchored: str
+    no_anchor: str
+    partial: str
+    projected: str
+
+
+def _metric_type(db: Session) -> MeasurementType:
+    existing = db.query(MeasurementType).filter(MeasurementType.code == METRIC_CODE).one_or_none()
+    if existing is not None:
+        return existing
+    metric = MeasurementType(id=uuid4(), code=METRIC_CODE, name="Frame Alpha", current_version=1)
+    db.add(metric)
+    db.flush()
+    return metric
+
+
+def _run(db: Session, name: str, origin: datetime | None = None) -> Run:
+    run = Run(
+        id=uuid4(),
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        name=name,
+        status="completed",
+        origin_ts_utc=origin,
+        origin_kind="declared" if origin is not None else None,
+    )
+    db.add(run)
+    db.flush()
+    return run
+
+
+def _measurement(run: Run, metric_id, time_hours: float, value: float, ts_utc: datetime | None):
+    return Measurement(
+        id=uuid4(),
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        run_id=run.id,
+        measurement_type_id=metric_id,
+        measurement_type_version=1,
+        time_hours=time_hours,
+        ts_utc=ts_utc,
+        quality="good",
+        value_numeric=value,
+    )
+
+
+def _seed_cohort(database_url: str, shift: timedelta) -> Cohort:
+    """Seed one cohort whose whole calendar is `shift` later than the base cohort."""
+    origin = BASE_TS + shift
+    anchor_ts = origin + timedelta(hours=1)
+    engine = create_engine(database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric_id = _metric_type(db).id
+
+            anchored = _run(db, f"Anchored {shift}")
+            no_anchor = _run(db, f"No anchor {shift}")
+            partial = _run(db, f"Partial {shift}")
+            projected = _run(db, f"Projected {shift}", origin=origin)
+
+            for run in (anchored, partial, projected):
+                db.add(
+                    RunEvent(
+                        id=uuid4(),
+                        run_id=run.id,
+                        event_type=ANCHOR,
+                        event_ts_utc=anchor_ts,
+                        time_source="manual",
+                    )
+                )
+
+            db.add_all(
+                [
+                    _measurement(anchored, metric_id, 1.0, 0.5, origin + timedelta(hours=1)),
+                    _measurement(anchored, metric_id, 3.0, 1.5, origin + timedelta(hours=3)),
+                    _measurement(anchored, metric_id, 8.0, 2.5, origin + timedelta(hours=8)),
+                    _measurement(no_anchor, metric_id, 2.0, 0.8, origin + timedelta(hours=2)),
+                    _measurement(partial, metric_id, 2.0, 0.9, origin + timedelta(hours=2)),
+                    _measurement(partial, metric_id, 4.0, 1.9, None),
+                    _measurement(projected, metric_id, 2.0, 0.7, origin + timedelta(hours=2)),
+                    _measurement(projected, metric_id, 6.0, 1.7, None),
+                ]
+            )
+            db.commit()
+            return Cohort(
+                anchored=str(anchored.id),
+                no_anchor=str(no_anchor.id),
+                partial=str(partial.id),
+                projected=str(projected.id),
+            )
+    finally:
+        engine.dispose()
+
+
+def _compare(client: TestClient, run_ids: list[str], **overrides):
+    body = {
+        "run_ids": run_ids,
+        "metrics": [METRIC_CODE],
+        "event_anchor": ANCHOR,
+        **overrides,
+    }
+    return client.post("/api/runs/compare", json=body)
+
+
+def _curves(payload: dict) -> str:
+    """Series JSON without the identifiers and instants a calendar shift is allowed to move."""
+    curves = []
+    for series in payload["series"]:
+        curve = {key: value for key, value in series.items() if key != "run_id"}
+        curve["points"] = [
+            {key: value for key, value in point.items() if key != "ts_utc"}
+            for point in series["points"]
+        ]
+        curves.append(curve)
+    return json.dumps(curves, sort_keys=True)
+
+
+def _missing(payload: dict) -> list[tuple[str, str]]:
+    return [(entry["run_id"], entry["reason"]) for entry in payload["missing_series"]]
+
+
+@pytest.fixture
+def compare_env(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+
+
+@pytest.mark.integration
+def test_shifting_the_whole_calendar_leaves_event_relative_curves_identical(
+    guarded_database,
+    compare_env,
+):
+    base = _seed_cohort(guarded_database.database_url, timedelta(0))
+    shifted = _seed_cohort(guarded_database.database_url, CALENDAR_SHIFT)
+
+    with TestClient(app) as client:
+        base_response = _compare(client, [base.anchored, base.projected])
+        shifted_response = _compare(client, [shifted.anchored, shifted.projected])
+
+    assert base_response.status_code == 200, base_response.text
+    assert shifted_response.status_code == 200, shifted_response.text
+    base_body = base_response.json()
+    assert [series["frame"] for series in base_body["series"]] == [
+        "anchor_relative",
+        "anchor_relative",
+    ]
+    assert _curves(base_body) == _curves(shifted_response.json())
+
+
+@pytest.mark.integration
+def test_a_run_without_the_anchor_is_excluded_with_a_reason(guarded_database, compare_env):
+    cohort = _seed_cohort(guarded_database.database_url, timedelta(0))
+
+    with TestClient(app) as client:
+        response = _compare(client, [cohort.anchored, cohort.no_anchor])
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [series["run_id"] for series in body["series"]] == [cohort.anchored]
+    assert _missing(body) == [(cohort.no_anchor, "missing_anchor")]
+    assert [warning["code"] for warning in body["warnings"]] == ["missing_anchor"]
+
+
+@pytest.mark.integration
+def test_partial_timestamps_without_an_origin_exclude_the_whole_series(
+    guarded_database,
+    compare_env,
+):
+    cohort = _seed_cohort(guarded_database.database_url, timedelta(0))
+
+    with TestClient(app) as client:
+        response = _compare(client, [cohort.partial])
+        strict = _compare(client, [cohort.partial], compatibility_mode="strict")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["series"] == []
+    assert _missing(body) == [(cohort.partial, "missing_absolute_timestamps")]
+
+    assert strict.status_code == 422, strict.text
+    assert strict.json()["detail"]["warnings"][0]["code"] == "missing_absolute_timestamps"
+
+
+@pytest.mark.integration
+def test_a_declared_origin_places_every_point_in_the_anchor_frame(guarded_database, compare_env):
+    cohort = _seed_cohort(guarded_database.database_url, timedelta(0))
+
+    with TestClient(app) as client:
+        response = _compare(client, [cohort.projected])
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    series = body["series"][0]
+    assert series["frame"] == "anchor_relative"
+    assert series["anchor_event_type"] == ANCHOR
+    assert [point["time_hours"] for point in series["points"]] == [1.0, 5.0]
+    assert body["missing_series"] == []
+    assert body["warnings"] == []
