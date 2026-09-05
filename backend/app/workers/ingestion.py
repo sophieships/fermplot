@@ -492,6 +492,7 @@ class IngestionWorker:
             query = query.with_for_update(skip_locked=True)
         job = query.first()
         if job is None:
+            self._rollback()
             return None
         self._record_claim(job, now=now)
         self._commit()
@@ -562,6 +563,8 @@ class IngestionWorker:
                 self._schedule_retry(job, message, failure_kind="expired_lease", now=now)
         if expired:
             self._commit()
+        else:
+            self._rollback()
         return len(expired)
 
     def operator_retry(self, job_id: UUID) -> IngestionJob:
@@ -882,6 +885,16 @@ class IngestionWorker:
         commit = getattr(self._db, "commit", None)
         if callable(commit):
             commit()
+
+    def _rollback(self) -> None:
+        """End a control transaction that found no work.
+
+        An open read transaction pins ``backend_xmin`` for as long as the worker
+        waits, which blocks vacuum across the snapshot horizon (#658).
+        """
+        rollback = getattr(self._db, "rollback", None)
+        if callable(rollback):
+            rollback()
 
     def _refuse_assay_reprocess(self, job: IngestionJob) -> None:
         """Stop a reprocess job whose data source belongs to the assay pipeline.
