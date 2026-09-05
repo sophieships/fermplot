@@ -4,38 +4,41 @@ Revision ID: unit_resolution_20260904_01
 Revises: dup_ts_index_20260904_01
 Create Date: 2026-09-04
 
-An unrecognized unit symbol used to fall back to the metric's default unit while the
-row stayed ``quality = 'good'``, and assay units were neither dimension-checked nor
-normalized (docs/contracts/metric-identity.md, "Unit resolution delivery amendment
-(2026-09-04)"). This revision adds what the resolution service persists:
+This revision adds the columns the unit resolution service persists
+(docs/contracts/metric-identity.md, "Unit resolution delivery amendment (2026-09-04)"):
+the ``unit_aliases`` table and its six seeded spellings, ``unit_resolution`` and
+``unit_symbol_raw`` on ``metric_mappings``, ``unit_resolution`` on
+``measurements_normalized``, and ``canonical_value_numeric`` / ``canonical_unit_id`` on
+``assay_results``.
 
-- ``unit_aliases`` holds the controlled spellings that resolve to a catalog unit. The
-  seed is six spellings of units the built-in catalog already defines: ``°C``, ``degC``
-  and ``deg C`` for ``C``; ``μm`` for ``um``; ``mmol/L/hr`` for ``mmol/L*hr``; and
-  ``g/L/hr`` for ``g/L/h``. A seed row is written only when its target symbol exists.
-- ``metric_mappings.unit_resolution`` and ``unit_symbol_raw`` record the state a column
-  header resolved to and the text it supplied.
-- ``measurements_normalized.unit_resolution`` records the state behind each row's units.
-- ``assay_results.canonical_value_numeric`` and ``canonical_unit_id`` hold the value in
-  the analyte's canonical unit beside the reported value and unit.
+Nothing is deleted or overwritten. The state backfill reconstructs only what the old
+rows can support, and the two tables support different amounts:
 
-Nothing is deleted or overwritten. The state backfill reconstructs what the old rows
-can support: a row carrying a source unit becomes ``resolved``, a row carrying only a
-normalized unit becomes ``absent_default``, and a row carrying neither becomes
-``absent``. The pre-revision pipeline recorded no state, so a row whose source symbol
-was unknown and silently replaced by the default is indistinguishable from a resolved
-one and is backfilled ``resolved``; reprocessing its data source is what produces the
-true state.
+- ``measurements_normalized`` carries ``original_unit_id``, so a source unit means
+  ``resolved``, a normalized unit alone means ``absent_default``, and neither means
+  ``absent``.
+- ``metric_mappings`` carries no source symbol, but ``column_name`` still holds the
+  header, and a header states its unit in a trailing parenthetical. A mapping with a
+  unit and no parenthetical therefore adopted the metric default (``absent_default``).
+  A mapping with a unit and a parenthetical is ``resolved``, and that is the one
+  reconstruction that can be wrong: the pre-revision pipeline wrote the metric default
+  into ``unit_id`` when the header symbol did not resolve, and nothing distinguishes
+  that row from a real match. Those mappings are repaired the next time their data
+  source is reprocessed, by ``IngestionPipeline._repair_legacy_mapping_unit``, which
+  re-resolves the header for any confirmed mapping that has no ``unit_symbol_raw``.
 
 The assay backfill is exact. Rows already reported in the analyte's canonical unit are
 copied set-based, so the canonical value is bit-identical to the reported one. The
 remaining convertible rows are converted with the same rational arithmetic the
-conversion service uses, because a numeric-typed SQL conversion would round the source
-binary64 through its decimal text first. Rows whose unit shares no base-unit root with
-the analyte's canonical unit, and rows of an analyte with no default unit, keep NULL
-canonical fields: no conversion is defined for them.
+conversion service uses, rather than in SQL ``numeric``, which cannot take a binary64
+without going through its decimal text. Rows whose unit shares no base-unit root with
+the analyte's canonical unit, rows of an analyte with no default unit, and rows holding
+a non-finite value keep NULL canonical fields: no conversion is defined for them. The
+counts are logged.
 """
 
+import logging
+import math
 from fractions import Fraction
 
 import sqlalchemy as sa
@@ -47,6 +50,8 @@ down_revision = "dup_ts_index_20260904_01"
 branch_labels = None
 depends_on = None
 
+logger = logging.getLogger("alembic.runtime.migration")
+
 _STATES = ("absent", "absent_default", "resolved", "explicit_unresolved")
 _ALIAS_SEED = (
     ("°C", "C"),
@@ -57,6 +62,24 @@ _ALIAS_SEED = (
     ("g/L/hr", "g/L/h"),
 )
 _CONVERSION_BATCH = 500
+
+
+# A column header carries its unit in a trailing parenthetical, so a mapping whose
+# `column_name` has none and yet holds a unit adopted the metric default. A mapping whose
+# header did supply a symbol cannot be told apart here: the pre-revision pipeline recorded
+# neither the symbol nor the outcome, so it is `resolved` until a reprocess re-resolves it
+# (`IngestionPipeline._repair_legacy_mapping_unit`).
+_MAPPING_STATE_CASE = """CASE
+    WHEN unit_id IS NULL THEN 'absent'
+    WHEN column_name ~ '\\(.+\\)' THEN 'resolved'
+    ELSE 'absent_default'
+END"""
+
+_NORMALIZED_STATE_CASE = """CASE
+    WHEN original_unit_id IS NOT NULL THEN 'resolved'
+    WHEN unit_id IS NOT NULL THEN 'absent_default'
+    ELSE 'absent'
+END"""
 
 
 def _state_check(column: str) -> str:
@@ -91,21 +114,12 @@ def _seed_aliases() -> None:
     )
 
 
-def _add_state_column(table: str, *, source_unit_column: str) -> None:
+def _add_state_column(table: str, *, case_expression: str) -> None:
     op.add_column(
         table,
         sa.Column("unit_resolution", sa.String(length=20), nullable=True),
     )
-    op.execute(
-        f"""
-        UPDATE {table}
-        SET unit_resolution = CASE
-            WHEN {source_unit_column} IS NOT NULL THEN 'resolved'
-            WHEN unit_id IS NOT NULL THEN 'absent_default'
-            ELSE 'absent'
-        END
-        """
-    )
+    op.execute(f"UPDATE {table} SET unit_resolution = {case_expression}")
     op.alter_column(
         table,
         "unit_resolution",
@@ -187,7 +201,7 @@ def _convert(
 
 def _backfill_assay_canonicals() -> None:
     bind = op.get_bind()
-    bind.execute(
+    identical = bind.execute(
         sa.text(
             """
             UPDATE assay_results ar
@@ -217,9 +231,16 @@ def _backfill_assay_canonicals() -> None:
     ).all()
 
     converted = []
+    skipped_dimension = 0
+    skipped_non_finite = 0
     for result_id, value, unit_id, canonical_id in pending:
         root = root_by_id.get(unit_id)
         if root is None or root != root_by_id.get(canonical_id):
+            skipped_dimension += 1
+            continue
+        # float8 admits NaN and the pre-#649 API accepted one; no rational can hold it.
+        if not math.isfinite(float(value)):
+            skipped_non_finite += 1
             continue
         converted.append(
             {
@@ -239,6 +260,16 @@ def _backfill_assay_canonicals() -> None:
     )
     for start in range(0, len(converted), _CONVERSION_BATCH):
         bind.execute(statement, converted[start : start + _CONVERSION_BATCH])
+
+    logger.warning(
+        "Assay canonical backfill: %s already canonical, %s converted, %s left NULL "
+        "(%s of another dimension, %s non-finite)",
+        identical.rowcount,
+        len(converted),
+        skipped_dimension + skipped_non_finite,
+        skipped_dimension,
+        skipped_non_finite,
+    )
 
 
 def upgrade() -> None:
@@ -270,8 +301,8 @@ def upgrade() -> None:
         "metric_mappings",
         sa.Column("unit_symbol_raw", sa.String(length=50), nullable=True),
     )
-    _add_state_column("metric_mappings", source_unit_column="unit_id")
-    _add_state_column("measurements_normalized", source_unit_column="original_unit_id")
+    _add_state_column("metric_mappings", case_expression=_MAPPING_STATE_CASE)
+    _add_state_column("measurements_normalized", case_expression=_NORMALIZED_STATE_CASE)
 
     op.add_column(
         "assay_results",
