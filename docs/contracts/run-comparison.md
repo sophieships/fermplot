@@ -19,13 +19,13 @@ This contract covers `POST /api/runs/compare`, the backend
   `event_anchors` for each run and returns `time_hours` measured from that anchor;
   under `alignment=absolute` the x-axis is `ts_utc`, so the anchor rewrites nothing
   and the rules below do not apply, though a run missing it still warns.
-  A series is returned only when every one of its points transforms against the
-  anchor; any other series is excluded from `series` and listed in `missing_series`
-  with a reason. A run without the requested anchor emits `missing_anchor` in warn
-  mode and its series carry that reason. A series holding a point with no `ts_utc`
-  that no declared run origin projects onto the anchor emits
-  `missing_absolute_timestamps` and carries that reason. No point is ever
-  re-expressed in another frame and returned on the same axis.
+  A series is returned only when every one of its points carries a persisted
+  `ts_utc`; any other series is excluded from `series` and listed in
+  `missing_series` with a reason. A run without the requested anchor emits
+  `missing_anchor` in warn mode, and its entries in the returned `missing_series`
+  carry that reason. A series holding a point with no `ts_utc` emits
+  `missing_absolute_timestamps` and carries that reason. No point is ever re-expressed in another frame and returned on the
+  same axis.
 - `phase_filter` is optional. When provided, the endpoint filters measurements through
   persisted `ProcessPhase` intervals. Runs without the requested phase are retained as
   missing series and emit `missing_phase` warnings in warn mode.
@@ -212,15 +212,16 @@ they are computed with.
   the series on `ts_utc`. `anchor_event_type` names the anchor event when and only
   when the frame is `anchor_relative`, so the two fields can never disagree. Both are
   additive.
-- Under `event_anchor`, a point that carries `ts_utc` transforms directly:
-  `time_hours = (ts_utc - anchor_ts_utc) / 3600`. A point with no `ts_utc`
-  transforms only through a **declared** run origin, as
-  `ts_utc = origin_ts_utc + time_hours`. That projection is the same relation that
-  gives the run's timestamped rows their `time_hours`, so a series mixing the two
-  forms is still in one frame; the run-origin delivery amendment in
-  `docs/contracts/source-interpretation.md` is what makes both true at once. Under a
-  `derived` origin, or none, a relative-frame row keeps the source file's own frame
-  and is never rebased, so no such relation exists and the series is excluded whole.
+- Under `event_anchor`, every point transforms from its own persisted instant:
+  `time_hours = (ts_utc - anchor_ts_utc) / 3600`. A point with no `ts_utc` is not
+  placed on that axis by any other route, and the series holding it is excluded
+  whole. The comparison derives no instant of its own: a run origin is persisted
+  state, and the rows it can place are placed by the pipeline, not here. The
+  recovery is to give the run those instants — declaring a run origin through
+  `PATCH /api/runs/{run_id}` projects the run's relative-frame rows onto it and
+  persists their `ts_utc`, per the run-origin delivery amendment in
+  `docs/contracts/source-interpretation.md`; rows that stay NULL after that are
+  rows no origin can place, and they keep the source file's own frame.
 - `RunComparisonMissingReason` is closed: `no_numeric_measurements`,
   `missing_anchor`, `missing_absolute_timestamps`. The last two are exclusions from
   an aligned result, not an empty read; the run keeps its summary, its
