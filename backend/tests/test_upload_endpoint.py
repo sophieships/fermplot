@@ -404,14 +404,18 @@ def test_active_duplicate_reuses_the_same_job(monkeypatch, tmp_path):
     assert not any(isinstance(obj, IngestionJob) for obj in db._added)
 
 
-def test_queue_failure_removes_uncommitted_durable_file(monkeypatch, tmp_path):
+def test_queue_failure_removes_uncommitted_durable_file(monkeypatch, tmp_path, caplog):
     _prepare(monkeypatch, tmp_path)
     monkeypatch.setattr(
         upload_endpoint,
         "enqueue_ingestion_job",
-        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("queue unavailable")),
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("private_constraint /srv/private.csv driver password parameter")),
     )
     with pytest.raises(HTTPException) as caught:
         _call_upload(_upload(b"Time (h),OD 600\n0,0.1\n", "failed.csv"), _FakeDB())
     assert caught.value.status_code == 500
     assert list(tmp_path.rglob("*.csv")) == []
+    assert caught.value.detail["code"] == "ingestion_queue_creation_failed"
+    assert "private_constraint" not in str(caught.value.detail)
+    assert "private_constraint /srv/private.csv driver password parameter" in caplog.text
+    assert caught.value.detail["correlation_id"] in caplog.text

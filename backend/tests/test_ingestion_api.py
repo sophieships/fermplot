@@ -4,6 +4,12 @@ import inspect
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
+from unittest.mock import MagicMock
+
+from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
+
+from app.api.endpoints import ingestion as ingestion_endpoint
 
 import pytest
 from fastapi.params import Depends as DependsParam
@@ -470,3 +476,29 @@ def test_list_ingestions_filters_by_since_and_status(workspace_enforcement):
         str(boundary_failure["job"].id),
     ]
     assert both.total == 2
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, IntegrityError])
+def test_reprocess_queue_failure_exposes_only_coded_correlated_message(monkeypatch, caplog, error_type):
+    source = DataSource(id=uuid4(), run_id=uuid4(), source_kind="timeseries")
+    run = Run(id=source.run_id, name="run")
+    db = MagicMock()
+    db.get.side_effect = lambda model, key: source if model is DataSource else run
+    db.query.return_value.filter.return_value.order_by.return_value.first.return_value = None
+    private_message = "private_constraint /srv/private.csv driver password parameter"
+    error = (IntegrityError("INSERT private_table", {}, Exception(private_message))
+             if error_type is IntegrityError else RuntimeError(private_message))
+    monkeypatch.setattr(ingestion_endpoint, "_active_ingestion_job", lambda *args: None)
+    monkeypatch.setattr(ingestion_endpoint, "enqueue_reprocess_job", MagicMock(side_effect=error))
+    with pytest.raises(HTTPException) as caught:
+        inspect.unwrap(reprocess_data_source)(
+            request=SimpleNamespace(), data_source_id=str(source.id),
+            actor=Principal(id=uuid4(), display_name="actor", principal_type="service", roles=["admin"]),
+            db=db,
+        )
+    assert caught.value.status_code == 500
+    assert caught.value.detail["code"] == "reprocessing_queue_creation_failed"
+    assert "private_constraint" not in str(caught.value.detail)
+    assert private_message in caplog.text
+    assert caught.value.detail["correlation_id"] in caplog.text
+    db.rollback.assert_called_once()

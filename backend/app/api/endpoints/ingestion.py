@@ -2,7 +2,7 @@
 
 import logging
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func
@@ -477,22 +477,23 @@ def reprocess_data_source(
             completed_at=job.completed_at,
             created_at=job.created_at,
         )
-    except IntegrityError as exc:
-        db.rollback()
-        if not _is_active_source_conflict(exc):
-            logger.error(
-                "Unexpected integrity error reprocessing source %s",
-                data_source_id,
-                exc_info=True,
-            )
-            raise
-        raise _already_active(
-            data_source_id,
-            _active_ingestion_job(db, data_source.id),
-        ) from exc
     except Exception as exc:
         db.rollback()
-        logger.error("Reprocessing failed for %s: %s", data_source_id, exc, exc_info=True)
-        raise HTTPException(500, f"Reprocessing failed: {exc}") from exc
+        if isinstance(exc, IntegrityError) and _is_active_source_conflict(exc):
+            raise _already_active(
+                data_source_id,
+                _active_ingestion_job(db, data_source.id),
+            ) from exc
+        correlation_id = str(uuid4())
+        logger.exception(
+            "Reprocessing queue failed for %s (correlation_id=%s)",
+            data_source_id,
+            correlation_id,
+        )
+        raise HTTPException(500, detail={
+            "code": "reprocessing_queue_creation_failed",
+            "message": "The reprocessing job could not be queued.",
+            "correlation_id": correlation_id,
+        }) from exc
 
     return response_payload

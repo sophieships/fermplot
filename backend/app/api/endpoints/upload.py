@@ -846,6 +846,7 @@ def upload_file(
         db_file.file_size = stored_file_path.stat().st_size
 
         enqueue_job = enqueue_assay_ingestion_job if file_kind == "assay" else enqueue_ingestion_job
+        queued_source_id = db_data_source.id
         try:
             job = enqueue_job(
                 db,
@@ -857,11 +858,17 @@ def upload_file(
                 workspace_id=workspace_id,
             )
         except Exception as exc:
+            correlation_id = str(uuid.uuid4())
             logger.exception(
-                "Ingestion queue creation failed for data source %s",
-                db_data_source.id,
+                "Ingestion queue creation failed for data source %s (correlation_id=%s)",
+                queued_source_id,
+                correlation_id,
             )
-            raise HTTPException(500, f"Ingestion queue creation failed: {exc}") from exc
+            raise HTTPException(500, detail={
+                "code": "ingestion_queue_creation_failed",
+                "message": "The ingestion job could not be queued.",
+                "correlation_id": correlation_id,
+            }) from exc
 
         if existing_run is None:
             run_audit_written = log_event(
