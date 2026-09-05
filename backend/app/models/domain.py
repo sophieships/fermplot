@@ -1736,6 +1736,8 @@ class IngestionJob(Base):
         error_detail: Structured error detail on failure.
         job_attempt: Number of worker claims attempted for this job.
         lease_owner: Identity of the worker holding the committed lease.
+        lease_token: Identity of the attempt holding the lease; every fenced
+            write matches it so a reclaimed job cannot accept a stale attempt.
         claimed_at: Time the current attempt was claimed.
         lease_expires_at: Time after which another worker may recover the job.
         heartbeat_at: Most recent independently committed lease renewal.
@@ -1783,6 +1785,7 @@ class IngestionJob(Base):
     error_detail = Column(JSONB, nullable=True)
     job_attempt = Column(Integer, nullable=False, server_default="0")
     lease_owner = Column(String(255), nullable=True)
+    lease_token = Column(UUID(as_uuid=True), nullable=True)
     claimed_at = Column(TIMESTAMP(timezone=True), nullable=True)
     lease_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
     heartbeat_at = Column(TIMESTAMP(timezone=True), nullable=True)

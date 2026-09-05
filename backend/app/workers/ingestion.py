@@ -533,6 +533,7 @@ class IngestionWorker:
         job.status = "running"
         job.current_step = "claimed"
         job.lease_owner = self._worker_id
+        job.lease_token = uuid4()
         job.claimed_at = claimed_at
         job.heartbeat_at = claimed_at
         job.lease_expires_at = claimed_at + timedelta(seconds=self._lease_seconds)
@@ -544,7 +545,7 @@ class IngestionWorker:
         job.last_error_message = None
         self._db.flush()
 
-    def heartbeat(self, job_id: UUID) -> bool:
+    def heartbeat(self, job_id: UUID, lease_token: UUID | None = None) -> bool:
         """Renew this worker's lease in an independently committed session."""
         if self._heartbeat_session_factory is None:
             raise RuntimeError("A separate heartbeat session is unavailable")
@@ -557,6 +558,7 @@ class IngestionWorker:
                     IngestionJob.id == job_id,
                     IngestionJob.status == "running",
                     IngestionJob.lease_owner == self._worker_id,
+                    IngestionJob.lease_token == lease_token,
                 )
                 .update(
                     {
@@ -627,7 +629,7 @@ class IngestionWorker:
         job = self.claim_next()
         if job is None:
             return None
-        with self._lease_heartbeat(job.id):
+        with self._lease_heartbeat(job.id, job.lease_token):
             return self.run_job(
                 job,
                 actor=actor,
@@ -637,7 +639,7 @@ class IngestionWorker:
             )
 
     @contextmanager
-    def _lease_heartbeat(self, job_id: UUID):
+    def _lease_heartbeat(self, job_id: UUID, lease_token: UUID | None):
         """Renew a claimed lease while its scientific transaction is running."""
         if self._heartbeat_session_factory is None:
             yield
@@ -649,7 +651,7 @@ class IngestionWorker:
         def renew() -> None:
             while not stopped.wait(interval):
                 try:
-                    if not self.heartbeat(job_id):
+                    if not self.heartbeat(job_id, lease_token):
                         logger.error("Ingestion worker lost lease for job %s", job_id)
                         return
                 except Exception:
@@ -1124,6 +1126,7 @@ class IngestionWorker:
     def _clear_lease(job: IngestionJob) -> None:
         """Clear ownership fields whenever an attempt stops running."""
         job.lease_owner = None
+        job.lease_token = None
         job.lease_expires_at = None
         job.heartbeat_at = None
 

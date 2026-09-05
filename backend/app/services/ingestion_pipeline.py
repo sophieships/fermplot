@@ -1668,6 +1668,7 @@ class IngestionPipeline:
                 "error_message": None,
                 "terminal_failure": False,
                 "lease_owner": None,
+                "lease_token": None,
                 "lease_expires_at": None,
                 "heartbeat_at": None,
             },
