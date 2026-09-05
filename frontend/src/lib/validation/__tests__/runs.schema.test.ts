@@ -258,7 +258,7 @@ describe('RunDataResponseSchema', () => {
     const withoutFilter: Record<string, unknown> = { ...baseRunData };
     delete withoutFilter.quality_filter;
 
-    expect(() => RunDataResponseSchema.parse(withoutFilter)).toThrow();
+    expect(() => RunDataResponseSchema.parse(withoutFilter)).toThrow(/quality_filter/);
   });
 
   it('carries the diagnostic quality set the server applied', () => {
