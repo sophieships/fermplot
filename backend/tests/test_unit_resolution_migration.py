@@ -23,6 +23,7 @@ JOB = "68900000-0000-4000-8000-0000000000b3"
 SAMPLE = "68900000-0000-4000-8000-0000000000b4"
 GRAMS_PER_LITER = "54205f96-bdcb-4cf4-87b7-405f5e89d5f3"
 MILLIGRAMS_PER_LITER = "68900000-0000-4000-8000-0000000000c1"
+MICROGRAMS_PER_LITER = "68900000-0000-4000-8000-0000000000c2"
 RPM = "28524364-574b-4faf-8590-967bcca79077"
 GLUCOSE = "68900000-0000-4000-8000-0000000000d1"
 UNITLESS_METRIC = "68900000-0000-4000-8000-0000000000d2"
@@ -39,7 +40,10 @@ _SEED_SQL = f"""
 INSERT INTO units (id, symbol, name, unit_type, base_unit_id,
                    conversion_factor_numerator, conversion_factor_denominator)
 VALUES ('{MILLIGRAMS_PER_LITER}', 'mg/L', 'milligrams per liter', 'concentration',
-        '{GRAMS_PER_LITER}', 1, 1000);
+        '{GRAMS_PER_LITER}', 1, 1000),
+       -- Spelled with Greek small letter mu (U+03BC), the spelling the catalog holds.
+       ('{MICROGRAMS_PER_LITER}', 'μg/L', 'micrograms per liter', 'concentration',
+        '{GRAMS_PER_LITER}', 1, 1000000);
 INSERT INTO measurement_types (id, code, name, default_unit_id)
 VALUES ('{GLUCOSE}', 'unit-migration-glucose', 'Glucose probe', '{GRAMS_PER_LITER}'),
        ('{UNITLESS_METRIC}', 'unit-migration-od', 'OD probe', NULL);
@@ -68,7 +72,9 @@ VALUES
     (uuid_generate_v4(), '{SOURCE}', 'Temperature (°C)', NULL, NULL, 'exact', 100),
     -- Two parentheticals: the first is the one both the revision and `_extract_unit` read.
     (uuid_generate_v4(), '{SOURCE}', 'Temperature (probe A) (°C)', NULL, NULL,
-     'exact', 100);
+     'exact', 100),
+    -- The header spells the micro sign (U+00B5); the catalog spells Greek mu (U+03BC).
+    (uuid_generate_v4(), '{SOURCE}', 'Glucose (µg/L)', '{GLUCOSE}', NULL, 'exact', 100);
 
 -- A technician chose g/L for a header that resolves to nothing. The revision may not
 -- undo that choice: nothing a downgrade or a reprocess could do would restore it.
@@ -184,6 +190,9 @@ def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_databa
                 # The first parenthetical, as `_extract_unit` reads it, not the trailing
                 # one, which would have resolved through the °C alias.
                 "Temperature (probe A) (°C)": ("explicit_unresolved", "probe A", None),
+                # The micro sign folds onto Greek mu, so the header names the catalog's
+                # μg/L and the mapping that carried no unit adopts it.
+                "Glucose (µg/L)": ("resolved", "µg/L", "μg/L"),
                 # A technician's confirmed choice survives a header that resolves to
                 # nothing; an operator's resolution is a resolution.
                 "Glucose confirmed (grams/L)": ("resolved", "grams/L", "g/L"),
