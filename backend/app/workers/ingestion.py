@@ -31,6 +31,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.attempt_lease import (
+    LEASE_WRITE_LOCK_TIMEOUT_MS,
     AttemptLease,
     AttemptProgress,
     LeaseLostError,
@@ -743,6 +744,11 @@ class IngestionWorker:
         now = self._now()
         values = {name: getattr(job, name) for name in _ATTEMPT_COLUMNS}
         values["updated_at"] = now
+        # The science session inherits the worker engine's lock_timeout of 0, so
+        # without a bound here publication waits a whole statement_timeout on a job
+        # row somebody else is holding. SET LOCAL is safe because this is the last
+        # statement before the commit.
+        db.execute(text(f"SET LOCAL lock_timeout = {LEASE_WRITE_LOCK_TIMEOUT_MS}"))
         statement = fenced_job_update(
             db,
             lease,

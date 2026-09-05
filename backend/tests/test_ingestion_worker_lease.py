@@ -491,6 +491,48 @@ def test_a_stale_attempt_records_its_failure_before_the_successor_publishes(
         engine.dispose()
 
 
+def test_publication_fails_fast_when_another_session_holds_the_job_row(
+    guarded_database,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The publication statement carries the lease write's lock bound, not the engine's."""
+    csv_path = tmp_path / "held-row.csv"
+    _write_timeseries(csv_path)
+    run_id, _, job_id = _enqueue_timeseries_job(
+        guarded_database.database_url,
+        csv_path,
+        "held-row",
+    )
+    attempt = _AttemptAtBarrier(guarded_database.database_url, "blocked-worker")
+    attempt.wrap("_step_curate", monkeypatch)
+    attempt.start()
+
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as holder:
+            # FOR NO KEY UPDATE takes the row without waiting on the attempt's own
+            # FOR KEY SHARE, and refuses the attempt's publication UPDATE.
+            holder.execute(
+                text("SELECT 1 FROM ingestion_jobs WHERE id = :id FOR NO KEY UPDATE"),
+                {"id": job_id},
+            )
+            attempt.release()
+            error = attempt.outcome.get("error")
+            assert isinstance(error, DBAPIError), attempt.outcome
+            assert error.orig.sqlstate == "55P03"
+            holder.rollback()
+
+        with Session(engine) as db:
+            assert _generation_counts(db, job_id) == (0, 0, 0)
+            assert db.get(Run, run_id).data_revision == 0
+        fenced = _job_row(engine, job_id)
+        assert fenced.status == "running"
+        assert fenced.completed_at is None
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.parametrize("successor_owner", ["successor-worker", "stale-worker"])
 def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
     guarded_database,
