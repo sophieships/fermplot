@@ -39,10 +39,16 @@ const EXCLUSION_SENTENCE: Record<AssayExclusionReason, string> = {
   unconvertible:
     'These assay results could not be converted to their analyte’s canonical unit, so they are not overlaid',
   axis_unit_mismatch:
-    'These assay results report a unit their metric’s axis does not state, and their analyte defines no canonical unit to convert through, so they are not overlaid',
+    'These assay results are in a unit their metric’s axis does not state, and no conversion to it was available, so they are not overlaid',
+  no_reported_unit:
+    'These assay results report no unit, and their metric’s axis states one, so they are not overlaid',
 };
 
-const EXCLUSION_ORDER: readonly AssayExclusionReason[] = ['unconvertible', 'axis_unit_mismatch'];
+const EXCLUSION_ORDER: readonly AssayExclusionReason[] = [
+  'unconvertible',
+  'axis_unit_mismatch',
+  'no_reported_unit',
+];
 
 function exclusionLabel(exclusion: AssayOverlayExclusion): string {
   const symbols = exclusion.unitSymbols

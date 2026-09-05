@@ -231,6 +231,48 @@ describe('assayPointsByMetric', () => {
     ]);
   });
 
+  it('excludes a canonical value whose unit is not the one the axis states', () => {
+    const overlay = assayPointsByMetric(
+      [
+        result({
+          value_numeric: 1000,
+          unit_symbol: 'mg/L',
+          canonical_value_numeric: 1,
+          canonical_unit_symbol: 'g/L',
+          canonical_status: 'converted',
+        }),
+      ],
+      [sample],
+      axis('RPM')
+    );
+
+    expect(overlay.pointsByMetric.size).toBe(0);
+    expect(overlay.excluded).toEqual([
+      { metricCode: 'od_600', reason: 'axis_unit_mismatch', count: 1, unitSymbols: ['mg/L'] },
+    ]);
+  });
+
+  it('gives a result that reports no unit its own reason', () => {
+    const overlay = assayPointsByMetric(
+      [
+        result({
+          value_numeric: 7,
+          unit_symbol: null,
+          canonical_value_numeric: null,
+          canonical_unit_symbol: null,
+          canonical_status: 'no_canonical_unit',
+        }),
+      ],
+      [sample],
+      axis('g/L')
+    );
+
+    expect(overlay.pointsByMetric.size).toBe(0);
+    expect(overlay.excluded).toEqual([
+      { metricCode: 'od_600', reason: 'no_reported_unit', count: 1, unitSymbols: [] },
+    ]);
+  });
+
   it('excludes a result the backend could not convert, and counts it by metric and unit', () => {
     const overlay = assayPointsByMetric(
       [

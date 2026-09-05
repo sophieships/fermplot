@@ -44,7 +44,10 @@ export function sharedXDomain(data: RunDataResponse): [number, number] | null {
 }
 
 /** Why assay results are kept off their metric's axis. */
-export type AssayExclusionReason = 'unconvertible' | 'axis_unit_mismatch';
+export type AssayExclusionReason =
+  | 'unconvertible'
+  | 'axis_unit_mismatch'
+  | 'no_reported_unit';
 
 /** One metric's assay results kept off the overlay for one unit reason. */
 export interface AssayOverlayExclusion {
@@ -67,19 +70,24 @@ export interface MetricAxisUnit {
   unit: string | null;
 }
 
-// Symbols are compared, never converted: #637 forbids converting in the client, and an analyte
-// with no canonical unit gives the backend nothing to convert through, so a `1000 mg/L` result
-// has to stay off a `g/L` axis rather than be drawn there as 1000. A metric absent from
+// Symbols are compared, never converted: #637 forbids converting in the client, so a point
+// is drawn only on an axis that states the unit the point is in — a `1000 mg/L` result has
+// to stay off a `g/L` axis rather than be drawn there as 1000, and a canonical value has to
+// stay off an axis the curve labels with another unit. A metric absent from
 // `axisUnitByMetric` has no panel and so no axis to disagree with.
 function exclusionReason(
   result: AssayResultRead,
   axisUnitByMetric: ReadonlyMap<string, string | null>
 ): AssayExclusionReason | null {
   if (result.canonical_status === 'unconvertible') return 'unconvertible';
-  if (result.canonical_status !== 'no_canonical_unit') return null;
   const axisUnit = axisUnitByMetric.get(result.metric_code);
   if (axisUnit === undefined) return null;
-  return axisUnit === formatUnitSymbol(result.unit_symbol) ? null : 'axis_unit_mismatch';
+  const plottedUnit =
+    result.canonical_status === 'converted'
+      ? formatUnitSymbol(result.canonical_unit_symbol)
+      : formatUnitSymbol(result.unit_symbol);
+  if (plottedUnit === axisUnit) return null;
+  return plottedUnit === null ? 'no_reported_unit' : 'axis_unit_mismatch';
 }
 
 /**
