@@ -593,7 +593,13 @@ def test_assay_upload_partial_failure_is_atomic(
 ):
     from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
-    from app.models.domain import AssayResult, DataSource, IngestionJob, Sample
+    from app.models.domain import (
+        AssayResult,
+        DataSource,
+        IngestionJob,
+        Sample,
+        UploadedFile,
+    )
 
     api_key = "test-assay-atomic-key"
     _set_api_key(monkeypatch, api_key)
@@ -620,8 +626,10 @@ def test_assay_upload_partial_failure_is_atomic(
     )
     assert detail.status_code == 200, detail.text
     assert detail.json()["status"] == "dead_letter"
+    assert detail.json()["error_code"] == "unknown_analyte"
+    assert detail.json()["current_step"] == "assay_ingest"
     assert detail.json()["safe_error_message"] == (
-        "Ingestion could not be completed. Retry later or contact an administrator."
+        "A row names an analyte that is not in the metric catalog."
     )
 
     with SessionLocal() as db:
@@ -639,3 +647,89 @@ def test_assay_upload_partial_failure_is_atomic(
         assert job.failure_kind == "permanent"
         assert db.get(Run, run_id).data_revision == 0
         assert "unknown analyte" in (job.error_message or "")
+        assert job.error_detail["code"] == "unknown_analyte"
+        assert job.error_detail["step"] == "assay_ingest"
+        uploaded_file = db.get(UploadedFile, data_source.uploaded_file_id)
+        assert uploaded_file is not None
+        assert uploaded_file.status == "failed"
+
+
+@pytest.mark.integration
+def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    """#661: the unit catalog, not a new upload, is what makes this generation ingest."""
+    import inspect
+    from types import SimpleNamespace
+
+    from app.api.endpoints import ingestion as ingestion_endpoint
+    from app.api.endpoints import upload as upload_endpoint
+    from app.db.database import SessionLocal
+    from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+    from app.models.domain import AssayResult, DataSource, Unit, UnitAlias, UploadedFile
+    from app.schemas.auth import Principal, WorkspaceAccess
+
+    api_key = "test-assay-catalog-retry-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    run_id = _create_run("assay-catalog-retry-run")
+    csv_content = (
+        "sample_code,sample_time_hours,analyte,value,unit\n"
+        "S-1,8,glucose,4.2,gramsPerLitre\n"
+    )
+    response = _post_assay_upload(
+        client, api_key, "assay-catalog-retry.csv", csv_content, run_id
+    )
+    assert response.status_code == 202, response.text
+    job_id = response.json()["job_id"]
+
+    with SessionLocal() as db:
+        with pytest.raises(AssayRowResolutionError, match="unknown unit"):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": api_key}).json()
+    assert detail["status"] == "dead_letter"
+    assert detail["error_code"] == "unknown_unit"
+    assert detail["current_step"] == "assay_ingest"
+    with SessionLocal() as db:
+        data_source = db.query(DataSource).filter(DataSource.run_id == run_id).one()
+        uploaded_file = db.get(UploadedFile, data_source.uploaded_file_id)
+        assert uploaded_file.status == "failed"
+        gram_per_litre = db.query(Unit).filter(Unit.symbol == "g/L").one()
+        db.add(UnitAlias(unit_id=gram_per_litre.id, alias="gramsPerLitre"))
+        db.commit()
+
+    workspace = WorkspaceAccess(
+        id=LEGACY_QUARANTINE_ID,
+        slug="legacy-quarantine",
+        name="Legacy quarantine",
+        role="technician",
+    )
+    technician = Principal(
+        id=uuid4(),
+        display_name="catalog technician",
+        principal_type="user",
+        roles=["technician"],
+        workspaces=[workspace],
+        active_workspace=workspace,
+    )
+    with SessionLocal() as db:
+        accepted = inspect.unwrap(ingestion_endpoint.retry_ingestion_job)(
+            request=SimpleNamespace(),
+            job_id=job_id,
+            principal=technician,
+            db=db,
+        )
+    assert accepted.status == "pending"
+
+    with SessionLocal() as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": api_key}).json()
+    assert detail["status"] == "completed"
+    with SessionLocal() as db:
+        assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 1
+        data_source = db.query(DataSource).filter(DataSource.run_id == run_id).one()
+        assert db.get(UploadedFile, data_source.uploaded_file_id).status == "completed"

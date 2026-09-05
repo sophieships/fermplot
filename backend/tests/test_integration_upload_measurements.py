@@ -306,6 +306,9 @@ def test_upload_pipeline_failure_preserves_durable_file(
         assert job.job_attempt == 1
         assert job.last_error_type == "RuntimeError"
         assert job.last_error_message == "pipeline exploded"
+        # Never `processing`: a failed attempt that leaves it there shows the
+        # uploader a job that never ends (#650).
+        assert uploaded_file.status == "failed"
 
 
 @pytest.mark.integration
@@ -678,3 +681,43 @@ def test_upload_multiple_files_to_existing_run_create_separate_data_sources(
 
     with SessionLocal() as db:
         assert db.query(DataSource).filter(DataSource.run_id == run_id).count() == 2
+
+
+@pytest.mark.integration
+def test_malformed_upload_dead_letters_with_its_code_and_a_failed_upload(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    """#650/#661: a deterministic parse refusal names itself and is never auto-retried."""
+    api_key = "test-malformed-upload-key"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    tmp_path.mkdir(exist_ok=True)
+
+    response = _post_upload(
+        client,
+        api_key,
+        "duplicate-instant.csv",
+        "Timestamp,OD 600\n2025-01-15T08:00:00Z,0.10\n2025-01-15T08:00:00Z,0.25\n",
+    )
+    assert response.status_code == 202, response.text
+    payload = response.json()
+
+    with SessionLocal() as db:
+        with pytest.raises(Exception, match="two values at"):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+    detail = _job_detail(client, api_key, payload["job_id"])
+    assert detail["status"] == "dead_letter"
+    assert detail["failure_kind"] == "permanent"
+    assert detail["error_code"] == "duplicate_timestamp"
+    assert detail["current_step"] == "parse"
+    assert detail["job_attempt"] == 1
+
+    with SessionLocal() as db:
+        uploaded_file = db.get(UploadedFile, payload["file_id"])
+        assert uploaded_file.status == "failed"
+        assert uploaded_file.upload_metadata["ingestion_error_code"] == "duplicate_timestamp"
+        # Permanent: nothing returned it to the queue for a second attempt.
+        job = db.get(IngestionJob, payload["job_id"])
+        assert job.terminal_failure is True
+        assert job.lease_owner is None
