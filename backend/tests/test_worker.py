@@ -345,7 +345,7 @@ def test_live_worker_heartbeats_through_an_independent_session():
     worker.claim_next()
     initial_commits = db.commits
 
-    assert worker.heartbeat(job.id) is True
+    assert worker.heartbeat(job.id, job.lease_token) is True
     assert job.heartbeat_at == now
     assert job.lease_expires_at == now + timedelta(seconds=30)
     assert db.commits == initial_commits + 1

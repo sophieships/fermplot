@@ -8,12 +8,14 @@ from typing import Callable
 from uuid import UUID
 
 from sqlalchemy import text, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from app.models.domain import IngestionJob
 
-# A lease write that cannot finish in seconds has already lost the race it was
-# renewing, and the heartbeat thread must not outlive the attempt it serves.
+# Seconds, not the worker engine's half hour: a fenced write that waits longer than
+# this outlives the lease it is renewing, and the row it would then write is one
+# another attempt already owns.
 LEASE_WRITE_STATEMENT_TIMEOUT_MS = 5_000
 LEASE_WRITE_LOCK_TIMEOUT_MS = 2_000
 
@@ -28,16 +30,13 @@ class AttemptLease:
 
     job_id: UUID
     owner: str
-    token: UUID | None
+    token: UUID
 
 
 def bound_lease_session(db: Session) -> None:
-    """Bound a lease write to the attempt's own lifetime."""
-    execute = getattr(db, "execute", None)
-    if not callable(execute):
-        return
-    execute(text(f"SET LOCAL statement_timeout = {LEASE_WRITE_STATEMENT_TIMEOUT_MS}"))
-    execute(text(f"SET LOCAL lock_timeout = {LEASE_WRITE_LOCK_TIMEOUT_MS}"))
+    """Apply the lease-write statement and lock timeouts to one session."""
+    db.execute(text(f"SET LOCAL statement_timeout = {LEASE_WRITE_STATEMENT_TIMEOUT_MS}"))
+    db.execute(text(f"SET LOCAL lock_timeout = {LEASE_WRITE_LOCK_TIMEOUT_MS}"))
 
 
 def fenced_job_update(
@@ -46,12 +45,16 @@ def fenced_job_update(
     values: dict[str, object],
     *,
     unexpired_at: datetime | None = None,
-):
+) -> CursorResult:
     """Update the leased job row only while this attempt still owns it.
 
-    ``unexpired_at`` additionally requires the lease to be live at that time.
-    Publication requires it; recording a failure does not, because an expired
-    lease nobody has reclaimed is still this attempt's to close out.
+    ``unexpired_at`` also requires the lease to be live at that time. Publication
+    passes it; recording a failure does not, because an expired lease no other
+    worker has reclaimed is still this attempt's to close out.
+
+    Returns:
+        The statement result, whose ``rowcount`` is 1 when the fence matched and
+        0 when it did not.
     """
     predicates = [
         IngestionJob.id == lease.job_id,
@@ -79,7 +82,7 @@ class AttemptProgress:
         self._now = now
 
     def record(self, job: IngestionJob) -> None:
-        """Commit the attempt's step and step details through a short-lived session.
+        """Commit the attempt's step, step details and start time.
 
         Raises:
             LeaseLostError: When the fence matches no row, so this attempt no

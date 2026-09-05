@@ -109,9 +109,8 @@ class IngestionPipeline:
     def _publish_progress(self, job: IngestionJob) -> None:
         """Commit the attempt's step state outside the scientific transaction.
 
-        A lease-fenced attempt does not write the job row from the scientific
-        transaction at all: that held the row's lock for the whole attempt and
-        blocked the heartbeat behind it (#639).
+        The pipeline never writes the job row from the scientific transaction for
+        a lease-fenced attempt; that row is the worker's to write (#639).
         """
         if self._progress is not None:
             self._progress.record(job)
@@ -402,9 +401,9 @@ class IngestionPipeline:
     ) -> None:
         """Finalise a job as completed, or failed when it produced no data."""
         failure = self._empty_ingestion_failure(job)
-        # Ahead of the status: both branches then run a query whose autoflush would
-        # otherwise write a terminal row with no completion time
-        # (chk_ingestion_jobs_terminal_completed_at).
+        # Before the status: chk_ingestion_jobs_terminal_completed_at rejects a
+        # terminal row with no completion time, and anything between here and the
+        # flush may autoflush one.
         job.completed_at = datetime.now(tz.utc)
         if failure is None:
             job.status = "completed"

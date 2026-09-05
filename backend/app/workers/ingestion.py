@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg import sql
 from sqlalchemy import text
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
@@ -62,8 +63,8 @@ LISTENER_MAX_BACKOFF_SECONDS = 60.0
 LISTENER_MAX_BACKOFF_EXPONENT = 16
 LISTENER_CONNECT_TIMEOUT_SECONDS = 10
 
-# Every mutable lifecycle column of one attempt. A fenced write replaces all of
-# them at once, so the in-memory attempt state is the whole truth about the row.
+# One fenced write replaces all of these at once, so a column left out here is a
+# column a queue attempt can never change.
 _ATTEMPT_COLUMNS = (
     "status",
     "current_step",
@@ -528,12 +529,14 @@ class IngestionWorker:
         self._worker_id = worker_id or f"ingestion-worker:{uuid4()}"
         self._lease_seconds = lease_seconds
         self._now = now or (lambda: datetime.now(timezone.utc))
-        if heartbeat_session_factory is not None:
-            self._heartbeat_session_factory = heartbeat_session_factory
-        elif hasattr(db, "get_bind"):
-            self._heartbeat_session_factory = sessionmaker(bind=db.get_bind())
-        else:
-            self._heartbeat_session_factory = None
+        self._heartbeat_session_factory = heartbeat_session_factory
+        if self._heartbeat_session_factory is None:
+            bind = db.get_bind() if hasattr(db, "get_bind") else None
+            # An Engine only: a factory derived from a Connection would share this
+            # session's transaction, so a progress commit would end the scientific
+            # one mid-attempt.
+            if isinstance(bind, Engine):
+                self._heartbeat_session_factory = sessionmaker(bind=bind)
 
     def claim_next(self) -> IngestionJob | None:
         """Commit a lease for the oldest eligible job and return it."""
@@ -577,8 +580,14 @@ class IngestionWorker:
         job.last_error_message = None
         self._db.flush()
 
-    def heartbeat(self, job_id: UUID, lease_token: UUID | None = None) -> bool:
-        """Renew this worker's lease in an independently committed session."""
+    def heartbeat(self, job_id: UUID, lease_token: UUID) -> bool:
+        """Renew this worker's lease in an independently committed session.
+
+        Returns:
+            Whether the fence matched, so this attempt still owns the job. A
+            missing token would render as ``lease_token IS NULL`` and match no
+            leased row, which is why it is required rather than defaulted.
+        """
         if self._heartbeat_session_factory is None:
             raise RuntimeError("A separate heartbeat session is unavailable")
         now = self._now()
@@ -658,7 +667,17 @@ class IngestionWorker:
         actor: str | None = None,
         ctx: AuditContext | None = None,
     ) -> IngestionJob | CurationAction | None:
-        """Claim and execute one pending job, returning the job if one existed."""
+        """Claim and execute one pending job, returning the job if one existed.
+
+        The returned job is detached from this session: it carries the state the
+        attempt published, and re-reading the row is the only way to see what a
+        later attempt did with it.
+
+        Raises:
+            LeaseLostError: When another worker took the job before this attempt
+                could write its result, so nothing this attempt produced is
+                committed.
+        """
         job = self.claim_next()
         if job is None:
             return None
@@ -667,12 +686,11 @@ class IngestionWorker:
             owner=self._worker_id,
             token=job.lease_token,
         )
-        # Detached: the attempt keeps its lifecycle state in memory and writes the
-        # row only through fenced statements, so the scientific transaction never
-        # holds the job row's lock (#639).
-        expunge = getattr(self._db, "expunge", None)
-        if callable(expunge):
-            expunge(job)
+        # Detached: the pipeline's step writes then stay in memory, so the only
+        # job-row lock the scientific transaction takes is the lineage triggers'
+        # FOR KEY SHARE, which a heartbeat's plain UPDATE does not conflict with
+        # (#639).
+        self._db.expunge(job)
         with self._lease_heartbeat(lease):
             return self.run_job(
                 job,
@@ -756,6 +774,12 @@ class IngestionWorker:
         finally:
             stopped.set()
             heartbeat_thread.join(timeout=interval + 1)
+            if heartbeat_thread.is_alive():
+                logger.error(
+                    "Ingestion heartbeat for job %s outlived its attempt and is "
+                    "still holding a database session",
+                    lease.job_id,
+                )
 
     def run_until_stopped(
         self,
@@ -781,6 +805,9 @@ class IngestionWorker:
                     self.reap_expired_leases()
                     if self.run_once(actor=actor) is None:
                         wakeup.wait()
+                except LeaseLostError as exc:
+                    logger.warning("Ingestion worker lost its attempt: %s", exc)
+                    self._rollback()
                 except Exception:
                     # Log before rolling back: a rollback on a dead connection raises
                     # and would replace the failure it was meant to report.
@@ -1252,7 +1279,19 @@ class IngestionWorker:
             # rollback that discards the scientific rows.
             job.job_attempt = attempt
             self._record_failure(job, exc)
-            self._write_attempt_state(self._db, job, lease)
+            try:
+                self._write_attempt_state(self._db, job, lease)
+            except LeaseLostError:
+                # Without this the successor's fence is the only thing logged and
+                # the failure it replaced is never reported anywhere.
+                logger.error(
+                    "Ingestion job %s was reclaimed before this attempt could record "
+                    "%s: %s",
+                    job_id,
+                    type(exc).__name__,
+                    exc,
+                )
+                raise
             self._commit()
             return
         persistent_job = get(IngestionJob, job_id)
