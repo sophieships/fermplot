@@ -2258,6 +2258,10 @@ class SampleImport(Base):
     """
 
     __tablename__ = "sample_imports"
+    __table_args__ = (
+        Index("idx_sample_imports_ingestion_job_id", "ingestion_job_id"),
+        Index("idx_sample_imports_data_source_id", "data_source_id"),
+    )
 
     sample_id = Column(
         UUID(as_uuid=True), ForeignKey("samples.id", ondelete="CASCADE"), primary_key=True

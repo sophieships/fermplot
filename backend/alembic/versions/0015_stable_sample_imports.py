@@ -26,6 +26,8 @@ def upgrade() -> None:
         sa.Column("data_source_id", postgresql.UUID(as_uuid=True),
                   sa.ForeignKey("data_sources.id", ondelete="CASCADE"), nullable=False),
     )
+    op.create_index("idx_sample_imports_ingestion_job_id", "sample_imports", ["ingestion_job_id"])
+    op.create_index("idx_sample_imports_data_source_id", "sample_imports", ["data_source_id"])
     op.execute("""
         INSERT INTO sample_imports (sample_id, ingestion_job_id, data_source_id)
         SELECT samples.id, samples.ingestion_job_id, ingestion_jobs.data_source_id

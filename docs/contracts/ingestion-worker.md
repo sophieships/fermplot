@@ -618,9 +618,15 @@ Ingestion serializes sample resolution on the run, fills compatible absent metad
 with an audit event, and rejects conflicting name, time, timestamp, or phase with
 `assay_sample_metadata_conflict`, identifying the row and existing source IDs.
 Manual sample metadata is identified as manual when no import source exists.
+Equal absolute sample instants remain the same physical sample after a supported
+run rebase. Reprocessing preserves its stored rebased elapsed hours instead of
+comparing or restoring the retained file's old relative coordinates. Different
+absolute instants and conflicts in the remaining physical metadata still fail.
 
 Generation reset and canonical replacement delete generation-owned assay results
-and import associations, never physical samples. A failed attempt leaves the prior
+and import associations, never physical samples. Replacement also removes legacy
+source-owned assay results with no generation ID; source-less manual results are
+retained. A failed attempt leaves the prior
 generation, sample metadata, manual results and other sources unchanged. Successful
 replacement uses current catalog unit conversion, supersedes prior source jobs and
 publishes exactly one run revision in the worker's scientific transaction.

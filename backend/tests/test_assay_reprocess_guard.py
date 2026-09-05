@@ -24,7 +24,7 @@ def _api_key(monkeypatch, api_key: str) -> dict[str, str]:
     return {"X-Api-Key": api_key}
 
 
-def _ingest_assay_upload(client, headers, monkeypatch, tmp_path, run_name: str):
+def _ingest_assay_upload(client, headers, monkeypatch, tmp_path, run_name: str, csv=ASSAY_CSV):
     """Upload and ingest one assay file, returning its run and data source ids."""
     from app.db.database import SessionLocal
     from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
@@ -45,7 +45,7 @@ def _ingest_assay_upload(client, headers, monkeypatch, tmp_path, run_name: str):
     response = client.post(
         "/api/upload",
         data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay"},
-        files={"file": ("assay.csv", io.BytesIO(ASSAY_CSV.encode()), "text/csv")},
+        files={"file": ("assay.csv", io.BytesIO(csv.encode()), "text/csv")},
         headers=headers,
     )
     assert response.status_code == 202, response.text
@@ -57,8 +57,9 @@ def _ingest_assay_upload(client, headers, monkeypatch, tmp_path, run_name: str):
 
 @pytest.mark.integration
 @pytest.mark.parametrize("forced", [False, True])
+@pytest.mark.parametrize("legacy", [False, True])
 def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
-    requires_postgres, client, monkeypatch, tmp_path, forced
+    requires_postgres, client, monkeypatch, tmp_path, forced, legacy
 ):
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, MeasurementType, Sample, SampleImport, Unit
@@ -72,6 +73,10 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
         revision = db.get(Run, run_id).data_revision
         metric = db.query(MeasurementType).filter(MeasurementType.code == "glucose").one()
         metric.default_unit_id = db.query(Unit).filter(Unit.symbol == "g/L").one().id
+        if legacy:
+            db.query(AssayResult).filter(AssayResult.data_source_id == source_id).update(
+                {"ingestion_job_id": None}, synchronize_session=False
+            )
         db.commit()
     if forced:
         response = client.post(
@@ -111,8 +116,8 @@ def test_second_source_reuses_physical_sample_or_reports_metadata_conflict(
     )
     with SessionLocal() as db:
         original = db.query(Sample).filter(Sample.run_id == run_id, Sample.sample_code == "S-1").one().id
-    csv = "sample_code,sample_time_hours,analyte,value,unit\n" + (
-        f"S-1,{9 if conflict else 8},do,2,%\n"
+    csv = "sample_code,sample_time_hours,sample_name,analyte,value,unit\n" + (
+        f"S-1,{9 if conflict else 8},Reconciled,do,2,%\n"
     )
     response = client.post(
         "/api/upload", headers=headers,
@@ -131,6 +136,7 @@ def test_second_source_reuses_physical_sample_or_reports_metadata_conflict(
             worker.run_once()
     with SessionLocal() as db:
         assert db.query(Sample).filter(Sample.run_id == run_id).count() == 2
+        assert db.get(Sample, original).sample_name == (None if conflict else "Reconciled")
         assert db.query(AssayResult).filter(AssayResult.sample_id == original).count() == (1 if conflict else 2)
         job = db.get(IngestionJob, response.json()["job_id"])
         assert job.status == ("dead_letter" if conflict else "completed")
@@ -242,3 +248,54 @@ def test_reprocessing_preserves_manual_results(
         assert db.get(AssayResult, manual_id).value_numeric == 99
         assert db.get(AssayResult, manual_id).sample_id == sample_id
         assert db.get(Sample, sample_id) is not None
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("same_instant", [True, False])
+def test_rebase_preserves_sample_coordinates_on_reprocess(
+    requires_postgres, client, monkeypatch, tmp_path, same_instant
+):
+    from app.db.database import SessionLocal
+    from app.models.domain import AssayResult, Sample
+    from app.services.ingestion_pipeline import AssayRowResolutionError
+
+    headers = _api_key(monkeypatch, "assay-rebase-key")
+    header = "sample_code,sample_time_hours,sample_timestamp,analyte,value,unit\n"
+    original_csv = header + "S-1,8,2025-01-01T08:00:00Z,glucose,4.2,g/L\n"
+    run_id, source_id, _ = _ingest_assay_upload(
+        client, headers, monkeypatch, tmp_path, "rebase", csv=original_csv
+    )
+    response = client.patch(
+        f"/api/runs/{run_id}", headers=headers,
+        json={"origin_ts_utc": "2024-12-31T23:00:00Z"},
+    )
+    assert response.status_code == 200, response.text
+    with SessionLocal() as db:
+        sample = db.query(Sample).filter(Sample.run_id == run_id).one()
+        sample_id, timestamp = sample.id, sample.sample_ts_utc
+        assert sample.sample_time_hours == 9
+        revision = db.get(Run, run_id).data_revision
+    if same_instant:
+        response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=headers)
+    else:
+        csv = header + "S-1,9,2025-01-01T09:00:00Z,glucose,4.2,g/L\n"
+        response = client.post(
+            "/api/upload", headers=headers,
+            data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay"},
+            files={"file": ("different-instant.csv", io.BytesIO(csv.encode()), "text/csv")},
+        )
+    assert response.status_code == 202, response.text
+    with SessionLocal() as db:
+        worker = IngestionWorker(db, heartbeat_session_factory=None)
+        if same_instant:
+            worker.run_once()
+        else:
+            with pytest.raises(AssayRowResolutionError) as error:
+                worker.run_once()
+            assert error.value.context["field"] == "sample_ts_utc"
+    with SessionLocal() as db:
+        sample = db.get(Sample, sample_id)
+        assert sample.sample_time_hours == 9
+        assert sample.sample_ts_utc == timestamp
+        assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 1
+        assert db.get(Run, run_id).data_revision == revision + int(same_instant)

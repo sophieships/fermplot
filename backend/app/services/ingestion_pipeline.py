@@ -1651,6 +1651,15 @@ class IngestionPipeline:
             existing = getattr(sample, field)
             if incoming is None:
                 continue
+            # A supported run rebase changes elapsed hours, not the physical instant;
+            # replaying retained source hours must not undo that rebase (#644).
+            if (
+                field == "sample_time_hours"
+                and existing is not None
+                and metadata.sample_ts_utc is not None
+                and sample.sample_ts_utc == metadata.sample_ts_utc
+            ):
+                continue
             if existing is not None and existing != incoming:
                 sources = [str(value) for value, in self._db.query(
                     SampleImport.data_source_id
@@ -1911,7 +1920,7 @@ class IngestionPipeline:
         """Replace older source generations only after the new one is complete."""
         self._db.query(AssayResult).filter(
             AssayResult.data_source_id == data_source.id,
-            AssayResult.ingestion_job_id != job.id,
+            AssayResult.ingestion_job_id.is_distinct_from(job.id),
         ).delete(synchronize_session=False)
         self._db.query(SampleImport).filter(
             SampleImport.data_source_id == data_source.id,
