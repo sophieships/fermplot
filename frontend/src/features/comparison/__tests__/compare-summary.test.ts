@@ -167,8 +167,8 @@ describe('cohortPanelCsv', () => {
     const rows = cohortPanelCsv(TITER_PANEL, 'inoculation').split('\n');
 
     expect(rows[0]).toBe(
-      't_hours_from_inoculation,"run_a, first (g/L)","run_a, first (g/L) quality",' +
-        'run_b (g/L),run_b (g/L) quality'
+      't_hours_from_inoculation,"run_a, first (g/L)","run_a, first — quality",' +
+        'run_b (g/L),run_b — quality'
     );
     expect(rows[1]).toBe('0,1,good,3,good');
   });
@@ -271,9 +271,9 @@ describe('cohortBundleCsv', () => {
   it('heads every column with the metric, its unit and the run', () => {
     expect(cohortBundleCsv([TITER_PANEL, ACIDITY_PANEL], 'inoculation').split('\n')[0]).toBe(
       't_hours_from_inoculation,"Titer (g/L) — run_a, first",' +
-        '"Titer (g/L) — run_a, first quality",Titer (g/L) — run_b,' +
-        'Titer (g/L) — run_b quality,"Acidity — run_a, first",' +
-        '"Acidity — run_a, first quality"'
+        '"Titer — run_a, first — quality",Titer (g/L) — run_b,' +
+        'Titer — run_b — quality,"Acidity — run_a, first",' +
+        '"Acidity — run_a, first — quality"'
     );
   });
 

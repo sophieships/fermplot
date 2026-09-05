@@ -31,6 +31,8 @@ function csvTimeColumn(alignment: CompareAlignment): CsvTimeColumn {
 
 interface CsvColumn {
   header: string;
+  /** Named without the unit: a quality is a label, and `run_a (g/L) quality` reads as one. */
+  qualityHeader: string;
   samples: readonly CohortSample[];
 }
 
@@ -64,7 +66,7 @@ function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
 
   const header = [
     time.header,
-    ...columns.flatMap((column) => [column.header, `${column.header} quality`]),
+    ...columns.flatMap((column) => [column.header, column.qualityHeader]),
   ];
   return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
 }
@@ -75,6 +77,7 @@ export function cohortPanelCsv(panel: CohortPanel, alignment: CompareAlignment):
     csvTimeColumn(alignment),
     panel.series.map((entry) => ({
       header: unit ? `${entry.runName} (${unit})` : entry.runName,
+      qualityHeader: `${entry.runName} — quality`,
       samples: entry.samples,
     }))
   );
@@ -90,6 +93,7 @@ export function cohortBundleCsv(
       const unit = formatUnitSymbol(panel.unit);
       return panel.series.map((entry) => ({
         header: `${panel.name}${unit ? ` (${unit})` : ''} — ${entry.runName}`,
+        qualityHeader: `${panel.name} — ${entry.runName} — quality`,
         samples: entry.samples,
       }));
     })
