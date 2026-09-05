@@ -270,7 +270,7 @@ describe('assay scatter overlay', () => {
 
     expect(series).toHaveLength(1);
     expect(series[0].name).toBe('pH (assay)');
-    expect(series[0].itemStyle.color).toBe(TEST_CHART_THEME.series[1]);
+    expect(series[0]).toMatchObject({ itemStyle: { color: TEST_CHART_THEME.series[1] } });
   });
 });
 

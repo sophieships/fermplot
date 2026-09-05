@@ -6,6 +6,7 @@ import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import {
+  FLAGGED_MARKER_SERIES_ID,
   type FlaggedMarkerSeries,
   type FlaggedPoint,
   flaggedPointSeries,
@@ -39,7 +40,18 @@ export interface RunAssayScatterSeries {
   emphasis: { focus: 'series' };
 }
 
-export type RunChartSeries = RunTimeSeriesSeries | RunAssayScatterSeries;
+export type RunChartSeries =
+  | RunTimeSeriesSeries
+  | RunAssayScatterSeries
+  | RunFlaggedScatterSeries;
+
+/** The assay overlay: one filled series per variable, plus a hollow one per flagged quality. */
+export type RunAssayChartSeries = RunAssayScatterSeries | RunFlaggedScatterSeries;
+
+/** A hollow quality marker annotates a curve rather than being one, so the legend omits it. */
+export function isFlaggedScatterSeries(entry: RunChartSeries): entry is RunFlaggedScatterSeries {
+  return 'id' in entry && entry.id.startsWith(FLAGGED_MARKER_SERIES_ID);
+}
 
 /** A hollow marker series; it is not a curve, so it stays out of the legend. */
 export type RunFlaggedScatterSeries = FlaggedMarkerSeries & { yAxisIndex: number };
@@ -66,39 +78,56 @@ export function hasRunTimeSeriesPoints(data: RunDataResponse): boolean {
   return data.variables.some((variable) => variable.times.length > 0);
 }
 
-/** Scatter series for assay results matching a plotted variable; other analytes stay in the assay table. */
+/**
+ * Scatter series for assay results matching a plotted variable; other analytes stay in the
+ * assay table. A non-good result gets the same hollow marker a flagged curve point does:
+ * drawn filled it is handed over as ordinary data (`docs/contracts/run-data.md`).
+ */
 export function buildRunAssayScatterSeries(
   data: RunDataResponse,
   theme: ChartTheme,
   layout: PlotLayout,
   overlay: RunAssayOverlay
-): RunAssayScatterSeries[] {
+): RunAssayChartSeries[] {
   const originMs = data.origin_ts_utc ? Date.parse(data.origin_ts_utc) : null;
   const sampleTimeById = sampleElapsedHours(overlay.samples, originMs);
 
   const hidden = new Set(layout.hidden);
-  const series: RunAssayScatterSeries[] = [];
+  const series: RunAssayChartSeries[] = [];
   data.variables.forEach((variable, i) => {
     if (hidden.has(variable.variable_name)) return;
-    const points: [number, number][] = [];
+    const good: [number, number][] = [];
+    const flagged: FlaggedPoint[] = [];
     for (const result of overlay.results) {
       if (result.metric_code !== variable.variable_name) continue;
       if (result.value_numeric == null) continue;
       const time = sampleTimeById.get(result.sample_id);
       if (time == null) continue;
-      points.push([time, result.value_numeric]);
+      if (result.quality === 'good') good.push([time, result.value_numeric]);
+      else flagged.push({ hours: time, value: result.value_numeric, quality: result.quality });
     }
-    if (points.length === 0) return;
-    points.sort((a, b) => a[0] - b[0]);
-    series.push({
-      name: `${variable.variable_display_name} (assay)`,
-      type: 'scatter',
-      data: points,
-      symbolSize: 10,
-      yAxisIndex: placementOf(layout, variable.variable_name).axisIndex,
-      itemStyle: { color: seriesColorFor(i, theme) },
-      emphasis: { focus: 'series' },
-    });
+    const name = `${variable.variable_display_name} (assay)`;
+    const color = seriesColorFor(i, theme);
+    const axisIndex = placementOf(layout, variable.variable_name).axisIndex;
+    good.sort((a, b) => a[0] - b[0]);
+    flagged.sort((a, b) => a.hours - b.hours);
+    if (good.length > 0) {
+      series.push({
+        name,
+        type: 'scatter',
+        data: good,
+        symbolSize: 10,
+        yAxisIndex: axisIndex,
+        itemStyle: { color },
+        emphasis: { focus: 'series' },
+      });
+    }
+    series.push(
+      ...flaggedPointSeries(name, flagged, color).map((entry) => ({
+        ...entry,
+        yAxisIndex: axisIndex,
+      }))
+    );
   });
 
   return series;

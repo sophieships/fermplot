@@ -20,6 +20,7 @@ import { axisLayout, axisTitle, drawnAxes, seriesColorFor } from './run-time-ser
 import {
   buildRunFlaggedScatterSeries,
   buildRunTimeSeriesSeries,
+  isFlaggedScatterSeries,
   type RunAssayOverlay,
 } from './run-time-series-options';
 
@@ -182,7 +183,10 @@ export function buildRunTimeSeriesOption(
       top: 0,
       textStyle: { color: theme.foreground },
       // Explicit so the event annotation series gets no legend entry; `selected` is untouched.
-      data: variableSeries.map((entry) => entry.name),
+      // The overlay's flagged assay markers are annotations too, and are filtered out here.
+      data: variableSeries
+        .filter((entry) => !isFlaggedScatterSeries(entry))
+        .map((entry) => entry.name),
     },
     // No saveAsImage: the data tab's Export menu replaces it (#466).
     toolbox: {

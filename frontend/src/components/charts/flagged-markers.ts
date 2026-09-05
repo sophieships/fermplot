@@ -21,7 +21,10 @@ export const FLAGGED_MARKER_SYMBOLS = [
   { quality: 'bad', symbol: 'diamond', label: 'invalidated' },
 ] as const satisfies readonly { quality: Quality; symbol: string; label: string }[];
 
-export type FlaggedMarkerSeries = ScatterSeriesOption & { name: string };
+/** Series id prefix: the legend is built by exclusion, and a marker is not a curve. */
+export const FLAGGED_MARKER_SERIES_ID = '__fermplot_flagged__';
+
+export type FlaggedMarkerSeries = ScatterSeriesOption & { id: string; name: string };
 
 function flaggedMarkers(
   name: string,
@@ -30,6 +33,7 @@ function flaggedMarkers(
   symbol: string
 ): FlaggedMarkerSeries {
   return {
+    id: `${FLAGGED_MARKER_SERIES_ID}${name}`,
     name,
     type: 'scatter',
     data: data.map((point) => [point[0], point[1]]),
