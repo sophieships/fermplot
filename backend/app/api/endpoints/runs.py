@@ -2104,12 +2104,14 @@ def get_run_data(
                 "unit": row.unit,
                 "times": [],
                 "values": [],
+                "qualities": [],
                 "median_interval_hours": row.median_interval_hours,
                 "gap_after": [],
                 "original_point_count": row.original_point_count,
             }
         variables_dict[var_name]["times"].append(row.time_hours)
         variables_dict[var_name]["values"].append(row.value_numeric)
+        variables_dict[var_name]["qualities"].append(row.quality)
         variables_dict[var_name]["gap_after"].append(row.gap_after)
 
     variables: list[RunDataVariable] = []
@@ -2123,6 +2125,7 @@ def get_run_data(
                 unit=v["unit"],
                 times=v["times"],
                 values=v["values"],
+                qualities=v["qualities"],
                 median_interval_hours=v["median_interval_hours"],
                 gap_after=v["gap_after"],
                 original_point_count=v["original_point_count"],
@@ -2150,6 +2153,7 @@ def get_run_data(
             origin_kind=run.origin_kind,
             unified_time=unified_time,
             variables=variables,
+            quality_filter=list(allowed_qualities),
             metadata=run.run_metadata,
             downsampled=downsampled,
             downsample_method="minmax" if downsampled else None,

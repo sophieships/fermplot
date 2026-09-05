@@ -654,6 +654,10 @@
         "metadata": null,
         "origin_kind": null,
         "origin_ts_utc": null,
+        "quality_filter": [
+          "good",
+          "suspect"
+        ],
         "run_id": "68600000-0000-4000-8000-000000000002",
         "run_name": "Value fidelity relative",
         "unified_time": [
@@ -674,6 +678,13 @@
             ],
             "median_interval_hours": 0.75,
             "original_point_count": 5,
+            "qualities": [
+              "good",
+              "suspect",
+              "suspect",
+              "good",
+              "good"
+            ],
             "times": [
               0.0,
               0.5,
@@ -703,6 +714,13 @@
             ],
             "median_interval_hours": 0.75,
             "original_point_count": 5,
+            "qualities": [
+              "good",
+              "suspect",
+              "suspect",
+              "good",
+              "good"
+            ],
             "times": [
               0.0,
               0.5,
@@ -732,6 +750,13 @@
             ],
             "median_interval_hours": 0.75,
             "original_point_count": 5,
+            "qualities": [
+              "good",
+              "suspect",
+              "suspect",
+              "good",
+              "good"
+            ],
             "times": [
               0.0,
               0.5,
@@ -1375,6 +1400,10 @@
         "metadata": null,
         "origin_kind": "derived",
         "origin_ts_utc": "2025-11-02T07:15:00Z",
+        "quality_filter": [
+          "good",
+          "suspect"
+        ],
         "run_id": "68600000-0000-4000-8000-000000000001",
         "run_name": "Value fidelity timestamped",
         "unified_time": [
@@ -1396,6 +1425,10 @@
             ],
             "median_interval_hours": 1.75,
             "original_point_count": 2,
+            "qualities": [
+              "good",
+              "good"
+            ],
             "times": [
               0.5,
               2.25
@@ -1418,6 +1451,12 @@
             ],
             "median_interval_hours": 0.75,
             "original_point_count": 4,
+            "qualities": [
+              "good",
+              "good",
+              "good",
+              "good"
+            ],
             "times": [
               0.25,
               0.5,
@@ -1444,6 +1483,12 @@
             ],
             "median_interval_hours": 1.0,
             "original_point_count": 4,
+            "qualities": [
+              "good",
+              "good",
+              "good",
+              "good"
+            ],
             "times": [
               0.0,
               3.0,
@@ -1470,6 +1515,12 @@
             ],
             "median_interval_hours": 0.75,
             "original_point_count": 4,
+            "qualities": [
+              "good",
+              "good",
+              "good",
+              "good"
+            ],
             "times": [
               0.25,
               0.5,
