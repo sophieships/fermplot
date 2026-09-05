@@ -470,6 +470,51 @@ class TestRunSchemas:
         assert request.phase_filter == "production"
         assert request.requested_unit == "g/L"
 
+    def test_run_comparison_request_rejects_an_empty_quality_list(self):
+        with pytest.raises(ValidationError, match="quality must include at least one value"):
+            RunComparisonRequest(run_ids=[RUN_A_ID], quality=[])
+
+    def test_run_data_variable_rejects_qualities_not_paired_with_times(self):
+        with pytest.raises(ValidationError, match="times and qualities"):
+            _run_data_variable(
+                variable_name="OD600",
+                variable_display_name="OD600",
+                times=[0.0, 1.0],
+                values=[0.1, 0.5],
+                qualities=["good"],
+                original_point_count=2,
+            )
+
+    def test_run_data_response_rejects_an_empty_quality_filter(self):
+        with pytest.raises(ValidationError, match="quality_filter must name at least one"):
+            _run_data_response(
+                run_id=str(uuid4()),
+                run_name="Test Run",
+                data_revision=0,
+                unified_time=[],
+                variables=[],
+                quality_filter=[],
+            )
+
+    def test_run_data_response_rejects_a_quality_the_filter_excludes(self):
+        with pytest.raises(ValidationError, match="OD600 carries qualities outside"):
+            _run_data_response(
+                run_id=str(uuid4()),
+                run_name="Test Run",
+                data_revision=0,
+                unified_time=[0.0],
+                variables=[
+                    _run_data_variable(
+                        variable_name="OD600",
+                        variable_display_name="OD600",
+                        times=[0.0],
+                        values=[0.1],
+                        qualities=["bad"],
+                        original_point_count=1,
+                    )
+                ],
+            )
+
     def test_run_comparison_request_deduplicates_ids(
         self,
         monkeypatch: pytest.MonkeyPatch,

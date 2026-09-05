@@ -332,7 +332,10 @@ class RunComparisonRequest(BaseModel):
     ) -> Optional[list[MeasurementQuality]]:
         if value is None:
             return None
-        return list(dict.fromkeys(value))
+        normalized = list(dict.fromkeys(value))
+        if not normalized:
+            raise ValueError("quality must include at least one value when provided")
+        return normalized
 
 
 class RunDataVariable(BaseModel):
