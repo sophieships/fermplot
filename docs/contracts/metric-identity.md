@@ -232,10 +232,13 @@ unset together.
 The assay read APIs return both, plus `canonical_status`, which separates the two
 reasons a canonical value can be missing: `no_canonical_unit` when the analyte
 defines none, and `unconvertible` when one was expected and could not be produced.
-Only the second is a defect, and only the second is excluded from the chart overlay
-and counted in a visible note. An analyte with no canonical unit expected no
-conversion, so its results are overlaid at the value and unit they reported. No
-conversion happens in the frontend.
+The second is a defect, and its results are excluded from the chart overlay and
+counted in a visible note. An analyte with no canonical unit expected no
+conversion, so its results are overlaid at the value and unit they reported, but
+only on a panel whose axis states that same unit symbol; on any other panel the
+result is excluded and counted under its own reason, because drawing a reported
+`1000 mg/L` on a `g/L` axis is the defect `#637` names. That is a comparison of
+unit symbols, not a conversion: no conversion happens in the frontend.
 
 The built-in metric catalog sets no `default_unit_id`, so until a platform
 administrator gives an analyte a canonical unit, its assay results are
