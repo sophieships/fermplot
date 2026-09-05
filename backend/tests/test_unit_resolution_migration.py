@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -25,6 +26,13 @@ MILLIGRAMS_PER_LITER = "68900000-0000-4000-8000-0000000000c1"
 RPM = "28524364-574b-4faf-8590-967bcca79077"
 GLUCOSE = "68900000-0000-4000-8000-0000000000d1"
 UNITLESS_METRIC = "68900000-0000-4000-8000-0000000000d2"
+MAPPING_RESOLVED = "68900000-0000-4000-8000-0000000000e1"
+MAPPING_DEFAULT = "68900000-0000-4000-8000-0000000000e2"
+MAPPING_SUBSTITUTED = "68900000-0000-4000-8000-0000000000e3"
+RAW_RESOLVED = "68900000-0000-4000-8000-0000000000f1"
+RAW_DEFAULT = "68900000-0000-4000-8000-0000000000f2"
+RAW_SUBSTITUTED = "68900000-0000-4000-8000-0000000000f3"
+RAW_ORPHAN = "68900000-0000-4000-8000-0000000000f4"
 
 _SEED_SQL = f"""
 INSERT INTO units (id, symbol, name, unit_type, base_unit_id,
@@ -44,14 +52,42 @@ INSERT INTO samples (id, run_id, sample_code, time_source)
 VALUES ('{SAMPLE}', '{RUN}', 'S-1', 'manual');
 
 INSERT INTO metric_mappings
-    (data_source_id, column_name, measurement_type_id, unit_id, resolution_method, confidence)
+    (id, data_source_id, column_name, measurement_type_id, unit_id, resolution_method,
+     confidence)
 VALUES
-    ('{SOURCE}', 'Glucose (g/L)', '{GLUCOSE}', '{GRAMS_PER_LITER}', 'exact', 100),
-    ('{SOURCE}', 'Glucose', '{GLUCOSE}', '{GRAMS_PER_LITER}', 'exact', 100),
-    ('{SOURCE}', 'OD 600', '{UNITLESS_METRIC}', NULL, 'exact', 100),
-    ('{SOURCE}', 'Glucose (grams/L)', '{GLUCOSE}', '{GRAMS_PER_LITER}', 'exact', 100),
-    ('{SOURCE}', 'Glucose (probe A)', '{GLUCOSE}', '{GRAMS_PER_LITER}', 'exact', 100),
-    ('{SOURCE}', 'Temperature (°C)', NULL, NULL, 'exact', 100);
+    ('{MAPPING_RESOLVED}', '{SOURCE}', 'Glucose (g/L)', '{GLUCOSE}', '{GRAMS_PER_LITER}',
+     'exact', 100),
+    ('{MAPPING_DEFAULT}', '{SOURCE}', 'Glucose', '{GLUCOSE}', '{GRAMS_PER_LITER}',
+     'exact', 100),
+    ('{MAPPING_SUBSTITUTED}', '{SOURCE}', 'Glucose (grams/L)', '{GLUCOSE}',
+     '{GRAMS_PER_LITER}', 'exact', 100),
+    (uuid_generate_v4(), '{SOURCE}', 'OD 600', '{UNITLESS_METRIC}', NULL, 'exact', 100),
+    (uuid_generate_v4(), '{SOURCE}', 'Glucose (probe A)', '{GLUCOSE}', '{GRAMS_PER_LITER}',
+     'exact', 100),
+    (uuid_generate_v4(), '{SOURCE}', 'Temperature (°C)', NULL, NULL, 'exact', 100);
+
+-- Normalized rows in the three shapes the pre-revision pipeline actually wrote: it set
+-- `original_unit_id` to the mapping's unit for a real conversion, for an adopted default,
+-- and for the #634 substitution alike.
+INSERT INTO measurements_raw (id, job_id, data_source_id, row_index, column_name,
+                              value_numeric)
+VALUES
+    ('{RAW_RESOLVED}', '{JOB}', '{SOURCE}', 0, 'Glucose (g/L)', 1.0),
+    ('{RAW_DEFAULT}', '{JOB}', '{SOURCE}', 1, 'Glucose', 2.0),
+    ('{RAW_SUBSTITUTED}', '{JOB}', '{SOURCE}', 2, 'Glucose (grams/L)', 3.0),
+    ('{RAW_ORPHAN}', '{JOB}', '{SOURCE}', 3, 'Glucose (g/L)', 4.0);
+INSERT INTO measurements_normalized
+    (raw_measurement_id, job_id, data_source_id, measurement_type_id, metric_mapping_id,
+     time_hours, unit_id, original_unit_id, value_numeric, quality)
+VALUES
+    ('{RAW_RESOLVED}', '{JOB}', '{SOURCE}', '{GLUCOSE}', '{MAPPING_RESOLVED}',
+     0, '{GRAMS_PER_LITER}', '{GRAMS_PER_LITER}', 1.0, 'good'),
+    ('{RAW_DEFAULT}', '{JOB}', '{SOURCE}', '{GLUCOSE}', '{MAPPING_DEFAULT}',
+     1, '{GRAMS_PER_LITER}', '{GRAMS_PER_LITER}', 2.0, 'good'),
+    ('{RAW_SUBSTITUTED}', '{JOB}', '{SOURCE}', '{GLUCOSE}', '{MAPPING_SUBSTITUTED}',
+     2, '{GRAMS_PER_LITER}', '{GRAMS_PER_LITER}', 3.0, 'good'),
+    ('{RAW_ORPHAN}', '{JOB}', '{SOURCE}', '{GLUCOSE}', NULL,
+     3, '{GRAMS_PER_LITER}', NULL, 4.0, 'good');
 
 INSERT INTO assay_results
     (sample_id, run_id, measurement_type_id, unit_id, value_numeric, quality)
@@ -213,5 +249,48 @@ def test_downgrade_removes_everything_the_revision_added(guarded_database):
                 ).scalar_one()
                 == 4
             )
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_a_normalized_row_takes_the_state_of_its_mapping(guarded_database):
+    target = _prepared_target(guarded_database, "unit_resolution_normalized")
+    engine = create_engine(target.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(_SEED_SQL))
+        head = _alembic(target, "upgrade", STATE_REVISION)
+        assert head.returncode == 0, head.stderr
+
+        with engine.connect() as connection:
+            rows = dict(
+                connection.execute(
+                    text(
+                        "SELECT r.column_name || '#' || r.row_index, n.unit_resolution "
+                        "FROM measurements_normalized n "
+                        "JOIN measurements_raw r ON r.id = n.raw_measurement_id "
+                        "WHERE n.data_source_id = :source"
+                    ),
+                    {"source": SOURCE},
+                ).all()
+            )
+            substituted = connection.execute(
+                text(
+                    "SELECT unit_id, value_numeric FROM measurements_normalized "
+                    "WHERE raw_measurement_id = :raw"
+                ),
+                {"raw": RAW_SUBSTITUTED},
+            ).one()
+
+        assert rows == {
+            "Glucose (g/L)#0": "resolved",
+            "Glucose#1": "absent_default",
+            "Glucose (grams/L)#2": "explicit_unresolved",
+            # No mapping to read: the row's own columns are all there is.
+            "Glucose (g/L)#3": "absent_default",
+        }
+        # The revision labels the row and changes nothing else about it.
+        assert substituted == (UUID(GRAMS_PER_LITER), 3.0)
     finally:
         engine.dispose()

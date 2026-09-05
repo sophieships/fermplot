@@ -203,6 +203,13 @@ parenthetical is `absent_default` when the mapping carries a unit and `absent`
 when it does not. Nothing re-resolves a mapping at ingestion time: the header
 did not change, so an operator's chosen unit is never revisited.
 
+Every normalized row written before the revision takes the state of the mapping
+that produced it; its own columns cannot tell a converted row from a substituted
+one. The revision changes no value, no `unit_id` and no curated row, so a legacy
+row labelled `explicit_unresolved` keeps the unit and the curated measurement the
+old pipeline gave it until its data source is reprocessed. That reprocess is the
+repair.
+
 ### Dimensional compatibility
 
 Two units are compatible exactly when their `base_unit` chains reach the same

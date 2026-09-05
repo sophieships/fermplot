@@ -23,6 +23,13 @@ mapping carries a unit and ``absent`` when it does not. Resolving here rather th
 the next reprocess is what makes ``unit_symbol_raw`` mean the same thing on every row,
 old and new: the header's unit text as supplied, NULL when the header supplied none.
 
+Every normalized row takes the state of the mapping that produced it, because the row's
+own columns cannot tell a converted row from a substituted one. Its value, ``unit_id``
+and curated measurement are left exactly as they are, including for a row this revision
+labels ``explicit_unresolved``: a revision does not delete or restate curated scientific
+data (``docs/pre-v0-1-migration-policy.md``). Reprocessing the data source is the repair
+— normalization runs again from the reconstructed mapping, and the substituted unit goes.
+
 The assay backfill is exact. Rows already reported in the analyte's canonical unit are
 copied set-based, so the canonical value is bit-identical to the reported one. The
 remaining convertible rows are converted with the same rational arithmetic the
@@ -187,8 +194,39 @@ def _backfill_mapping_states() -> None:
 
 
 def _backfill_normalized_states() -> None:
-    """Give every normalized row the state of the mapping that produced it."""
-    op.execute(f"UPDATE measurements_normalized SET unit_resolution = {_NORMALIZED_STATE_CASE}")
+    """Give every normalized row the state its mapping was reconstructed with.
+
+    A row's own columns cannot tell the three shapes apart: the pre-revision pipeline
+    wrote ``original_unit_id = mapping.unit_id`` for a real conversion, for an adopted
+    default, and for the #634 substitution alike, so ``original_unit_id IS NOT NULL``
+    reads as ``resolved`` for all three. A row whose mapping is gone keeps that weaker
+    reading, which is all it can support.
+    """
+    bind = op.get_bind()
+    from_mapping = bind.execute(
+        sa.text(
+            """
+            UPDATE measurements_normalized n
+            SET unit_resolution = m.unit_resolution
+            FROM metric_mappings m
+            WHERE m.id = n.metric_mapping_id
+            """
+        )
+    )
+    orphaned = bind.execute(
+        sa.text(
+            f"""
+            UPDATE measurements_normalized
+            SET unit_resolution = {_NORMALIZED_STATE_CASE}
+            WHERE unit_resolution IS NULL
+            """
+        )
+    )
+    logger.warning(
+        "Normalized state backfill: %s rows from their mapping, %s from their own columns",
+        from_mapping.rowcount,
+        orphaned.rowcount,
+    )
 
 
 def _unit_chains() -> tuple[dict[str, list[tuple[Fraction, Fraction]]], dict[str, str]]:
