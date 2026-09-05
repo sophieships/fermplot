@@ -385,11 +385,12 @@ def test_operator_retry_resets_the_same_generation():
 
 
 class _FakeListenerConnection:
-    def __init__(self, *, notification=False, unlisten_error=None):
+    def __init__(self, *, notification=False, unlisten_error=None, wait_error=None):
         self.statements = []
         self.closed = 0
         self._notification = notification
         self._unlisten_error = unlisten_error
+        self._wait_error = wait_error
 
     def execute(self, statement):
         rendered = statement.as_string()
@@ -398,6 +399,8 @@ class _FakeListenerConnection:
             raise self._unlisten_error
 
     def notifies(self, *, timeout, stop_after):
+        if self._wait_error is not None:
+            raise self._wait_error
         if self._notification:
             yield object()
 
@@ -444,6 +447,27 @@ def test_wakeup_backoff_is_bounded_and_resets_after_a_subscription():
     assert wakeup.wait() is False
     assert wakeup._failures == 0
     assert connection.statements == ['LISTEN "fermplot_ingestion_jobs"']
+
+
+def test_wakeup_backs_off_when_every_wait_drops_after_subscribing():
+    opened = []
+
+    def connect(dsn):
+        connection = _FakeListenerConnection(
+            wait_error=psycopg.OperationalError("server closed the connection")
+        )
+        opened.append(connection)
+        return connection
+
+    wakeup = IngestionQueueWakeup("postgresql://x", poll_seconds=0.0, connect=connect)
+
+    for _ in range(4):
+        wakeup._retry_after = 0.0
+        assert wakeup.wait() is False
+
+    assert wakeup._failures == 4
+    assert len(opened) == 4
+    assert all(connection.closed == 1 for connection in opened)
 
 
 def test_wakeup_reports_a_notification_and_unsubscribes_on_close():

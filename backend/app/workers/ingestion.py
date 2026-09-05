@@ -346,19 +346,16 @@ def listener_dsn(bind: object) -> str | None:
     backend_name = getattr(url, "get_backend_name", None)
     if url is None or not callable(backend_name) or backend_name() != "postgresql":
         return None
-    # hide_password=False: libpq needs the password to authenticate. The DSN goes
-    # straight to psycopg.connect and is never logged or handed to a caller.
+    # hide_password=False: libpq cannot authenticate with a masked password.
     return url.set(drivername="postgresql").render_as_string(hide_password=False)
 
 
 def _open_listener_connection(dsn: str) -> psycopg.Connection:
     """Open the worker's own notification connection, outside any SQLAlchemy pool."""
-    # autocommit: LISTEN inside a transaction would hold a snapshot for the whole wait
-    # and PostgreSQL delivers notifications to a backend only between transactions.
-    #
-    # connect_timeout and keepalives: this runs on the loop thread, so libpq's default
-    # of waiting forever would stop the poll, the reaper and the shutdown check with
-    # it, and a subscription on a half-open socket delivers nothing and never raises.
+    # autocommit: PostgreSQL delivers notifications to a backend only between
+    # transactions. connect_timeout and keepalives: this runs on the loop thread, so
+    # libpq's default of waiting forever stops the poll, the reaper and the shutdown
+    # check with it, and a half-open socket delivers nothing and never raises.
     return psycopg.connect(
         dsn,
         autocommit=True,
@@ -404,15 +401,19 @@ class IngestionQueueWakeup:
                 with closing(
                     connection.notifies(timeout=self._poll_seconds, stop_after=1)
                 ) as notifications:
-                    return next(notifications, None) is not None
+                    woken = next(notifications, None) is not None
             except (psycopg.Error, OSError):
                 logger.warning(
                     "Ingestion listener dropped; polling until it resubscribes",
-                    exc_info=True,
+                    exc_info=self._failures == 0,
                 )
-                # The failed notifies() already consumed most of the poll interval.
                 self._discard()
-                return False
+            else:
+                # Only a wait that completed clears the backoff. A server that
+                # accepts LISTEN and then drops every wait would otherwise reset the
+                # counter on each resubscribe and churn one connection per poll.
+                self._failures = 0
+                return woken
         time.sleep(self._poll_seconds)
         return False
 
@@ -429,7 +430,7 @@ class IngestionQueueWakeup:
         except (psycopg.Error, OSError):
             logger.warning("Ingestion listener could not unsubscribe", exc_info=True)
         finally:
-            connection.close()
+            _close_listener(connection)
 
     def _listener(self) -> psycopg.Connection | None:
         """Return the subscribed connection, reconnecting when the backoff has elapsed."""
@@ -454,12 +455,12 @@ class IngestionQueueWakeup:
         except BaseException:
             _close_listener(connection)
             raise
-        logger.info(
-            "Ingestion listener subscribed to %s after %d failed attempt(s)",
-            INGESTION_NOTIFY_CHANNEL,
-            self._failures,
-        )
-        self._failures = 0
+        if self._failures:
+            logger.info(
+                "Ingestion listener resubscribed to %s after %d failed attempt(s)",
+                INGESTION_NOTIFY_CHANNEL,
+                self._failures,
+            )
         self._connection = connection
         return connection
 
