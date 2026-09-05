@@ -23,7 +23,8 @@ export interface MetricPanelSpec {
   name: string;
   unit: string | null;
   points: [number, number | null][];
-  /** Aligned with `points`. */
+  // The hover card reads this by the matched point's own index into `points`, so a
+  // shorter or differently ordered array names another point's quality.
   qualities: Quality[];
   chartPoints: [number, number | null][];
   gapSpans: ChartGapSpan[];

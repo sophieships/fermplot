@@ -1,6 +1,6 @@
 export interface TemporalMatch<T> {
   observation: T | null;
-  /** Position of `observation` in the array searched; -1 when there is none. */
+  /** -1 when there is no observation. */
   observationIndex: number;
   observationHours: number | null;
   toleranceHours: number;
