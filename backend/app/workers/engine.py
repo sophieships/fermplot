@@ -17,8 +17,8 @@ WORKER_APPLICATION_NAME = "fermplot-ingestion-worker"
 # The longest real ingestion statement is a bulk insert well under half an hour, and
 # a hung one holds its locks until the connection is cut.
 WORKER_STATEMENT_TIMEOUT_MS = 1_800_000
-# The science transaction is idle while the pipeline parses a file, so this bounds a
-# leaked snapshot without killing a legitimate parse of a large upload (#658).
+# The science transaction is open and idle for the whole of a pure-Python parse, so
+# this is a ceiling on one file's parse as well as on a leaked snapshot (#658).
 WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS = 900_000
 # Nothing in ingestion waits on a row lock — claims use SKIP LOCKED — so a wait this
 # long means a migration or another writer holds the table; failing fast leaves the

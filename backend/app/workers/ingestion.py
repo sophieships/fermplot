@@ -371,6 +371,12 @@ def _open_listener_connection(dsn: str) -> psycopg.Connection:
     )
 
 
+def _close_listener(connection: psycopg.Connection | None) -> None:
+    """Release a listener connection, if one was opened."""
+    if connection is not None:
+        connection.close()
+
+
 class IngestionQueueWakeup:
     """Wait for PostgreSQL notifications while retaining polling correctness."""
 
@@ -404,7 +410,9 @@ class IngestionQueueWakeup:
                     "Ingestion listener dropped; polling until it resubscribes",
                     exc_info=True,
                 )
+                # The failed notifies() already consumed most of the poll interval.
                 self._discard()
+                return False
         time.sleep(self._poll_seconds)
         return False
 
@@ -440,10 +448,12 @@ class IngestionQueueWakeup:
                 "Ingestion listener could not subscribe; polling until it can",
                 exc_info=self._failures == 0,
             )
-            if connection is not None:
-                connection.close()
+            _close_listener(connection)
             self._back_off()
             return None
+        except BaseException:
+            _close_listener(connection)
+            raise
         logger.info(
             "Ingestion listener subscribed to %s after %d failed attempt(s)",
             INGESTION_NOTIFY_CHANNEL,
@@ -456,8 +466,7 @@ class IngestionQueueWakeup:
     def _discard(self) -> None:
         connection = self._connection
         self._connection = None
-        if connection is not None:
-            connection.close()
+        _close_listener(connection)
         self._back_off()
 
     def _back_off(self) -> None:

@@ -4,11 +4,14 @@ import time
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+import psycopg
 import pytest
+from sqlalchemy import create_engine
 
 from app.models.domain import IngestionJob
 from app.services.audit_context import AuditContext
 from app.services.curation_errors import CurationValidationError
+from app.workers import ingestion as ingestion_module
 from app.workers.ingestion import (
     IngestionQueueWakeup,
     IngestionWorker,
@@ -151,6 +154,7 @@ def test_worker_claims_and_runs_queued_ingestion_job():
     assert job.status == "completed"
     assert job.job_attempt == 1
     assert db.commits == 2
+    assert db.rollbacks == 0
     assert db.query_obj.skip_locked is True
     assert _RecordingPipeline.calls[0][0] == "run"
     assert _RecordingPipeline.calls[0][1]["job"] is job
@@ -380,12 +384,37 @@ def test_operator_retry_resets_the_same_generation():
     assert retried.terminal_failure is False
 
 
-def test_wakeup_polls_and_backs_off_when_the_listener_cannot_connect():
+class _FakeListenerConnection:
+    def __init__(self, *, notification=False, unlisten_error=None):
+        self.statements = []
+        self.closed = 0
+        self._notification = notification
+        self._unlisten_error = unlisten_error
+
+    def execute(self, statement):
+        rendered = statement.as_string()
+        self.statements.append(rendered)
+        if self._unlisten_error is not None and "UNLISTEN" in rendered:
+            raise self._unlisten_error
+
+    def notifies(self, *, timeout, stop_after):
+        if self._notification:
+            yield object()
+
+    def close(self):
+        self.closed += 1
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [OSError("connection refused"), psycopg.OperationalError("too many connections")],
+)
+def test_wakeup_polls_and_backs_off_when_the_listener_cannot_connect(failure):
     attempts = []
 
     def refuse(dsn):
         attempts.append(dsn)
-        raise OSError("connection refused")
+        raise failure
 
     wakeup = IngestionQueueWakeup(
         "postgresql://listener@localhost/fermplot",
@@ -399,26 +428,109 @@ def test_wakeup_polls_and_backs_off_when_the_listener_cannot_connect():
     wakeup.close()
 
 
-def test_wakeup_backoff_stays_bounded_over_a_long_outage():
-    def refuse(dsn):
-        raise OSError("connection refused")
-
-    wakeup = IngestionQueueWakeup("postgresql://x", poll_seconds=0.0, connect=refuse)
+def test_wakeup_backoff_is_bounded_and_resets_after_a_subscription():
+    connection = _FakeListenerConnection()
+    wakeup = IngestionQueueWakeup(
+        "postgresql://x",
+        poll_seconds=0.0,
+        connect=lambda dsn: connection,
+    )
 
     for _ in range(2000):
         wakeup._back_off()
-
     assert wakeup._retry_after - time.monotonic() <= 60.0
+
+    wakeup._retry_after = 0.0
+    assert wakeup.wait() is False
+    assert wakeup._failures == 0
+    assert connection.statements == ['LISTEN "fermplot_ingestion_jobs"']
+
+
+def test_wakeup_reports_a_notification_and_unsubscribes_on_close():
+    connection = _FakeListenerConnection(notification=True)
+    wakeup = IngestionQueueWakeup(
+        "postgresql://x",
+        poll_seconds=0.0,
+        connect=lambda dsn: connection,
+    )
+
+    assert wakeup.wait() is True
+
+    wakeup.close()
+    wakeup.close()
+
+    assert connection.statements == [
+        'LISTEN "fermplot_ingestion_jobs"',
+        'UNLISTEN "fermplot_ingestion_jobs"',
+    ]
+    assert connection.closed == 1
+
+
+def test_wakeup_closes_the_connection_when_unsubscribing_fails():
+    connection = _FakeListenerConnection(
+        unlisten_error=psycopg.OperationalError("connection lost")
+    )
+    wakeup = IngestionQueueWakeup(
+        "postgresql://x",
+        poll_seconds=0.0,
+        connect=lambda dsn: connection,
+    )
+    assert wakeup.wait() is False
+
+    wakeup.close()
+
+    assert connection.closed == 1
+
+
+def test_listener_dsn_accepts_only_postgresql_binds():
+    assert listener_dsn(None) is None
+    assert listener_dsn(object()) is None
+    assert listener_dsn(create_engine("sqlite://")) is None
+
+    dsn = listener_dsn(create_engine("postgresql+psycopg://u:secret@h:5432/d"))
+
+    assert dsn == "postgresql://u:secret@h:5432/d"
 
 
 def test_wakeup_polls_without_a_postgresql_bind():
-    assert listener_dsn(None) is None
     assert IngestionQueueWakeup(None, poll_seconds=0.01).wait() is False
+
+
+def test_worker_loop_closes_its_listener_after_a_failed_attempt(monkeypatch):
+    closed = []
+
+    class _RecordingWakeup:
+        def __init__(self, dsn, *, poll_seconds):
+            self.waits = 0
+
+        def wait(self):
+            self.waits += 1
+            return False
+
+        def close(self):
+            closed.append(self)
+
+    monkeypatch.setattr(ingestion_module, "IngestionQueueWakeup", _RecordingWakeup)
+    monkeypatch.setattr(ingestion_module.time, "sleep", lambda seconds: None)
+    db = _FakeDB()
+    worker = IngestionWorker(db)
+    monkeypatch.setattr(
+        worker,
+        "reap_expired_leases",
+        lambda: (_ for _ in ()).throw(RuntimeError("reaper boom")),
+    )
+    stops = iter([False, True])
+
+    worker.run_until_stopped(lambda: next(stops), poll_seconds=0.0)
+
+    assert db.rollbacks == 1
+    assert len(closed) == 1
 
 
 def test_empty_claim_ends_the_control_transaction():
     db = _FakeDB()
 
     assert IngestionWorker(db).claim_next() is None
+    assert db.rollbacks == 1
     assert IngestionWorker(db).reap_expired_leases() == 0
     assert db.rollbacks == 2

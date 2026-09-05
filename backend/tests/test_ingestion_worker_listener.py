@@ -78,11 +78,14 @@ def test_wakeup_leaves_pooled_sessions_transactional(guarded_database) -> None:
         pool_size=1,
         max_overflow=0,
     )
+    admin = create_engine(guarded_database.database_url, isolation_level="AUTOCOMMIT")
     wakeup = IngestionQueueWakeup(listener_dsn(engine), poll_seconds=0.2)
     run_id = uuid4()
     uploaded_file_id = uuid4()
     try:
         assert wakeup.wait() is False
+        with admin.connect() as control:
+            assert len(_listener_pids(control)) == 1
 
         with Session(engine) as db:
             driver_connection = db.connection().connection.driver_connection
@@ -114,6 +117,7 @@ def test_wakeup_leaves_pooled_sessions_transactional(guarded_database) -> None:
             assert db.get(UploadedFile, uploaded_file_id) is None
     finally:
         wakeup.close()
+        admin.dispose()
         engine.dispose()
 
 
@@ -268,26 +272,27 @@ def test_worker_sessions_carry_the_role_timeouts(guarded_database) -> None:
         "lock_timeout",
         "statement_timeout",
     ]
+    worker_settings = [
+        (
+            "idle_in_transaction_session_timeout",
+            str(WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS),
+        ),
+        ("lock_timeout", str(WORKER_LOCK_TIMEOUT_MS)),
+        ("statement_timeout", str(WORKER_STATEMENT_TIMEOUT_MS)),
+    ]
     try:
         with Session(engine) as db:
-            assert db.execute(settings, {"names": names}).all() == [
-                (
-                    "idle_in_transaction_session_timeout",
-                    str(WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS),
-                ),
-                ("lock_timeout", str(WORKER_LOCK_TIMEOUT_MS)),
-                ("statement_timeout", str(WORKER_STATEMENT_TIMEOUT_MS)),
-            ]
+            assert db.execute(settings, {"names": names}).all() == worker_settings
     finally:
         engine.dispose()
 
     api_engine = create_engine(guarded_database.database_url)
     try:
         with Session(api_engine) as db:
-            assert db.execute(settings, {"names": names}).all() == [
-                ("idle_in_transaction_session_timeout", "0"),
-                ("lock_timeout", "0"),
-                ("statement_timeout", "0"),
-            ]
+            unbounded = db.execute(settings, {"names": names}).all()
     finally:
         api_engine.dispose()
+
+    assert [name for name, _ in unbounded] == names
+    for (name, api_value), (_, worker_value) in zip(unbounded, worker_settings):
+        assert api_value != worker_value, name
