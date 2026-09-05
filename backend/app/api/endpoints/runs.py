@@ -47,7 +47,11 @@ from app.core.measurement_identity import (
     metric_filter,
 )
 from app.core.performance import performance_phase
-from app.core.quality import parse_quality_filter
+from app.core.quality import (
+    DEFAULT_QUALITY_FILTER,
+    normalize_quality_filter,
+    parse_quality_filter,
+)
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -1473,7 +1477,10 @@ def compare_runs(
             run_ids=comparison.run_ids,
             max_points=comparison.max_points_per_series,
             metric_codes=comparison.metrics,
-            qualities=comparison.quality,
+            qualities=normalize_quality_filter(
+                comparison.quality,
+                default=DEFAULT_QUALITY_FILTER,
+            ),
             phase_type=comparison.phase_filter,
         )
         phase.annotate(measurement_row_count=selection.hydrated_measurement_count)
@@ -2031,7 +2038,10 @@ def get_run_data(
     response.headers["Vary"] = RUN_DATA_PRIVATE_VARY
 
     try:
-        allowed_qualities = parse_quality_filter(quality)
+        allowed_qualities = normalize_quality_filter(
+            parse_quality_filter(quality),
+            default=DEFAULT_QUALITY_FILTER,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
