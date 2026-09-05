@@ -167,7 +167,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   const cohortRunEvents = useCohortEvents(runIds);
 
-  // The anchor is not a band origin for a run the server could not anchor; its own origin is.
+  /** Runs the server reported no anchor for. */
   const missingAnchorRunIds = useMemo(
     () => (comparison ? runsMissingAnchor(comparison.warnings) : new Set<string>()),
     [comparison]
@@ -208,13 +208,13 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   /** Warnings not already stated by the footnotes (decimation) or their own sentences (exclusions, unit). */
   const diagnostics = useMemo(() => {
     if (!comparison) return [];
-    // By group, not by code: `missing_absolute_timestamps` also fires on an absolute read
-    // that keeps its points, and nothing else on the page would report that one.
+    // By group, not by code: a run can warn without being excluded -- an anchorless run
+    // whose metric has no numeric rows, or `missing_absolute_timestamps` on an absolute
+    // read that keeps its points -- and nothing else on the page would report those.
     const spokenFor = new Set(exclusions.map((group) => group.reason));
     return groupComparisonWarnings(comparison, runNames).filter(
       (group) =>
         group.code !== 'series_downsampled' &&
-        group.code !== 'missing_anchor' &&
         group.code !== 'unit_mismatch' &&
         !spokenFor.has(group.code as ComparisonExclusionReason)
     );

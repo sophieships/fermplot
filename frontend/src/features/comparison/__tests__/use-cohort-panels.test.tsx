@@ -29,7 +29,12 @@ vi.mock('../hooks/use-cohort-events', () => ({
 
 vi.mock('../hooks/use-comparison-data', () => ({
   useComparisonData: () => ({
-    comparison: { ...COMPARISON, runs: [currentRun], warnings: currentWarnings },
+    comparison: {
+      ...COMPARISON,
+      runs: [currentRun],
+      warnings: currentWarnings,
+      missing_series: currentMissingSeries,
+    },
     loading: false,
     error: null,
     fallbackNotice: null,
@@ -88,10 +93,16 @@ function runSummary(overrides: Partial<RunSummary>): RunSummary {
 
 let currentRun: RunSummary = runSummary({});
 let currentWarnings: RunComparisonResponse['warnings'] = [];
+let currentMissingSeries: RunComparisonResponse['missing_series'] = [];
 
-function panelsFor(run: RunSummary, warnings: RunComparisonResponse['warnings'] = []) {
+function panelsFor(
+  run: RunSummary,
+  warnings: RunComparisonResponse['warnings'] = [],
+  missingSeries: RunComparisonResponse['missing_series'] = []
+) {
   currentRun = run;
   currentWarnings = warnings;
+  currentMissingSeries = missingSeries;
   return renderHook(() =>
     useCohortPanels({
       runIds: [RUN_ID],
@@ -129,5 +140,33 @@ describe('cohort event bands', () => {
     const result = panelsFor(runSummary({ origin_ts_utc: null, origin_kind: null }));
 
     expect(result.eventBands).toEqual([]);
+  });
+});
+
+describe('cohort diagnostics', () => {
+  const missingAnchor = {
+    code: 'missing_anchor' as const,
+    message: 'no inoculation',
+    detail: { run_id: RUN_ID },
+  };
+
+  function missing(reason: string): RunComparisonResponse['missing_series'] {
+    return [
+      { run_id: RUN_ID, variable_name: 'titer', reason },
+    ] as RunComparisonResponse['missing_series'];
+  }
+
+  it('reports an anchorless run whose metrics were dropped for another reason', () => {
+    const result = panelsFor(runSummary({}), [missingAnchor], missing('no_numeric_measurements'));
+
+    expect(result.exclusions).toEqual([]);
+    expect(result.diagnostics.map((group) => group.code)).toEqual(['missing_anchor']);
+  });
+
+  it('leaves the anchor warning to the exclusion sentence that states it', () => {
+    const result = panelsFor(runSummary({}), [missingAnchor], missing('missing_anchor'));
+
+    expect(result.exclusions.map((group) => group.reason)).toEqual(['missing_anchor']);
+    expect(result.diagnostics).toEqual([]);
   });
 });
