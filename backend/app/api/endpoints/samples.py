@@ -40,7 +40,11 @@ from app.services.sample_writes import (
     create_assay_result as create_assay_result_record,
     create_sample as create_sample_record,
 )
-from app.services.unit_resolution import AssayUnitIncompatibleError, load_unit_resolver
+from app.services.unit_resolution import (
+    AssayUnitIncompatibleError,
+    UnitResolver,
+    load_unit_resolver,
+)
 from app.services.run_data_revisions import bump_run_data_revisions
 
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -101,21 +105,21 @@ def _resolve_measurement_type(db: Session, code: str) -> MeasurementType:
     return metric
 
 
-def _resolve_unit(db: Session, payload: AssayResultCreateRequest) -> Unit:
+def _resolve_unit(
+    db: Session, payload: AssayResultCreateRequest, resolver: UnitResolver
+) -> Unit:
     if payload.unit_id is not None:
         unit = db.get(Unit, payload.unit_id)
     else:
-        unit = load_unit_resolver(db).resolve(payload.unit_symbol).unit
+        unit = resolver.resolve(payload.unit_symbol).unit
     if unit is None:
         raise HTTPException(status_code=422, detail="Unknown unit")
     return unit
 
 
-CanonicalUnit = aliased(Unit)
-
-
 def _assay_result_query(db: Session):
     """Read assay results with their metric, reported unit, and canonical unit."""
+    CanonicalUnit = aliased(Unit)
     return (
         db.query(AssayResult, MeasurementType, Unit, CanonicalUnit)
         .join(MeasurementType, AssayResult.measurement_type_id == MeasurementType.id)
@@ -442,7 +446,8 @@ def create_assay_result(
     sample = _get_scoped_sample_or_404(db, sample_id, actor)
     run = _get_scoped_run_or_404(db, sample.run_id, actor)
     metric = _resolve_measurement_type(db, payload.measurement_type_code)
-    unit = _resolve_unit(db, payload)
+    resolver = load_unit_resolver(db)
+    unit = _resolve_unit(db, payload, resolver)
 
     result_metadata = dict(payload.metadata) if payload.metadata else {}
     if payload.note:
@@ -457,6 +462,7 @@ def create_assay_result(
             sample=sample,
             metric=metric,
             unit=unit,
+            resolver=resolver,
             measurement_type_version=payload.measurement_type_version,
             value_numeric=payload.value_numeric,
             value_text=payload.value_text,

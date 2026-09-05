@@ -1567,6 +1567,7 @@ class IngestionPipeline:
                 sample=sample,
                 metric=metric,
                 unit=unit,
+                resolver=resolver,
                 value_numeric=row.value,
                 method=row.method,
                 preparation=row.preparation,
