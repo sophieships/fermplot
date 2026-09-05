@@ -15,8 +15,10 @@ No value is overwritten. A mapping's state is reconstructed from the header text
 ``column_name`` still holds: the trailing parenthetical is written to
 ``unit_symbol_raw`` and resolved against ``units.symbol`` and the aliases seeded above,
 under the resolution service's key rule (surrounding whitespace trimmed, the micro sign
-folded onto Greek mu, case never folded). A symbol that resolves is ``resolved`` and
-keeps the unit the mapping already carries, because an operator may have chosen it; a
+folded onto Greek mu, case never folded). A confirmed mapping that carries a unit keeps
+it and is ``resolved``: an operator's choice is a resolution, and ``unit_symbol_raw``
+still records the header text. Otherwise a symbol that resolves is ``resolved`` and keeps
+the unit the mapping already carries, or adopts the header's unit when it carries none; a
 symbol that resolves to nothing is ``explicit_unresolved`` and drops the unit, which is
 the #634 substitution; a header with no parenthetical is ``absent_default`` when the
 mapping carries a unit and ``absent`` when it does not. Resolving here rather than at
@@ -90,8 +92,8 @@ END"""
 # exactly as it does in `app.services.unit_resolution.symbol_lookup_key`.
 _LOOKUP_KEY = "translate(btrim({expr}, E' \\t\\n\\r'), '\u00b5', '\u03bc')"
 
-_MAPPING_BACKFILL = """
-WITH header AS (
+_HEADER_MATCH = """
+header AS (
     SELECT id,
            substring(column_name from '\\(([^()]+)\\)\\s*$') AS symbol_raw
     FROM metric_mappings
@@ -112,16 +114,25 @@ matched AS (
            ) AS unit_id
     FROM header h
 )
+""".format(
+    candidate_key=_LOOKUP_KEY.format(expr="candidate.text"),
+    header_key=_LOOKUP_KEY.format(expr="h.symbol_raw"),
+)
+
+_MAPPING_BACKFILL = f"""
+WITH {_HEADER_MATCH}
 UPDATE metric_mappings m
 -- `left`: a parenthetical longer than the column is not a unit symbol either, since
 -- `units.symbol` and `unit_aliases.alias` are the same width, so it cannot resolve.
 SET unit_symbol_raw = left(matched.symbol_raw, 50),
     unit_id = CASE
+        WHEN m.is_confirmed AND m.unit_id IS NOT NULL THEN m.unit_id
         WHEN matched.symbol_raw IS NULL THEN m.unit_id
         WHEN matched.unit_id IS NULL THEN NULL
         ELSE COALESCE(m.unit_id, matched.unit_id)
     END,
     unit_resolution = CASE
+        WHEN m.is_confirmed AND m.unit_id IS NOT NULL THEN 'resolved'
         WHEN matched.symbol_raw IS NULL AND m.unit_id IS NOT NULL THEN 'absent_default'
         WHEN matched.symbol_raw IS NULL THEN 'absent'
         WHEN matched.unit_id IS NULL THEN 'explicit_unresolved'
@@ -129,10 +140,18 @@ SET unit_symbol_raw = left(matched.symbol_raw, 50),
     END
 FROM matched
 WHERE m.id = matched.id
-""".format(
-    candidate_key=_LOOKUP_KEY.format(expr="candidate.text"),
-    header_key=_LOOKUP_KEY.format(expr="h.symbol_raw"),
-)
+"""
+
+_CONFIRMED_KEPT_COUNT = f"""
+WITH {_HEADER_MATCH}
+SELECT count(*)
+FROM matched
+JOIN metric_mappings m ON m.id = matched.id
+WHERE m.is_confirmed
+  AND m.unit_id IS NOT NULL
+  AND matched.symbol_raw IS NOT NULL
+  AND matched.unit_id IS NULL
+"""
 
 
 def _state_check(column: str, states: tuple[str, ...]) -> str:
@@ -190,16 +209,18 @@ def _add_state_column(
 
 def _backfill_mapping_states() -> None:
     """Reconstruct every mapping's unit state and raw symbol from its column header."""
-    result = op.get_bind().execute(sa.text(_MAPPING_BACKFILL))
-    counts = (
-        op.get_bind()
-        .execute(sa.text("SELECT unit_resolution, count(*) FROM metric_mappings GROUP BY 1"))
-        .all()
-    )
+    bind = op.get_bind()
+    confirmed_kept = bind.execute(sa.text(_CONFIRMED_KEPT_COUNT)).scalar_one()
+    result = bind.execute(sa.text(_MAPPING_BACKFILL))
+    counts = bind.execute(
+        sa.text("SELECT unit_resolution, count(*) FROM metric_mappings GROUP BY 1")
+    ).all()
     logger.warning(
-        "Metric mapping state backfill: %s rows, %s",
+        "Metric mapping state backfill: %s rows, %s; %s confirmed mappings kept the unit "
+        "an operator chose against a header that resolves to nothing",
         result.rowcount,
         ", ".join(f"{state}={count}" for state, count in sorted(counts)),
+        confirmed_kept,
     )
 
 

@@ -207,13 +207,16 @@ whichever absent state its mapping holds.
 Revision `unit_resolution_20260904_01` reconstructs a mapping's state from its
 column header, in the same transaction that seeds the aliases: the header's
 trailing parenthetical becomes `unit_symbol_raw` and is resolved against the
-catalog and the aliases under the same key rule. A symbol that resolves is
-`resolved` and keeps the unit the mapping carries, because an operator may have
-chosen it; a symbol that resolves to nothing is `explicit_unresolved` and drops
-the unit, which is the substitution `#634` records; a header with no
-parenthetical is `absent_default` when the mapping carries a unit and `absent`
-when it does not. Nothing re-resolves a mapping at ingestion time: the header
-did not change, so an operator's chosen unit is never revisited.
+catalog and the aliases under the same key rule. A confirmed mapping that carries
+a unit keeps it and is `resolved`: a technician's choice is itself a resolution,
+and nothing could restore a unit the revision erased. Every other mapping follows
+the header. A symbol that resolves is `resolved` and keeps the unit the mapping
+carries, or adopts the header's unit when it carries none; a symbol that resolves
+to nothing is `explicit_unresolved` and drops the unit, which is the substitution
+`#634` records; a header with no parenthetical is `absent_default` when the
+mapping carries a unit and `absent` when it does not. Nothing re-resolves a
+mapping at ingestion time: the header did not change, so an operator's chosen unit
+is never revisited.
 
 Every normalized row written before the revision takes the state of the mapping
 that produced it; its own columns cannot tell a converted row from a substituted

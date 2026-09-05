@@ -29,6 +29,7 @@ UNITLESS_METRIC = "68900000-0000-4000-8000-0000000000d2"
 MAPPING_RESOLVED = "68900000-0000-4000-8000-0000000000e1"
 MAPPING_DEFAULT = "68900000-0000-4000-8000-0000000000e2"
 MAPPING_SUBSTITUTED = "68900000-0000-4000-8000-0000000000e3"
+MAPPING_CONFIRMED = "68900000-0000-4000-8000-0000000000e4"
 RAW_RESOLVED = "68900000-0000-4000-8000-0000000000f1"
 RAW_DEFAULT = "68900000-0000-4000-8000-0000000000f2"
 RAW_SUBSTITUTED = "68900000-0000-4000-8000-0000000000f3"
@@ -65,6 +66,15 @@ VALUES
     (uuid_generate_v4(), '{SOURCE}', 'Glucose (probe A)', '{GLUCOSE}', '{GRAMS_PER_LITER}',
      'exact', 100),
     (uuid_generate_v4(), '{SOURCE}', 'Temperature (°C)', NULL, NULL, 'exact', 100);
+
+-- A technician chose g/L for a header that resolves to nothing. The revision may not
+-- undo that choice: nothing a downgrade or a reprocess could do would restore it.
+INSERT INTO metric_mappings
+    (id, data_source_id, column_name, measurement_type_id, unit_id, resolution_method,
+     confidence, is_confirmed)
+VALUES
+    ('{MAPPING_CONFIRMED}', '{SOURCE}', 'Glucose confirmed (grams/L)', '{GLUCOSE}',
+     '{GRAMS_PER_LITER}', 'manual', 100, true);
 
 -- Normalized rows in the three shapes the pre-revision pipeline actually wrote: it set
 -- `original_unit_id` to the mapping's unit for a real conversion, for an adopted default,
@@ -168,6 +178,9 @@ def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_databa
                 "Glucose (probe A)": ("explicit_unresolved", "probe A", None),
                 # Resolved through a seeded alias, in the same transaction that seeds it.
                 "Temperature (°C)": ("resolved", "°C", "C"),
+                # A technician's confirmed choice survives a header that resolves to
+                # nothing; an operator's resolution is a resolution.
+                "Glucose confirmed (grams/L)": ("resolved", "grams/L", "g/L"),
             }
 
             not_a_number = connection.execute(
@@ -220,6 +233,38 @@ def test_an_analyte_without_a_canonical_unit_backfills_nothing(guarded_database)
                 {"metric": UNITLESS_METRIC},
             ).one()
         assert row == (None, None)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_a_confirmed_mapping_keeps_the_unit_an_operator_chose(guarded_database):
+    target = _prepared_target(guarded_database, "unit_resolution_confirmed")
+    engine = create_engine(target.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(_SEED_SQL))
+        head = _alembic(target, "upgrade", STATE_REVISION)
+        assert head.returncode == 0, head.stderr
+
+        with engine.connect() as connection:
+            rows = {
+                row[0]: row[1:]
+                for row in connection.execute(
+                    text(
+                        "SELECT m.column_name, m.is_confirmed, m.unit_resolution, "
+                        "m.unit_symbol_raw, u.symbol "
+                        "FROM metric_mappings m LEFT JOIN units u ON u.id = m.unit_id "
+                        "WHERE m.id = :confirmed OR m.id = :unconfirmed"
+                    ),
+                    {"confirmed": MAPPING_CONFIRMED, "unconfirmed": MAPPING_SUBSTITUTED},
+                ).all()
+            }
+
+        assert rows == {
+            "Glucose confirmed (grams/L)": (True, "resolved", "grams/L", "g/L"),
+            "Glucose (grams/L)": (False, "explicit_unresolved", "grams/L", None),
+        }
     finally:
         engine.dispose()
 
