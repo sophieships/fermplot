@@ -55,6 +55,7 @@ export function useCompareExports({
                 points: entry.points,
                 gapSpans: entry.gapSpans,
                 assayPoints: entry.assayPoints,
+                flaggedPoints: entry.flaggedPoints,
               })),
               events: [],
               eventBands,

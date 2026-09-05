@@ -103,6 +103,7 @@ export function CohortPanelGrid({
           points: entry.points,
           gapSpans: entry.gapSpans,
           assayPoints: entry.assayPoints,
+          flaggedPoints: entry.flaggedPoints,
         })),
         events: [],
         eventBands,

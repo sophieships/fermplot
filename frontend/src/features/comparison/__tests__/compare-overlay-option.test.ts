@@ -34,6 +34,7 @@ function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
     points,
     gapSpans: [],
     assayPoints: [],
+    flaggedPoints: [],
     ...overrides,
   };
 }

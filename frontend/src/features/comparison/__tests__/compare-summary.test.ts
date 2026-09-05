@@ -133,6 +133,7 @@ const TITER_PANEL = {
       points: [],
       gapSpans: [],
       assayPoints: [],
+      flaggedPoints: [],
       samples: [
         { hours: 0, value: 1, quality: 'good' as const, gapAfter: false },
         { hours: 12, value: 2, quality: 'good' as const, gapAfter: false },
@@ -151,6 +152,7 @@ const TITER_PANEL = {
       points: [],
       gapSpans: [],
       assayPoints: [],
+      flaggedPoints: [],
       samples: [{ hours: 0, value: 3, quality: 'good' as const, gapAfter: false }],
     },
   ],
@@ -208,6 +210,7 @@ const ACIDITY_PANEL = {
       points: [],
       gapSpans: [],
       assayPoints: [],
+      flaggedPoints: [],
       samples: [
         { hours: 0, value: 7, quality: 'good' as const, gapAfter: false },
         { hours: 6, value: 6.9, quality: 'good' as const, gapAfter: false },
