@@ -171,6 +171,25 @@ describe('cohortPanelCsv', () => {
   it('leaves a cell empty where a run had stopped, never zero', () => {
     expect(cohortPanelCsv(TITER_PANEL, 'inoculation').split('\n')[2]).toBe('12,2,');
   });
+
+  // One quality policy: the export reads the samples the chart plots, so the server's
+  // quality set governs the file too (`docs/contracts/run-data.md`, quality defaults).
+  it('writes exactly the samples the panel plots, flagged ones included', () => {
+    const flagged = {
+      ...TITER_PANEL,
+      series: [
+        {
+          ...TITER_PANEL.series[0],
+          samples: [
+            { hours: 0, value: 1, quality: 'good' as const, gapAfter: false },
+            { hours: 12, value: 2, quality: 'suspect' as const, gapAfter: false },
+          ],
+        },
+      ],
+    } satisfies CohortPanel;
+
+    expect(cohortPanelCsv(flagged, 'inoculation').split('\n').slice(1)).toEqual(['0,1', '12,2']);
+  });
 });
 
 const ACIDITY_PANEL = {

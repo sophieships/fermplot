@@ -15,15 +15,19 @@ import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import type { ChartGapSpan } from '@/lib/chart-rules';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
+import type { Quality } from '@/lib/validation/common.schema';
 
 export interface MetricPanelSpec {
   code: string;
   name: string;
   unit: string | null;
   points: [number, number | null][];
+  /** Aligned with `points`. */
+  qualities: Quality[];
   chartPoints: [number, number | null][];
   gapSpans: ChartGapSpan[];
   assayPoints: MetricPanelAssayPoint[];
+  flaggedPoints: [number, number][];
   toleranceHours: number;
   footnote: string;
 }
@@ -103,6 +107,7 @@ export function MetricPanelGrid({
         points: panel.chartPoints,
         gapSpans: panel.gapSpans,
         assayPoints: panel.assayPoints,
+        flaggedPoints: panel.flaggedPoints,
         events,
         productionBand,
         xDomain,
@@ -160,7 +165,11 @@ export function MetricPanelGrid({
             observationHours: match.observationHours,
             nearby: match.withinTolerance,
             slot,
-            quality: match.withinTolerance && isAssay ? observation.quality : undefined,
+            quality: !match.withinTolerance
+              ? undefined
+              : isAssay
+                ? observation.quality
+                : panel.qualities[match.observationIndex],
           };
         });
 

@@ -67,6 +67,16 @@ export function variablePoints(variable: RunDataVariable): [number, number | nul
   return variable.times.map((time, index) => [time, variable.values[index] ?? null]);
 }
 
+/** The retained points a quality rule flagged, so the chart can mark them. */
+export function variableFlaggedPoints(variable: RunDataVariable): [number, number][] {
+  const flagged: [number, number][] = [];
+  variable.times.forEach((time, index) => {
+    const value = variable.values[index];
+    if (value != null && variable.qualities[index] !== 'good') flagged.push([time, value]);
+  });
+  return flagged;
+}
+
 export function variableChartSeries(variable: RunDataVariable): GapAwareSeries {
   return gapAwareSeries(variablePoints(variable), variable.gap_after);
 }

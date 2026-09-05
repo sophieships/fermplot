@@ -39,6 +39,7 @@ import {
   productionBand,
   sharedXDomain,
   variableChartSeries,
+  variableFlaggedPoints,
   variablePoints,
 } from '@/features/runs/lib/run-panel-data';
 import { useChartTheme } from '@/lib/chart-theme';
@@ -192,9 +193,11 @@ export function DataTab({
         name: metric.name,
         unit: metric.unit,
         points,
+        qualities: variable ? [...variable.qualities] : [],
         chartPoints: chartSeries.points,
         gapSpans: chartSeries.gapSpans,
         assayPoints: assays,
+        flaggedPoints: variable ? variableFlaggedPoints(variable) : [],
         toleranceHours,
         footnote: panelFootnote(variable, assays.length),
       };
@@ -266,8 +269,10 @@ export function DataTab({
     const variable = data.variables.find((entry) => entry.variable_name === code);
     return variable ? [variable] : [];
   });
-  const flaggedAssays = panels.some((panel) =>
-    panel.assayPoints.some((point) => point.quality !== 'good')
+  const flagged = panels.some(
+    (panel) =>
+      panel.flaggedPoints.length > 0 ||
+      panel.assayPoints.some((point) => point.quality !== 'good')
   );
   const gridNotes = plot.layoutMode === 'panels' && panels.length > 0;
 
@@ -392,7 +397,12 @@ export function DataTab({
                   </span>
                 )}
                 {markers.length > 0 && <span>Orange rules mark run events.</span>}
-                {flaggedAssays && <span>Hollow markers are assay points flagged suspect.</span>}
+                {flagged && (
+                  <span>
+                    Hollow markers are points a quality rule flagged; the hover card and the
+                    table name the flag.
+                  </span>
+                )}
               </>
             )}
             {cappedOut > 0 && (

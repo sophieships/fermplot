@@ -275,6 +275,20 @@ describe('buildMetricPanelOption', () => {
     expect(scatters[1].symbolSize).toBeGreaterThan(Number(scatters[0].symbolSize));
   });
 
+  it('marks a flagged curve point with the assay flag’s hollow symbol', () => {
+    const option = buildMetricPanelOption(input({ flaggedPoints: [[12, 6.98]] }));
+    const scatters = seriesOf(option).filter(
+      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+    );
+
+    expect(scatters).toHaveLength(1);
+    expect(scatters[0].data).toEqual([[12, 6.98]]);
+    expect(scatters[0].itemStyle).toMatchObject({
+      color: 'transparent',
+      borderColor: TEST_CHART_THEME.series[0],
+    });
+  });
+
   it('takes its colour from the plot slot, not from the metric', () => {
     const first = buildMetricPanelOption(input({ slot: 0 }));
     const third = buildMetricPanelOption(input({ slot: 2 }));

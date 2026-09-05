@@ -82,6 +82,8 @@ export interface MetricPanelSeriesInput {
   points: readonly [number, number | null][];
   gapSpans: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
+  /** Curve points whose stored quality is not `good`, drawn as flagged markers. */
+  flaggedPoints?: readonly [number, number][];
 }
 
 export interface MetricPanelInput {
@@ -91,6 +93,7 @@ export interface MetricPanelInput {
   points?: readonly [number, number | null][];
   gapSpans?: readonly ChartGapSpan[];
   assayPoints?: readonly MetricPanelAssayPoint[];
+  flaggedPoints?: readonly [number, number][];
   series?: readonly MetricPanelSeriesInput[];
   events: readonly RunEventMarker[];
   eventBands?: readonly MetricPanelEventBand[];
@@ -119,6 +122,7 @@ export function metricPanelSeriesInputs(
       points: input.points ?? [],
       gapSpans: input.gapSpans ?? [],
       assayPoints: input.assayPoints ?? [],
+      flaggedPoints: input.flaggedPoints ?? [],
     },
   ];
 }
@@ -228,6 +232,22 @@ function bandStyle(color: string, alpha: number): { color: string } {
   return { color: withAlpha(color, alpha) };
 }
 
+/** The hollow marker that names a point a quality rule flagged, assay or curve. */
+function flaggedMarkers(
+  name: string,
+  data: readonly (readonly [number, number])[],
+  color: string
+): ScatterSeriesOption {
+  return {
+    name,
+    type: 'scatter',
+    data: data.map((point) => [point[0], point[1]]),
+    symbolSize: ASSAY_FLAGGED_RADIUS_PX * 2,
+    animation: CHART_ANIMATION,
+    itemStyle: { color: 'transparent', borderColor: color, borderWidth: 1.4 },
+  };
+}
+
 function assaySeries(entry: MetricPanelSeriesInput, theme: ChartTheme): ScatterSeriesOption[] {
   const points = entry.assayPoints ?? [];
   if (points.length === 0) return [];
@@ -247,16 +267,26 @@ function assaySeries(entry: MetricPanelSeriesInput, theme: ChartTheme): ScatterS
     });
   }
   if (flagged.length > 0) {
-    series.push({
-      name: `${entry.name} (assay, flagged)`,
-      type: 'scatter',
-      data: flagged.map((point) => [point.hours, point.value]),
-      symbolSize: ASSAY_FLAGGED_RADIUS_PX * 2,
-      animation: CHART_ANIMATION,
-      itemStyle: { color: 'transparent', borderColor: color, borderWidth: 1.4 },
-    });
+    series.push(
+      flaggedMarkers(
+        `${entry.name} (assay, flagged)`,
+        flagged.map((point) => [point.hours, point.value] as const),
+        color
+      )
+    );
   }
   return series;
+}
+
+function flaggedCurveSeries(
+  entry: MetricPanelSeriesInput,
+  theme: ChartTheme
+): ScatterSeriesOption[] {
+  const points = entry.flaggedPoints ?? [];
+  if (points.length === 0) return [];
+  return [
+    flaggedMarkers(`${entry.name} (flagged)`, points, panelSlotColor(entry.slot, theme)),
+  ];
 }
 
 const DASHED_SERIES_PATTERN: [number, number] = [6, 3];
@@ -379,6 +409,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
     series: [
       ...plotted.map((entry) => lineSeries(entry, theme)),
       ...plotted.flatMap((entry) => assaySeries(entry, theme)),
+      ...plotted.flatMap((entry) => flaggedCurveSeries(entry, theme)),
       ...(annotation ? [annotation] : []),
     ],
   };

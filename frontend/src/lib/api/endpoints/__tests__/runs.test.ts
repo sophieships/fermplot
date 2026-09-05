@@ -88,6 +88,7 @@ const runDataResponse = {
   origin_kind: null,
   unified_time: [],
   variables: [],
+  quality_filter: ['good', 'suspect'],
   downsampled: false,
   downsample_method: null,
   warnings: [],

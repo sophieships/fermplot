@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { RunStatus } from '../../features/runs/types';
-import { DatetimeSchema, DataRevisionSchema, RunDataRevisionSchema } from './common.schema';
+import {
+  DatetimeSchema,
+  DataRevisionSchema,
+  QualitySchema,
+  RunDataRevisionSchema,
+} from './common.schema';
 
 export const MAX_COMPARISON_RUNS = 12;
 export const RunOriginKindSchema = z.enum(['declared', 'derived']);
@@ -444,6 +449,7 @@ export const RunDataVariableSchema = z
     unit: z.string().min(1).nullable().optional(),
     times: z.array(z.number()),
     values: z.array(z.number().nullable()),
+    qualities: z.array(QualitySchema),
     median_interval_hours: z.number().finite().positive().nullable(),
     gap_after: z.array(z.boolean()),
     // Optional for the same reason as `RunComparisonSeriesSchema.original_point_count`.
@@ -456,6 +462,13 @@ export const RunDataVariableSchema = z
         code: z.ZodIssueCode.custom,
         path: ['values'],
         message: `Length (${variable.values.length}) must match times length (${variable.times.length})`,
+      });
+    }
+    if (variable.times.length !== variable.qualities.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['qualities'],
+        message: `Length (${variable.qualities.length}) must match times length (${variable.times.length})`,
       });
     }
     if (variable.times.length !== variable.gap_after.length) {
@@ -501,6 +514,7 @@ export const RunDataResponseSchema = z
     origin_kind: RunOriginKindSchema.nullable(),
     unified_time: z.array(z.number()),
     variables: z.array(RunDataVariableSchema),
+    quality_filter: z.array(QualitySchema).min(1),
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     downsampled: z.boolean().optional(),
     downsample_method: z.literal('minmax').nullable().optional(),

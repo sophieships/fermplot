@@ -26,6 +26,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
       xMode: string;
       points: unknown[];
       assayPoints: unknown[];
+      flaggedPoints: unknown[];
       productionBand: { from: number; to: number } | null;
     };
     footnote: string;
@@ -43,6 +44,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
         chart.productionBand ? `${chart.productionBand.from}-${chart.productionBand.to}` : ''
       }
       data-assays={chart.assayPoints.length}
+      data-flagged={chart.flaggedPoints.length}
     >
       {footnote}
       <button type="button" onClick={() => onZoomChange?.([2, 8])}>
@@ -125,6 +127,7 @@ const variables = [
   // Six-hourly and continuous, as the server reports every fixture series here.
 ].map((entry) => ({
   ...entry,
+  qualities: entry.times.map(() => 'good'),
   median_interval_hours: 6,
   gap_after: entry.times.map(() => false),
 }));
@@ -164,6 +167,7 @@ function runData(overrides: Record<string, unknown> = {}) {
     origin_kind: null,
     unified_time: [0, 6, 12],
     variables: variables.map((entry) => ({ ...entry })),
+    quality_filter: ['good', 'suspect'],
     ...overrides,
   };
 }
@@ -178,6 +182,7 @@ const wideVariables = Array.from({ length: WIDE_METRIC_COUNT }, (_, index) => {
     unit: 'g/L',
     times: [0, 6, 12],
     values: [1, 2, 3],
+    qualities: ['good', 'good', 'good'],
     median_interval_hours: 6,
     gap_after: [false, false, false],
   };
