@@ -263,8 +263,8 @@ describe('exportRunChart SVG', () => {
     expect(await blob.text()).toContain('>OD600 (assay)</text>');
   });
 
-  // The panel PNG built its option without `flaggedPoints`, so the exported image drew
-  // suspect and invalidated points as ordinary ones.
+  // An option built without `flaggedPoints` exports an image that draws suspect and
+  // invalidated points as ordinary ones.
   it('draws the flag markers the panel was given', () => {
     exportMetricPanelChart({
       runName: 'Fed-batch Run 42',

@@ -391,8 +391,8 @@ describe('DataTab diagnostic quality', () => {
     expect(acidity).toHaveAttribute('data-flagged', '1');
   });
 
-  // The tab wires the server's per-point qualities into the panel spec; without a test
-  // that reads one back, `qualities: points.map(() => 'good')` broke nothing.
+  // The tab wires the server's per-point qualities into the panel spec; with no test that
+  // reads one back, `qualities: points.map(() => 'good')` passes the suite.
   it('names the server’s own quality for the hovered point', async () => {
     state.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation(
@@ -482,7 +482,7 @@ describe('DataTab diagnostic quality', () => {
     expect(screen.queryByTestId('diagnostic-quality-banner')).not.toBeInTheDocument();
   });
 
-  // The overlay marks flagged points too now, so the layout no longer holds the toggle off.
+  // The overlay marks flagged points, so no layout may hold the toggle off.
   it('asks for the diagnostic read in the overlay layout as well', async () => {
     state.search = 'preset=process&layout=overlay';
     vi.mocked(runsAPI.getData).mockImplementation(
@@ -507,7 +507,7 @@ describe('DataTab diagnostic quality', () => {
   });
 
   // The note is the only place the hollow symbols are read; gated on the panel layout, the
-  // overlay drew circles and diamonds with nothing to name them.
+  // overlay draws circles and diamonds with nothing to name them.
   it('names the markers in the overlay layout too', async () => {
     state.search = 'preset=process&layout=overlay';
     vi.mocked(runsAPI.getData).mockImplementation(

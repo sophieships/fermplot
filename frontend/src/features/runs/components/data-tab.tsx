@@ -66,8 +66,8 @@ export function DataTab({
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
   const [showInvalidated, setShowInvalidated] = useState(false);
   const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
-  // Derived, not stored in `selection`: written back by an effect, the first render after
-  // a toggle still held the previous quality and read the wrong cache entry.
+  // Derived, not stored in `selection`: an effect that writes it back leaves the first
+  // render after a toggle holding the previous quality, which reads the wrong cache entry.
   const read = useMemo(
     () => ({
       ...selection,

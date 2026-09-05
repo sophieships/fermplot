@@ -178,7 +178,7 @@ describe('buildCompareOverlayOption', () => {
     expect(runSeriesOf(option)[0].showSymbol).toBe(false);
   });
 
-  // Without these the overlay drew a default read's `suspect` points as ordinary data.
+  // Without these the overlay draws a default read's `suspect` points as ordinary data.
   it('marks a flagged point on its own hollow symbol, in the run’s colour', () => {
     const option = optionFor([
       panel({
