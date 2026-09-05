@@ -5,6 +5,9 @@ from typing import Any, TypedDict
 
 
 QUALITY_VALUES = ("good", "suspect", "bad")
+# A default scientific read excludes `bad`; only an explicit diagnostic request asks for it
+# (`docs/contracts/run-data.md`, "Quality display defaults amendment").
+DEFAULT_QUALITY_FILTER = ("good", "suspect")
 VALIDATION_FLAG_SEVERITIES = ("info", "warn", "error")
 
 

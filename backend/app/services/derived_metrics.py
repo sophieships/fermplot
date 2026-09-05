@@ -15,7 +15,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.quality import normalize_quality_filter, quality_matches_filter
+from app.core.quality import (
+    DEFAULT_QUALITY_FILTER,
+    normalize_quality_filter,
+    quality_matches_filter,
+)
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
@@ -25,7 +29,7 @@ from app.models.domain import (
     Run,
     TargetType,
 )
-from app.services.analysis_results import AnalysisService, DEFAULT_QUALITY_FILTER
+from app.services.analysis_results import AnalysisService
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JsonValue, derived_metric_materialization_snapshot
