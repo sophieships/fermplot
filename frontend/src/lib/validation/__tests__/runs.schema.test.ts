@@ -459,7 +459,8 @@ describe('RunComparisonResponseSchema', () => {
   // The echoed `request.quality` is null on a default read, so the applied set has to
   // ride on its own field or a client cannot tell a default read from a diagnostic one.
   it('requires the applied quality set beside the echoed request', () => {
-    const { quality_filter: _dropped, ...withoutFilter } = baseComparisonResponse;
+    const withoutFilter = { ...baseComparisonResponse };
+    delete (withoutFilter as { quality_filter?: unknown }).quality_filter;
     expect(() => RunComparisonResponseSchema.parse(withoutFilter)).toThrow();
     expect(() =>
       RunComparisonResponseSchema.parse({ ...baseComparisonResponse, quality_filter: [] })
