@@ -15,7 +15,8 @@ from app.api.endpoints import runs as runs_endpoint
 from app.core.authorization import active_workspace
 from app.db.database import scientific_read_session
 from app.schemas.runs import RunComparisonRequest
-from app.models.domain import Measurement, MeasurementType, Run, Workspace
+from app.models.domain import AssayResult, Sample, RunEvent, ProcessPhase, Measurement, MeasurementType, Run, Workspace
+from app.services.scientific_catalog import scientific_catalog_fingerprint
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.run_data_revisions import bump_run_data_revisions
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
@@ -165,6 +166,7 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
                     start_hours=None,
                     end_hours=None,
                     rev="0",
+                    catalog=scientific_catalog_fingerprint(snapshot),
                     actor=actor,
                     db=snapshot,
                 )
@@ -209,6 +211,7 @@ def test_comparison_revisions_and_rows_share_one_snapshot(guarded_database, monk
         def select_after_writer_commit(db, actor, **kwargs):
             with Session(engine) as writer:
                 for run_id in [first_id, second_id][:mutated_count]:
+                    writer.add(RunEvent(id=uuid4(), run_id=run_id, event_type="induction", time_source="manual"))
                     writer.add(Measurement(id=uuid4(), workspace_id=workspace_id, run_id=run_id, measurement_type_id=metric_id, measurement_type_version=1, time_hours=1, value_numeric=2, quality="good"))
                 bump_run_data_revisions(writer, workspace_id=workspace_id, run_ids=[first_id, second_id][:mutated_count])
                 writer.commit()
@@ -221,8 +224,121 @@ def test_comparison_revisions_and_rows_share_one_snapshot(guarded_database, monk
             assert reader.execute(text("SHOW transaction_read_only")).scalar_one() == "on"
             result = runs_endpoint.compare_runs(request=MagicMock(spec=Request), comparison=RunComparisonRequest(run_ids=[str(first_id), str(second_id)]), actor=_viewer(workspace_id), db=reader)
         assert [revision.data_revision for revision in result.input_revisions] == [0, 0]
+        assert result.events == {str(first_id): [], str(second_id): []}
         assert [[point.value for point in series.points] for series in result.series] == [[1], [1]]
         with engine.connect() as observer:
             assert observer.execute(text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}).scalar_one()
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(guarded_database, monkeypatch):
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        workspace_id, run_id, metric_id = _seed_revision_zero_run(engine)
+        actor = _viewer(workspace_id)
+
+        def read(catalog=None):
+            with scientific_read_session(engine) as db:
+                wire = Response()
+                result = runs_endpoint.get_run_data(request=MagicMock(spec=Request), run_id=str(run_id),
+                    response=wire, max_points=1000, quality=None, rev="0", catalog=catalog, actor=actor, db=db)
+                return result, wire
+
+        first, unpinned = read()
+        assert unpinned.headers["cache-control"] == "private, no-store"
+        before, pinned = read(first.catalog_fingerprint)
+        assert pinned.headers["cache-control"] == "private, max-age=31536000, immutable"
+        for field, value in [("name", "Renamed"), ("description", "Updated"), ("status", "running"),
+                             ("run_metadata", {"incomplete": True, "archive_reason": "notes"})]:
+            with Session(engine) as writer:
+                setattr(writer.get(Run, run_id), field, value)
+                writer.commit()
+            after, _ = read(first.catalog_fingerprint)
+            assert after.model_dump_json() == before.model_dump_json()
+        with Session(engine) as writer:
+            writer.get(MeasurementType, metric_id).name = "New catalog label"
+            writer.commit()
+        with pytest.raises(HTTPException) as mismatch:
+            read(first.catalog_fingerprint)
+        assert mismatch.value.status_code == 409
+        assert mismatch.value.detail["current_data_revision"] == "0"
+        assert mismatch.value.detail["current_catalog_fingerprint"] != first.catalog_fingerprint
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(guarded_database, monkeypatch):
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        workspace_id, run_id, metric_id = _seed_revision_zero_run(engine)
+        actor = _viewer(workspace_id)
+        original_selector = runs_endpoint.select_retained_measurements
+
+        def select_then_publish(db, principal, **kwargs):
+            selection = original_selector(db, principal, **kwargs)
+            with Session(engine) as writer:
+                sample = Sample(id=uuid4(), run_id=run_id, sample_code="new", sample_time_hours=1, time_source="manual")
+                writer.add(sample)
+                writer.flush()
+                writer.add_all([
+                    AssayResult(id=uuid4(), run_id=run_id, sample_id=sample.id, measurement_type_id=metric_id, value_numeric=2, quality="good"),
+                    RunEvent(id=uuid4(), run_id=run_id, event_type="induction", time_source="manual"),
+                    ProcessPhase(id=uuid4(), run_id=run_id, phase_type="production", start_time_hours=1),
+                ])
+                bump_run_data_revisions(writer, workspace_id=workspace_id, run_ids=[run_id])
+                writer.commit()
+            return selection
+
+        monkeypatch.setattr(runs_endpoint, "select_retained_measurements", select_then_publish)
+        with scientific_read_session(engine) as reader:
+            result = runs_endpoint.get_run_data(request=MagicMock(spec=Request), run_id=str(run_id), response=Response(),
+                max_points=1000, quality=None, rev="0", actor=actor, db=reader)
+        assert result.data_revision == 0
+        assert result.samples == result.assay_results == result.events == result.phases == []
+        monkeypatch.setattr(runs_endpoint, "select_retained_measurements", original_selector)
+        with scientific_read_session(engine) as reader:
+            current = runs_endpoint.get_run_data(request=MagicMock(spec=Request), run_id=str(run_id), response=Response(),
+                max_points=1000, quality=None, rev="1", actor=actor, db=reader)
+        assert current.data_revision == 1
+        assert len(current.samples) == len(current.assay_results) == len(current.events) == len(current.phases) == 1
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_comparison_pins_inputs_and_has_a_deterministic_fingerprint(guarded_database, monkeypatch):
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        workspace_id, run_id, _ = _seed_revision_zero_run(engine)
+        actor = _viewer(workspace_id)
+        with scientific_read_session(engine) as reader:
+            catalog = scientific_catalog_fingerprint(reader)
+        request = RunComparisonRequest(run_ids=[str(run_id)], expected_revisions=[
+            {"run_id": str(run_id), "expected_data_revision": "0"}
+        ], expected_catalog_fingerprint=catalog)
+        fingerprints = []
+        for _ in range(2):
+            with scientific_read_session(engine) as reader:
+                result = runs_endpoint.compare_runs(request=MagicMock(spec=Request), comparison=request, actor=actor, db=reader)
+                fingerprints.append(result.fingerprint)
+                assert result.input_revisions[0].data_revision == 0
+                assert result.catalog_fingerprint == catalog
+        assert fingerprints[0] == fingerprints[1]
+        with Session(engine) as writer:
+            bump_run_data_revisions(writer, workspace_id=workspace_id, run_ids=[run_id])
+            writer.commit()
+        selector = MagicMock(side_effect=AssertionError("A mismatched comparison must not read scientific rows"))
+        monkeypatch.setattr(runs_endpoint, "select_retained_measurements", selector)
+        with scientific_read_session(engine) as reader, pytest.raises(HTTPException) as mismatch:
+            runs_endpoint.compare_runs(request=MagicMock(spec=Request), comparison=request, actor=actor, db=reader)
+        assert mismatch.value.status_code == 409
+        assert mismatch.value.detail["current_revisions"] == [{"run_id": str(run_id), "data_revision": "1"}]
+        selector.assert_not_called()
     finally:
         engine.dispose()

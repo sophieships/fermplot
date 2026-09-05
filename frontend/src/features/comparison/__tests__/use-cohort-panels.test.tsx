@@ -9,24 +9,6 @@ vi.mock('../hooks/use-cohort-metrics', () => ({
   }),
 }));
 
-vi.mock('../hooks/use-cohort-events', () => ({
-  useCohortEvents: () =>
-    new Map([
-      [
-        RUN_ID,
-        [
-          {
-            id: 'event-1',
-            run_id: RUN_ID,
-            event_type: 'induction',
-            event_ts_utc: '2025-01-02T00:00:00Z',
-            time_source: 'export',
-          },
-        ],
-      ],
-    ]),
-}));
-
 vi.mock('../hooks/use-comparison-data', () => ({
   useComparisonData: () => ({
     comparison: {
@@ -48,6 +30,7 @@ import { useCohortPanels } from '../hooks/use-cohort-panels';
 const RUN_ID = 'run-a';
 
 const COMPARISON = {
+  events: { [RUN_ID]: [{ id: "event-1", event_type: "induction", event_ts_utc: "2025-01-02T00:00:00Z", time_source: "export", created_at: "2025-01-02T00:00:00Z" }] },
   request: { run_ids: [RUN_ID], alignment: 'relative', max_points_per_series: 2000 },
   runs: [],
   metrics: [
@@ -82,6 +65,7 @@ function runSummary(overrides: Partial<RunSummary>): RunSummary {
     id: RUN_ID,
     name: 'Run A',
     status: 'completed',
+    catalog_fingerprint: 'a'.repeat(64),
     data_revision: 0,
     origin_ts_utc: null,
     origin_kind: null,

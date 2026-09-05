@@ -1,5 +1,6 @@
 'use client';
 
+import { parseComparisonSnapshot, type ComparisonSnapshot } from '../lib/comparison-provenance';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useMemo } from 'react';
 import {
@@ -31,6 +32,7 @@ export interface ComparisonParams {
   viewMode: ComparisonViewMode;
   units: UnitReconciliation;
   columns: CompareColumn[];
+  snapshot?: ComparisonSnapshot;
 }
 
 const RUNS_PARAM = 'runs';
@@ -82,6 +84,8 @@ export function useComparisonParams(): ComparisonParamsApi {
   const metricsParam = searchParams.get(METRICS_PARAM);
   const runsParam = searchParams.get(RUNS_PARAM);
   const columnsParam = searchParams.get(COLUMNS_PARAM);
+  const snapshotParam = searchParams.get('snapshot');
+  const snapshot = useMemo(() => parseComparisonSnapshot(snapshotParam), [snapshotParam]);
 
   // Memoised on the raw strings: a fresh array here reaches the panels as a fresh `chart`
   // prop, and `echarts-for-react` answers that by disposing every instance on the page.
@@ -95,6 +99,7 @@ export function useComparisonParams(): ComparisonParamsApi {
   const write = useCallback(
     (changes: Record<string, string | null>) => {
       const next = new URLSearchParams(searchParams.toString());
+      if ([RUNS_PARAM, METRICS_PARAM, PRESET_PARAM, SHOW_ALL_PARAM, ALIGN_PARAM].some((key) => key in changes)) next.delete('snapshot');
       for (const [key, value] of Object.entries(changes)) {
         if (value === null || value === '') next.delete(key);
         else next.set(key, value);
@@ -109,6 +114,7 @@ export function useComparisonParams(): ComparisonParamsApi {
   const params: ComparisonParams = {
     selectedRunIds,
     selectedMetrics,
+    snapshot,
     preset: parseMetricPreset(searchParams.get(PRESET_PARAM)),
     showAll: searchParams.get(SHOW_ALL_PARAM) === '1',
     alignment: parseCompareAlignment(searchParams.get(ALIGN_PARAM)),

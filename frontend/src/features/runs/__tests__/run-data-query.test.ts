@@ -9,6 +9,7 @@ describe('runDataQueryKey', () => {
     expect(
       runDataQueryKey('principal:workspace-a', 'run-a', {
         rev: '7',
+        catalog: 'a'.repeat(64),
         metrics: ['pH', 'do'],
         quality: 'good,suspect',
         start_hours: 12,
@@ -21,6 +22,7 @@ describe('runDataQueryKey', () => {
       'run-a',
       '7',
       {
+        catalog: 'a'.repeat(64),
         metrics: ['pH', 'do'],
         quality: 'good,suspect',
         startHours: 12,

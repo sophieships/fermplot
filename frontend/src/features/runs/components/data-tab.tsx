@@ -21,9 +21,7 @@ import { MetricTableSheet } from '@/features/runs/components/metric-table-sheet'
 import { RunDataEmptyState } from '@/features/runs/components/run-data-empty-state';
 import { RunOverlayChart } from '@/features/runs/components/run-overlay-chart';
 import { UnitResolutionNotice } from '@/features/runs/components/unit-resolution-notice';
-import { useMetricsCatalog } from '@/features/runs/hooks/use-metrics-catalog';
 import { overlayIsIncomplete, useRunData } from '@/features/runs/hooks/use-run-data';
-import { useRunPhases } from '@/features/runs/hooks/use-run-phases';
 import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import {
   defaultSelection,
@@ -51,19 +49,20 @@ import { isChunkLoadError, logError } from '@/lib/error-utils';
 import { formatUnitSymbol } from '@/lib/units';
 import { temporalToleranceHours } from '@/lib/temporal-nearest';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { RunEventSummary } from '@/lib/validation/runs.schema';
 
 interface DataTabProps {
   runId: string;
   dataRevision: DataRevision;
-  events?: readonly RunEventSummary[];
-  onDataRevisionObserved?: (dataRevision: DataRevision) => void;
+  runName: string;
+  catalogFingerprint: string;
+  onDataRevisionObserved?: (dataRevision: DataRevision, catalogFingerprint?: string) => void;
 }
 
 export function DataTab({
   runId,
   dataRevision,
-  events,
+  runName,
+  catalogFingerprint,
   onDataRevisionObserved,
 }: DataTabProps) {
   const theme = useChartTheme();
@@ -75,9 +74,10 @@ export function DataTab({
   const read = useMemo(
     () => ({
       ...selection,
+      catalog: catalogFingerprint,
       quality: showInvalidated ? DIAGNOSTIC_QUALITY_PARAM : undefined,
     }),
-    [selection, showInvalidated]
+    [selection, showInvalidated, catalogFingerprint]
   );
   const { data, availableVariables, overlay, loading, refreshing, error, reload } = useRunData(
     runId,
@@ -85,8 +85,8 @@ export function DataTab({
     read,
     onDataRevisionObserved
   );
-  const catalog = useMetricsCatalog();
-  const phases = useRunPhases(runId);
+  const phases = data?.phases;
+  const events = data?.events;
   const plot = useRunPlotParams(runId);
   const [exportError, setExportError] = useState<string | null>(null);
   const [tableSlot, setTableSlot] = useState<number | null>(null);
@@ -105,8 +105,8 @@ export function DataTab({
     for (const variable of data?.variables ?? []) {
       if (!seen.has(variable.series_id)) known.push(variable);
     }
-    return plottableMetrics(known, catalog.data);
-  }, [availableVariables, data, catalog.data]);
+    return plottableMetrics(known, data?.metric_definitions);
+  }, [availableVariables, data]);
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
 
   const requestedCodes = useMemo(() => {
@@ -237,7 +237,11 @@ export function DataTab({
         // back in the page chunk.
         const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
         exportMetricPanelChart({
-          runName: data?.run_name ?? runId,
+          runName,
+          provenance: data ? {
+            input_revisions: [{ run_id: data.run_id, data_revision: data.data_revision }],
+            catalog_fingerprint: data.catalog_fingerprint,
+          } : undefined,
           chart: {
             metricName: panel.name,
             unit: panel.unit,
@@ -263,7 +267,7 @@ export function DataTab({
         );
       }
     },
-    [panels, data, domain, runId, markers, band, plot.xMode, originMs]
+    [panels, data, domain, runId, runName, markers, band, plot.xMode, originMs]
   );
 
   if (loading) return <DataTabSkeleton />;
@@ -329,8 +333,6 @@ export function DataTab({
           <Alert variant="warning" className="px-3 py-2">
             <AlertDescription className="block">
               The assay overlay is incomplete.
-              {overlay.resultsUnavailable && ' Assay results could not be loaded.'}
-              {overlay.samplesUnavailable && ' Samples could not be loaded.'}
               {overlay.resultsTruncated &&
                 ` Loaded ${overlay.results.length} of ${overlay.resultTotal} results.`}
               {overlay.samplesTruncated &&

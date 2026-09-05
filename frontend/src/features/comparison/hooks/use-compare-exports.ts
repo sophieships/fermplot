@@ -1,5 +1,7 @@
 'use client';
 
+import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
+
 import { useCallback, useState } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { logError } from '@/lib/error-utils';
@@ -13,6 +15,7 @@ export interface CompareExportsInput {
   eventBands: readonly MetricPanelEventBand[];
   alignment: CompareAlignment;
   cohortName: string;
+  provenance?: ScientificProvenance;
 }
 
 export interface CompareExports {
@@ -29,6 +32,7 @@ export function useCompareExports({
   eventBands,
   alignment,
   cohortName,
+  provenance,
 }: CompareExportsInput): CompareExports {
   const [exportError, setExportError] = useState<string | null>(null);
   const axisMode = alignmentAxisMode(alignment);
@@ -45,6 +49,7 @@ export function useCompareExports({
           exportMetricPanelChart({
             // Just `cohort`: the builder appends the metric, and passing it here filed the PNG as `cohort-x-x`.
             runName: 'cohort',
+            provenance,
             chart: {
               metricName: panel.name,
               unit: panel.unit,
@@ -78,7 +83,7 @@ export function useCompareExports({
         }
       })();
     },
-    [panels, xDomain, eventBands, axisMode]
+    [panels, xDomain, eventBands, axisMode, provenance]
   );
 
   const exportCsv = useCallback(
@@ -87,36 +92,36 @@ export function useCompareExports({
       if (!panel) return;
       try {
         setExportError(null);
-        downloadCohortPanelCsv(panel, alignment);
+        downloadCohortPanelCsv(panel, alignment, provenance);
       } catch (err) {
         logError(err, { metric: code, operation: 'exportCohortCsv' });
         setExportError('The CSV could not be written. Try again.');
       }
     },
-    [panels, alignment]
+    [panels, alignment, provenance]
   );
 
   const exportBundle = useCallback(() => {
     if (panels.length === 0) return;
     try {
       setExportError(null);
-      downloadCohortBundleCsv(panels, alignment, cohortName);
+      downloadCohortBundleCsv(panels, alignment, cohortName, provenance);
     } catch (err) {
       logError(err, { operation: 'exportCohortBundle' });
       setExportError('The CSV could not be written. Try again.');
     }
-  }, [panels, alignment, cohortName]);
+  }, [panels, alignment, cohortName, provenance]);
 
   const exportLongCsv = useCallback(() => {
     if (panels.length === 0) return;
     try {
       setExportError(null);
-      downloadCohortLongCsv(panels, alignment, cohortName);
+      downloadCohortLongCsv(panels, alignment, cohortName, provenance);
     } catch (err) {
       logError(err, { operation: 'exportCohortLongCsv' });
       setExportError('The CSV could not be written. Try again.');
     }
-  }, [panels, alignment, cohortName]);
+  }, [panels, alignment, cohortName, provenance]);
 
   return { exportPanel, exportCsv, exportBundle, exportLongCsv, exportError };
 }

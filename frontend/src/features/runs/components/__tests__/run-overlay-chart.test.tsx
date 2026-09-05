@@ -38,10 +38,17 @@ const slotColor = (slot: number) => `rgb(${slot}, 0, 0)`;
 function renderOverlay(variables: RunDataVariable[]) {
   const data: RunDataResponse = {
     run_id: 'run-1',
+    catalog_fingerprint: 'a'.repeat(64),
     data_revision: '0',
     origin_ts_utc: null,
     origin_kind: null,
-    run_name: 'run_1001_clean',
+    samples: [],
+    assay_results: [],
+    sample_total: 0,
+    assay_result_total: 0,
+    events: [],
+    phases: [],
+    metric_definitions: [],
     unified_time: [0, 6],
     variables,
     quality_filter: ['good', 'suspect'],

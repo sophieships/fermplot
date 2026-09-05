@@ -3,6 +3,7 @@
 import logging
 import math
 import hashlib
+import json
 from dataclasses import dataclass
 from itertools import chain
 from datetime import datetime, timedelta, timezone
@@ -32,6 +33,11 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, JSONPATH, aggregate_order_by
 from sqlalchemy.orm import Session
 
+from app.api.endpoints.samples import _assay_result_query, _assay_result_read, _sample_read
+from app.services.scientific_catalog import (
+    scientific_catalog_fingerprint,
+    scientific_metric_definitions,
+)
 from app.core.auth import workspace_enforcement_enabled
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.core.authorization import (
@@ -55,6 +61,8 @@ from app.core.quality import (
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.models.domain import (
+    AssayResult,
+    Sample,
     AuditAction,
     DataSource,
     IngestionJob,
@@ -935,8 +943,9 @@ def _validate_phase_interval(
         )
 
 
-def _run_detail(run: Run) -> RunDetail:
+def _run_detail(run: Run, db: Session) -> RunDetail:
     return RunDetail(
+        catalog_fingerprint=scientific_catalog_fingerprint(db),
         id=str(run.id),
         name=run.name,
         description=run.description,
@@ -1500,6 +1509,38 @@ def compare_runs(
             detail={"code": "comparison_runs_not_found"},
         )
 
+    catalog_fingerprint = scientific_catalog_fingerprint(db)
+    input_revisions = [
+        RunDataRevision(run_id=run_id, data_revision=runs_by_id[run_id].data_revision)
+        for run_id in comparison.run_ids
+    ]
+    if (
+        comparison.expected_revisions is not None and any(
+            expected.expected_data_revision != runs_by_id[str(expected.run_id)].data_revision
+            for expected in comparison.expected_revisions
+        )
+    ) or (
+        comparison.expected_catalog_fingerprint is not None
+        and comparison.expected_catalog_fingerprint != catalog_fingerprint
+    ):
+        raise HTTPException(status_code=409, detail={
+            "code": "comparison_revision_mismatch",
+            "current_revisions": [item.model_dump(mode="json") for item in input_revisions],
+            "current_catalog_fingerprint": catalog_fingerprint,
+        }, headers={"Cache-Control": "private, no-store"})
+    identity = {
+        "representation": "scientific-dataset-v2",
+        "request": comparison.model_dump(
+            mode="json", exclude={"expected_revisions", "expected_catalog_fingerprint"}
+        ),
+        "input_revisions": [item.model_dump(mode="json") for item in input_revisions],
+        "catalog_fingerprint": catalog_fingerprint,
+    }
+    encoded_identity = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+    fingerprint = hashlib.sha256(encoded_identity).hexdigest()
+    metric_categories = {item["code"]: item["measurement_category"]
+                         for item in scientific_metric_definitions(db)}
+
     warnings: list[RunComparisonWarning] = []
     anchor_by_run: dict[str, datetime] = {}
     if comparison.event_anchor:
@@ -1876,6 +1917,9 @@ def compare_runs(
     with performance_phase("response_model_validation") as phase:
         response = RunComparisonResponse(
             request=comparison,
+            events=_comparison_events(db, comparison.run_ids),
+            fingerprint=fingerprint,
+            catalog_fingerprint=catalog_fingerprint,
             input_revisions=[
                 RunDataRevision(
                     run_id=run.id,
@@ -1895,6 +1939,7 @@ def compare_runs(
             ],
             metrics=[
                 RunComparisonMetric(
+                    measurement_category=metric_categories.get(variable_name),
                     variable_name=variable_name,
                     variable_display_name=metric_display_names.get(
                         variable_name,
@@ -1935,7 +1980,10 @@ def get_run(
     """Get detailed information about a specific run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
 
-    identity = f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}".encode()
+    catalog_fingerprint = scientific_catalog_fingerprint(db)
+    identity = (
+        f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}:{catalog_fingerprint}"
+    ).encode()
     etag = f'"{hashlib.sha256(identity).hexdigest()}"'
     cache_headers = {
         "Cache-Control": RUN_DETAIL_CACHE_CONTROL,
@@ -1947,7 +1995,7 @@ def get_run(
     for name, value in cache_headers.items():
         response.headers[name] = value
 
-    return _run_detail(run)
+    return _run_detail(run, db)
 
 
 @router.patch(
@@ -1986,7 +2034,7 @@ def update_run(
     if after == before and not origin_published:
         # No state change, so no audit row: before == after would claim a mutation that
         # never ran.
-        return _run_detail(run)
+        return _run_detail(run, db)
     db.flush()
 
     ctx = AuditContext.from_request(request, actor)
@@ -2020,7 +2068,7 @@ def update_run(
     db.commit()
     db.refresh(run)
 
-    return _run_detail(run)
+    return _run_detail(run, db)
 
 
 @router.delete(
@@ -2079,6 +2127,47 @@ def archive_run(
     return None
 
 
+def _comparison_events(db: Session, run_ids: list[str]) -> dict[str, list[RunEventSummary]]:
+    """Read cohort annotations in the same snapshot as comparison curves."""
+    result: dict[str, list[RunEventSummary]] = {run_id: [] for run_id in run_ids}
+    for row in db.query(RunEvent).filter(RunEvent.run_id.in_(run_ids)).order_by(
+        RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at, RunEvent.id
+    ).all():
+        result[str(row.run_id)].append(RunEventSummary(
+            id=str(row.id), event_type=row.event_type, event_ts_utc=row.event_ts_utc,
+            time_source=row.time_source, description=row.description,
+            created_at=row.created_at, created_by=row.created_by,
+        ))
+    return result
+
+
+def _scientific_companions(db: Session, run_id: UUID) -> dict:
+    """Read bounded overlays and all chart annotations in the dataset snapshot."""
+    samples = db.query(Sample).filter(Sample.run_id == run_id)
+    assays = _assay_result_query(db).filter(AssayResult.run_id == run_id)
+    events = db.query(RunEvent).filter(RunEvent.run_id == run_id).order_by(
+        RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at, RunEvent.id
+    ).all()
+    phases = db.query(ProcessPhase).filter(ProcessPhase.run_id == run_id).order_by(
+        ProcessPhase.created_at, ProcessPhase.id
+    ).all()
+    return {
+        "samples": [_sample_read(row) for row in samples.order_by(Sample.id).limit(5000).all()],
+        "assay_results": [
+            _assay_result_read(*row)
+            for row in assays.order_by(AssayResult.id).limit(5000).all()
+        ],
+        "sample_total": samples.count(),
+        "assay_result_total": assays.count(),
+        "events": [RunEventSummary(
+            id=str(row.id), event_type=row.event_type, event_ts_utc=row.event_ts_utc,
+            time_source=row.time_source, description=row.description,
+            created_at=row.created_at, created_by=row.created_by,
+        ) for row in events],
+        "phases": [_process_phase_read(row) for row in phases],
+    }
+
+
 @router.get(
     "/runs/{run_id}/data",
     response_model=RunDataResponse,
@@ -2097,6 +2186,7 @@ def get_run_data(
     ] = None,
     start_hours: Annotated[float | None, Query()] = None,
     end_hours: Annotated[float | None, Query()] = None,
+    catalog: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
     rev: Annotated[
         str | None,
         Query(description="Exact canonical run data revision expected by this read."),
@@ -2107,6 +2197,16 @@ def get_run_data(
     """Get time-series data for a run."""
     with performance_phase("db_fetch"):
         run = _get_scoped_run_or_404(db, run_id, actor)
+
+    catalog_fingerprint = scientific_catalog_fingerprint(db)
+    if catalog is not None and catalog != catalog_fingerprint:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "run_data_revision_mismatch",
+                    "current_data_revision": str(run.data_revision),
+                    "current_catalog_fingerprint": catalog_fingerprint},
+            headers={"Cache-Control": "private, no-store", "Vary": RUN_DATA_PRIVATE_VARY},
+        )
 
     if rev is not None:
         try:
@@ -2126,6 +2226,7 @@ def get_run_data(
                 detail={
                     "code": "run_data_revision_mismatch",
                     "current_data_revision": str(run.data_revision),
+                    "current_catalog_fingerprint": catalog_fingerprint,
                 },
                 headers={
                     "Cache-Control": RUN_DATA_REVALIDATE_CACHE_CONTROL,
@@ -2134,7 +2235,8 @@ def get_run_data(
             )
 
     response.headers["Cache-Control"] = (
-        RUN_DATA_IMMUTABLE_CACHE_CONTROL if rev is not None else RUN_DATA_REVALIDATE_CACHE_CONTROL
+        RUN_DATA_IMMUTABLE_CACHE_CONTROL
+        if rev is not None and catalog is not None else "private, no-store"
     )
     response.headers["Vary"] = RUN_DATA_PRIVATE_VARY
 
@@ -2275,7 +2377,9 @@ def get_run_data(
     with performance_phase("response_model_validation"):
         return RunDataResponse(
             run_id=str(run.id),
-            run_name=run.name,
+            catalog_fingerprint=catalog_fingerprint,
+            **_scientific_companions(db, run.id),
+            metric_definitions=scientific_metric_definitions(db),
             data_revision=run.data_revision,
             origin_ts_utc=run.origin_ts_utc,
             origin_kind=run.origin_kind,
@@ -2283,7 +2387,6 @@ def get_run_data(
             variables=variables,
             quality_filter=list(allowed_qualities),
             quality_exclusions=list(selection.quality_exclusions),
-            metadata=run.run_metadata,
             downsampled=downsampled,
             downsample_method="minmax" if downsampled else None,
             warnings=warnings,

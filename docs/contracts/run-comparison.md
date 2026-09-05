@@ -243,3 +243,29 @@ they are computed with.
 - `missing_anchor` is a run-level warning and carries no `variable_name`, because the
   anchor is a property of the run; the `missing_series` entries name the metrics it
   cost. `missing_absolute_timestamps` is per series and carries both.
+
+## Amendment — 2026-09-05: pinned scientific inputs and freshness
+
+The ordered input revision map remains the transparent run identity. A response
+also carries a deterministic `fingerprint` combining that map, the normalized
+scientific request parameters, the catalog fingerprint, and representation
+version `scientific-dataset-v2`. This supplements the ordered map with a checksum
+of the full comparison configuration; it does not replace or conceal the map.
+This extends the 2026-08-29 statement that no separate hash was needed for the run
+sequence alone.
+
+Optional ordered `expected_revisions` and `expected_catalog_fingerprint` pin a
+request. Mismatches return `409` with the complete current visible map and catalog
+fingerprint before selecting measurements. Interactive comparisons always pin
+both, discard superseded responses, mark broadcast changes stale immediately,
+and revalidate on focus/reconnect. A discovery race is retried once with a new
+identity; repeated change stays visibly stale and requires refresh.
+
+Event bands come from the comparison response's per-run `events` map, read in
+the same transaction as its curves. Metric classification used to render offline
+points belongs to the response's catalog snapshot. A live catalog query cannot change how an already-returned
+cohort is plotted. CSV exports contain a `fermplot_provenance` record, PNG exports
+embed the map and fingerprints in an uncompressed PNG `iTXt` record, and copied
+links carry the same identity in `snapshot`. A shared snapshot that is no longer
+current reports that fact; explicit refresh loads current inputs. There is no
+historical-data store behind revision-addressed reads.

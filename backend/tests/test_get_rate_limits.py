@@ -264,6 +264,12 @@ def _build_runs_db() -> FakeDB:
 
 
 def _setup_runs(monkeypatch: pytest.MonkeyPatch, _tmp_path: Path) -> FakeDB:
+    monkeypatch.setattr(runs, "scientific_catalog_fingerprint", lambda db: "a" * 64)
+    monkeypatch.setattr(runs, "scientific_metric_definitions", lambda db: [])
+    monkeypatch.setattr(runs, "_scientific_companions", lambda db, run_id: {
+        "samples": [], "assay_results": [], "events": [], "phases": [],
+        "sample_total": 0, "assay_result_total": 0,
+    })
     db = _build_runs_db()
     measurement_rows = db._query_map[(Measurement, MeasurementType)].all()
     monkeypatch.setattr(

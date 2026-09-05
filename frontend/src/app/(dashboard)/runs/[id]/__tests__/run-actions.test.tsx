@@ -68,6 +68,7 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     name: 'Run A',
     description: 'The first run',
     status: RunStatus.COMPLETED,
+    catalog_fingerprint: 'a'.repeat(64),
     data_revision: '0',
     origin_ts_utc: null,
     origin_kind: null,

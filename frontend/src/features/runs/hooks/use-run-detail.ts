@@ -23,7 +23,7 @@ export interface UseRunDetailResult {
   reload: () => void;
   setRun: (run: RunDetail) => void;
   /** Install the exact mutation revision, or conditionally revalidate when absent. */
-  refreshData: (dataRevision?: DataRevision) => void;
+  refreshData: (dataRevision?: DataRevision, catalogFingerprint?: string) => void;
 }
 
 export function useRunDetail(runId: string): UseRunDetailResult {
@@ -89,6 +89,7 @@ export function useRunDetail(runId: string): UseRunDetailResult {
         if (controller.signal.aborted || result.notModified) return;
         if (result.etag) etagRef.current = { runId, value: result.etag };
         const previous = runRef.current;
+        if (previous?.id === runId && isNewerDataRevision(previous.data_revision, result.data.data_revision)) return;
         if (
           previous?.id === runId &&
           isNewerDataRevision(result.data.data_revision, previous.data_revision)
@@ -142,11 +143,15 @@ export function useRunDetail(runId: string): UseRunDetailResult {
   }, [load]);
 
   const refreshData = useCallback(
-    (dataRevision?: DataRevision) => {
+    (dataRevision?: DataRevision, catalogFingerprint?: string) => {
+      if (catalogFingerprint && runRef.current && catalogFingerprint !== runRef.current.catalog_fingerprint) {
+        requestControllerRef.current?.abort();
+        replaceRun({ ...runRef.current, catalog_fingerprint: catalogFingerprint });
+      }
       if (dataRevision) installDataRevision(dataRevision);
       else void load(true);
     },
-    [installDataRevision, load]
+    [installDataRevision, load, replaceRun]
   );
 
   return {

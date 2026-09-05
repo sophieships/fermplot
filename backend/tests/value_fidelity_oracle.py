@@ -269,10 +269,25 @@ def observe_file(
     if comparison_response.status_code != 200:
         raise RuntimeError(f"Comparison read failed for {filename}: {comparison_response.text}")
 
+    # The numeric oracle excludes dynamic identities and separately tested companions.
+    run_data = {key: value for key, value in run_data_response.json().items() if key not in {
+        "catalog_fingerprint", "metric_definitions", "samples", "assay_results",
+        "sample_total", "assay_result_total", "events", "phases",
+    }}
+    comparison = {key: value for key, value in comparison_response.json().items() if key not in {
+        "fingerprint", "catalog_fingerprint", "events",
+    }}
+    comparison["request"] = {key: value for key, value in comparison["request"].items() if key not in {
+        "expected_revisions", "expected_catalog_fingerprint",
+    }}
+    comparison["metrics"] = [
+        {key: value for key, value in metric.items() if key != "measurement_category"}
+        for metric in comparison["metrics"]
+    ]
     return {
         **rows,
-        "comparison": comparison_response.json(),
-        "run_data": run_data_response.json(),
+        "comparison": comparison,
+        "run_data": run_data,
         "timezone": spec["timezone"],
     }
 

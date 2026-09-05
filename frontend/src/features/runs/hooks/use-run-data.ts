@@ -1,7 +1,7 @@
 'use client';
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import {
   DEFAULT_RUN_DATA_MAX_POINTS,
@@ -10,7 +10,6 @@ import {
 } from '@/features/runs/lib/run-data-query';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
-import { assayResultsAPI, type BoundedListResult, samplesAPI } from '@/lib/api/endpoints/samples';
 import { logError } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
@@ -21,6 +20,7 @@ const RevisionMismatchSchema = z.object({
   detail: z.object({
     code: z.literal('run_data_revision_mismatch'),
     current_data_revision: z.string().regex(/^(0|[1-9]\d*)$/),
+    current_catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   }),
 });
 
@@ -31,8 +31,6 @@ export interface RunOverlayState {
   sampleTotal: number;
   resultsTruncated: boolean;
   samplesTruncated: boolean;
-  resultsUnavailable: boolean;
-  samplesUnavailable: boolean;
 }
 
 export interface UseRunDataResult {
@@ -52,16 +50,12 @@ const NO_OVERLAY: RunOverlayState = {
   sampleTotal: 0,
   resultsTruncated: false,
   samplesTruncated: false,
-  resultsUnavailable: false,
-  samplesUnavailable: false,
 };
 
 export function overlayIsIncomplete(overlay: RunOverlayState): boolean {
   return (
     overlay.resultsTruncated ||
-    overlay.samplesTruncated ||
-    overlay.resultsUnavailable ||
-    overlay.samplesUnavailable
+    overlay.samplesTruncated
   );
 }
 
@@ -69,7 +63,7 @@ export function useRunData(
   runId: string,
   dataRevision: DataRevision,
   params: Omit<RunDataSelection, 'rev'> = {},
-  onRevisionMismatch?: (dataRevision: DataRevision) => void
+  onRevisionMismatch?: (dataRevision: DataRevision, catalogFingerprint?: string) => void
 ): UseRunDataResult {
   const { scopeKey } = useCurrentUser();
   const selection: RunDataSelection = {
@@ -86,7 +80,7 @@ export function useRunData(
         if (isAPIError(error) && error.status === 409) {
           const mismatch = RevisionMismatchSchema.safeParse(error.body);
           if (mismatch.success) {
-            onRevisionMismatch?.(mismatch.data.detail.current_data_revision as DataRevision);
+            onRevisionMismatch?.(mismatch.data.detail.current_data_revision as DataRevision, mismatch.data.detail.current_catalog_fingerprint);
           }
         }
         if (!signal.aborted) logError(error, { runId, dataRevision, operation: 'fetchData' });
@@ -94,16 +88,15 @@ export function useRunData(
       }
     },
     // A new revision or window must not blank a chart the reader is using.
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === scopeKey && previous?.run_id === runId ? previous : undefined,
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-  const [overlay, setOverlay] = useState<RunOverlayState>(NO_OVERLAY);
   const [availableState, setAvailableState] = useState<{
     runId: string;
     variables: readonly RunDataVariable[];
   }>({ runId, variables: [] });
-  const overlayGeneration = useRef(0);
 
   useEffect(() => {
     if (
@@ -116,58 +109,16 @@ export function useRunData(
     }
   }, [query.data, runId, selection.end_hours, selection.metrics, selection.start_hours]);
 
-  const loadOverlay = useCallback(async () => {
-    const generation = ++overlayGeneration.current;
-    const [results, samples] = await Promise.all([
-      assayResultsAPI
-        .listAllRun(runId)
-        .then((result) => ({ result, unavailable: false }))
-        .catch((error) => {
-          logError(error, { runId, dataRevision, operation: 'fetchAssayOverlay' });
-          return {
-            result: {
-              items: [],
-              total: 0,
-              truncated: false,
-            } satisfies BoundedListResult<AssayResultRead>,
-            unavailable: true,
-          };
-        }),
-      samplesAPI
-        .listAllRun(runId)
-        .then((result) => ({ result, unavailable: false }))
-        .catch((error) => {
-          logError(error, { runId, dataRevision, operation: 'fetchSampleOverlay' });
-          return {
-            result: {
-              items: [],
-              total: 0,
-              truncated: false,
-            } satisfies BoundedListResult<SampleRead>,
-            unavailable: true,
-          };
-        }),
-    ]);
-    if (generation !== overlayGeneration.current) return;
-    setOverlay({
-      results: results.result.items,
-      samples: samples.result.items,
-      resultTotal: results.result.total,
-      sampleTotal: samples.result.total,
-      resultsTruncated: results.result.truncated,
-      samplesTruncated: samples.result.truncated,
-      resultsUnavailable: results.unavailable,
-      samplesUnavailable: samples.unavailable,
-    });
-  }, [runId, dataRevision]);
-
-  useEffect(() => {
-    setOverlay(NO_OVERLAY);
-    void loadOverlay();
-    return () => {
-      overlayGeneration.current += 1;
-    };
-  }, [loadOverlay]);
+  const dataset = query.data;
+  const overlay: RunOverlayState = dataset ? {
+    ...NO_OVERLAY,
+    results: dataset.assay_results,
+    samples: dataset.samples,
+    resultTotal: dataset.assay_result_total,
+    sampleTotal: dataset.sample_total,
+    resultsTruncated: dataset.assay_results.length < dataset.assay_result_total,
+    samplesTruncated: dataset.samples.length < dataset.sample_total,
+  } : NO_OVERLAY;
 
   return {
     data: query.data ?? null,

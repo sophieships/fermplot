@@ -38,6 +38,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.runs import RunDetail
+from app.services.scientific_catalog import scientific_catalog_fingerprint
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.csv_safety import (
     ESCAPE_PREFIX,
@@ -270,7 +271,7 @@ def _iter_members(
         yield from _drain(buffer)
 
         if "metadata" in include:
-            _write_json(archive, "run.json", _run_payload(run))
+            _write_json(archive, "run.json", _run_payload(db, run))
             yield from _write_json_array(
                 archive, buffer, "curation_actions.json", _curation_actions(db, run)
             )
@@ -447,9 +448,10 @@ def _manifest(
     return manifest
 
 
-def _run_payload(run: Run) -> dict[str, Any]:
+def _run_payload(db: Session, run: Run) -> dict[str, Any]:
     """Serialize the run detail record that the API also serves."""
     return RunDetail(
+        catalog_fingerprint=scientific_catalog_fingerprint(db),
         id=str(run.id),
         name=run.name,
         description=run.description,

@@ -408,3 +408,19 @@ describe('exportRunChart PNG', () => {
     container.remove();
   });
 });
+
+it('embeds displayed revision provenance without changing PNG image chunks', async () => {
+  const { pngWithProvenance } = await import('../chart-export-provenance');
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+  const provenance = {
+    input_revisions: [{ run_id: fourUnitRun.run_id, data_revision: '9007199254740993' }],
+    catalog_fingerprint: 'a'.repeat(64),
+  };
+  const encoded = pngWithProvenance(png, provenance);
+  const original = atob(png.split(',')[1]);
+  const output = atob(encoded.split(',')[1]);
+  expect(output.slice(0, original.length - 12)).toBe(original.slice(0, -12));
+  expect(output.slice(-12)).toBe(original.slice(-12));
+  expect(output).toContain('iTXt');
+  expect(output).toContain(JSON.stringify(provenance));
+});

@@ -1,3 +1,4 @@
+import { pngWithProvenance, type ScientificProvenance } from './chart-export-provenance';
 import { LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
@@ -145,11 +146,12 @@ export interface ExportMetricPanelInput {
   // that omits it draws suspect and invalidated points as ordinary data, which the quality
   // display defaults in `docs/contracts/run-data.md` forbid.
   chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx'>;
+  provenance?: ScientificProvenance;
   runName: string;
 }
 
 /** Download one panel as a 900x420 light-themed PNG, rendered offscreen at full range. */
-export function exportMetricPanelChart({ chart, runName }: ExportMetricPanelInput): void {
+export function exportMetricPanelChart({ chart, runName, provenance }: ExportMetricPanelInput): void {
   const theme = lightChartTheme();
   const container = document.createElement('div');
   const instance = echarts.init(container, undefined, {
@@ -165,12 +167,11 @@ export function exportMetricPanelChart({ chart, runName }: ExportMetricPanelInpu
       backgroundColor: theme.card,
       dataZoom: [],
     });
+    const png = instance.getDataURL({
+      type: 'png', pixelRatio: EXPORT_PIXEL_RATIO, backgroundColor: theme.card,
+    });
     triggerDownload(
-      instance.getDataURL({
-        type: 'png',
-        pixelRatio: EXPORT_PIXEL_RATIO,
-        backgroundColor: theme.card,
-      }),
+      provenance ? pngWithProvenance(png, provenance) : png,
       `${slug(runName)}-${slug(chart.metricName)}-${new Date().toISOString().slice(0, 10)}.png`
     );
   } finally {

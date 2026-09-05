@@ -1,3 +1,5 @@
+import { MeasurementCategorySchema } from './metrics.schema';
+import { SampleReadSchema, AssayResultReadSchema } from './samples.schema';
 import { z } from 'zod';
 import { RunStatus } from '../../features/runs/types';
 import {
@@ -88,6 +90,7 @@ export const RunDetailSchema = z
     description: z.string().min(1).nullable().optional(),
     status: z.nativeEnum(RunStatus),
     data_revision: DataRevisionSchema,
+  catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     timezone: z.string().min(1).nullable().optional(),
     origin_ts_utc: DatetimeSchema.nullable(),
     origin_kind: RunOriginKindSchema.nullable(),
@@ -255,6 +258,8 @@ export const RunComparisonWarningCodeSchema = z.enum([
 ]);
 
 export const RunComparisonRequestSchema = z.object({
+  expected_revisions: z.array(z.object({ run_id: z.string().uuid(), expected_data_revision: DataRevisionSchema })).nullish(),
+  expected_catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/).nullish(),
   run_ids: z.array(z.string().uuid()).min(1).max(MAX_COMPARISON_RUNS),
   metrics: z.array(z.string().trim().min(1)).min(1).nullable().optional(),
   alignment: RunComparisonAlignmentModeSchema.optional(),
@@ -344,6 +349,7 @@ export const RunComparisonSeriesSchema = z
   });
 
 export const RunComparisonMetricSchema = z.object({
+  measurement_category: MeasurementCategorySchema.nullable().optional(),
   variable_name: z.string().min(1),
   variable_display_name: z.string().min(1),
   units: z.array(z.string().min(1)),
@@ -383,14 +389,27 @@ export const RunQualityExclusionSchema = z.object({
 
 export type RunQualityExclusion = z.infer<typeof RunQualityExclusionSchema>;
 
+export const RunEventSummarySchema = z.object({
+  id: z.string().min(1),
+  event_type: z.string().min(1),
+  event_ts_utc: z.string().nullable().optional(),
+  time_source: z.string().min(1),
+  description: z.string().nullable().optional(),
+  created_at: z.string(),
+  created_by: z.string().min(1).nullable().optional(),
+});
+
 export const RunComparisonResponseSchema = z
   .object({
+    fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+    catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     request: RunComparisonRequestSchema.extend({
       alignment: RunComparisonAlignmentModeSchema,
       max_points_per_series: z.number().int().min(10).max(10000),
       compatibility_mode: RunComparisonCompatibilityModeSchema.optional().default('warn'),
     }),
     input_revisions: z.array(RunDataRevisionSchema),
+    events: z.record(z.string(), z.array(RunEventSummarySchema)),
     alignment: RunComparisonAlignmentSchema,
     runs: z.array(RunSummarySchema),
     metrics: z.array(RunComparisonMetricSchema),
@@ -430,6 +449,16 @@ export const RunComparisonResponseSchema = z
         path: ['input_revisions'],
         message: 'input_revisions must match request order and run revisions',
       });
+    }
+    const pinned = comparison.request.expected_revisions;
+    if (pinned && (pinned.length !== comparison.input_revisions.length || pinned.some((expected, index) => {
+      const actual = comparison.input_revisions[index];
+      return actual?.run_id !== expected.run_id || actual.data_revision !== expected.expected_data_revision;
+    }))) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['input_revisions'], message: 'input_revisions must match expected revisions' });
+    }
+    if (comparison.request.expected_catalog_fingerprint != null && comparison.request.expected_catalog_fingerprint !== comparison.catalog_fingerprint) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['catalog_fingerprint'], message: 'catalog fingerprint must match the expected catalog' });
     }
     comparison.series.forEach((series, idx) => {
       if (!runIds.has(series.run_id)) {
@@ -556,18 +585,51 @@ export const RunDataWarningSchema = z.object({
   detail: z.array(z.union([RunDataDuplicateTimeSchema, RunDataUnresolvedUnitSchema, z.object({ metric: z.string(), units: z.array(z.string().nullable()) })])),
 });
 
+export const RunEventsResponseSchema = z.object({
+  run_id: z.string().min(1),
+  events: z.array(RunEventSummarySchema),
+  total: z.number().int().nonnegative(),
+});
+
+/**
+ * Anchored by `start_time_hours` (elapsed) or `start_ts_utc` (wall clock); both are optional
+ * on the wire and readers fall back between them (`ProcessPhaseRead`).
+ */
+export const ProcessPhaseSchema = z.object({
+  id: z.string().min(1),
+  run_id: z.string().min(1),
+  phase_type: z.string().min(1),
+  start_ts_utc: z.string().nullable().optional(),
+  end_ts_utc: z.string().nullable().optional(),
+  start_time_hours: z.number().finite().nullable().optional(),
+  end_time_hours: z.number().finite().nullable().optional(),
+  description: z.string().nullable().optional(),
+});
+
+export const ProcessPhaseListResponseSchema = z.object({
+  run_id: z.string().min(1),
+  phases: z.array(ProcessPhaseSchema),
+  total: z.number().int().nonnegative(),
+});
+
 export const RunDataResponseSchema = z
   .object({
     run_id: z.string().min(1),
-    run_name: z.string().min(1),
     data_revision: DataRevisionSchema,
+    metric_definitions: z.array(z.object({ code: z.string(), measurement_category: MeasurementCategorySchema.nullable() })),
+    catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+    samples: z.array(SampleReadSchema),
+    assay_results: z.array(AssayResultReadSchema),
+    sample_total: z.number().int().nonnegative(),
+    assay_result_total: z.number().int().nonnegative(),
+    events: z.array(RunEventSummarySchema),
+    phases: z.array(ProcessPhaseSchema),
     origin_ts_utc: DatetimeSchema.nullable(),
     origin_kind: RunOriginKindSchema.nullable(),
     unified_time: z.array(z.number()),
     variables: z.array(RunDataVariableSchema),
     quality_filter: z.array(QualitySchema).min(1),
     quality_exclusions: z.array(RunQualityExclusionSchema).default([]),
-    metadata: z.record(z.string(), z.unknown()).nullable().optional(),
     downsampled: z.boolean().optional(),
     downsample_method: z.literal('minmax').nullable().optional(),
     warnings: z.array(RunDataWarningSchema),
@@ -604,43 +666,6 @@ export const RunDataResponseSchema = z
       });
     });
   });
-
-export const RunEventSummarySchema = z.object({
-  id: z.string().min(1),
-  event_type: z.string().min(1),
-  event_ts_utc: z.string().nullable().optional(),
-  time_source: z.string().min(1),
-  description: z.string().nullable().optional(),
-  created_at: z.string(),
-  created_by: z.string().min(1).nullable().optional(),
-});
-
-export const RunEventsResponseSchema = z.object({
-  run_id: z.string().min(1),
-  events: z.array(RunEventSummarySchema),
-  total: z.number().int().nonnegative(),
-});
-
-/**
- * Anchored by `start_time_hours` (elapsed) or `start_ts_utc` (wall clock); both are optional
- * on the wire and readers fall back between them (`ProcessPhaseRead`).
- */
-export const ProcessPhaseSchema = z.object({
-  id: z.string().min(1),
-  run_id: z.string().min(1),
-  phase_type: z.string().min(1),
-  start_ts_utc: z.string().nullable().optional(),
-  end_ts_utc: z.string().nullable().optional(),
-  start_time_hours: z.number().finite().nullable().optional(),
-  end_time_hours: z.number().finite().nullable().optional(),
-  description: z.string().nullable().optional(),
-});
-
-export const ProcessPhaseListResponseSchema = z.object({
-  run_id: z.string().min(1),
-  phases: z.array(ProcessPhaseSchema),
-  total: z.number().int().nonnegative(),
-});
 
 export type RunSummary = z.infer<typeof RunSummarySchema>;
 export type RunSummaryAggregation = z.infer<typeof RunSummaryAggregationSchema>;

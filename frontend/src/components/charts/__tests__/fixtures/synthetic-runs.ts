@@ -23,10 +23,17 @@ function hours(count: number): number[] {
 
 export const fourUnitRun: RunDataResponse = {
   run_id: 'run-four-units',
+  catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
   origin_ts_utc: '2026-01-01T00:00:00Z',
   origin_kind: 'derived',
-  run_name: 'Four unit run',
+  samples: [],
+  assay_results: [],
+  sample_total: 0,
+  assay_result_total: 0,
+  events: [],
+  phases: [],
+  metric_definitions: [],
   unified_time: [0, 1, 2, 3],
   variables: [
     {
@@ -64,17 +71,23 @@ export const fourUnitRun: RunDataResponse = {
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
     quality_exclusions: [],
-  metadata: {},
   warnings: [],
 };
 
 /** One unit; the first series has more than 50 non-null points, the marker cutoff. */
 export const singleUnitRun: RunDataResponse = {
   run_id: 'run-single-unit',
+  catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
   origin_ts_utc: '2026-01-01T00:00:00Z',
   origin_kind: 'derived',
-  run_name: 'Single unit run',
+  samples: [],
+  assay_results: [],
+  sample_total: 0,
+  assay_result_total: 0,
+  events: [],
+  phases: [],
+  metric_definitions: [],
   unified_time: hours(60),
   variables: [
     {
@@ -96,17 +109,23 @@ export const singleUnitRun: RunDataResponse = {
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
     quality_exclusions: [],
-  metadata: {},
   warnings: [],
 };
 
 /** Six unit groups, one of them the no-unit key: the fifth and sixth fold into axis 4. */
 export const sixUnitRun: RunDataResponse = {
   run_id: 'run-six-units',
+  catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
   origin_ts_utc: '2026-01-01T00:00:00Z',
   origin_kind: 'derived',
-  run_name: 'Six unit run',
+  samples: [],
+  assay_results: [],
+  sample_total: 0,
+  assay_result_total: 0,
+  events: [],
+  phases: [],
+  metric_definitions: [],
   unified_time: [0, 1, 2],
   variables: [
     {
@@ -160,16 +179,22 @@ export const sixUnitRun: RunDataResponse = {
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
     quality_exclusions: [],
-  metadata: {},
   warnings: [],
 };
 
 export const narrowBandRun: RunDataResponse = {
   run_id: 'run-narrow-band',
+  catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
   origin_ts_utc: '2026-01-01T00:00:00Z',
   origin_kind: 'derived',
-  run_name: 'Narrow band run',
+  samples: [],
+  assay_results: [],
+  sample_total: 0,
+  assay_result_total: 0,
+  events: [],
+  phases: [],
+  metric_definitions: [],
   unified_time: [0, 1, 2, 3],
   variables: [
     {
@@ -183,7 +208,6 @@ export const narrowBandRun: RunDataResponse = {
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
     quality_exclusions: [],
-  metadata: {},
   warnings: [],
 };
 

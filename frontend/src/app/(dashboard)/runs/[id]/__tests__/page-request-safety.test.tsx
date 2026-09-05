@@ -66,6 +66,7 @@ function run(id: string, name: string): RunDetail {
     id,
     name,
     status: RunStatus.COMPLETED,
+    catalog_fingerprint: 'a'.repeat(64),
     data_revision: '0',
     origin_ts_utc: null,
     origin_kind: null,

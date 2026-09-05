@@ -28,7 +28,7 @@ function RunDetailContent() {
 
   const { run, loading, notFound, error, reload, setRun, refreshData } = useRunDetail(runId);
   // Read on every tab, not only Data: the tab strip prints the count.
-  const chartEvents = useRunEvents(runId);
+  const chartEvents = useRunEvents(runId, { dataRevision: run?.data_revision });
 
   usePublishBreadcrumbTitle(run?.name ?? null);
 

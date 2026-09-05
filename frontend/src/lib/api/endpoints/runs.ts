@@ -78,6 +78,7 @@ export interface RunsSummaryParams {
 }
 
 export interface RunDataParams {
+  catalog?: string;
   rev?: DataRevision;
   max_points?: number;
   quality?: string;

@@ -452,3 +452,19 @@ describe('cohortBundleLongCsv', () => {
     expect(cohortBundleLongCsv([CLOCK_PANEL], 'clock')).toContain('2026-08-24T00:00:00.000Z');
   });
 });
+
+it('records the displayed revision map and fingerprint in comparison exports and links', async () => {
+  const { comparisonShareUrl, parseComparisonSnapshot } = await import('../lib/comparison-provenance');
+  const provenance = {
+    input_revisions: [{ run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', data_revision: '9007199254740993' }],
+    catalog_fingerprint: 'a'.repeat(64),
+    fingerprint: 'b'.repeat(64),
+  };
+  const csv = cohortBundleCsv([TITER_PANEL], 'inoculation', provenance);
+  expect(csv.split('\n')[0]).toContain('fermplot_provenance');
+  expect(csv.split('\n')[0]).toContain('9007199254740993');
+  const longCsv = cohortBundleLongCsv([TITER_PANEL], 'inoculation', provenance);
+  expect(longCsv.split('\n')[0]).toBe(csv.split('\n')[0]);
+  const url = comparisonShareUrl('https://example.test/analytics/compare?runs=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', provenance as never);
+  expect(parseComparisonSnapshot(new URL(url).searchParams.get('snapshot'))).toEqual(provenance);
+});

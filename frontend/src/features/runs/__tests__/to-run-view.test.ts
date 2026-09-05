@@ -7,6 +7,7 @@ const BASE_SUMMARY = {
   id: 'run-1',
   name: 'BPR-2024-001',
   status: 'completed' as const,
+  catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
   timezone: 'UTC',
   run_start_ts_utc: '2024-01-15T08:00:00Z',

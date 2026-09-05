@@ -15,6 +15,7 @@ interface CompareHeaderProps {
   onAddRuns: () => void;
   onExportBundle: () => void;
   onExportLongCsv: () => void;
+  onShare: () => void;
   exportDisabled: boolean;
 }
 
@@ -27,6 +28,7 @@ export function CompareHeader({
   onAddRuns,
   onExportBundle,
   onExportLongCsv,
+  onShare,
   exportDisabled,
 }: CompareHeaderProps) {
   return (
@@ -40,6 +42,7 @@ export function CompareHeader({
             <IconPlus aria-hidden="true" />
             Add runs
           </Button>
+          <Button variant="secondary" disabled={exportDisabled} onClick={onShare}>Copy link</Button>
           <Button variant="secondary" disabled={exportDisabled} onClick={onExportBundle}>
             <IconDownload aria-hidden="true" />
             Export bundle

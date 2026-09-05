@@ -646,3 +646,58 @@ see the excluded rows. Comparison's diagnostic control explicitly requests all
 qualities, triggers a separate fetch and visibly warns that invalidated rows are
 included in charts, tables, summaries and exports. Both plot surfaces expose the
 per-series exclusion breakdown.
+
+## Coherent scientific dataset amendment (2026-09-05)
+
+The revision-addressed representation contains only scientific inputs and their
+provenance. Run name, description, status, and run metadata (including the
+ingestion incomplete flag) belong to the separately revalidated run detail.
+They are not fields of `RunDataResponse`.
+
+The immutable address consists of the run ID, `rev`, `catalog`, and all selection
+parameters. `catalog` is a SHA-256 digest of the metric and unit catalog rows,
+serialized in ID order with sorted object keys. It owns mutable catalog identity,
+labels, symbols, canonical-unit availability, and conversion definitions. The
+server computes this digest and validates both expected identities within the
+same repeatable-read scientific snapshot used to assemble the response. A stale
+identity returns `409` with the current run revision and catalog fingerprint.
+Requests omitting either identity use `private, no-store`.
+
+| Response fields | Freshness owner |
+| --- | --- |
+| `run_id` | Addressed run identity |
+| `data_revision`, origin, samples, events, phases, persisted assay provenance, completed-generation warnings | Run data revision |
+| `metric_definitions`, catalog labels, symbols, metric identity, canonical availability | Catalog fingerprint together with persisted run inputs |
+| Time grids, variables, reduction metadata | Run revision, catalog fingerprint, selection parameters |
+| `quality_filter` | Selection parameters |
+
+The exhaustive, nested field inventory is
+`run-data-field-ownership.json`. A schema test requires every response object and
+field to appear there; adding a field requires declaring its freshness owner.
+Free-form metadata inside samples, assay results, and phases belongs to those
+revision-owned records, never to the descriptive run resource.
+
+The dataset includes up to 5,000 samples and 5,000 assay results in stable UUID
+order, with exact total counts so truncation remains visible. Events and phases
+are included in full with stable ordering. The client keeps or replaces this
+entire dataset atomically, including during revision and selection changes.
+Chart exports use the displayed dataset rather than independently reloading
+companions.
+
+Comparison callers may pin ordered `expected_revisions` entries containing
+`run_id` and `expected_data_revision`, and `expected_catalog_fingerprint`.
+The ordered map must match `run_ids`. The server validates all visible inputs
+before scientific selection, returning `409` with the current ordered revision
+map and catalog fingerprint on mismatch. Unpinned callers receive one current
+snapshot; the interactive comparison always pins both identities. A response
+includes the exact request, input revisions, catalog fingerprint, and a
+SHA-256 fingerprint of these scientific inputs plus the representation version.
+The client marks a displayed cohort stale on a selected-run broadcast, rechecks
+on focus and reconnect, and rejects superseded requests even if cancellation is
+ignored. Export provenance records the displayed input map and fingerprint.
+
+This is representation version `scientific-dataset-v2`. Deployment must replace
+old clients and invalidate pre-existing immutable browser/application caches:
+old URLs did not include a catalog address or atomically versioned companions.
+The new client query identity includes the catalog digest and never reuses those
+old immutable addresses.

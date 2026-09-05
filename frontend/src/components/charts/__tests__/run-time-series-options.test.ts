@@ -18,10 +18,17 @@ function layoutFor(data: RunDataResponse) {
 
 const runData: RunDataResponse = {
   run_id: 'run-1',
+  catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
   origin_ts_utc: '2026-01-01T00:00:00Z',
   origin_kind: 'derived',
-  run_name: 'Run 1',
+  samples: [],
+  assay_results: [],
+  sample_total: 0,
+  assay_result_total: 0,
+  events: [],
+  phases: [],
+  metric_definitions: [],
   unified_time: [0, 1, 2],
   variables: [
     {
@@ -38,7 +45,6 @@ const runData: RunDataResponse = {
   ],
   quality_filter: ['good', 'suspect'],
     quality_exclusions: [],
-  metadata: {},
   warnings: [],
 };
 
@@ -120,6 +126,13 @@ describe('run time-series chart options', () => {
   it('breaks and shades a server-marked gap in the run overlay', () => {
     const withGap: RunDataResponse = {
       ...runData,
+      samples: [],
+      assay_results: [],
+      sample_total: 0,
+      assay_result_total: 0,
+      events: [],
+      phases: [],
+      metric_definitions: [],
       unified_time: [0, 1, 7, 8],
       variables: [
         {
@@ -149,6 +162,13 @@ describe('run time-series chart options', () => {
   it('adds no break or span to an irregular continuous run overlay', () => {
     const continuous: RunDataResponse = {
       ...runData,
+      samples: [],
+      assay_results: [],
+      sample_total: 0,
+      assay_result_total: 0,
+      events: [],
+      phases: [],
+      metric_definitions: [],
       unified_time: [0, 1, 3, 6],
       variables: [
         {
@@ -337,6 +357,13 @@ describe('axis assignment', () => {
   it('counts only non-null points towards the marker cutoff', () => {
     const sparse: RunDataResponse = {
       ...runData,
+      samples: [],
+      assay_results: [],
+      sample_total: 0,
+      assay_result_total: 0,
+      events: [],
+      phases: [],
+      metric_definitions: [],
       unified_time: Array.from({ length: 60 }, (_, index) => index),
       variables: [
         {

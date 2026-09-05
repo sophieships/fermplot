@@ -354,7 +354,7 @@ describe('buildRunTimeSeriesOption single-axis names stay on the canvas', () => 
 
 describe('buildRunTimeSeriesOption rendering', () => {
   it.each(
-    syntheticRuns.map((run) => [run.run_name, run] as const)
+    syntheticRuns.map((run) => [run.run_id, run] as const)
   )('sets the option ECharts is given for %s', (_name, data) => {
     const container = renderExpectingNoMissingModules(optionFor(data, { width: 1200 }));
 

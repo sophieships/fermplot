@@ -14,9 +14,17 @@ const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const baseRunData = {
   run_id: 'run-1',
   run_name: 'Run 1',
+  catalog_fingerprint: 'a'.repeat(64),
   data_revision: '4',
   origin_ts_utc: null,
   origin_kind: null,
+  samples: [],
+  assay_results: [],
+  sample_total: 0,
+  assay_result_total: 0,
+  events: [],
+  phases: [],
+  metric_definitions: [],
   unified_time: [0, 1, 2],
   variables: [
     {
@@ -51,6 +59,9 @@ const baseComparisonResponse = {
     interpolation: 'none',
   },
   quality_filter: ['good', 'suspect'],
+  events: {},
+  fingerprint: 'b'.repeat(64),
+  catalog_fingerprint: 'a'.repeat(64),
   input_revisions: [
     { run_id: runAId, data_revision: '7' },
     { run_id: runBId, data_revision: '11' },
@@ -60,6 +71,7 @@ const baseComparisonResponse = {
       id: runAId,
       name: 'Run A',
       status: 'completed',
+      catalog_fingerprint: 'a'.repeat(64),
       data_revision: '7',
       timezone: 'UTC',
       run_start_ts_utc: '2026-05-01T00:00:00Z',
@@ -71,6 +83,7 @@ const baseComparisonResponse = {
       id: runBId,
       name: 'Run B',
       status: 'completed',
+      catalog_fingerprint: 'a'.repeat(64),
       data_revision: '11',
       timezone: 'UTC',
       run_start_ts_utc: '2026-05-02T00:00:00Z',
@@ -352,6 +365,13 @@ describe('RunDataResponseSchema', () => {
     expect(() =>
       RunDataResponseSchema.parse({
         ...baseRunData,
+        samples: [],
+        assay_results: [],
+        sample_total: 0,
+        assay_result_total: 0,
+        events: [],
+        phases: [],
+        metric_definitions: [],
         unified_time: [1, 0],
         variables: [],
       })
@@ -360,6 +380,13 @@ describe('RunDataResponseSchema', () => {
     expect(() =>
       RunDataResponseSchema.parse({
         ...baseRunData,
+        samples: [],
+        assay_results: [],
+        sample_total: 0,
+        assay_result_total: 0,
+        events: [],
+        phases: [],
+        metric_definitions: [],
         unified_time: [0, 0],
         variables: [],
       })
@@ -447,10 +474,19 @@ describe('RunComparisonResponseSchema', () => {
     expect(() => RunComparisonResponseSchema.parse(baseComparisonResponse)).not.toThrow();
   });
 
+  it('accepts null expected identities on an unpinned comparison', () => {
+    expect(() => RunComparisonResponseSchema.parse({
+      ...baseComparisonResponse,
+      request: { ...baseComparisonResponse.request, expected_revisions: null, expected_catalog_fingerprint: null },
+    })).not.toThrow();
+  });
+
   it('requires input revisions to match request order and each run summary', () => {
     expect(() =>
       RunComparisonResponseSchema.parse({
         ...baseComparisonResponse,
+        fingerprint: 'b'.repeat(64),
+        catalog_fingerprint: 'a'.repeat(64),
         input_revisions: [...baseComparisonResponse.input_revisions].reverse(),
       })
     ).toThrow(/input_revisions must match request order and run revisions/);
@@ -458,6 +494,8 @@ describe('RunComparisonResponseSchema', () => {
     expect(() =>
       RunComparisonResponseSchema.parse({
         ...baseComparisonResponse,
+        fingerprint: 'b'.repeat(64),
+        catalog_fingerprint: 'a'.repeat(64),
         input_revisions: [
           { ...baseComparisonResponse.input_revisions[0], data_revision: '8' },
           baseComparisonResponse.input_revisions[1],
@@ -696,6 +734,7 @@ describe('RunDetailSchema', () => {
     id: 'run-a',
     name: 'Run A',
     status: 'completed',
+    catalog_fingerprint: 'a'.repeat(64),
     data_revision: '9',
     timezone: 'UTC',
     origin_ts_utc: '2026-05-01T00:00:00Z',

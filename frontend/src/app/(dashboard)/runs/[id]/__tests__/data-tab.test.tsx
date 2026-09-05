@@ -68,11 +68,7 @@ vi.mock('@/features/runs/components/run-overlay-chart', () => ({
 }));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { getData: vi.fn(), getPhases: vi.fn() },
-}));
-vi.mock('@/lib/api/endpoints/samples', () => ({
-  samplesAPI: { listAllRun: vi.fn() },
-  assayResultsAPI: { listAllRun: vi.fn() },
+  runsAPI: { getData: vi.fn() },
 }));
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
 vi.mock('@/providers/auth-provider', () => ({
@@ -82,7 +78,6 @@ vi.mock('@/providers/auth-provider', () => ({
 import { DataTab } from '@/features/runs/components/data-tab';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
 
 const RUN_ID = 'run-1';
 
@@ -177,9 +172,20 @@ const assayResult = {
 function runData(overrides: Record<string, unknown> = {}) {
   return {
     run_id: RUN_ID,
-    run_name: 'run_1001_clean',
     origin_ts_utc: null,
     origin_kind: null,
+    data_revision: '0',
+    catalog_fingerprint: 'a'.repeat(64),
+    samples: [sample],
+    assay_results: [assayResult],
+    sample_total: 1,
+    assay_result_total: 1,
+    events: [],
+    phases: [
+      { id: 'p1', run_id: RUN_ID, phase_type: 'batch', start_time_hours: 0, end_time_hours: 4 },
+      { id: 'p2', run_id: RUN_ID, phase_type: 'production', start_time_hours: 4, end_time_hours: 12 },
+    ],
+    metric_definitions: catalog,
     unified_time: [0, 6, 12],
     variables: variables.map((entry) => ({ ...entry })),
     warnings: [],
@@ -207,7 +213,7 @@ const wideVariables = Array.from({ length: WIDE_METRIC_COUNT }, (_, index) => {
 });
 
 function useWideRun(): string[] {
-  vi.mocked(runsAPI.getData).mockResolvedValue(runData({ variables: wideVariables }) as never);
+  vi.mocked(runsAPI.getData).mockResolvedValue(runData({ variables: wideVariables, metric_definitions: wideVariables.map((variable) => ({ code: variable.variable_name, measurement_category: 'process_variable' })) }) as never);
   vi.mocked(metricsAPI.list).mockResolvedValue({
     metrics: wideVariables.map((variable) => ({
       code: variable.variable_name,
@@ -223,7 +229,7 @@ function renderTab(props: Partial<Parameters<typeof DataTab>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <DataTab runId={RUN_ID} dataRevision="0" {...props} />
+      <DataTab runName="Test Run" catalogFingerprint={'a'.repeat(64)} runId={RUN_ID} dataRevision="0" {...props} />
     </QueryClientProvider>
   );
 }
@@ -238,33 +244,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.search = '';
   vi.mocked(runsAPI.getData).mockResolvedValue(runData() as never);
-  vi.mocked(runsAPI.getPhases).mockResolvedValue({
-    run_id: RUN_ID,
-    phases: [
-      { id: 'p1', run_id: RUN_ID, phase_type: 'batch', start_time_hours: 0, end_time_hours: 4 },
-      {
-        id: 'p2',
-        run_id: RUN_ID,
-        phase_type: 'production',
-        start_time_hours: 4,
-        end_time_hours: 12,
-      },
-    ],
-    total: 2,
-  } as never);
   vi.mocked(metricsAPI.list).mockResolvedValue({
     metrics: catalog,
     total: catalog.length,
-  } as never);
-  vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
-    items: [sample],
-    total: 1,
-    truncated: false,
-  } as never);
-  vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
-    items: [assayResult],
-    total: 1,
-    truncated: false,
   } as never);
 });
 
@@ -364,17 +346,15 @@ describe('DataTab panel footnotes', () => {
   });
 
   it('keeps an unconvertible assay result off the panel and says so', async () => {
-    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
-      items: [
+    vi.mocked(runsAPI.getData).mockResolvedValue(runData({
+      assay_results: [
         {
           ...assayResult,
           unit_symbol: 'RPM',
           canonical_status: 'unconvertible',
         },
       ],
-      total: 1,
-      truncated: false,
-    } as never);
+    }) as never);
     renderTab();
 
     const panel = await screen.findByTestId('metric-panel');
@@ -385,11 +365,9 @@ describe('DataTab panel footnotes', () => {
   });
 
   it('keeps an unconverted result off a panel whose axis states another unit', async () => {
-    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
-      items: [{ ...assayResult, unit_symbol: 'mg/L' }],
-      total: 1,
-      truncated: false,
-    } as never);
+    vi.mocked(runsAPI.getData).mockResolvedValue(runData({
+      assay_results: [{ ...assayResult, unit_symbol: 'mg/L' }],
+    }) as never);
     renderTab();
 
     const panel = await screen.findByTestId('metric-panel');
@@ -845,6 +823,13 @@ describe('DataTab empty states', () => {
   it('explains mapped columns that carried no plottable point', async () => {
     vi.mocked(runsAPI.getData).mockResolvedValue(
       runData({
+        samples: [],
+        assay_results: [],
+        sample_total: 0,
+        assay_result_total: 0,
+        events: [],
+        phases: [],
+        metric_definitions: [],
         unified_time: [],
         variables: [{ ...variables[0], times: [], values: [] }],
       }) as never
@@ -873,16 +858,7 @@ describe('DataTab empty states', () => {
 
 describe('DataTab assay overlay reads', () => {
   it('shows honest counts when the bounded overlay is incomplete', async () => {
-    vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
-      items: [sample],
-      total: 5200,
-      truncated: true,
-    } as never);
-    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
-      items: [assayResult],
-      total: 5100,
-      truncated: true,
-    } as never);
+    vi.mocked(runsAPI.getData).mockResolvedValue(runData({ sample_total: 5200, assay_result_total: 5100 }) as never);
     renderTab();
 
     expect(await screen.findByText(/The assay overlay is incomplete/)).toHaveTextContent(
@@ -890,14 +866,11 @@ describe('DataTab assay overlay reads', () => {
     );
   });
 
-  it('keeps the curves when a paginated overlay request fails', async () => {
-    vi.mocked(assayResultsAPI.listAllRun).mockRejectedValue(new Error('page 3 failed'));
-    state.search = 'preset=process';
+  it('fails the whole dataset when a companion cannot be read', async () => {
+    vi.mocked(runsAPI.getData).mockRejectedValue(new Error('Scientific dataset unavailable'));
     renderTab();
-
-    await screen.findAllByTestId('metric-panel');
-    expect(screen.getByText(/Assay results could not be loaded/)).toBeInTheDocument();
-    expect(panelMetrics()).toHaveLength(5);
+    expect(await screen.findByText('Scientific dataset unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
   });
 
   it('ignores a superseded load', async () => {
@@ -916,7 +889,7 @@ describe('DataTab assay overlay reads', () => {
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <DataTab runId={RUN_ID} dataRevision="1" />
+        <DataTab runName="Test Run" catalogFingerprint={'a'.repeat(64)} runId={RUN_ID} dataRevision="1" />
       </QueryClientProvider>
     );
 
@@ -958,13 +931,11 @@ describe('DataTab phase bands', () => {
   });
 
   it('draws no band for a run that declares no production phase', async () => {
-    vi.mocked(runsAPI.getPhases).mockResolvedValue({
-      run_id: RUN_ID,
+    vi.mocked(runsAPI.getData).mockResolvedValue(runData({
       phases: [
         { id: 'p1', run_id: RUN_ID, phase_type: 'batch', start_time_hours: 0, end_time_hours: 12 },
       ],
-      total: 1,
-    } as never);
+    }) as never);
     state.search = 'preset=process';
     renderTab();
 
@@ -973,14 +944,7 @@ describe('DataTab phase bands', () => {
     expect(screen.queryByText(/Band: production/)).not.toBeInTheDocument();
   });
 
-  it('keeps the panels when the phases cannot be read', async () => {
-    vi.mocked(runsAPI.getPhases).mockRejectedValue(new Error('nope'));
-    state.search = 'preset=process';
-    renderTab();
 
-    expect(await screen.findAllByTestId('metric-panel')).toHaveLength(5);
-    expect(screen.queryByText(/Band: production/)).not.toBeInTheDocument();
-  });
 });
 
 describe('DataTab loading state', () => {
