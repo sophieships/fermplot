@@ -26,6 +26,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 - `run-data.md` — `GET /api/runs/{run_id}/data` sparse per-variable series.
 - `run-comparison.md` — `POST /api/runs/compare` request/response; fixtures in `fixtures/`.
 - `source-interpretation.md` — source timestamp interpretation and run time origin.
+- `scientific-specifications.md` — pure scalar specs, methods and input-resolution boundary;
+  preliminary scientist review remains pending.
 - `ingestion-worker.md` — ingestion lease, retry, replay, asynchronous upload.
 - `workspace-ownership.md` — workspace ownership and authorisation boundary.
 - `workspace-writer-inventory.md` — per-writer workspace duties for every database writer.
