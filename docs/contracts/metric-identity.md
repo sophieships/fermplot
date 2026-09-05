@@ -170,22 +170,32 @@ symbols, and a spelling that should match is added as an alias.
 ### Where the state is persisted
 
 `metric_mappings.unit_resolution` and `measurements_normalized.unit_resolution`
-hold one of `absent`, `absent_default`, `resolved`, `explicit_unresolved`, under
-a database CHECK. `absent_default` is the recorded assumption that the metric's
-default unit was adopted because the source supplied no unit at all; the row also
-carries `norm_metadata.unit_assumption = "metric_default"`.
-`metric_mappings.unit_symbol_raw` keeps the header's unit text as supplied.
+hold one of `absent`, `absent_default`, `resolved`, `explicit_unresolved`,
+`incompatible`, under a database CHECK. The first, third and fourth are the three
+outcomes the 2026-08-30 amendment names. The other two are the ingestion policy's
+record of what was done with an outcome, and only a normalized row can hold the
+second of them: `absent_default` says the metric's default unit was adopted
+because the source supplied no unit at all, and the row also carries
+`norm_metadata.unit_assumption = "metric_default"`; `incompatible` says the
+resolved unit shares no base-unit root with the metric's canonical unit.
+`metric_mappings.unit_symbol_raw` keeps the header's unit text as supplied, and
+is NULL exactly when the header supplied none.
 
 An `explicit_unresolved` column keeps `unit_id` NULL on both the mapping and its
 normalized rows, keeps `original_unit_id` NULL, keeps the original value, and is
-`quality = 'suspect'`. It is not curated into `measurements`, so it never enters
-a canonical plot row. The normalize step counts such rows per column; the count
-reaches the reader as a `unit_unresolved` warning on `GET /runs/{id}/data` and as
-a job warning on `GET /ingestions/{job_id}`. `MetricMappingRead` carries the state
-and the supplied symbol, so a review screen can name the columns that need a
-technician. Resolving one through the metric-mapping API records `resolved` and
-the chosen unit; the rows already written keep their state until the data source
-is reprocessed, which is when normalization runs again.
+`quality = 'suspect'`. An `incompatible` row keeps the unit and the value the
+source reported, in both `unit_id` and `original_unit_id`, is `quality =
+'suspect'`, and records `norm_metadata.code = "unit_incompatible"`. Neither is
+curated into `measurements`, so neither ever enters a canonical plot row. The
+normalize step counts both per column and says which of the two each column is;
+the counts reach the reader as one `unit_unresolved` warning on
+`GET /runs/{id}/data`, whose detail entries carry a `reason` of `unresolved` or
+`incompatible`, and as a job warning per reason on `GET /ingestions/{job_id}`.
+`MetricMappingRead` serves the state and the supplied symbol for a review screen
+that does not exist yet; no UI reads them today. Naming a unit through the
+metric-mapping API records `resolved` and the chosen unit; the rows already
+written keep their state until the data source is reprocessed, which is when
+normalization runs again.
 
 `original_unit_id` is the resolved source unit or NULL. It is never a substituted
 default. Whenever a metric default is adopted in place of a unit the source did
@@ -216,8 +226,9 @@ Two units are compatible exactly when their `base_unit` chains reach the same
 root, which is the condition under which the conversion service is defined.
 `Unit.unit_type` stays an informational label. Compatibility is checked before
 any conversion runs; an incompatible pair is refused, never converted and then
-flagged. A refused time-series row keeps its source unit and value and is
-`suspect`.
+flagged. A refused time-series row keeps its source unit and value, is `suspect`,
+holds the `incompatible` state, and is not curated: a reading on another
+dimension is not a reading of that metric.
 
 A converted row records `norm_metadata.conversion_rule`, the ratios applied on
 both chains as text (`"°F[5/9,-160/9]>°C|°C"`), so a later correction to a unit's
@@ -239,15 +250,23 @@ the analyte's canonical unit beside the reported `value_numeric` and `unit_id`,
 which are never overwritten. The database keeps the two canonical fields set or
 unset together.
 
-The assay read APIs return both, plus `canonical_status`, which separates the two
+The assay read APIs return both, plus `canonical_status`, which separates the
 reasons a canonical value can be missing: `no_canonical_unit` when the analyte
-defines none, and `unconvertible` when one was expected and could not be produced.
-The second is a defect, and its results are excluded from the chart overlay and
-counted in a visible note. An analyte with no canonical unit expected no
-conversion, so its results are overlaid at the value and unit they reported, but
-only on a panel whose axis states that same unit symbol; on any other panel the
-result is excluded and counted under its own reason, because drawing a reported
-`1000 mg/L` on a `g/L` axis is the defect `#637` names. That is a comparison of
+defines none, `no_value` when the result is not numeric, and `unconvertible` when
+one was expected and could not be produced. Only the last is a defect, and only
+its results are excluded from the overlay for being one. A write now refuses an
+incompatible unit outright, so `unconvertible` can only describe a row written
+before this revision.
+
+Every assay point is drawn only on a panel whose axis states the unit that point
+is in: the canonical unit symbol for a converted result, the reported symbol for
+one whose analyte defines no canonical unit. On any other panel the point is
+excluded and counted under its own reason — a different unit, or no unit reported
+at all — because drawing a reported `1000 mg/L` on a `g/L` axis is the defect
+`#637` names, and a canonical `1 g/L` on an axis labelled `RPM` is the same
+defect. Symbols are compared after the display normalisation only, so a result
+reporting the dimensionless `1` is not drawn on an axis that states no unit. That
+is a comparison of
 unit symbols, not a conversion: no conversion happens in the frontend.
 
 The built-in metric catalog sets no `default_unit_id`, so until a platform

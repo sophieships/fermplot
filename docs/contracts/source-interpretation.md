@@ -220,10 +220,12 @@ outside it too, because NULLs are distinct in a unique index.
 A column header's parenthetical unit text is interpreted by one service, not by
 the parser: `docs/contracts/metric-identity.md`, "Unit resolution delivery
 amendment (2026-09-04)". A symbol that matches no unit and no alias is an
-`explicit_unresolved` column. Its rows are staged and normalized with the symbol
-intact, are never curated, and are reported as the `unit_unresolved` warning
-defined in `docs/contracts/run-data.md`. Unlike the duplicate-timestamp
-rejections above it is not a parse-time refusal of the file: the reading is real
-and only its unit is unknown, so the file is ingested and the column is held for
-operator resolution.
+`explicit_unresolved` column, and a symbol that resolves to a unit on another
+dimension than the metric's canonical unit is an `incompatible` one. The rows of
+both are staged and normalized with the reported symbol intact, are never curated,
+and are reported as the `unit_unresolved` warning defined in
+`docs/contracts/run-data.md`, each with its reason. Unlike the duplicate-timestamp
+rejections above this is not a parse-time refusal of the file: the reading is real
+and only its unit is wrong, so the file is ingested and the column waits for a
+technician to name the unit through the metric-mapping API.
 
