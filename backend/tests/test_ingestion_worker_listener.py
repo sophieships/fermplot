@@ -41,10 +41,14 @@ _WORKER_SESSIONS = (
     "SELECT count(*) FROM pg_stat_activity"
     " WHERE datname = current_database() AND application_name = %s"
 )
-_WORKER_IDLE_IN_TRANSACTION = (
+_WORKER_HELD_TRANSACTIONS = (
     "SELECT count(*) FROM pg_stat_activity"
     " WHERE datname = current_database() AND application_name = %s"
     " AND state = 'idle in transaction'"
+    " AND xact_start < now() - interval '1 second'"
+)
+_BACKEND_SNAPSHOT = (
+    "SELECT state, backend_xmin FROM pg_stat_activity WHERE pid = %s"
 )
 
 
@@ -194,17 +198,17 @@ def test_idle_worker_holds_no_transaction_and_closes_its_listener(
                 time.sleep(0.05)
             assert _listener_pids(control)
 
-            idle_in_transaction = []
-            deadline = time.monotonic() + 2.0
+            held = []
+            deadline = time.monotonic() + 3.0
             while time.monotonic() < deadline:
-                idle_in_transaction.append(
+                held.append(
                     control.exec_driver_sql(
-                        _WORKER_IDLE_IN_TRANSACTION,
+                        _WORKER_HELD_TRANSACTIONS,
                         (WORKER_APPLICATION_NAME,),
                     ).scalar_one()
                 )
                 time.sleep(0.05)
-            assert idle_in_transaction and max(idle_in_transaction) == 0
+            assert held and max(held) == 0
             assert (
                 control.exec_driver_sql(
                     _WORKER_SESSIONS,
@@ -224,6 +228,27 @@ def test_idle_worker_holds_no_transaction_and_closes_its_listener(
             while time.monotonic() < deadline and _listener_pids(control):
                 time.sleep(0.05)
             assert _listener_pids(control) == []
+    finally:
+        admin.dispose()
+        engine.dispose()
+
+
+def test_control_reads_release_their_snapshot(guarded_database) -> None:
+    engine = create_worker_engine(guarded_database.database_url)
+    admin = create_engine(guarded_database.database_url, isolation_level="AUTOCOMMIT")
+    try:
+        with Session(engine) as db, admin.connect() as control:
+            worker = IngestionWorker(db, worker_id="control-hygiene-worker")
+            pid = db.execute(text("SELECT pg_backend_pid()")).scalar_one()
+            db.rollback()
+
+            for control_read in (worker.reap_expired_leases, worker.claim_next):
+                assert not control_read()
+                assert db.in_transaction() is False
+                assert control.exec_driver_sql(_BACKEND_SNAPSHOT, (pid,)).one() == (
+                    "idle",
+                    None,
+                )
     finally:
         admin.dispose()
         engine.dispose()
