@@ -347,21 +347,23 @@ describe('DataTab panel footnotes', () => {
 });
 
 describe('DataTab diagnostic quality', () => {
+  function diagnosticRunData() {
+    return runData({
+      quality_filter: ['good', 'suspect', 'bad'],
+      variables: variables.map((entry) =>
+        entry.variable_name === 'ph'
+          ? { ...entry, qualities: ['good', 'bad', 'good'] }
+          : { ...entry }
+      ),
+    });
+  }
+
   it('asks for invalidated points, labels the view, and flags them on the panel', async () => {
     state.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>
         Promise.resolve(
-          params?.quality === undefined
-            ? runData()
-            : runData({
-                quality_filter: ['good', 'suspect', 'bad'],
-                variables: variables.map((entry) =>
-                  entry.variable_name === 'ph'
-                    ? { ...entry, qualities: ['good', 'bad', 'good'] }
-                    : { ...entry }
-                ),
-              })
+          params?.quality === undefined ? runData() : diagnosticRunData()
         ) as never
     );
     renderTab();
@@ -382,6 +384,92 @@ describe('DataTab diagnostic quality', () => {
       .getAllByTestId('metric-panel')
       .find((panel) => panel.getAttribute('data-metric') === 'Acidity (pH)');
     expect(acidity).toHaveAttribute('data-flagged', '1');
+  });
+
+  it('returns to the default read when the reader turns the view off', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined ? runData() : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+    const toggle = screen.getByRole('checkbox', { name: /Show invalidated points/ });
+
+    await user.click(toggle);
+    await screen.findByTestId('diagnostic-quality-banner');
+    await user.click(toggle);
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('diagnostic-quality-banner')).not.toBeInTheDocument()
+    );
+    const acidity = screen
+      .getAllByTestId('metric-panel')
+      .find((panel) => panel.getAttribute('data-metric') === 'Acidity (pH)');
+    expect(acidity).toHaveAttribute('data-flagged', '0');
+  });
+
+  // The label follows the response, not the checkbox, so a server that ignores or
+  // clamps the request cannot leave the view claiming to show invalidated points.
+  it('leaves the label off when the server answers with the default set', async () => {
+    state.search = 'preset=process';
+    vi.mocked(runsAPI.getData).mockResolvedValue(runData() as never);
+    renderTab();
+    await screen.findAllByTestId('metric-panel');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('checkbox', { name: /Show invalidated points/ }));
+
+    await waitFor(() =>
+      expect(runsAPI.getData).toHaveBeenCalledWith(
+        RUN_ID,
+        expect.objectContaining({ quality: 'good,suspect,bad' }),
+        expect.anything()
+      )
+    );
+    expect(screen.queryByTestId('diagnostic-quality-banner')).not.toBeInTheDocument();
+  });
+
+  it('keeps the overlay layout on the default read, which marks nothing', async () => {
+    state.search = 'preset=process&layout=overlay';
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined ? runData() : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+    await screen.findByTestId('run-overlay-chart');
+
+    expect(screen.getByRole('checkbox', { name: /Show invalidated points/ })).toBeDisabled();
+    for (const call of vi.mocked(runsAPI.getData).mock.calls) {
+      expect(call[1]?.quality).toBeUndefined();
+    }
+  });
+
+  it('keeps the diagnostic toggle reachable when every point is invalidated', async () => {
+    vi.mocked(runsAPI.getData).mockImplementation(
+      (_runId, params) =>
+        Promise.resolve(
+          params?.quality === undefined
+            ? runData({ unified_time: [], variables: [] })
+            : diagnosticRunData()
+        ) as never
+    );
+    renderTab();
+
+    const toggle = await screen.findByRole('checkbox', {
+      name: /Show invalidated points/,
+    });
+    expect(screen.getByTestId('run-data-empty-state')).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+
+    expect(await screen.findByTestId('diagnostic-quality-banner')).toBeInTheDocument();
+    expect(await screen.findAllByTestId('metric-panel')).not.toHaveLength(0);
   });
 });
 

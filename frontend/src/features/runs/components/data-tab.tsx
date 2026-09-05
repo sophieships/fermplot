@@ -84,21 +84,28 @@ export function DataTab({
     setVisibleWindow(null);
   }, [runId]);
 
+  // The overlay layout draws one shared axis with no per-point marks, so an invalidated
+  // point would be indistinguishable there; it always reads the default quality set.
+  const invalidatedAvailable = plot.layoutMode === 'panels';
+
   useEffect(() => {
     setSelection((current) => ({
       ...current,
-      quality: showInvalidated ? DIAGNOSTIC_QUALITY_PARAM : undefined,
+      quality:
+        showInvalidated && invalidatedAvailable ? DIAGNOSTIC_QUALITY_PARAM : undefined,
     }));
-  }, [showInvalidated]);
+  }, [showInvalidated, invalidatedAvailable]);
 
-  const metrics = useMemo(
-    () =>
-      plottableMetrics(
-        availableVariables.length > 0 ? availableVariables : (data?.variables ?? []),
-        catalog.data
-      ),
-    [availableVariables, data, catalog.data]
-  );
+  const metrics = useMemo(() => {
+    // A metric with no good or suspect point is absent from every default read, so the
+    // diagnostic read is the only response that ever names it.
+    const known = [...availableVariables];
+    const seen = new Set(known.map((variable) => variable.variable_name));
+    for (const variable of data?.variables ?? []) {
+      if (!seen.has(variable.variable_name)) known.push(variable);
+    }
+    return plottableMetrics(known, catalog.data);
+  }, [availableVariables, data, catalog.data]);
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
 
   const requestedCodes = useMemo(() => {
@@ -271,10 +278,6 @@ export function DataTab({
     );
   }
 
-  if (!domain) {
-    return <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />;
-  }
-
   const overlayVariables = selectedCodes.flatMap((code) => {
     const variable = data.variables.find((entry) => entry.variable_name === code);
     return variable ? [variable] : [];
@@ -285,7 +288,7 @@ export function DataTab({
       panel.assayPoints.some((point) => point.quality !== 'good')
   );
   const diagnostic = data.quality_filter.includes('bad');
-  const gridNotes = plot.layoutMode === 'panels' && panels.length > 0;
+  const gridNotes = domain !== null && plot.layoutMode === 'panels' && panels.length > 0;
 
   return (
     <FeatureErrorBoundary featureName="Chart">
@@ -338,8 +341,9 @@ export function DataTab({
           metricCount={metrics.length}
           showAll={plot.showAll}
           onShowAllChange={plot.setShowAll}
-          showInvalidated={showInvalidated}
+          showInvalidated={showInvalidated && invalidatedAvailable}
           onShowInvalidatedChange={setShowInvalidated}
+          invalidatedAvailable={invalidatedAvailable}
           xMode={plot.xMode}
           onXModeChange={plot.setXMode}
           clockAvailable={originMs !== null}
@@ -366,7 +370,9 @@ export function DataTab({
 
         {exportError && <output className="block text-sm text-destructive">{exportError}</output>}
 
-        {panels.length === 0 ? (
+        {domain === null ? (
+          <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />
+        ) : panels.length === 0 ? (
           <EmptyState
             className="rounded-lg border border-dashed bg-card"
             icon={IconChartLine}
@@ -402,7 +408,7 @@ export function DataTab({
 
         {(gridNotes || cappedOut > 0) && (
           <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-            {gridNotes && (
+            {gridNotes && domain && (
               <>
                 <span>
                   Shared x-axis: elapsed hours from inoculation{' '}
@@ -420,8 +426,8 @@ export function DataTab({
                 {markers.length > 0 && <span>Orange rules mark run events.</span>}
                 {flagged && (
                   <span>
-                    Hollow markers are points a quality rule flagged; the hover card and the
-                    table name the flag.
+                    Hollow markers are points whose quality is not good; the hover card and
+                    the table name each one.
                   </span>
                 )}
               </>
