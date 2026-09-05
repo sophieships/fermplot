@@ -220,8 +220,8 @@ class UnitAlias(Base):
     """Controlled spelling that resolves to one catalog unit.
 
     The resolution service matches a supplied symbol against ``Unit.symbol`` and these
-    aliases case-sensitively, so an alias is the only way a second spelling reaches a
-    unit (``docs/contracts/metric-identity.md``, "Unit resolution amendment (2026-08-30)").
+    aliases case-sensitively, so an alias is how a second spelling of a unit is admitted
+    (``docs/contracts/metric-identity.md``, "Unit resolution amendment (2026-08-30)").
 
     Attributes:
         id: Primary key UUID, auto-generated.
@@ -1881,8 +1881,8 @@ class MetricMapping(Base):
         column_name: Original CSV column header.
         measurement_type_id: Resolved metric type.
         unit_id: Resolved unit (nullable).
-        unit_resolution: Persisted unit-resolution state for this column's header.
-        unit_symbol_raw: Unit text the header supplied, as supplied.
+        unit_resolution: Persisted resolution state of the unit this mapping carries.
+        unit_symbol_raw: Unit text the column header supplied, as supplied.
         resolution_method: How the mapping was resolved
             (exact, fuzzy, auto_created, manual, fallback).
         confidence: Resolution confidence score (0-100).
@@ -1914,7 +1914,12 @@ class MetricMapping(Base):
         nullable=True,
     )
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    unit_resolution = Column(String(20), nullable=False, server_default="absent")
+    unit_resolution = Column(
+        String(20),
+        nullable=False,
+        default=UnitResolutionState.ABSENT.value,
+        server_default="absent",
+    )
     unit_symbol_raw = Column(String(50), nullable=True)
     resolution_method = Column(String(20), nullable=False)
     confidence = Column(Float, nullable=False, server_default="0")
@@ -2105,7 +2110,12 @@ class MeasurementNormalized(Base):
     time_source = Column(String(20), nullable=False, server_default="export")
     timezone = Column(String(64), nullable=True)
     unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    unit_resolution = Column(String(20), nullable=False, server_default="absent")
+    unit_resolution = Column(
+        String(20),
+        nullable=False,
+        default=UnitResolutionState.ABSENT.value,
+        server_default="absent",
+    )
     original_unit_id = Column(
         UUID(as_uuid=True),
         ForeignKey("units.id", name="fk_measurements_normalized_original_unit_id_units"),
@@ -2220,7 +2230,7 @@ class AssayResult(Base):
         measurement_type_id: Canonical metric identity.
         measurement_type_version: Metric definition version used for the result.
         unit_id: Optional unit identity, as reported.
-        canonical_unit_id: The analyte's canonical unit, set only when the value converted.
+        canonical_unit_id: The analyte's canonical unit, set whenever a canonical value is.
         measurement_id: Optional curated measurement materialization.
         value_numeric: Numeric assay value, as reported.
         canonical_value_numeric: The value in the analyte's canonical unit, or NULL when

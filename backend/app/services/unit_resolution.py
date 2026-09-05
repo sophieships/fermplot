@@ -1,12 +1,14 @@
 """The one service that turns a supplied unit symbol into a catalog unit.
 
-Every write path that carries a unit resolves through it, and none keeps its own symbol
-dictionary (docs/contracts/metric-identity.md, "Unit resolution amendment (2026-08-30)"
-and "Unit resolution delivery amendment (2026-09-04)").
+Every write path that carries a unit resolves through it: time-series column mapping,
+operator mapping edits, curation remaps, assay CSV ingestion, and the manual
+assay-result API (docs/contracts/metric-identity.md, "Unit resolution amendment
+(2026-08-30)" and "Unit resolution delivery amendment (2026-09-04)").
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +18,8 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType, Unit, UnitAlias, UnitResolutionState
 from app.services.unit_conversion import normalize_value, units_share_dimension
+
+logger = logging.getLogger(__name__)
 
 ASSAY_UNIT_INCOMPATIBLE_CODE = "assay_unit_incompatible"
 
@@ -62,16 +66,23 @@ def symbol_lookup_key(symbol: str) -> str:
 
 @dataclass(frozen=True)
 class UnitResolution:
-    """One symbol's resolution outcome, the unit it named, and the text as supplied."""
+    """One symbol's resolution outcome, the unit it named, and the text as supplied.
+
+    Raises:
+        ValueError: the state and the unit disagree, or the state is the ingestion
+            policy's ``ABSENT_DEFAULT``, which resolution never produces.
+    """
 
     state: UnitResolutionState
     unit: Unit | None
     supplied_symbol: str | None
 
-    @property
-    def is_resolved(self) -> bool:
-        """Whether a supplied symbol matched a catalog unit."""
-        return self.state is UnitResolutionState.RESOLVED
+    def __post_init__(self) -> None:
+        """Refuse a state and unit that contradict each other."""
+        if self.state is UnitResolutionState.ABSENT_DEFAULT:
+            raise ValueError("ABSENT_DEFAULT is an ingestion policy state, not a resolution")
+        if (self.state is UnitResolutionState.RESOLVED) != (self.unit is not None):
+            raise ValueError("a unit is carried by exactly the RESOLVED state")
 
 
 class UnitResolver:
@@ -83,13 +94,32 @@ class UnitResolver:
         aliases: Iterable[tuple[str, Unit]] = (),
     ) -> None:
         self._by_key: dict[str, Unit] = {}
-        self._by_id: dict[Any, Unit] = {}
-        for unit in units:
-            self._by_key[symbol_lookup_key(unit.symbol)] = unit
+        self._by_id: dict[UUID, Unit] = {}
+        for unit in sorted(units, key=lambda entry: entry.symbol):
+            self._claim_key(symbol_lookup_key(unit.symbol), unit)
             self._by_id[unit.id] = unit
         # A catalog symbol outranks an alias: an alias may not shadow a real unit.
-        for alias, unit in aliases:
-            self._by_key.setdefault(symbol_lookup_key(alias), unit)
+        for alias, unit in sorted(aliases, key=lambda entry: entry[0]):
+            key = symbol_lookup_key(alias)
+            if key not in self._by_key:
+                self._claim_key(key, unit)
+
+    def _claim_key(self, key: str, unit: Unit) -> None:
+        """Bind one lookup key to one unit, refusing to let a second silently win.
+
+        `Unit.symbol` and `UnitAlias.alias` are unique on their raw text, so two spellings
+        that differ only by the micro sign both satisfy the database and collide here. The
+        symbol order is deterministic so the winner does not depend on the query plan.
+        """
+        existing = self._by_key.setdefault(key, unit)
+        if existing is not unit:
+            logger.error(
+                "Unit catalog defect: %r and %r share the lookup key %r; %r wins",
+                existing.symbol,
+                unit.symbol,
+                key,
+                existing.symbol,
+            )
 
     def resolve(self, symbol: str | None) -> UnitResolution:
         """Classify one supplied symbol as absent, resolved, or explicitly unresolved."""
@@ -101,8 +131,25 @@ class UnitResolver:
         return UnitResolution(UnitResolutionState.RESOLVED, unit, symbol)
 
     def by_id(self, unit_id: UUID | None) -> Unit | None:
-        """Return a catalog unit by identity, for units already bound to a row."""
+        """Return a catalog unit by identity."""
         return None if unit_id is None else self._by_id.get(unit_id)
+
+    def canonical_unit(self, metric: MeasurementType) -> Unit | None:
+        """Return an analyte's canonical unit, or None when it defines none.
+
+        Raises:
+            ValueError: the metric names a ``default_unit_id`` the catalog no longer
+                holds, which would otherwise read as "this analyte has no canonical unit".
+        """
+        if metric.default_unit_id is None:
+            return None
+        unit = self._by_id.get(metric.default_unit_id)
+        if unit is None:
+            raise ValueError(
+                f"Metric '{metric.code}' references default_unit_id "
+                f"{metric.default_unit_id}, which is missing from the unit catalog"
+            )
+        return unit
 
 
 def load_unit_resolver(db: Session) -> UnitResolver:
@@ -137,7 +184,7 @@ def refuse_incompatible_assay_units(
         if metric is None:
             continue
         unit = resolver.resolve(row.unit).unit
-        canonical_unit = resolver.by_id(metric.default_unit_id)
+        canonical_unit = resolver.canonical_unit(metric)
         if unit is None or canonical_unit is None:
             continue
         if not units_share_dimension(unit, canonical_unit):
@@ -155,10 +202,10 @@ def assay_canonical_value(
     unit: Unit | None,
     value: float | None,
 ) -> float | None:
-    """Return one assay value in the analyte's canonical unit.
+    """Return one assay value in the analyte's canonical unit, or None when there is none.
 
-    A metric with no default unit has no canonical unit, so it accepts any unit and
-    normalizes nothing.
+    There is none when the analyte defines no canonical unit, when no unit was supplied,
+    or when the value is not numeric.
 
     Raises:
         AssayUnitIncompatibleError: the supplied unit shares no base-unit root with the

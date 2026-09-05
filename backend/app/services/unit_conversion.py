@@ -81,12 +81,15 @@ def conversion_root(unit: Unit) -> Unit:
 
 
 def units_share_dimension(left: Unit, right: Unit) -> bool:
-    """Whether a conversion between two units is defined.
+    """Whether two units share a base-unit root.
 
-    Sharing a base-unit root is exactly the condition ``normalize_value`` converts
-    under, so it is the dimensional check every write path applies before converting
-    (docs/contracts/metric-identity.md, "Unit resolution amendment (2026-08-30)").
-    ``Unit.unit_type`` stays an informational label.
+    Sharing a root is the dimensional check every write path applies before converting
+    (docs/contracts/metric-identity.md, "Unit resolution amendment (2026-08-30)"). It is
+    necessary but not sufficient: a step of either chain can still lack a usable ratio,
+    which ``normalize_value`` reports. ``Unit.unit_type`` stays an informational label.
+
+    Raises:
+        ValueError: either chain is cyclic or missing a loaded ``base_unit``.
     """
     return _unit_key(conversion_root(left)) == _unit_key(conversion_root(right))
 
