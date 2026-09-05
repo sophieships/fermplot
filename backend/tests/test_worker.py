@@ -1,5 +1,6 @@
 """Tests for ingestion worker queue execution."""
 
+import time
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -396,6 +397,18 @@ def test_wakeup_polls_and_backs_off_when_the_listener_cannot_connect():
     assert wakeup.wait() is False
     assert attempts == ["postgresql://listener@localhost/fermplot"]
     wakeup.close()
+
+
+def test_wakeup_backoff_stays_bounded_over_a_long_outage():
+    def refuse(dsn):
+        raise OSError("connection refused")
+
+    wakeup = IngestionQueueWakeup("postgresql://x", poll_seconds=0.0, connect=refuse)
+
+    for _ in range(2000):
+        wakeup._back_off()
+
+    assert wakeup._retry_after - time.monotonic() <= 60.0
 
 
 def test_wakeup_polls_without_a_postgresql_bind():

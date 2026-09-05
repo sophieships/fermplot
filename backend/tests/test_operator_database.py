@@ -192,3 +192,20 @@ def test_performance_baseline_reports_all_measurement_layers(guarded_database):
     serialized = json.dumps(report)
     assert "secret" not in serialized
     assert "localhost" not in serialized
+
+
+@pytest.mark.integration
+def test_performance_baseline_counts_each_worker_listener_connection(guarded_database):
+    report = performance_baseline(
+        guarded_database.database_url,
+        statement_limit=1,
+        api_processes=2,
+        worker_processes=3,
+        pool_size=4,
+        pool_max_overflow=1,
+    )
+
+    projection = report["connections"]["projection"]
+    assert projection["connection_ceiling_per_process"] == 5
+    assert projection["listener_connections_per_worker"] == 1
+    assert projection["projected_app_connection_ceiling"] == 2 * 5 + 3 * 6

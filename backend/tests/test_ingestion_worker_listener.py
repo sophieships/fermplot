@@ -47,8 +47,10 @@ _WORKER_HELD_TRANSACTIONS = (
     " AND state = 'idle in transaction'"
     " AND xact_start < now() - interval '1 second'"
 )
-_BACKEND_SNAPSHOT = (
-    "SELECT state, backend_xmin FROM pg_stat_activity WHERE pid = %s"
+_BACKEND_STATE = "SELECT state FROM pg_stat_activity WHERE pid = %s"
+_BACKEND_TABLE_LOCKS = (
+    "SELECT c.relname FROM pg_locks l JOIN pg_class c ON c.oid = l.relation"
+    " WHERE l.pid = %s AND c.relname = 'ingestion_jobs'"
 )
 
 
@@ -245,10 +247,12 @@ def test_control_reads_release_their_snapshot(guarded_database) -> None:
             for control_read in (worker.reap_expired_leases, worker.claim_next):
                 assert not control_read()
                 assert db.in_transaction() is False
-                assert control.exec_driver_sql(_BACKEND_SNAPSHOT, (pid,)).one() == (
-                    "idle",
-                    None,
-                )
+                state = control.exec_driver_sql(_BACKEND_STATE, (pid,)).scalar_one()
+                assert state == "idle"
+                locks = control.exec_driver_sql(
+                    _BACKEND_TABLE_LOCKS, (pid,)
+                ).fetchall()
+                assert locks == []
     finally:
         admin.dispose()
         engine.dispose()

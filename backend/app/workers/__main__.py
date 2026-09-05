@@ -1,8 +1,4 @@
-"""Run the durable ingestion queue worker.
-
-The process opens the pooled sessions counted by ``WORKER_DB_POOL_SIZE`` plus one
-connection outside that pool for ``LISTEN``.
-"""
+"""Run the durable ingestion queue worker."""
 
 from __future__ import annotations
 
