@@ -396,3 +396,20 @@ original file symbol independently of the resolved unit. An absent assignment is
 not presented as proof that a metric is dimensionless. Editing or confirming a
 mapping explicitly explains that existing data and plots remain unchanged until
 the source is reprocessed.
+
+## Historical canonical adoption amendment (2026-09-05)
+
+A reviewed operational plan may adopt global canonical units and repair historical
+assays in one transaction, preserving reported values, sample identities and source
+lineage. Each changed run advances its data revision with a workspace-scoped audit;
+catalog changes retain metric revision history and a global audit. Repeating the
+same plan is a no-op. A numeric assay without convertible reported provenance
+refuses adoption rather than silently disappearing from canonical views.
+
+The legacy corpus writer's source-owned `synthetic_csv` assay records stored the
+original `column_name` and `synthetic: true` but omitted their reported-unit foreign
+key. For those records only, an explicit unit in the retained header may recover
+the missing reported-unit ID through the ingestion header parser and unit resolver.
+The repair audits recovered unit counts and before/after digests. It never infers a
+reported unit from the selected canonical default. Metrics without sufficient unit
+provenance may explicitly retain no canonical unit in the plan.

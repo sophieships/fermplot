@@ -1,0 +1,170 @@
+"""Atomic operator catalog adoption and historical assay preservation."""
+
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session
+
+from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units
+from app.db.seeds.runner import seed_development
+from app.services.audit import log_event
+from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
+from app.models.domain import (
+    AssayResult, AuditLog, DataSource, Measurement, MeasurementType, MetricRevision, Run,
+    Sample, TargetType, Unit, UploadedFile,
+)
+
+
+@pytest.fixture
+def rollout_database(guarded_database, monkeypatch):
+    monkeypatch.setenv("ENV", "development")
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        seed_development(db)
+        canonical = Unit(id=uuid4(), symbol="rollout_g/L", name="Rollout g/L", unit_type="concentration")
+        reported = Unit(
+            id=uuid4(), symbol="rollout_mg/L", name="Rollout mg/L", unit_type="concentration",
+            base_unit_id=canonical.id, conversion_factor_numerator=1,
+            conversion_factor_denominator=1000,
+        )
+        metric = MeasurementType(id=uuid4(), code="rollout_metric", name="Rollout", current_version=1)
+        db.add_all([canonical, reported, metric])
+        db.flush()
+        ids = []
+        for workspace in [DEVELOPMENT_SANDBOX_ID, COMPANY_HISTORY_ID]:
+            run = Run(id=uuid4(), workspace_id=workspace, name="Rollout run", status="completed")
+            db.add(run)
+            db.flush()
+            sample = Sample(id=uuid4(), run_id=run.id, sample_code="S1", sample_time_hours=1)
+            db.add(sample)
+            db.flush()
+            result = AssayResult(
+                id=uuid4(), run_id=run.id, sample_id=sample.id, measurement_type_id=metric.id,
+                measurement_type_version=1, unit_id=reported.id, value_numeric=1000, quality="good",
+            )
+            db.add(result)
+            db.add(Measurement(
+                id=uuid4(), run_id=run.id, workspace_id=workspace,
+                measurement_type_id=metric.id, measurement_type_version=1,
+                unit_id=reported.id, value_numeric=1000, time_hours=1, quality="good",
+            ))
+            ids.append((run.id, result.id, sample.id, workspace))
+        db.commit()
+        plan = CanonicalUnitPlan(workspace_scope="all", units={metric.code: canonical.symbol})
+        yield db, plan, metric.id, reported.id, canonical.id, ids
+    engine.dispose()
+
+
+@pytest.mark.integration
+def test_catalog_and_historical_assays_commit_once_in_their_own_workspaces(rollout_database):
+    db, plan, metric_id, reported_id, canonical_id, ids = rollout_database
+    foam = MeasurementType(id=uuid4(), code="rollout_foam", name="Foam Proxy", current_version=1)
+    db.add(foam)
+    db.flush()
+    retained = AssayResult(
+        id=uuid4(), run_id=ids[0][0], sample_id=ids[0][2], measurement_type_id=foam.id,
+        measurement_type_version=1, value_numeric=0.3, quality="good",
+    )
+    db.add(retained)
+    db.commit()
+    plan = CanonicalUnitPlan(workspace_scope="all", units={**plan.units, foam.code: None})
+    dry = adopt_canonical_units(db, plan, actor="rollout test")
+    db.commit()
+    assert dry["assays_changed"] == 2
+    assert db.get(MeasurementType, metric_id).default_unit_id is None
+    report = adopt_canonical_units(db, plan, actor="rollout test", apply=True)
+    db.commit()
+    assert report["changed_runs"] == 2
+    db.refresh(retained)
+    assert report["retained_without_canonical_unit"] == 1
+    assert (retained.value_numeric, retained.unit_id, retained.canonical_value_numeric) == (0.3, None, None)
+
+    metric = db.get(MeasurementType, metric_id)
+    db.refresh(metric)
+    assert (metric.default_unit_id, metric.current_version) == (canonical_id, 2)
+    assert db.scalar(select(func.count()).select_from(MetricRevision)) == 1
+    for run_id, result_id, sample_id, workspace_id in ids:
+        result = db.get(AssayResult, result_id)
+        assert (result.sample_id, result.unit_id, result.value_numeric) == (sample_id, reported_id, 1000)
+        assert (result.canonical_unit_id, result.canonical_value_numeric) == (canonical_id, 1)
+        assert db.get(Run, run_id).data_revision == 1
+        event = db.scalar(select(AuditLog).where(AuditLog.target_id == str(run_id)))
+        assert event.workspace_id == workspace_id
+        assert event.after_json["operation"] == "canonical_assay_backfill"
+        point = db.scalar(select(Measurement).where(Measurement.run_id == run_id))
+        assert (point.value_numeric, point.unit_id) == (1000, reported_id)
+    replay = adopt_canonical_units(db, plan, actor="rollout test", apply=True)
+    db.commit()
+    assert replay["changed_runs"] == 0
+    assert replay["catalog_changes"] == []
+    assert db.scalar(select(func.count()).select_from(AuditLog)) == 3
+
+
+@pytest.mark.integration
+def test_adoption_refuses_to_hide_a_historical_numeric_result(rollout_database):
+    db, plan, metric_id, _reported, _canonical, ids = rollout_database
+    result = db.get(AssayResult, ids[0][1])
+    result.unit_id = None
+    db.commit()
+    with pytest.raises(ValueError, match="without a convertible reported unit"):
+        adopt_canonical_units(db, plan, actor="rollout test", apply=True)
+    db.rollback()
+    assert db.get(MeasurementType, metric_id).default_unit_id is None
+    assert all(db.get(AssayResult, row[1]).canonical_value_numeric is None for row in ids)
+    assert db.scalar(select(func.count()).select_from(AuditLog)) == 0
+
+
+@pytest.mark.integration
+def test_backfill_failure_rolls_back_assays_catalog_revisions_and_audit(rollout_database, monkeypatch):
+    db, plan, metric_id, _reported, _canonical, ids = rollout_database
+
+    def fail_metric_audit(*args, **kwargs):
+        if kwargs["target_type"] == TargetType.METRIC:
+            raise RuntimeError("injected failure after catalog and run revisions")
+        return log_event(*args, **kwargs)
+
+    monkeypatch.setattr("app.db.adopt_canonical_units.log_event", fail_metric_audit)
+    with pytest.raises(RuntimeError, match="injected failure"):
+        adopt_canonical_units(db, plan, actor="rollout test", apply=True)
+    db.rollback()
+    assert db.get(MeasurementType, metric_id).default_unit_id is None
+    assert all(db.get(AssayResult, row[1]).canonical_value_numeric is None for row in ids)
+    assert all(db.get(Run, row[0]).data_revision == 0 for row in ids)
+    assert db.get(MeasurementType, metric_id).current_version == 1
+    assert db.scalar(select(func.count()).select_from(MetricRevision)) == 0
+    assert db.scalar(select(func.count()).select_from(AuditLog)) == 0
+
+
+@pytest.mark.integration
+def test_legacy_corpus_unit_is_recovered_from_its_explicit_original_header(rollout_database):
+    db, plan, _metric_id, reported_id, canonical_id, ids = rollout_database
+    run_id, result_id, _sample_id, workspace_id = ids[0]
+    uploaded = UploadedFile(
+        id=uuid4(), workspace_id=workspace_id, filename="historical.csv",
+        file_size=100, status="completed",
+    )
+    db.add(uploaded)
+    db.flush()
+    source = DataSource(
+        id=uuid4(), workspace_id=workspace_id, run_id=run_id, uploaded_file_id=uploaded.id,
+        source_kind="timeseries", source_type="csv_upload", source_name="historical.csv",
+    )
+    db.add(source)
+    db.flush()
+    result = db.get(AssayResult, result_id)
+    result.unit_id = None
+    result.data_source_id = source.id
+    result.method = "synthetic_csv"
+    result.result_metadata = {"synthetic": True, "column_name": "Metric (rollout_mg/L)"}
+    db.commit()
+    report = adopt_canonical_units(db, plan, actor="rollout test", apply=True)
+    db.commit()
+    db.refresh(result)
+    assert report["reported_units_recovered"] == 1
+    assert (result.unit_id, result.canonical_unit_id, result.canonical_value_numeric) == (
+        reported_id, canonical_id, 1,
+    )
+    assert result.value_numeric == 1000
+    event = db.scalar(select(AuditLog).where(AuditLog.target_id == str(run_id)))
+    assert event.after_json["reported_units_recovered_from_headers"] == {"rollout_mg/L": 1}
