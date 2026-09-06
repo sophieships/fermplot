@@ -9,6 +9,7 @@ then inserts the immutable manifest, edges and materialization and advances the 
 from __future__ import annotations
 
 import base64
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
@@ -301,13 +302,8 @@ def freshness(
 
 
 def _artifact_read(
-    db: Session, workspace_id: UUID, artifact: Artifact, *, with_freshness: bool
+    artifact: Artifact, freshness_of: ArtifactFreshness | None
 ) -> ArtifactRead:
-    head = (
-        db.get(ArtifactMaterialization, artifact.head_materialization_id)
-        if with_freshness and artifact.head_materialization_id
-        else None
-    )
     return ArtifactRead(
         id=artifact.id,
         kind=artifact.kind,
@@ -320,8 +316,57 @@ def _artifact_read(
         creator=_attribution(artifact),
         created_at=artifact.created_at,
         archived_at=artifact.archived_at,
-        freshness=None if head is None else freshness(db, workspace_id, artifact, head),
+        freshness=freshness_of,
     )
+
+
+def page_freshness(
+    db: Session, workspace_id: UUID, artifacts: list[Artifact]
+) -> dict[UUID, ArtifactFreshness]:
+    """Report the freshness of a whole page in three reads, not three reads per row.
+
+    Every head materialization's edges are loaded together and compared against one
+    combined current input vector, so a hundred-item page costs the same bounded lookups
+    a single artifact does.
+    """
+    heads = {
+        artifact.head_materialization_id: artifact
+        for artifact in artifacts
+        if artifact.head_materialization_id is not None
+    }
+    if not heads:
+        return {}
+    rows = list(
+        db.scalars(
+            select(ArtifactMaterialization).where(ArtifactMaterialization.id.in_(heads))
+        ).all()
+    )
+    edges = list(
+        db.scalars(
+            select(ArtifactDependency)
+            .where(
+                ArtifactDependency.manifest_id.in_({row.input_manifest_id for row in rows})
+            )
+            .order_by(ArtifactDependency.manifest_id, ArtifactDependency.ordinal)
+        ).all()
+    )
+    grouped: dict[UUID, list[ArtifactDependency]] = defaultdict(list)
+    for edge in edges:
+        grouped[edge.manifest_id].append(edge)
+    current = read_input_vector(db, workspace_id, edges)
+    reported = {}
+    for row in rows:
+        artifact = heads[row.id]
+        data_state, reasons = compare_input_vector(grouped[row.input_manifest_id], current)
+        reported[artifact.id] = ArtifactFreshness(
+            data_state=data_state,
+            definition_state=(
+                "current" if row.version_id == artifact.head_version_id else "older_version"
+            ),
+            render_state=_render_state(row),
+            reasons=reasons,
+        )
+    return reported
 
 
 def _version_read(version: ArtifactVersion) -> ArtifactVersionRead:
@@ -421,8 +466,9 @@ def read_artifacts(
         ).all()
     )
     page, more = rows[:limit], len(rows) > limit
+    reported = page_freshness(db, workspace_id, page)
     return ArtifactPage(
-        items=[_artifact_read(db, workspace_id, row, with_freshness=True) for row in page],
+        items=[_artifact_read(row, reported.get(row.id)) for row in page],
         next_cursor=(
             encode_cursor(scope, page[-1].created_at, page[-1].id) if more and page else None
         ),
@@ -442,7 +488,12 @@ def read_artifact(db: Session, actor: Principal, artifact_id: UUID) -> ArtifactD
         else None
     )
     return ArtifactDetail(
-        artifact=_artifact_read(db, workspace_id, artifact, with_freshness=True),
+        artifact=_artifact_read(
+            artifact,
+            None
+            if materialization is None
+            else freshness(db, workspace_id, artifact, materialization),
+        ),
         head_version=None if version is None else _version_read(version),
         head_materialization=(
             None

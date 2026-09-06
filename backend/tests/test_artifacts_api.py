@@ -422,8 +422,27 @@ def test_markdown_freezes_the_exact_evidence_it_cited(study):
 
 
 def test_reads_are_private_paged_and_scoped_to_their_own_cursor(study):
+    from app.db import database as database_module
+
     for index in range(3):
         _created_artifact(study, {**_timeseries_spec(study), "title": f"Chart {index}"})
+
+    statements = []
+
+    def count(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(database_module.engine, "before_cursor_execute", count)
+    try:
+        whole = study.client.get("/api/artifacts", params={"limit": 100})
+    finally:
+        event.remove(database_module.engine, "before_cursor_execute", count)
+    assert len(whole.json()["items"]) == 3
+    assert all(item["freshness"]["data_state"] == "fresh" for item in whole.json()["items"])
+    # Freshness for a whole page is three grouped reads plus the bounded current-identity
+    # lookups, not a per-row fan-out; a page of a hundred costs the same as this one.
+    assert len(statements) <= 12, statements
+
     listed = study.client.get("/api/artifacts", params={"limit": 2})
     assert listed.status_code == 200, listed.text
     assert listed.headers["Cache-Control"] == "private, no-store"
