@@ -50,6 +50,13 @@ DIRECT_OWNER_TABLES = frozenset(
         "scientific_input_manifests",
         "scientific_manifest_chunks",
         "scientific_manifest_sources",
+        "experiment_response_definitions",
+        "experiment_response_spec_versions",
+        "experiment_response_results",
+        "response_job_batches",
+        "response_jobs",
+        "response_job_attempts",
+        "scientific_preparation_admissions",
     }
 )
 REQUIRED_TRIGGER_BINDINGS = frozenset(
