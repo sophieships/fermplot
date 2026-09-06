@@ -145,6 +145,29 @@ def upgrade() -> None:
         CREATE TRIGGER trg_ingestion_upload_destinations_marker
         BEFORE INSERT ON public.ingestion_upload_destinations
         FOR EACH ROW EXECUTE FUNCTION public.fermplot_check_upload_destination_marker();
+
+        CREATE FUNCTION public.fermplot_check_upload_destination_receipt() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN
+            IF EXISTS (SELECT 1 FROM public.ingestion_upload_destinations WHERE id=NEW.id)
+               AND NOT EXISTS (
+                SELECT 1 FROM public.command_receipts receipt
+                WHERE receipt.id=NEW.receipt_id AND receipt.workspace_id=NEW.workspace_id
+                  AND receipt.experiment_id=NEW.experiment_id
+                  AND receipt.principal_id=NEW.principal_id
+                  AND receipt.principal_type=NEW.principal_type
+                  AND receipt.operation='experiments.upload_destination'
+                  AND receipt.result_kind='ingestion_job' AND receipt.result_id=NEW.job_id
+                  AND receipt.status_code=202
+            ) THEN
+                RAISE EXCEPTION 'Upload destination must match its initiating receipt'
+                    USING ERRCODE='23514';
+            END IF;
+            RETURN NULL;
+        END $$;
+        CREATE CONSTRAINT TRIGGER trg_ingestion_upload_destinations_receipt
+        AFTER INSERT ON public.ingestion_upload_destinations
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+        EXECUTE FUNCTION public.fermplot_check_upload_destination_receipt();
     """)
 
 
@@ -158,6 +181,7 @@ def downgrade() -> None:
         END $$;
         DROP TRIGGER trg_ingestion_jobs_immutable_destination ON public.ingestion_jobs;
         DROP TABLE public.ingestion_upload_destinations;
+        DROP FUNCTION public.fermplot_check_upload_destination_receipt();
         DROP FUNCTION public.fermplot_check_upload_destination_marker();
         DROP FUNCTION public.fermplot_immutable_job_destination();
         DROP FUNCTION public.fermplot_immutable_upload_destination();
