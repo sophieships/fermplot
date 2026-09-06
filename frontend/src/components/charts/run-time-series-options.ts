@@ -1,6 +1,6 @@
 import { baseSeries, gapAwareSeries, GAP_SPAN_ALPHA } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
-import { sampleElapsedHours } from '@/lib/sample-elapsed-hours';
+import { assayPointsByMetric } from '@/features/runs/lib/run-panel-data';
 import { formatMetricLabel } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
@@ -90,7 +90,12 @@ export function buildRunAssayScatterSeries(
   overlay: RunAssayOverlay
 ): RunAssayChartSeries[] {
   const originMs = data.origin_ts_utc ? Date.parse(data.origin_ts_utc) : null;
-  const sampleTimeById = sampleElapsedHours(overlay.samples, originMs);
+  const { pointsByMetric } = assayPointsByMetric(
+    overlay.results,
+    overlay.samples,
+    data.variables.map((variable) => ({ code: variable.variable_name, unit: variable.unit ?? null })),
+    originMs
+  );
 
   const hidden = new Set(layout.hidden);
   const series: RunAssayChartSeries[] = [];
@@ -98,13 +103,9 @@ export function buildRunAssayScatterSeries(
     if (hidden.has(variable.variable_name)) return;
     const good: [number, number][] = [];
     const flagged: FlaggedPoint[] = [];
-    for (const result of overlay.results) {
-      if (result.metric_code !== variable.variable_name) continue;
-      if (result.value_numeric == null) continue;
-      const time = sampleTimeById.get(result.sample_id);
-      if (time == null) continue;
-      if (result.quality === 'good') good.push([time, result.value_numeric]);
-      else flagged.push({ hours: time, value: result.value_numeric, quality: result.quality });
+    for (const point of pointsByMetric.get(variable.variable_name) ?? []) {
+      if (point.quality === 'good') good.push([point.hours, point.value]);
+      else flagged.push(point);
     }
     const name = `${variable.variable_display_name} (assay)`;
     const color = seriesColorFor(i, theme);
@@ -126,6 +127,7 @@ export function buildRunAssayScatterSeries(
       ...flaggedPointSeries(name, flagged, color).map((entry) => ({
         ...entry,
         yAxisIndex: axisIndex,
+        tooltip: { show: true },
       }))
     );
   });

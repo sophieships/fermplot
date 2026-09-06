@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
@@ -452,8 +454,14 @@ def test_confirming_an_assumed_default_unit_stops_the_assumption(monkeypatch):
     assert result.resolution_method == "manual"
 
 
-def test_clearing_a_unit_records_that_none_is_supplied(monkeypatch):
+@pytest.mark.parametrize("resolution", ["resolved", "explicit_unresolved"])
+def test_clearing_a_unit_records_that_none_is_supplied(monkeypatch, resolution):
     fixture = _mapping_fixture()
+    fixture.mapping.unit_resolution = resolution
+    if resolution == "explicit_unresolved":
+        fixture.mapping.unit_id = None
+        fixture.mapping.unit_symbol_raw = "unknown-unit"
+        fixture.mapping.is_confirmed = True
     monkeypatch.setattr(
         "app.api.endpoints.metric_mappings.log_event",
         lambda *args, **kwargs: None,
@@ -469,6 +477,7 @@ def test_clearing_a_unit_records_that_none_is_supplied(monkeypatch):
 
     assert fixture.mapping.unit_id is None
     assert fixture.mapping.unit_resolution == "absent"
+    assert fixture.db.commits == 1
 
 
 def test_update_metric_mapping_noop_does_not_relabel_or_audit(monkeypatch):
