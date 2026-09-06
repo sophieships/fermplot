@@ -524,3 +524,15 @@ backend; and a released preview may only have its ephemeral payload cleared.
 permission inventory. It is not in the read-scope inventory, which covers `GET`
 operations plus the two named read-only `POST` paths; its hidden behavior is the same
 generic 404 as the surrounding study reads.
+
+### Typed scientific queries (2026-09-06)
+
+`endpoints.scientific_queries`, `services.scientific_queries` and
+`services.series_queries` add no writer. Series reads resolve every requested run
+through the workspace-scoped run query and refuse a hidden or mixed selection as a
+generic 404 before any count; response and table reads go through the existing prepared
+study reader with the same guarantee. Metric UUIDs resolve against the global catalogue.
+These routes take one read-only scientific snapshot, never evaluate a method, never
+scan observations for prepared results, and never create jobs, receipts, audit rows or
+retained files. `services.assay_reads` moves the existing sample and assay projections
+out of the samples endpoint without changing what they read.

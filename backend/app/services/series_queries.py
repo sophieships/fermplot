@@ -71,6 +71,7 @@ class SeriesSelection:
     qualities: tuple[str, ...]
     point_budget: int
     metric_codes: tuple[str, ...] | None = None
+    acquisition_ids: tuple[UUID, ...] | None = None
     alignment: SeriesAlignment = "relative"
     event_anchor: str | None = None
     phase_filter: str | None = None
@@ -261,8 +262,13 @@ def resolve_series_scope(
     run_ids: Sequence[str],
     *,
     missing_code: str,
+    legacy_detail: bool = False,
 ) -> SeriesScope:
-    """Resolve every requested run in one snapshot, or refuse the whole selection."""
+    """Resolve every requested run in one snapshot, or refuse the whole selection.
+
+    ``legacy_detail`` preserves the pre-enforcement comparison error body for the one
+    caller that shipped it; every other caller stays generic in both modes.
+    """
     runs = (
         scope_workspace_query(db.query(Run), Run.workspace_id, actor)
         .filter(Run.id.in_(run_ids))
@@ -271,7 +277,7 @@ def resolve_series_scope(
     found = {str(run.id): run for run in runs}
     missing_run_ids = [run_id for run_id in run_ids if run_id not in found]
     if missing_run_ids:
-        if not workspace_enforcement_enabled():
+        if legacy_detail and not workspace_enforcement_enabled():
             raise HTTPException(
                 status_code=404,
                 detail={"message": "Run not found", "run_ids": missing_run_ids},
@@ -593,6 +599,9 @@ def prepare_series(
         run_ids=list(selection.run_ids),
         max_points=selection.point_budget,
         metric_codes=list(selection.metric_codes) if selection.metric_codes is not None else None,
+        acquisition_ids=list(selection.acquisition_ids)
+        if selection.acquisition_ids is not None
+        else None,
         qualities=list(selection.qualities),
         start_hours=selection.start_hours,
         end_hours=selection.end_hours,

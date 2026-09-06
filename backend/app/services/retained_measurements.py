@@ -204,10 +204,13 @@ def _domain_filters(
     start_hours: float | None,
     end_hours: float | None,
     phase_type: str | None,
+    acquisition_ids: Sequence[UUID] | None = None,
 ):
     filters = [Measurement.run_id.in_(run_ids)]
     if workspace_enforcement_enabled():
         filters.append(Measurement.workspace_id == active_workspace(actor).id)
+    if acquisition_ids is not None:
+        filters.append(Measurement.acquisition_id.in_(acquisition_ids))
     if qualities is not None:
         filters.append(Measurement.quality.in_(qualities))
     if metric_codes is not None:
@@ -740,6 +743,75 @@ def _read_series_identity(
     }
 
 
+@dataclass(frozen=True)
+class DiscoveredSeriesCounts:
+    """Native partitions and capped eligible observations counted without extraction."""
+
+    discovered_series: int
+    eligible_observations: int
+    observation_ceiling: int
+
+    @property
+    def observations_over_ceiling(self) -> bool:
+        """Report whether the capped count reached its ceiling instead of a total."""
+        return self.eligible_observations > self.observation_ceiling
+
+
+def count_discovered_series(
+    db: Session,
+    actor: Principal,
+    *,
+    run_ids: Sequence[str | UUID],
+    catalog_fingerprint: str,
+    observation_ceiling: int,
+    metric_codes: Sequence[str] | None = None,
+    acquisition_ids: Sequence[UUID] | None = None,
+    start_hours: float | None = None,
+    end_hours: float | None = None,
+    phase_type: str | None = None,
+) -> DiscoveredSeriesCounts:
+    """Count every discovered native series and cap the eligible observations behind them.
+
+    Quality is deliberately not applied: a series the caller filtered out still occupies
+    the selection's series budget. The observation count stops one row past its ceiling,
+    so a refusal never pays for a full scan.
+    """
+    if observation_ceiling < 1:
+        raise ValueError("observation_ceiling must be positive")
+    domain = measurement_series_statement(
+        _domain_filters(
+            db,
+            actor,
+            run_ids=run_ids,
+            metric_codes=metric_codes,
+            qualities=None,
+            start_hours=start_hours,
+            end_hours=end_hours,
+            phase_type=phase_type,
+            acquisition_ids=acquisition_ids,
+        ),
+        catalog_fingerprint=catalog_fingerprint,
+    ).subquery("discovery_domain")
+    partitions = (
+        select(*_series_columns(domain))
+        .where(domain.c.acquisition_id.isnot(None), domain.c.measurement_type_id.isnot(None))
+        .group_by(*_series_columns(domain))
+        .subquery("discovered_series")
+    )
+    capped = (
+        select(literal(1))
+        .select_from(domain)
+        .where(domain.c.ineligibility_reason.is_(None), domain.c.variable_name.isnot(None))
+        .limit(observation_ceiling + 1)
+        .subquery("capped_eligible_observations")
+    )
+    return DiscoveredSeriesCounts(
+        discovered_series=db.scalar(select(func.count()).select_from(partitions)),
+        eligible_observations=db.scalar(select(func.count()).select_from(capped)),
+        observation_ceiling=observation_ceiling,
+    )
+
+
 def select_retained_measurements(
     db: Session,
     actor: Principal,
@@ -748,6 +820,7 @@ def select_retained_measurements(
     max_points: int,
     catalog_fingerprint: str,
     metric_codes: Sequence[str] | None = None,
+    acquisition_ids: Sequence[UUID] | None = None,
     qualities: Sequence[str] | None = None,
     start_hours: float | None = None,
     end_hours: float | None = None,
@@ -766,6 +839,7 @@ def select_retained_measurements(
         start_hours=start_hours,
         end_hours=end_hours,
         phase_type=phase_type,
+        acquisition_ids=acquisition_ids,
     )
     unfiltered = _domain_filters(
         db,
@@ -776,6 +850,7 @@ def select_retained_measurements(
         start_hours=start_hours,
         end_hours=end_hours,
         phase_type=phase_type,
+        acquisition_ids=acquisition_ids,
     )
     excluded = []
     eligibility_exclusions = []

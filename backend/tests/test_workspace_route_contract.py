@@ -55,6 +55,11 @@ HIDDEN_SEMANTICS_BY_SCOPE = {
     "global": "authenticated_global",
     "platform_admin": "platform_admin_global",
 }
+BATCH_GUARD_HIDDEN_CODES = {
+    "POST /api/runs/compare": "comparison_runs_not_found",
+    "POST /api/scientific-queries": "not_found",
+    "POST /api/scientific-queries/estimate": "not_found",
+}
 DEPENDENCY_BY_PERMISSION = {
     "authenticated": "require_auth",
     "platform_admin": "require_platform_admin",
@@ -105,6 +110,8 @@ def test_every_read_operation_has_one_scope_classification():
     } | {
         "POST /api/metrics/resolve",
         "POST /api/runs/compare",
+        "POST /api/scientific-queries",
+        "POST /api/scientific-queries/estimate",
     }
 
     assert set(read_scopes) == read_operations
@@ -143,7 +150,7 @@ def test_every_read_operation_has_one_scope_classification():
         if entry["access_path"] == "workspace_batch_guard":
             assert hidden_behavior == {
                 "status": 404,
-                "code": "comparison_runs_not_found",
+                "code": BATCH_GUARD_HIDDEN_CODES[operation],
             }
 
 

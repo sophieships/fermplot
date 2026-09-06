@@ -1466,7 +1466,11 @@ def compare_runs(
     """Compare persisted sparse time-series measurements across runs."""
     with performance_phase("db_fetch") as phase:
         scope = resolve_series_scope(
-            db, actor, comparison.run_ids, missing_code="comparison_runs_not_found"
+            db,
+            actor,
+            comparison.run_ids,
+            missing_code="comparison_runs_not_found",
+            legacy_detail=True,
         )
         phase.annotate(run_count=len(scope.runs))
     runs_by_id = scope.runs_by_id

@@ -1,0 +1,88 @@
+# Typed scientific queries
+
+Locked decisions for `POST /api/scientific-queries` and
+`POST /api/scientific-queries/estimate`. Amend by appending a dated section; never
+edit an original decision. Related contracts: [run comparison](run-comparison.md),
+[run data](run-data.md), [scientific response jobs](scientific-response-jobs.md).
+
+## Shared preparation service (2026-09-06)
+
+One detached preparation service, `app/services/series_queries.py`, owns the assembly
+that `POST /api/runs/compare` and `GET /api/runs/{run_id}/data` previously carried
+inside their handlers. It takes the caller's read-only scientific session and returns a
+closed result that survives the transaction: the ordered consumed run revisions, the
+catalogue fingerprint and epoch, per-series descriptors (acquisition, run, source kind,
+native origin, metric identity and version, unit identity and symbol, method, basis, run
+origin, selected anchor and coordinate frame), sparse equal-length times, timestamps,
+values, qualities and gap markers, per-series original, retained and excluded counts, the
+missing-series reasons, the structured selection diagnostics, the quality and eligibility
+exclusions, the number of discovered native series and the actual point budget with its
+reduction algorithm and version.
+
+Both legacy routes are adapters over that service. Their wire shapes, cache protocol,
+`comparison_revision_mismatch` and `run_data_revision_mismatch` semantics, warning sets
+and ordering are unchanged. The legacy pre-enforcement comparison error body stays
+attached to `POST /api/runs/compare` alone; every other caller of the shared run resolver
+returns a generic 404 in both modes.
+
+Discovery counting is a separate seam, `count_discovered_series`, that groups the same
+filtered domain without transferring an observation and caps its eligible-row count one
+row past the ceiling. A quality filter never reduces the discovered-series count: a
+series the caller filtered out still occupies the selection's budget.
+
+## Query kinds and selection (2026-09-06)
+
+`kind` discriminates the request and the result. Every route is viewer-scoped,
+private/no-store, and reads one bounded scientific snapshot.
+
+- `series` takes explicit ordered run IDs, optional ordered metric UUIDs, optional
+  acquisition bindings, relative or absolute alignment, an optional event anchor and
+  phase filter, an optional inclusive interval, an optional quality list, a point budget
+  and optional event and phase overlays read from the same snapshot. Metric UUIDs bind to
+  their exact catalogue codes; an unknown UUID refuses the whole set with
+  `404 metric_not_found`.
+- `responses` takes an experiment, an optional explicit response selection and an
+  optional ordered run subset, and returns retained scalar cells with independent
+  freshness and job state. It carries no planned design context.
+- `table` takes the same selection plus value sorting and returns the approved matrix
+  page with its planned units, conditions and complete cohort totals.
+
+`responses` and `table` read prepared results through `prepare_study`/`read_study_matrix`
+only. They never evaluate a method, never scan observations and never enqueue work. A
+cell that is `uncomputed`, `stale` or `unavailable` is reported as such, and the result
+carries one `recompute` command naming the existing scientist operation, its path, the
+exact runs and the exact active spec versions that would refresh it.
+
+## Budgets and whole-operation refusal (2026-09-06)
+
+| Limit | Value |
+| --- | --- |
+| Interactive request body | 64 KiB |
+| Serialized payload | 5 MiB |
+| Series runs / metrics / discovered series | 12 / 8 / 48 |
+| Series points per series | 4–2,000, default 1,000 |
+| Series retained points | 48,000 |
+| Capped eligible observations | 1,000,000 |
+| Prepared home runs / explicit references / responses | 500 / 12 / 12 |
+| Prepared page | default 50, maximum 200 |
+| Statement / transaction / lock timeout | 5 s / 10 s / 250 ms |
+
+Visibility is resolved before any count or hint, so a hidden or mixed-workspace run,
+experiment or response is a generic `404 {"code": "not_found"}` whatever else the request
+asks for. Exceeding a ceiling refuses the whole operation: `422` (or `413` for the byte
+ceilings) with `{"code": "scientific_query_refused", "refusals": [...]}`, where each
+refusal names the limit, the requested amount and the allowance. Nothing is silently
+truncated and no work is queued in place of a refusal. Snapshot budget exhaustion remains
+`503 scientific_read_unavailable`.
+
+`/estimate` resolves the same visibility, then reports the effective limits, the bounded
+counts and every refusal the query would raise, without extracting a single observation.
+When the request shape alone is inadmissible it skips discovery entirely. Its
+`projected_retained_points` is the upper bound `min(eligible observations, discovered
+series × point budget)`; the retained-point ceiling is applied to that bound before
+extraction and to the actual retained count afterwards.
+
+The interactive preparation admission counters of `app/services/scientific_admission.py`
+(60/user/min, 300/workspace/min, 2 active/user, 8 active/workspace) are **not** wired to
+these routes: they require a writable session and these are read-only. Both routes carry
+the shared `RATE_LIMIT_DATA` limiter. Wiring shared admission remains open work.
