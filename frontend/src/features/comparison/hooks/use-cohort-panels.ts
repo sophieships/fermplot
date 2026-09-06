@@ -41,6 +41,7 @@ export interface CohortPanelsInput {
   showAll: boolean;
   alignment: CompareAlignment;
   units: UnitReconciliation;
+  showInvalidated?: boolean;
   runSlots: ReadonlyMap<string, number>;
   runCache: ReadonlyMap<string, RunSummary>;
   onAlignmentFallback: (alignment: CompareAlignment) => void;
@@ -99,7 +100,8 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   // Only plotted metrics are requested; an unfiltered request asks for every metric of every run.
   const { comparison, loading, error, fallbackNotice, reload } = useComparisonData(
-    { runIds, metrics: plottedCodes, alignment, enabled: plottedCodes.length > 0 },
+    { runIds, metrics: plottedCodes, alignment, enabled: plottedCodes.length > 0,
+      showInvalidated: input.showInvalidated },
     input.onAlignmentFallback
   );
 

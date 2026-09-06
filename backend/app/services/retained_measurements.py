@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Sequence
 from uuid import UUID
@@ -79,6 +79,7 @@ class RetainedMeasurementResult:
     rows: tuple[RetainedMeasurementRow, ...]
     series_metadata: tuple[RetainedSeriesMetadata, ...]
     metadata_incomplete_counts: dict[str, int]
+    quality_exclusions: tuple[dict, ...] = field(default_factory=tuple)
 
     @property
     def hydrated_measurement_count(self) -> int:
@@ -566,6 +567,31 @@ def select_retained_measurements(
         end_hours=end_hours,
         phase_type=phase_type,
     )
+    unfiltered = _domain_filters(
+        db, actor, run_ids=run_ids, metric_codes=metric_codes, qualities=None,
+        start_hours=start_hours, end_hours=end_hours, phase_type=phase_type,
+    )
+    excluded = []
+    if qualities is not None:
+        variable = metric_code_expression()
+        unit = _unit_expression()
+        statement = (
+            select(
+                Measurement.run_id, variable.label("variable_name"), unit.label("unit"),
+                Measurement.quality, func.count().label("count"),
+            )
+            .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
+            .where(*unfiltered, Measurement.quality.not_in(qualities), variable.isnot(None))
+            .group_by(Measurement.run_id, variable, unit, Measurement.quality)
+            .order_by(Measurement.run_id, variable, unit, Measurement.quality)
+        )
+        excluded = [
+            {
+                "run_id": str(row.run_id), "variable_name": row.variable_name,
+                "unit": row.unit, "quality": row.quality, "count": row.count,
+            }
+            for row in db.execute(statement)
+        ]
     rows: list[RetainedMeasurementRow] = []
     series_metadata: list[RetainedSeriesMetadata] = []
     metadata_incomplete_counts: dict[str, int] = {}
@@ -611,4 +637,5 @@ def select_retained_measurements(
         rows=tuple(rows),
         series_metadata=tuple(series_metadata),
         metadata_incomplete_counts=metadata_incomplete_counts,
+        quality_exclusions=tuple(excluded),
     )

@@ -45,6 +45,7 @@ function renderOverlay(variables: RunDataVariable[]) {
     unified_time: [0, 6],
     variables,
     quality_filter: ['good', 'suspect'],
+    quality_exclusions: [],
     warnings: [],
   };
   return render(

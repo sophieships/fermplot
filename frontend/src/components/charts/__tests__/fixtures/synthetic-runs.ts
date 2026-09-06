@@ -63,6 +63,7 @@ export const fourUnitRun: RunDataResponse = {
     },
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
+    quality_exclusions: [],
   metadata: {},
   warnings: [],
 };
@@ -94,6 +95,7 @@ export const singleUnitRun: RunDataResponse = {
     },
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
+    quality_exclusions: [],
   metadata: {},
   warnings: [],
 };
@@ -157,6 +159,7 @@ export const sixUnitRun: RunDataResponse = {
     },
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
+    quality_exclusions: [],
   metadata: {},
   warnings: [],
 };
@@ -179,6 +182,7 @@ export const narrowBandRun: RunDataResponse = {
     },
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
+    quality_exclusions: [],
   metadata: {},
   warnings: [],
 };

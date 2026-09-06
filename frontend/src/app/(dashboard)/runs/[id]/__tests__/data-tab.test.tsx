@@ -184,6 +184,7 @@ function runData(overrides: Record<string, unknown> = {}) {
     variables: variables.map((entry) => ({ ...entry })),
     warnings: [],
     quality_filter: ['good', 'suspect'],
+    quality_exclusions: [],
     ...overrides,
   };
 }

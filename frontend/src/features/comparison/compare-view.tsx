@@ -1,5 +1,7 @@
 'use client';
 
+import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
+
 import { IconRefresh } from '@tabler/icons-react';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -50,6 +52,7 @@ export default function CompareView() {
     params;
 
   const theme = useChartTheme();
+  const [showInvalidated, setShowInvalidated] = useState(false);
   const [addRunsOpen, setAddRunsOpen] = useState(false);
   const [cohortSheetOpen, setCohortSheetOpen] = useState(false);
   const [tableCode, setTableCode] = useState<string | null>(null);
@@ -73,6 +76,7 @@ export default function CompareView() {
     units,
     runSlots,
     runCache: library.cache,
+    showInvalidated,
     onAlignmentFallback: params.setAlignment,
   });
   const {
@@ -247,6 +251,8 @@ export default function CompareView() {
 
         <div className="mt-3">
           <CompareControls
+            showInvalidated={showInvalidated}
+            onShowInvalidatedChange={setShowInvalidated}
             preset={presetForSelection(plottedCodes, availableCodes)}
             onPresetChange={params.setPreset}
             alignment={alignment}
@@ -318,6 +324,15 @@ export default function CompareView() {
             />
           )}
         </div>
+
+        {showInvalidated && (
+          <p role="status" className="my-2 text-xs text-amber-700 dark:text-amber-400">
+            Diagnostic mode includes invalidated data. Bad points are marked and included in exports.
+          </p>
+        )}
+        {comparison && (
+          <QualityExclusionNotice exclusions={comparison.quality_exclusions} runNames={runNames} />
+        )}
 
         {xDomain && panels.length > 0 && (
           <CompareAxisNote

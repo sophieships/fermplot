@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatComparisonError } from '@/features/comparison/lib/comparison-errors';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import { logError } from '@/lib/error-utils';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import type { CompareAlignment } from '../lib/compare-alignment';
@@ -20,6 +21,7 @@ export interface ComparisonRequestParams {
   runIds: readonly string[];
   metrics: readonly string[];
   alignment: CompareAlignment;
+  showInvalidated?: boolean;
   /** False until the plotted codes are known; firing earlier sends an unfiltered request for every metric. */
   enabled?: boolean;
 }
@@ -50,7 +52,7 @@ export function useComparisonData(
   // Joined, so an array rebuilt on every render of the view does not refetch.
   const runKey = params.runIds.join(',');
   const metricKey = params.metrics.join(',');
-  const { alignment, enabled = true } = params;
+  const { alignment, enabled = true, showInvalidated = false } = params;
 
   const load = useCallback(async () => {
     controllerRef.current?.abort();
@@ -78,6 +80,7 @@ export function useComparisonData(
           {
             run_ids: runIds,
             compatibility_mode: 'warn',
+            quality: [...(showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER)],
             ...(metrics.length > 0 ? { metrics } : {}),
             ...alignmentRequestFields(mode),
           },
@@ -108,7 +111,7 @@ export function useComparisonData(
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [runKey, metricKey, alignment, enabled]);
+  }, [runKey, metricKey, alignment, enabled, showInvalidated]);
 
   // Only parameter changes wait out the debounce; the first load fetches immediately.
   const fetchedOnceRef = useRef(false);

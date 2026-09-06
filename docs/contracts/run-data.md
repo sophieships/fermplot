@@ -588,15 +588,11 @@ from nor written into a default read's entry.
 | Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | Labels a diagnostic read and drives one selection into the panel chart, hover card and table sheet. |
 | Flag markers | `frontend/src/components/charts/flagged-markers.ts` | One marker set for every plotting surface: a hollow circle for `suspect`, a hollow diamond for `bad`. The run panels, both overlays and the panel PNG draw it, so no surface shows a non-good point as ordinary data. |
 
-### Known gaps
+### Run-list coverage
 
-The run list still reads every quality in three places, all in
-`backend/app/api/endpoints/runs.py` and all outside this amendment:
-`_summary_sparklines` and `_summary_metric_aggregates`, so a `bad` outlier can
-shape a run-list sparkline and its headline numbers; and `_measured_durations`,
-which takes the min and max of `Measurement.time_hours` with no quality
-predicate, so a `bad` row at either end stretches the `duration_hours` the run
-list shows.
+The quality visibility amendment below extends the shared default to
+`_summary_sparklines`, `_summary_metric_aggregates` and `_measured_durations`.
+Quality inventory counts retain every flag.
 
 ### Verification (amended)
 
@@ -636,3 +632,17 @@ existing private, no-store 409; otherwise the complete requested snapshot is val
 The PostgreSQL regression suite commits a writer between revision and measurement
 reads for run data and for comparisons with one or two advancing inputs. The
 run-data race is a required passing test, with no expected-failure marker.
+## Quality visibility amendment (2026-09-05)
+
+Run data and comparison return `quality_exclusions`, one positive count per run,
+metric, stored unit and excluded quality. Counts cover curated rows matching the
+request's metric, time-window, phase and workspace filters before quality filtering
+and numeric/time eligibility; they are not downsampled. An entirely excluded series
+still has a count. Explicitly including every quality yields no exclusions.
+
+Run-list headline values, sparklines and measurement-derived duration use the default
+`good,suspect` policy. Quality inventory counts still include every flag so users can
+see the excluded rows. Comparison's diagnostic control explicitly requests all
+qualities, triggers a separate fetch and visibly warns that invalidated rows are
+included in charts, tables, summaries and exports. Both plot surfaces expose the
+per-series exclusion breakdown.
