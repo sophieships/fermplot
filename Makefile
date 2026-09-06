@@ -4,12 +4,12 @@ help:
 	@echo "Local CI targets:"
 	@echo "  make ci                    Run the whole local gate (= the GitHub CI workflow) as a"
 	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style+docs,"
-	@echo "                             frontend static/test/build, Sphinx, integration, security"
+	@echo "                             frontend static/test/build, Sphinx, integration, containment, security"
 	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
 	@echo "  make test-changed BASE_REF=origin/main  Inner loop: only tests the diff (incl. uncommitted)"
 	@echo "                             can affect, via import graphs; unknown inputs run the owning lane"
-	@echo "  make ci-fast               The no-services subset of ci (skips integration + security)"
+	@echo "  make ci-fast               The no-services subset of ci (skips integration, containment, security)"
 	@echo "  make ci-backend            Run backend unit/style/doc validation"
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
 	@echo "  make ci-backend-docstyle   Run backend ruff checks"
@@ -43,7 +43,7 @@ help:
 	@echo "                             PRUNE_ARGS='--all-test-databases' lists every test database"
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-worker-diagnostics Read-only lease, transaction, and audit-wait report"
-	@echo "  make ci-response-containment Linux response runtime containment suite in the dev container"
+	@echo "  make ci-response-containment Linux response containment suite in a task-owned container (part of ci)"
 	@echo "  make audit-contention-benchmark Measure production ingestion on an explicit test DB"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-performance-baseline  Redacted read-only storage/query/connection report"
@@ -62,7 +62,7 @@ CI_GATE_ARGS ?=
 ci:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci
 
-ci-serial: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-security
+ci-serial: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-response-containment ci-security
 
 BASE_REF ?= origin/main
 ci-changed:
@@ -179,7 +179,7 @@ INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durat
 ci-integration: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale and not containment"
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
 
 ci-fault-injection: test-db-check
@@ -187,20 +187,9 @@ ci-fault-injection: test-db-check
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py -m "integration and fault_injection"
 
-# Real Linux containment: pidfd, /proc start ticks and the shared uploads volume only
-# exist inside the backend image, so the suite runs in the dev container against a
-# disposable database on the compose network. Not part of `make ci`; run it with
-# `make ci` before a release and after any response runtime change.
-CONTAINMENT_COMPOSE := docker compose -f docker-compose.base.yml -f docker-compose.dev.yml
-CONTAINMENT_DATABASE_URL := postgresql+psycopg://fermplot:fermplot@db:5432/fermplot_test_containment
 ci-response-containment:
-	$(CONTAINMENT_COMPOSE) up -d --wait db
-	$(CONTAINMENT_COMPOSE) build backend
-	$(CONTAINMENT_COMPOSE) run --rm --no-deps --entrypoint "" \
-		-e TEST_DATABASE_URL=$(CONTAINMENT_DATABASE_URL) \
-		-e TEST_MIGRATION_DATABASE_URL=$(CONTAINMENT_DATABASE_URL) \
-		-e RATE_LIMIT_UPLOAD=100/minute -e RATE_LIMIT_VERIFY=100/minute \
-		backend sh -c 'python -m app.db.test_database reset && python -m app.db.test_database run -- python -m pytest -n 1 --durations=0 tests/test_response_containment.py -m "integration and containment" && python -m app.db.test_database prune'
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.response_containment
 
 ci-scale: test-db-check
 	$(BACKEND_SYNC)
@@ -212,7 +201,7 @@ coverage: test-db-check
 	cd backend && UV_NO_SYNC=1 uv run coverage erase
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report= tests -m "not integration"
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale and not containment"
 
 # UV_NO_SYNC: a plain `uv run` re-syncs the default dev groups, undoing the lane's sync.
 test-db-check:

@@ -53,9 +53,11 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
 
 `response-runtime` (`python -m app.workers.response_runtime`) is Linux only: it proves child
 process identity through pidfd and `/proc` and refuses to start elsewhere, which is why it is
-a compose service and not a native process. It mounts the same `fermplot_uploads` volume as
-the API and worker. `make ci-response-containment` runs its process containment suite in
-this dev image (`docs/ops/response-runtime.md`).
+a compose service and not a native process. The API, worker, response runtime and operator
+containers must share the storage parent containing uploads and the retained-file exclusion
+lock. `make ci-response-containment` runs its process containment suite in a
+task-owned image built from the same Dockerfile, not in this compose project
+(`docs/ops/response-runtime.md`).
 
 ## Production-like Mode (locally)
 

@@ -29,6 +29,8 @@ def scripted(claimed, *, database_url, storage_root, max_retained_bytes, stop):
     try:
         if mode == "long_sql":
             with science.connect() as connection:
+                connection.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
+                connection.execute(text("SET LOCAL statement_timeout = '60s'"))
                 guard.register_backend(connection)
                 connection.execute(text("SELECT pg_sleep(600)"))
             guard.clear_backend()

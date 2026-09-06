@@ -8,9 +8,10 @@ image. It never starts on macOS.
 
 ## What it needs
 
-- The same `DATABASE_URL` as the API and ingestion worker, and the same
-  `UPLOAD_STORAGE_DIR` mount. Retained capacity is keyed on the measured device identity
-  of that mount; a service that sees a different device cannot be admitted.
+- The same `DATABASE_URL` as the API and ingestion worker, and a shared `/app/storage`
+  parent containing `UPLOAD_STORAGE_DIR` and its sibling retained-file exclusion lock.
+  Retained capacity is keyed on the measured upload device identity; a service that sees
+  a different device cannot be admitted. Operator containers must share this parent too.
 - `FEATURE_RESPONSES_ENABLED=true` and workspace enforcement, otherwise every claimed
   attempt fails closed with `capability_disabled`.
 - An active registered pilot plan (`docs/ops/pilot-catalogue.md`), otherwise recompute
@@ -26,12 +27,18 @@ from the claim and are never renewed; the lease only detects a lost supervisor.
 
 ## Recovery
 
-An attempt occupies one of a workspace's two execution slots until it is released. The
-watchdog releases an attempt only after it has proven the child exited: a pidfd opened on
-the recorded PID with matching start ticks, terminated with SIGTERM then SIGKILL, or a PID
-that no longer exists or now belongs to a different process. If a registered scientific
-backend is still present, it is cancelled and then terminated by PID, start time and
-application name (`fermplot-response:<attempt id>`).
+An attempt occupies one of a workspace's two execution slots until it is released. A
+successful publication finishes the attempt but does not release it: the supervisor
+releases it after waiting for the child's real exit, and the watchdog does the same for an
+attempt whose supervisor disappeared. Release requires proof that the child exited: a pidfd
+opened on the recorded PID with matching start ticks, terminated with SIGTERM then SIGKILL,
+or a PID that no longer exists or now belongs to a different process. It also requires
+confirmed absence of the registered backend; successful signal delivery alone is
+insufficient. If either proof fails, the exact backend identity and slot remain for recovery.
+The original SQL
+deadline is enforced while a science backend is registered: the guard refuses at its next
+checkpoint, and both the supervisor and the watchdog cancel and then terminate the backend
+matched by PID, start time and application name (`fermplot-response:<attempt id>`).
 
 An attempt claimed on another host or PID namespace is never touched by a local watchdog.
 Reclaiming that slot requires verified termination of the service or container that
@@ -42,19 +49,26 @@ Failure codes that retry automatically (at most three attempts): `supervisor_los
 `lease_expired`, `busy_contention`, `catalogue_changed`. Every other code is terminal and
 needs a new explicit recompute command after the cause is fixed: `authority_revoked`,
 `capability_disabled`, `plan_changed`, `implementation_changed`, `spec_version_stale`,
-`response_retired`, `evaluation_unavailable`, `storage_refused`, `deadline_exceeded`,
+`response_retired`, `storage_refused`, `deadline_exceeded`, `sql_deadline_exceeded`,
 `internal_error`.
 
 ## Verifying containment
 
-`make ci-response-containment` builds the dev backend image, starts the compose database and
-runs `tests/test_response_containment.py` inside the container against
-`fermplot_test_containment`. It proves parent loss before and after extraction, cancellation
-during pure computation, the child's own wall timer with parent and watchdog gone, refusal
-to signal a recycled PID, foreign-host attempts left alone, backend cancellation of a long
-SQL statement and same-volume admission with a mismatched-device refusal. Run it before a
-release and after any change under `app/workers/response_*` or `process_identity.py`.
+`make ci-response-containment` is part of `make ci` and of the hosted gate. It builds a
+task-owned Linux image from `docker/backend/Dockerfile`. Each invocation uses a fresh UUID
+for its image, container, upload volume and `_containment_<uuid>` database. Both explicit
+test URLs pass the disposable database guard, retain their separate credentials and query
+parameters, and change only the database name and loopback host (to `host.docker.internal`).
+The launcher refuses an existing database and removes only its resources after stopping
+the runner. It never starts or reuses a Compose project. Before pytest, the app user proves
+pidfd and `pgrep` availability, writable uploads, and distinct named-volume/tmpfs devices.
+Native integration excludes containment; the dedicated lane requires Linux.
+It proves parent loss before and after extraction, cancellation during
+pure computation and SQL with a surviving supervisor, the child's own wall timer with
+parent and watchdog gone, refusal to
+signal a recycled PID, foreign-host attempts left alone, backend cancellation of a long SQL
+statement and same-volume admission with a mismatched-device refusal.
 
 The minimum R2 preview runs API, ingestion worker, response runtime and operator commands
-in Linux containers sharing `fermplot_uploads`; macOS processes must not share a configured
-capacity row with those services.
+in Linux containers sharing the `/app/storage` parent; macOS processes must not share a
+configured capacity row with those services.

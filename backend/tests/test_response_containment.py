@@ -25,6 +25,7 @@ from app.services.response_jobs import cancel_job
 from app.services.retained_storage import RetainedStorageError, reserve_retained_upload
 from app.models.domain import RetainedStorageCapacity
 from app.workers.process_identity import (
+    ChildHandle,
     HostIdentity,
     process_start_ticks,
     require_linux_pidfd,
@@ -42,6 +43,20 @@ from app.workers.process_identity import HostIdentity
 from app.workers.response_control import control_engine
 from app.workers.response_supervisor import ResponseSupervisor
 engine = control_engine(os.environ["DATABASE_URL"], "containment-supervisor")
+if os.environ.get("CONTAINMENT_PROVE_RELEASE"):
+    from sqlalchemy import text
+    from app.models.domain import ResponseJobAttempt
+    from app.workers import response_supervisor
+    original_finalize = response_supervisor.finalize_attempt
+    def prove_before_release(db, *, job_id, attempt_id, token, **kwargs):
+        attempt = db.get(ResponseJobAttempt, attempt_id)
+        assert kwargs["backend_confirmed"] and kwargs["exit_confirmed"]
+        assert attempt.backend_pid is not None
+        assert db.execute(text("SELECT count(*) FROM pg_stat_activity WHERE pid=:pid AND backend_start=:started AND application_name=:name"),
+            {"pid": attempt.backend_pid, "started": attempt.backend_start, "name": attempt.backend_application_name}).scalar_one() == 0
+        print("backend absent before release", flush=True)
+        return original_finalize(db, job_id=job_id, attempt_id=attempt_id, token=token, **kwargs)
+    response_supervisor.finalize_attempt = prove_before_release
 supervisor = ResponseSupervisor(
     engine,
     host=HostIdentity.local(UUID(os.environ["RESPONSE_SERVICE_INSTANCE_ID"])),
@@ -50,6 +65,7 @@ supervisor = ResponseSupervisor(
     lease_seconds=int(os.environ["RESPONSE_ATTEMPT_LEASE_SECONDS"]),
     heartbeat_seconds=float(os.environ["RESPONSE_HEARTBEAT_SECONDS"]),
     child_module="tests.containment_child",
+    sql_deadline_seconds=int(os.environ["RESPONSE_SQL_DEADLINE_SECONDS"]),
     wall_deadline_seconds=int(os.environ["RESPONSE_WALL_DEADLINE_SECONDS"]),
 )
 print("ready", flush=True)
@@ -74,6 +90,7 @@ def contained(responses, guarded_database, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setenv("RESPONSE_ATTEMPT_LEASE_SECONDS", "3")
     monkeypatch.setenv("RESPONSE_HEARTBEAT_SECONDS", "0.5")
     monkeypatch.setenv("RESPONSE_WALL_DEADLINE_SECONDS", "600")
+    monkeypatch.setenv("RESPONSE_SQL_DEADLINE_SECONDS", "300")
     return client, engine, actor, experiment_id, host
 
 
@@ -114,7 +131,13 @@ def _job(engine, experiment_id):
 
 
 def _alive(pid: int, start_ticks: int) -> bool:
-    return process_start_ticks(pid) == start_ticks
+    handle = ChildHandle.open(pid, start_ticks)
+    if handle is None:
+        return False
+    try:
+        return not handle.wait_exit(0)
+    finally:
+        handle.close()
 
 
 def _kill(process: subprocess.Popen) -> None:
@@ -128,11 +151,18 @@ def test_parent_loss_before_go_leaves_no_orphan_and_the_watchdog_requeues(contai
     assert supervisor.stdout.readline().strip() == "ready"
     attempt = _wait(lambda: _attempt(engine, experiment_id))
     assert attempt.child_pid is None
-    _kill(supervisor)
-    time.sleep(5)
-    assert _attempt(engine, experiment_id).child_pid is None
-    children = subprocess.run(["pgrep", "-f", "tests.containment_child"], capture_output=True, text=True)
-    assert children.stdout.strip() == ""
+    def children():
+        return subprocess.run(["pgrep", "-f", " -m tests.containment_child$"], capture_output=True, text=True).stdout.strip()
+    child_pid = int(_wait(children))
+    handle = ChildHandle.open(child_pid)
+    assert handle is not None
+    try:
+        _kill(supervisor)
+        assert handle.wait_exit(10)
+        _wait(lambda: not children(), timeout=5)
+        assert _attempt(engine, experiment_id).child_pid is None
+    finally:
+        handle.close()
     time.sleep(3.5)
     assert ResponseWatchdog(engine, host=host).run_once() == 1
     attempt = _attempt(engine, experiment_id)
@@ -191,7 +221,7 @@ def test_cancellation_during_pure_computation_stops_the_child_and_cancels_the_jo
 
 def test_wall_timer_ends_the_child_with_parent_and_watchdog_gone(contained):
     client, engine, actor, experiment_id, host = contained
-    supervisor = _supervisor("spin_uncooperative", RESPONSE_WALL_DEADLINE_SECONDS="4")
+    supervisor = _supervisor("spin_uncooperative", RESPONSE_WALL_DEADLINE_SECONDS="4", RESPONSE_SQL_DEADLINE_SECONDS="3")
     assert supervisor.stdout.readline().strip() == "ready"
     attempt = _wait(lambda: (row := _attempt(engine, experiment_id)) and row.child_pid and row)
     pid, ticks = attempt.child_pid, attempt.child_start_ticks
@@ -230,7 +260,7 @@ def test_foreign_host_attempts_are_left_alone(contained):
     assert ResponseWatchdog(engine, host=host).run_once() == 0
     assert _attempt(engine, experiment_id).released_at is None
     with Session(engine) as db:
-        assert finish_attempt(db, claimed.attempt_id, reason="lease_expired", exit_confirmed=False)
+        assert finish_attempt(db, claimed.attempt_id, claimed.token, reason="lease_expired")
         assert release_attempt(db, claimed.attempt_id)
         db.commit()
 
@@ -255,12 +285,46 @@ def test_long_sql_backend_is_cancelled_then_terminated_by_identity(contained):
     assert attempt.released_at is not None and attempt.backend_pid is None
 
 
+def test_surviving_supervisor_proves_sql_backend_absence_before_cancel_release(contained):
+    client, engine, actor, experiment_id, host = contained
+    supervisor = _supervisor("long_sql", CONTAINMENT_PROVE_RELEASE="1")
+    try:
+        assert supervisor.stdout.readline().strip() == "ready"
+        attempt = _wait(lambda: (row := _attempt(engine, experiment_id)) and row.backend_pid and row)
+        def sleeping():
+            with Session(engine) as db:
+                return db.execute(text("SELECT count(*) FROM pg_stat_activity WHERE pid=:pid AND wait_event='PgSleep'"),
+                                  {"pid": attempt.backend_pid}).scalar_one() == 1
+        _wait(sleeping)
+        assert attempt.released_at is None
+        with Session(engine) as db:
+            job = db.get(ResponseJob, attempt.job_id)
+            context = CommandContext(
+                receipt_id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, actor=actor, audit=AuditContext.test("tester"),
+                request=CommandRequest(operation="response_job.cancel", idempotency_key="cancel-sql", path={}, body={},
+                                       precondition=f'"response_job:{job.id}:{job.control_revision}"'),
+            )
+            cancel_job(db, context, job.id)
+            db.commit()
+        output, _ = supervisor.communicate(timeout=20)
+        assert supervisor.returncode == 0
+        assert output.splitlines() == ["backend absent before release", "done"]
+        assert not _alive(attempt.child_pid, attempt.child_start_ticks)
+        final = _attempt(engine, experiment_id)
+        assert final.released_at is not None and final.exit_confirmed_at is not None
+        assert final.backend_pid is None and final.terminal_reason == "cancelled"
+        assert _job(engine, experiment_id).state == "cancelled"
+    finally:
+        if supervisor.poll() is None:
+            _kill(supervisor)
+
+
 def test_same_volume_device_admits_and_a_different_device_is_refused(contained, guarded_database):
     client, engine, actor, experiment_id, host = contained
     volume = Path("/app/storage/uploads")
     root = volume / f"containment-{uuid4()}"
     root.mkdir(parents=True)
-    other = Path("/tmp") / f"containment-{uuid4()}"
+    other = Path("/run/fermplot-containment") / f"containment-{uuid4()}"
     other.mkdir()
     try:
         assert root.stat().st_dev != other.stat().st_dev
