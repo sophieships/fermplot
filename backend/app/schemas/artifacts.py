@@ -193,12 +193,15 @@ class SeriesEvidence(_Closed):
     """One frozen sparse series with equal-length coordinates and its own counts.
 
     ``series_id`` is stored rather than derived, so a saved payload validates on read
-    without recomputing an identity from reserialized floats.
+    without recomputing an identity from reserialized floats. ``run_label`` is the run's
+    name as it stood at capture, because how the evidence was labelled is part of what
+    was materialized: renaming a run afterwards must not relabel a saved chart.
     """
 
     series_id: str
     descriptor: SeriesDescriptor
     run_id: UUID
+    run_label: str
     variable_name: str
     variable_display_name: str
     unit: str | None

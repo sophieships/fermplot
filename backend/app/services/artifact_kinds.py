@@ -25,6 +25,7 @@ from app.models.domain import (
     ArtifactManifestKind,
     ArtifactMaterialization,
     DataSource,
+    Run,
 )
 from app.schemas.artifacts import (
     ArtifactSpec,
@@ -193,8 +194,17 @@ def _series_edges(db: Session, workspace_id: UUID, result) -> list[dict]:
 def _prepare_timeseries(
     db: Session, actor: Principal, spec: TimeseriesSpec
 ) -> tuple[dict, list[dict], dict, dict]:
+    workspace_id = active_workspace(actor).id
     result = build_series_result(db, actor, spec.query)
-    edges = _series_edges(db, active_workspace(actor).id, result)
+    edges = _series_edges(db, workspace_id, result)
+    labels = dict(
+        db.execute(
+            select(Run.id, Run.name).where(
+                Run.id.in_({item.run_id for item in result.series}),
+                Run.workspace_id == workspace_id,
+            )
+        ).all()
+    )
     payload = SeriesPayload(
         kind="timeseries:v1",
         series_representation=result.series_representation,
@@ -211,7 +221,9 @@ def _prepare_timeseries(
         excluded_point_count=result.excluded_point_count,
         series=[
             SeriesEvidence(
-                series_id=item.series_id, **item.model_dump(exclude={"series_id"})
+                series_id=item.series_id,
+                run_label=labels[item.run_id],
+                **item.model_dump(exclude={"series_id"}),
             )
             for item in result.series
         ],

@@ -18,7 +18,7 @@ PAYLOADS = TypeAdapter(ArtifactPayload)
 # contract: a change to the canonical profile or to a payload's shape has to be an
 # explicit edit of this table, not a silently regenerated file.
 SUPPORTED = {
-    "timeseries-v1": "22cbe48e68807a9cf24c1cd116d5f721e4e3f75ba0b956542c2f687e6a852535",
+    "timeseries-v1": "eba208ba763938926a8fb09bc710630ef78aa8b75cdd0b21e5935a00cbc3db19",
     "response-table-v1": "56ffb848e7d806176817f2cd01660933142d7a3850bf24eb1c70f807721cdca0",
     "kpi-v1": "0dac4f6a6101e242fa39ce64e57f63aa340c2a1c624648bb572c7e525839c371",
     "markdown-v1": "3ae3ffd7063ad8cc9863b6df41fffe5be3468f7c5d314c1344be955a748797bf",

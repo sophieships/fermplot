@@ -124,6 +124,7 @@
       ],
       "retained_point_count": 3,
       "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+      "run_label": "Artifact run 0",
       "series_id": "acquisition-v1:1376d52e3cc7e7ff8928e3e09d943d25ad386604517e18125c9bb48a08fb7757",
       "times": [
         0.0,
@@ -211,6 +212,7 @@
       ],
       "retained_point_count": 3,
       "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+      "run_label": "Artifact run 1",
       "series_id": "acquisition-v1:ed9fb17cb803379fa910873a54e9bc0342d760c12adc135489327f64ae31a93f",
       "times": [
         0.0,

@@ -1067,3 +1067,38 @@ def test_the_listing_filters_by_kind_and_by_freshness_behind_its_own_cursor(stud
     )
     assert crossed.status_code == 422
     assert crossed.json()["detail"]["code"] == "invalid_cursor"
+
+
+def test_a_saved_chart_keeps_the_run_label_it_was_captured_under(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    payload = _detail(study, artifact_id)["head_materialization"]["payload"]
+    labels = {UUID(item["run_id"]): item["run_label"] for item in payload["series"]}
+    assert labels == {run_id: f"Artifact run {index}" for index, run_id in enumerate(study.run_ids)}
+
+    with Session(study.engine) as db:
+        db.execute(
+            text("UPDATE runs SET name = 'Renamed run' WHERE id = :id"),
+            {"id": study.run_ids[0]},
+        )
+        db.commit()
+    after = _detail(study, artifact_id)["head_materialization"]["payload"]
+    assert {item["run_label"] for item in after["series"]} == set(labels.values())
+    reused = study.client.post(
+        f"/api/artifacts/{artifact_id}/refresh",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
+        json={"preparation": "inline"},
+    )
+    assert reused.status_code == 200, reused.text
+    assert _detail(study, artifact_id)["head_materialization"]["payload"] == after
+
+    versioned = study.client.post(
+        f"/api/artifacts/{artifact_id}/versions",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
+        json={"spec": _timeseries_spec(study, point_budget=4)},
+    )
+    assert versioned.status_code == 200, versioned.text
+    republished = _detail(study, artifact_id)["head_materialization"]["payload"]
+    assert {item["run_label"] for item in republished["series"]} == {
+        "Renamed run",
+        "Artifact run 1",
+    }
