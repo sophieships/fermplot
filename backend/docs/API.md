@@ -300,3 +300,21 @@ export FILE_ID=<file_id from the response>
 curl -H "X-API-Key: <key>" "http://localhost:8100/api/data/$FILE_ID"
 curl -X POST -H "X-API-Key: <key>" "http://localhost:8100/api/analyze/$FILE_ID"
 ```
+
+### Prepared study matrix
+
+`GET /api/experiments/{experiment_id}/matrix` is viewer-scoped and private/no-store.
+The generated `PreparedStudy` schema describes current response/spec selection,
+complete cohort/group totals, ordered run IDs, current planned/recorded context and
+retained cells with independent scalar outcome, freshness and latest-job state.
+Repeated `response_ids` selects up to 12 columns (default first four); repeated
+`reference_run_ids` explicitly includes up to 12 labeled references. Optional repeated
+`run_ids` selects an ordered subset. Pages use `limit=50` (max 200) and `offset=0`.
+`sort_response_id` names a selected column; `direction=asc|desc` uses only current
+finite values, nulls last, with stable UUID ties.
+
+No observation scan or computation occurs on a cache miss. Above 500 selected home
+runs, UUID pages remain readable with explicit incomplete/over-capacity flags;
+complete cohort operations and value sorting return `409 prepared_cohort_over_capacity`.
+Payloads above 5 MiB return `413 prepared_payload_too_large`; snapshot budget exhaustion
+returns `503 scientific_read_unavailable`.

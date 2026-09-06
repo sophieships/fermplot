@@ -441,3 +441,12 @@ control lock; they hold no scientific evidence. The guarded workspace reset alre
 experiments first, which cascades batches, jobs, attempts, definitions, versions and pointers;
 retained execution evidence referenced by a pointer is refused earlier by the retained
 evidence inspection, so reset cannot orphan a published result.
+
+## Prepared matrix read amendment (2026-09-05)
+
+`GET /api/experiments/{experiment_id}/matrix` and `services.prepared_study` are
+read-only consumers, with no new writer. The independent scientific snapshot scopes
+Experiment, home Runs, explicit labeled references, response definitions/current
+pointers, compact retained evidence and jobs to the selected workspace. Hidden or mixed
+selection is a generic 404. No observation read, retained-file access, evaluator,
+implicit job or audit write occurs on this path.

@@ -662,3 +662,129 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
         assert first.output_value.decode() == -18
         assert first.reported_value.kind == "null"
         assert first.normalized_value.decode() == 1
+
+
+@pytest.mark.integration
+def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_observations(
+    scalar_fixture, monkeypatch,
+):
+    from uuid import UUID
+    from fastapi.testclient import TestClient
+    from app.core.auth import require_auth
+    from app.db.database import scientific_read_session
+    from app.main import app
+    from app.models.domain import Experiment, ExperimentResponseResult, ResponseJob
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services import prepared_study
+    from app.services.pilot_catalogue_plans import register_pilot_plan
+    from tests.test_response_jobs_api import _etag, _put_responses, _recompute, _versions
+
+    fixture = scalar_fixture
+    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
+    with Session(fixture.engine) as db:
+        registration, _ = register_pilot_plan(
+            db, plan=fixture.plan, operator="Synthetic matrix test", activate=True
+        )
+        plan_id = registration.id
+        db.commit()
+    app.dependency_overrides[require_auth] = lambda: fixture.actor
+    try:
+        with TestClient(app) as client:
+            created = client.post("/api/experiments", json={"name": "Retained study"},
+                                  headers={"Idempotency-Key": str(uuid4())})
+            assert created.status_code == 201, created.text
+            experiment_id = UUID(created.json()["result"]["id"])
+            bound = client.post(
+                f"/api/experiments/{experiment_id}/runs",
+                json={"bindings": [{"run_id": str(fixture.run_id),
+                                    "unit": {"sample_role": "treatment", "block_label": "A"}}]},
+                headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)},
+            )
+            assert bound.status_code == 200, bound.text
+            defined = _put_responses(client, experiment_id, {"responses": [
+                {"label": "Retained mean", "position": 1, "spec": fixture.spec.model_dump(mode="json")}
+            ]})
+            assert defined.status_code == 200, defined.text
+            version = _versions(client, experiment_id)["Retained mean"]["active_spec"]
+            admitted = _recompute(client, experiment_id, {
+                "run_ids": [str(fixture.run_id)], "spec_version_ids": [version["id"]]
+            })
+            assert admitted.status_code == 202, admitted.text
+    finally:
+        app.dependency_overrides.clear()
+    prepared, guard = prepare(fixture)
+    published = publish(fixture, prepared, guard)
+    with Session(fixture.engine) as db:
+        job = db.scalar(select(ResponseJob).where(ResponseJob.experiment_id == experiment_id))
+        db.add(ExperimentResponseResult(
+            workspace_id=job.workspace_id, experiment_id=experiment_id,
+            response_id=job.response_id, run_id=job.run_id,
+            spec_version_id=job.spec_version_id, spec_version=version["version"],
+            analysis_run_id=published.execution_id, analysis_result_id=published.result_id,
+            input_manifest_id=published.manifest_id, job_id=job.id, method=job.method,
+            implementation_digest=job.implementation_digest,
+            run_data_revision=published.run_revision, catalogue_epoch=published.catalog_epoch,
+            plan_registration_id=plan_id, plan_digest=job.plan_digest,
+        ))
+        db.commit()
+    queries = []
+
+    def reject_observations(_conn, _cursor, statement, *_args):
+        lowered = statement.lower()
+        assert not any(f"from {table}" in lowered or f"join {table}" in lowered for table in (
+            "measurements", "measurements_raw", "measurements_normalized", "assay_results",
+            "scientific_manifest_chunks", "scientific_manifest_sources",
+        ))
+        queries.append(lowered)
+
+    def no_evaluation(*_args, **_kwargs):
+        pytest.fail("Prepared reads cannot evaluate or traverse retained input files")
+
+    monkeypatch.setattr(execution, "evaluate", no_evaluation)
+    monkeypatch.setattr(execution, "assert_retained_file_unchanged", no_evaluation)
+
+    def read():
+        event.listen(fixture.engine, "before_cursor_execute", reject_observations)
+        try:
+            with scientific_read_session(fixture.engine) as db:
+                return prepared_study.read_study_matrix(
+                    db, DEVELOPMENT_SANDBOX_ID, experiment_id, PreparedSelection()
+                )
+        finally:
+            event.remove(fixture.engine, "before_cursor_execute", reject_observations)
+
+    first = read()
+    baseline_queries = len(queries)
+    cell = first.rows[0].cells[0]
+    assert cell.freshness == "current" and cell.scalar.value == 2.0
+    assert cell.latest_job.state == "queued"
+    assert cell.analysis_run_id == published.execution_id
+    frozen_symbol = cell.evidence.output_unit.symbol
+    with Session(fixture.engine) as db:
+        study = db.get(Experiment, experiment_id)
+        study.name = "Renamed context"
+        study.record_revision += 1
+        study.context_revision += 1
+        db.commit()
+    renamed = read()
+    assert renamed.rows[0].cells[0] == cell
+    assert renamed.record_revision != first.record_revision
+    assert renamed.context_revision != first.context_revision
+    with Session(fixture.engine) as db:
+        for index in range(100):
+            db.add(Measurement(
+                id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, run_id=fixture.run_id,
+                measurement_type_id=fixture.spec.input.metric_id,
+                unit_id=fixture.spec.output.unit_id, value_numeric=1000.0 + index,
+                time_hours=10.0 + index, quality="good",
+            ))
+        db.get(Run, fixture.run_id).data_revision += 1
+        db.get(Unit, fixture.spec.output.unit_id).symbol = "Changed catalogue label"
+        db.commit()
+    queries.clear()
+    stale = read().rows[0].cells[0]
+    assert len(queries) == baseline_queries
+    assert stale.freshness == "stale" and "run_changed" in stale.freshness_reasons
+    assert "catalogue_changed" in stale.freshness_reasons
+    assert stale.scalar == cell.scalar and stale.analysis_run_id == cell.analysis_run_id
+    assert stale.evidence.output_unit.symbol == frozen_symbol

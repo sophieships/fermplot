@@ -120,6 +120,7 @@
   "GET /api/experiments/{experiment_id}/reference-runs": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/completion-snapshots": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/matrix": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses": "workspace_viewer",
   "PUT /api/experiments/{experiment_id}/responses": "workspace_scientist",
   "POST /api/experiments/{experiment_id}/responses/recompute": "workspace_scientist",

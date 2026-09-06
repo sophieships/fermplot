@@ -238,3 +238,158 @@ def test_backend_signal_delivery_is_not_mistaken_for_absence(terminate, server_r
         backend_pid=12, backend_start=datetime.now(timezone.utc), backend_application_name="attempt"
     )
     assert stop_registered_backend(db, attempt, terminate=terminate) is absent
+
+
+def _prepared_fixture():
+    from app.models.domain import ExperimentResponseResult
+    from app.schemas.prepared_study import PreparedResponse, PreparedSpec
+    from app.schemas.scientific_specs import ScientificSpecV1
+    from app.services.prepared_study import RetainedProjection
+    from app.services.scientific_methods import IMPLEMENTATION_DIGEST
+
+    response_id, version_id, run_id, plan_id = (uuid4() for _ in range(4))
+    spec = PreparedSpec(
+        id=version_id, response_id=response_id, version=1, spec_digest="a" * 64,
+        spec=ScientificSpecV1.model_validate(SPEC),
+    )
+    response = PreparedResponse(
+        id=response_id, label="Yield", position=1, objective="maximize", target_value=None,
+        range_low=None, range_high=None, is_primary=True, spec_version_id=version_id,
+    )
+    pointer = ExperimentResponseResult(
+        id=uuid4(), workspace_id=uuid4(), experiment_id=uuid4(), response_id=response_id,
+        run_id=run_id, spec_version_id=version_id, spec_version=1, analysis_run_id=uuid4(),
+        analysis_result_id=uuid4(), input_manifest_id=uuid4(), method="max:v1",
+        implementation_digest=IMPLEMENTATION_DIGEST, run_data_revision=7, catalogue_epoch=3,
+        plan_registration_id=plan_id, plan_digest="b" * 64,
+    )
+    stored = RetainedProjection(
+        pointer=pointer,
+        scalar={
+            "run_id": str(run_id), "method": "max:v1", "outcome": "value", "value": 13.5,
+            "accounting": {"quality_excluded": 2, "missing_value": 1, "untimed": 0,
+                           "outside_window": 0, "non_finite": 0, "included": 4},
+            "reason": None, "origin_ids": ["origin-4"], "evaluator_version": 1,
+            "implementation_digest": IMPLEMENTATION_DIGEST,
+        },
+        evidence={
+            "output": {"unit_id": str(UNIT), "dimensionless": False},
+            "output_unit": {"id": str(UNIT), "symbol": "frozen g/L", "base_unit_id": None,
+                            "factor_numerator": 1, "factor_denominator": 1,
+                            "offset_numerator": None, "offset_denominator": None},
+            "metric_id": str(METRIC), "metric_name": "Frozen titer",
+            "acquisition": {"id": str(uuid4()), "source_kind": "timeseries",
+                            "instrument_label": "Recorded probe", "channel_label": "A",
+                            "technical_replicate_label": "Technical 1"},
+            "window": {"kind": "none"}, "selected_count": 8,
+            "resolver_exclusions": {"observation_withheld": 1},
+        },
+        manifest_run_id=str(run_id), manifest_revision="7", manifest_epoch="3",
+        manifest_plan="b" * 64,
+    )
+    return response, spec, stored
+
+
+@pytest.mark.parametrize("job_state", ["queued", "running", "succeeded", "failed", "cancelled"])
+@pytest.mark.parametrize("outcome,reason", [
+    ("value", None), ("missing", "no_eligible_observations"),
+    ("incompatible", "output_unit_incompatible"), ("ambiguous", "acquisition_ambiguous"),
+])
+def test_prepared_outcomes_and_refresh_jobs_are_independent(job_state, outcome, reason):
+    from dataclasses import replace
+    from app.schemas.prepared_study import PreparedJob
+    from app.services.prepared_study import current_value, prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    stored = replace(stored, scalar={**stored.scalar, "outcome": outcome,
+                                    "value": 13.5 if outcome == "value" else None, "reason": reason})
+    job = PreparedJob(id=uuid4(), spec_version_id=spec.id, state=job_state,
+                      failure_code="lease_expired" if job_state == "failed" else None,
+                      control_revision="9007199254740993", created_at=datetime.now(timezone.utc))
+    args = (response, spec, spec, 7, 3, stored.pointer.plan_registration_id, "b" * 64, stored, job)
+    current = prepared_cell(*args)
+    assert current.freshness == "current"
+    assert current.scalar.outcome == outcome
+    assert current.latest_job == job
+    assert current_value(current) == (13.5 if outcome == "value" else None)
+    stale = prepared_cell(response, spec, spec, 8, 4, None, None, stored, job)
+    assert stale.freshness == "stale"
+    assert stale.freshness_reasons == ["run_changed", "catalogue_changed", "plan_changed"]
+    assert stale.scalar == current.scalar and stale.latest_job == job
+    assert current_value(stale) is None
+    assert stale.evidence.output_unit.symbol == "frozen g/L"
+    assert stale.evidence.acquisition.instrument_label == "Recorded probe"
+
+
+def test_prepared_context_edits_preserve_execution_but_spec_and_implementation_stale_it():
+    from app.services.prepared_study import prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    changed = response.model_copy(update={"label": "Renamed", "objective": "minimize"})
+    current = prepared_cell(changed, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                            "b" * 64, stored, None)
+    assert current.freshness == "current"
+    assert current.analysis_run_id == stored.pointer.analysis_run_id
+    new_spec = spec.model_copy(update={"id": uuid4(), "version": 2})
+    stored.pointer.implementation_digest = "c" * 64
+    stored.scalar["implementation_digest"] = "c" * 64
+    stale = prepared_cell(changed, new_spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                          "b" * 64, stored, None)
+    assert stale.freshness == "stale"
+    assert stale.freshness_reasons == ["spec_changed", "method_changed"]
+    assert stale.spec_version_id == spec.id
+
+
+@pytest.mark.parametrize("change", [
+    {"value": float("nan")}, {"value": True}, {"run_id": str(uuid4())},
+    {"outcome": "missing", "value": 13.5, "reason": "no_eligible_observations"},
+    {"unexpected": "payload"}, {"accounting": {"included": -1}},
+])
+def test_unusable_prepared_payload_is_unavailable_without_inventing_missing_science(change):
+    from dataclasses import replace
+    from app.services.prepared_study import prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    broken = replace(stored, scalar={**stored.scalar, **change})
+    cell = prepared_cell(response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                         "b" * 64, broken, None)
+    assert cell.freshness == "unavailable"
+    assert cell.scalar is None and cell.unavailable_reason == "retained_payload_unavailable"
+    assert cell.analysis_result_id == stored.pointer.analysis_result_id
+    empty = prepared_cell(response, spec, None, 7, 3, None, None, None, None)
+    assert empty.freshness == "uncomputed" and empty.analysis_result_id is None
+
+
+def test_prepared_current_value_order_nulls_last_uuid_ties_and_explicit_selection():
+    from uuid import UUID
+    from app.schemas.prepared_study import PreparedRun, PreparedSelection
+    from app.services.prepared_study import order_runs, prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    current = prepared_cell(response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                            "b" * 64, stored, None)
+    rows = [PreparedRun(
+        id=UUID(int=index), name=str(index), data_revision="7", archived=False,
+        membership="home", reference_label=None, reference_removed_at=None, unit=None,
+        cells=[current if index != 1 else current.model_copy(update={"freshness": "stale"})],
+    ) for index in (3, 1, 2)]
+    for direction in ("asc", "desc"):
+        ordered = order_runs(rows, PreparedSelection(sort_response_id=response.id, direction=direction))
+        assert [row.id.int for row in ordered] == [2, 3, 1]
+    assert order_runs(rows, PreparedSelection(run_ids=[row.id for row in rows])) == rows
+
+
+def test_prepared_selections_and_revision_wire_types_are_closed_and_bounded():
+    from app.schemas.prepared_study import PreparedSelection, PreparedRun
+
+    assert PreparedSelection().limit == 50
+    assert PreparedSelection(limit=200, response_ids=[uuid4() for _ in range(12)])
+    for payload in ({"limit": 201}, {"limit": True}, {"unknown": 1},
+                    {"response_ids": [uuid4() for _ in range(13)]},
+                    {"run_ids": [uuid4()] * 2}, {"reference_run_ids": [uuid4() for _ in range(13)]}):
+        with pytest.raises(ValidationError):
+            PreparedSelection(**payload)
+    with pytest.raises(ValidationError):
+        PreparedRun(id=uuid4(), name="Run", data_revision=9007199254740993, archived=False,
+                    membership="home", reference_label=None, reference_removed_at=None,
+                    unit=None, cells=[])

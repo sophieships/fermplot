@@ -933,3 +933,154 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     again = run_attempt(claimed, database_url=guarded_database.database_url, storage_root=tmp_path,
                         max_retained_bytes=8 * 1024**2, stop=Event())
     assert again == {"outcome": "failed", "code": "cancelled", "transient": False}
+
+
+def test_matrix_reports_complete_scope_empty_units_and_explicit_reference_state(responses, monkeypatch):
+    from sqlalchemy import event
+    from app.models.domain import ExperimentDesignUnit
+    from app.services import scientific_methods
+
+    client, engine, _, catalogue = responses
+    experiment_id, run_ids, reference_id = _experiment_with_runs(client, engine, runs=3)
+    with Session(engine) as db:
+        db.add_all([
+            ExperimentDesignUnit(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID,
+                                 experiment_id=experiment_id, current_run_id=run_id,
+                                 position=index + 1, sample_role=role, block_label=block)
+            for index, (run_id, role, block) in enumerate(zip(
+                run_ids, ("treatment", "control", "blank"), ("A", "A", None), strict=True
+            ))
+        ])
+        db.add(ExperimentDesignUnit(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID,
+                                   experiment_id=experiment_id, position=4, sample_role="treatment"))
+        db.get(Run, reference_id).status = "archived"
+        db.commit()
+    added = client.post(f"/api/experiments/{experiment_id}/reference-runs",
+                        json={"run_id": str(reference_id), "label": "Archived control", "position": 1},
+                        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)})
+    assert added.status_code == 200, added.text
+    created = _put_responses(client, experiment_id, {"responses": [
+        {"label": f"Response {index}", "position": index + 1, "is_primary": index == 0,
+         "spec": _spec(catalogue)} for index in range(5)
+    ]})
+    assert created.status_code == 200, created.text
+    captured = []
+
+    def no_science(*_args, **_kwargs):
+        pytest.fail("A prepared matrix must never evaluate science")
+
+    def statements(_connection, _cursor, statement, *_args):
+        lowered = statement.lower()
+        assert not any(f"from {table}" in lowered or f"join {table}" in lowered
+                       for table in ("measurements", "assay_results", "measurements_raw",
+                                     "measurements_normalized", "scientific_manifest_chunks"))
+        captured.append(lowered)
+
+    monkeypatch.setattr(scientific_methods, "evaluate", no_science)
+    event.listen(engine, "before_cursor_execute", statements)
+    try:
+        from app.db import database
+        event.listen(database.engine, "before_cursor_execute", statements)
+        try:
+            first = client.get(f"/api/experiments/{experiment_id}/matrix", params={"limit": 1})
+            second = client.get(f"/api/experiments/{experiment_id}/matrix", params={"limit": 2, "offset": 1})
+        finally:
+            event.remove(database.engine, "before_cursor_execute", statements)
+    finally:
+        event.remove(engine, "before_cursor_execute", statements)
+    assert first.status_code == second.status_code == 200, first.text
+    assert first.headers["Cache-Control"] == "private, no-store"
+    one, two = first.json(), second.json()
+    assert one["totals"] == two["totals"]
+    assert one["totals"]["runs"] == 3 and one["totals"]["unexecuted_units"] == 1
+    assert sum(group["count"] for group in one["totals"]["groups"]) == 3
+    assert one["totals"]["active_responses"] == 5 and len(one["responses"]) == 4
+    assert len(one["rows"]) == 1 and len(two["rows"]) == 2
+    assert one["resolved_run_ids"] == two["resolved_run_ids"] == sorted(map(str, run_ids))
+    assert all(cell["freshness"] == "uncomputed" and cell["scalar"] is None
+               for row in [*one["rows"], *two["rows"]] for cell in row["cells"])
+    assert captured
+    params = [("reference_run_ids", str(reference_id)), ("run_ids", str(reference_id)),
+              ("run_ids", str(run_ids[1]))]
+    selected = client.get(f"/api/experiments/{experiment_id}/matrix", params=params)
+    assert selected.status_code == 200, selected.text
+    selected = selected.json()
+    assert selected["totals"]["runs"] == 2 and selected["totals"]["references"] == 1
+    assert selected["resolved_run_ids"] == [str(reference_id), str(run_ids[1])]
+    assert selected["rows"][0]["archived"] and selected["rows"][0]["unit"] is None
+    assert selected["rows"][0]["reference_label"] == "Archived control"
+    assert selected["rows"][1]["unit"]["sample_role"] == "control"
+    from app.services import prepared_study
+    monkeypatch.setattr(prepared_study, "PREPARED_BYTES", 100)
+    oversized = client.get(f"/api/experiments/{experiment_id}/matrix")
+    assert oversized.status_code == 413
+    assert oversized.json()["detail"]["code"] == "prepared_payload_too_large"
+
+
+def test_matrix_bounds_visibility_and_legacy_pages_never_claim_complete_sorting(responses):
+    from fastapi import HTTPException
+    from app.db.database import scientific_read_session
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.prepared_study import prepare_study
+
+    client, engine, _, catalogue = responses
+    experiment_id, run_ids, foreign_id = _experiment_with_runs(client, engine, runs=501)
+    created = _put_responses(client, experiment_id, {"responses": [
+        {"label": "Titer", "position": 1, "spec": _spec(catalogue)}
+    ]})
+    assert created.status_code == 200, created.text
+    path = f"/api/experiments/{experiment_id}/matrix"
+    page = client.get(path, params={"offset": 499, "limit": 200})
+    assert page.status_code == 200, page.text
+    payload = page.json()
+    assert payload["over_capacity"] and not payload["cohort_complete"]
+    assert payload["totals"]["runs"] == 501 and len(payload["rows"]) == 2
+    assert payload["resolved_run_ids"] == [row["id"] for row in payload["rows"]]
+    column = payload["responses"][0]["id"]
+    refused = client.get(path, params={"sort_response_id": column})
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "prepared_cohort_over_capacity"
+    with scientific_read_session(engine) as db, pytest.raises(HTTPException) as failure:
+        prepare_study(db, DEVELOPMENT_SANDBOX_ID, experiment_id, PreparedSelection())
+    assert failure.value.detail["code"] == "prepared_cohort_over_capacity"
+    for params in ({"limit": 201}, [("run_ids", str(run_ids[0]))] * 2,
+                   [("response_ids", str(uuid4()))] * 13):
+        assert client.get(path, params=params).status_code == 422
+    for params in ({"run_ids": str(foreign_id)}, {"reference_run_ids": str(foreign_id)},
+                   {"response_ids": str(uuid4())}):
+        hidden = client.get(path, params=params)
+        assert hidden.status_code == 404 and hidden.json()["detail"] == {"code": "not_found"}
+        assert hidden.headers["Cache-Control"] == "private, no-store"
+
+
+def test_matrix_snapshot_keeps_context_and_run_revisions_coherent_during_a_concurrent_edit(
+    responses, monkeypatch,
+):
+    from app.models.domain import Experiment
+    from app.services import prepared_study
+
+    client, engine, _, _ = responses
+    experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=1)
+    path = f"/api/experiments/{experiment_id}/matrix"
+    before = client.get(path).json()
+    original = prepared_study._cohort
+
+    def concurrent_change(db, workspace_id, identity, selection):
+        with Session(engine) as writer:
+            writer.get(Run, run_ids[0]).data_revision += 1
+            study = writer.get(Experiment, experiment_id)
+            study.name = "Concurrent name"
+            study.record_revision += 1
+            study.context_revision += 1
+            writer.commit()
+        monkeypatch.setattr(prepared_study, "_cohort", original)
+        return original(db, workspace_id, identity, selection)
+
+    monkeypatch.setattr(prepared_study, "_cohort", concurrent_change)
+    concurrent = client.get(path)
+    assert concurrent.status_code == 200, concurrent.text
+    assert concurrent.json() == before
+    after = client.get(path).json()
+    assert int(after["rows"][0]["data_revision"]) == int(before["rows"][0]["data_revision"]) + 1
+    assert int(after["record_revision"]) == int(before["record_revision"]) + 1
+    assert int(after["context_revision"]) == int(before["context_revision"]) + 1

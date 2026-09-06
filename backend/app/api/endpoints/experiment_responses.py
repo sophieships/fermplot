@@ -1,9 +1,11 @@
 """Response definition authoring, explicit recompute admission and durable job control."""
 
 import json
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -42,6 +44,7 @@ from app.schemas.experiment_responses import (
     SpecVersionRead,
 )
 from app.schemas.experiments import CommandReceiptRead
+from app.schemas.prepared_study import PreparedSelection, PreparedStudy
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
@@ -51,6 +54,7 @@ from app.services.command_receipts import (
 )
 from app.services.experiment_responses import check_response_visibility, edit_responses
 from app.services.experiments import visible_experiment
+from app.services.prepared_study import read_study_matrix
 from app.services.response_jobs import (
     admit_recompute,
     cancel_job,
@@ -418,3 +422,51 @@ def post_cancel(
             check_visibility=lambda: visible_job(db, active_workspace(actor).id, job_id),
         )
     return _job_receipt(response, outcome)
+
+
+@router.get(
+    "/experiments/{experiment_id}/matrix",
+    response_model=PreparedStudy,
+    operation_id="get_experiment_matrix",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_experiment_matrix(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    run_ids: list[UUID] | None = Query(None, min_length=1, max_length=512),
+    reference_run_ids: list[UUID] | None = Query(None, max_length=12),
+    response_ids: list[UUID] | None = Query(None, min_length=1, max_length=12),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    sort_response_id: UUID | None = None,
+    direction: Literal["asc", "desc"] = "asc",
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Read current study context and retained scalars without implicit computation."""
+    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    try:
+        selection = PreparedSelection(
+            run_ids=run_ids,
+            reference_run_ids=reference_run_ids or [],
+            response_ids=response_ids,
+            limit=limit,
+            offset=offset,
+            sort_response_id=sort_response_id,
+            direction=direction,
+        )
+    except ValidationError as exc:
+        raise HTTPException(
+            422,
+            detail={"code": "invalid_matrix_selection"},
+            headers={"Cache-Control": COMMAND_CACHE_CONTROL},
+        ) from exc
+    try:
+        return read_study_matrix(db, active_workspace(actor).id, experiment_id, selection)
+    except HTTPException as exc:
+        exc.headers = {**(exc.headers or {}), "Cache-Control": COMMAND_CACHE_CONTROL}
+        if exc.status_code == 404:
+            exc.detail = {"code": "not_found"}
+        raise

@@ -127,3 +127,37 @@ The public command executor requires a capability. The explicit response cancell
 entry point accepts only `response_job.cancel` and preserves scientist authority,
 visibility, receipt replay, precondition, deadline and final credential checks while the
 responses capability is disabled.
+
+
+## Prepared matrix amendment (2026-09-05)
+
+`GET /api/experiments/{experiment_id}/matrix` returns a detached coherent prepared
+study page for viewers with private/no-store. `run_ids` optionally selects ordered
+members; `reference_run_ids` explicitly opts into at most 12 labeled references,
+including removed historical references whose state stays explicit. `response_ids`
+selects at most 12 active responses in supplied order; omission selects the first four
+in definition order. Page defaults to 50, maximum 200. `sort_response_id` must name a
+selected column; `direction=asc|desc` orders current finite values only, nulls last,
+then UUID. Without value sorting explicit runs retain supplied order; otherwise UUID
+orders rows.
+
+The shared `prepare_study` projection resolves the entire selected supported cohort
+before matrix paging. `resolved_run_ids` identifies that ordered cohort, `totals` reports
+complete disjoint role/block/archive/membership groups, and `unexecuted_units` counts
+active empty planned units separately. No empty unit manufactures a Run. Numerical
+freshness compares active spec/version/method implementation, Run revision, catalogue
+epoch and active plan ID/digest; study context or name edits never stale unchanged
+numbers. An immutable scalar outcome and frozen consumed output/acquisition labels
+remain separate from freshness and the latest operational job state. Unusable retained
+payload is unavailable, not a fabricated missing scientific result. File integrity is
+not verified by this read.
+
+A complete selected cohort is supported up to 500 home runs and 12 references. Larger
+legacy cohorts retain bounded UUID pages with `over_capacity=true` and
+`cohort_complete=false`; their `resolved_run_ids` names the returned page, never the
+whole cohort. Complete operations and value sorting refuse with
+`409 prepared_cohort_over_capacity` on unsupported cohorts. The projection and its
+selected database payloads have a 5 MiB budget; excess returns
+`413 prepared_payload_too_large`. Existing scientific read statement, lock and total
+transaction deadlines also bound the counts and queries. Summary, completion pins
+and scalar exports are separate consumers, not implemented by this amendment.
