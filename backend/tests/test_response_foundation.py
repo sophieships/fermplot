@@ -643,6 +643,12 @@ def test_completion_freezes_closed_full_matrix_and_requires_each_incomplete_sele
             "freshness": freshness,
         })]})
         assert completion_incomplete_reasons(matrix.model_copy(update={"rows": [reference]})) == [reason]
+    from app.services.scientific_methods import Outcome, ReasonCode
+    nonvalue = rows[0].model_copy(update={"cells": [rows[0].cells[0].model_copy(update={
+        "scalar": rows[0].cells[0].scalar.model_copy(update={"outcome": Outcome.MISSING,
+            "value": None, "reason": ReasonCode.NO_ELIGIBLE_OBSERVATIONS}),
+    })]})
+    assert completion_incomplete_reasons(matrix.model_copy(update={"rows": [nonvalue]})) == ["non_value_response"]
     missing = matrix.model_copy(update={"responses": [], "rows": [], "totals":
         matrix.totals.model_copy(update={"unexecuted_units": 1})})
     assert completion_incomplete_reasons(missing) == ["no_response_definitions", "unexecuted_units"]
