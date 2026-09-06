@@ -12,6 +12,7 @@ from app.services.ingestion_failure_messages import (
     GENERIC_FAILURE_MESSAGE,
     safe_failure_message,
 )
+from app.services.upload_destination import UploadDestinationError
 from app.workers.retry_policy import (
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_POLICY,
@@ -90,7 +91,10 @@ def _declared_codes() -> dict[str, set[str]]:
             return constants.get(node.id)
         return None
 
-    codes: dict[str, set[str]] = {}
+    # The destination service also declares HTTP-only admission refusals.
+    codes: dict[str, set[str]] = {
+        UploadDestinationError.code: {"services/upload_destination.py:UploadDestinationError"}
+    }
 
     def record(value: str | None, origin: str) -> None:
         if value is not None:
