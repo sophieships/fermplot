@@ -1,19 +1,21 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { QualitySchema, type Quality } from '@/lib/validation/common.schema';
 import { KpiStatisticSchema } from '@/lib/validation/artifacts.schema';
 import { KPI_STATISTIC_LABELS } from '@/lib/render/kpi-rendering';
-import type {
-  ArtifactDraft,
-  KpiDraft,
-  MarkdownDraft,
-  NarrativeDraftBlock,
-  ResponseTableDraft,
-  TableDraftFields,
-  TimeseriesDraft,
+import {
+  type ArtifactDraft,
+  draftBlockId,
+  type KpiDraft,
+  type MarkdownDraft,
+  type NarrativeDraftBlock,
+  type ResponseTableDraft,
+  type TableDraftFields,
+  type TimeseriesDraft,
 } from '../lib/artifact-drafts';
 
 function Field({
@@ -378,17 +380,34 @@ export function MarkdownFields({
   onChange: (draft: ArtifactDraft) => void;
 }) {
   const setBlocks = (blocks: NarrativeDraftBlock[]) => onChange({ ...draft, blocks });
+  const controls = useRef(new Map<string, HTMLButtonElement | null>());
+  const moved = useRef<{ id: string; direction: 'up' | 'down' } | null>(null);
+
+  // A moved block keeps its controls, but the one that was pressed can become disabled at
+  // the end of the list, and a disabled button drops the keyboard back to the document.
+  useEffect(() => {
+    const target = moved.current;
+    if (target === null) return;
+    moved.current = null;
+    const pressed = controls.current.get(`${target.id}:${target.direction}`);
+    const sibling = controls.current.get(
+      `${target.id}:${target.direction === 'up' ? 'down' : 'up'}`
+    );
+    (pressed && !pressed.disabled ? pressed : sibling)?.focus();
+  }, [draft.blocks]);
+
   const move = (index: number, delta: number) => {
     const next = [...draft.blocks];
     const target = index + delta;
     if (target < 0 || target >= next.length) return;
+    moved.current = { id: next[index].id, direction: delta < 0 ? 'up' : 'down' };
     [next[index], next[target]] = [next[target], next[index]];
     setBlocks(next);
   };
   return (
     <div className="space-y-4">
       {draft.blocks.map((block, index) => (
-        <fieldset key={`block:${index}`} className="rounded-md border p-3">
+        <fieldset key={block.id} className="rounded-md border p-3">
           <legend className="px-1 text-xs font-medium">
             {block.type} {index + 1}
           </legend>
@@ -403,6 +422,9 @@ export function MarkdownFields({
               type="button"
               variant="outline"
               size="sm"
+              ref={(node) => {
+                controls.current.set(`${block.id}:up`, node);
+              }}
               disabled={index === 0}
               onClick={() => move(index, -1)}
             >
@@ -412,6 +434,9 @@ export function MarkdownFields({
               type="button"
               variant="outline"
               size="sm"
+              ref={(node) => {
+                controls.current.set(`${block.id}:down`, node);
+              }}
               disabled={index === draft.blocks.length - 1}
               onClick={() => move(index, 1)}
             >
@@ -434,7 +459,9 @@ export function MarkdownFields({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => setBlocks([...draft.blocks, { type: 'heading', level: 2, text: '' }])}
+          onClick={() =>
+            setBlocks([...draft.blocks, { id: draftBlockId(), type: 'heading', level: 2, text: '' }])
+          }
         >
           Add heading
         </Button>
@@ -445,7 +472,7 @@ export function MarkdownFields({
           onClick={() =>
             setBlocks([
               ...draft.blocks,
-              { type: 'paragraph', text: '', citationId: '', citationLabel: '' },
+              { id: draftBlockId(), type: 'paragraph', text: '', citationId: '', citationLabel: '' },
             ])
           }
         >
@@ -455,7 +482,12 @@ export function MarkdownFields({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => setBlocks([...draft.blocks, { type: 'list', ordered: false, items: '' }])}
+          onClick={() =>
+            setBlocks([
+              ...draft.blocks,
+              { id: draftBlockId(), type: 'list', ordered: false, items: '' },
+            ])
+          }
         >
           Add list
         </Button>

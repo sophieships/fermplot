@@ -14,10 +14,17 @@ import {
   SERIES_DEFAULT_POINT_BUDGET,
 } from '@/lib/validation/scientific-queries.schema';
 
-export type NarrativeDraftBlock =
+/** `id` is the editor's own key. It never reaches the wire; it keeps a moved block's
+ *  controls the same DOM nodes, so the keyboard stays on the block that moved. */
+export type NarrativeDraftBlock = { id: string } & (
   | { type: 'heading'; level: number; text: string }
   | { type: 'paragraph'; text: string; citationId: string; citationLabel: string }
-  | { type: 'list'; ordered: boolean; items: string };
+  | { type: 'list'; ordered: boolean; items: string }
+);
+
+export function draftBlockId(): string {
+  return crypto.randomUUID();
+}
 
 export interface TimeseriesDraft {
   kind: 'timeseries:v1';
@@ -111,7 +118,13 @@ export function emptyDraft(kind: ArtifactKindName): ArtifactDraft {
       sampleRole: '',
     };
   }
-  return { kind, title: '', blocks: [{ type: 'paragraph', text: '', citationId: '', citationLabel: '' }] };
+  return {
+    kind,
+    title: '',
+    blocks: [
+      { id: draftBlockId(), type: 'paragraph', text: '', citationId: '', citationLabel: '' },
+    ],
+  };
 }
 
 export function idList(value: string): string[] {
@@ -319,11 +332,13 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
     kind: spec.kind,
     title: spec.title,
     blocks: spec.blocks.map((block): NarrativeDraftBlock => {
+      const id = draftBlockId();
       if (block.type === 'heading') {
-        return { type: 'heading', level: block.level, text: inlineText(block.content) };
+        return { id, type: 'heading', level: block.level, text: inlineText(block.content) };
       }
       if (block.type === 'list') {
         return {
+          id,
           type: 'list',
           ordered: block.ordered,
           items: block.items.map((item) => inlineText(item)).join('\n'),
@@ -331,6 +346,7 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
       }
       const citation = inlineCitation(block.content);
       return {
+        id,
         type: 'paragraph',
         text: inlineText(block.content),
         citationId: citation?.type === 'citation' ? citation.materialization_id : '',

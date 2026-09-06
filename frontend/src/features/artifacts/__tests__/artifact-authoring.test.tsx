@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
@@ -176,6 +176,20 @@ describe('artifact authoring', () => {
     expect(legends[0]).toContain('heading 1');
     expect(legends[1]).toContain('paragraph 2');
     expect(screen.getAllByRole('button', { name: 'Move up' })[0]).toBeDisabled();
+  });
+
+  it('leaves the keyboard on the block that moved', async () => {
+    const user = userEvent.setup();
+    editor('markdown:v1');
+    await user.click(screen.getByRole('button', { name: 'Add heading' }));
+    await user.type(screen.getByLabelText('Heading'), 'Findings');
+
+    screen.getAllByRole('button', { name: 'Move up' })[1].focus();
+    await user.keyboard('{Enter}');
+
+    const [heading] = screen.getAllByRole('group');
+    expect(heading.textContent).toContain('heading 1');
+    expect(within(heading).getByRole('button', { name: 'Move down' })).toHaveFocus();
   });
 
   it('sends a narrative as closed nodes, never as markup', async () => {
