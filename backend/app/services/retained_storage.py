@@ -1,0 +1,278 @@
+"""Bounded shared-volume admission and file exclusion for retained scientific evidence."""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import os
+import stat
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from time import monotonic, sleep
+from uuid import UUID, uuid4
+
+from sqlalchemy import Connection, Engine, select
+from sqlalchemy.orm import Session
+
+from app.core.capabilities import configured_capabilities
+from app.db.transaction_budget import transaction_budget
+from app.models.domain import (
+    RetainedStorageCapacity,
+    ScientificStorageReservation,
+    UploadedFile,
+)
+
+MAX_RETAINED_BYTES = 2 * 1024**3
+LOCK_WAIT_SECONDS = 0.250
+
+
+class RetainedStorageError(Exception):
+    """A retained write could not satisfy its measured capacity or evidence contract."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@contextmanager
+def storage_transaction(bind: Engine | Connection) -> Iterator[Session]:
+    """Open a short independent accounting transaction before domain locks."""
+    if isinstance(bind, Connection) and bind.in_transaction():
+        raise ValueError("retained accounting requires an independent transaction")
+    with Session(bind) as db, db.begin():
+        with transaction_budget(db.connection(), timeout_ms=5000, lock_timeout_ms=250):
+            yield db
+
+
+def _safe_path(path: Path, root: Path) -> Path:
+    root = root.absolute()
+    candidate = path.absolute()
+    if not candidate.is_relative_to(root) or candidate == root:
+        raise RetainedStorageError("retained_path_invalid")
+    relative = candidate.relative_to(root)
+    if any(part in {".", ".."} for part in relative.parts):
+        raise RetainedStorageError("retained_path_invalid")
+    current = root
+    if root.is_symlink():
+        raise RetainedStorageError("retained_path_invalid")
+    for part in relative.parts:
+        current /= part
+        if current.is_symlink():
+            raise RetainedStorageError("retained_path_invalid")
+    return candidate
+
+
+@contextmanager
+def _file_lock(path: Path, *, exclusive: bool, deadline: float) -> Iterator[None]:
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        operation = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+        while True:
+            try:
+                fcntl.flock(descriptor, operation | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if monotonic() >= deadline:
+                    raise RetainedStorageError("retained_storage_busy") from None
+                sleep(0.005)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def retained_file_exclusion(
+    storage_root: Path, paths: tuple[Path, ...] = (), *, whole_volume: bool = False
+) -> Iterator[None]:
+    """Exclude publication from source replacement, directory removal or volume reset.
+
+    A source directory is the lock identity so deleting its marker or parent cannot
+    evade an evidence file's lock. All writers acquire the volume lock first.
+    """
+    root = storage_root.absolute()
+    root.mkdir(parents=True, exist_ok=True)
+    if root.is_symlink():
+        raise RetainedStorageError("retained_path_invalid")
+    # Root cleanup must not unlink the lock inode while a reset holds it.
+    lock_name = ".fermplot-evidence-locks-" + hashlib.sha256(str(root).encode()).hexdigest()
+    lock_dir = _safe_path(root.parent / lock_name, root.parent)
+    lock_dir.mkdir(mode=0o700, exist_ok=True)
+    keys = sorted({str(_safe_path(path, root).relative_to(root).parts[0]) for path in paths})
+    deadline = monotonic() + LOCK_WAIT_SECONDS
+    with ExitStack() as stack:
+        stack.enter_context(
+            _file_lock(lock_dir / "volume", exclusive=whole_volume, deadline=deadline)
+        )
+        if not whole_volume:
+            for key in keys:
+                filename = hashlib.sha256(key.encode()).hexdigest()
+                stack.enter_context(
+                    _file_lock(lock_dir / filename, exclusive=True, deadline=deadline)
+                )
+        yield
+
+
+def _capacity(db: Session, storage_root: Path) -> RetainedStorageCapacity | None:
+    capacity = db.scalar(
+        select(RetainedStorageCapacity).where(RetainedStorageCapacity.id == 1).with_for_update()
+    )
+    if capacity is not None:
+        if storage_root.stat().st_dev != capacity.volume_device:
+            raise RetainedStorageError("retained_capacity_volume_mismatch")
+    return capacity
+
+
+def reserve_retained_upload(
+    bind: Engine | Connection,
+    *,
+    workspace_id: UUID,
+    request_id: UUID,
+    max_bytes: int,
+    storage_root: Path,
+) -> UUID | None:
+    """Reserve upload bytes before opening a writer on the shared retained volume."""
+    if type(max_bytes) is not int or not 0 < max_bytes <= MAX_RETAINED_BYTES:
+        raise ValueError("upload reservation must be in 1..2GiB")
+    with storage_transaction(bind) as db:
+        capacity = _capacity(db, storage_root)
+        if capacity is None:
+            if configured_capabilities()["responses"]:
+                raise RetainedStorageError("retained_capacity_unconfigured")
+            return None
+        previous = db.scalar(
+            select(ScientificStorageReservation)
+            .where(
+                ScientificStorageReservation.workspace_id == workspace_id,
+                ScientificStorageReservation.request_id == request_id,
+                ScientificStorageReservation.attempt_id == request_id,
+            )
+            .with_for_update()
+        )
+        if previous is not None:
+            # An upload admission cannot prove that the original writer has closed.
+            raise RetainedStorageError("retained_reservation_already_used")
+        volume = os.statvfs(storage_root)
+        available = volume.f_bavail * volume.f_frsize
+        if available - capacity.minimum_free_bytes - capacity.reserved_bytes < max_bytes:
+            raise RetainedStorageError("retained_capacity_exhausted")
+        reservation_id = uuid4()
+        db.add(
+            ScientificStorageReservation(
+                id=reservation_id,
+                workspace_id=workspace_id,
+                request_id=request_id,
+                attempt_id=request_id,
+                purpose="upload",
+                byte_ceiling=max_bytes,
+                remaining_bytes=max_bytes,
+                state="active",
+            )
+        )
+        capacity.reserved_bytes += max_bytes
+        return reservation_id
+
+
+def _upload_reservation(
+    db: Session, reservation_id: UUID
+) -> tuple[RetainedStorageCapacity, ScientificStorageReservation]:
+    capacity = db.scalar(
+        select(RetainedStorageCapacity).where(RetainedStorageCapacity.id == 1).with_for_update()
+    )
+    reservation = db.scalar(
+        select(ScientificStorageReservation)
+        .where(ScientificStorageReservation.id == reservation_id)
+        .with_for_update()
+    )
+    if capacity is None or reservation is None or reservation.purpose != "upload":
+        raise RetainedStorageError("retained_reservation_missing")
+    return capacity, reservation
+
+
+def _release_upload(
+    capacity: RetainedStorageCapacity, reservation: ScientificStorageReservation, state: str
+) -> None:
+    capacity.reserved_bytes -= reservation.remaining_bytes
+    reservation.remaining_bytes = 0
+    reservation.state = state
+    reservation.finished_at = datetime.now(timezone.utc)
+
+
+def finish_retained_upload(
+    bind: Engine | Connection, reservation_id: UUID | None, *, retained_path: Path
+) -> None:
+    """Release volume reserve after the caller commits a durable retained upload.
+
+    Failure here must never trigger deletion of the caller's committed source. Its
+    persistent reservation remains a conservative charge until reconciliation.
+    """
+    if reservation_id is None:
+        return
+    descriptor = os.open(retained_path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        evidence = os.fstat(descriptor)
+        if not stat.S_ISREG(evidence.st_mode):
+            raise RetainedStorageError("retained_path_invalid")
+        os.fsync(descriptor)
+        directory = os.open(retained_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        with storage_transaction(bind) as db:
+            capacity, reservation = _upload_reservation(db, reservation_id)
+            if (
+                evidence.st_dev != capacity.volume_device
+                or evidence.st_size > reservation.byte_ceiling
+            ):
+                raise RetainedStorageError("retained_reservation_exceeded")
+            if reservation.state == "published":
+                return
+            if reservation.state != "active":
+                raise RetainedStorageError("retained_reservation_mismatch")
+            _release_upload(capacity, reservation, "published")
+    finally:
+        os.close(descriptor)
+
+
+def abandon_retained_upload(
+    bind: Engine | Connection,
+    reservation_id: UUID | None,
+    *,
+    cleaned_paths: tuple[Path, ...] | None = None,
+    storage_root: Path,
+) -> None:
+    """Release a failed upload only after its closed writer's files are proven absent.
+
+    None means unknown cleanup and deliberately retains the full charge. An empty
+    tuple is the caller's assertion that no writer path was ever created.
+    """
+    if reservation_id is None or cleaned_paths is None:
+        return
+    if len(cleaned_paths) > 1024:
+        raise ValueError("too many upload cleanup paths")
+    with storage_transaction(bind) as db:
+        capacity, reservation = _upload_reservation(db, reservation_id)
+        if reservation.state == "abandoned":
+            return
+        if reservation.state != "active":
+            raise RetainedStorageError("retained_reservation_mismatch")
+        with retained_file_exclusion(storage_root, cleaned_paths):
+            relative_paths = []
+            for path in cleaned_paths:
+                checked = _safe_path(path, storage_root)
+                if checked.exists():
+                    raise RetainedStorageError("retained_cleanup_incomplete")
+                relative_paths.append(str(checked.relative_to(storage_root.absolute())))
+            if (
+                relative_paths
+                and db.scalar(
+                    select(UploadedFile.id)
+                    .where(UploadedFile.file_path.in_(relative_paths))
+                    .limit(1)
+                )
+                is not None
+            ):
+                raise RetainedStorageError("retained_cleanup_referenced")
+            _release_upload(capacity, reservation, "abandoned")

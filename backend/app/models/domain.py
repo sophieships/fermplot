@@ -3928,3 +3928,117 @@ class IngestionUploadDestination(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
+
+
+class RetainedStorageCapacity(Base):
+    """Measured free-space floor protecting every writer on the retained volume.
+
+    Attributes:
+        id: Singleton control identity.
+        volume_device: Device identity of the measured storage root.
+        minimum_free_bytes: Space reserved for database, backups and operation.
+        reserved_bytes: Outstanding bytes not yet durably charged to physical storage.
+        measurement_digest: Digest of the operator's retained capacity measurement.
+        configured_at: Time of explicit capacity configuration.
+    """
+
+    __tablename__ = "retained_storage_capacity"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="chk_retained_capacity_singleton"),
+        CheckConstraint(
+            "minimum_free_bytes >= 0 AND reserved_bytes >= 0", name="chk_retained_capacity_bytes"
+        ),
+        CheckConstraint(
+            "measurement_digest ~ '^[0-9a-f]{64}$'", name="chk_retained_capacity_measurement"
+        ),
+    )
+    id = Column(SmallInteger, primary_key=True, autoincrement=False)
+    volume_device = Column(BigInteger, nullable=False)
+    minimum_free_bytes = Column(BigInteger, nullable=False)
+    reserved_bytes = Column(BigInteger, nullable=False, server_default=text("0"))
+    measurement_digest = Column(String(64), nullable=False)
+    configured_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=text("now()"))
+
+
+class ScientificStorageBudget(Base):
+    """Explicit workspace allowance for immutable scientific input bytes.
+
+    Attributes:
+        workspace_id: Workspace owning the configured allowance.
+        retained_limit_bytes: Measured maximum for newly retained input chunks.
+        accounted_bytes: Registered immutable chunk bytes, including orphans.
+        reserved_bytes: Outstanding unpublished input-byte allowance.
+        measurement_digest: Digest of the operator's capacity measurement.
+        configured_at: Time of explicit allowance configuration.
+    """
+
+    __tablename__ = "scientific_storage_budgets"
+    __table_args__ = (
+        CheckConstraint(
+            "retained_limit_bytes > 0 AND accounted_bytes >= 0 AND reserved_bytes >= 0 "
+            "AND accounted_bytes + reserved_bytes <= retained_limit_bytes",
+            name="chk_scientific_budget_bytes",
+        ),
+        CheckConstraint(
+            "measurement_digest ~ '^[0-9a-f]{64}$'", name="chk_scientific_budget_measurement"
+        ),
+    )
+    workspace_id = Column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), primary_key=True
+    )
+    retained_limit_bytes = Column(BigInteger, nullable=False)
+    accounted_bytes = Column(BigInteger, nullable=False, server_default=text("0"))
+    reserved_bytes = Column(BigInteger, nullable=False, server_default=text("0"))
+    measurement_digest = Column(String(64), nullable=False)
+    configured_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=text("now()"))
+
+
+class ScientificStorageReservation(Base):
+    """Persistent volume reservation retained across unknown writer failures.
+
+    Attributes:
+        id: Server-authored reservation identity.
+        workspace_id: Workspace responsible for these bytes.
+        request_id: Idempotent admission identity.
+        attempt_id: Immutable attempt identity; uploads use the request identity.
+        purpose: Upload or scientific input materialization.
+        byte_ceiling: Maximum physical bytes this admission permits.
+        remaining_bytes: Unwritten or unconfirmed bytes still reserved.
+        state: Active, published, or abandoned accounting state.
+        created_at: Admission timestamp.
+        finished_at: Timestamp of confirmed publication or cleanup.
+    """
+
+    __tablename__ = "scientific_storage_reservations"
+    __table_args__ = (
+        UniqueConstraint("id", "workspace_id", name="uq_scientific_reservation_owner"),
+        UniqueConstraint(
+            "workspace_id", "request_id", "attempt_id", name="uq_scientific_reservation_request"
+        ),
+        CheckConstraint(
+            "purpose IN ('upload','scalar')", name="chk_scientific_reservation_purpose"
+        ),
+        CheckConstraint(
+            "byte_ceiling > 0 AND byte_ceiling <= 2147483648 AND remaining_bytes >= 0 "
+            "AND remaining_bytes <= byte_ceiling",
+            name="chk_scientific_reservation_bytes",
+        ),
+        CheckConstraint(
+            "state IN ('active','published','abandoned') "
+            "AND ((state = 'active') = (finished_at IS NULL)) "
+            "AND (state <> 'published' OR remaining_bytes = 0)",
+            name="chk_scientific_reservation_state",
+        ),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    request_id = Column(UUID(as_uuid=True), nullable=False)
+    attempt_id = Column(UUID(as_uuid=True), nullable=False)
+    purpose = Column(String(10), nullable=False)
+    byte_ceiling = Column(BigInteger, nullable=False)
+    remaining_bytes = Column(BigInteger, nullable=False)
+    state = Column(String(10), nullable=False, server_default=text("'active'"))
+    created_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=text("now()"))
+    finished_at = Column(TIMESTAMP(timezone=True), nullable=True)
