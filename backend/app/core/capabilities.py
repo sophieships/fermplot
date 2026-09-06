@@ -12,7 +12,7 @@ from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName, CapabilityState, SessionCapabilities
 
-IMPLEMENTED_CAPABILITIES = frozenset({"planning"})
+IMPLEMENTED_CAPABILITIES = frozenset({"planning", "responses"})
 PLANNING_LIMITS = {
     "home_runs": 500,
     "planned_units": 500,

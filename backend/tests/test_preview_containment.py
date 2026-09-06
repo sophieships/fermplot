@@ -321,7 +321,7 @@ def test_a_real_child_success_reaches_the_caller_as_a_two_hundred(contained_prev
     back over a row the consumer had already released. The child module only registers
     the responses capability the release build will register; it scripts no work.
     """
-    supervisor = _supervisor("unused", child_module="tests.preview_production_child")
+    supervisor = _supervisor("unused", child_module="app.workers.preview_child")
     try:
         response = contained_preview.client.post(
             f"/api/experiments/{contained_preview.experiment_id}/responses/preview",
