@@ -14,6 +14,7 @@ from sqlalchemy import Column, Integer, MetaData, Table, create_engine
 from sqlalchemy.pool import StaticPool
 
 from app.api.endpoints import curation, data, docs, ingestion, metrics, runs, settings
+from app.services import series_queries
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, limiter
 from tests.test_runs_api import _test_acquisition
@@ -267,10 +268,11 @@ def _build_runs_db() -> FakeDB:
 
 def _setup_runs(monkeypatch: pytest.MonkeyPatch, _tmp_path: Path) -> FakeDB:
     monkeypatch.setattr(runs, "scientific_catalog_fingerprint", lambda db: "a" * 64)
-    monkeypatch.setattr(runs, "scientific_metric_definitions", lambda db: [])
+    monkeypatch.setattr(runs, "read_catalog_epoch", lambda db: 0)
+    monkeypatch.setattr(series_queries, "scientific_metric_definitions", lambda db: [])
     monkeypatch.setattr(
         runs,
-        "_scientific_companions",
+        "read_run_companions",
         lambda db, run_id, **kwargs: {
             "samples": [],
             "assay_results": [],
@@ -283,7 +285,7 @@ def _setup_runs(monkeypatch: pytest.MonkeyPatch, _tmp_path: Path) -> FakeDB:
     db = _build_runs_db()
     measurement_rows = db._query_map[(Measurement, MeasurementType)].all()
     monkeypatch.setattr(
-        runs,
+        series_queries,
         "select_retained_measurements",
         lambda *_args, **_kwargs: RetainedMeasurementResult(
             rows=tuple(

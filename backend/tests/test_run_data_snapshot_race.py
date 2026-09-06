@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.api.endpoints import runs as runs_endpoint
+from app.services import series_queries
 from app.core.authorization import active_workspace
 from app.db import database as database_module
 from app.db.database import ScientificReadUnavailable, scientific_read_session
@@ -290,7 +291,7 @@ def test_comparison_revisions_and_rows_share_one_snapshot(guarded_database, monk
             writer.flush()
             establish_scientific_read_fixture(writer, run_ids=[second_id])
             writer.commit()
-        original_selector = runs_endpoint.select_retained_measurements
+        original_selector = series_queries.select_retained_measurements
 
         def select_after_writer_commit(db, actor, **kwargs):
             with Session(engine) as writer:
@@ -302,7 +303,7 @@ def test_comparison_revisions_and_rows_share_one_snapshot(guarded_database, monk
                 writer.commit()
             return original_selector(db, actor, **kwargs)
 
-        monkeypatch.setattr(runs_endpoint, "select_retained_measurements", select_after_writer_commit)
+        monkeypatch.setattr(series_queries, "select_retained_measurements", select_after_writer_commit)
         with scientific_read_session(engine) as reader:
             pid = reader.execute(text("SELECT pg_backend_pid()")).scalar_one()
             assert reader.execute(text("SHOW transaction_isolation")).scalar_one() == "repeatable read"
@@ -362,7 +363,7 @@ def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(
     try:
         workspace_id, run_id, metric_id = _seed_revision_zero_run(engine)
         actor = _viewer(workspace_id)
-        original_selector = runs_endpoint.select_retained_measurements
+        original_selector = series_queries.select_retained_measurements
 
         def select_then_publish(db, principal, **kwargs):
             selection = original_selector(db, principal, **kwargs)
@@ -386,13 +387,13 @@ def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(
                 writer.commit()
             return selection
 
-        monkeypatch.setattr(runs_endpoint, "select_retained_measurements", select_then_publish)
+        monkeypatch.setattr(series_queries, "select_retained_measurements", select_then_publish)
         with scientific_read_session(engine) as reader:
             result = runs_endpoint.get_run_data(series_representation="acquisition-v1", request=MagicMock(spec=Request), run_id=str(run_id), response=Response(),
                 max_points=1000, quality=None, rev="0", actor=actor, db=reader)
         assert result.data_revision == 0
         assert result.samples == result.assay_results == result.events == result.phases == []
-        monkeypatch.setattr(runs_endpoint, "select_retained_measurements", original_selector)
+        monkeypatch.setattr(series_queries, "select_retained_measurements", original_selector)
         with scientific_read_session(engine) as reader:
             current = runs_endpoint.get_run_data(series_representation="acquisition-v1", request=MagicMock(spec=Request), run_id=str(run_id), response=Response(),
                 max_points=1000, quality=None, rev="1", actor=actor, db=reader)
@@ -426,7 +427,7 @@ def test_comparison_pins_inputs_and_has_a_deterministic_fingerprint(guarded_data
             bump_run_data_revisions(writer, workspace_id=workspace_id, run_ids=[run_id])
             writer.commit()
         selector = MagicMock(side_effect=AssertionError("A mismatched comparison must not read scientific rows"))
-        monkeypatch.setattr(runs_endpoint, "select_retained_measurements", selector)
+        monkeypatch.setattr(series_queries, "select_retained_measurements", selector)
         with scientific_read_session(engine) as reader, pytest.raises(HTTPException) as mismatch:
             runs_endpoint.compare_runs(request=MagicMock(spec=Request), comparison=request, actor=actor, db=reader)
         assert mismatch.value.status_code == 409
