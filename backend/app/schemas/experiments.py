@@ -104,18 +104,11 @@ class ExperimentRead(BaseModel):
     archived_from_status: str | None = None
 
 
-class ExperimentCapabilities(BaseModel):
-    """Explicit availability of optional scientific response authoring and results."""
-
-    responses: Literal[False] = False
-
-
 class ExperimentDetail(ExperimentRead):
     """Experiment with resolved owner and predecessor references."""
 
     owner: ExperimentOwner | None
     predecessor: ExperimentPredecessor | None
-    capabilities: ExperimentCapabilities = Field(default_factory=ExperimentCapabilities)
 
 
 class ExperimentListResponse(BaseModel):

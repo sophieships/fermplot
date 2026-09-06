@@ -1163,7 +1163,6 @@ def test_lifecycle_completion_freezes_pinned_definitions_and_reopen_retains_evid
     assert bound.status_code == 200, bound.text
     before = client.get(f"/api/experiments/{experiment_id}")
     assert before.json()["started_at"] is not None
-    assert before.json()["capabilities"] == {"responses": False}
     body = {"action": "complete", "conclusion": "Observed a stable process.", "acknowledge_incomplete": True, "reason": "Response calculations are unavailable."}
     completed = _transition(client, experiment_id, body, key="lifecycle-complete-01", etag=before.headers["ETag"])
     assert completed.status_code == 200, completed.text
