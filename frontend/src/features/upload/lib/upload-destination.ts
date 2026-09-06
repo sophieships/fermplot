@@ -1,0 +1,137 @@
+import { z } from 'zod';
+import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
+import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
+import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import type { FileKind } from '@/lib/validation/file-upload.schema';
+import type { UploadDestination } from '@/lib/validation/upload-destination.schema';
+
+export const UPLOADABLE_EXPERIMENT_STATUSES: ReadonlySet<string> = new Set(['planned', 'active']);
+
+export function experimentAcceptsUploads(status: string): boolean {
+  return UPLOADABLE_EXPERIMENT_STATUSES.has(status);
+}
+
+export type UnitEligibility = 'eligible' | 'has_execution' | 'retired';
+
+export function unitEligibility(
+  unit: Pick<PlannedUnit, 'current_run_id' | 'retired_at'>
+): UnitEligibility {
+  if (unit.retired_at) return 'retired';
+  if (unit.current_run_id) return 'has_execution';
+  return 'eligible';
+}
+
+export function experimentEtag(
+  experiment: Pick<ExperimentDetail, 'id' | 'record_revision'>
+): string {
+  return `"experiment:${experiment.id}:${experiment.record_revision}"`;
+}
+
+/** The coherent read a destination upload is checked against, exactly as it will be sent. */
+export interface UploadDestinationContext {
+  experiment: ExperimentDetail;
+  unit: PlannedUnit;
+  etag: string;
+}
+
+/**
+ * Every part of the server's request fingerprint. Two requests share an idempotency key only
+ * when all of them are identical; a changed part gets a fresh key (`sameDestinationRequest`).
+ */
+export interface DestinationUploadRequest {
+  file: File;
+  fileKind: FileKind;
+  timezone: string;
+  destination: UploadDestination;
+  etag: string;
+  key: string;
+}
+
+function sameFile(a: File, b: File): boolean {
+  return a === b || (a.name === b.name && a.size === b.size && a.lastModified === b.lastModified);
+}
+
+export function sameDestinationRequest(
+  a: Omit<DestinationUploadRequest, 'key'>,
+  b: Omit<DestinationUploadRequest, 'key'>
+): boolean {
+  return (
+    sameFile(a.file, b.file) &&
+    a.fileKind === b.fileKind &&
+    a.timezone === b.timezone &&
+    a.destination.experiment_id === b.destination.experiment_id &&
+    a.destination.unit_id === b.destination.unit_id &&
+    a.etag === b.etag
+  );
+}
+
+export function newIdempotencyKey(): string {
+  return `ui-${crypto.randomUUID()}`;
+}
+
+// Never `run_id` or `force_reprocess`: a destination upload is a new run by contract, and the
+// server answers 422 for the combination.
+export function destinationFormData(request: DestinationUploadRequest): FormData {
+  const formData = new FormData();
+  formData.append('file', request.file);
+  formData.append('timezone', request.timezone);
+  formData.append('file_kind', request.fileKind);
+  formData.append('destination', JSON.stringify(request.destination));
+  return formData;
+}
+
+const FailureBodySchema = z.object({
+  detail: z.object({
+    code: z.string(),
+    current_record_revision: z.string().optional(),
+    etag: z.string().optional(),
+  }),
+});
+
+export type DestinationUploadFailure =
+  | { kind: 'precondition'; currentRevision: string | null }
+  | { kind: 'denied' }
+  | { kind: 'busy' }
+  | { kind: 'rejected'; message: string }
+  | { kind: 'uncertain' };
+
+const REJECTION_MESSAGES: Record<string, string> = {
+  unit_bound: 'This planned unit already has an execution. Choose an empty unit.',
+  unit_retired: 'This planned unit has been retired. Choose an active unit.',
+  experiment_not_editable: 'This study is completed or archived and no longer takes uploads.',
+  experiment_legacy_unclassified:
+    'An administrator must classify this legacy study before it can take uploads.',
+  experiment_capacity_exceeded: 'This study is at its home-run capacity.',
+  idempotency_key_mismatch:
+    'This upload request no longer matches the one first sent. Start a fresh upload.',
+  upload_destination_requires_new_run:
+    'A planned-unit upload always creates a new run; it cannot target an existing run.',
+  invalid_upload_destination: 'The chosen destination could not be sent. Choose it again.',
+  precondition_required: 'The study revision was not sent. Review the context and upload again.',
+  retained_storage_exhausted: 'The workspace has no retained storage left for this upload.',
+  upload_too_large: 'This file exceeds the upload size limit.',
+};
+
+/** Which recovery the failed request permits; `uncertain` keeps the exact request for replay. */
+export function classifyDestinationUploadFailure(error: unknown): DestinationUploadFailure {
+  if (isNetworkError(error) || isTimeoutError(error)) return { kind: 'uncertain' };
+  if (!isAPIError(error)) return { kind: 'rejected', message: 'The upload could not be sent.' };
+  if ([401, 403, 404].includes(error.status)) return { kind: 'denied' };
+  if (error.status >= 500) return { kind: 'uncertain' };
+  const parsed = FailureBodySchema.safeParse(error.body);
+  const code = parsed.success ? parsed.data.detail.code : null;
+  if (error.status === 412)
+    return {
+      kind: 'precondition',
+      currentRevision: parsed.success ? (parsed.data.detail.current_record_revision ?? null) : null,
+    };
+  if (code === 'command_busy') return { kind: 'busy' };
+  const message =
+    (code && REJECTION_MESSAGES[code]) ??
+    (typeof error.body === 'object' &&
+    error.body &&
+    typeof (error.body as { detail?: unknown }).detail === 'string'
+      ? ((error.body as { detail: string }).detail satisfies string)
+      : 'The upload was not accepted. Review the file and destination.');
+  return { kind: 'rejected', message };
+}

@@ -3,9 +3,12 @@
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { experimentAcceptsUploads } from '@/features/upload/lib/upload-destination';
+import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designReadOnlyReason } from '../lib/design-utils';
+import { uploadDestinationHref } from '../lib/experiment-utils';
 import { DesignFactorsPanel } from './design-factors-panel';
 import { DesignUnitsPanel } from './design-units-panel';
 import { DesignConditionsPanel } from './design-conditions-panel';
@@ -15,11 +18,13 @@ function DesignContent({
   active,
   onAssignRuns,
   capabilityReason,
+  uploadHref,
 }: {
   experiment: Experiment;
   active: boolean;
   onAssignRuns?: () => void;
   capabilityReason: string | null;
+  uploadHref?: (unit: PlannedUnit) => string;
 }) {
   const { principal } = useCurrentUser();
   const [tab, setTab] = useState('factors');
@@ -53,6 +58,7 @@ function DesignContent({
             active={active && tab === 'units'}
             readOnlyReason={readOnlyReason}
             onAssignRuns={onAssignRuns}
+            uploadHref={uploadHref}
           />
         </TabsContent>
         <TabsContent
@@ -84,6 +90,9 @@ export function ExperimentDesign({
   const capabilities = useSessionCapabilities();
   const canEdit = capabilities.can('experiments.design.write');
   const canBind = capabilities.can('experiments.bind');
+  const canUpload =
+    experimentAcceptsUploads(experiment.status) &&
+    capabilities.can('experiments.upload_destination');
   return (
     <DesignContent
       key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}:${capabilities.retains('experiments.design.write')}:${capabilities.retains('experiments.bind')}`}
@@ -91,6 +100,7 @@ export function ExperimentDesign({
       experiment={experiment}
       active={active}
       onAssignRuns={canBind ? onAssignRuns : undefined}
+      uploadHref={canUpload ? (unit) => uploadDestinationHref(experiment.id, unit.id) : undefined}
     />
   );
 }

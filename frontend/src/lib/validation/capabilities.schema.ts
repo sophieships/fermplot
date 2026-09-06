@@ -30,6 +30,7 @@ export const SessionCapabilitiesSchema = z
 export type SessionCapabilities = z.infer<typeof SessionCapabilitiesSchema>;
 export type PlanningOperation =
   | 'experiments.read'
+  | 'experiments.upload_destination'
   | 'experiments.export'
   | 'experiments.create'
   | 'experiments.duplicate'

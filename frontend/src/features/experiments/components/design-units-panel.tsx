@@ -37,9 +37,11 @@ import { DesignUnitPaste } from './design-unit-paste';
 function UnitTable({
   units,
   onEdit,
+  uploadHref,
 }: {
   units: readonly PlannedUnit[];
   onEdit?: (unit: PlannedUnit) => void;
+  uploadHref?: (unit: PlannedUnit) => string;
 }) {
   return (
     <div
@@ -95,6 +97,17 @@ function UnitTable({
                   >
                     View execution
                   </Link>
+                ) : uploadHref && !unit.retired_at ? (
+                  <span className="flex flex-wrap gap-x-3">
+                    Not bound
+                    <Link
+                      className="text-primary underline underline-offset-4"
+                      href={uploadHref(unit)}
+                      aria-label={`Upload a file into ${plannedUnitLabel(unit)}`}
+                    >
+                      Upload a file
+                    </Link>
+                  </span>
                 ) : (
                   'Not bound'
                 )}
@@ -125,11 +138,13 @@ export function DesignUnitsPanel({
   active,
   readOnlyReason,
   onAssignRuns,
+  uploadHref,
 }: {
   experimentId: string;
   active: boolean;
   readOnlyReason: string | null;
   onAssignRuns?: () => void;
+  uploadHref?: (unit: PlannedUnit) => string;
 }) {
   const [offset, setOffset] = useState(0),
     [includeRetired, setIncludeRetired] = useState(false);
@@ -335,6 +350,7 @@ export function DesignUnitsPanel({
           {!editing &&
             (snapshot.data.units.length ? (
               <UnitTable
+                uploadHref={uploadHref}
                 units={snapshot.data.units}
                 onEdit={
                   readOnlyReason || command.pending ? undefined : (unit) => begin([unitDraft(unit)])
