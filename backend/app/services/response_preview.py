@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, null, or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.authorization import (
@@ -222,9 +222,7 @@ def release_preview_payload(
         return None, "preview_internal_error"
     payload = preview.payload
     if payload is not None:
-        # null(), not None: psycopg encodes a Python None bound to JSONB as the JSON value
-        # null, which is not SQL NULL and breaks the payload/payload_bytes pairing check.
-        preview.payload = null()
+        preview.payload = None
         preview.payload_bytes = None
         db.flush()
     if preview.cancel_requested_at is not None:
