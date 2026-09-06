@@ -487,6 +487,7 @@ its `pin_limit` (50, maximum 200) and `pin_offset` page only relational evidence
 The existing study export's matrix representation is a viewer read in one scientific
 snapshot. It consumes prepared current data or the explicitly scoped completion's
 frozen response manifest. It adds no writer, job, evaluator or observation read.
+
 ## Contained response preview amendment (2026-09-05)
 
 | Source | Writes | Workspace duty |
