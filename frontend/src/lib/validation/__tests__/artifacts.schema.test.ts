@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   artifactFixture,
+  artifactFixtureNames,
   REFUSED_FIXTURES,
   SUPPORTED_FIXTURES,
 } from '@/__tests__/artifact-fixtures';
@@ -13,6 +14,12 @@ import {
 import { SeriesQuerySchema } from '../scientific-queries.schema';
 
 describe('shared payload fixtures', () => {
+  it('classifies every fixture the backend publishes', () => {
+    expect(artifactFixtureNames()).toEqual(
+      [...SUPPORTED_FIXTURES, ...REFUSED_FIXTURES].sort()
+    );
+  });
+
   it.each(SUPPORTED_FIXTURES)('accepts %s exactly as the backend stores it', (name) => {
     const document = artifactFixture(name) as { kind: string };
     const payload = ArtifactPayloadSchema.parse(document);
