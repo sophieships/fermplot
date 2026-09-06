@@ -59,7 +59,10 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
       materialization.payload,
       detail.artifact.title,
       { ...DETAIL_RENDER, theme },
-      materialization.renderer_profile
+      {
+        profile: materialization.renderer_profile,
+        build: materialization.renderer_build,
+      }
     );
   }, [detail, materialization, theme]);
 
@@ -195,12 +198,6 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                     <div>
                       <dt className="text-muted-foreground text-xs">Input vector hash</dt>
                       <dd className="break-all">{materialization.input_vector_hash}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground text-xs">Renderer</dt>
-                      <dd>
-                        {materialization.renderer_profile} / {materialization.renderer_build}
-                      </dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground text-xs">Captured</dt>

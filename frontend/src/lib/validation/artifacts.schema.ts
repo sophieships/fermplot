@@ -23,6 +23,14 @@ import {
  * side accepts and the other refuses is a contract break rather than a display bug.
  */
 export const RENDERER_PROFILE = 'interactive-v1';
+/**
+ * The payload-schema build this client has closed schemas for, and the set it will render.
+ * Renderer compatibility is the build, not the capture profile: the same stored bytes are
+ * drawn interactively and for publication, and only the schema they were written under
+ * decides whether this client may read them (`SUPPORTED_PAYLOAD_BUILDS` in the backend).
+ */
+export const PAYLOAD_SCHEMA_BUILD = 'artifact-payload-1';
+export const SUPPORTED_PAYLOAD_BUILDS: readonly string[] = [PAYLOAD_SCHEMA_BUILD];
 const NARRATIVE_BYTES = 16 * 1024;
 export const ARTIFACT_PAGE_DEFAULT = 25;
 const TITLE_MAX = 200;

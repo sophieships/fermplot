@@ -1,5 +1,5 @@
 import type { ArtifactPayload } from '@/lib/validation/artifacts.schema';
-import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
+import { ArtifactPayloadSchema, SUPPORTED_PAYLOAD_BUILDS } from '@/lib/validation/artifacts.schema';
 import type { ArtifactRendering, RenderNotice, RenderOptions } from './artifact-rendering';
 import { kpiContributorTable, kpiFacts, kpiNotices, kpiValue } from './kpi-rendering';
 import { matrixFacts, matrixNotices, matrixTable } from './table-rendering';
@@ -14,6 +14,13 @@ import {
 export type RenderResult =
   | { supported: true; rendering: ArtifactRendering }
   | { supported: false; reason: string };
+
+/** How a stored payload was captured: the profile it was drawn for and the schema build
+ *  it was written under. */
+export interface PayloadCapture {
+  profile: string;
+  build: string;
+}
 
 function narrativeNotices(citations: readonly { label: string | null }[]): RenderNotice[] {
   if (citations.length > 0) return [];
@@ -94,19 +101,21 @@ export function renderArtifact(
 
 /**
  * Validate a stored payload before rendering it. A payload the closed schemas refuse, or
- * one captured under another renderer profile, is the `render_state=unsupported` case: it
- * is reported, never reinterpreted.
+ * one written under a payload build this client has no schema for, is the
+ * `render_state=unsupported` case: it is reported, never reinterpreted. The profile it was
+ * captured for is a fact about the evidence, not a reason to refuse it — the same bytes are
+ * drawn on screen and for publication.
  */
 export function renderStoredPayload(
   stored: unknown,
   title: string,
   options: RenderOptions,
-  capturedProfile: string
+  capture: PayloadCapture
 ): RenderResult {
-  if (capturedProfile !== options.profile) {
+  if (!SUPPORTED_PAYLOAD_BUILDS.includes(capture.build)) {
     return {
       supported: false,
-      reason: `This evidence was captured under renderer profile ${capturedProfile}; this build renders ${options.profile}.`,
+      reason: `This evidence was written under payload build ${capture.build}, which this client has no schema for.`,
     };
   }
   const parsed = ArtifactPayloadSchema.safeParse(stored);
@@ -117,5 +126,18 @@ export function renderStoredPayload(
       reason: `This payload does not match any schema this build renders (${first.path.join('.') || 'root'}: ${first.message}).`,
     };
   }
-  return { supported: true, rendering: renderArtifact(parsed.data, title, options) };
+  const rendering = renderArtifact(parsed.data, title, options);
+  return {
+    supported: true,
+    rendering: {
+      ...rendering,
+      facts: [
+        ...rendering.facts,
+        {
+          label: 'Renderer',
+          value: `captured for ${capture.profile} as ${capture.build}, drawn by ${options.profile}`,
+        },
+      ],
+    },
+  };
 }

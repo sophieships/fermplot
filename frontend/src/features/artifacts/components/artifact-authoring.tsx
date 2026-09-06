@@ -105,7 +105,7 @@ export function ArtifactEditor({
         read.payload,
         draft.title.trim(),
         { ...PREVIEW_RENDER, theme },
-        read.renderer_profile
+        { profile: read.renderer_profile, build: read.renderer_build }
       );
       setPreview({
         read,

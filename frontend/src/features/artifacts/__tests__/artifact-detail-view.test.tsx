@@ -86,7 +86,11 @@ describe('artifact evidence', () => {
   it('shows the payload hash, the renderer identity and the dependency edges', async () => {
     render();
     expect(await screen.findAllByText('a'.repeat(64))).not.toHaveLength(0);
-    expect(screen.getByText('interactive-v1 / artifact-payload-1')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'captured for interactive-v1 as artifact-payload-1, drawn by interactive-v1'
+      )
+    ).toBeInTheDocument();
     expect(screen.getByText('run')).toBeInTheDocument();
   });
 

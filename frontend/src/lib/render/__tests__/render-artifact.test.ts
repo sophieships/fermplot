@@ -4,6 +4,7 @@ import { UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
 import {
   ArtifactPayloadSchema,
   KpiPayloadSchema,
+  PAYLOAD_SCHEMA_BUILD,
   RENDERER_PROFILE,
   ResponseTablePayloadSchema,
   SeriesPayloadSchema,
@@ -311,37 +312,48 @@ describe('narrative rendering', () => {
 });
 
 describe('unsupported payloads', () => {
+  const capture = { profile: RENDERER_PROFILE, build: PAYLOAD_SCHEMA_BUILD };
+
   it('refuses a payload no schema in this build accepts', () => {
     const result = renderStoredPayload(
       artifactFixture('timeseries-unequal-lengths'),
       'Titer',
       options,
-      RENDERER_PROFILE
+      capture
     );
     expect(result.supported).toBe(false);
     if (result.supported) throw new Error('unreachable');
     expect(result.reason).toContain('does not match any schema this build renders');
   });
 
-  it('refuses evidence captured under another renderer profile', () => {
-    const result = renderStoredPayload(
-      artifactFixture('timeseries-v1'),
-      'Titer',
-      options,
-      'export-publication-v1'
-    );
+  it('refuses a payload build this client has no schema for', () => {
+    const result = renderStoredPayload(artifactFixture('timeseries-v1'), 'Titer', options, {
+      profile: RENDERER_PROFILE,
+      build: 'artifact-payload-2',
+    });
     expect(result.supported).toBe(false);
     if (result.supported) throw new Error('unreachable');
-    expect(result.reason).toContain('export-publication-v1');
+    expect(result.reason).toContain('artifact-payload-2');
+  });
+
+  it('draws evidence captured for another profile and reports the capture', () => {
+    const result = renderStoredPayload(artifactFixture('timeseries-v1'), 'Titer', options, {
+      profile: 'publication-v1',
+      build: PAYLOAD_SCHEMA_BUILD,
+    });
+    expect(result.supported).toBe(true);
+    if (!result.supported) throw new Error('unreachable');
+    expect(result.rendering.charts).toHaveLength(1);
+    const facts = Object.fromEntries(
+      result.rendering.facts.map((fact) => [fact.label, fact.value])
+    );
+    expect(facts.Renderer).toBe(
+      `captured for publication-v1 as ${PAYLOAD_SCHEMA_BUILD}, drawn by ${RENDERER_PROFILE}`
+    );
   });
 
   it('renders a payload this build does support', () => {
-    const result = renderStoredPayload(
-      artifactFixture('timeseries-v1'),
-      'Titer',
-      options,
-      RENDERER_PROFILE
-    );
+    const result = renderStoredPayload(artifactFixture('timeseries-v1'), 'Titer', options, capture);
     expect(result.supported).toBe(true);
     if (!result.supported) throw new Error('unreachable');
     expect(result.rendering.charts).toHaveLength(1);
