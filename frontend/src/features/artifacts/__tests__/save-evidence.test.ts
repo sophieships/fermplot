@@ -215,6 +215,20 @@ describe('save evidence from the study results matrix', () => {
     expect(built.spec.query.direction).toBe('asc');
   });
 
+  it('refuses to pin a cohort the view did not choose', () => {
+    const { draft, refusals } = resultsEvidenceDraft({
+      experimentId: matrix.experiment_id,
+      matrix: { ...matrix, selection: { ...matrix.selection, run_ids: null } },
+      title: 'Artifact study responses',
+    });
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toContain("study's own cohort");
+    expect(refusals[0]).toContain('2 run IDs on screen');
+    const built = buildArtifactSpec(draft);
+    if (!built.valid || built.spec.kind !== 'response_table:v1') throw new Error('unreachable');
+    expect(built.spec.query.run_ids).toBeNull();
+  });
+
   it('refuses a truncated or partial cohort by name', () => {
     const { refusals } = resultsEvidenceDraft({
       experimentId: matrix.experiment_id,

@@ -109,12 +109,20 @@ export function resultsEvidenceDraft(selection: ResultsSelection): EvidenceHando
       'The current selection exceeded the prepared-matrix capacity and was truncated on screen. Narrow the selection before saving it as evidence.'
     );
   }
+  // The chosen list, never the resolved one: pinning what the study happens to hold today
+  // would freeze a cohort the reader never chose and call it their selection.
+  const chosen = matrix.selection.run_ids;
+  if (chosen === null) {
+    refusals.push(
+      `This view is showing the study's own cohort, not a chosen run list, so the artifact follows that cohort and moves as runs join or leave it. Enter the ${matrix.resolved_run_ids.length} run IDs on screen under Run IDs to pin the cohort you are looking at.`
+    );
+  }
   const draft: ResponseTableDraft = {
     ...(emptyDraft('response_table:v1') as ResponseTableDraft),
     title: selection.title,
     experimentId: selection.experimentId,
     responseIds: matrix.responses.map((response) => response.id).join('\n'),
-    runIds: (matrix.selection.run_ids ?? matrix.resolved_run_ids).join('\n'),
+    runIds: (chosen ?? []).join('\n'),
     referenceRunIds: matrix.selection.reference_run_ids.join('\n'),
     limit: String(matrix.selection.limit),
     offset: String(matrix.selection.offset),
