@@ -378,7 +378,7 @@ export const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
   MarkdownPayloadSchema,
 ]);
 
-const ArtifactFreshnessSchema = z
+export const ArtifactFreshnessSchema = z
   .object({
     data_state: DataStateSchema,
     definition_state: DefinitionStateSchema,
