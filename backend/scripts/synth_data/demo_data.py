@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -11,6 +12,7 @@ from app.db.seeds.workspaces import (
     WORKSPACES,
 )
 from app.models.domain import Workspace
+from app.services.retained_storage import RetainedStorageError
 from scripts.synth_data.demo_bootstrap import PROFILE_MANIFESTS, bootstrap_profile
 from scripts.synth_data.demo_reset import ResetInventory, reset_workspace
 from scripts.workspace_cli import resolve_workspace
@@ -96,6 +98,8 @@ def main() -> None:
                     f"generator_revision={summary.generator_revision} "
                     f"corpus_fingerprint={summary.corpus_fingerprint}"
                 )
+                for warning in summary.warnings:
+                    print(f"  warning: {warning}", file=sys.stderr)
                 if summary.errors:
                     raise SystemExit(1)
         else:
@@ -114,6 +118,10 @@ def main() -> None:
                 for error in inventory.cleanup_errors:
                     print(f"  cleanup error: {error}")
                 raise SystemExit(1)
+    except RetainedStorageError as exc:
+        db.rollback()
+        print(f"Refusing {args.command}: retained scientific evidence ({exc})", file=sys.stderr)
+        raise SystemExit(2) from None
     except Exception:
         db.rollback()
         raise

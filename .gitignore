@@ -64,6 +64,7 @@ backend/backups/
 backend/generated-data/
 backend/uploads/
 backend/storage/uploads/
+backend/storage/.fermplot-evidence-locks-*/
 backend/venv/
 
 # Sphinx documentation builds  

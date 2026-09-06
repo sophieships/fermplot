@@ -15,9 +15,16 @@ from pathlib import Path
 from urllib.parse import unquote
 
 import psycopg
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from psycopg import sql
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
+from sqlalchemy.orm import Session
+
+from app.services.retained_storage import assert_no_retained_evidence, retained_file_exclusion
+from app.services.upload_storage import DEFAULT_UPLOAD_STORAGE_DIR
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "db"})
@@ -40,6 +47,8 @@ _LIBPQ_ROUTING_ENVIRONMENT = frozenset(
     }
 )
 _TRUE = re.compile(r"^true$", re.IGNORECASE)
+_RETAINED_EVIDENCE_REVISION = "retained_inputs_20260905_01"
+_RETAINED_EVIDENCE_TABLE = "scientific_input_manifests"
 
 
 class DevelopmentDatabaseSafetyError(RuntimeError):
@@ -172,8 +181,11 @@ def rebuild_development_database(
     """Recreate, migrate, seed, and optionally load the development database."""
     environment = config.child_environment(environ)
     environment["DEV_DATA_PROFILE"] = profile
-    reset_development_database(config)
-    _clear_uploads(config.upload_path)
+    upload_root = _effective_upload_root(config, environment)
+    with retained_file_exclusion(upload_root, whole_volume=True):
+        refuse_pinned_development_database(config, upload_root)
+        reset_development_database(config)
+        _clear_uploads(config.upload_path)
     _run([sys.executable, "-m", "alembic", "upgrade", "head"], environment)
     _run([sys.executable, "-m", "app.db.app_role"], environment)
 
@@ -190,6 +202,87 @@ def rebuild_development_database(
         _run(_corpus_command("company-preview", "fictional-company-history"), environment)
     elif profile == "scale":
         _run(_corpus_command("company-full", "fictional-company-history"), environment)
+
+
+def _effective_upload_root(
+    config: DevelopmentDatabaseConfig, environment: Mapping[str, str]
+) -> Path:
+    """The upload root the child processes will write, which the rebuild must fence."""
+    configured = _upload_path(environment.get("UPLOAD_STORAGE_DIR"))
+    if configured != config.upload_path:
+        raise DevelopmentDatabaseSafetyError(
+            "UPLOAD_STORAGE_DIR differs between the validated configuration and the child "
+            "environment"
+        )
+    return configured if configured is not None else DEFAULT_UPLOAD_STORAGE_DIR.resolve()
+
+
+def refuse_pinned_development_database(
+    config: DevelopmentDatabaseConfig, upload_root: Path
+) -> None:
+    """Refuse to drop a development database that still pins retained scientific evidence.
+
+    Only the retained schema itself can prove nothing is pinned: a database that never
+    got the retained revision is inspected by its Alembic position, and any other
+    shape refuses rather than being read as empty.
+
+    Raises:
+        DevelopmentDatabaseSafetyError: The database is at or past the retained revision
+            without its tables, at a revision Alembic does not know, or measured on a
+            volume other than ``upload_root``.
+        RetainedStorageError: A manifest, blob or uncertain scalar reservation exists.
+    """
+    with _without_libpq_routing_environment():
+        if not _target_database_exists(config):
+            return
+        engine = create_engine(config.migration_database_url)
+        try:
+            with Session(engine) as db:
+                tables = set(inspect(db.connection()).get_table_names())
+                if _RETAINED_EVIDENCE_TABLE in tables:
+                    measured = db.execute(
+                        text("SELECT volume_device FROM retained_storage_capacity WHERE id = 1")
+                    ).scalar()
+                    if measured is not None and measured != upload_root.stat().st_dev:
+                        raise DevelopmentDatabaseSafetyError(
+                            f"retained capacity was measured on another volume than {upload_root}"
+                        )
+                    assert_no_retained_evidence(db)
+                    return
+                versions = (
+                    list(db.execute(text("SELECT version_num FROM alembic_version")).scalars())
+                    if "alembic_version" in tables
+                    else []
+                )
+        finally:
+            engine.dispose()
+    _require_pre_retained_revision(versions)
+
+
+def _target_database_exists(config: DevelopmentDatabaseConfig) -> bool:
+    with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM pg_database WHERE datname = %s", (config.target.database,)
+            )
+            return cursor.fetchone() is not None
+
+
+def _require_pre_retained_revision(versions: Sequence[str]) -> None:
+    alembic = Config(str(BACKEND_ROOT / "alembic.ini"))
+    alembic.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+    earlier = {
+        revision.revision
+        for revision in ScriptDirectory.from_config(alembic).iterate_revisions(
+            _RETAINED_EVIDENCE_REVISION, "base"
+        )
+    } - {_RETAINED_EVIDENCE_REVISION}
+    unexplained = [version for version in versions if version not in earlier]
+    if unexplained:
+        raise DevelopmentDatabaseSafetyError(
+            f"database lacks {_RETAINED_EVIDENCE_TABLE} at Alembic revision(s) "
+            f"{', '.join(unexplained)}; refusing to drop what may pin retained evidence"
+        )
 
 
 def _run(command: Sequence[str], environment: Mapping[str, str]) -> None:
@@ -258,7 +351,7 @@ def _parse_url(
     )
 
 
-def _validate_upload_path(value: str | None) -> Path | None:
+def _upload_path(value: str | None) -> Path | None:
     if not value:
         return None
     candidate = Path(value)
@@ -268,7 +361,13 @@ def _validate_upload_path(value: str | None) -> Path | None:
         raise DevelopmentDatabaseSafetyError(
             "UPLOAD_STORAGE_DIR must not be a symlink during rebuild"
         )
-    resolved = candidate.resolve()
+    return candidate.resolve()
+
+
+def _validate_upload_path(value: str | None) -> Path | None:
+    resolved = _upload_path(value)
+    if resolved is None:
+        return None
     allowed = {
         (BACKEND_ROOT / "storage" / "uploads").resolve(),
         Path("/app/storage/uploads"),
