@@ -84,9 +84,10 @@ def read_framed_report(
                 return bytes(buffer[:index]), None
             if len(buffer) > limit:
                 return None, "preview_payload_too_large"
-            continue
-        if exit_fd in readable:
+        elif exit_fd in readable:
             return None, None
+        # A child writing steadily keeps the pipe readable, so the deadline and the
+        # cancellation poll are checked on every pass, not only when the read blocks.
         moment = monotonic()
         if moment >= deadline:
             return None, "preview_deadline_exceeded"
@@ -150,23 +151,31 @@ class PreviewSupervisor:
         )
         report: PreviewChildSuccess | None = None
         refusal: str | None = None
+        exited = backend_confirmed = False
         handle = ChildHandle.open(process.pid)
         try:
             if handle is None:
                 refusal = "preview_internal_error"
             else:
                 report, refusal = self._gate_and_monitor(process, handle, claim)
+        except Exception:
+            logger.exception("Preview %s failed in its supervisor", claim.preview_id)
+            report, refusal = None, "preview_internal_error"
         finally:
             try:
                 self._stop_backend(claim, terminate=False)
+                exited = self._ensure_exit(process, handle)
+                backend_confirmed = self._stop_backend(claim, terminate=True)
+            except Exception:
+                logger.exception(
+                    "Containment unproven for preview %s; occupancy retained",
+                    claim.preview_id,
+                )
             finally:
-                try:
-                    exited = self._ensure_exit(process, handle)
-                    backend_confirmed = self._stop_backend(claim, terminate=True)
-                finally:
-                    if handle is not None:
-                        handle.close()
-        self._finalise(claim, report, refusal, exited, backend_confirmed)
+                if handle is not None:
+                    handle.close()
+                # Always finalise: an unfinalised row stays claimed and occupied.
+                self._finalise(claim, report, refusal, exited, backend_confirmed)
 
     def _gate_and_monitor(
         self, process: subprocess.Popen, handle: ChildHandle, claim: PreviewClaim
@@ -243,7 +252,9 @@ class PreviewSupervisor:
     def _stop_backend(self, claim: PreviewClaim, *, terminate: bool) -> bool:
         try:
             with Session(self._engine) as db:
-                confirmed = stop_preview_backend(db, claim, terminate=terminate)
+                confirmed = stop_preview_backend(
+                    db, claim.preview_id, claim.token, terminate=terminate
+                )
                 db.commit()
             return confirmed
         except DBAPIError:
@@ -279,7 +290,8 @@ class PreviewSupervisor:
         with Session(self._engine) as db:
             reason = finalize_preview(
                 db,
-                claim=claim,
+                preview_id=claim.preview_id,
+                token=claim.token,
                 code=code,
                 payload=payload,
                 exit_confirmed=exited,
