@@ -732,6 +732,7 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
         ))
         db.commit()
     alternate = publish(fixture, *prepare(fixture))
+    contested, contested_guard = prepare(fixture)
     app.dependency_overrides[require_auth] = lambda: fixture.actor
     try:
         with TestClient(app) as client:
@@ -765,6 +766,7 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     def no_evaluation(*_args, **_kwargs):
         pytest.fail("Prepared reads cannot evaluate or traverse retained input files")
 
+    authenticate_files = execution.assert_retained_file_unchanged
     monkeypatch.setattr(execution, "evaluate", no_evaluation)
     monkeypatch.setattr(execution, "assert_retained_file_unchanged", no_evaluation)
 
@@ -815,22 +817,43 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     assert after_role.eligible_count == 0 and after_role.exclusions == {"blank": 1}
     assert read().rows[0].cells[0] == cell
     from itertools import count
-    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.exc import DBAPIError, IntegrityError
     from app.db.seeds.workspaces import COMPANY_HISTORY_ID
     from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
+    from app.services import completion_responses
     from tests.test_study_planning_commands import _transition
+
+    contested_files = tuple(fixture.root / item.storage_key for item in contested.file_proofs)
+    frozen_prepare = completion_responses.prepare_study
+    refusals = []
+
+    def publish_while_freezing(db, *args, **kwargs):
+        with retained_file_exclusion(fixture.root, contested_files):
+            with Session(fixture.engine) as other, other.begin():
+                other.execute(text("SET LOCAL lock_timeout = '250ms'"))
+                publication = execution.begin_retained_publication(
+                    other, fixture.actor, contested, storage_root=fixture.root
+                )
+                with pytest.raises(DBAPIError) as caught:
+                    execution.publish_retained_scalar(other, publication, contested_guard)
+                assert "from runs" in caught.value.statement.lower()
+                refusals.append(caught.value.orig.sqlstate)
+        return frozen_prepare(db, *args, **kwargs)
 
     app.dependency_overrides[require_auth] = lambda: fixture.actor
     try:
         with TestClient(app) as client:
             body = {"action": "complete", "conclusion": "All retained values are current."}
             etag = _etag(client, experiment_id)
+            monkeypatch.setattr(completion_responses, "prepare_study", publish_while_freezing)
             event.listen(fixture.engine, "before_cursor_execute", reject_observations)
             try:
                 completed = _transition(client, experiment_id, body, key="scalar-complete", etag=etag)
             finally:
                 event.remove(fixture.engine, "before_cursor_execute", reject_observations)
+                monkeypatch.setattr(completion_responses, "prepare_study", frozen_prepare)
             assert completed.status_code == 200, completed.text
+            assert refusals == ["55P03"]
             replay = _transition(client, experiment_id, body, key="scalar-complete", etag=etag)
             assert replay.json() == completed.json() and replay.headers["Command-Replayed"] == "true"
             snapshot_id = client.get(f"/api/experiments/{experiment_id}/completion-snapshots").json()["snapshots"][0]["id"]
@@ -908,6 +931,24 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
                 assert db.query(ExperimentCompletionScalarPin).count() == 1
             reopened = _transition(client, experiment_id, {"action": "reopen", "reason": "Continue"})
             assert reopened.status_code == 200, reopened.text
+            monkeypatch.setattr(execution, "assert_retained_file_unchanged", authenticate_files)
+            try:
+                republished = publish(fixture, contested, contested_guard)
+            finally:
+                monkeypatch.setattr(execution, "assert_retained_file_unchanged", no_evaluation)
+            with Session(fixture.engine) as db:
+                pointer = db.query(ExperimentResponseResult).filter_by(
+                    experiment_id=experiment_id).one()
+                pointer.analysis_run_id = republished.execution_id
+                pointer.analysis_result_id = republished.result_id
+                pointer.input_manifest_id = republished.manifest_id
+                db.commit()
+            moved = read().rows[0].cells[0]
+            assert moved.freshness == "current" and moved.scalar == cell.scalar
+            assert moved.analysis_run_id == republished.execution_id != published.execution_id
+            assert client.get(snapshot_path).json() == frozen
+            assert frozen["scalar_pins"]["pins"][0]["analysis_run_id"] == str(published.execution_id)
+            cell = moved
     finally:
         app.dependency_overrides.clear()
     with Session(fixture.engine) as db:
