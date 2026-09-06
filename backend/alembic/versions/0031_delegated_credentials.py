@@ -1,0 +1,201 @@
+"""Add hash-only delegated credentials, their scope rows, fixed-run grants and last use.
+
+Revision ID: delegated_tokens_20260906_01
+Revises: boards_20260906_01
+Create Date: 2026-09-06
+
+Four additive tables plus the new ``delegated_credential`` audit target type. Nothing
+existing is altered and no row is seeded; the only touched pre-existing object is the
+``audit_logs`` target-type check, replaced the way 0016/0023/0024 replace it.
+
+No column holds a secret. ``secret_hash`` is the SHA-256 digest presented credentials are
+looked up by and ``fingerprint`` is a non-invertible digest of that digest, safe to show
+and to name a credential in queued work. A fixed-run grant carries its runs through
+composite foreign keys, so the shared workspace is a database fact rather than an
+application check, and the grant can never widen to a run in another workspace. Last use
+lives in its own table because a request holds ``FOR SHARE`` on its credential row for
+the whole read, and writing to that row would need the same row's exclusive lock.
+"""
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy.dialects.postgresql import UUID
+
+revision = "delegated_tokens_20260906_01"
+down_revision = "boards_20260906_01"
+branch_labels = None
+depends_on = None
+
+_UUID = UUID(as_uuid=True)
+_TIME = sa.TIMESTAMP(timezone=True)
+
+PREVIOUS_TARGET_TYPES = (
+    "access_request",
+    "artifact",
+    "artifact_request",
+    "assay_result",
+    "board",
+    "curation_action",
+    "data_source",
+    "derived_metric",
+    "experiment",
+    "ingestion_job",
+    "measurement",
+    "metric",
+    "metric_mapping",
+    "metric_quality_rules",
+    "pilot_catalogue_plan",
+    "process_phase",
+    "response_job",
+    "retained_storage",
+    "run",
+    "run_event",
+    "sample",
+    "upload",
+    "user",
+)
+TARGET_TYPES = tuple(sorted(PREVIOUS_TARGET_TYPES + ("delegated_credential",)))
+
+SCOPES = (
+    "data:read",
+    "experiments:read",
+    "artifacts:read",
+    "artifacts:draft",
+    "templates:read",
+    "reports:read",
+)
+
+
+def _replace_audit_target_types(values: tuple[str, ...]) -> None:
+    members = ", ".join(f"('{value}'::character varying)::text" for value in values)
+    op.execute("ALTER TABLE audit_logs DROP CONSTRAINT audit_logs_target_type_check")
+    op.execute(
+        "ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check"
+        f" CHECK ((target_type)::text = ANY (ARRAY[{members}]))"
+    )
+
+
+def _vocabulary(column: str, values: tuple[str, ...]) -> str:
+    return "%s IN (%s)" % (column, ", ".join(f"'{value}'" for value in values))
+
+
+def _create_credentials() -> None:
+    op.create_table(
+        "delegated_credentials",
+        sa.Column("id", _UUID, primary_key=True, server_default=sa.text("uuid_generate_v4()")),
+        sa.Column(
+            "workspace_id",
+            _UUID,
+            sa.ForeignKey("workspaces.id", ondelete="RESTRICT"),
+            nullable=False,
+        ),
+        sa.Column(
+            "user_id",
+            _UUID,
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column("name", sa.String(120), nullable=False),
+        sa.Column("secret_hash", sa.String(64), nullable=False, unique=True),
+        sa.Column("fingerprint", sa.String(16), nullable=False),
+        sa.Column("role_ceiling", sa.String(50), nullable=False),
+        sa.Column("resource_mode", sa.String(16), nullable=False),
+        sa.Column("issued_at", _TIME, nullable=False, server_default=sa.text("CURRENT_TIMESTAMP")),
+        sa.Column("expires_at", _TIME, nullable=False),
+        sa.Column("revoked_at", _TIME, nullable=True),
+        sa.Column("revoked_reason", sa.String(40), nullable=True),
+        sa.UniqueConstraint("id", "workspace_id", name="uq_delegated_credentials_id_workspace"),
+        sa.CheckConstraint(
+            _vocabulary("resource_mode", ("workspace", "runs")),
+            name="chk_delegated_credentials_resource_mode",
+        ),
+        sa.CheckConstraint(
+            _vocabulary("role_ceiling", ("viewer", "technician", "scientist")),
+            name="chk_delegated_credentials_role_ceiling",
+        ),
+        sa.CheckConstraint(
+            "expires_at > issued_at", name="chk_delegated_credentials_expiry_after_issue"
+        ),
+        sa.CheckConstraint(
+            "(revoked_at IS NULL) = (revoked_reason IS NULL)",
+            name="chk_delegated_credentials_revocation_coherent",
+        ),
+    )
+    op.create_index(
+        "idx_delegated_credentials_user_workspace_live",
+        "delegated_credentials",
+        ["user_id", "workspace_id", "revoked_at"],
+    )
+
+
+def _create_scopes() -> None:
+    op.create_table(
+        "delegated_credential_scopes",
+        sa.Column(
+            "credential_id",
+            _UUID,
+            sa.ForeignKey("delegated_credentials.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        sa.Column("scope", sa.String(32), primary_key=True),
+        sa.CheckConstraint(
+            _vocabulary("scope", SCOPES), name="chk_delegated_credential_scopes_scope"
+        ),
+    )
+
+
+def _create_runs() -> None:
+    op.create_table(
+        "delegated_credential_runs",
+        sa.Column("credential_id", _UUID, primary_key=True),
+        sa.Column("run_id", _UUID, primary_key=True),
+        sa.Column("workspace_id", _UUID, nullable=False),
+        sa.ForeignKeyConstraint(
+            ["credential_id", "workspace_id"],
+            ["delegated_credentials.id", "delegated_credentials.workspace_id"],
+            name="delegated_credential_runs_credential_id_fkey",
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["run_id", "workspace_id"],
+            ["runs.id", "runs.workspace_id"],
+            name="delegated_credential_runs_run_id_fkey",
+            ondelete="CASCADE",
+        ),
+    )
+    op.create_index("idx_delegated_credential_runs_run", "delegated_credential_runs", ["run_id"])
+
+
+def _create_usage() -> None:
+    op.create_table(
+        "delegated_credential_usage",
+        sa.Column(
+            "credential_id",
+            _UUID,
+            sa.ForeignKey("delegated_credentials.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        sa.Column("last_used_at", _TIME, nullable=False),
+    )
+
+
+def upgrade() -> None:
+    """Create the delegated credential tables and admit their audit target type."""
+    _replace_audit_target_types(TARGET_TYPES)
+    _create_credentials()
+    _create_scopes()
+    _create_runs()
+    _create_usage()
+
+
+def downgrade() -> None:
+    """Drop the delegated credential tables; no pre-existing row references them."""
+    op.drop_table("delegated_credential_usage")
+    op.drop_index("idx_delegated_credential_runs_run", table_name="delegated_credential_runs")
+    op.drop_table("delegated_credential_runs")
+    op.drop_table("delegated_credential_scopes")
+    op.drop_index(
+        "idx_delegated_credentials_user_workspace_live", table_name="delegated_credentials"
+    )
+    op.drop_table("delegated_credentials")
+    _replace_audit_target_types(PREVIOUS_TARGET_TYPES)
