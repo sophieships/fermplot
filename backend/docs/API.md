@@ -653,6 +653,41 @@ original receipt without reading anything.
 Incomplete or undeclared bindings are
 `422 template_binding_incomplete` / `template_slot_unknown`, and a binding naming a
 hidden or absent object is a generic `404`.
+### Report publications
+
+`docs/contracts/report-publication.md` locks the frozen edition, its manifest, the
+publish command and the Reports reads. Every response is private/no-store, lists
+default to 25 and cap at 100 behind a stable scoped cursor, and a hidden, foreign or
+absent edition is a generic `404 {"code": "not_found"}`.
+
+`POST /api/boards/{board_id}/publish` (201) is a scientist command behind the
+default-off `reports` capability, and only a human's own session may run it: a service
+principal or any delegated credential is `403 human_publisher_required` whatever its
+role. It requires `Idempotency-Key` and `If-Match: "board:<board_id>:<revision>"`
+(`428 precondition_required` when absent, `412 precondition_failed` when it names
+another board). The body carries `title`, one to twenty-four item pins — stable
+`item_key`, exact `artifact_id`, `version_id`, `materialization_id`, optional caption,
+layout and, for a narrative, the reviewed `citations` — and `acknowledgements` in which
+`narrative`, `sources_and_quality`, `warnings` and `pins` are each `true`. Nothing is
+prepared or refreshed; the command pins what the publisher reviewed or refuses:
+`409 publication_pin_mismatch`, `publication_artifact_archived`,
+`publication_definition_not_current`, `publication_item_unsupported`,
+`publication_item_empty`, `publication_citation_unresolved`,
+`publication_items_incoherent`, `publication_inputs_changed` (a pinned run, study,
+response spec or the catalogue moved between review and the fence, with `reasons`),
+`413 publication_too_large` naming the exceeded budget (24 chart panels, 96,000
+retained points, 16 MiB of frozen payload). The response is a reference-only receipt
+with `Command-Receipt-ID`, `Location` and, on replay, `Command-Replayed: true`.
+
+`GET /api/report-publications` (`board_id`, `limit`, `cursor`) and
+`GET /api/report-publications/{publication_id}` are viewer reads. The detail returns the
+stored `PublicationManifest` exactly as frozen — ordered items with their payloads and
+digests, shared cohort/context/condition/spec/source evidence, counts, warnings,
+acknowledgements, authors, publisher and renderer profile — and carries an `ETag` of
+`"report_publication:<id>:1"`. Both reads report a separate `source_status`
+(`source_state` `current`/`newer`/`unavailable` with reasons, `definition_state` and
+`evidence_state` `current`/`newer`) from bounded current-identity lookups; it never
+redraws the edition.
 
 ### Prepared study exports
 

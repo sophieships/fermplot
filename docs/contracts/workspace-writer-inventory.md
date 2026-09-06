@@ -640,3 +640,21 @@ typed queries, and it creates no artifact, board, version, materialization or do
 One instantiation is one command transaction. A failure anywhere in it — a binding that
 resolves to nothing, a changed input vector, a refused citation set or an unstaged audit
 row — leaves no artifact, no board and no partial item set.
+### Report publication (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/report_publications.py` | Nothing directly; it parses the board precondition, refuses a non-human publisher and runs the command | The workspace comes from the resolved request context and is the only scope the command handler receives |
+| `app/services/report_publication.py` | `report_publications`, `report_publication_items`, `report_publication_citations`, plus the command receipt and audit rows `execute_command` owns | Every row carries the command's resolved `workspace_id`; every pinned artifact and materialization is resolved through a workspace-scoped query first, and every pin is a composite key that includes the workspace and the materialization's own version and artifact |
+
+A publication writes no artifact, version, materialization, dependency edge, run,
+study, response, execution, retained manifest or storage row, and it never bumps a
+`Run.data_revision`, an `Experiment.context_revision` or the catalogue epoch; it takes
+share locks on those rows and refuses when they moved. Its pins reference the artifact
+graph `ON DELETE RESTRICT`, so an edition keeps every materialization, version, input
+manifest and, through the artifact dependency edges, every run, acquisition, source and
+execution it froze. It introduces no storage key of its own: the retention chain is
+still edge → `data_sources`/`uploaded_files` row → path, and `retained_storage`'s
+guards are unchanged. Only a human session or the registered development identity can
+publish; the `report_publications` check constraint refuses a service principal's API
+key even if an application path ever reached the insert.
