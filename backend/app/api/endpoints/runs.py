@@ -33,7 +33,11 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, aggregate_order_by
 from sqlalchemy.orm import Session
 
-from app.services.scientific_catalog import read_catalog_epoch, scientific_catalog_fingerprint
+from app.services.scientific_catalog import (
+    read_catalog_epoch,
+    scientific_catalog_fingerprint,
+    scientific_metric_definitions,
+)
 from app.core.auth import workspace_enforcement_enabled
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.core.authorization import (
@@ -1529,7 +1533,7 @@ def compare_runs(
 
     transformation = performance_phase("python_transform")
     metric_categories = {
-        item["code"]: item["measurement_category"] for item in prepared.metric_definitions
+        item["code"]: item["measurement_category"] for item in scientific_metric_definitions(db)
     }
     warnings = [RunComparisonWarning(**vars(item)) for item in prepared.diagnostics]
     transformation.annotate(
@@ -1999,7 +2003,7 @@ def get_run_data(
                 start_hours=start_hours,
                 end_hours=end_hours,
             ),
-            metric_definitions=list(prepared.metric_definitions),
+            metric_definitions=scientific_metric_definitions(db),
             data_revision=run.data_revision,
             origin_ts_utc=run.origin_ts_utc,
             origin_kind=run.origin_kind,

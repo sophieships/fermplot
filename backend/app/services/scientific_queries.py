@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -425,13 +425,15 @@ def _refuse(refusals: list[QueryRefusal], *, status: int = 422) -> None:
         raise QueryRefused(refusals, status=status)
 
 
-def _assert_payload_fits(payload) -> None:
-    size = len(payload.model_dump_json().encode())
-    if size > PAYLOAD_BYTES:
+def _bounded_json_response(payload) -> Response:
+    """Serialize the result once, refuse above the byte ceiling, and send those bytes."""
+    body = payload.model_dump_json().encode()
+    if len(body) > PAYLOAD_BYTES:
         raise QueryRefused(
-            [QueryRefusal(limit="payload_bytes", requested=size, allowed=PAYLOAD_BYTES)],
+            [QueryRefusal(limit="payload_bytes", requested=len(body), allowed=PAYLOAD_BYTES)],
             status=413,
         )
+    return Response(content=body, media_type="application/json")
 
 
 def _query_series(prepared: PreparedSeriesRead) -> list[QuerySeries]:
@@ -459,7 +461,7 @@ def _query_series(prepared: PreparedSeriesRead) -> list[QuerySeries]:
     ]
 
 
-def run_series_query(db: Session, actor: Principal, query: SeriesQuery) -> SeriesQueryResult:
+def run_series_query(db: Session, actor: Principal, query: SeriesQuery) -> Response:
     """Extract a bounded series payload, or refuse the whole selection before extraction."""
     admission = admit_series(db, actor, query)
     _refuse(list(admission.refusals))
@@ -526,8 +528,7 @@ def run_series_query(db: Session, actor: Principal, query: SeriesQuery) -> Serie
             else None
         ),
     )
-    _assert_payload_fits(result)
-    return result
+    return _bounded_json_response(result)
 
 
 def _recompute_command(experiment_id: UUID, prepared: PreparedStudy) -> RecomputeCommand | None:
@@ -551,9 +552,7 @@ def _recompute_command(experiment_id: UUID, prepared: PreparedStudy) -> Recomput
     )
 
 
-def run_responses_query(
-    db: Session, actor: Principal, query: ResponsesQuery
-) -> ResponsesQueryResult:
+def run_responses_query(db: Session, actor: Principal, query: ResponsesQuery) -> Response:
     """Read retained scalar cells only; a miss reports its state and its recompute command."""
     refusals = _shape_refusals(query)
     _assert_visible_experiment(db, actor, query.experiment_id)
@@ -590,11 +589,10 @@ def run_responses_query(
         ],
         recompute=_recompute_command(query.experiment_id, prepared),
     )
-    _assert_payload_fits(result)
-    return result
+    return _bounded_json_response(result)
 
 
-def run_table_query(db: Session, actor: Principal, query: TableQuery) -> TableQueryResult:
+def run_table_query(db: Session, actor: Principal, query: TableQuery) -> Response:
     """Read one approved matrix page with its planned context columns."""
     refusals = _shape_refusals(query)
     _assert_visible_experiment(db, actor, query.experiment_id)
@@ -608,12 +606,15 @@ def run_table_query(db: Session, actor: Principal, query: TableQuery) -> TableQu
         matrix=prepared,
         recompute=_recompute_command(query.experiment_id, prepared),
     )
-    _assert_payload_fits(result)
-    return result
+    return _bounded_json_response(result)
 
 
-def run_query(db: Session, actor: Principal, query):
-    """Execute one typed query under the caller's bounded scientific snapshot."""
+def run_query(db: Session, actor: Principal, query) -> Response:
+    """Execute one typed query under the caller's bounded scientific snapshot.
+
+    The result is serialized once, against its own byte ceiling, and those exact bytes
+    are the response body.
+    """
     if isinstance(query, SeriesQuery):
         return run_series_query(db, actor, query)
     if isinstance(query, ResponsesQuery):

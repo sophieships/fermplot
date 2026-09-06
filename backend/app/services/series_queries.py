@@ -47,11 +47,7 @@ from app.services.retained_measurements import (
     select_retained_measurements,
 )
 from app.services.run_data_revisions import RunDataRevision
-from app.services.scientific_catalog import (
-    read_catalog_epoch,
-    scientific_catalog_fingerprint,
-    scientific_metric_definitions,
-)
+from app.services.scientific_catalog import read_catalog_epoch, scientific_catalog_fingerprint
 from app.services.scientific_eligibility import assay_ineligibility_reason
 
 logger = logging.getLogger(__name__)
@@ -180,7 +176,6 @@ class PreparedSeriesRead:
     catalogue_epoch: int
     input_revisions: tuple[RunDataRevision, ...]
     runs: tuple[PreparedRunContext, ...]
-    metric_definitions: tuple[dict, ...]
     series: tuple[PreparedSeries, ...]
     missing_series: tuple[PreparedMissingSeries, ...]
     metrics: tuple[PreparedSeriesMetric, ...]
@@ -823,7 +818,6 @@ def prepare_series(
             )
             for run_id in selection.run_ids
         ),
-        metric_definitions=tuple(scientific_metric_definitions(db)),
         series=tuple(series),
         missing_series=tuple(missing_series),
         metrics=tuple(
