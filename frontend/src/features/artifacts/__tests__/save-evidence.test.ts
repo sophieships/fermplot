@@ -10,7 +10,11 @@ const payload: SeriesPayload = SeriesPayloadSchema.parse(artifactFixture('timese
 
 function comparison(overrides: Partial<RunComparisonResponse> = {}): RunComparisonResponse {
   return {
-    request: { run_ids: payload.series.map((series) => series.run_id), alignment: 'relative' },
+    request: {
+      run_ids: payload.series.map((series) => series.run_id),
+      alignment: 'relative',
+      max_points_per_series: 250,
+    },
     runs: payload.series.map((series) => ({ id: series.run_id, name: series.run_id })),
     metrics: [],
     series: payload.series.map((series) => ({
@@ -45,6 +49,7 @@ describe('save evidence from Compare', () => {
       request: { alignment: 'relative', event_anchor: 'induction' },
       showInvalidated: false,
       units: 'strict',
+      eventBands: [],
       title: 'Compare: Synthetic artifact titer',
     });
     expect(refusals).toEqual([]);
@@ -69,6 +74,7 @@ describe('save evidence from Compare', () => {
       request: { alignment: 'relative' },
       showInvalidated: true,
       units: 'strict',
+      eventBands: [],
       title: 'Compare',
     });
     const built = buildArtifactSpec(draft);
@@ -83,6 +89,7 @@ describe('save evidence from Compare', () => {
       request: { alignment: 'relative' },
       showInvalidated: false,
       units: 'warn',
+      eventBands: [],
       title: 'Compare',
     });
     expect(refusals).toHaveLength(1);
@@ -105,10 +112,51 @@ describe('save evidence from Compare', () => {
       request: { alignment: 'relative' },
       showInvalidated: false,
       units: 'strict',
+      eventBands: [],
       title: 'Compare',
     });
     expect(refusals[0]).toContain('ph on run');
     expect(refusals[0]).toContain('no resolved metric identity');
+  });
+
+  it('carries the point budget and the event overlay the chart is drawn with', () => {
+    const { draft, refusals } = compareEvidenceDraft({
+      runIds: payload.series.map((series) => series.run_id),
+      comparison: comparison(),
+      request: { alignment: 'relative' },
+      showInvalidated: false,
+      units: 'strict',
+      eventBands: [{ label: 'Induction', from: 2, to: 4 }],
+      title: 'Compare',
+    });
+    expect(refusals).toEqual([]);
+    const built = buildArtifactSpec(draft);
+    if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
+    expect(built.spec.query.point_budget).toBe(250);
+    expect(built.spec.query.include_events).toBe(true);
+  });
+
+  it('refuses a display budget a saved selection cannot express', () => {
+    const { draft, refusals } = compareEvidenceDraft({
+      runIds: payload.series.map((series) => series.run_id),
+      comparison: comparison({
+        request: {
+          run_ids: payload.series.map((series) => series.run_id),
+          alignment: 'relative',
+          max_points_per_series: 8000,
+        },
+      } as Partial<RunComparisonResponse>),
+      request: { alignment: 'relative' },
+      showInvalidated: false,
+      units: 'strict',
+      eventBands: [],
+      title: 'Compare',
+    });
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toContain('at most 8000 points per series');
+    const built = buildArtifactSpec(draft);
+    if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
+    expect(built.spec.query.point_budget).toBe(1000);
   });
 });
 

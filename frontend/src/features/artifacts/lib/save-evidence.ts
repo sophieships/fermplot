@@ -1,6 +1,11 @@
+import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import {
+  SERIES_MAX_POINT_BUDGET,
+  SERIES_MIN_POINT_BUDGET,
+} from '@/lib/validation/scientific-queries.schema';
 import type { ArtifactDraft, ResponseTableDraft, TimeseriesDraft } from './artifact-drafts';
 import { emptyDraft } from './artifact-drafts';
 
@@ -17,6 +22,8 @@ export interface CompareSelection {
   request: { alignment: 'relative' | 'absolute'; event_anchor?: string | null };
   showInvalidated: boolean;
   units: 'strict' | 'warn';
+  /** The event spans Compare is drawing; an empty list means no overlay is on screen. */
+  eventBands: readonly MetricPanelEventBand[];
   title: string;
 }
 
@@ -50,8 +57,17 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
     );
   }
 
+  const empty = emptyDraft('timeseries:v1') as TimeseriesDraft;
+  const budget = comparison.request.max_points_per_series;
+  const expressible = budget >= SERIES_MIN_POINT_BUDGET && budget <= SERIES_MAX_POINT_BUDGET;
+  if (!expressible) {
+    refusals.push(
+      `Compare is drawing at most ${budget} points per series. A saved selection accepts ${SERIES_MIN_POINT_BUDGET} to ${SERIES_MAX_POINT_BUDGET}, so the artifact is saved with ${empty.pointBudget}.`
+    );
+  }
+
   const draft: TimeseriesDraft = {
-    ...(emptyDraft('timeseries:v1') as TimeseriesDraft),
+    ...empty,
     title: selection.title,
     runIds: [...selection.runIds].join('\n'),
     metricIds: metricIds.join('\n'),
@@ -59,6 +75,8 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
     alignment: selection.request.alignment,
     eventAnchor: selection.request.event_anchor ?? '',
     quality: [...quality],
+    pointBudget: expressible ? String(budget) : empty.pointBudget,
+    includeEvents: selection.eventBands.length > 0,
   };
   return { draft, refusals };
 }

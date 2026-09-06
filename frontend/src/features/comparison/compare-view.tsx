@@ -220,6 +220,7 @@ export default function CompareView() {
                   },
                   showInvalidated,
                   units,
+                  eventBands,
                   title: `Compare: ${plottedMetrics.map((metric) => metric.name).join(', ')}`,
                 })
               : null
