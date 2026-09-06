@@ -393,3 +393,52 @@ def test_prepared_selections_and_revision_wire_types_are_closed_and_bounded():
         PreparedRun(id=uuid4(), name="Run", data_revision=9007199254740993, archived=False,
                     membership="home", reference_label=None, reference_removed_at=None,
                     unit=None, cells=[])
+
+
+def test_discovery_selection_is_closed_bounded_and_preserves_explicit_order():
+    from app.schemas.response_input_discovery import DiscoverySelection
+
+    identities = [uuid4(), uuid4()]
+    assert DiscoverySelection(ids=identities).ids == identities
+    assert DiscoverySelection().limit == 50
+    assert DiscoverySelection(limit=200).limit == 200
+    for payload in ({"ids": []}, {"ids": identities, "offset": 1},
+                    {"ids": [identities[0]] * 2}, {"ids": [uuid4() for _ in range(201)]},
+                    {"limit": True}, {"limit": 201}, {"unexpected": "input"}):
+        with pytest.raises(ValidationError):
+            DiscoverySelection(**payload)
+
+
+def test_discovery_models_preserve_recorded_absence_without_eligibility_inference():
+    from app.schemas.response_input_discovery import ResponseAcquisition, ResponseEvent, ResponsePhase
+
+    acquisition = ResponseAcquisition(
+        id=uuid4(), run_id=uuid4(), source_kind="timeseries", identity_status="recorded",
+        native_origin={"schema_version": 1, "kind": "absolute_utc"},
+        instrument_label=None, channel_label="Original channel", technical_replicate_label=None,
+    )
+    assert acquisition.model_dump()["native_origin"] == {"schema_version": 1, "kind": "absolute_utc"}
+    with pytest.raises(ValidationError):
+        ResponseAcquisition(**{**acquisition.model_dump(), "eligible": True})
+    event = ResponseEvent(id=uuid4(), event_type="feed", event_ts_utc=None, time_source="manual")
+    phase = ResponsePhase(id=uuid4(), phase_type="feed", start_event_id=event.id,
+                          end_event_id=None, start_ts_utc=None, end_ts_utc=None,
+                          start_time_hours=None, end_time_hours=None)
+    assert phase.start_event_id == event.id and phase.start_time_hours is None
+    assert phase.end_ts_utc is None and event.event_ts_utc is None
+    with pytest.raises(ValidationError):
+        ResponsePhase(**{**phase.model_dump(), "start_time_hours": float("inf")})
+
+
+def test_discovery_selected_metric_namespace_preserves_the_selected_metric_code():
+    from fastapi.routing import APIRoute
+    from starlette.routing import Match
+    from app.main import app
+
+    def route_for(path):
+        scope = {"type": "http", "path": path, "method": "GET", "root_path": ""}
+        return next(route for route in app.routes
+                    if isinstance(route, APIRoute) and route.matches(scope)[0] == Match.FULL)
+
+    assert route_for("/api/metric-types/selected").operation_id == "get_selected_metric_types"
+    assert route_for("/api/metrics/selected").path == "/api/metrics/{code}"

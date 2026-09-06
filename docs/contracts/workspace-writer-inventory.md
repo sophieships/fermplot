@@ -450,3 +450,13 @@ Experiment, home Runs, explicit labeled references, response definitions/current
 pointers, compact retained evidence and jobs to the selected workspace. Hidden or mixed
 selection is a generic 404. No observation read, retained-file access, evaluator,
 implicit job or audit write occurs on this path.
+
+## Response-input discovery read amendment (2026-09-05)
+
+`endpoints.response_input_discovery` and `services.response_input_discovery` add no
+writer. Study/run/acquisition metadata is selected through the resolved workspace,
+current home or explicitly selected current labeled reference, and per-run event/
+phase ancestry. The selected metric UUID resolver reads global catalogue metadata.
+Every new route is classified in the route and read-scope inventories. These reads
+never calculate run durations, query observations, load metadata blobs, enqueue work,
+write receipts/audits, or activate the responses capability.

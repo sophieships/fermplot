@@ -161,3 +161,41 @@ selected database payloads have a 5 MiB budget; excess returns
 `413 prepared_payload_too_large`. Existing scientific read statement, lock and total
 transaction deadlines also bound the counts and queries. Summary, completion pins
 and scalar exports are separate consumers, not implemented by this amendment.
+
+## Response-input metadata discovery amendment (2026-09-05)
+
+Response authoring discovers recorded metadata through viewer-scoped
+`GET /experiments/{experiment_id}/response-input-runs` and its
+`/{run_id}/acquisitions`, `/{run_id}/events` and `/{run_id}/phases` children (all under
+`/api`). The run page defaults to current non-archived home members;
+`include_references=true` explicitly adds current labeled references and
+`include_archived=true` includes archived members with their actual status. Child
+pages require current home membership unless `as_reference=true` explicitly selects
+current reference membership. Removed references and moved-away unreferenced runs
+are generic 404s. A reference never borrows the home study's conditions.
+
+Each page has `total` for the complete filtered scope, `limit` default 50/max 200,
+`offset` and `selection_mode`. Optional unique `ids` (1–200) returns the complete
+selected set in supplied order, requires offset zero, and refuses missing/mixed
+identities with generic 404; `total` still describes the complete filtered scope.
+Run labels sort by name/UUID. Acquisitions/phases sort by UUID; events by timestamp
+nulls last then UUID. Filters are bounded literal run-name/acquisition-label search,
+source kind only for acquisitions, and exact event/phase type for temporal records.
+Every detached page includes the study record/context revisions and child pages
+include the actual run data revision and home/reference identity.
+
+Acquisition rows are recorded identities, not a claim of metric, quality, unit or
+scientific eligibility. Known native-origin fields and declared instrument/channel/
+technical-replicate labels are projected directly; event instants may be absent and
+phase bounds may be open or event-anchored. No chart points, observations, calculated
+run durations, metadata/description blobs, event resolution, file walks, evaluator
+or implicit computation are used. Queries check the aggregate selected metadata size
+against 256 KiB before row hydration, and complete serialization respects the same
+ceiling (`413 response_input_metadata_too_large`). Existing scientific snapshot
+statement/lock/transaction deadlines apply; successful and refused reads are no-store.
+
+`GET /api/metric-types/selected` resolves 1–12 unique ordered global metric UUIDs for
+an authenticated caller. It returns all selected compact labels, actual active/review
+flags and catalogue epoch, or a `404 metric_not_found`. Activity/review browse filters
+never erase a saved selected identity, and `is_reviewed` grants no pilot-plan approval.
+The existing `/metrics/{code}` route still accepts the literal metric code `selected`.

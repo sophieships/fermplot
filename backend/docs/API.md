@@ -318,3 +318,26 @@ runs, UUID pages remain readable with explicit incomplete/over-capacity flags;
 complete cohort operations and value sorting return `409 prepared_cohort_over_capacity`.
 Payloads above 5 MiB return `413 prepared_payload_too_large`; snapshot budget exhaustion
 returns `503 scientific_read_unavailable`.
+
+### Response input choices
+
+`GET /api/experiments/{experiment_id}/response-input-runs` lists current home metadata;
+`include_references=true` adds current labeled references, and `include_archived=true`
+shows archived state. Its `/{run_id}/acquisitions`, `/events`, and `/phases` child routes
+return recorded metadata only. Reference children require `as_reference=true`.
+Acquisitions optionally filter `source_kind=timeseries|assay` and declared-label
+`search`; run `search` matches names. Temporal pages optionally filter exact
+`event_type` or `phase_type`. These choices do not assert scientific eligibility.
+
+All four routes use `limit=50` (max 200), `offset=0`, and optional repeated `ids` (max
+200). Explicit IDs require offset zero and resolve in supplied order or fail as a
+whole. `total` counts the complete filtered scope even during explicit resolution;
+`selection_mode` distinguishes a page from an explicit selection. The closed page
+schemas include consumed study/run revisions. Metadata bytes are checked before
+hydration against a 256 KiB ceiling; excessive payloads return
+`413 response_input_metadata_too_large`. All success/error responses are private/no-store.
+
+`GET /api/metric-types/selected?ids=<uuid>` resolves up to 12 ordered saved metric UUIDs,
+including inactive or unreviewed labels, and returns catalogue epoch. Unknown IDs
+return `404 metric_not_found`; duplicates or excessive IDs return 422. This does not
+claim pilot approval and preserves the existing `/api/metrics/{code}` route.

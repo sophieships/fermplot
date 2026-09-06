@@ -1084,3 +1084,169 @@ def test_matrix_snapshot_keeps_context_and_run_revisions_coherent_during_a_concu
     assert int(after["rows"][0]["data_revision"]) == int(before["rows"][0]["data_revision"]) + 1
     assert int(after["record_revision"]) == int(before["record_revision"]) + 1
     assert int(after["context_revision"]) == int(before["context_revision"]) + 1
+
+
+def test_response_discovery_scopes_current_members_references_and_selected_ids(responses):
+    from app.models.domain import Acquisition
+
+    client, engine, _, _ = responses
+    experiment_id, run_ids, reference_id = _experiment_with_runs(client, engine, runs=3)
+    with Session(engine) as db:
+        acquisitions = [Acquisition(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, run_id=run_id,
+                                    source_kind=kind, identity_status="recorded",
+                                    native_origin={"schema_version": 1, "kind": "absolute_utc"})
+                        for run_id, kind in [(run_ids[0], "timeseries"), (run_ids[1], "timeseries"),
+                                             (reference_id, "timeseries"), (run_ids[0], "assay")]]
+        db.add_all(acquisitions)
+        db.commit()
+        acquisition_ids = [row.id for row in acquisitions]
+    base = f"/api/experiments/{experiment_id}/response-input-runs"
+    first = client.get(base, params={"limit": 1})
+    assert first.status_code == 200, first.text
+    assert first.headers["Cache-Control"] == "private, no-store"
+    assert first.json()["total"] == 3 and len(first.json()["runs"]) == 1
+    selected = client.get(base, params=[("ids", str(run_ids[2])), ("ids", str(run_ids[0]))])
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["total"] == 3
+    assert selected.json()["selection_mode"] == "explicit" and selected.json()["limit"] == 2
+    assert [row["id"] for row in selected.json()["runs"]] == list(map(str, (run_ids[2], run_ids[0])))
+    added = client.post(f"/api/experiments/{experiment_id}/reference-runs",
+                        json={"run_id": str(reference_id), "label": "Reference probe", "position": 1},
+                        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)})
+    assert added.status_code == 200, added.text
+    assert client.get(base).json()["total"] == 3
+    combined = client.get(base, params={"include_references": True}).json()
+    assert combined["total"] == 4
+    reference = next(row for row in combined["runs"] if row["id"] == str(reference_id))
+    assert reference["membership"] == "reference" and reference["reference_label"] == "Reference probe"
+    assert reference["reference_id"] is not None
+    reference_path = f"{base}/{reference_id}/acquisitions"
+    assert client.get(reference_path).status_code == 404
+    explicit_reference = client.get(reference_path, params={"as_reference": True})
+    assert explicit_reference.status_code == 200, explicit_reference.text
+    assert explicit_reference.json()["context"]["run"] == reference
+    acquisition_path = f"{base}/{run_ids[0]}/acquisitions"
+    assert client.get(acquisition_path).json()["total"] == 2
+    assert client.get(acquisition_path, params={"source_kind": "timeseries"}).json()["total"] == 1
+    for params in ({"ids": str(acquisition_ids[1])}, {"as_reference": True},
+                   {"ids": str(acquisition_ids[3]), "source_kind": "timeseries"}):
+        hidden = client.get(acquisition_path, params=params)
+        assert hidden.status_code == 404 and hidden.json()["detail"] == {"code": "not_found"}
+        assert hidden.headers["Cache-Control"] == "private, no-store"
+    with Session(engine) as db:
+        db.get(Run, reference_id).status = "archived"
+        db.commit()
+    assert client.get(base, params={"include_references": True}).json()["total"] == 3
+    assert client.get(base, params={"include_references": True, "include_archived": True}).json()["total"] == 4
+    assert client.get(reference_path, params={"as_reference": True}).json()["context"]["run"]["status"] == "archived"
+    removed = client.post(f"/api/experiments/{experiment_id}/reference-runs/{reference_id}/remove",
+                          headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)})
+    assert removed.status_code == 200, removed.text
+    assert client.get(reference_path, params={"as_reference": True}).status_code == 404
+
+
+def test_response_discovery_metadata_pages_omit_large_blobs_and_refuse_bytes_before_hydration(
+    responses, monkeypatch,
+):
+    from sqlalchemy import event
+    from app.api.endpoints import runs
+    from app.db import database
+    from app.models.domain import Acquisition, ProcessPhase, RunEvent
+    from app.services import scientific_methods
+
+    client, engine, _, _ = responses
+    experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=1)
+    run_id = run_ids[0]
+    with Session(engine) as db:
+        acquisitions = [Acquisition(
+            id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, run_id=run_id,
+            source_kind="timeseries", identity_status="recorded",
+            native_origin={"schema_version": 1, "kind": "absolute_utc",
+                           "unused": "x" * 300000 if index == 0 else "small"},
+            instrument_label="🧪" * 255, channel_label="🧪" * 255,
+            technical_replicate_label="🧪" * 255,
+        ) for index in range(100)]
+        events = [RunEvent(id=uuid4(), run_id=run_id, event_type="feed", event_ts_utc=None,
+                           time_source="manual", description="x" * 300000 if index == 0 else None)
+                  for index in range(53)]
+        phases = [ProcessPhase(id=uuid4(), run_id=run_id, phase_type="feed",
+                               start_time_hours=float(index),
+                               description="x" * 300000 if index == 0 else None)
+                  for index in range(53)]
+        db.add_all([*acquisitions, *events, *phases])
+        db.commit()
+        acquisition_ids = sorted(row.id for row in acquisitions)
+        event_ids = sorted(row.id for row in events)
+        phase_ids = sorted(row.id for row in phases)
+    queries = []
+
+    def no_science(*_args, **_kwargs):
+        pytest.fail("Discovery must not compute science or run durations")
+
+    def record(_conn, _cursor, statement, *_args):
+        lowered = statement.lower()
+        assert not any(f"from {table}" in lowered or f"join {table}" in lowered
+                       for table in ("measurements", "measurements_raw", "measurements_normalized",
+                                     "assay_results", "analysis_results", "scientific_input_manifests"))
+        queries.append(lowered)
+
+    monkeypatch.setattr(scientific_methods, "evaluate", no_science)
+    monkeypatch.setattr(runs, "_measured_durations", no_science)
+    base = f"/api/experiments/{experiment_id}/response-input-runs/{run_id}"
+    event.listen(database.engine, "before_cursor_execute", record)
+    try:
+        for family, key, expected_ids in (("events", "events", event_ids), ("phases", "phases", phase_ids)):
+            first = client.get(f"{base}/{family}")
+            assert first.status_code == 200, first.text
+            assert first.json()["total"] == 53 and len(first.json()[key]) == 50
+            second = client.get(f"{base}/{family}", params={"offset": 50}).json()
+            assert len(second[key]) == 3 and second["total"] == 53
+            selected = client.get(f"{base}/{family}", params=[("ids", str(expected_ids[-1])),
+                                                             ("ids", str(expected_ids[0]))]).json()
+            assert [row["id"] for row in selected[key]] == list(map(str, (expected_ids[-1], expected_ids[0])))
+            assert all("description" not in row and "metadata" not in row for row in first.json()[key])
+        acquisitions = client.get(f"{base}/acquisitions")
+        assert acquisitions.status_code == 200, acquisitions.text
+        assert acquisitions.json()["total"] == 100 and len(acquisitions.json()["acquisitions"]) == 50
+        assert acquisitions.json()["acquisitions"][0]["native_origin"] == {"schema_version": 1, "kind": "absolute_utc"}
+        assert "eligible" not in acquisitions.json()["acquisitions"][0]
+        queries.clear()
+        excessive = client.get(f"{base}/acquisitions", params={"limit": 200})
+        assert excessive.status_code == 413, excessive.text
+        assert excessive.json()["detail"]["code"] == "response_input_metadata_too_large"
+        assert not any(query.startswith("select acquisitions.id,") for query in queries)
+        resolved = client.get(f"{base}/acquisitions", params={"ids": str(acquisition_ids[-1])})
+        assert resolved.status_code == 200, resolved.text
+        assert resolved.json()["acquisitions"][0]["id"] == str(acquisition_ids[-1])
+        for params in ({"limit": 201}, {"offset": 1, "ids": str(acquisition_ids[0])},
+                       [("ids", str(acquisition_ids[0]))] * 2):
+            invalid = client.get(f"{base}/acquisitions", params=params)
+            assert invalid.status_code == 422
+            assert invalid.headers["Cache-Control"] == "private, no-store"
+    finally:
+        event.remove(database.engine, "before_cursor_execute", record)
+
+
+def test_selected_metric_uuid_discovery_keeps_inactive_unreviewed_labels_and_old_code_route(responses):
+    client, engine, _, catalogue = responses
+    with Session(engine) as db:
+        current = db.get(MeasurementType, catalogue["metric_id"])
+        current.is_active = False
+        current.is_reviewed = False
+        selected = MeasurementType(id=uuid4(), code="selected", name="Selected is still a valid code",
+                                   data_type="numeric", is_active=True, is_reviewed=True)
+        db.add(selected)
+        db.commit()
+        selected_id = selected.id
+    response = client.get("/api/metric-types/selected", params=[("ids", str(selected_id)),
+                                                              ("ids", str(catalogue["metric_id"]))])
+    assert response.status_code == 200, response.text
+    assert response.headers["Cache-Control"] == "private, no-store"
+    payload = response.json()
+    assert [row["id"] for row in payload["metrics"]] == list(map(str, (selected_id, catalogue["metric_id"])))
+    assert not payload["metrics"][1]["is_active"] and not payload["metrics"][1]["is_reviewed"]
+    assert isinstance(payload["catalogue_epoch"], str)
+    assert client.get("/api/metrics/selected").json()["id"] == str(selected_id)
+    assert client.get("/api/metric-types/selected", params={"ids": str(uuid4())}).status_code == 404
+    for params in ([("ids", str(selected_id))] * 2, [("ids", str(selected_id))] * 13):
+        assert client.get("/api/metric-types/selected", params=params).status_code == 422
