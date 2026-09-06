@@ -35,8 +35,9 @@ Parent chains are relational, not advisory.
   manifest.
 
 Immutability is enforced at the database boundary, not only in the service. Triggers
-refuse every `UPDATE` and `DELETE` on `artifact_versions`, `artifact_input_manifests`,
-`artifact_dependencies` and `artifact_materializations`. An artifact identity cannot be
+refuse every `UPDATE`, `DELETE` and `TRUNCATE` on `artifact_versions`,
+`artifact_input_manifests`, `artifact_dependencies` and `artifact_materializations`, the
+way the retained scientific tables are guarded, so no statement can empty saved evidence. An artifact identity cannot be
 deleted at all; it is archived, and once archived its state, heads, title and version
 count are frozen. Every artifact update must advance `record_revision`, which is the
 `If-Match` ETag.

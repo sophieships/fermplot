@@ -456,3 +456,26 @@ def test_direct_sql_refuses_mutating_or_deleting_frozen_evidence(upgraded):
             text("SELECT payload_hash FROM artifact_materializations WHERE id = :id"),
             {"id": graph.materialization_id},
         ).scalar_one() == DIGEST
+
+
+def test_direct_sql_refuses_truncating_the_immutable_artifact_tables(upgraded):
+    target, engine = upgraded
+    head = _alembic(target, "upgrade", "head")
+    assert head.returncode == 0, head.stderr
+    with engine.begin() as connection:
+        graph = _write_graph(connection, _seed_domain(connection))
+
+    for table in (
+        "artifact_versions",
+        "artifact_input_manifests",
+        "artifact_dependencies",
+        "artifact_materializations",
+    ):
+        state, _ = _refused(engine, f"TRUNCATE TABLE {table} CASCADE")
+        assert state == "23514", table
+
+    with engine.begin() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM artifact_materializations WHERE id = :id"),
+            {"id": graph.materialization_id},
+        ).scalar_one() == 1

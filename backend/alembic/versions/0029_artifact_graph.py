@@ -131,6 +131,8 @@ BEGIN
 END $$;
 CREATE TRIGGER trg_{table}_immutable BEFORE UPDATE OR DELETE
 ON {table} FOR EACH ROW EXECUTE FUNCTION {function}();
+CREATE TRIGGER trg_{table}_no_truncate BEFORE TRUNCATE
+ON {table} FOR EACH STATEMENT EXECUTE FUNCTION {function}();
 """
 
 
@@ -829,6 +831,13 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Drop the artifact graph; no other table stores an artifact identity."""
+    for table in (
+        "artifact_dependencies",
+        "artifact_materializations",
+        "artifact_input_manifests",
+        "artifact_versions",
+    ):
+        op.execute(f"DROP TRIGGER trg_{table}_no_truncate ON {table}")
     for trigger, table, function in (
         (
             "trg_artifact_materialization_attempts_guard",
