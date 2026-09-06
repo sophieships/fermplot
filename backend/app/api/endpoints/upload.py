@@ -5,6 +5,7 @@ import logging
 import shutil
 import tempfile
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone as tz
 from pathlib import Path
 from typing import BinaryIO, Literal
@@ -15,6 +16,7 @@ from fastapi import (
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
     Request,
     Response,
@@ -24,14 +26,16 @@ from fastapi import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
     active_workspace,
+    get_authorization_context,
     require_workspace_technician,
     workspace_not_found,
 )
+from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key
 from app.core.csv_processor import CSVProcessor
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.source_interpretation import (
@@ -46,11 +50,13 @@ from app.models.domain import (
     AuditAction,
     DataSource,
     IngestionJob,
+    IngestionUploadDestination,
     Run,
     TargetType,
     UploadedFile,
 )
 from app.schemas.auth import Principal
+from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
 from app.schemas.bioprocess import (
     AmbiguousResolution,
     FileUploadAcceptedResponse,
@@ -64,6 +70,25 @@ from app.services.audit import (
     warn_if_audit_not_staged,
 )
 from app.services.audit_context import AuditContext
+from app.services.command_receipts import (
+    CommandBusyError,
+    CommandRequest,
+    CommandResult,
+    ExperimentResultReference,
+    IdempotencyKeyMismatchError,
+    PreconditionFailedError,
+    PreconditionRequiredError,
+    execute_command,
+)
+from app.services.initiating_authority import initiating_authority_fields
+from app.services.retained_storage import (
+    RetainedStorageError,
+    reserve_retained_upload,
+    finish_retained_upload,
+    abandon_retained_upload,
+    retained_file_exclusion,
+)
+from app.services.upload_destination import check_destination_visibility, lock_destination
 from app.services.upload_storage import (
     build_durable_upload_path,
     resolve_upload_path as resolve_stored_upload_path,
@@ -154,8 +179,12 @@ class _HashingWriter:
     def __init__(self, destination: BinaryIO, hasher: "hashlib._Hash"):
         self._destination = destination
         self._hasher = hasher
+        self._written = 0
 
     def write(self, chunk: bytes) -> int:
+        self._written += len(chunk)
+        if self._written > MAX_FILE_SIZE:
+            raise HTTPException(413, detail={"code": "upload_too_large"})
         self._hasher.update(chunk)
         return self._destination.write(chunk)
 
@@ -445,9 +474,7 @@ def _accepted_upload_response(
         status=str(getattr(job, "status")),
         job_id=str(getattr(job, "id")),
         is_duplicate=is_duplicate,
-        interpretation=SourceInterpretationResponse(
-            **stored_interpretation(data_source).as_dict()
-        ),
+        interpretation=SourceInterpretationResponse(**stored_interpretation(data_source).as_dict()),
     )
 
 
@@ -554,9 +581,7 @@ def _build_upload_response(
         warnings=warnings,
         job_id=job_id,
         is_duplicate=is_duplicate,
-        interpretation=SourceInterpretationResponse(
-            **stored_interpretation(data_source).as_dict()
-        ),
+        interpretation=SourceInterpretationResponse(**stored_interpretation(data_source).as_dict()),
     )
 
 
@@ -586,11 +611,234 @@ def get_upload_limits(
     )
 
 
+def _parse_upload_destination(destination: str | None = Form(None)) -> UploadDestination | None:
+    if destination is None:
+        return None
+    if len(destination.encode("utf-8")) > 4096:
+        raise HTTPException(413, detail={"code": "upload_destination_too_large"})
+    try:
+        return UploadDestination.model_validate_json(destination)
+    except ValidationError as exc:
+        raise HTTPException(422, detail={"code": "invalid_upload_destination"}) from exc
+
+
+def _check_upload_destination_visibility(
+    destination: UploadDestination | None = Depends(_parse_upload_destination),
+    actor: Principal = Depends(get_authorization_context),
+    db: Session = Depends(get_db),
+) -> None:
+    if destination is not None:
+        check_destination_visibility(db, active_workspace(actor).id, destination)
+
+
+def _queue_destination_upload(
+    *,
+    request: Request,
+    response: Response,
+    db: Session,
+    actor: Principal,
+    destination: UploadDestination,
+    idempotency_key: str | None,
+    if_match: str | None,
+    safe_name: str,
+    checksum: str,
+    interpretation: SourceInterpretation,
+    file_kind: str,
+    temp_file_path: Path,
+    created_paths: list[Path],
+) -> tuple[UploadDestinationAccepted, Path | None]:
+    stored_path: Path | None = None
+    committed = False
+    workspace_id = active_workspace(actor).id
+    command = CommandRequest(
+        operation="experiments.upload_destination",
+        idempotency_key=require_idempotency_key(idempotency_key),
+        path={"destination": destination.model_dump(mode="json")},
+        body={
+            "checksum": checksum,
+            "filename": safe_name,
+            "interpretation": interpretation.as_dict(),
+            "file_kind": file_kind,
+        },
+        precondition=if_match,
+    )
+
+    def handler(context):
+        nonlocal stored_path
+        experiment = lock_destination(
+            db,
+            workspace_id=workspace_id,
+            destination=destination,
+            precondition=if_match,
+        )
+        uploaded = UploadedFile(
+            workspace_id=workspace_id,
+            filename=safe_name,
+            file_size=temp_file_path.stat().st_size,
+            status="processing",
+            upload_metadata={
+                "file_kind": file_kind,
+                "timezone": interpretation.timezone,
+                "interpretation": interpretation.as_dict(),
+            },
+        )
+        db.add(uploaded)
+        db.flush()
+        run, source = _create_run_and_datasource(
+            db,
+            safe_name=safe_name,
+            interpretation=interpretation,
+            uploaded_file=uploaded,
+            checksum=checksum,
+            workspace_id=workspace_id,
+            source_kind=file_kind,
+        )
+        stored_path = _build_durable_upload_path(str(source.id), safe_name)
+        created_paths.append(stored_path)
+        shutil.move(str(temp_file_path), str(stored_path))
+        uploaded.file_path = f"{source.id}/{safe_name}"
+        intent_id = uuid.uuid4()
+        enqueue = enqueue_assay_ingestion_job if file_kind == "assay" else enqueue_ingestion_job
+        job = enqueue(
+            db,
+            file_path=str(stored_path),
+            data_source_id=str(source.id),
+            run_id=str(run.id),
+            timezone_name=interpretation.timezone,
+            actor=context.audit.actor_name,
+            workspace_id=workspace_id,
+            destination_intent_id=intent_id,
+        )
+        db.add(
+            IngestionUploadDestination(
+                id=intent_id,
+                workspace_id=workspace_id,
+                job_id=job.id,
+                data_source_id=source.id,
+                run_id=run.id,
+                experiment_id=experiment.id,
+                unit_id=destination.unit_id,
+                receipt_id=context.receipt_id,
+                expected_record_revision=experiment.record_revision,
+                **initiating_authority_fields(actor),
+            )
+        )
+        for target_type, target_id, after in (
+            (TargetType.RUN, run.id, {"name": run.name, "status": run.status}),
+            (
+                TargetType.UPLOAD,
+                uploaded.id,
+                {
+                    "filename": safe_name,
+                    "run_id": str(run.id),
+                    "data_source_id": str(source.id),
+                    "job_id": str(job.id),
+                },
+            ),
+        ):
+            log_event(
+                db,
+                ctx=context.audit,
+                action=AuditAction.CREATE,
+                target_type=target_type,
+                target_id=str(target_id),
+                after=after,
+                workspace_id=workspace_id,
+                strict=True,
+            )
+        return CommandResult(
+            202,
+            "ingestion_job",
+            job.id,
+            experiment.record_revision,
+            experiment.context_revision,
+            experiment.id,
+            (
+                ExperimentResultReference(
+                    experiment.id,
+                    experiment.record_revision,
+                    experiment.context_revision,
+                ),
+            ),
+        )
+
+    try:
+        outcome = execute_command(
+            db,
+            actor=actor,
+            audit=AuditContext.from_request(request, actor),
+            minimum_role="technician",
+            capability="planning",
+            request=command,
+            handler=handler,
+            check_visibility=lambda: check_destination_visibility(db, workspace_id, destination),
+        )
+        committed = not outcome.replayed
+        receipt = outcome.receipt
+        response.status_code = receipt.status_code
+        response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+        response.headers["Command-Receipt-ID"] = str(receipt.id)
+        if outcome.replayed:
+            response.headers["Command-Replayed"] = "true"
+        payload = UploadDestinationAccepted(
+            receipt_id=receipt.id,
+            job_id=receipt.result_id,
+            destination=destination,
+            expected_record_revision=str(receipt.result_record_revision),
+            expected_context_revision=str(receipt.result_context_revision),
+        )
+        return payload, stored_path
+    except CommandBusyError as exc:
+        raise HTTPException(
+            409, detail={"code": "command_busy"}, headers={"Retry-After": "1"}
+        ) from exc
+    except IdempotencyKeyMismatchError as exc:
+        raise HTTPException(409, detail={"code": "idempotency_key_mismatch"}) from exc
+    except PreconditionRequiredError as exc:
+        raise HTTPException(428, detail={"code": "precondition_required"}) from exc
+    except PreconditionFailedError as exc:
+        raise HTTPException(
+            412,
+            detail={
+                "code": "precondition_failed",
+                "current_record_revision": str(exc.current_record_revision),
+                "etag": exc.etag,
+            },
+        ) from exc
+    finally:
+        if not committed:
+            _cleanup_upload_file(stored_path)
+
+
+@contextmanager
+def _upload_file_exclusion():
+    try:
+        with retained_file_exclusion(UPLOAD_STORAGE_DIR):
+            yield
+    except RetainedStorageError as exc:
+        raise HTTPException(409, detail={"code": exc.code}) from exc
+
+
+def _finish_upload_accounting(db: Session, reservation_id: uuid.UUID | None, path: Path) -> None:
+    try:
+        finish_retained_upload(
+            db.get_bind(),
+            reservation_id,
+            retained_paths=(path,),
+            storage_root=UPLOAD_STORAGE_DIR,
+        )
+    except Exception:
+        logger.warning("Committed upload reservation %s requires reconciliation", reservation_id)
+
+
 @router.post(
     "/upload",
-    response_model=FileUploadAcceptedResponse | FileUploadResponse,
+    response_model=UploadDestinationAccepted | FileUploadAcceptedResponse | FileUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(require_workspace_technician)],
+    dependencies=[
+        Depends(_check_upload_destination_visibility),
+        Depends(require_workspace_technician),
+    ],
 )
 @limiter.limit(UPLOAD_LIMIT)
 def upload_file(
@@ -601,6 +849,9 @@ def upload_file(
     force_reprocess: bool = Form(False),
     timezone: str | None = Form(None),
     file_kind: Literal["timeseries", "assay"] = Form("timeseries"),
+    destination: UploadDestination | None = Depends(_parse_upload_destination),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
@@ -610,6 +861,10 @@ def upload_file(
     omitted. ``file_kind`` selects the parser: ``timeseries`` (default) or ``assay``.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     """
+    if destination is not None and (run_id is not None or force_reprocess):
+        raise HTTPException(422, detail={"code": "upload_destination_requires_new_run"})
+    if destination is not None:
+        require_idempotency_key(idempotency_key)
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
 
@@ -640,309 +895,369 @@ def upload_file(
     safe_name = Path(file.filename).name
     temp_file_path: Path | None = None
     stored_file_path: Path | None = None
-
-    try:
-        with tempfile.NamedTemporaryFile(
-            dir=UPLOAD_STORAGE_DIR,
-            prefix=f"{file_id}_",
-            suffix=".csv.tmp",
-            delete=False,
-        ) as buffer:
-            checksum = _stream_upload_to_disk(file, buffer)
-            temp_file_path = Path(buffer.name)
-
-        existing_run = _get_run_or_404(db, run_id) if run_id else None
-        if (
-            enforcement_enabled
-            and workspace_id is not None
-            and existing_run is not None
-            and existing_run.workspace_id != workspace_id
-        ):
+    committed = False
+    created_paths: list[Path] = []
+    reservation_id = None
+    existing_run = _get_run_or_404(db, run_id) if run_id else None
+    if existing_run is not None:
+        if enforcement_enabled and existing_run.workspace_id != workspace_id:
             raise workspace_not_found(f"Run {run_id} not found")
-        if existing_run is not None and not enforcement_enabled:
+        if not enforcement_enabled:
             workspace_id = existing_run.workspace_id
-        if workspace_id is None:
-            workspace_id = LEGACY_QUARANTINE_ID
-        existing_run_id = str(existing_run.id) if existing_run is not None else None
-        effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
-        interpretation = current_interpretation(file_kind, effective_timezone)
-        if (
-            existing_run is not None
-            and existing_run.timezone is None
-            and interpretation.timezone is not None
-        ):
-            existing_run.timezone = interpretation.timezone
+    if workspace_id is None:
+        workspace_id = LEGACY_QUARANTINE_ID
 
-        existing_duplicate = None
-        if existing_run is not None:
-            existing_duplicate = _find_duplicate_datasource(
-                db,
-                str(existing_run.id),
-                checksum,
-                interpretation.fingerprint,
-            )
-
-        if existing_duplicate is not None and existing_duplicate.source_kind != file_kind:
-            raise HTTPException(status_code=409, detail={
-                "code": "source_kind_conflict",
-                "message": "An existing source cannot be reinterpreted as another kind.",
-            })
-
-        if existing_duplicate is not None and not force_reprocess:
-            active_job = _active_ingestion_job(db, existing_duplicate.id)
-            if active_job is not None:
-                existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
-                db.commit()
-                return _accepted_upload_response(
-                    data_source=existing_duplicate,
-                    run=existing_run,
-                    uploaded_file=existing_file,
-                    job=active_job,
-                    fallback_filename=safe_name,
-                    is_duplicate=True,
-                )
-            return _build_duplicate_upload_response(
-                response=response,
-                db=db,
-                data_source=existing_duplicate,
-                run=existing_run,
-                checksum=checksum,
-                actor=actor_name,
-                fallback_filename=safe_name,
-                log_message=(
-                    "Skipping duplicate upload for run %s; "
-                    "reusing data source %s for checksum %s (actor=%s)"
-                ),
-            )
-
-        if existing_duplicate is not None and force_reprocess:
-            existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
-            logger.info(
-                "Force reprocessing duplicate upload for run %s; "
-                "reusing data source %s for checksum %s (actor=%s)",
-                existing_run.id,
-                existing_duplicate.id,
-                checksum,
-                actor,
-            )
-            active_job = _active_ingestion_job(db, existing_duplicate.id)
-            try:
-                if active_job is not None:
-                    job = active_job
-                else:
-                    job = enqueue_reprocess_job(
-                        db,
-                        data_source_id=str(existing_duplicate.id),
-                        actor=actor_name,
-                        workspace_id=workspace_id,
-                    )
-                response.status_code = status.HTTP_202_ACCEPTED
-                db.commit()
-            except IntegrityError as exc:
-                db.rollback()
-                active_job = _active_ingestion_job(db, existing_duplicate.id)
-                if active_job is None:
-                    raise HTTPException(
-                        status.HTTP_409_CONFLICT,
-                        "Cannot queue reprocessing due to an integrity conflict",
-                    ) from exc
-                job = active_job
-                response.status_code = status.HTTP_202_ACCEPTED
-            return _accepted_upload_response(
-                data_source=existing_duplicate,
-                run=existing_run,
-                uploaded_file=existing_file,
-                job=job,
-                fallback_filename=safe_name,
-                is_duplicate=True,
-            )
-
-        db_file = UploadedFile(
-            workspace_id=workspace_id,
-            filename=safe_name,
-            file_size=temp_file_path.stat().st_size,
-            status="processing",
-            upload_metadata={
-                "file_kind": file_kind,
-                "timezone": effective_timezone,
-                "interpretation": interpretation.as_dict(),
-            },
-        )
-        db.add(db_file)
-        db.flush()
-
-        if existing_run is None:
-            db_run, db_data_source = _create_run_and_datasource(
-                db,
-                safe_name=safe_name,
-                interpretation=interpretation,
-                uploaded_file=db_file,
-                checksum=checksum,
+    with _upload_file_exclusion():
+        try:
+            reservation_id = reserve_retained_upload(
+                db.get_bind(),
                 workspace_id=workspace_id,
-                source_kind=file_kind,
+                request_id=uuid.UUID(file_id),
+                max_bytes=MAX_FILE_SIZE,
+                storage_root=UPLOAD_STORAGE_DIR,
             )
-        else:
-            db_run = existing_run
-            try:
-                db_data_source = _attach_to_existing_run(
-                    db,
-                    run=db_run,
-                    safe_name=safe_name,
-                    uploaded_file=db_file,
-                    checksum=checksum,
-                    workspace_id=workspace_id,
-                    source_kind=file_kind,
-                    interpretation=interpretation,
+            with tempfile.NamedTemporaryFile(
+                dir=UPLOAD_STORAGE_DIR,
+                prefix=f"{file_id}_",
+                suffix=".csv.tmp",
+                delete=False,
+            ) as buffer:
+                temp_file_path = Path(buffer.name)
+                created_paths.append(temp_file_path)
+                checksum = _stream_upload_to_disk(file, buffer)
+
+            if destination is not None:
+                interpretation = current_interpretation(
+                    file_kind, _resolve_effective_timezone(db, timezone)
                 )
-            except IntegrityError as exc:
-                if not _is_duplicate_checksum_integrity_error(exc):
-                    raise
+                payload, stored_file_path = _queue_destination_upload(
+                    request=request,
+                    response=response,
+                    db=db,
+                    actor=actor,
+                    destination=destination,
+                    idempotency_key=idempotency_key,
+                    if_match=if_match,
+                    safe_name=safe_name,
+                    checksum=checksum,
+                    interpretation=interpretation,
+                    file_kind=file_kind,
+                    temp_file_path=temp_file_path,
+                    created_paths=created_paths,
+                )
+                committed = stored_file_path is not None
+                if committed:
+                    _finish_upload_accounting(db, reservation_id, stored_file_path)
+                return payload
 
-                db.rollback()
-                if existing_run_id is None:
-                    raise HTTPException(
-                        status.HTTP_409_CONFLICT,
-                        "Concurrent duplicate race condition unresolved",
-                    ) from exc
+            existing_run_id = str(existing_run.id) if existing_run is not None else None
+            effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
+            interpretation = current_interpretation(file_kind, effective_timezone)
+            if (
+                existing_run is not None
+                and existing_run.timezone is None
+                and interpretation.timezone is not None
+            ):
+                existing_run.timezone = interpretation.timezone
 
-                db_run = _get_run_or_404(db, existing_run_id)
-                if (
-                    enforcement_enabled
-                    and workspace_id is not None
-                    and db_run.workspace_id != workspace_id
-                ):
-                    raise workspace_not_found(f"Run {existing_run_id} not found")
+            existing_duplicate = None
+            if existing_run is not None:
                 existing_duplicate = _find_duplicate_datasource(
                     db,
-                    existing_run_id,
+                    str(existing_run.id),
                     checksum,
                     interpretation.fingerprint,
                 )
-                if existing_duplicate is None:
-                    raise HTTPException(
-                        status.HTTP_409_CONFLICT,
-                        "Upload conflicted with a concurrent duplicate, but no existing "
-                        "data source could be resolved.",
-                    ) from exc
 
+            if existing_duplicate is not None and existing_duplicate.source_kind != file_kind:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "source_kind_conflict",
+                        "message": "An existing source cannot be reinterpreted as another kind.",
+                    },
+                )
+
+            if existing_duplicate is not None and not force_reprocess:
+                active_job = _active_ingestion_job(db, existing_duplicate.id)
+                if active_job is not None:
+                    existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
+                    db.commit()
+                    return _accepted_upload_response(
+                        data_source=existing_duplicate,
+                        run=existing_run,
+                        uploaded_file=existing_file,
+                        job=active_job,
+                        fallback_filename=safe_name,
+                        is_duplicate=True,
+                    )
                 return _build_duplicate_upload_response(
                     response=response,
                     db=db,
                     data_source=existing_duplicate,
-                    run=db_run,
+                    run=existing_run,
                     checksum=checksum,
                     actor=actor_name,
                     fallback_filename=safe_name,
                     log_message=(
-                        "Resolved concurrent duplicate upload for run %s; "
+                        "Skipping duplicate upload for run %s; "
                         "reusing data source %s for checksum %s (actor=%s)"
                     ),
                 )
 
-        stored_file_path = _build_durable_upload_path(str(db_data_source.id), safe_name)
-        shutil.move(str(temp_file_path), str(stored_file_path))
-        temp_file_path = None
-        db_file.file_path = f"{db_data_source.id}/{safe_name}"
-        db_file.file_size = stored_file_path.stat().st_size
+            if existing_duplicate is not None and force_reprocess:
+                existing_file = _get_uploaded_file_for_data_source(db, existing_duplicate)
+                logger.info(
+                    "Force reprocessing duplicate upload for run %s; "
+                    "reusing data source %s for checksum %s (actor=%s)",
+                    existing_run.id,
+                    existing_duplicate.id,
+                    checksum,
+                    actor,
+                )
+                active_job = _active_ingestion_job(db, existing_duplicate.id)
+                try:
+                    if active_job is not None:
+                        job = active_job
+                    else:
+                        job = enqueue_reprocess_job(
+                            db,
+                            data_source_id=str(existing_duplicate.id),
+                            actor=actor_name,
+                            workspace_id=workspace_id,
+                        )
+                    response.status_code = status.HTTP_202_ACCEPTED
+                    db.commit()
+                except IntegrityError as exc:
+                    db.rollback()
+                    active_job = _active_ingestion_job(db, existing_duplicate.id)
+                    if active_job is None:
+                        raise HTTPException(
+                            status.HTTP_409_CONFLICT,
+                            "Cannot queue reprocessing due to an integrity conflict",
+                        ) from exc
+                    job = active_job
+                    response.status_code = status.HTTP_202_ACCEPTED
+                return _accepted_upload_response(
+                    data_source=existing_duplicate,
+                    run=existing_run,
+                    uploaded_file=existing_file,
+                    job=job,
+                    fallback_filename=safe_name,
+                    is_duplicate=True,
+                )
 
-        enqueue_job = enqueue_assay_ingestion_job if file_kind == "assay" else enqueue_ingestion_job
-        queued_source_id = db_data_source.id
-        try:
-            job = enqueue_job(
-                db,
-                file_path=str(stored_file_path),
-                data_source_id=str(db_data_source.id),
-                run_id=str(db_run.id),
-                timezone_name=effective_timezone,
-                actor=actor_name,
+            db_file = UploadedFile(
                 workspace_id=workspace_id,
+                filename=safe_name,
+                file_size=temp_file_path.stat().st_size,
+                status="processing",
+                upload_metadata={
+                    "file_kind": file_kind,
+                    "timezone": effective_timezone,
+                    "interpretation": interpretation.as_dict(),
+                },
             )
-        except Exception as exc:
-            correlation_id = str(uuid.uuid4())
-            logger.exception(
-                "Ingestion queue creation failed for data source %s (correlation_id=%s)",
-                queued_source_id,
-                correlation_id,
-            )
-            raise HTTPException(500, detail={
-                "code": "ingestion_queue_creation_failed",
-                "message": "The ingestion job could not be queued.",
-                "correlation_id": correlation_id,
-            }) from exc
+            db.add(db_file)
+            db.flush()
 
-        if existing_run is None:
-            run_audit_written = log_event(
+            if existing_run is None:
+                db_run, db_data_source = _create_run_and_datasource(
+                    db,
+                    safe_name=safe_name,
+                    interpretation=interpretation,
+                    uploaded_file=db_file,
+                    checksum=checksum,
+                    workspace_id=workspace_id,
+                    source_kind=file_kind,
+                )
+            else:
+                db_run = existing_run
+                try:
+                    db_data_source = _attach_to_existing_run(
+                        db,
+                        run=db_run,
+                        safe_name=safe_name,
+                        uploaded_file=db_file,
+                        checksum=checksum,
+                        workspace_id=workspace_id,
+                        source_kind=file_kind,
+                        interpretation=interpretation,
+                    )
+                except IntegrityError as exc:
+                    if not _is_duplicate_checksum_integrity_error(exc):
+                        raise
+
+                    db.rollback()
+                    if existing_run_id is None:
+                        raise HTTPException(
+                            status.HTTP_409_CONFLICT,
+                            "Concurrent duplicate race condition unresolved",
+                        ) from exc
+
+                    db_run = _get_run_or_404(db, existing_run_id)
+                    if (
+                        enforcement_enabled
+                        and workspace_id is not None
+                        and db_run.workspace_id != workspace_id
+                    ):
+                        raise workspace_not_found(f"Run {existing_run_id} not found")
+                    existing_duplicate = _find_duplicate_datasource(
+                        db,
+                        existing_run_id,
+                        checksum,
+                        interpretation.fingerprint,
+                    )
+                    if existing_duplicate is None:
+                        raise HTTPException(
+                            status.HTTP_409_CONFLICT,
+                            "Upload conflicted with a concurrent duplicate, but no existing "
+                            "data source could be resolved.",
+                        ) from exc
+
+                    return _build_duplicate_upload_response(
+                        response=response,
+                        db=db,
+                        data_source=existing_duplicate,
+                        run=db_run,
+                        checksum=checksum,
+                        actor=actor_name,
+                        fallback_filename=safe_name,
+                        log_message=(
+                            "Resolved concurrent duplicate upload for run %s; "
+                            "reusing data source %s for checksum %s (actor=%s)"
+                        ),
+                    )
+
+            stored_file_path = _build_durable_upload_path(str(db_data_source.id), safe_name)
+            created_paths.append(stored_file_path)
+            shutil.move(str(temp_file_path), str(stored_file_path))
+            temp_file_path = None
+            db_file.file_path = f"{db_data_source.id}/{safe_name}"
+            db_file.file_size = stored_file_path.stat().st_size
+
+            enqueue_job = (
+                enqueue_assay_ingestion_job if file_kind == "assay" else enqueue_ingestion_job
+            )
+            queued_source_id = db_data_source.id
+            try:
+                job = enqueue_job(
+                    db,
+                    file_path=str(stored_file_path),
+                    data_source_id=str(db_data_source.id),
+                    run_id=str(db_run.id),
+                    timezone_name=effective_timezone,
+                    actor=actor_name,
+                    workspace_id=workspace_id,
+                )
+            except Exception as exc:
+                correlation_id = str(uuid.uuid4())
+                logger.exception(
+                    "Ingestion queue creation failed for data source %s (correlation_id=%s)",
+                    queued_source_id,
+                    correlation_id,
+                )
+                raise HTTPException(
+                    500,
+                    detail={
+                        "code": "ingestion_queue_creation_failed",
+                        "message": "The ingestion job could not be queued.",
+                        "correlation_id": correlation_id,
+                    },
+                ) from exc
+
+            if existing_run is None:
+                run_audit_written = log_event(
+                    db,
+                    ctx=ctx,
+                    action=AuditAction.CREATE,
+                    target_type=TargetType.RUN,
+                    target_id=str(db_run.id),
+                    after={
+                        "name": db_run.name,
+                        "status": db_run.status,
+                        "timezone": db_run.timezone,
+                        "source_file": safe_name,
+                    },
+                    workspace_id=workspace_id,
+                )
+                warn_if_audit_not_staged(
+                    run_audit_written,
+                    action=AuditAction.CREATE,
+                    target_type=TargetType.RUN,
+                    target_id=str(db_run.id),
+                    operation="upload",
+                    details={
+                        "filename": safe_name,
+                        "upload_id": str(db_file.id),
+                        "data_source_id": str(db_data_source.id),
+                    },
+                )
+
+            upload_audit_written = log_event(
                 db,
                 ctx=ctx,
                 action=AuditAction.CREATE,
-                target_type=TargetType.RUN,
-                target_id=str(db_run.id),
+                target_type=TargetType.UPLOAD,
+                target_id=str(db_file.id),
                 after={
-                    "name": db_run.name,
-                    "status": db_run.status,
-                    "timezone": db_run.timezone,
-                    "source_file": safe_name,
+                    "filename": db_file.filename,
+                    "data_source_id": str(db_data_source.id),
+                    "run_id": str(db_run.id),
+                    "checksum": checksum,
+                    "job_id": str(job.id),
                 },
                 workspace_id=workspace_id,
             )
             warn_if_audit_not_staged(
-                run_audit_written,
+                upload_audit_written,
                 action=AuditAction.CREATE,
-                target_type=TargetType.RUN,
-                target_id=str(db_run.id),
+                target_type=TargetType.UPLOAD,
+                target_id=str(db_file.id),
                 operation="upload",
                 details={
                     "filename": safe_name,
-                    "upload_id": str(db_file.id),
+                    "run_id": str(db_run.id),
                     "data_source_id": str(db_data_source.id),
                 },
             )
-
-        upload_audit_written = log_event(
-            db,
-            ctx=ctx,
-            action=AuditAction.CREATE,
-            target_type=TargetType.UPLOAD,
-            target_id=str(db_file.id),
-            after={
-                "filename": db_file.filename,
-                "data_source_id": str(db_data_source.id),
-                "run_id": str(db_run.id),
-                "checksum": checksum,
-                "job_id": str(job.id),
-            },
-            workspace_id=workspace_id,
-        )
-        warn_if_audit_not_staged(
-            upload_audit_written,
-            action=AuditAction.CREATE,
-            target_type=TargetType.UPLOAD,
-            target_id=str(db_file.id),
-            operation="upload",
-            details={
-                "filename": safe_name,
-                "run_id": str(db_run.id),
-                "data_source_id": str(db_data_source.id),
-            },
-        )
-        response_payload = _accepted_upload_response(
-            data_source=db_data_source,
-            run=db_run,
-            uploaded_file=db_file,
-            fallback_filename=safe_name,
-            job=job,
-        )
-        db.commit()
-        return response_payload
-    except HTTPException:
-        db.rollback()
-        _cleanup_upload_file(stored_file_path)
-        raise
-    except Exception as exc:
-        db.rollback()
-        _cleanup_upload_file(stored_file_path)
-        logger.exception("Upload failed for %s", safe_name)
-        logger.exception("Upload failed for file %s", file.filename)
-        raise HTTPException(500, "Upload failed") from exc
-    finally:
-        _cleanup_upload_file(temp_file_path)
+            response_payload = _accepted_upload_response(
+                data_source=db_data_source,
+                run=db_run,
+                uploaded_file=db_file,
+                fallback_filename=safe_name,
+                job=job,
+            )
+            db.commit()
+            committed = True
+            _finish_upload_accounting(db, reservation_id, stored_file_path)
+            return response_payload
+        except RetainedStorageError as exc:
+            db.rollback()
+            raise HTTPException(409, detail={"code": exc.code}) from exc
+        except HTTPException:
+            db.rollback()
+            if not committed:
+                _cleanup_upload_file(stored_file_path)
+            raise
+        except Exception as exc:
+            db.rollback()
+            if not committed:
+                _cleanup_upload_file(stored_file_path)
+            logger.exception("Upload failed for %s", safe_name)
+            logger.exception("Upload failed for file %s", file.filename)
+            raise HTTPException(500, "Upload failed") from exc
+        finally:
+            _cleanup_upload_file(temp_file_path)
+            if not committed:
+                try:
+                    abandon_retained_upload(
+                        db.get_bind(),
+                        reservation_id,
+                        cleaned_paths=tuple(created_paths),
+                        storage_root=UPLOAD_STORAGE_DIR,
+                    )
+                except Exception:
+                    logger.warning(
+                        "Unpublished upload reservation %s requires reconciliation", reservation_id
+                    )

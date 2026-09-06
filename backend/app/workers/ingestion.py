@@ -140,10 +140,11 @@ class WorkerJobPayload:
     confirm_mapping: bool | None = None
     selection_query: Mapping[str, object] | None = None
     workspace_id: str | None = None
+    destination_intent_id: str | None = None
 
     def as_dict(self) -> dict[str, object]:
         """Serialize payload fields for JSON storage."""
-        return {
+        payload = {
             "kind": self.kind,
             "file_path": self.file_path,
             "run_id": self.run_id,
@@ -159,6 +160,9 @@ class WorkerJobPayload:
             "selection_query": dict(self.selection_query or {}),
             "workspace_id": self.workspace_id,
         }
+        if self.destination_intent_id is not None:
+            payload["destination_intent_id"] = self.destination_intent_id
+        return payload
 
 
 def _worker_payload(job: IngestionJob) -> WorkerJobPayload:
@@ -171,8 +175,17 @@ def _worker_payload(job: IngestionJob) -> WorkerJobPayload:
         raise WorkerPayloadError(
             f"Ingestion job {job.id} has unsupported worker kind {kind!r}"
         )
+    destination_intent_id = raw_payload.get("destination_intent_id")
+    if destination_intent_id is not None:
+        try:
+            UUID(destination_intent_id)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise WorkerPayloadError("Invalid upload destination identity") from exc
+        if kind not in {"ingest", "assay"}:
+            raise WorkerPayloadError("Unsupported upload destination job kind")
     return WorkerJobPayload(
         kind=kind,
+        destination_intent_id=destination_intent_id,
         file_path=raw_payload.get("file_path"),
         run_id=raw_payload.get("run_id"),
         timezone=raw_payload.get("timezone"),
@@ -247,6 +260,7 @@ def enqueue_ingestion_job(
     timezone_name: str | None,
     actor: str,
     workspace_id: str | UUID | None = None,
+    destination_intent_id: UUID | None = None,
 ) -> IngestionJob:
     """Create a pending ingestion job for worker execution."""
     job = IngestionJob(
@@ -264,6 +278,7 @@ def enqueue_ingestion_job(
             run_id=run_id,
             timezone=timezone_name,
             workspace_id=_job_workspace_id(db, data_source_id, workspace_id),
+            destination_intent_id=str(destination_intent_id) if destination_intent_id else None,
         ),
     )
     return _finish_enqueue(db, job)
@@ -278,6 +293,7 @@ def enqueue_assay_ingestion_job(
     timezone_name: str | None,
     actor: str,
     workspace_id: str | UUID | None = None,
+    destination_intent_id: UUID | None = None,
 ) -> IngestionJob:
     """Create a pending assay-ingestion job for worker execution."""
     job = IngestionJob(
@@ -295,6 +311,7 @@ def enqueue_assay_ingestion_job(
             run_id=run_id,
             timezone=timezone_name,
             workspace_id=_job_workspace_id(db, data_source_id, workspace_id),
+            destination_intent_id=str(destination_intent_id) if destination_intent_id else None,
         ),
     )
     return _finish_enqueue(db, job)
@@ -971,10 +988,27 @@ class IngestionWorker:
         worker_actor = actor or job.actor or "ingestion-worker"
         pipeline_actor = job.actor or worker_actor
         result: IngestionJob | CurationAction = job
+        prepared_destination = None
+        bound_destination = None
         try:
+            payload = _worker_payload(job)
+            if payload.destination_intent_id is not None:
+                if lease is None or not commit_lifecycle:
+                    raise WorkerPayloadError("Destination uploads require a queue-owned attempt")
+                from app.services.upload_destination import prepare_upload_destination
+
+                prepared_destination = prepare_upload_destination(
+                    self._db, job=job, intent_id=UUID(payload.destination_intent_id),
+                    run_id=UUID(payload.run_id),
+                )
             if lease is not None:
                 self._key_share_leased_job(lease)
-            payload = _worker_payload(job)
+            if prepared_destination is not None:
+                from app.services.upload_destination import stage_upload_destination
+
+                bound_destination = stage_upload_destination(self._db, prepared_destination)
+                pipeline_actor = prepared_destination.context.actor.display_name
+                ctx = prepared_destination.context.audit
             self._validate_job_workspace(job, payload)
             ctx = ctx or AuditContext.from_worker(worker_actor, job_id=job.id)
             pipeline = self._pipeline_cls(
@@ -1025,6 +1059,39 @@ class IngestionWorker:
                 result = self._run_reverse_remap(job, payload, ctx)
             else:
                 raise WorkerPayloadError(f"Unsupported ingestion job kind {payload.kind!r}")
+            if prepared_destination is not None:
+                from app.services.upload_destination import (
+                    UploadDestinationError,
+                    assert_upload_publication_authorized,
+                )
+
+                details = job.step_details or {}
+                scientific_rows = (
+                    (details.get("assay_ingest") or {}).get("assay_results_created", 0)
+                    if payload.kind == "assay"
+                    else (details.get("curate") or {}).get("rows_curated", 0)
+                )
+                if job.status != "completed":
+                    raise CurationValidationError(job.error_message or "Ingestion failed")
+                if not scientific_rows:
+                    raise UploadDestinationError("Upload produced no scientific results")
+                if commit_lifecycle:
+                    self._publish_terminal_result(job)
+                    details = dict(job.step_details or {})
+                    details["result"] = {
+                        **details["result"],
+                        "destination": bound_destination.model_dump(mode="json"),
+                    }
+                    job.step_details = details
+                self._clear_lease(job)
+                assert_upload_publication_authorized(prepared_destination.context.actor)
+                if lease is not None:
+                    self._write_attempt_state(self._db, job, lease, require_unexpired=True)
+                if commit_lifecycle:
+                    self._commit()
+                else:
+                    self._db.flush()
+                return result
         except Exception as exc:
             # Before any rollback: the pipeline flushed its failure state without
             # committing, so rolling back is what discards it (#650).
@@ -1037,7 +1104,11 @@ class IngestionWorker:
                     lease=lease,
                 )
             elif not isinstance(exc, SQLAlchemyError):
+                if prepared_destination is not None:
+                    self._rollback()
                 self._record_failure(job, envelope)
+            elif prepared_destination is not None:
+                self._rollback()
             raise
         if job.status == "failed":
             failure = CurationValidationError(job.error_message or "Ingestion failed")

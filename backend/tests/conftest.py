@@ -32,7 +32,7 @@ if _CONFIGURED_UPLOAD_PATH:
     _UPLOAD_PATH.mkdir(parents=True, exist_ok=True)
 else:
     _UPLOAD_DIRECTORY = tempfile.TemporaryDirectory(prefix="fermplot-test-uploads-")
-    _UPLOAD_PATH = Path(_UPLOAD_DIRECTORY.name)
+    _UPLOAD_PATH = Path(_UPLOAD_DIRECTORY.name).resolve()
 _INTEGRATION_CONFIG: DatabaseConfig | None = None
 _INTEGRATION_TEMPLATE_CONFIG: DatabaseConfig | None = None
 _INTEGRATION_RAN = False

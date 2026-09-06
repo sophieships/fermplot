@@ -108,6 +108,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     # Every attempt reads the same immutable payload, so a refusal refuses again.
     "curation_failed": MALFORMED_INPUT,
     "invalid_worker_payload": MALFORMED_INPUT,
+    "upload_destination_unavailable": MALFORMED_INPUT,
     UNCLASSIFIED_FAILURE_CODE: DEFAULT_POLICY,
 })
 

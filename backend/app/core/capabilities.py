@@ -22,6 +22,7 @@ PLANNING_LIMITS = {
     "read_page": 200,
 }
 PLANNING_OPERATIONS = {
+    "experiments.upload_destination": "technician",
     "experiments.create": "scientist",
     "experiments.duplicate": "scientist",
     "experiments.update": "scientist",

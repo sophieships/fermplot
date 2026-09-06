@@ -403,3 +403,24 @@ chain. The volume capacity control remains global because all workspace writers 
 one physical retained volume. New scalar execution history remains in AnalysisRun and
 AnalysisResult; its manifest fixes the run/workspace identity and is immutable. Private
 storage keys do not grant read authority.
+
+### Upload into an existing planned unit (2026-09-05)
+
+`app/api/endpoints/upload.py` accepts an optional closed destination containing an
+experiment and existing unit. This technician command requires current planning
+capability, an idempotency key, and the parent's exact authored revision. It creates
+only a new unhomed execution, retained source, queue job, private immutable destination
+intent, strict upload audit and reference-only receipt. Queueing never binds the unit
+or advances experiment revisions. The intent derives workspace and credential identity
+from verified server context; it retains no bearer token or API-key verifier.
+
+`app/services/upload_destination.py` rechecks initiating identity, original credential,
+active membership and capability at execution. The worker locks authority, experiment,
+source and uploaded file, new Run and unit before its job and science locks. An editable parent, unchanged
+revision, active empty unit, unhomed Run and available home capacity are required.
+Binding, activation, both parent revisions, interval/change/audit evidence, scientific
+rows, terminal result and one Run data revision commit together only after nonempty
+successful ingestion and the final lease/capability/credential fence. Failed attempts
+retain the queue receipt and source but publish no partial binding or science. Existing
+uploads without a destination and replacement ingestion of a bound Run keep their
+existing behavior.

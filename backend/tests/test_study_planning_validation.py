@@ -176,3 +176,14 @@ def test_duplicate_requires_name_and_explicit_boolean_reference_copy():
             ExperimentDuplicate(**body)
     assert ExperimentDuplicate(name=" Follow-up ").name == "Follow-up"
     assert ExperimentDuplicate(name="Follow-up").copy_references is False
+
+
+def test_upload_destination_cannot_author_a_unit_or_choose_ownership():
+    from app.schemas.upload_destination import UploadDestination
+
+    for body in (
+        {"experiment_id": uuid4(), "unit": {"sample_role": "control"}},
+        {"experiment_id": uuid4(), "unit_id": uuid4(), "workspace_id": uuid4()},
+    ):
+        with pytest.raises(ValidationError):
+            UploadDestination(**body)

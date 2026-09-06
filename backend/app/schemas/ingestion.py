@@ -6,6 +6,7 @@ from typing import Any, Optional
 from pydantic import BaseModel, Field
 
 from app.schemas.bioprocess import ResolutionStatus
+from app.schemas.upload_destination import BoundUploadDestination
 from app.services.run_data_revisions import DataRevision
 
 
@@ -57,6 +58,7 @@ class IngestionResult(BaseModel):
     resolution_status: ResolutionStatus = Field(default_factory=ResolutionStatus)
     skipped_measurements: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    destination: BoundUploadDestination | None = None
 
 
 class IngestionMutationResponse(IngestionJobDetail):

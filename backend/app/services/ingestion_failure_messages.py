@@ -36,6 +36,10 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "duplicate_timestamp": (
             "The file reports one metric twice at the same instant."
         ),
+        "upload_destination_unavailable": (
+            "The planned destination or upload authority changed. "
+            "Upload again with the current destination."
+        ),
         "invalid_worker_payload": (
             "This ingestion was queued with a request the worker cannot run."
         ),
