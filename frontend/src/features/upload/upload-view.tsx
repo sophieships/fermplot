@@ -6,12 +6,14 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import { StatusBadge } from '@/components/ui/badge';
+import { IngestionStatus } from '@/features/upload/components/ingestion-status';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import FileUpload, { FILE_BROWSE_INPUT_ID } from '@/features/upload/components/file-upload';
-import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { useIngestionJobs } from '@/features/data-library/hooks/use-ingestion-jobs';
+import { JobOutput } from './components/job-output';
+import { StatusUnavailable } from './components/status-unavailable';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -39,41 +41,57 @@ function AcceptedFormats(): React.ReactElement | null {
   );
 }
 
-function RecentUploads({ refreshKey }: { refreshKey: number }): React.ReactElement {
-  const { scopeKey } = useCurrentUser();
-  const { data, isPending, isError } = useQuery({
-    queryKey: ['upload', scopeKey, 'recent', { limit: RECENT_UPLOAD_COUNT, refreshKey }],
-    queryFn: ({ signal }) => ingestionsAPI.list({ limit: RECENT_UPLOAD_COUNT }, { signal }),
+function RecentUploads({
+  refreshKey,
+  suppressUnavailable,
+}: {
+  refreshKey: number;
+  suppressUnavailable: boolean;
+}): React.ReactElement {
+  const { data, isPending, isError, error, refetch, isFetching } = useIngestionJobs({
+    limit: RECENT_UPLOAD_COUNT,
+    refreshKey,
   });
-
+  const warning =
+    isError && !suppressUnavailable ? (
+      <StatusUnavailable error={error} retry={() => void refetch()} fetching={isFetching} />
+    ) : null;
   if (isPending) return <Skeleton className="h-24 w-full" />;
-  if (isError) {
-    return <p className="text-muted-foreground text-sm">Recent uploads could not load.</p>;
-  }
+  if (!data && isError) return <>{warning}</>;
 
   const jobs = data?.jobs ?? [];
   if (jobs.length === 0) {
     return (
-      <p className="text-muted-foreground text-sm">
-        Nothing uploaded yet. The first file you send appears here with the run it created.
-      </p>
+      <>
+        {warning}
+        <p className="text-muted-foreground text-sm">
+          Nothing uploaded yet. The first file you send appears here with the run it created.
+        </p>
+      </>
     );
   }
 
   return (
-    <ul className="divide-y">
-      {jobs.map((job) => (
-        <li key={job.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
-          <span className="min-w-0 flex-1 truncate font-medium">
-            {job.filename || job.run_name}
-          </span>
-          <StatusBadge status={job.status} />
-          <Link href={`/runs/${job.run_id}`} className="text-primary underline underline-offset-4">
-            View run
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <>
+      {warning}
+      <ul className="divide-y">
+        {jobs.map((job) => (
+          <li key={job.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+            <span className="w-full truncate font-medium">{job.filename || job.run_name}</span>
+            <IngestionStatus status={job.status} />
+            <span className="flex-1 text-xs text-muted-foreground">
+              <JobOutput job={job} />
+            </span>
+            <Link
+              href={`/runs/${job.run_id}`}
+              className="text-primary underline underline-offset-4"
+            >
+              View run
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -81,6 +99,7 @@ export default function UploadView() {
   const { scopeKey } = useCurrentUser();
   // Bumped when queue state or a terminal outcome changes so this durable list stays live.
   const [uploadChanges, setUploadChanges] = useState(0);
+  const [statusUnavailable, setStatusUnavailable] = useState(false);
 
   function refreshRecentUploads(): void {
     setUploadChanges((count) => count + 1);
@@ -111,6 +130,7 @@ export default function UploadView() {
             scopeKey={scopeKey}
             onUploadQueued={refreshRecentUploads}
             onUploadComplete={refreshRecentUploads}
+            onStatusUnavailableChange={setStatusUnavailable}
           />
         </div>
 
@@ -122,7 +142,7 @@ export default function UploadView() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <RecentUploads refreshKey={uploadChanges} />
+            <RecentUploads refreshKey={uploadChanges} suppressUnavailable={statusUnavailable} />
             <Button asChild variant="outline" size="sm">
               <Link href="/data-library">See all data sources</Link>
             </Button>
