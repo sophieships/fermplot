@@ -308,8 +308,15 @@ anything is stored the parent verifies the child's exit through its pidfd, rerea
 recorded backend triple and proves that backend absent.
 
 The admission slot is held until that physical proof exists, even after the logical
-deadline has passed, and expiry cleanup skips any admission whose preview is still
-unreleased. Caller disconnect sets a token-fenced cancellation, and the payload is
-cleared on release whether or not it is handed over, so a revoked, expired or replanned
-request can never receive private scientific output.
+deadline has passed. Occupancy requires a claimed preview that recorded a child process
+or a scientific backend; a request no consumer ever claimed started nothing and is
+deleted with its admission, so undispatched previews cannot exhaust a principal's
+preparation limit. The independent watchdog recovers a preview whose supervisor died,
+under the same identity proofs it applies to durable attempts.
+
+Caller disconnect sets a token-fenced cancellation, which is immutable once set and
+outranks every other release reason. Output is withheld unless the child's exit and the
+absence of its backend are both proven, and the payload is cleared on release whether or
+not it is handed over, so a revoked, expired, replanned or unproven request can never
+receive private scientific output.
 >>>>>>> c733aab2 (feat(api): preview an unsaved response specification)

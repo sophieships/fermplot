@@ -1250,3 +1250,41 @@ def test_a_preview_refuses_an_input_above_its_capped_eligible_row_limit(
     with pytest.raises(RetainedStorageError, match="retained_observation_limit"):
         preview(fixture)
     assert _domain_counts(fixture.engine)["AnalysisRun"] == 0
+
+
+@pytest.mark.integration
+def test_the_interactive_budget_actually_bounds_the_preview_transaction(
+    scalar_fixture, monkeypatch
+):
+    """The documented interactive row must reach PostgreSQL, not just the constants file."""
+    budgets = []
+    original = execution.transaction_budget
+
+    def record(connection, **kwargs):
+        budgets.append(kwargs)
+        return original(connection, **kwargs)
+
+    monkeypatch.setattr(execution, "transaction_budget", record)
+    preview(scalar_fixture)
+    assert len(budgets) == 1
+    assert budgets[0]["statement_timeout_ms"] == 5_000
+    assert budgets[0]["lock_timeout_ms"] == 250
+    assert 0 < budgets[0]["timeout_ms"] <= 60_000
+    budgets.clear()
+    retained(scalar_fixture)
+    assert budgets[0]["statement_timeout_ms"] == 300_000
+    assert budgets[0]["timeout_ms"] == 600_000
+
+
+@pytest.mark.integration
+def test_a_preview_refuses_an_oversized_provenance_record_exactly_as_the_durable_path_does(
+    scalar_fixture, monkeypatch
+):
+    """Preview keeps no evidence, but it must not admit inputs the durable path refuses."""
+    monkeypatch.setattr(execution, "MAX_CHUNK_BYTES", 8)
+    with pytest.raises(RetainedStorageError) as previewed:
+        preview(scalar_fixture)
+    with pytest.raises(RetainedStorageError) as published:
+        retained(scalar_fixture)
+    assert str(previewed.value) == str(published.value) == "retained_record_limit"
+    assert _domain_counts(scalar_fixture.engine)["AnalysisRun"] == 0

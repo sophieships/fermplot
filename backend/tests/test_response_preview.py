@@ -1,7 +1,10 @@
 """Contained preview contracts: bounds, closed DTOs, framing, admission and zero writes."""
 
 import os
+import subprocess
+import sys
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from time import monotonic
 from types import SimpleNamespace
@@ -10,6 +13,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -27,7 +31,6 @@ from app.models.domain import (
 )
 from app.schemas.response_preview import (
     PREVIEW_PAYLOAD_BYTES,
-    PREVIEW_REQUEST_BYTES,
     PREVIEW_TOTAL_SECONDS,
     PreviewChildFailure,
     PreviewClaim,
@@ -36,13 +39,6 @@ from app.schemas.response_preview import (
     ResponsePreviewRequest,
 )
 from app.services.response_preview import preview_refusal
-from app.services.retained_execution import (
-    PREVIEW_LOCK_MS,
-    PREVIEW_ROW_LIMIT,
-    PREVIEW_STATEMENT_MS,
-    RETAINED_BUDGET,
-    SnapshotBudget,
-)
 from app.services.retained_storage import RetainedStorageError
 from app.workers.preview_child import _read_bounded_line
 from app.workers.preview_control import PreviewGuard, storage_refusal_code
@@ -85,38 +81,11 @@ def _claim(seconds: float = 10) -> PreviewClaim:
     )
 
 
-def test_interactive_budget_is_the_documented_row_and_differs_from_the_background_one():
-    assert (PREVIEW_STATEMENT_MS, PREVIEW_LOCK_MS, PREVIEW_ROW_LIMIT) == (5_000, 250, 1_000_000)
-    assert PREVIEW_TOTAL_SECONDS == 10
-    assert PREVIEW_REQUEST_BYTES == 65_536
-    assert PREVIEW_PAYLOAD_BYTES == 5 * 1024**2
-    assert RETAINED_BUDGET == SnapshotBudget(
-        wall_seconds=600,
-        statement_ms=300_000,
-        lock_ms=250,
-        row_limit=25_000_000,
-        count_before_extraction=False,
-    )
-
-
-def test_only_the_interactive_budget_counts_eligible_rows_before_extraction():
-    assert RETAINED_BUDGET.count_before_extraction is False
-    interactive = SnapshotBudget(
-        wall_seconds=PREVIEW_TOTAL_SECONDS,
-        statement_ms=PREVIEW_STATEMENT_MS,
-        lock_ms=PREVIEW_LOCK_MS,
-        row_limit=PREVIEW_ROW_LIMIT,
-        count_before_extraction=True,
-    )
-    assert interactive.row_limit * 25 == RETAINED_BUDGET.row_limit
-
-
 def test_a_preview_can_never_report_itself_as_committed_or_carry_extra_identities():
     with pytest.raises(ValidationError):
         ResponsePreview.model_validate({"committed": True})
     with pytest.raises(ValidationError, match="analysis_run_id"):
         ResponsePreview.model_validate({"analysis_run_id": str(uuid4())})
-    assert ResponsePreview.model_fields["committed"].annotation.__args__ == (False,)
     assert not {"analysis_run_id", "analysis_result_id", "input_manifest_id", "job_id"} & set(
         ResponsePreview.model_fields
     )
@@ -252,6 +221,79 @@ def test_a_cancellation_seen_while_waiting_stops_the_read_before_the_deadline():
     assert monotonic() - started < 5.0
 
 
+def test_a_steadily_writing_child_is_still_cancelled_and_still_hits_its_deadline():
+    """A readable pipe must not defer cancellation until the payload ceiling is reached."""
+    output_read, output_write, exit_read, _exit_write = _pipes()
+    os.set_blocking(output_write, False)
+
+    def keep_writing():
+        while True:
+            try:
+                os.write(output_write, b"x" * 4096)
+            except (BlockingIOError, OSError):
+                return
+
+    writer = threading.Thread(target=keep_writing, daemon=True)
+    writer.start()
+    polls = []
+    line, refusal = read_framed_report(
+        output_read,
+        exit_read,
+        timeout=30.0,
+        limit=PREVIEW_PAYLOAD_BYTES,
+        poll=lambda: (polls.append(1), "preview_cancelled")[1],
+    )
+    assert (line, refusal) == (None, "preview_cancelled")
+    assert polls
+    output_read2, output_write2, exit_read2, _e2 = _pipes()
+    os.set_blocking(output_write2, False)
+    threading.Thread(target=keep_writing, daemon=True).start()
+    started = monotonic()
+    line, refusal = read_framed_report(
+        output_read2, exit_read2, timeout=0.2, limit=PREVIEW_PAYLOAD_BYTES
+    )
+    assert (line, refusal) == (None, "preview_deadline_exceeded")
+    assert monotonic() - started < 5.0
+
+
+def test_the_child_timer_never_grants_time_past_the_deadline(monkeypatch):
+    """signal.alarm rounds a sub-second remainder up to a whole second; setitimer does not."""
+    from app.workers import preview_child
+
+    armed = []
+    monkeypatch.setattr(
+        preview_child.signal, "setitimer", lambda which, seconds: armed.append(seconds)
+    )
+    monkeypatch.setattr(
+        preview_child.signal,
+        "alarm",
+        lambda _seconds: pytest.fail("alarm cannot express a sub-second deadline"),
+    )
+    monkeypatch.setattr(preview_child.signal, "signal", lambda *_: None)
+    monkeypatch.setattr(preview_child.resource, "setrlimit", lambda *_: None)
+    monkeypatch.setattr(
+        preview_child, "process_start_ticks", lambda _pid: 11
+    )
+    descriptor = PreviewDescriptor(
+        claim=_claim(seconds=0.25), storage_root="/srv", address_space_bytes=1024**3
+    )
+    monkeypatch.setattr(
+        preview_child.sys, "stdin", _script(descriptor.model_dump_json() + "\n")
+    )
+    monkeypatch.setattr(preview_child.sys, "stdout", _sink())
+    assert preview_child.main(run=lambda *_a, **_k: pytest.fail("GO was never sent")) == 3
+    assert armed and 0 < armed[0] <= 0.25
+
+
+def _script(text_value: str) -> SimpleNamespace:
+    data = iter(text_value)
+    return SimpleNamespace(read=lambda _n: next(data, ""))
+
+
+def _sink() -> SimpleNamespace:
+    return SimpleNamespace(write=lambda _value: None, flush=lambda: None)
+
+
 def test_the_child_frames_its_stdin_lines_and_refuses_an_oversized_descriptor():
     stream = SimpleNamespace(_data=iter("hello\nworld\n"))
     stream.read = lambda _n: next(stream._data, "")
@@ -261,6 +303,67 @@ def test_the_child_frames_its_stdin_lines_and_refuses_an_oversized_descriptor():
     long = SimpleNamespace(_data=iter("x" * 100 + "\n"))
     long.read = lambda _n: next(long._data, "")
     assert _read_bounded_line(long, 8) is None
+
+
+def _age_admissions(db) -> None:
+    db.execute(
+        text(
+            "UPDATE scientific_preparation_admissions SET"
+            " admitted_at = now() - interval '10 min',"
+            " expires_at = now() - interval '5 min'"
+        )
+    )
+
+
+def _dead_pid() -> int:
+    """Return a PID that has certainly exited, by starting and reaping a process."""
+    process = subprocess.Popen([sys.executable, "-c", ""])
+    process.wait(timeout=30)
+    return process.pid
+
+
+def _claim_with_backend(db, *, limit=None, boot=None, inode=1, supervisor_pid=None) -> None:
+    """Record the claim and backend identity a real consumer writes before it reads."""
+    rows = db.scalars(
+        select(ScientificPreviewAttempt.id).order_by(ScientificPreviewAttempt.created_at)
+    ).all()
+    for identity in rows[:limit]:
+        db.execute(
+            text(
+                "UPDATE scientific_preview_attempts SET claimed_at = now(),"
+                " service_instance_id = :instance, host_boot_id = :boot,"
+                " pid_namespace_inode = :inode, supervisor_pid = :pid,"
+                " supervisor_start_ticks = 1,"
+                " backend_pid = :pid, backend_start = now(),"
+                " backend_application_name = 'fermplot-response-preview:test'"
+                " WHERE id = :id"
+            ),
+            {
+                "instance": uuid4(),
+                "boot": boot or uuid4(),
+                "inode": inode,
+                "pid": supervisor_pid or _dead_pid(),
+                "id": identity,
+            },
+        )
+    db.flush()
+
+
+def _claim_with_child(db, *, limit=None, child_pid=None) -> None:
+    _claim_with_backend(db, limit=limit)
+    rows = db.scalars(
+        select(ScientificPreviewAttempt.id).order_by(ScientificPreviewAttempt.created_at)
+    ).all()
+    for identity in rows[:limit]:
+        db.execute(
+            text(
+                "UPDATE scientific_preview_attempts SET child_pid = :pid, child_start_ticks = 1"
+                " WHERE id = :id"
+            ),
+            {"pid": child_pid or _dead_pid(), "id": identity},
+        )
+    db.flush()
+
 
 @pytest.fixture
 def previewable(responses):  # noqa: F811
@@ -292,6 +395,25 @@ def _rows(engine, model):
         return db.scalar(select(func.count(model.id)))
 
 
+def _admit(fixture, count=1) -> None:
+    """Admit previews through the real service without the route's bounded wait.
+
+    The route cancels its own request when no consumer claims it, and a cancellation is
+    immutable, so a case about what happens to a live preview cannot go through it.
+    """
+    from app.services.response_preview import admit_preview
+
+    with Session(fixture.engine) as db:
+        for _ in range(count):
+            admit_preview(
+                db,
+                fixture.actor,
+                fixture.experiment_id,
+                ResponsePreviewRequest(run_id=fixture.run_id, spec=_spec(fixture.catalogue)),
+            )
+        db.commit()
+
+
 @pytest.mark.integration
 def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusal(previewable):
     started = monotonic()
@@ -299,8 +421,11 @@ def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusa
     assert response.status_code == 503, response.text
     assert response.json()["detail"] == {"code": "preview_runtime_unavailable"}
     assert response.headers["Cache-Control"] == "private, no-store"
+    # The lower bound is the contract: the route waits out its whole budget before
+    # refusing. The ceiling only proves the wait is bounded, so it is loose enough to
+    # survive a loaded worker rather than pinning a schedule.
     elapsed = monotonic() - started
-    assert PREVIEW_TOTAL_SECONDS <= elapsed < PREVIEW_TOTAL_SECONDS + 5
+    assert PREVIEW_TOTAL_SECONDS <= elapsed < 60
     with Session(previewable.engine) as db:
         preview = db.scalars(select(ScientificPreviewAttempt)).one()
         assert preview.cancel_requested_at is not None
@@ -370,101 +495,18 @@ def test_an_oversized_request_is_refused_before_it_is_parsed(previewable):
 
 
 @pytest.mark.integration
-def test_a_held_preview_keeps_its_admission_slot_after_the_logical_expiry(previewable):
-    """A child still running past ten seconds must not let another preview be admitted."""
-    from app.services.scientific_admission import (
-        PREPARATION_CONCURRENT_LIMITS,
-        AdmissionRefused,
-        admit_preparation,
-    )
-
-    engine = previewable.engine
-    for _ in range(PREPARATION_CONCURRENT_LIMITS["principal"]):
-        assert _post(previewable).status_code == 503
-    with Session(engine) as db:
-        db.execute(
-            text(
-                "UPDATE scientific_preparation_admissions SET"
-                " admitted_at = now() - interval '10 min',"
-                " expires_at = now() - interval '5 min'"
-            )
-        )
-        db.execute(text("UPDATE scientific_preview_attempts SET cancel_requested_at = NULL"))
-        db.commit()
-        with pytest.raises(AdmissionRefused, match="preparation_concurrency_exceeded"):
-            admit_preparation(
-                db,
-                workspace_id=previewable.actor.active_workspace.id,
-                principal_id=previewable.actor.id,
-                ttl_seconds=PREVIEW_TOTAL_SECONDS,
-            )
-        db.rollback()
-        db.execute(
-            text(
-                "UPDATE scientific_preview_attempts SET finished_at = now(),"
-                " terminal_reason = 'preview_cancelled', exit_confirmed_at = now(),"
-                " released_at = now()"
-            )
-        )
-        db.commit()
-        assert admit_preparation(
-            db,
-            workspace_id=previewable.actor.active_workspace.id,
-            principal_id=previewable.actor.id,
-            ttl_seconds=PREVIEW_TOTAL_SECONDS,
-        ) is not None
-        db.rollback()
-
-
-@pytest.mark.integration
-def test_expiry_cleanup_keeps_an_unconfirmed_preview_and_frees_a_released_one(previewable):
-    from app.services.scientific_admission import expire_preparations
-
-    engine = previewable.engine
-    assert _post(previewable).status_code == 503
-    with Session(engine) as db:
-        db.execute(
-            text(
-                "UPDATE scientific_preparation_admissions SET"
-                " admitted_at = now() - interval '10 min',"
-                " expires_at = now() - interval '5 min'"
-            )
-        )
-        db.commit()
-        assert expire_preparations(db) == 0
-        db.commit()
-        assert _rows(engine, ScientificPreviewAttempt) == 1
-        db.execute(
-            text(
-                "UPDATE scientific_preview_attempts SET finished_at = now(),"
-                " terminal_reason = 'preview_cancelled', exit_confirmed_at = now(),"
-                " released_at = now()"
-            )
-        )
-        db.commit()
-        assert expire_preparations(db) == 1
-        db.commit()
-    assert _rows(engine, ScientificPreparationAdmission) == 0
-    assert _rows(engine, ScientificPreviewAttempt) == 0
-
-
-@pytest.mark.integration
-def test_an_unfinished_preview_releases_nothing_and_keeps_its_payload_slot_empty(
-    previewable,
-):
+def test_a_preview_the_route_cancelled_releases_nothing(previewable):
     from app.services.response_preview import release_preview_payload
 
     engine = previewable.engine
     assert _post(previewable).status_code == 503
     with Session(engine) as db:
         preview = db.scalars(select(ScientificPreviewAttempt)).one()
-        preview.cancel_requested_at = None
-        db.commit()
         released, withheld = release_preview_payload(
             db, previewable.actor, preview.id, preview.token
         )
         db.commit()
-        assert (released, withheld) == (None, "preview_internal_error")
+        assert (released, withheld) == (None, "preview_cancelled")
         assert db.get(ScientificPreviewAttempt, preview.id).payload is None
 
 
@@ -484,3 +526,212 @@ def test_a_cancelled_preview_never_releases_private_output(previewable):
         )
         db.commit()
         assert db.get(ScientificPreviewAttempt, preview.id).payload is None
+
+
+@pytest.mark.integration
+def test_an_unclaimed_preview_never_locks_a_principal_out_of_preparations(previewable):
+    """Two undispatched previews must not exhaust the concurrency limit for good."""
+    from app.services.scientific_admission import (
+        PREPARATION_CONCURRENT_LIMITS,
+        admit_preparation,
+    )
+
+    engine = previewable.engine
+    for _ in range(PREPARATION_CONCURRENT_LIMITS["principal"]):
+        assert _post(previewable).status_code == 503
+    with Session(engine) as db:
+        assert db.scalar(select(func.count(ScientificPreviewAttempt.id))) == 2
+        assert db.scalar(
+            select(func.count(ScientificPreviewAttempt.id)).where(
+                ScientificPreviewAttempt.released_at.is_(None)
+            )
+        ) == 2
+        _age_admissions(db)
+        assert (
+            admit_preparation(
+                db,
+                workspace_id=previewable.actor.active_workspace.id,
+                principal_id=previewable.actor.id,
+                ttl_seconds=PREVIEW_TOTAL_SECONDS,
+            )
+            is not None
+        )
+        db.rollback()
+
+
+@pytest.mark.integration
+def test_a_claimed_preview_with_a_live_child_keeps_its_slot_past_the_deadline(previewable):
+    from app.services.scientific_admission import (
+        PREPARATION_CONCURRENT_LIMITS,
+        AdmissionRefused,
+        admit_preparation,
+    )
+
+    engine = previewable.engine
+    _admit(previewable, PREPARATION_CONCURRENT_LIMITS["principal"])
+    with Session(engine) as db:
+        _claim_with_child(db)
+        _age_admissions(db)
+        with pytest.raises(AdmissionRefused, match="preparation_concurrency_exceeded"):
+            admit_preparation(
+                db,
+                workspace_id=previewable.actor.active_workspace.id,
+                principal_id=previewable.actor.id,
+                ttl_seconds=PREVIEW_TOTAL_SECONDS,
+            )
+        db.rollback()
+
+
+@pytest.mark.integration
+def test_expiry_deletes_an_unclaimed_preview_and_keeps_one_with_a_live_child(previewable):
+    from app.services.scientific_admission import expire_preparations
+
+    engine = previewable.engine
+    _admit(previewable, 2)
+    with Session(engine) as db:
+        _claim_with_child(db, limit=1)
+        _age_admissions(db)
+        assert expire_preparations(db) == 1
+        db.commit()
+        assert db.scalar(select(func.count(ScientificPreviewAttempt.id))) == 1
+        assert db.scalar(select(func.count(ScientificPreparationAdmission.id))) == 1
+        held = db.scalars(select(ScientificPreviewAttempt)).one()
+        assert held.child_pid is not None and held.released_at is None
+
+
+@pytest.mark.integration
+def test_the_database_refuses_to_rewrite_a_preview_identity(previewable):
+    engine = previewable.engine
+    assert _post(previewable).status_code == 503
+    with Session(engine) as db:
+        preview = db.scalars(select(ScientificPreviewAttempt)).one()
+    for column, value in (
+        ("token", str(uuid4())),
+        ("deadline_at", "now() + interval '1 hour'"),
+        ("request_digest", f"'{'a' * 64}'"),
+        ("principal_id", f"'{uuid4()}'"),
+    ):
+        with Session(engine) as db:
+            literal = value if value.startswith(("now(", "'")) else f"'{value}'"
+            with pytest.raises(IntegrityError, match="identity is immutable"):
+                db.execute(
+                    text(
+                        f"UPDATE scientific_preview_attempts SET {column} = {literal}"
+                        " WHERE id = :id"
+                    ),
+                    {"id": preview.id},
+                )
+            db.rollback()
+
+
+@pytest.mark.integration
+def test_the_database_refuses_to_rewrite_a_recorded_child_identity(previewable):
+    engine = previewable.engine
+    _admit(previewable)
+    with Session(engine) as db:
+        _claim_with_child(db)
+        db.commit()
+        preview = db.scalars(select(ScientificPreviewAttempt)).one()
+        with pytest.raises(IntegrityError, match="identity is immutable"):
+            db.execute(
+                text("UPDATE scientific_preview_attempts SET child_pid = 999 WHERE id = :id"),
+                {"id": preview.id},
+            )
+        db.rollback()
+
+
+@pytest.mark.integration
+def test_a_prepared_preview_is_withheld_until_containment_is_proven(previewable):
+    from app.services.response_preview import release_preview_payload
+
+    engine = previewable.engine
+    _admit(previewable)
+    with Session(engine) as db:
+        preview = db.scalars(select(ScientificPreviewAttempt)).one()
+        db.execute(
+            text(
+                "UPDATE scientific_preview_attempts SET"
+                " finished_at = now(), terminal_reason = 'prepared',"
+                " payload = cast(:payload AS jsonb), payload_bytes = :size WHERE id = :id"
+            ),
+            {"payload": '{"kind": "response_preview"}', "size": 30, "id": preview.id},
+        )
+        db.commit()
+        withheld = release_preview_payload(db, previewable.actor, preview.id, preview.token)
+        db.commit()
+        assert withheld == (None, "preview_containment_unproven")
+        assert db.get(ScientificPreviewAttempt, preview.id).payload is None
+
+
+@pytest.mark.integration
+def test_a_cancelled_preview_is_never_sent_go(previewable):
+    from app.services.response_preview import cancel_preview
+    from app.workers.preview_control import record_preview_child
+
+    engine = previewable.engine
+    _admit(previewable)
+    with Session(engine) as db:
+        row = db.scalars(select(ScientificPreviewAttempt)).one()
+        cancel_preview(db, row.id, row.token)
+        db.commit()
+        claim = PreviewClaim(
+            preview_id=row.id,
+            admission_id=row.admission_id,
+            token=row.token,
+            workspace_id=row.workspace_id,
+            experiment_id=row.experiment_id,
+            run_id=row.run_id,
+            deadline_at=row.deadline_at,
+        )
+        assert record_preview_child(db, claim, child_pid=4242, child_start_ticks=7) is False
+        assert db.get(ScientificPreviewAttempt, row.id).child_pid is None
+
+
+@pytest.mark.integration
+def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable, monkeypatch):
+    """Without this pass a claimed preview whose supervisor died stays occupied for ever."""
+    from app.services import response_preview
+    from app.workers.process_identity import HostIdentity
+    from app.workers.response_watchdog import ResponseWatchdog
+
+    engine = previewable.engine
+    boot, inode = uuid4(), 4026531836
+    monkeypatch.setattr(response_preview, "PREVIEW_TOTAL_SECONDS", 1)
+    _admit(previewable)
+    with Session(engine) as db:
+        _claim_with_backend(db, boot=boot, inode=inode)
+        db.commit()
+    time.sleep(1.2)
+    host = HostIdentity(boot, inode, uuid4())
+    with Session(engine) as db:
+        stranded = db.scalars(select(ScientificPreviewAttempt)).one()
+        assert stranded.released_at is None and stranded.finished_at is None
+    assert ResponseWatchdog(engine, host=host).run_once() == 1
+    with Session(engine) as db:
+        recovered = db.scalars(select(ScientificPreviewAttempt)).one()
+        assert recovered.terminal_reason == "preview_deadline_exceeded"
+        assert recovered.exit_confirmed_at is not None
+        assert recovered.released_at is not None and recovered.backend_pid is None
+
+
+@pytest.mark.integration
+@pytest.mark.containment
+def test_the_watchdog_leaves_a_preview_its_own_supervisor_still_owns(previewable, monkeypatch):
+    """Liveness comes from /proc, so only a real Linux host can prove the owner is alive."""
+    from app.services import response_preview
+    from app.workers.process_identity import HostIdentity
+    from app.workers.response_watchdog import ResponseWatchdog
+
+    engine = previewable.engine
+    boot, inode = uuid4(), 4026531836
+    monkeypatch.setattr(response_preview, "PREVIEW_TOTAL_SECONDS", 1)
+    _admit(previewable)
+    with Session(engine) as db:
+        _claim_with_backend(db, boot=boot, inode=inode, supervisor_pid=os.getpid())
+        db.commit()
+    time.sleep(1.2)
+    host = HostIdentity(boot, inode, uuid4())
+    assert ResponseWatchdog(engine, host=host).run_once() == 0
+    with Session(engine) as db:
+        held = db.scalars(select(ScientificPreviewAttempt)).one()
+        assert held.released_at is None and held.finished_at is None

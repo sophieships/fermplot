@@ -17,13 +17,16 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ScientificPreviewAttempt
 from app.schemas.response_preview import PREVIEW_TOTAL_SECONDS
-from app.services.response_preview import cancel_preview
+from app.schemas.response_preview import ResponsePreviewRequest
+from app.services.response_preview import admit_preview, cancel_preview
+from app.workers.preview_supervisor import PREVIEW_ADDRESS_SPACE_BYTES
 from app.workers.process_identity import ChildHandle, require_linux_pidfd
-from tests.test_response_preview import _post, previewable  # noqa: F401
+from tests.test_response_jobs_api import _spec  # noqa: F401
+from tests.test_response_preview import previewable  # noqa: F401
 
 pytestmark = [pytest.mark.integration, pytest.mark.containment]
 SUPERVISOR_SCRIPT = """
-import os
+import os, time
 from pathlib import Path
 from uuid import UUID
 from app.workers.process_identity import HostIdentity
@@ -34,10 +37,15 @@ supervisor = PreviewSupervisor(
     engine,
     host=HostIdentity.local(UUID(os.environ["RESPONSE_SERVICE_INSTANCE_ID"])),
     storage_root=Path(os.environ["UPLOAD_STORAGE_DIR"]),
+    address_space_bytes=int(os.environ["PREVIEW_ADDRESS_SPACE_BYTES"]),
     child_module="tests.preview_containment_child",
 )
 print("ready", flush=True)
-supervisor.run_once()
+deadline = time.monotonic() + 120
+while time.monotonic() < deadline:
+    if supervisor.run_once():
+        break
+    time.sleep(0.02)
 print("done", flush=True)
 """
 
@@ -55,13 +63,21 @@ def contained_preview(previewable, monkeypatch, tmp_path):  # noqa: F811
 
 
 def _supervisor(mode: str, **env) -> subprocess.Popen:
-    return subprocess.Popen(
+    """Start a real preview consumer and wait until it is polling for work."""
+    process = subprocess.Popen(
         [sys.executable, "-c", SUPERVISOR_SCRIPT],
         stdout=subprocess.PIPE,
         text=True,
         bufsize=1,
-        env={**os.environ, "PREVIEW_CHILD_MODE": mode, **env},
+        env={
+            **os.environ,
+            "PREVIEW_CHILD_MODE": mode,
+            "PREVIEW_ADDRESS_SPACE_BYTES": str(PREVIEW_ADDRESS_SPACE_BYTES),
+            **env,
+        },
     )
+    assert process.stdout.readline().strip() == "ready"
+    return process
 
 
 def _wait(predicate, *, timeout: float = 30.0, interval: float = 0.1):
@@ -94,25 +110,27 @@ def _alive(pid: int, start_ticks: int) -> bool:
 
 
 def _queue_preview(fixture) -> ScientificPreviewAttempt:
-    """Admit one preview through the real route and leave it unclaimed for the supervisor."""
-    _post(fixture)
-    preview = _wait(lambda: _preview(fixture.engine))
+    """Admit one preview through the real service, keeping its original ten-second deadline.
+
+    The route is not used here because it cancels its own request when the wait runs out,
+    and no deadline is rewritten: the child must live inside the budget it really has.
+    """
     with Session(fixture.engine) as db:
-        db.execute(
-            text(
-                "UPDATE scientific_preview_attempts SET cancel_requested_at = NULL,"
-                " deadline_at = now() + interval '120 seconds'"
-            )
+        preview = admit_preview(
+            db,
+            fixture.actor,
+            fixture.experiment_id,
+            ResponsePreviewRequest(run_id=fixture.run_id, spec=_spec(fixture.catalogue)),
         )
+        db.expunge(preview)
         db.commit()
     return preview
 
 
 def test_a_slow_count_is_cancelled_then_terminated_by_exact_backend_identity(contained_preview):
-    preview = _queue_preview(contained_preview)
     supervisor = _supervisor("slow_count")
     try:
-        assert supervisor.stdout.readline().strip() == "ready"
+        preview = _queue_preview(contained_preview)
         registered = _wait(lambda: _preview(contained_preview.engine).backend_pid)
         with Session(contained_preview.engine) as db:
             cancel_preview(db, preview.id, preview.token)
@@ -140,22 +158,16 @@ def test_a_slow_count_is_cancelled_then_terminated_by_exact_backend_identity(con
 def test_a_child_looping_over_short_statements_is_ended_at_the_original_deadline(
     contained_preview,
 ):
-    preview = _queue_preview(contained_preview)
-    with Session(contained_preview.engine) as db:
-        db.execute(
-            text("UPDATE scientific_preview_attempts SET deadline_at = now() + interval '4 seconds'")
-        )
-        db.commit()
     supervisor = _supervisor("short_statements")
     try:
-        assert supervisor.stdout.readline().strip() == "ready"
+        preview = _queue_preview(contained_preview)
         assert supervisor.stdout.readline().strip() == "done"
     finally:
         supervisor.kill()
         supervisor.wait(timeout=10)
     with Session(contained_preview.engine) as db:
         final = db.get(ScientificPreviewAttempt, preview.id)
-        assert final.terminal_reason in {"preview_deadline_exceeded", "preview_cancelled"}
+        assert final.terminal_reason == "preview_deadline_exceeded"
         assert final.exit_confirmed_at is not None and final.released_at is not None
         assert final.payload is None
 
@@ -163,15 +175,9 @@ def test_a_child_looping_over_short_statements_is_ended_at_the_original_deadline
 def test_an_uncooperative_child_is_killed_through_its_pidfd_and_its_slot_released(
     contained_preview,
 ):
-    preview = _queue_preview(contained_preview)
-    with Session(contained_preview.engine) as db:
-        db.execute(
-            text("UPDATE scientific_preview_attempts SET deadline_at = now() + interval '3 seconds'")
-        )
-        db.commit()
     supervisor = _supervisor("spin_uncooperative")
     try:
-        assert supervisor.stdout.readline().strip() == "ready"
+        preview = _queue_preview(contained_preview)
         child = _wait(lambda: _preview(contained_preview.engine).child_pid)
         ticks = _preview(contained_preview.engine).child_start_ticks
         assert supervisor.stdout.readline().strip() == "done"
@@ -185,10 +191,9 @@ def test_an_uncooperative_child_is_killed_through_its_pidfd_and_its_slot_release
 
 
 def test_losing_the_supervisor_leaves_no_orphan_and_holds_the_slot(contained_preview):
-    preview = _queue_preview(contained_preview)
     supervisor = _supervisor("spin_cooperative")
     try:
-        assert supervisor.stdout.readline().strip() == "ready"
+        preview = _queue_preview(contained_preview)
         child = _wait(lambda: _preview(contained_preview.engine).child_pid)
         ticks = _preview(contained_preview.engine).child_start_ticks
     finally:
@@ -198,14 +203,13 @@ def test_losing_the_supervisor_leaves_no_orphan_and_holds_the_slot(contained_pre
         held = db.get(ScientificPreviewAttempt, preview.id)
         assert held.released_at is None and held.child_pid == child
     # The child's own wall timer ends it without either control process.
-    _wait(lambda: not _alive(child, ticks), timeout=PREVIEW_TOTAL_SECONDS + 130)
+    _wait(lambda: not _alive(child, ticks), timeout=PREVIEW_TOTAL_SECONDS + 10)
 
 
 def test_a_child_that_never_frames_its_report_is_refused_without_a_payload(contained_preview):
-    preview = _queue_preview(contained_preview)
     supervisor = _supervisor("unframed_report")
     try:
-        assert supervisor.stdout.readline().strip() == "ready"
+        preview = _queue_preview(contained_preview)
         assert supervisor.stdout.readline().strip() == "done"
     finally:
         supervisor.kill()
@@ -217,10 +221,9 @@ def test_a_child_that_never_frames_its_report_is_refused_without_a_payload(conta
 
 
 def test_a_caller_disconnect_cancels_the_preview_and_publishes_no_output(contained_preview):
-    preview = _queue_preview(contained_preview)
     supervisor = _supervisor("spin_cooperative")
     try:
-        assert supervisor.stdout.readline().strip() == "ready"
+        preview = _queue_preview(contained_preview)
         _wait(lambda: _preview(contained_preview.engine).child_pid)
         with Session(contained_preview.engine) as db:
             cancel_preview(db, preview.id, preview.token)

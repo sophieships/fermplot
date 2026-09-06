@@ -502,10 +502,23 @@ reservation, job, batch, current pointer, receipt or audit row. It reads observa
 through the same streaming evaluator core the durable path uses, with no chunk writer
 attached, so nothing is retained on disk.
 
-Occupancy outlives logical expiry: `admit_preparation` counts an admission as active
-while its preview is unreleased, and `expire_preparations` refuses to delete an admission
-whose preview has not proven child exit and matching backend absence. Cleanup therefore
-cannot erase an unconfirmed process identity or free a slot a live child still holds.
+Occupancy needs something physical to prove. `admit_preparation` counts an admission as
+active while its preview is claimed, recorded a child or a backend, and has not been
+released, and that holds past the logical expiry. `expire_preparations` deletes an
+admission only when no such preview remains, so cleanup can never erase an unconfirmed
+process identity, and a request no consumer ever claimed is deleted with its admission
+rather than pinning a slot for good.
+
+`ResponseWatchdog` recovers previews as well as durable attempts: on the claiming host
+and PID namespace it terminates the child through its verified pidfd, cancels then
+terminates the registered backend by exact identity, and releases the slot only once exit
+and absence are both proven. It leaves a preview whose own supervisor is still alive.
+
+`trg_scientific_preview_attempts_guard` enforces in the database what the service treats
+as assign-once: admission, workspace, principal and credential identity, token, request
+and its digests, plan, deadline and creation time never change; claim, child and
+cancellation identities are write-once; a finished preview cannot gain a payload or a new
+backend; and a released preview may only have its ephemeral payload cleared.
 
 `POST /api/experiments/{experiment_id}/responses/preview` is classified in the route
 permission inventory. It is not in the read-scope inventory, which covers `GET`

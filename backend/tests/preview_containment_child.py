@@ -8,6 +8,7 @@ paths it drives in production.
 import os
 import sys
 import time
+from datetime import datetime, timezone
 from time import monotonic
 
 from sqlalchemy import text
@@ -18,12 +19,13 @@ from app.workers.preview_control import PreviewGuard
 from app.workers.response_control import AttemptRefused, control_engine
 
 
-def scripted(claim, *, database_url, storage_root, address_space_bytes, stop):
+def scripted(claim, *, database_url, storage_root, stop):
     """Run the selected containment scenario and report like the production preview child."""
     mode = os.environ["PREVIEW_CHILD_MODE"]
     control = control_engine(database_url, f"fermplot-preview-control:{claim.preview_id}")
     science = control_engine(database_url, f"fermplot-preview:{claim.preview_id}")
-    guard = PreviewGuard(control, claim, stop=stop, deadline_monotonic=monotonic() + 3600)
+    remaining = (claim.deadline_at - datetime.now(timezone.utc)).total_seconds()
+    guard = PreviewGuard(control, claim, stop=stop, deadline_monotonic=monotonic() + remaining)
     try:
         if mode == "slow_count":
             with science.connect() as connection:
