@@ -15,7 +15,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), compare: vi.fn(), facets: vi.fn(), getEvents: vi.fn() },
+  runsAPI: { get: vi.fn(), list: vi.fn(), compare: vi.fn(), facets: vi.fn(), getEvents: vi.fn() },
 }));
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
@@ -73,6 +73,9 @@ function series(runId: string, overrides: Record<string, unknown> = {}) {
 
 function comparison(entries: ReturnType<typeof series>[], runIds: string[] = [RUN_A, RUN_B]) {
   return {
+    input_revisions: runIds.map((runId) => ({ run_id: runId, data_revision: '0' })),
+    catalog_fingerprint: 'a'.repeat(64),
+    fingerprint: 'b'.repeat(64),
     request: { run_ids: runIds, alignment: 'relative', max_points_per_series: 2000 },
     alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
     runs: runIds.map((id) => runSummary(id, id === RUN_A ? 'run_a' : 'run_b')),
@@ -115,6 +118,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(runsAPI.get).mockImplementation(async (runId) => ({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) }) as never);
   window.localStorage.clear();
   mockSearchParams = new URLSearchParams(`runs=${RUN_A},${RUN_B}`);
   vi.mocked(runsAPI.list).mockResolvedValue({
@@ -146,10 +150,13 @@ describe('CompareView', () => {
       quality_exclusions: [{ run_id: RUN_A, variable_name: 'product_concentration',
         unit: 'g/L', quality: 'bad', count: 12 }],
     } as never);
-    renderView(<CompareView />);
+    const view = renderView(<CompareView />);
     await screen.findByText('12 rows excluded by quality');
     expect(screen.getByText(/product_concentration \(g\/L\): 12 bad rows excluded/)).toBeInTheDocument();
     await user.click(screen.getByLabelText('Include invalidated data'));
+    mockSearchParams = new URLSearchParams((mockReplace.mock.lastCall?.[0] as string).split('?')[1]);
+    expect(mockSearchParams.get('invalidated')).toBe('1');
+    view.rerender(<CompareView />);
     await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledWith(
       expect.objectContaining({ quality: ['good', 'suspect', 'bad'] }), expect.anything()
     ));

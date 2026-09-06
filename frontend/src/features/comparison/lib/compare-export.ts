@@ -1,3 +1,4 @@
+import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
 import type { CohortPanel, CohortSample } from './compare-cohort';
@@ -71,9 +72,9 @@ function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
   return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
 }
 
-export function cohortPanelCsv(panel: CohortPanel, alignment: CompareAlignment): string {
+export function cohortPanelCsv(panel: CohortPanel, alignment: CompareAlignment, provenance?: ScientificProvenance): string {
   const unit = formatUnitSymbol(panel.unit);
-  return csvTable(
+  const content = csvTable(
     csvTimeColumn(alignment),
     panel.series.map((entry) => ({
       header: unit ? `${entry.runName} (${unit})` : entry.runName,
@@ -81,13 +82,15 @@ export function cohortPanelCsv(panel: CohortPanel, alignment: CompareAlignment):
       samples: entry.samples,
     }))
   );
+  return withProvenance(content, provenance);
 }
 
 export function cohortBundleCsv(
   panels: readonly CohortPanel[],
-  alignment: CompareAlignment
+  alignment: CompareAlignment,
+  provenance?: ScientificProvenance
 ): string {
-  return csvTable(
+  const content = csvTable(
     csvTimeColumn(alignment),
     panels.flatMap((panel) => {
       const unit = formatUnitSymbol(panel.unit);
@@ -98,12 +101,14 @@ export function cohortBundleCsv(
       }));
     })
   );
+  return withProvenance(content, provenance);
 }
 
 /** One retained reading per row, preserving repeated times and each stored-unit panel. */
 export function cohortBundleLongCsv(
   panels: readonly CohortPanel[],
-  alignment: CompareAlignment
+  alignment: CompareAlignment,
+  provenance?: ScientificProvenance
 ): string {
   const time = csvTimeColumn(alignment);
   const header = [
@@ -117,7 +122,7 @@ export function cohortBundleLongCsv(
       String(sample.gapAfter), String(series.downsampled), String(series.originalPointCount),
     ])
   ));
-  return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
+  return withProvenance([header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n'), provenance);
 }
 
 /** Lowercase ASCII and dashes so the filename is portable; falls back to `cohort`. */
@@ -137,6 +142,10 @@ function csvFilename(name: string): string {
 /** Grace period before an object URL is released, matching `export-run-chart.ts`. */
 const OBJECT_URL_GRACE_MS = 1000;
 
+function withProvenance(content: string, provenance?: ScientificProvenance): string {
+  return provenance ? `# fermplot_provenance,${csvCell(JSON.stringify(provenance))}\n${content}` : content;
+}
+
 function downloadCsv(content: string, filename: string): void {
   const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
   // Scheduled before the click, so the URL is released even if the click throws.
@@ -152,8 +161,8 @@ function downloadCsv(content: string, filename: string): void {
   }
 }
 
-export function downloadCohortPanelCsv(panel: CohortPanel, alignment: CompareAlignment): void {
-  downloadCsv(cohortPanelCsv(panel, alignment), csvFilename(panel.name));
+export function downloadCohortPanelCsv(panel: CohortPanel, alignment: CompareAlignment, provenance?: ScientificProvenance): void {
+  downloadCsv(cohortPanelCsv(panel, alignment, provenance), csvFilename(panel.name));
 }
 
 /**
@@ -163,14 +172,16 @@ export function downloadCohortPanelCsv(panel: CohortPanel, alignment: CompareAli
 export function downloadCohortBundleCsv(
   panels: readonly CohortPanel[],
   alignment: CompareAlignment,
-  label: string
+  label: string,
+  provenance?: ScientificProvenance
 ): void {
-  downloadCsv(cohortBundleCsv(panels, alignment), csvFilename(label));
+  downloadCsv(cohortBundleCsv(panels, alignment, provenance), csvFilename(label));
 }
 
 
 export function downloadCohortLongCsv(
-  panels: readonly CohortPanel[], alignment: CompareAlignment, label: string
+  panels: readonly CohortPanel[], alignment: CompareAlignment, label: string,
+  provenance?: ScientificProvenance
 ): void {
-  downloadCsv(cohortBundleLongCsv(panels, alignment), csvFilename(`${label}-long`));
+  downloadCsv(cohortBundleLongCsv(panels, alignment, provenance), csvFilename(`${label}-long`));
 }

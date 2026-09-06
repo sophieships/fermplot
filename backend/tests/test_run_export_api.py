@@ -18,6 +18,12 @@ from app.models.domain import Run
 from app.schemas.auth import Principal, WorkspaceAccess
 from tests.test_run_export import FakeExportDB
 
+@pytest.fixture(autouse=True)
+def _catalog_fingerprint(monkeypatch):
+    """Keep endpoint tests focused on bundle transmission."""
+    monkeypatch.setattr("app.services.run_export.scientific_catalog_fingerprint", lambda db: "a" * 64)
+
+
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
 
 

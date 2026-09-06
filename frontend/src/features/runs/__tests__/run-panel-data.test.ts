@@ -32,7 +32,13 @@ function variable(overrides: Partial<RunDataVariable> = {}): RunDataVariable {
 function response(overrides: Partial<RunDataResponse> = {}): RunDataResponse {
   return {
     run_id: 'run-1',
-    run_name: 'run_1001_clean',
+    samples: [],
+    assay_results: [],
+    sample_total: 0,
+    assay_result_total: 0,
+    events: [],
+    phases: [],
+    metric_definitions: [],
     unified_time: [0, 6, 12],
     variables: [variable()],
     quality_filter: ['good', 'suspect'],

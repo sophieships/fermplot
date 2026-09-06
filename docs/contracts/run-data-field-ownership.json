@@ -1,0 +1,138 @@
+{
+  "AssayResultRead": {
+    "canonical_status": "data_revision+catalog_fingerprint",
+    "canonical_unit_id": "data_revision",
+    "canonical_unit_symbol": "data_revision+catalog_fingerprint",
+    "canonical_value_numeric": "data_revision",
+    "created_at": "data_revision",
+    "data_source_id": "data_revision",
+    "dilution_factor": "data_revision",
+    "id": "data_revision",
+    "measurement_id": "data_revision",
+    "measurement_type_id": "data_revision",
+    "measurement_type_version": "data_revision",
+    "metadata": "data_revision",
+    "method": "data_revision",
+    "metric_code": "data_revision+catalog_fingerprint",
+    "metric_display_name": "data_revision+catalog_fingerprint",
+    "preparation": "data_revision",
+    "quality": "data_revision",
+    "run_id": "data_revision",
+    "sample_id": "data_revision",
+    "unit_id": "data_revision",
+    "unit_symbol": "data_revision+catalog_fingerprint",
+    "updated_at": "data_revision",
+    "validation_flags": "data_revision",
+    "value_json": "data_revision",
+    "value_numeric": "data_revision",
+    "value_text": "data_revision"
+  },
+  "ProcessPhaseRead": {
+    "created_at": "data_revision",
+    "description": "data_revision",
+    "end_event_id": "data_revision",
+    "end_time_hours": "data_revision",
+    "end_ts_utc": "data_revision",
+    "id": "data_revision",
+    "metadata": "data_revision",
+    "phase_type": "data_revision",
+    "run_id": "data_revision",
+    "start_event_id": "data_revision",
+    "start_time_hours": "data_revision",
+    "start_ts_utc": "data_revision",
+    "updated_at": "data_revision"
+  },
+  "RunDataDuplicateTime": {
+    "metric": "data_revision",
+    "row_indexes": "data_revision",
+    "time_hours": "data_revision"
+  },
+  "RunDataMixedUnits": {
+    "metric": "data_revision+catalog_fingerprint",
+    "units": "data_revision+catalog_fingerprint"
+  },
+  "RunDataResponse": {
+    "assay_result_total": "data_revision",
+    "assay_results": "data_revision+catalog_fingerprint",
+    "catalog_fingerprint": "catalog_fingerprint",
+    "data_revision": "data_revision",
+    "downsample_method": "data_revision+catalog_fingerprint+request",
+    "downsampled": "data_revision+catalog_fingerprint+request",
+    "events": "data_revision",
+    "metric_definitions": "catalog_fingerprint",
+    "origin_kind": "data_revision",
+    "origin_ts_utc": "data_revision",
+    "phases": "data_revision",
+    "quality_exclusions": "data_revision+catalog_fingerprint+request",
+    "quality_filter": "request",
+    "run_id": "run_id",
+    "sample_total": "data_revision",
+    "samples": "data_revision",
+    "unified_time": "data_revision+catalog_fingerprint+request",
+    "variables": "data_revision+catalog_fingerprint+request",
+    "warnings": "data_revision"
+  },
+  "RunDataUnresolvedUnit": {
+    "column_name": "data_revision",
+    "reason": "data_revision",
+    "row_count": "data_revision",
+    "unit_symbol": "data_revision"
+  },
+  "RunDataVariable": {
+    "downsampled": "data_revision+catalog_fingerprint+request",
+    "gap_after": "data_revision+catalog_fingerprint+request",
+    "median_interval_hours": "data_revision+catalog_fingerprint+request",
+    "original_point_count": "data_revision+catalog_fingerprint+request",
+    "qualities": "data_revision+catalog_fingerprint+request",
+    "series_id": "data_revision+catalog_fingerprint",
+    "times": "data_revision+catalog_fingerprint+request",
+    "unit": "data_revision+catalog_fingerprint",
+    "values": "data_revision+catalog_fingerprint+request",
+    "variable_display_name": "data_revision+catalog_fingerprint",
+    "variable_name": "data_revision+catalog_fingerprint"
+  },
+  "RunDataWarning": {
+    "code": "data_revision",
+    "count": "data_revision",
+    "detail": "data_revision",
+    "message": "data_revision"
+  },
+  "RunEventSummary": {
+    "created_at": "data_revision",
+    "created_by": "data_revision",
+    "description": "data_revision",
+    "event_ts_utc": "data_revision",
+    "event_type": "data_revision",
+    "id": "data_revision",
+    "time_source": "data_revision"
+  },
+  "RunQualityExclusion": {
+    "count": "data_revision+request",
+    "quality": "data_revision+request",
+    "run_id": "run_id",
+    "unit": "data_revision+catalog_fingerprint",
+    "variable_name": "data_revision+catalog_fingerprint"
+  },
+  "SampleRead": {
+    "created_at": "data_revision",
+    "data_source_id": "data_revision",
+    "id": "data_revision",
+    "metadata": "data_revision",
+    "phase_label": "data_revision",
+    "run_event_id": "data_revision",
+    "run_id": "data_revision",
+    "sample_code": "data_revision",
+    "sample_name": "data_revision",
+    "sample_time_hours": "data_revision",
+    "sample_ts_raw": "data_revision",
+    "sample_ts_utc": "data_revision",
+    "source_type": "data_revision",
+    "time_source": "data_revision",
+    "timezone": "data_revision",
+    "updated_at": "data_revision"
+  },
+  "ScientificMetricDefinition": {
+    "code": "catalog_fingerprint",
+    "measurement_category": "catalog_fingerprint"
+  }
+}

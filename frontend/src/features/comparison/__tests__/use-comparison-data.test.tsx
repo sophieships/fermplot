@@ -2,12 +2,15 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { compare: vi.fn() },
+  runsAPI: { compare: vi.fn(), get: vi.fn() },
 }));
+
+vi.mock('@/providers/auth-provider', () => ({ useCurrentUser: () => ({ scopeKey: 'workspace-1' }) }));
 
 vi.mock('@/lib/error-utils', () => ({ logError: vi.fn() }));
 
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { CLOCK_ALIGNMENT_FALLBACK_NOTICE, useComparisonData } from '../hooks/use-comparison-data';
 import { shouldFallbackToRelativeAlignment } from '../lib/comparison-chart-options';
@@ -17,6 +20,9 @@ const RUN_B = 'run-b';
 
 function response(overrides: Partial<RunComparisonResponse> = {}): RunComparisonResponse {
   return {
+    fingerprint: 'b'.repeat(64),
+    catalog_fingerprint: 'a'.repeat(64),
+    input_revisions: [{run_id: RUN_A, data_revision: '0'}],
     request: { run_ids: [RUN_A], alignment: 'relative', max_points_per_series: 2000 },
     alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
     runs: [],
@@ -49,6 +55,7 @@ function unplottableClockResponse(): RunComparisonResponse {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(runsAPI.get).mockImplementation(async (runId) => ({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) }) as never);
   vi.mocked(runsAPI.compare).mockResolvedValue(response() as never);
 });
 
@@ -229,4 +236,90 @@ describe('shouldFallbackToRelativeAlignment', () => {
       )
     ).toBe(false);
   });
+});
+
+class RevisionChannel {
+  static current: RevisionChannel;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  constructor() { RevisionChannel.current = this; }
+  close() {}
+}
+
+function revisionResponse(revision: string) {
+  return response({
+    fingerprint: revision.repeat(64),
+    input_revisions: [{ run_id: RUN_A, data_revision: revision }],
+  });
+}
+
+it('marks a cross-tab revision stale immediately and ignores an older in-flight cohort', async () => {
+  vi.stubGlobal('BroadcastChannel', RevisionChannel);
+  let latestRevision = '0';
+  vi.mocked(runsAPI.get).mockImplementation(async (runId) => ({ id: runId, data_revision: latestRevision, catalog_fingerprint: 'a'.repeat(64) }) as never);
+  const pending = new Map<string, (value: RunComparisonResponse) => void>();
+  vi.mocked(runsAPI.compare).mockImplementation((request) => {
+    const revision = request.expected_revisions?.[0].expected_data_revision ?? '0';
+    return revision === '0' ? Promise.resolve(revisionResponse('0')) : new Promise((resolve) => pending.set(revision, resolve));
+  });
+  const { result } = renderHook(() => useComparisonData({ runIds: [RUN_A], metrics: ['ph'], alignment: 'inoculation' }, vi.fn()));
+  await waitFor(() => expect(result.current.comparison?.input_revisions[0].data_revision).toBe('0'));
+  const advance = async (revision: string) => {
+    latestRevision = revision;
+    await act(async () => RevisionChannel.current.onmessage?.(new MessageEvent('message', {
+      data: { scopeKey: 'workspace-1', runId: RUN_A, dataRevision: revision },
+    })));
+  };
+  await advance('1');
+  expect(result.current.stale).toBe(true);
+  expect(result.current.comparison?.input_revisions[0].data_revision).toBe('0');
+  await advance('2');
+  await act(async () => pending.get('2')?.(revisionResponse('2')));
+  await waitFor(() => expect(result.current.comparison?.fingerprint).toBe('2'.repeat(64)));
+  await act(async () => pending.get('1')?.(revisionResponse('1')));
+  expect(result.current.comparison?.input_revisions[0].data_revision).toBe('2');
+  expect(result.current.stale).toBe(false);
+  vi.unstubAllGlobals();
+});
+
+it('discovers and pins fresh inputs on focus and reconnect', async () => {
+  renderHook(() => useComparisonData({ runIds: [RUN_A], metrics: ['ph'], alignment: 'inoculation' }, vi.fn()));
+  await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(1));
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  await act(async () => window.dispatchEvent(new Event('online')));
+  expect(runsAPI.get).toHaveBeenCalledTimes(3);
+  expect(runsAPI.compare).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(runsAPI.compare).mock.lastCall?.[0]).toMatchObject({
+    expected_revisions: [{ run_id: RUN_A, expected_data_revision: '0' }],
+    expected_catalog_fingerprint: 'a'.repeat(64),
+  });
+});
+
+
+it('rediscovers both identities after a comparison revision conflict', async () => {
+  vi.mocked(runsAPI.get)
+    .mockResolvedValueOnce({ id: RUN_A, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) } as never)
+    .mockResolvedValueOnce({ id: RUN_A, data_revision: '1', catalog_fingerprint: 'c'.repeat(64) } as never);
+  vi.mocked(runsAPI.compare)
+    .mockRejectedValueOnce(new APIError(409, 'Conflict', { detail: { code: 'comparison_revision_mismatch' } }))
+    .mockResolvedValueOnce(revisionResponse('1'));
+  const { result } = renderHook(() => useComparisonData({ runIds: [RUN_A], metrics: ['ph'], alignment: 'inoculation' }, vi.fn()));
+  await waitFor(() => expect(result.current.comparison?.input_revisions[0].data_revision).toBe('1'));
+  expect(vi.mocked(runsAPI.compare).mock.lastCall?.[0]).toMatchObject({
+    expected_revisions: [{ run_id: RUN_A, expected_data_revision: '1' }],
+    expected_catalog_fingerprint: 'c'.repeat(64),
+  });
+  expect(result.current.stale).toBe(false);
+});
+
+it('reports an expired shared snapshot before an explicit refresh loads current inputs', async () => {
+  vi.mocked(runsAPI.compare).mockRejectedValueOnce(new APIError(409, 'Conflict', { detail: { code: 'comparison_revision_mismatch' } }));
+  const snapshot = { input_revisions: [{run_id: RUN_A, data_revision: '0'}], catalog_fingerprint: 'a'.repeat(64), fingerprint: 'b'.repeat(64) };
+  const { result } = renderHook(() => useComparisonData({ runIds: [RUN_A], metrics: ['ph'], alignment: 'inoculation', snapshot }, vi.fn()));
+  await waitFor(() => expect(result.current.error).toContain('shared comparison is out of date'));
+  expect(runsAPI.get).not.toHaveBeenCalled();
+  expect(result.current.comparison).toBeNull();
+  expect(result.current.stale).toBe(true);
+  await act(async () => result.current.reload());
+  await waitFor(() => expect(result.current.comparison).not.toBeNull());
+  expect(runsAPI.get).toHaveBeenCalledTimes(1);
 });

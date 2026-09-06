@@ -2,6 +2,8 @@
 
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 
+import { comparisonShareUrl, comparisonSnapshot } from './lib/comparison-provenance';
+import { toast } from 'sonner';
 import { IconRefresh } from '@tabler/icons-react';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -48,11 +50,10 @@ const CompareOverlay = dynamic(
 
 export default function CompareView() {
   const params = useComparisonParams();
-  const { selectedRunIds, selectedMetrics, preset, showAll, alignment, viewMode, units, columns } =
+  const { selectedRunIds, selectedMetrics, preset, showAll, showInvalidated, setShowInvalidated, alignment, viewMode, units, columns } =
     params;
 
   const theme = useChartTheme();
-  const [showInvalidated, setShowInvalidated] = useState(false);
   const [addRunsOpen, setAddRunsOpen] = useState(false);
   const [cohortSheetOpen, setCohortSheetOpen] = useState(false);
   const [tableCode, setTableCode] = useState<string | null>(null);
@@ -78,6 +79,7 @@ export default function CompareView() {
     runCache: library.cache,
     showInvalidated,
     onAlignmentFallback: params.setAlignment,
+    snapshot: params.snapshot,
   });
   const {
     metrics,
@@ -87,6 +89,7 @@ export default function CompareView() {
     cappedOut,
     comparison,
     loading,
+    stale,
     error,
     fallbackNotice,
     reload,
@@ -140,12 +143,26 @@ export default function CompareView() {
     );
   }, [comparison, selectedRunIds, selectedMetrics, preset, alignment]);
 
+  const [shareError, setShareError] = useState<string | null>(null);
+  const provenance = useMemo(() => comparison ? comparisonSnapshot(comparison) : undefined, [comparison]);
+  const share = useCallback(async () => {
+    if (!comparison) return;
+    try {
+      await navigator.clipboard.writeText(comparisonShareUrl(window.location.href, comparison));
+      setShareError(null);
+      toast.success('Comparison link copied');
+    } catch {
+      setShareError('The comparison link could not be copied. Try again.');
+    }
+  }, [comparison]);
+
   const { exportPanel, exportCsv, exportBundle, exportLongCsv, exportError } = useCompareExports({
     panels,
     xDomain,
     eventBands,
     alignment,
     cohortName,
+    provenance,
   });
 
   const restore = useCallback(
@@ -170,6 +187,7 @@ export default function CompareView() {
       onAddRuns={() => setAddRunsOpen(true)}
       onExportBundle={exportBundle}
       onExportLongCsv={exportLongCsv}
+      onShare={share}
       exportDisabled={panels.length === 0}
     />
   );
@@ -233,6 +251,9 @@ export default function CompareView() {
           />
         )}
 
+        {stale && (
+          <Alert><AlertDescription>This comparison is out of date. Refresh to read the current scientific inputs.</AlertDescription></Alert>
+        )}
         {fallbackNotice && (
           <Alert variant="info" className="mt-3 px-3 py-2" data-testid="alignment-fallback-notice">
             <AlertDescription className="block">{fallbackNotice}</AlertDescription>
@@ -265,6 +286,7 @@ export default function CompareView() {
           />
         </div>
 
+        {shareError && <output className="mt-2 block text-sm text-destructive">{shareError}</output>}
         {exportError && (
           <output className="mt-2 block text-sm text-destructive">{exportError}</output>
         )}

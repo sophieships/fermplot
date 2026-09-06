@@ -26,6 +26,12 @@ from app.services.run_export import (
     parse_bundle_components,
 )
 
+@pytest.fixture(autouse=True)
+def _catalog_fingerprint(monkeypatch):
+    """Keep bundle tests focused on exported component contents."""
+    monkeypatch.setattr("app.services.run_export.scientific_catalog_fingerprint", lambda db: "a" * 64)
+
+
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
 
 

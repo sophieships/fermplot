@@ -35,7 +35,7 @@ interface RunTabsProps {
   activeTab: RunTab;
   onTabChange: (tab: RunTab) => void;
   events?: readonly RunEventSummary[];
-  onRunDataChanged: (dataRevision?: DataRevision) => void;
+  onRunDataChanged: (dataRevision?: DataRevision, catalogFingerprint?: string) => void;
 }
 
 function TabCount({ value }: { value: number | undefined }) {
@@ -89,7 +89,8 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
         <DataTab
           runId={run.id}
           dataRevision={run.data_revision}
-          events={events}
+          runName={run.name}
+          catalogFingerprint={run.catalog_fingerprint}
           onDataRevisionObserved={onRunDataChanged}
         />
       </TabsContent>

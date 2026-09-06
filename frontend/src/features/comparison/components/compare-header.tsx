@@ -15,6 +15,7 @@ interface CompareHeaderProps {
   onAddRuns: () => void;
   onExportBundle: () => void;
   onExportLongCsv: () => void;
+  onShare: () => void;
   exportDisabled: boolean;
 }
 
@@ -27,6 +28,7 @@ export function CompareHeader({
   onAddRuns,
   onExportBundle,
   onExportLongCsv,
+  onShare,
   exportDisabled,
 }: CompareHeaderProps) {
   return (
@@ -35,11 +37,12 @@ export function CompareHeader({
       title="Compare"
       titleProps={{ className: 'text-[30px] leading-none font-semibold tracking-[-0.015em]' }}
       actions={
-        <div className="flex flex-wrap items-center gap-2 max-sm:hidden">
-          <Button onClick={onAddRuns} data-testid="header-add-runs">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button className="max-sm:hidden" onClick={onAddRuns} data-testid="header-add-runs">
             <IconPlus aria-hidden="true" />
             Add runs
           </Button>
+          <Button variant="secondary" disabled={exportDisabled} onClick={onShare}>Copy link</Button>
           <Button variant="secondary" disabled={exportDisabled} onClick={onExportBundle}>
             <IconDownload aria-hidden="true" />
             Export bundle

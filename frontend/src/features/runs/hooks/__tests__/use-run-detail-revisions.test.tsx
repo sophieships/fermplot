@@ -25,6 +25,7 @@ function run(dataRevision: string) {
     id: RUN_ID,
     name: 'Run A',
     status: 'completed',
+    catalog_fingerprint: 'a'.repeat(64),
     data_revision: dataRevision,
     created_at: '2026-08-01T00:00:00Z',
     updated_at: '2026-08-02T00:00:00Z',
@@ -128,4 +129,20 @@ describe('useRunDetail revision freshness', () => {
     await waitFor(() => expect(result.current.run?.data_revision).toBe('12'));
     expect(channel.postMessage).not.toHaveBeenCalled();
   });
+});
+
+it('does not overwrite a broadcast revision with an older detail refresh', async () => {
+  vi.mocked(runsAPI.getConditional).mockReset();
+  vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+  let finishRefresh: ((value: unknown) => void) | undefined;
+  vi.mocked(runsAPI.getConditional)
+    .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"run-7"' })
+    .mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = resolve; }) as never);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
+  await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
+  act(() => window.dispatchEvent(new Event('focus')));
+  act(() => result.current.refreshData('8'));
+  await act(async () => finishRefresh?.({ notModified: false, data: run('7'), etag: '"run-7"' }));
+  expect(result.current.run?.data_revision).toBe('8');
 });

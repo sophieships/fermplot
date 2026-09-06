@@ -29,12 +29,13 @@ import {
   comparisonExclusions,
 } from '../lib/comparison-exclusions';
 import { type ComparisonWarningGroup, groupComparisonWarnings } from '../lib/comparison-warnings';
-import { useCohortEvents } from './use-cohort-events';
 import { useCohortMetrics } from './use-cohort-metrics';
+import type { ComparisonSnapshot } from '../lib/comparison-provenance';
 import { useComparisonData } from './use-comparison-data';
 import type { UnitReconciliation } from './use-comparison-params';
 
 export interface CohortPanelsInput {
+  snapshot?: ComparisonSnapshot;
   runIds: readonly string[];
   selectedMetrics: readonly string[] | null;
   preset: MetricPresetId;
@@ -55,6 +56,7 @@ export interface CohortPanelsResult {
   cappedOut: number;
   comparison: RunComparisonResponse | null;
   loading: boolean;
+  stale: boolean;
   error: string | null;
   fallbackNotice: string | null;
   reload: () => void;
@@ -99,9 +101,8 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const cappedOut = requestedCodes.length - plottedCodes.length;
 
   // Only plotted metrics are requested; an unfiltered request asks for every metric of every run.
-  const { comparison, loading, error, fallbackNotice, reload } = useComparisonData(
-    { runIds, metrics: plottedCodes, alignment, enabled: plottedCodes.length > 0,
-      showInvalidated: input.showInvalidated },
+  const { comparison, loading, stale, error, fallbackNotice, reload } = useComparisonData(
+    { runIds, metrics: plottedCodes, alignment, snapshot: input.snapshot, showInvalidated: input.showInvalidated, enabled: plottedCodes.length > 0 },
     input.onAlignmentFallback
   );
 
@@ -152,7 +153,9 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     [plottedCodes, metrics]
   );
 
-  const offlineCodes = metricCatalog.offlineCodes;
+  const offlineCodes = useMemo(() => new Set((comparison?.metrics ?? [])
+    .filter((metric) => metric.measurement_category === 'offline_assay')
+    .map((metric) => metric.variable_name)), [comparison]);
   const panels = useMemo(
     () =>
       comparison
@@ -173,7 +176,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   // Memoised: a fresh tuple would rebuild every ECharts option on every cursor move.
   const xDomain = useMemo(() => cohortXDomain(panels), [panels]);
 
-  const cohortRunEvents = useCohortEvents(runIds);
+  const cohortRunEvents = useMemo(() => new Map(Object.entries(comparison?.events ?? {})), [comparison]);
 
   /** Runs the server reported no anchor for. */
   const missingAnchorRunIds = useMemo(
@@ -246,6 +249,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     cappedOut,
     comparison,
     loading,
+    stale,
     error,
     fallbackNotice,
     reload,

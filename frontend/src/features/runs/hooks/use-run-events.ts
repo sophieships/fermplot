@@ -7,7 +7,7 @@ import type { RunEventSummary } from '@/lib/validation/runs.schema';
 
 export function useRunEvents(
   runId: string,
-  { enabled = true }: { enabled?: boolean } = {}
+  { enabled = true, dataRevision }: { enabled?: boolean; dataRevision?: string } = {}
 ): readonly RunEventSummary[] | undefined {
   const [events, setEvents] = useState<readonly RunEventSummary[] | undefined>(undefined);
   const controllerRef = useRef<AbortController | null>(null);
@@ -23,10 +23,10 @@ export function useRunEvents(
       setEvents(response.events);
     } catch (error) {
       if (controller.signal.aborted) return;
-      logError(error, { runId, operation: 'fetchRunEventMarkers' });
+      logError(error, { runId, dataRevision, operation: 'fetchRunEventMarkers' });
       setEvents(undefined);
     }
-  }, [runId, enabled]);
+  }, [runId, enabled, dataRevision]);
 
   useEffect(() => {
     // Keeping the previous set while the new one loads would draw one run's markers on another's curves.

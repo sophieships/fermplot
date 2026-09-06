@@ -79,6 +79,10 @@ def _run_data_variable(**fields) -> RunDataVariable:
 
 def _run_data_response(**fields) -> RunDataResponse:
     return RunDataResponse(
+        catalog_fingerprint="a" * 64,
+        metric_definitions=[],
+        samples=[], assay_results=[], events=[], phases=[],
+        sample_total=0, assay_result_total=0,
         quality_filter=fields.pop("quality_filter", list(DEFAULT_QUALITY_FILTER)),
         **fields,
     )
@@ -196,6 +200,7 @@ class TestRunSchemas:
         exp_id = uuid4()
         now = datetime.now(timezone.utc)
         detail = RunDetail(
+            catalog_fingerprint="a" * 64,
             id=str(run_id),
             name="Detailed Run",
             experiment_id=str(exp_id),
@@ -300,7 +305,7 @@ class TestRunSchemas:
         assert response.variables[0].downsampled is False
         assert response.downsampled is False
         assert response.downsample_method is None
-        assert response.metadata["source_file"] == "test.csv"
+        assert "metadata" not in response.model_dump()
 
     def test_run_data_response_flags_downsampled_variables(self):
         response = _run_data_response(
@@ -718,6 +723,12 @@ class TestRunEndpointsWithMocks:
     def _mock_retained_selector(self, monkeypatch: pytest.MonkeyPatch):
         """Make endpoint unit tests consume bounded seam results, not SQLAlchemy internals."""
         self._retained_source_rows = []
+        monkeypatch.setattr("app.api.endpoints.runs._comparison_events", lambda db, run_ids: {})
+        monkeypatch.setattr("app.api.endpoints.runs.scientific_catalog_fingerprint", lambda db: "a" * 64)
+        monkeypatch.setattr("app.api.endpoints.runs._scientific_companions", lambda db, run_id: {
+            "samples": [], "assay_results": [], "events": [], "phases": [],
+            "sample_total": 0, "assay_result_total": 0,
+        })
 
         def select_for_test(db, _actor, *, run_ids, max_points, **_kwargs):
             # Existing query side effects put the old measurement query next in line.
@@ -1256,6 +1267,7 @@ class TestRunEndpointsWithMocks:
             max_points=1000,
             quality=None,
             rev="0",
+            catalog="a" * 64,
             actor="test",
             db=mock_db,
         )
@@ -1461,6 +1473,7 @@ class TestRunEndpointsWithMocks:
         assert exc.value.detail == {
             "code": "run_data_revision_mismatch",
             "current_data_revision": "8",
+                "current_catalog_fingerprint": "a" * 64,
         }
         assert exc.value.headers == {
             "Cache-Control": "private, no-store",
@@ -2613,6 +2626,10 @@ class FakeRunMutationDB:
         return self.query_object
 
     def execute(self, statement):
+        if statement.is_select:
+            result = MagicMock()
+            result.mappings.return_value.all.return_value = []
+            return result
         self.audit_rows.append(statement.compile(dialect=postgresql.dialect()).params)
 
     def flush(self):
@@ -3008,3 +3025,29 @@ class TestRunRenameAndArchive:
 
         allowed = _workspace_actor(uuid4(), allowed_role)
         assert dependency(principal=allowed) is allowed
+
+
+def test_immutable_dataset_fields_have_declared_freshness_owners():
+    import json
+    from pathlib import Path
+
+    ownership = json.loads((Path(__file__).parents[2] / "docs/contracts/run-data-field-ownership.json").read_text())
+    schema = RunDataResponse.model_json_schema(mode="serialization")
+    objects = {schema["title"]: schema, **schema.get("$defs", {})}
+    fields = {name: set(model["properties"]) for name, model in objects.items() if "properties" in model}
+    assert fields == {name: set(declared) for name, declared in ownership.items()}
+    assert all(owner and set(owner.split("+")) <= {"run_id", "data_revision", "catalog_fingerprint", "request"}
+               for declared in ownership.values() for owner in declared.values())
+    assert not {"run_name", "metadata", "status", "description"} & fields["RunDataResponse"]
+
+
+def test_comparison_expectations_reject_numeric_revisions_and_wrong_order():
+    with pytest.raises(ValidationError, match="canonical decimal string"):
+        RunComparisonRequest(run_ids=[RUN_A_ID], expected_revisions=[
+            {"run_id": RUN_A_ID, "expected_data_revision": 0}
+        ])
+    with pytest.raises(ValidationError, match="must match run_ids in order"):
+        RunComparisonRequest(run_ids=[RUN_A_ID, RUN_B_ID], expected_revisions=[
+            {"run_id": RUN_B_ID, "expected_data_revision": "0"},
+            {"run_id": RUN_A_ID, "expected_data_revision": "0"},
+        ])

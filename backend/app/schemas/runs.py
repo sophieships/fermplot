@@ -11,7 +11,9 @@ from pydantic import (
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.timezone import validate_iana_timezone
-from app.services.run_data_revisions import DataRevision, RunDataRevision
+from app.schemas.metrics import MeasurementCategoryType
+from app.schemas.samples import AssayResultRead, SampleRead
+from app.services.run_data_revisions import DataRevision, RunDataRevision, parse_data_revision_wire
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
 RunComparisonCompatibilityMode = Literal["warn", "strict"]
@@ -99,6 +101,7 @@ class RunDetail(BaseModel):
     name: str
     description: Optional[str] = None
     status: str
+    catalog_fingerprint: str
     data_revision: DataRevision
     timezone: Optional[str] = None
     origin_ts_utc: Optional[datetime] = None
@@ -275,10 +278,27 @@ class RunFacetsResponse(BaseModel):
     facets: RunFacets
 
 
+class ExpectedRunRevision(BaseModel):
+    """One ordered comparison input with its required scientific revision."""
+
+    run_id: UUID
+    expected_data_revision: DataRevision
+
+
+    @field_validator("expected_data_revision", mode="before", json_schema_input_type=str)
+    @classmethod
+    def _parse_expected_revision(cls, value: object) -> int:
+        if not isinstance(value, str):
+            raise ValueError("expected_data_revision must be a canonical decimal string")
+        return parse_data_revision_wire(value)
+
+
 class RunComparisonRequest(BaseModel):
     """Request body for comparing persisted run time series."""
 
     run_ids: list[str] = Field(..., min_length=1, max_length=12)
+    expected_revisions: Optional[list[ExpectedRunRevision]] = None
+    expected_catalog_fingerprint: Optional[str] = Field(default=None, pattern="^[0-9a-f]{64}$")
     metrics: Optional[list[str]] = None
     alignment: RunComparisonAlignmentMode = "relative"
     max_points_per_series: int = Field(default=1000, ge=10, le=10000)
@@ -287,6 +307,14 @@ class RunComparisonRequest(BaseModel):
     phase_filter: Optional[str] = None
     requested_unit: Optional[str] = None
     compatibility_mode: RunComparisonCompatibilityMode = "warn"
+
+    @model_validator(mode="after")
+    def _validate_expected_revisions(self) -> "RunComparisonRequest":
+        if self.expected_revisions is not None and (
+            [str(item.run_id) for item in self.expected_revisions] != self.run_ids
+        ):
+            raise ValueError("expected_revisions must match run_ids in order")
+        return self
 
     @field_validator("run_ids")
     @classmethod
@@ -432,11 +460,25 @@ class RunQualityExclusion(BaseModel):
     count: int = Field(gt=0)
 
 
+class ScientificMetricDefinition(BaseModel):
+    """Catalog classification owned by a scientific dataset's catalog digest."""
+
+    code: str
+    measurement_category: Optional[MeasurementCategoryType]
+
+
 class RunDataResponse(BaseModel):
     """Run time-series response with global and per-variable time grids."""
 
     run_id: str
-    run_name: str
+    catalog_fingerprint: str
+    metric_definitions: list[ScientificMetricDefinition]
+    samples: list[SampleRead]
+    assay_results: list[AssayResultRead]
+    sample_total: int
+    assay_result_total: int
+    events: list["RunEventSummary"]
+    phases: list["ProcessPhaseRead"]
     data_revision: DataRevision
     origin_ts_utc: Optional[datetime] = None
     origin_kind: Optional[RunOriginKind] = None
@@ -444,7 +486,6 @@ class RunDataResponse(BaseModel):
     variables: list[RunDataVariable]
     quality_filter: list[MeasurementQuality]
     quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
-    metadata: Optional[dict[str, Any]] = None
     downsampled: bool = False
     downsample_method: Optional[Literal["minmax"]] = None
     warnings: list[RunDataWarning] = Field(default_factory=list)
@@ -556,6 +597,7 @@ class RunComparisonSeries(BaseModel):
 class RunComparisonMetric(BaseModel):
     """Metric available across at least one compared run."""
 
+    measurement_category: Optional[MeasurementCategoryType] = None
     variable_name: str
     variable_display_name: str
     units: list[str]
@@ -594,7 +636,10 @@ class RunComparisonResponse(BaseModel):
     """Backend-backed comparison payload using persisted sparse measurements."""
 
     request: RunComparisonRequest
+    fingerprint: str
+    catalog_fingerprint: str
     input_revisions: list[RunDataRevision]
+    events: dict[str, list["RunEventSummary"]] = Field(default_factory=dict)
     alignment: RunComparisonAlignment
     runs: list[RunSummary]
     metrics: list[RunComparisonMetric]
@@ -790,3 +835,8 @@ def _validate_phase_range(
         and end_time_hours < start_time_hours
     ):
         raise ValueError("end_time_hours must be greater than or equal to start_time_hours")
+
+
+RunDataResponse.model_rebuild()
+
+RunComparisonResponse.model_rebuild()

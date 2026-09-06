@@ -1,18 +1,30 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { z } from 'zod';
 import { formatComparisonError } from '@/features/comparison/lib/comparison-errors';
+import type { ComparisonSnapshot } from '@/features/comparison/lib/comparison-provenance';
+import {
+  isNewerDataRevision,
+  parseRunDataRevisionMessage,
+  RUN_DATA_REVISION_CHANNEL,
+} from '@/features/runs/lib/run-data-revision-sync';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
+import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
+import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import { alignmentRequestFields } from '../lib/compare-alignment';
 import { shouldFallbackToRelativeAlignment } from '../lib/comparison-chart-options';
 
-// Rapid add/remove of runs walks through intermediate selections, and each one used to
-// fire its own compare POST that the API can shed under load (#549).
+// Rapid add/remove walks intermediate selections that can exhaust the comparison rate limit (#549).
 const COMPARISON_FETCH_DEBOUNCE_MS = 300;
+const RevisionMismatchSchema = z.object({
+  detail: z.object({ code: z.literal('comparison_revision_mismatch') }),
+});
 
 export const CLOCK_ALIGNMENT_FALLBACK_NOTICE =
   'Clock time had no plottable timestamps in these runs, so this view fell back to elapsed hours from inoculation.';
@@ -23,42 +35,49 @@ export interface ComparisonRequestParams {
   alignment: CompareAlignment;
   showInvalidated?: boolean;
   /** False until the plotted codes are known; firing earlier sends an unfiltered request for every metric. */
+  snapshot?: ComparisonSnapshot;
   enabled?: boolean;
 }
 
 export interface ComparisonData {
   comparison: RunComparisonResponse | null;
   loading: boolean;
+  stale: boolean;
   error: string | null;
   fallbackNotice: string | null;
   reload: () => void;
 }
 
-/** `onAlignmentFallback` fires when the clock-time request was empty and the elapsed-hours retry was not; the caller owns the URL. */
 export function useComparisonData(
   params: ComparisonRequestParams,
   onAlignmentFallback: (alignment: CompareAlignment) => void
 ): ComparisonData {
+  const { scopeKey } = useCurrentUser();
   const [comparison, setComparison] = useState<RunComparisonResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [stale, setStale] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
-
   const controllerRef = useRef<AbortController | null>(null);
-  // Through a ref so a caller may pass an inline callback without re-arming the fetch.
+  const generationRef = useRef(0);
+  const observedRef = useRef(new Map<string, DataRevision>());
+  const pendingSnapshotRef = useRef(params.snapshot);
   const onFallbackRef = useRef(onAlignmentFallback);
   onFallbackRef.current = onAlignmentFallback;
 
-  // Joined, so an array rebuilt on every render of the view does not refetch.
   const runKey = params.runIds.join(',');
   const metricKey = params.metrics.join(',');
-  const { alignment, enabled = true, showInvalidated = false } = params;
+  const { alignment, enabled = true, snapshot, showInvalidated = false } = params;
+  const snapshotKey = snapshot?.fingerprint;
+
+  useEffect(() => { pendingSnapshotRef.current = snapshot; }, [snapshot]);
+  useEffect(() => { observedRef.current.clear(); }, [scopeKey]);
 
   const load = useCallback(async () => {
+    const generation = ++generationRef.current;
     controllerRef.current?.abort();
     const runIds = runKey === '' ? [] : runKey.split(',');
     const metrics = metricKey === '' ? [] : metricKey.split(',');
-
     if (runIds.length === 0 || !enabled) {
       controllerRef.current = null;
       setComparison(null);
@@ -70,66 +89,118 @@ export function useComparisonData(
 
     const controller = new AbortController();
     controllerRef.current = controller;
+    const superseded = () => controller.signal.aborted || generation !== generationRef.current;
+    const pinned = pendingSnapshotRef.current;
+    pendingSnapshotRef.current = undefined;
     setError(null);
     setFallbackNotice(null);
     setLoading(true);
 
     try {
-      const fetchFor = (mode: CompareAlignment) =>
-        runsAPI.compare(
-          {
-            run_ids: runIds,
-            compatibility_mode: 'warn',
-            quality: [...(showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER)],
-            ...(metrics.length > 0 ? { metrics } : {}),
-            ...alignmentRequestFields(mode),
-          },
-          { signal: controller.signal }
-        );
+      const discover = async () => {
+        const details = await Promise.all(runIds.map((runId) => runsAPI.get(runId, { signal: controller.signal })));
+        return {
+          expected_revisions: details.map((run) => ({ run_id: run.id, expected_data_revision: run.data_revision })),
+          expected_catalog_fingerprint: details[0].catalog_fingerprint,
+        };
+      };
+      let identity = pinned ? {
+        expected_revisions: pinned.input_revisions.map((run) => ({ run_id: run.run_id, expected_data_revision: run.data_revision })),
+        expected_catalog_fingerprint: pinned.catalog_fingerprint,
+      } : await discover();
+      if (superseded()) return;
 
-      let response = await fetchFor(alignment);
-      if (controller.signal.aborted) return;
+      const fetchFor = (mode: CompareAlignment) => runsAPI.compare({
+        run_ids: runIds,
+        compatibility_mode: 'warn',
+        quality: [...(showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER)],
+        ...identity,
+        ...(metrics.length > 0 ? { metrics } : {}),
+        ...alignmentRequestFields(mode),
+      }, { signal: controller.signal });
 
-      // Most runs carry no `ts_utc`, so clock time is the one alignment that can return nothing plottable.
+      let response: RunComparisonResponse;
+      try {
+        response = await fetchFor(alignment);
+      } catch (caught) {
+        if (superseded()) return;
+        if (!isAPIError(caught) || caught.status !== 409 || !RevisionMismatchSchema.safeParse(caught.body).success) throw caught;
+        setStale(true);
+        if (pinned) throw new Error('This shared comparison is out of date. Refresh to load the current revisions.');
+        identity = await discover();
+        if (superseded()) return;
+        response = await fetchFor(alignment);
+      }
+      if (superseded()) return;
+      if (pinned && response.fingerprint !== pinned.fingerprint) {
+        throw new Error('This shared comparison no longer matches its saved parameters. Refresh to load the current comparison.');
+      }
+
       if (alignment === 'clock' && shouldFallbackToRelativeAlignment(response)) {
         response = await fetchFor('inoculation');
-        if (controller.signal.aborted) return;
+        if (superseded()) return;
         setFallbackNotice(CLOCK_ALIGNMENT_FALLBACK_NOTICE);
         onFallbackRef.current('inoculation');
       }
-
+      if (response.input_revisions.some((item) => {
+        const observed = observedRef.current.get(item.run_id);
+        return observed !== undefined && isNewerDataRevision(observed, item.data_revision);
+      })) {
+        setStale(true);
+        return;
+      }
+      for (const item of response.input_revisions) observedRef.current.set(item.run_id, item.data_revision);
       setComparison(response);
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      logError(err, { context: 'CompareView.loadComparison' });
-      setComparison(null);
+      setStale(false);
+    } catch (caught) {
+      if (superseded()) return;
+      logError(caught, { context: 'CompareView.loadComparison', scopeKey, snapshotKey });
+      setStale(true);
       setFallbackNotice(null);
-      setError(formatComparisonError(err));
+      setError(formatComparisonError(caught));
     } finally {
       if (controllerRef.current === controller) {
         controllerRef.current = null;
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [runKey, metricKey, alignment, enabled, showInvalidated]);
+  }, [runKey, metricKey, alignment, enabled, scopeKey, snapshotKey, showInvalidated]);
 
-  // Only parameter changes wait out the debounce; the first load fetches immediately.
   const fetchedOnceRef = useRef(false);
   useEffect(() => {
+    setComparison(null);
+    setStale(false);
     const abortInFlight = () => controllerRef.current?.abort();
     if (!fetchedOnceRef.current) {
       fetchedOnceRef.current = true;
       void load();
       return abortInFlight;
     }
+    setLoading(enabled && runKey !== '');
     const timer = setTimeout(() => void load(), COMPARISON_FETCH_DEBOUNCE_MS);
-    return () => {
-      clearTimeout(timer);
-      abortInFlight();
+    return () => { clearTimeout(timer); abortInFlight(); };
+  }, [load, enabled, runKey]);
+
+  useEffect(() => {
+    const revalidate = () => { setStale(true); void load(); };
+    window.addEventListener('focus', revalidate);
+    window.addEventListener('online', revalidate);
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(RUN_DATA_REVISION_CHANNEL);
+    if (channel) channel.onmessage = (event) => {
+      const message = parseRunDataRevisionMessage(event.data);
+      if (!message || message.scopeKey !== scopeKey || !runKey.split(',').includes(message.runId)) return;
+      const previous = observedRef.current.get(message.runId);
+      if (previous && !isNewerDataRevision(message.dataRevision, previous)) return;
+      observedRef.current.set(message.runId, message.dataRevision);
+      revalidate();
     };
-  }, [load]);
+    return () => {
+      channel?.close();
+      window.removeEventListener('focus', revalidate);
+      window.removeEventListener('online', revalidate);
+    };
+  }, [load, scopeKey, runKey]);
 
-  const reload = useCallback(() => void load(), [load]);
-
-  return { comparison, loading, error, fallbackNotice, reload };
+  const reload = useCallback(() => { setStale(true); void load(); }, [load]);
+  return { comparison, loading, stale, error, fallbackNotice, reload };
 }

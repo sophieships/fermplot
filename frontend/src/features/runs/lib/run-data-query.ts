@@ -17,6 +17,7 @@ export function runDataQueryKey(scopeKey: string, runId: string, selection: RunD
     runId,
     selection.rev,
     {
+      catalog: selection.catalog ?? null,
       metrics: selection.metrics ? [...selection.metrics] : null,
       quality: selection.quality ?? null,
       startHours: selection.start_hours ?? null,

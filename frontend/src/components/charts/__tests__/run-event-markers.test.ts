@@ -77,6 +77,13 @@ describe('runEventMarkers', () => {
     const rebased = {
       ...fourUnitRun,
       origin_ts_utc: '2025-12-31T23:00:00Z',
+      samples: [],
+      assay_results: [],
+      sample_total: 0,
+      assay_result_total: 0,
+      events: [],
+      phases: [],
+      metric_definitions: [],
       unified_time: [1, 2, 3, 4],
     };
 

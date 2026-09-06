@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useMetricsCatalog } from '@/features/runs/hooks/use-metrics-catalog';
 import { metricNameWithoutUnit, type PlottableMetric } from '@/features/runs/lib/plottable-metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
@@ -18,15 +17,10 @@ export interface CohortMetrics {
 }
 
 export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
-  const catalog = useMetricsCatalog();
   const [metrics, setMetrics] = useState<PlottableMetric[]>([]);
   const [loading, setLoading] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
   const key = runIds.join(',');
-
-  const categoryByCode = new Map(
-    (catalog.data ?? []).map((metric) => [metric.code, metric.measurement_category ?? null])
-  );
 
   useEffect(() => {
     controllerRef.current?.abort();
@@ -52,7 +46,7 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
             code: metric.variable_name,
             name: metricNameWithoutUnit(metric.variable_display_name, metric.units[0] ?? null),
             unit: metric.units[0] ?? null,
-            category: null,
+            category: metric.measurement_category ?? null,
           }))
         );
       } catch (error) {
@@ -71,15 +65,10 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
     return () => controller.abort();
   }, [key]);
 
-  const enriched = metrics.map((metric) => ({
-    ...metric,
-    category: categoryByCode.get(metric.code) ?? null,
-  }));
-
   return {
-    metrics: enriched,
+    metrics,
     offlineCodes: new Set(
-      enriched.filter((metric) => metric.category === 'offline_assay').map((metric) => metric.code)
+      metrics.filter((metric) => metric.category === 'offline_assay').map((metric) => metric.code)
     ),
     loading,
   };
