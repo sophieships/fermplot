@@ -9,6 +9,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
     field_validator,
     model_validator,
@@ -251,9 +252,16 @@ Calculation = Annotated[
 
 
 class SpecOutput(_ClosedModel):
-    """The unit every eligible value is converted to before the method reduces it."""
+    """The requested unit or explicit dimensionless identity of every reduced value."""
 
-    unit_id: UUID
+    unit_id: UUID | None
+    dimensionless: StrictBool = False
+
+    @model_validator(mode="after")
+    def _consistent_identity(self) -> SpecOutput:
+        if (self.unit_id is None) != self.dimensionless:
+            raise ValueError("A null output unit_id requires explicit dimensionless identity")
+        return self
 
 
 class ScientificSpecV1(_ClosedModel):

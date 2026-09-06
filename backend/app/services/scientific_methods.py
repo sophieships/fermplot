@@ -203,17 +203,25 @@ class ResolvedEventInstant:
 class RunEvaluationInput:
     """Everything one run contributes to an evaluation, already resolved.
 
-    ``values_unit_id`` states the unit every observation value is expressed in and must
-    equal the spec's output unit; a conversion the caller could not perform arrives as
-    ``Unresolved``. ``window_instance`` is the resolved phase interval or event instant
-    for a phase or event window and ``None`` for ``all`` and ``interval`` windows.
+    ``values_unit_id`` and ``values_dimensionless`` must match the spec's output
+    identity. A conversion the caller could not perform arrives as ``Unresolved``.
+    ``window_instance`` is the resolved phase interval or event instant for a phase or
+    event window and ``None`` for ``all`` and ``interval`` windows.
     """
 
     run_id: UUID
     acquisition: ResolvedAcquisition | Unresolved
-    values_unit_id: UUID | Unresolved
+    values_unit_id: UUID | None | Unresolved
     observations: Iterable[Observation]
     window_instance: ResolvedInterval | ResolvedEventInstant | Unresolved | None = None
+    values_dimensionless: bool = False
+
+    def __post_init__(self) -> None:
+        """Require a consistent unit identity without inferring dimensionless values."""
+        if type(self.values_dimensionless) is not bool:
+            raise ValueError("values_dimensionless must be a boolean")
+        if (self.values_unit_id is None) != self.values_dimensionless:
+            raise ValueError("A null values_unit_id requires explicit dimensionless identity")
 
 
 @dataclass(frozen=True, slots=True)
@@ -400,8 +408,11 @@ class _EventValue:
 def _output_unit_reason(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ReasonCode | None:
     if isinstance(run_input.values_unit_id, Unresolved):
         return _slot_reason(run_input.values_unit_id, UNIT_REASONS, "values_unit_id")
-    if run_input.values_unit_id != spec.output.unit_id:
-        raise ValueError("values_unit_id must be the spec's output unit")
+    if (run_input.values_unit_id, run_input.values_dimensionless) != (
+        spec.output.unit_id,
+        spec.output.dimensionless,
+    ):
+        raise ValueError("Input values must match the spec's output unit identity")
     return None
 
 

@@ -51,7 +51,8 @@ EVENT_WINDOW = {
 
 
 def _spec(
-    method="max:v1", *, window=None, quality=("good",), parameters=None, source_kind="measurements"
+    method="max:v1", *, window=None, quality=("good",), parameters=None,
+    source_kind="measurements", dimensionless=False,
 ):
     selection = {"quality": list(quality)}
     if window is not None:
@@ -64,7 +65,7 @@ def _spec(
             "input": {"metric_id": str(METRIC), "source_kind": source_kind},
             "selection": selection,
             "calculation": calculation,
-            "output": {"unit_id": str(UNIT)},
+            "output": {"unit_id": None if dimensionless else str(UNIT), "dimensionless": dimensionless},
         }
     )
 
@@ -86,13 +87,17 @@ def _obs(origin, value, time=None, quality="good", acquisition=ACQUISITION):
     )
 
 
-def _input(observations, *, acquisition=None, values_unit_id=UNIT, window_instance=None):
+def _input(
+    observations, *, acquisition=None, values_unit_id=UNIT, window_instance=None,
+    values_dimensionless=False,
+):
     return RunEvaluationInput(
         run_id=RUN,
         acquisition=acquisition or ResolvedAcquisition(ACQUISITION),
         values_unit_id=values_unit_id,
         observations=observations,
         window_instance=window_instance,
+        values_dimensionless=values_dimensionless,
     )
 
 
@@ -462,16 +467,77 @@ def _never_iterated():
     yield
 
 
-def test_an_unconvertible_output_unit_is_incompatible_before_any_observation_is_read():
+@pytest.mark.parametrize(
+    ("method", "expected", "included", "origins"),
+    [
+        ("min:v1", 1.25, 3, ("o0",)),
+        ("max:v1", 3.75, 3, ("o2",)),
+        ("sample_mean:v1", 2.5, 3, ()),
+        ("last:v1", 3.75, 3, ("o2",)),
+        ("event_value:v1", 2.5, 1, ("o1",)),
+    ],
+)
+def test_dimensionless_methods_match_independent_literal_oracles(method, expected, included, origins):
+    event = method == "event_value:v1"
+    spec = _spec(
+        method, dimensionless=True, window=EVENT_WINDOW if event else None,
+        parameters={"selection": "exact"} if event else None,
+    )
     result = evaluate(
-        _spec("max:v1"),
+        spec,
         _input(
-            _never_iterated(),
-            values_unit_id=Unresolved(ReasonCode.OUTPUT_UNIT_INCOMPATIBLE),
+            _timed([(0, 1.25), (1, 2.5), (2, 3.75)]),
+            values_unit_id=None,
+            values_dimensionless=True,
+            window_instance=ResolvedEventInstant(EVENT, 1) if event else None,
         ),
     )
 
-    assert (result.outcome, result.reason) == (Outcome.INCOMPATIBLE, ReasonCode.OUTPUT_UNIT_INCOMPATIBLE)
+    assert (result.outcome, result.value, result.reason) == (Outcome.VALUE, expected, None)
+    assert result.origin_ids == origins
+    assert result.accounting.included == included
+    assert result.accounting.total == 3
+    assert result.accounting.outside_window == 3 - included
+
+
+@pytest.mark.parametrize("dimensionless", [False, True])
+def test_output_identity_mismatch_fails_before_consuming_observations(dimensionless):
+    with pytest.raises(ValueError, match="output unit identity"):
+        evaluate(
+            _spec(dimensionless=dimensionless),
+            _input(
+                _never_iterated(),
+                values_unit_id=UNIT if dimensionless else None,
+                values_dimensionless=not dimensionless,
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    ("unit_id", "dimensionless"),
+    [
+        (None, False),
+        (UNIT, True),
+        (Unresolved(ReasonCode.OUTPUT_UNIT_INCOMPATIBLE), True),
+        (None, "true"),
+        (None, 1),
+    ],
+)
+def test_input_identity_cannot_infer_or_coerce_dimensionless_values(unit_id, dimensionless):
+    with pytest.raises(ValueError, match="dimensionless"):
+        _input(_never_iterated(), values_unit_id=unit_id, values_dimensionless=dimensionless)
+
+
+@pytest.mark.parametrize("dimensionless", [False, True])
+def test_unresolved_units_do_not_become_the_requested_dimensionless_identity(dimensionless):
+    result = evaluate(
+        _spec(dimensionless=dimensionless),
+        _input(_never_iterated(), values_unit_id=Unresolved(ReasonCode.OUTPUT_UNIT_INCOMPATIBLE)),
+    )
+
+    assert (result.outcome, result.reason, result.value) == (
+        Outcome.INCOMPATIBLE, ReasonCode.OUTPUT_UNIT_INCOMPATIBLE, None,
+    )
     assert result.accounting.total == 0
 
 

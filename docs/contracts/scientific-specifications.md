@@ -85,3 +85,26 @@ are bounded; exact accumulators grow with numeric magnitude and count, not a lis
 rows. Database query/chunk limits, resource certification, manifests, publication and
 human scientific sign-off remain separate acceptance work. No legacy analysis API
 is adapted or certified by this implementation.
+
+## Explicit dimensionless identity amendment (2026-09-05)
+
+The output identity is the required `unit_id` plus `dimensionless`, a strict boolean
+whose default is false. A UUID names a catalogue unit and requires false; a null unit
+requires explicitly true. Missing unit IDs, null alone, contradictory pairs and
+coerced boolean values fail validation. Effective specs retain both fields.
+
+`RunEvaluationInput` carries the matching `values_unit_id` and
+`values_dimensionless` pair. All five methods compare the complete input/output
+identity before reading observations. A contradictory identity is a caller error;
+an unresolved unit remains an incompatible outcome even when the requested output
+is dimensionless. No reducer or conversion arithmetic changes.
+
+The input resolver must separately prove explicit dimensionless approval for the
+selected metric/version and admission of the actual observation provenance. It passes
+those canonical values directly without calling unit conversion. A null or unknown
+unit is never evidence of dimensionlessness. This pure contract does not broaden
+database assay/measurement eligibility or establish catalogue approval.
+
+The independent dimensionless fixture uses values 1.25, 2.5 and 3.75 at native times
+0, 1 and 2. The five methods produce min 1.25, max 3.75, sample mean 2.5, last 3.75
+and exact event value 2.5 at time 1, with recorded origins and complete accounting.

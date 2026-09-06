@@ -60,8 +60,37 @@ def test_minimal_spec_dumps_every_effective_default():
             "missing_policy": "no_result_with_reason",
         },
         "calculation": {"method": "max:v1", "parameters": {}},
-        "output": {"unit_id": str(UNIT)},
+        "output": {"unit_id": str(UNIT), "dimensionless": False},
     }
+
+
+def test_dimensionless_output_requires_and_retains_its_explicit_identity():
+    spec = ScientificSpecV1.model_validate(
+        _payload(output={"unit_id": None, "dimensionless": True})
+    )
+
+    assert spec.model_dump(mode="json")["output"] == {
+        "unit_id": None,
+        "dimensionless": True,
+    }
+    assert ScientificSpecV1.model_validate_json(spec.model_dump_json()) == spec
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        {},
+        {"dimensionless": True},
+        {"unit_id": None},
+        {"unit_id": None, "dimensionless": False},
+        {"unit_id": str(UNIT), "dimensionless": True},
+        {"unit_id": None, "dimensionless": "true"},
+        {"unit_id": None, "dimensionless": 1},
+    ],
+)
+def test_output_does_not_infer_or_coerce_dimensionless_identity(output):
+    with pytest.raises(ValidationError):
+        ScientificSpecV1.model_validate(_payload(output=output))
 
 
 def test_exact_event_selection_persists_its_zero_tolerance():
