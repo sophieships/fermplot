@@ -471,31 +471,53 @@ def test_oversized_request_body_is_refused_before_field_validation(queries):
     assert refused.json()["detail"]["refusals"][0]["limit"] == "request_bytes"
 
 
-def _statement_trap(engine, statements):
-    def reject_observations(_conn, _cursor, statement, *_args):
+class ObservationTrap:
+    """Fail the statement that reads an observation table on the API's own engine."""
+
+    def __init__(self, *, strict: bool = True):
+        self.strict = strict
+        self.statements: list[str] = []
+        self.observation_statements: list[str] = []
+
+    def __call__(self, _conn, _cursor, statement, *_args):
         lowered = statement.lower()
-        assert not any(
+        if any(
             f"from {table}" in lowered or f"join {table}" in lowered
             for table in OBSERVATION_TABLES
-        ), lowered
-        statements.append(lowered)
+        ):
+            self.observation_statements.append(lowered)
+            if self.strict:
+                raise AssertionError(f"prepared read touched an observation table: {lowered}")
+            return
+        self.statements.append(lowered)
 
-    return reject_observations
+    def __enter__(self):
+        event.listen(database_module.engine, "before_cursor_execute", self)
+        return self
+
+    def __exit__(self, *_exception):
+        event.remove(database_module.engine, "before_cursor_execute", self)
+        return False
 
 
 def test_prepared_queries_never_scan_observations_and_cost_the_same_as_density_grows(queries):
+    with ObservationTrap(strict=False) as control:
+        series = queries.client.post("/api/scientific-queries", json=_series_body(queries))
+    assert series.status_code == 200, series.text
+    assert control.observation_statements, (
+        "the trap never saw the series query read an observation table on the API's engine, "
+        "so it cannot prove the prepared reads avoided one"
+    )
+
     for kind in ("responses", "table"):
-        statements: list[str] = []
-        trap = _statement_trap(queries.engine, statements)
-        event.listen(queries.engine, "before_cursor_execute", trap)
-        try:
+        with ObservationTrap() as trap:
             first = queries.client.post(
                 "/api/scientific-queries",
                 json={"kind": kind, "experiment_id": str(queries.experiment_id)},
             )
-        finally:
-            event.remove(queries.engine, "before_cursor_execute", trap)
+        assert not trap.observation_statements
         assert first.status_code == 200, first.text
+        statements = trap.statements
         baseline = len(statements)
 
         with Session(queries.engine) as db:
@@ -517,17 +539,14 @@ def test_prepared_queries_never_scan_observations_and_cost_the_same_as_density_g
                 )
             db.commit()
 
-        statements.clear()
-        event.listen(queries.engine, "before_cursor_execute", trap)
-        try:
+        with ObservationTrap() as repeat:
             second = queries.client.post(
                 "/api/scientific-queries",
                 json={"kind": kind, "experiment_id": str(queries.experiment_id)},
             )
-        finally:
-            event.remove(queries.engine, "before_cursor_execute", trap)
+        assert not repeat.observation_statements
         assert second.status_code == 200, second.text
-        assert len(statements) == baseline
+        assert len(repeat.statements) == baseline
         assert second.json() == first.json()
 
 
