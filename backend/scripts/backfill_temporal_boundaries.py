@@ -2,7 +2,7 @@
 """Backfill missing run temporal boundaries from persisted origins.
 
 Runs without an absolute origin stay NULL.
-Usage: python scripts/backfill_temporal_boundaries.py [--dry-run]
+Usage: python scripts/backfill_temporal_boundaries.py --workspace UUID [--dry-run]
 """
 
 import argparse
@@ -10,13 +10,16 @@ import logging
 import os
 import sys
 from pathlib import Path
+from uuid import UUID
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.models.domain import Run
+from app.models.domain import AuditAction, Run, TargetType
+from app.services.audit import log_event
+from app.services.audit_context import AuditContext
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.services.run_data_revisions import bump_run_data_revisions
 from scripts.workspace_cli import resolve_workspace
@@ -90,6 +93,60 @@ def backfill_run_temporal_boundaries(
     return True
 
 
+def backfill_runs(
+    session: Session,
+    workspace_id: UUID,
+    run_ids: list[UUID],
+    *,
+    dry_run: bool = False,
+) -> tuple[int, int]:
+    """Commit each run and its outcome independently so interrupted batches resume."""
+    updated = failed = 0
+    for run_id in run_ids:
+        try:
+            with session.begin_nested():
+                run = session.query(Run).filter(
+                    Run.id == run_id, Run.workspace_id == workspace_id,
+                ).with_for_update().one()
+                changed = backfill_run_temporal_boundaries(session, run, dry_run=dry_run)
+                if not dry_run:
+                    if changed:
+                        bump_run_data_revisions(
+                            session, workspace_id=workspace_id, run_ids=[run_id],
+                        )
+                    _record_outcome(session, workspace_id, run_id, "updated" if changed else "unchanged")
+            if dry_run:
+                session.rollback()
+            else:
+                session.commit()
+            updated += int(changed)
+        except Exception as exc:
+            session.rollback()
+            logger.exception("Failed to backfill run %s", run_id)
+            if not dry_run:
+                _record_outcome(session, workspace_id, run_id, "failed", type(exc).__name__)
+                session.commit()
+            failed += 1
+    return updated, failed
+
+
+def _record_outcome(
+    session: Session,
+    workspace_id: UUID,
+    run_id: UUID,
+    status: str,
+    error_type: str | None = None,
+) -> None:
+    staged = log_event(
+        session, ctx=AuditContext.system(), action=AuditAction.UPDATE,
+        target_type=TargetType.RUN, target_id=str(run_id), workspace_id=workspace_id,
+        after={"operation": "backfill_temporal_boundaries", "status": status,
+               "error_type": error_type},
+    )
+    if not staged:
+        raise RuntimeError("Temporal-boundary backfill outcome was not recorded")
+
+
 def main() -> None:
     """Backfill missing run temporal boundaries."""
     parser = argparse.ArgumentParser(
@@ -118,39 +175,13 @@ def main() -> None:
         runs = find_runs_missing_temporal_boundaries(session, workspace.id)
         logger.info("Found %s runs missing temporal boundaries", len(runs))
 
-        updated = 0
-        failed = 0
-        updated_run_ids = []
-        for index, run in enumerate(runs, start=1):
-            logger.info("Processing run %s/%s: %s", index, len(runs), run.id)
-            try:
-                if backfill_run_temporal_boundaries(session, run, dry_run=args.dry_run):
-                    updated += 1
-                    if not args.dry_run:
-                        updated_run_ids.append(run.id)
-            except Exception:
-                logger.exception("Failed to backfill run %s", run.id)
-                failed += 1
-
-        if args.dry_run:
-            logger.info(
-                "DRY RUN SUMMARY: would update %s runs, %s failed",
-                updated,
-                failed,
-            )
-            session.rollback()
-        else:
-            bump_run_data_revisions(
-                session,
-                workspace_id=workspace.id,
-                run_ids=updated_run_ids,
-            )
-            session.commit()
-            logger.info(
-                "BACKFILL COMPLETE: updated %s runs, %s failed",
-                updated,
-                failed,
-            )
+        updated, failed = backfill_runs(
+            session, workspace.id, [run.id for run in runs], dry_run=args.dry_run,
+        )
+        logger.info(
+            "%s: updated %s runs, %s failed",
+            "DRY RUN" if args.dry_run else "BACKFILL COMPLETE", updated, failed,
+        )
 
 
 if __name__ == "__main__":

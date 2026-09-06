@@ -679,3 +679,21 @@ Both source kinds also lose the worker process after scientific commit but befor
 acknowledgement. The completed job cannot be reaped or claimed, and scientific IDs,
 counts and the revision remain unchanged. Together these replace the earlier
 four-barrier coverage statement and complete the missing crash contracts in #651.
+
+## Empty initial ingestion amendment (2026-09-05)
+
+Initial time-series ingestion now fails with `no_rows_parsed` when the parser
+produces zero measurements, including header-only files, non-numeric values and
+unparseable times. Its detail carries total rows, parsed rows and parser skip
+counters. `no_columns_matched_metric_catalog` remains the code when parsed rows
+exist but none normalize. Both leave the upload failed and an otherwise empty
+completed run in draft; the worker terminally closes these permanent failures.
+This supersedes the initial-ingestion exception in the empty replacement amendment.
+
+
+## Synchronous remap retry amendment (2026-09-05)
+
+`remap_metric_reprocess_failed` now allows neither automatic nor operator retry.
+This supersedes that code's transient retry policy above: a caller already received
+a synchronous failure, so later applying that job would contradict its response.
+See the synchronous remap and request replay amendment in `measurement-rw.md`.

@@ -182,3 +182,22 @@ rolls back, leaving the prior generation, its actions and their resolved targets
 untouched — the actions are neither replayed nor orphaned. See the "Empty
 replacement amendment (2026-09-04)" of `docs/contracts/ingestion-worker.md` for
 the codes and the rolled-back state (#706).
+
+
+## Synchronous remap failure and request replay amendment (2026-09-05)
+
+Metric remaps and their reversals remain synchronous. A reported execution failure
+terminally closes the job: neither the queue worker nor operator retry may apply it
+later, including when the cause was transient. The scientific savepoint rolls back
+before the failed action is committed. A database error outside the handler's
+scientific savepoint rolls back the outer attempt savepoint and records a terminal
+job failure and audit event instead of leaving a poisoned session or a pending job.
+
+The three remap/reversal HTTP endpoints accept an `Idempotency-Key` UUID header.
+Clients retain the same key when retrying one intent, and use a new key for a new
+intent. Keys are scoped to the authenticated principal and selected workspace.
+A repeated key with the same route target and body returns the recorded outcome,
+including the original action identity and run revisions, without executing work or
+advancing revisions. Reusing it for different input returns 409. Concurrent copies
+serialize before execution, and successful and failed outcomes survive a restart in
+the existing append-only audit ledger. A request without a key is a new intent.

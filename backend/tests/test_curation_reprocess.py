@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import io
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Event
+from threading import Barrier, Event
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.api.endpoints import upload as upload_endpoint
+from app.api.endpoints.curation import remap_data_source_column_metric
 from app.api.endpoints.audit import verify_audit_logs
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
@@ -32,9 +35,12 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.auth import Principal
+from app.schemas.curation import DataSourceColumnMetricRemapRequest
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
-from app.services.curation_errors import CurationNotFoundError
+from app.services.curation_errors import (
+    CurationConflictError, CurationNotFoundError, RemapMetricError, SynchronousRemapError,
+)
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 
@@ -52,6 +58,7 @@ def _upload_and_ingest(
     tmp_path: Path,
     *,
     filename: str = "curation-reprocess.csv",
+    content: str = SOURCE_CSV,
 ) -> dict:
     api_key = f"curation-reprocess-{uuid4()}"
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
@@ -66,7 +73,7 @@ def _upload_and_ingest(
         files={
             "file": (
                 filename,
-                io.BytesIO(SOURCE_CSV.encode()),
+                io.BytesIO(content.encode()),
                 "text/csv",
             )
         },
@@ -1034,3 +1041,147 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
             "orphaned_action_ids": [],
         }
         assert replay_events == []
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("failure_point", ["runtime", "handler_sql", "worker_sql"])
+def test_failed_synchronous_remap_cannot_mutate_after_response(
+    requires_postgres, client, monkeypatch, tmp_path, failure_point,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    source_id, run_id = UUID(payload["data_source_id"]), UUID(payload["run_id"])
+    actor = Principal(id=uuid4(), display_name="remap", principal_type="service", roles=["admin"])
+    request = DataSourceColumnMetricRemapRequest(
+        column_name="pH", measurement_type_code="temperature", reason="Probe identity",
+    )
+    request_key = uuid4()
+    with SessionLocal() as db:
+        original_revision = db.get(Run, run_id).data_revision
+        original_ids = set(row.id for row in db.query(Measurement).filter(Measurement.run_id == run_id))
+        mapping = db.query(MetricMapping).filter(
+            MetricMapping.data_source_id == source_id, MetricMapping.column_name == "pH",
+        ).one()
+        original_metric_id = mapping.measurement_type_id
+        original_confirmed = mapping.is_confirmed
+        mapping_id = mapping.id
+
+    def fail_handler(pipeline, **kwargs):
+        if failure_point == "runtime":
+            raise RuntimeError("temporary storage fault")
+        pipeline._db.execute(text("SELECT 1 / 0"))
+
+    def fail_worker(worker, job, worker_payload, ctx):
+        worker._db.get(MetricMapping, mapping_id).is_confirmed = not original_confirmed
+        worker._db.flush()
+        worker._db.execute(text("SELECT 1 / 0"))
+
+    with monkeypatch.context() as fault:
+        if failure_point == "worker_sql":
+            fault.setattr(IngestionWorker, "_run_remap_metric", fail_worker)
+        else:
+            fault.setattr(IngestionPipeline, "reprocess", fail_handler)
+        with SessionLocal() as db, pytest.raises((RemapMetricError, SynchronousRemapError)):
+            inspect.unwrap(remap_data_source_column_metric)(
+                request=SimpleNamespace(), data_source_id=source_id, payload=request,
+                actor=actor, db=db, idempotency_key=request_key,
+            )
+
+    with SessionLocal() as db:
+        jobs = db.query(IngestionJob).filter(IngestionJob.data_source_id == source_id).all()
+        failed = [job for job in jobs if job.terminal_failure]
+        assert len(failed) == 1
+        job_id = failed[0].id
+        assert failed[0].status == "dead_letter"
+        assert failed[0].error_detail["code"] == "remap_metric_reprocess_failed"
+        assert failed[0].lease_owner is None
+        with pytest.raises(CurationConflictError):
+            IngestionWorker(db).operator_retry(job_id)
+
+    with SessionLocal() as db, pytest.raises((RemapMetricError, SynchronousRemapError)):
+        inspect.unwrap(remap_data_source_column_metric)(
+            request=SimpleNamespace(), data_source_id=source_id, payload=request,
+            actor=actor, db=db, idempotency_key=request_key,
+        )
+
+    with SessionLocal() as db:
+        polls = iter([False, False, True])
+        IngestionWorker(db, heartbeat_session_factory=None).run_until_stopped(
+            lambda: next(polls), poll_seconds=0.01,
+        )
+    with SessionLocal() as db:
+        assert db.query(IngestionJob).filter(IngestionJob.data_source_id == source_id).count() == 2
+        assert db.get(IngestionJob, job_id).status == "dead_letter"
+        assert db.get(Run, run_id).data_revision == original_revision
+        mapping = db.get(MetricMapping, mapping_id)
+        assert mapping.measurement_type_id == original_metric_id
+        assert mapping.is_confirmed is original_confirmed
+        assert set(row.id for row in db.query(Measurement).filter(Measurement.run_id == run_id)) == original_ids
+        assert db.query(AuditLog).filter(AuditLog.target_id == str(job_id)).count() > 0
+
+
+@pytest.mark.integration
+def test_concurrent_remap_requests_replay_one_action_and_revision(
+    requires_postgres, client, monkeypatch, tmp_path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    source_id, run_id = UUID(payload["data_source_id"]), UUID(payload["run_id"])
+    actor = Principal(id=uuid4(), display_name="remap", principal_type="service", roles=["admin"])
+    request = DataSourceColumnMetricRemapRequest(
+        column_name="pH", measurement_type_code="temperature", reason="Probe identity",
+    )
+    request_key = uuid4()
+    started = Barrier(2)
+
+    def remap():
+        with SessionLocal() as db:
+            started.wait(timeout=10)
+            return inspect.unwrap(remap_data_source_column_metric)(
+                request=SimpleNamespace(), data_source_id=source_id, payload=request,
+                actor=actor, db=db, idempotency_key=request_key,
+            ).model_dump(mode="json")
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first, second = [future.result(timeout=20) for future in [executor.submit(remap), executor.submit(remap)]]
+    assert first == second
+    with SessionLocal() as db:
+        revision = db.get(Run, run_id).data_revision
+        assert str(revision) == first["run_data_revisions"][0]["data_revision"]
+        assert db.query(IngestionJob).filter(IngestionJob.data_source_id == source_id).count() == 2
+        assert db.query(CurationAction).filter(CurationAction.action_type == "remap_metric").count() == 1
+        repeated = inspect.unwrap(remap_data_source_column_metric)(
+            request=SimpleNamespace(), data_source_id=source_id, payload=request,
+            actor=actor, db=db, idempotency_key=request_key,
+        )
+        assert repeated.model_dump(mode="json") == first
+        assert db.get(Run, run_id).data_revision == revision
+    with SessionLocal() as db, pytest.raises(CurationConflictError, match="another request"):
+        inspect.unwrap(remap_data_source_column_metric)(
+            request=SimpleNamespace(), data_source_id=source_id,
+            payload=request.model_copy(update={"reason": "Different intent"}),
+            actor=actor, db=db, idempotency_key=request_key,
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("content", [
+    "Time (h),OD 600\n",
+    "Time (h),OD 600\n0,unknown\n",
+    "Time (h),OD 600\nnot-a-time,0.1\n",
+])
+def test_initial_ingestion_without_parsed_rows_is_terminal(
+    requires_postgres, client, monkeypatch, tmp_path, content,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path, content=content)
+    with SessionLocal() as db:
+        job = db.get(IngestionJob, UUID(payload["job_id"]))
+        run = db.get(Run, UUID(payload["run_id"]))
+        uploaded = db.get(UploadedFile, UUID(payload["file_id"]))
+        assert job.status == "dead_letter"
+        assert job.terminal_failure is True
+        assert job.error_detail["code"] == "no_rows_parsed"
+        assert job.error_detail["rows_parsed"] == 0
+        assert {"total_rows", "skipped_non_numeric", "skipped_time_parsing"} <= job.error_detail.keys()
+        assert run.status == "draft"
+        assert uploaded.status == "failed"
+        assert uploaded.upload_metadata["ingestion_error_code"] == "no_rows_parsed"
+        assert db.query(Measurement).filter(Measurement.run_id == run.id).count() == 0
