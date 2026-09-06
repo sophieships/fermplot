@@ -31,15 +31,15 @@ Parent chains are relational, not advisory.
 - A dependency edge names exactly the identity columns its kind is defined by and leaves
   the rest null, so one composite foreign key per kind is the only chain that can be
   satisfied: an acquisition edge names its own run, a response-result edge names the
-  execution, that execution's own result and that execution's own retained scalar
-  manifest.
+  execution, that execution's own result, that execution's own retained scalar manifest
+  and the exact spec version of its own response in its own study.
 
 Immutability is enforced at the database boundary, not only in the service. Triggers
 refuse every `UPDATE`, `DELETE` and `TRUNCATE` on `artifact_versions`,
 `artifact_input_manifests`, `artifact_dependencies` and `artifact_materializations`, the
-way the retained scientific tables are guarded, so no statement can empty saved evidence. An artifact identity cannot be
-deleted at all; it is archived, and once archived its state, heads, title and version
-count are frozen. Every artifact update must advance `record_revision`, which is the
+way the retained scientific tables are guarded, so no statement can empty saved evidence.
+An artifact identity cannot be deleted at all; it is archived, and once archived its
+state, heads, title and version count are frozen. Every artifact update must advance `record_revision`, which is the
 `If-Match` ETag.
 
 Every dependency edge references its domain row `ON DELETE RESTRICT`, so a run,

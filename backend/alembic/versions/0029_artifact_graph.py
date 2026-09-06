@@ -596,6 +596,17 @@ def _create_dependencies() -> None:
             ondelete="RESTRICT",
         ),
         sa.ForeignKeyConstraint(
+            ["spec_version_id", "response_id", "experiment_id", "workspace_id"],
+            [
+                "experiment_response_spec_versions.id",
+                "experiment_response_spec_versions.response_id",
+                "experiment_response_spec_versions.experiment_id",
+                "experiment_response_spec_versions.workspace_id",
+            ],
+            name="artifact_dependencies_spec_version_fkey",
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
             ["analysis_run_id", "run_id", "workspace_id"],
             ["analysis_runs.id", "analysis_runs.run_id", "analysis_runs.workspace_id"],
             name="artifact_dependencies_analysis_run_fkey",

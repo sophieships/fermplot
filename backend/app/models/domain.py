@@ -5805,9 +5805,10 @@ class ArtifactDependency(Base):
     Each edge kind names exactly the identity columns that define it and leaves the
     rest null, so its one composite foreign key is the only chain that can be
     satisfied: an acquisition edge names its own run, a response-result edge names the
-    execution, that execution's own result and that execution's own scalar manifest.
-    Every reference is ``ON DELETE RESTRICT``, so pinned evidence cannot be removed
-    while an artifact still cites it. A database trigger refuses UPDATE and DELETE.
+    execution, that execution's own result, that execution's own scalar manifest, and
+    the exact spec version of its own response in its own study. Every reference is
+    ``ON DELETE RESTRICT``, so pinned evidence cannot be removed while an artifact still
+    cites it. Database triggers refuse UPDATE, DELETE and TRUNCATE.
 
     Attributes:
         manifest_id: Input manifest owning the ordered edge set.
@@ -5900,6 +5901,17 @@ class ArtifactDependency(Base):
             ["experiment_id", "workspace_id"],
             ["experiments.id", "experiments.workspace_id"],
             name="artifact_dependencies_experiment_fkey",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["spec_version_id", "response_id", "experiment_id", "workspace_id"],
+            [
+                "experiment_response_spec_versions.id",
+                "experiment_response_spec_versions.response_id",
+                "experiment_response_spec_versions.experiment_id",
+                "experiment_response_spec_versions.workspace_id",
+            ],
+            name="artifact_dependencies_spec_version_fkey",
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(

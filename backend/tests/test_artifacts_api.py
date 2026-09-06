@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete, event, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import capabilities
@@ -698,3 +699,51 @@ def test_a_kpi_naming_a_block_this_study_never_declared_is_refused(study):
     refused = _create(study, _kpi_spec(study, block_label="Block B"))
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"]["code"] == "artifact_kpi_block_not_present"
+
+
+_INSERT_RESPONSE_EDGE = text(
+    "INSERT INTO artifact_dependencies"
+    " (manifest_id, ordinal, workspace_id, edge_kind, experiment_id, response_id,"
+    "  spec_version_id, analysis_run_id, analysis_result_id,"
+    "  scientific_input_manifest_id, run_id, data_revision, catalogue_epoch)"
+    " VALUES (:manifest_id, 900, :workspace_id, 'response_result', :experiment_id,"
+    " :response_id, :spec_version_id, :analysis_run_id, :analysis_result_id,"
+    " :scientific_input_manifest_id, :run_id, :data_revision, :catalogue_epoch)"
+)
+
+
+def test_direct_sql_refuses_a_response_edge_naming_a_foreign_spec_version(study):
+    kpi_id = _created_artifact(study, _kpi_spec(study))
+    chart_id = _created_artifact(study, _timeseries_spec(study))
+    manifest = _detail(study, kpi_id)["head_materialization"]["input_manifest"]
+    edge = next(
+        item for item in manifest["dependencies"] if item["edge_kind"] == "response_result"
+    )
+    parameters = {
+        "manifest_id": _detail(study, chart_id)["head_materialization"]["input_manifest"]["id"],
+        "workspace_id": str(DEVELOPMENT_SANDBOX_ID),
+        "experiment_id": edge["experiment_id"],
+        "response_id": edge["response_id"],
+        "spec_version_id": edge["spec_version_id"],
+        "analysis_run_id": edge["analysis_run_id"],
+        "analysis_result_id": edge["analysis_result_id"],
+        "scientific_input_manifest_id": edge["scientific_input_manifest_id"],
+        "run_id": edge["run_id"],
+        "data_revision": edge["data_revision"],
+        "catalogue_epoch": edge["catalogue_epoch"],
+    }
+
+    # Positive control: the same edge with its own spec version is accepted, so the
+    # refusal below can only be the spec version and not some other broken column.
+    with Session(study.engine) as db:
+        db.execute(_INSERT_RESPONSE_EDGE, parameters)
+        db.rollback()
+
+    with Session(study.engine) as db:
+        with pytest.raises(IntegrityError) as refusal:
+            db.execute(_INSERT_RESPONSE_EDGE, {**parameters, "spec_version_id": str(uuid4())})
+    assert refusal.value.orig.sqlstate == "23503"
+    assert (
+        refusal.value.orig.diag.constraint_name
+        == "artifact_dependencies_spec_version_fkey"
+    )
