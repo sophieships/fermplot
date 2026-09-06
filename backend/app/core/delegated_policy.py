@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Request, status
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.auth import (
@@ -19,6 +20,8 @@ from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_credentials import (
     NO_STORE,
     InvalidDelegatedCredential,
+    authority_busy_error,
+    bound_credential_session,
     invalid_token_error,
     last_use_due,
     looks_delegated,
@@ -320,14 +323,17 @@ def _authorize(request: Request, principal: Principal) -> None:
 def enforce_delegated_policy(request: Request) -> Iterator[None]:
     """Authenticate a delegated credential and refuse every operation not opened to it.
 
-    Authority is held in this guard's own session, not the request session an endpoint
-    may commit: the credential row stays share-locked until the response is built, so a
-    revocation racing a read waits for that read and denies every later one.
+    Authority is resolved on this guard's own session, not the request session an
+    endpoint may commit, and that session is closed before the endpoint runs: the
+    credential row is share-locked only while it is read, so neither the lock nor the
+    pool connection outlives the authorization decision.
 
     Raises:
         HTTPException: 400 on conflicting credentials, 401 on an unusable one,
             403 when the operation, scope set or resource mode does not cover it,
-            503 when the workspace boundary this credential depends on is inactive.
+            404 when the granted workspace is no longer live for this bearer,
+            503 when the workspace boundary is inactive or the credential row stayed
+            locked past the guard's ceiling.
     """
     secret = _presented_secret(request)
     if secret is None:
@@ -337,11 +343,15 @@ def enforce_delegated_policy(request: Request) -> Iterator[None]:
         raise _refuse(status.HTTP_503_SERVICE_UNAVAILABLE, DELEGATED_UNAVAILABLE_DETAIL)
     authority = SessionLocal()
     try:
+        bound_credential_session(authority)
         try:
             grant, user = resolve_delegated_grant(authority, secret)
         except InvalidDelegatedCredential as exc:
             logger.warning("Delegated authentication refused: %s", exc)
             raise invalid_token_error() from None
+        except OperationalError as exc:
+            logger.warning("Delegated authority timed out on the credential row: %s", exc)
+            raise authority_busy_error() from None
 
         principal = _resolve_user_principal(authority, user)
         principal.credential_type = "delegated"
@@ -351,8 +361,9 @@ def enforce_delegated_policy(request: Request) -> Iterator[None]:
         charge_to_principal(request, principal)
         _authorize(request, principal)
         _assert_live_workspace(authority, request, principal)
-        if last_use_due(authority, grant.credential_id):
-            record_last_use(engine, grant.credential_id)
-        yield
+        stale = last_use_due(authority, grant.credential_id)
     finally:
         authority.close()
+    if stale:
+        record_last_use(engine, grant.credential_id)
+    yield

@@ -5,11 +5,11 @@ from __future__ import annotations
 import logging
 import threading
 from datetime import UTC, datetime, timedelta
-from time import sleep
+from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_auth
 from app.core.delegated_credentials import (
     DEFAULT_TTL_DAYS,
+    LOCK_TIMEOUT_MS,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
     InvalidDelegatedCredential,
     load_live_credential,
@@ -635,6 +636,61 @@ def test_revocation_waits_for_a_read_already_holding_the_credential(delegated):
     with Session(engine) as db, pytest.raises(InvalidDelegatedCredential):
         load_live_credential(db, secret)
     assert client.get("/api/runs", headers=_bearer(secret)).status_code == 401
+
+
+def _revoker_actor() -> Principal:
+    return Principal(
+        id=DEVELOPER_USER_ID, display_name="Developer", principal_type="user", roles=[]
+    )
+
+
+def test_a_revocation_gives_up_when_a_read_holds_the_credential_too_long(delegated):
+    client, engine = delegated
+    secret, payload = _mint(client)
+    credential_id = UUID(payload["credential"]["id"])
+    ceiling = LOCK_TIMEOUT_MS / 1000
+
+    with Session(engine) as reader:
+        assert load_live_credential(reader, secret).id == credential_id
+        started = monotonic()
+        with Session(engine) as revoker, pytest.raises(HTTPException) as refused:
+            revoke_credential(
+                revoker,
+                actor=_revoker_actor(),
+                audit=AuditContext(actor_name="Developer", source="test"),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                credential_id=credential_id,
+            )
+        elapsed = monotonic() - started
+        reader.rollback()
+
+    assert refused.value.status_code == 503
+    assert refused.value.detail == {"code": "delegated_authority_busy"}
+    assert refused.value.headers["Retry-After"] == "1"
+    assert ceiling <= elapsed < ceiling * 2
+    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
+
+
+def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(delegated):
+    client, engine = delegated
+    secret, payload = _mint(client)
+    credential_id = UUID(payload["credential"]["id"])
+    ceiling = LOCK_TIMEOUT_MS / 1000
+
+    with Session(engine) as holder:
+        holder.execute(
+            text("SELECT id FROM delegated_credentials WHERE id = :id FOR UPDATE"),
+            {"id": credential_id},
+        )
+        started = monotonic()
+        refused = client.get("/api/runs", headers=_bearer(secret))
+        elapsed = monotonic() - started
+        holder.rollback()
+
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == {"code": "delegated_authority_busy"}
+    assert refused.headers["Cache-Control"] == "private, no-store"
+    assert ceiling <= elapsed < ceiling * 2
 
 
 def test_a_bearer_deactivated_after_issue_loses_the_credential(delegated):

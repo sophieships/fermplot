@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Query, Session
 
@@ -31,9 +32,13 @@ DEFAULT_TTL_DAYS = 30
 MAXIMUM_TTL_DAYS = 90
 MAXIMUM_ACTIVE_PER_USER_WORKSPACE = 20
 DEFAULT_LAST_USE_INTERVAL_SECONDS = 3600
+LOCK_TIMEOUT_MS = 2000
+STATEMENT_TIMEOUT_MS = 5000
 INVALID_TOKEN_DETAIL = {"code": "invalid_token"}
+AUTHORITY_BUSY_DETAIL = {"code": "delegated_authority_busy"}
 NO_STORE = {"Cache-Control": "private, no-store"}
 DELEGATED_CHALLENGE = {"WWW-Authenticate": "Bearer", **NO_STORE}
+AUTHORITY_BUSY_HEADERS = {"Retry-After": "1", **NO_STORE}
 RESOURCE_DENIED_DETAIL = {"code": "delegated_resource_denied"}
 
 
@@ -75,6 +80,26 @@ def last_use_interval() -> timedelta:
     if seconds <= 0:
         raise RuntimeError("DELEGATED_LAST_USE_INTERVAL_SECONDS must be positive")
     return timedelta(seconds=seconds)
+
+
+def bound_credential_session(db: Session) -> None:
+    """Bound the waits this transaction may impose on a credential row.
+
+    Both the guard and the revoke path contend for the same row. Without a ceiling a
+    revocation queues behind whatever holds the share lock for as long as that lasts,
+    and the pool connection queues with it.
+    """
+    db.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT_MS}ms'"))
+    db.execute(text(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT_MS}ms'"))
+
+
+def authority_busy_error() -> HTTPException:
+    """Return the 503 a caller receives when the credential row stayed locked."""
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=AUTHORITY_BUSY_DETAIL,
+        headers=AUTHORITY_BUSY_HEADERS,
+    )
 
 
 def load_live_credential(db: Session, secret: str) -> DelegatedCredential:

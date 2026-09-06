@@ -6,11 +6,14 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.authorization import WORKSPACE_ROLE_LEVEL, workspace_not_found
 from app.core.delegated_credentials import (
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
+    authority_busy_error,
+    bound_credential_session,
     fingerprint_of,
     issue_secret,
     secret_digest,
@@ -230,22 +233,28 @@ def revoke_credential(
     workspace_id: UUID,
     credential_id: UUID,
 ) -> DelegatedCredential:
-    """Revoke the caller's own credential, waiting for any read still holding it.
+    """Revoke the caller's own credential, waiting no longer than the lock ceiling.
 
     Raises:
-        HTTPException: 404 when the credential is not the caller's own in this workspace.
+        HTTPException: 404 when the credential is not the caller's own in this
+            workspace, 503 when a reader held the row past the lock ceiling.
     """
-    credential = (
-        db.query(DelegatedCredential)
-        .filter(
-            DelegatedCredential.id == credential_id,
-            DelegatedCredential.workspace_id == workspace_id,
-            DelegatedCredential.user_id == actor.id,
+    bound_credential_session(db)
+    try:
+        credential = (
+            db.query(DelegatedCredential)
+            .filter(
+                DelegatedCredential.id == credential_id,
+                DelegatedCredential.workspace_id == workspace_id,
+                DelegatedCredential.user_id == actor.id,
+            )
+            .populate_existing()
+            .with_for_update()
+            .first()
         )
-        .populate_existing()
-        .with_for_update()
-        .first()
-    )
+    except OperationalError:
+        db.rollback()
+        raise authority_busy_error() from None
     if credential is None:
         raise workspace_not_found("Delegated credential not found")
     if credential.revoked_at is not None:
