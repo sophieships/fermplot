@@ -1,0 +1,40 @@
+import {
+  buildMetricPanelOption,
+  type MetricPanelInput,
+  type MetricPanelOption,
+  PANEL_WIDTH,
+} from '@/components/charts/metric-panel-option';
+import type { RenderChart, RenderOptions } from './artifact-rendering';
+
+/**
+ * The ECharts option for one artifact chart. Every formatter and style below is a code
+ * constant; the payload reaches the option only as series data, axis numbers and names,
+ * so no stored string is ever evaluated.
+ */
+export function artifactChartOption(
+  chart: RenderChart,
+  options: RenderOptions
+): MetricPanelOption {
+  const input: MetricPanelInput = {
+    metricName: chart.metricName,
+    unit: chart.unit,
+    flaggedPoints: [],
+    series: chart.series.map((series) => ({
+      key: series.seriesId,
+      name: series.name,
+      slot: series.slot,
+      points: series.points,
+      gapSpans: series.gapSpans,
+      flaggedPoints: series.flaggedPoints,
+    })),
+    events: [],
+    eventBands: chart.eventBands,
+    productionBand: null,
+    xDomain: chart.xDomain,
+    plotWidthPx: Math.max(options.width, PANEL_WIDTH),
+    xMode: chart.xMode,
+    clockOriginMs: chart.clockOriginMs,
+    theme: options.theme,
+  };
+  return buildMetricPanelOption(input);
+}

@@ -1,0 +1,326 @@
+import { describe, expect, it } from 'vitest';
+import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
+import {
+  ArtifactPayloadSchema,
+  KpiPayloadSchema,
+  RENDERER_PROFILE,
+  ResponseTablePayloadSchema,
+  SeriesPayloadSchema,
+} from '@/lib/validation/artifacts.schema';
+import { artifactChartOption } from '../artifact-chart-option';
+import { renderArtifact, renderStoredPayload } from '../render-artifact';
+import type { RenderOptions } from '../artifact-rendering';
+
+const options: RenderOptions = {
+  width: 1024,
+  height: 320,
+  theme: UNSTYLED_CHART_THEME,
+  locale: 'en-US',
+  profile: RENDERER_PROFILE,
+};
+
+function seriesRendering() {
+  const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
+  return { payload, rendering: renderArtifact(payload, 'Titer', options) };
+}
+
+describe('timeseries rendering', () => {
+  it('plots the stored values and repeats them in the retained-point table', () => {
+    const { payload, rendering } = seriesRendering();
+    expect(rendering.charts).toHaveLength(1);
+    const chart = rendering.charts[0];
+    expect(chart.series.map((series) => series.runId)).toEqual(
+      payload.series.map((series) => series.run_id)
+    );
+    expect(chart.series[0].points).toEqual([
+      [0, 1],
+      [1, 3],
+      [2, 5],
+    ]);
+    expect(chart.series[1].points).toEqual([
+      [0, 2],
+      [1, 6],
+      [2, 10],
+    ]);
+
+    const table = rendering.tables[0];
+    const stored = payload.series.flatMap((series) =>
+      series.times.map((time, index) => [time, series.values[index]])
+    );
+    const tabled = table.rows.map((row) => [row.cells[1].value, row.cells[3].value]);
+    expect(tabled).toEqual(stored);
+  });
+
+  it('carries the exact number beside its presentation, never only the text', () => {
+    const { rendering } = seriesRendering();
+    const cell = rendering.tables[0].rows[2].cells[3];
+    expect(cell.value).toBe(5);
+    expect(cell.text).toBe('5');
+    const recovered = rendering.tables[0].rows.reduce(
+      (total, row) => total + (row.cells[3].value ?? 0),
+      0
+    );
+    expect(recovered).toBe(27);
+  });
+
+  it('gives the chart series the same numbers the option hands ECharts', () => {
+    const { rendering } = seriesRendering();
+    const option = artifactChartOption(rendering.charts[0], options);
+    const lines = (option.series as { type: string; data: [number, number][] }[]).filter(
+      (series) => series.type === 'line' && series.data.length > 0
+    );
+    expect(lines.map((series) => series.data)).toEqual([
+      [
+        [0, 1],
+        [1, 3],
+        [2, 5],
+      ],
+      [
+        [0, 2],
+        [1, 6],
+        [2, 10],
+      ],
+    ]);
+  });
+
+  it('states the frame, unit, quality filter, reduction and counts', () => {
+    const { rendering } = seriesRendering();
+    const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
+    expect(facts.Frame).toBe('run_relative');
+    expect(facts.Units).toBe('g/L-artifact');
+    expect(facts['Quality filter']).toBe('good, suspect');
+    expect(facts.Reduction).toBe('minmax v1, budget 1000 points per series');
+    expect(facts.Points).toBe('6 retained of 6, 0 excluded');
+    expect(facts['Series discovered']).toBe('2');
+  });
+
+  it('flags a gap and a non-good quality with a label, not only a colour', () => {
+    const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
+    const gapped = {
+      ...payload,
+      series: [
+        {
+          ...payload.series[0],
+          qualities: ['good', 'suspect', 'good'] as const,
+          gap_after: [true, false, false],
+        },
+        payload.series[1],
+      ],
+    };
+    const rendering = renderArtifact(
+      SeriesPayloadSchema.parse(JSON.parse(JSON.stringify(gapped))),
+      'Titer',
+      options
+    );
+    const chart = rendering.charts[0];
+    expect(chart.series[0].gapSpans).toEqual([{ from: 0, to: 1 }]);
+    expect(chart.series[0].points).toEqual([
+      [0, 1],
+      [1, null],
+      [1, 3],
+      [2, 5],
+    ]);
+    expect(chart.series[0].flaggedPoints).toEqual([{ hours: 1, value: 3, quality: 'suspect' }]);
+    const row = rendering.tables[0].rows[1];
+    expect(row.cells[4].status?.label).toBe('Suspect');
+    expect(row.cells[4].status?.glyph).toBe('!');
+    expect(rendering.tables[0].rows[0].cells[5].text).toBe('Gap follows');
+  });
+
+  it('reports an empty capture rather than drawing nothing', () => {
+    const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
+    const empty = SeriesPayloadSchema.parse({
+      ...JSON.parse(JSON.stringify(payload)),
+      series: [],
+      retained_point_count: 0,
+      original_point_count: 0,
+      excluded_point_count: 0,
+      discovered_series: 0,
+    });
+    const rendering = renderArtifact(empty, 'Titer', options);
+    expect(rendering.charts).toHaveLength(0);
+    expect(rendering.notices.map((notice) => notice.code)).toContain('no_series');
+    expect(rendering.notices[0].status.tone).toBe('blocked');
+    expect(rendering.notices[0].status.label).toBe('Empty');
+  });
+
+  it('names every missing series and why it is absent', () => {
+    const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
+    const withMissing = SeriesPayloadSchema.parse({
+      ...JSON.parse(JSON.stringify(payload)),
+      missing_series: [
+        {
+          run_id: payload.series[0].run_id,
+          variable_name: 'ph',
+          descriptor: null,
+          reason: 'missing_anchor',
+        },
+      ],
+    });
+    const rendering = renderArtifact(withMissing, 'Titer', options);
+    const notice = rendering.notices.find((entry) => entry.code.startsWith('missing_series:'));
+    expect(notice?.message).toContain('ph is absent for run');
+    expect(notice?.message).toContain('no anchor event for this alignment');
+  });
+});
+
+describe('response table rendering', () => {
+  it('lays the retained scalars out with their exact values and freshness', () => {
+    const payload = ResponseTablePayloadSchema.parse(artifactFixture('response-table-v1'));
+    const rendering = renderArtifact(payload, 'Matrix', options);
+    const table = rendering.tables[0];
+    expect(table.columns.map((column) => column.label)).toEqual(['Run', 'Mean']);
+    expect(table.rows.map((row) => row.cells[1].value)).toEqual([3, 6]);
+    expect(table.rows[0].cells[1].text).toBe('3 g/L-artifact');
+    expect(table.rows[0].cells[1].status?.label).toBe('Current');
+    expect(table.rows[0].cells[0].detail).toContain('Control');
+  });
+
+  it('reports coverage and the resolved cohort', () => {
+    const payload = ResponseTablePayloadSchema.parse(artifactFixture('response-table-v1'));
+    const rendering = renderArtifact(payload, 'Matrix', options);
+    const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
+    expect(facts.Coverage).toBe('2 of 2 cells carry a value');
+    expect(facts.Cohort).toContain('2 home runs');
+    expect(rendering.notices).toHaveLength(0);
+  });
+
+  it('marks a cell with no published computation as missing', () => {
+    const document = artifactFixture('response-table-v1') as {
+      matrix: { rows: { cells: { scalar: unknown; freshness: string }[] }[] };
+    };
+    document.matrix.rows[1].cells[0].scalar = null;
+    document.matrix.rows[1].cells[0].freshness = 'uncomputed';
+    const rendering = renderArtifact(
+      ResponseTablePayloadSchema.parse(document),
+      'Matrix',
+      options
+    );
+    const cell = rendering.tables[0].rows[1].cells[1];
+    expect(cell.value).toBeNull();
+    expect(cell.status?.label).toBe('Not computed');
+    expect(rendering.notices.map((notice) => notice.code)).toContain('missing_cells');
+  });
+});
+
+describe('kpi rendering', () => {
+  it('reports the stored statistic and pins every contributor', () => {
+    const payload = KpiPayloadSchema.parse(artifactFixture('kpi-v1'));
+    const rendering = renderArtifact(payload, 'Mean titer', options);
+    expect(rendering.kpi?.value).toBe(4.5);
+    expect(rendering.kpi?.text).toBe('4.5 g/L-artifact');
+    expect(rendering.kpi?.statistic).toBe('Mean');
+    expect(rendering.tables[0].rows.map((row) => row.cells[1].value)).toEqual([3, 6]);
+    const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
+    expect(facts.Denominators).toBe('2 eligible of 2 candidates');
+  });
+
+  it('blocks a KPI with no eligible result instead of showing a bare dash', () => {
+    const document = artifactFixture('kpi-v1') as Record<string, unknown>;
+    const empty = KpiPayloadSchema.parse({
+      ...document,
+      value: null,
+      eligible_count: 0,
+      contributors: [],
+    });
+    const rendering = renderArtifact(empty, 'Mean titer', options);
+    expect(rendering.kpi?.status.tone).toBe('blocked');
+    expect(rendering.kpi?.status.label).toBe('No eligible result');
+    expect(rendering.notices.map((notice) => notice.code)).toContain('no_eligible_result');
+  });
+
+  it('drops the unit from a counting statistic', () => {
+    const document = artifactFixture('kpi-v1') as Record<string, unknown>;
+    const counted = KpiPayloadSchema.parse({ ...document, statistic: 'eligible_count', value: 2 });
+    const rendering = renderArtifact(counted, 'Eligible runs', options);
+    expect(rendering.kpi?.text).toBe('2');
+    expect(rendering.kpi?.unitSymbol).toBeNull();
+  });
+});
+
+describe('narrative rendering', () => {
+  it('keeps the sanitized blocks and their frozen citations', () => {
+    const payload = ArtifactPayloadSchema.parse(artifactFixture('markdown-v1'));
+    const rendering = renderArtifact(payload, 'Findings', options);
+    expect(rendering.narrative?.blocks).toHaveLength(2);
+    expect(rendering.narrative?.citations[0].payload_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(rendering.notices).toHaveLength(0);
+  });
+
+  it('calls uncited prose authored text rather than a calculated fact', () => {
+    const document = artifactFixture('markdown-v1') as Record<string, unknown>;
+    const uncited = ArtifactPayloadSchema.parse({
+      ...document,
+      blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'It ran higher.' }] }],
+      citations: [],
+    });
+    const rendering = renderArtifact(uncited, 'Findings', options);
+    expect(rendering.notices[0].code).toBe('uncited_narrative');
+    expect(rendering.notices[0].status.label).toBe('Authored text');
+  });
+});
+
+describe('unsupported payloads', () => {
+  it('refuses a payload no schema in this build accepts', () => {
+    const result = renderStoredPayload(
+      artifactFixture('timeseries-unequal-lengths'),
+      'Titer',
+      options,
+      RENDERER_PROFILE
+    );
+    expect(result.supported).toBe(false);
+    if (result.supported) throw new Error('unreachable');
+    expect(result.reason).toContain('does not match any schema this build renders');
+  });
+
+  it('refuses evidence captured under another renderer profile', () => {
+    const result = renderStoredPayload(
+      artifactFixture('timeseries-v1'),
+      'Titer',
+      options,
+      'export-publication-v1'
+    );
+    expect(result.supported).toBe(false);
+    if (result.supported) throw new Error('unreachable');
+    expect(result.reason).toContain('export-publication-v1');
+  });
+
+  it('renders a payload this build does support', () => {
+    const result = renderStoredPayload(
+      artifactFixture('timeseries-v1'),
+      'Titer',
+      options,
+      RENDERER_PROFILE
+    );
+    expect(result.supported).toBe(true);
+    if (!result.supported) throw new Error('unreachable');
+    expect(result.rendering.charts).toHaveLength(1);
+  });
+});
+
+describe('renderer purity', () => {
+  it('renders with the network and browser storage removed', () => {
+    const globals = globalThis as Record<string, unknown>;
+    const savedFetch = globals.fetch;
+    delete globals.fetch;
+    Object.defineProperty(globals, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('the renderer read browser storage');
+      },
+    });
+    try {
+      const { rendering } = seriesRendering();
+      expect(rendering.charts[0].series[0].points).toEqual([
+        [0, 1],
+        [1, 3],
+        [2, 5],
+      ]);
+      expect(artifactChartOption(rendering.charts[0], options).series).toBeDefined();
+    } finally {
+      delete (globals as { localStorage?: unknown }).localStorage;
+      if (savedFetch !== undefined) globals.fetch = savedFetch;
+    }
+  });
+});
