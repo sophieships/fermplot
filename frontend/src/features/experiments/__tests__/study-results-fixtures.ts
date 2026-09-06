@@ -256,6 +256,7 @@ export function job(overrides: Partial<ResponseJob> = {}): ResponseJob {
     spec_version_id: ids.specVersion,
     state: 'running',
     failure_code: null,
+    failure_detail: null,
     attempt_count: 1,
     control_revision: '9007199254740993',
     etag: `"response_job:${ids.job}:9007199254740993"`,

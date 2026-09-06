@@ -24,3 +24,21 @@ export const QualitySchema = z.enum(['good', 'suspect', 'bad']);
 
 export type Quality = z.infer<typeof QualitySchema>;
 export type DataRevision = z.infer<typeof DataRevisionSchema>;
+
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+export const JsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(JsonValueSchema),
+    z.record(JsonValueSchema),
+  ])
+);

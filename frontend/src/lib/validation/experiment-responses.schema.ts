@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DatetimeSchema, UuidSchema } from './common.schema';
+import { DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
 import { ConditionDecimalSchema } from './experiment-design.schema';
 import { RevisionSchema } from './experiments.schema';
 
@@ -278,6 +278,7 @@ export const ResponseJobSchema = z
     spec_version_id: UuidSchema,
     state: ResponseJobStateSchema,
     failure_code: z.string().nullable(),
+    failure_detail: z.record(z.string(), JsonValueSchema).nullable(),
     attempt_count: z.number().int().nonnegative(),
     control_revision: RevisionSchema,
     etag: JobEtagSchema,

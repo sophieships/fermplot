@@ -104,6 +104,7 @@ describe('response job commands', () => {
         spec_version_id: other,
         state: 'queued',
         failure_code: null,
+        failure_detail: null,
         attempt_count: 0,
         control_revision: '4',
         etag: `"experiment:${id}:4"`,

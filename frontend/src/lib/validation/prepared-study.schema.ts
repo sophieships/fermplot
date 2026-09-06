@@ -23,23 +23,9 @@ import { RevisionSchema } from './experiments.schema';
  */
 export const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
-export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
-export const JsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(JsonValueSchema),
-    z.record(JsonValueSchema),
-  ])
-);
+import { JsonValueSchema } from './common.schema';
+
+export { JsonValueSchema, type JsonValue } from './common.schema';
 
 export const OutcomeSchema = z.enum(['value', 'missing', 'incompatible', 'ambiguous']);
 export const ReasonCodeSchema = z.enum([
