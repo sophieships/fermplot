@@ -28,6 +28,7 @@ from app.core.delegated_policy import (
     DENIED_OPERATIONS,
     _presented_secret,
     allowance_for,
+    enforce_delegated_policy,
     granted_operations,
 )
 from app.core.rate_limit import _request_budget_key, budget_identity
@@ -39,10 +40,13 @@ from app.schemas.delegated_credentials import (
     DelegatedCredentialSummary,
 )
 
+from fastapi.routing import APIRoute
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_PATH = REPO_ROOT / "docs" / "contracts" / "delegated-credentials.md"
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 EXPIRY = "2026-12-01T00:00:00Z"
+UNGUARDED_PATHS = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
 
 
 def _operations() -> set[str]:
@@ -87,11 +91,33 @@ def _request(headers: dict[str, str]) -> MagicMock:
     return MagicMock(headers=headers, state=SimpleNamespace())
 
 
+def _dependency_calls(dependant) -> set:
+    calls = set()
+    for sub in dependant.dependencies:
+        calls.add(sub.call)
+        calls |= _dependency_calls(sub)
+    return calls
+
+
 def test_every_openapi_operation_has_a_delegation_classification():
     operations = _operations()
 
     assert operations == CLASSIFIED_OPERATIONS
     assert not (set(ALLOWED_OPERATIONS) & DENIED_OPERATIONS)
+
+
+def test_only_the_documentation_routes_escape_the_openapi_inventory():
+    unguarded = {route.path for route in app.routes if not isinstance(route, APIRoute)}
+
+    assert unguarded == UNGUARDED_PATHS
+
+
+def test_every_api_route_runs_the_delegated_guard():
+    routes = [route for route in app.routes if isinstance(route, APIRoute)]
+
+    assert len(routes) == len(CLASSIFIED_OPERATIONS)
+    for route in routes:
+        assert enforce_delegated_policy in _dependency_calls(route.dependant), route.path
 
 
 def test_an_unclassified_operation_is_denied_at_runtime():
