@@ -10,6 +10,8 @@ instructions, and nothing in a response can change which routes the adapter call
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib.metadata import version as installed_version
 from typing import Any
 from uuid import UUID
@@ -114,6 +116,21 @@ def _adapter_refusal(code: str, **detail: Any) -> ToolError:
     return ToolError(json.dumps({"code": code, **detail}, sort_keys=True))
 
 
+@contextmanager
+def _forwarding() -> Iterator[None]:
+    """Turn an API refusal or an unreachable API into the tool's structured error result.
+
+    Raises:
+        ToolError: The API refused, or no response arrived.
+    """
+    try:
+        yield
+    except ApiRefusal as exc:
+        raise _refusal(exc) from None
+    except ApiUnreachable as exc:
+        raise _adapter_refusal("api_unreachable", detail=str(exc)) from None
+
+
 def _restriction(capabilities: Any) -> str:
     delegated = capabilities.get("delegated") if isinstance(capabilities, dict) else None
     if not isinstance(delegated, dict):
@@ -153,7 +170,8 @@ def build_server(
     def _draft_result(entry: DraftCommand, *, recovered: bool) -> dict[str, Any]:
         receipt = entry.receipt or {}
         board_id = UUID(receipt["result"]["id"])
-        board = api.board(board_id).body
+        with _forwarding():
+            board = api.board(board_id).body
         return {
             "status": "committed",
             "operation_id": entry.key,
@@ -193,12 +211,8 @@ def build_server(
         }
 
     def get_capabilities() -> dict[str, Any]:
-        try:
+        with _forwarding():
             response: ApiResponse = api.capabilities()
-        except ApiRefusal as exc:
-            raise _refusal(exc) from None
-        except ApiUnreachable as exc:
-            raise _adapter_refusal("api_unreachable", detail=str(exc)) from None
         return {
             "adapter": {
                 "name": ADAPTER_NAME,
@@ -215,12 +229,8 @@ def build_server(
         }
 
     def find_experiments(search: ExperimentSearch = ExperimentSearch()) -> dict[str, Any]:
-        try:
+        with _forwarding():
             return api.experiments(_query_params(search)).body
-        except ApiRefusal as exc:
-            raise _refusal(exc) from None
-        except ApiUnreachable as exc:
-            raise _adapter_refusal("api_unreachable", detail=str(exc)) from None
 
     def find_runs(search: RunSearch = RunSearch()) -> dict[str, Any]:
         params = _query_params(search)
@@ -228,40 +238,24 @@ def build_server(
             params["ids"] = params.pop("run_ids")
         if "statuses" in params:
             params["status"] = params.pop("statuses")
-        try:
+        with _forwarding():
             return api.runs(params).body
-        except ApiRefusal as exc:
-            raise _refusal(exc) from None
-        except ApiUnreachable as exc:
-            raise _adapter_refusal("api_unreachable", detail=str(exc)) from None
 
     def list_templates() -> dict[str, Any]:
-        try:
+        with _forwarding():
             return api.templates().body
-        except ApiRefusal as exc:
-            raise _refusal(exc) from None
-        except ApiUnreachable as exc:
-            raise _adapter_refusal("api_unreachable", detail=str(exc)) from None
 
     def query_science(query: ScientificQuery, estimate_only: bool = False) -> dict[str, Any]:
         body = query.model_dump(mode="json", exclude_unset=True)
-        try:
+        with _forwarding():
             response = api.estimate_query(body) if estimate_only else api.run_query(body)
-        except ApiRefusal as exc:
-            raise _refusal(exc) from None
-        except ApiUnreachable as exc:
-            raise _adapter_refusal("api_unreachable", detail=str(exc)) from None
         return response.body
 
     def preview_evidence(template_key: str, bindings: TemplateBindings) -> dict[str, Any]:
-        try:
+        with _forwarding():
             return api.preview_template(
                 template_key, bindings.model_dump(mode="json", exclude_none=True)
             ).body
-        except ApiRefusal as exc:
-            raise _refusal(exc) from None
-        except ApiUnreachable as exc:
-            raise _adapter_refusal("api_unreachable", detail=str(exc)) from None
 
     def create_draft_evidence(
         template_key: str, bindings: TemplateBindings, draft_key: DraftKey
