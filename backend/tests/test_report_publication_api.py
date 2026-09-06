@@ -1,0 +1,591 @@
+"""Human publication of a document board: exact pins, races, denials and immutable reads."""
+
+import json
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, delete, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core import capabilities
+from app.core.auth import require_auth
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.main import app
+from app.models.domain import (
+    ExperimentResponseResult,
+    Measurement,
+    MeasurementType,
+    ReportPublication,
+    ReportPublicationCitation,
+    ReportPublicationItem,
+    Role,
+    ServicePrincipal,
+    Unit,
+    UserSession,
+    WorkspaceMembership,
+)
+from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.report_publication import PublicationManifest, manifest_digest
+from app.services.artifact_canonical import payload_digest
+from app.services.run_data_revisions import bump_run_data_revisions
+from tests.artifact_fixtures import build_study
+from tests.test_artifacts_api import _kpi_spec, _markdown_spec, _table_spec, _timeseries_spec
+
+pytestmark = pytest.mark.integration
+
+BOARD = UUID("7d5b2a1c-4e3f-4a6b-9c8d-1e2f3a4b5c6d")
+
+
+@pytest.fixture
+def study(guarded_database, monkeypatch, tmp_path):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
+    monkeypatch.setattr(
+        capabilities,
+        "IMPLEMENTED_CAPABILITIES",
+        frozenset({"planning", "responses", "artifacts", "reports"}),
+    )
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        seed_development(db)
+        unit = Unit(id=uuid4(), symbol="g/L-report", name="synthetic g/L", unit_type="concentration")
+        db.add(unit)
+        db.flush()
+        metric = MeasurementType(
+            id=uuid4(),
+            code="synthetic_report_titer",
+            name="Synthetic report titer",
+            data_type="numeric",
+            default_unit_id=unit.id,
+            is_active=True,
+            is_reviewed=True,
+            current_version=1,
+        )
+        db.add(metric)
+        db.commit()
+        catalogue = dict(unit_id=unit.id, metric_id=metric.id)
+    actor = Principal(
+        id=DEVELOPER_USER_ID,
+        display_name="Developer",
+        principal_type="user",
+        roles=["scientist"],
+        active_workspace=WorkspaceAccess(
+            id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
+        ),
+    )
+    app.dependency_overrides[require_auth] = lambda: actor
+    try:
+        with TestClient(app) as client:
+            yield build_study(client, engine, actor, catalogue, tmp_path)
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
+
+
+def _artifact(study, spec):
+    created = study.client.post(
+        "/api/artifacts", headers={"Idempotency-Key": str(uuid4())}, json={"spec": spec}
+    )
+    assert created.status_code == 201, created.text
+    detail = study.client.get(f"/api/artifacts/{created.json()['result']['id']}").json()
+    return detail["artifact"], detail["head_materialization"]
+
+
+def _pin(key, artifact, head, **extra):
+    return {
+        "item_key": key,
+        "artifact_id": artifact["id"],
+        "version_id": head["version_id"],
+        "materialization_id": head["id"],
+        **extra,
+    }
+
+
+def _document(study):
+    chart, chart_head = _artifact(study, _timeseries_spec(study))
+    table, table_head = _artifact(study, _table_spec(study))
+    kpi, kpi_head = _artifact(study, _kpi_spec(study))
+    narrative, narrative_head = _artifact(study, _markdown_spec(chart_head["id"]))
+    return [
+        _pin("chart", chart, chart_head, caption="Titer over time"),
+        _pin("table", table, table_head),
+        _pin("kpi", kpi, kpi_head),
+        _pin(
+            "narrative",
+            narrative,
+            narrative_head,
+            citations=[{"evidence_item_key": "chart", "materialization_id": chart_head["id"]}],
+        ),
+    ]
+
+
+ACKNOWLEDGED = {
+    "narrative": True,
+    "sources_and_quality": True,
+    "warnings": True,
+    "pins": True,
+}
+
+
+def _publish(study, items, *, board=BOARD, key=None, if_match=None, title="Titer study"):
+    headers = {"Idempotency-Key": key or str(uuid4())}
+    headers["If-Match"] = f'"board:{board}:3"' if if_match is None else if_match
+    return study.client.post(
+        f"/api/boards/{board}/publish",
+        headers=headers,
+        json={"title": title, "items": items, "acknowledgements": ACKNOWLEDGED},
+    )
+
+
+def _published(study, items, **kwargs):
+    answer = _publish(study, items, **kwargs)
+    assert answer.status_code == 201, answer.text
+    return answer
+
+
+def _detail(study, publication_id):
+    read = study.client.get(f"/api/report-publications/{publication_id}")
+    assert read.status_code == 200, read.text
+    return read.json()
+
+
+def _counts(engine):
+    with Session(engine) as db:
+        return tuple(
+            db.query(model).count()
+            for model in (ReportPublication, ReportPublicationItem, ReportPublicationCitation)
+        )
+
+
+def test_a_human_scientist_publishes_exact_pins_the_manifest_reproduces(study):
+    items = _document(study)
+    published = _published(study, items)
+    publication_id = published.json()["result"]["id"]
+    assert published.headers["Location"] == f"/api/report-publications/{publication_id}"
+    assert published.headers["Cache-Control"] == "private, no-store"
+    assert published.json()["result"] == {
+        "kind": "report_publication",
+        "id": publication_id,
+        "record_revision": "1",
+    }
+
+    detail = _detail(study, publication_id)
+    edition = detail["publication"]
+    assert edition["board_id"] == str(BOARD)
+    assert edition["board_revision"] == 3
+    assert edition["edition_number"] == 1
+    assert edition["item_count"] == 4
+    assert edition["chart_panel_count"] == 1
+    assert edition["renderer_profile"] == "publication-v1"
+    assert edition["publisher"]["principal_type"] == "user"
+    assert edition["source_status"] == {
+        "source_state": "current",
+        "definition_state": "current",
+        "evidence_state": "current",
+        "reasons": [],
+    }
+
+    manifest = PublicationManifest.model_validate_json(json.dumps(detail["manifest"]))
+    assert manifest_digest(manifest) == edition["manifest_hash"]
+    assert [item.item_key for item in manifest.items] == ["chart", "table", "kpi", "narrative"]
+    assert [item.position for item in manifest.items] == [0, 1, 2, 3]
+    for pin, item in zip(items, manifest.items, strict=True):
+        assert str(item.materialization_id) == pin["materialization_id"]
+        assert str(item.version_id) == pin["version_id"]
+        assert payload_digest(item.payload.model_dump(mode="json")) == item.payload_hash
+        assert item.author is not None and item.authorship == "human"
+    assert manifest.items[0].caption == "Titer over time"
+    assert manifest.items[1].coverage is not None
+    assert manifest.items[1].coverage.cells == 2
+    assert manifest.items[1].coverage.cells_missing == 0
+    assert manifest.items[3].citations[0].evidence_item_key == "chart"
+    assert manifest.items[3].citations[0].materialization_id == manifest.items[0].materialization_id
+    assert {pin.run_id for pin in manifest.evidence.runs} == set(study.run_ids)
+    assert {pin.experiment_id for pin in manifest.evidence.experiments} == {study.experiment_id}
+    assert len(manifest.evidence.sources) == 2
+    assert [pin.method for pin in manifest.evidence.specs] == ["sample_mean:v1"]
+    assert {pin.sample_role for pin in manifest.evidence.conditions} == {"control", "treatment"}
+    assert manifest.counts.items == 4 and manifest.counts.chart_panels == 1
+    assert {entry.subject for entry in manifest.acknowledgements} == {
+        "narrative",
+        "sources_and_quality",
+        "warnings",
+        "pins",
+    }
+    assert _counts(study.engine) == (1, 4, 1)
+
+    listed = study.client.get("/api/report-publications", params={"board_id": str(BOARD)})
+    assert listed.status_code == 200, listed.text
+    assert [entry["id"] for entry in listed.json()["items"]] == [publication_id]
+
+    second = _published(study, items).json()["result"]["id"]
+    assert _detail(study, second)["publication"]["edition_number"] == 2
+
+
+def test_later_changes_never_move_old_pins(study):
+    items = _document(study)
+    publication_id = _published(study, items).json()["result"]["id"]
+    before = _detail(study, publication_id)
+
+    chart_id = items[0]["artifact_id"]
+    etag = study.client.get(f"/api/artifacts/{chart_id}").headers["ETag"]
+    versioned = study.client.post(
+        f"/api/artifacts/{chart_id}/versions",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
+        json={"spec": _timeseries_spec(study, point_budget=4)},
+    )
+    assert versioned.status_code == 200, versioned.text
+    with Session(study.engine) as db:
+        bump_run_data_revisions(db, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[study.run_ids[0]])
+        db.commit()
+    kpi_id = items[2]["artifact_id"]
+    archived = study.client.post(
+        f"/api/artifacts/{kpi_id}/archive",
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": study.client.get(f"/api/artifacts/{kpi_id}").headers["ETag"],
+        },
+    )
+    assert archived.status_code == 200, archived.text
+
+    after = _detail(study, publication_id)
+    assert after["manifest"] == before["manifest"]
+    assert after["publication"]["manifest_hash"] == before["publication"]["manifest_hash"]
+    assert after["publication"]["source_status"] == {
+        "source_state": "newer",
+        "definition_state": "newer",
+        "evidence_state": "newer",
+        "reasons": ["run_changed"],
+    }
+    with Session(study.engine) as db:
+        for statement in (
+            "UPDATE report_publications SET title = 'Edited' WHERE id = :id",
+            "DELETE FROM report_publications WHERE id = :id",
+            "UPDATE report_publication_items SET caption = 'Edited' WHERE publication_id = :id",
+            "DELETE FROM report_publication_citations WHERE publication_id = :id",
+            "TRUNCATE report_publication_items CASCADE",
+        ):
+            with pytest.raises(IntegrityError) as refused:
+                db.execute(text(statement), {"id": publication_id})
+            assert refused.value.orig.sqlstate == "23514", statement
+            db.rollback()
+    assert _detail(study, publication_id)["manifest"] == before["manifest"]
+
+
+@pytest.mark.parametrize("mutation", ["run", "catalogue"])
+def test_a_concurrent_source_change_publishes_nothing(study, monkeypatch, mutation):
+    items = _document(study)
+    from app.services import report_publication as service
+
+    original = service.resolve_pins
+
+    def mutate_after_resolving(db, workspace_id, body):
+        resolved = original(db, workspace_id, body)
+        with Session(study.engine) as other:
+            if mutation == "run":
+                bump_run_data_revisions(
+                    other, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[study.run_ids[1]]
+                )
+            else:
+                other.execute(text("UPDATE scientific_catalog_epoch SET revision = revision + 1"))
+            other.commit()
+        return resolved
+
+    monkeypatch.setattr(service, "resolve_pins", mutate_after_resolving)
+    refused = _publish(study, items)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "publication_inputs_changed"
+    expected = ["run_changed"] if mutation == "run" else ["catalogue_changed"]
+    assert refused.json()["detail"]["reasons"] == expected
+    monkeypatch.undo()
+    assert _counts(study.engine) == (0, 0, 0)
+    assert study.client.get("/api/report-publications").json()["items"] == []
+
+
+def test_items_with_different_run_revisions_are_incoherent(study):
+    first, first_head = _artifact(study, _timeseries_spec(study))
+    with Session(study.engine) as db:
+        bump_run_data_revisions(db, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[study.run_ids[0]])
+        db.commit()
+    second, second_head = _artifact(study, {**_timeseries_spec(study), "title": "Later chart"})
+
+    both = _publish(study, [_pin("old", first, first_head), _pin("new", second, second_head)])
+    assert both.status_code == 409, both.text
+    assert both.json()["detail"] == {
+        "code": "publication_items_incoherent",
+        "identities": ["run"],
+    }
+
+    stale = _publish(study, [_pin("old", first, first_head)])
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["detail"]["code"] == "publication_inputs_changed"
+    assert stale.json()["detail"]["reasons"] == ["run_changed"]
+    assert _counts(study.engine) == (0, 0, 0)
+    assert _publish(study, [_pin("new", second, second_head)]).status_code == 201
+
+
+def test_only_a_human_scientist_may_publish(study):
+    items = _document(study)
+    human = app.dependency_overrides[require_auth]()
+
+    with Session(study.engine) as db:
+        membership = db.scalar(
+            select(WorkspaceMembership).where(
+                WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
+                WorkspaceMembership.user_id == human.id,
+            )
+        )
+        membership_id, original_role = membership.id, membership.role_id
+        membership.role_id = db.query(Role.id).filter_by(name="technician").scalar()
+        db.commit()
+    low = _publish(study, items)
+    assert low.status_code == 403, low.text
+    assert low.json()["detail"]["code"] == "workspace_permission_denied"
+    with Session(study.engine) as db:
+        db.get(WorkspaceMembership, membership_id).role_id = original_role
+        db.commit()
+
+    service_id = uuid4()
+    with Session(study.engine) as db:
+        db.add(ServicePrincipal(id=service_id, name="Agent", api_key_hash="f" * 64))
+        db.flush()
+        db.add(
+            WorkspaceMembership(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                service_principal_id=service_id,
+                role_id=db.query(Role.id).filter_by(name="scientist").scalar(),
+            )
+        )
+        db.commit()
+    agent = Principal(
+        id=service_id,
+        display_name="Agent",
+        principal_type="service",
+        roles=[],
+        credential_type="api_key",
+        api_key_hash="f" * 64,
+        active_workspace=human.active_workspace,
+    )
+    app.dependency_overrides[require_auth] = lambda: agent
+    delegated = _publish(study, items)
+    assert delegated.status_code == 403, delegated.text
+    assert delegated.json()["detail"]["code"] == "human_publisher_required"
+    assert study.client.get("/api/report-publications").status_code == 200
+    assert _counts(study.engine) == (0, 0, 0)
+
+    with Session(study.engine) as db:
+        session_id = uuid4()
+        db.add(UserSession(id=session_id, user_id=human.id, current_token_id=uuid4().hex))
+        db.commit()
+    signed_in = human.model_copy(
+        update={
+            "credential_type": "session",
+            "session_id": session_id,
+            "credential_expires_at": datetime.now(timezone.utc) + timedelta(minutes=10),
+        }
+    )
+    app.dependency_overrides[require_auth] = lambda: signed_in
+    published = _published(study, items)
+    edition = _detail(study, published.json()["result"]["id"])["publication"]
+    assert edition["publisher"]["credential_kind"] == "session"
+    assert edition["publisher"]["principal_id"] == str(human.id)
+
+
+def test_an_empty_series_item_or_a_kpi_without_a_result_blocks_publication(study):
+    with Session(study.engine) as db:
+        db.execute(delete(ExperimentResponseResult))
+        db.execute(delete(Measurement).where(Measurement.run_id == study.run_ids[1]))
+        db.commit()
+    kpi, kpi_head = _artifact(study, _kpi_spec(study, statistic="eligible_count"))
+    assert kpi_head["payload"]["eligible_count"] == 0
+    refused = _publish(study, [_pin("kpi", kpi, kpi_head)])
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {"code": "publication_item_empty", "item_key": "kpi"}
+
+    chart, chart_head = _artifact(
+        study, _timeseries_spec(study, run_ids=[str(study.run_ids[1])])
+    )
+    assert chart_head["payload"]["retained_point_count"] == 0
+    refused = _publish(study, [_pin("chart", chart, chart_head)])
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {"code": "publication_item_empty", "item_key": "chart"}
+
+    table, table_head = _artifact(study, _table_spec(study))
+    published = _published(study, [_pin("table", table, table_head)])
+    manifest = _detail(study, published.json()["result"]["id"])["manifest"]
+    assert manifest["items"][0]["coverage"] == {
+        "cells": 2,
+        "cells_with_result": 0,
+        "cells_missing": 2,
+    }
+
+
+def test_pins_must_be_current_correspond_and_be_visible(study):
+    chart, old_head = _artifact(study, _timeseries_spec(study))
+    table, table_head = _artifact(study, _table_spec(study))
+    versioned = study.client.post(
+        f"/api/artifacts/{chart['id']}/versions",
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": study.client.get(f"/api/artifacts/{chart['id']}").headers["ETag"],
+        },
+        json={"spec": _timeseries_spec(study, point_budget=4)},
+    )
+    assert versioned.status_code == 200, versioned.text
+
+    older = _publish(study, [_pin("chart", chart, old_head)])
+    assert older.status_code == 409, older.text
+    assert older.json()["detail"]["code"] == "publication_definition_not_current"
+
+    borrowed = _publish(study, [_pin("chart", chart, table_head)])
+    assert borrowed.status_code == 409, borrowed.text
+    assert borrowed.json()["detail"]["code"] == "publication_pin_mismatch"
+
+    unknown = uuid4()
+    hidden = _publish(study, [_pin("chart", {"id": str(unknown)}, old_head)])
+    assert hidden.status_code == 404
+    assert hidden.json()["detail"] == {"code": "not_found"}
+    assert str(unknown) not in hidden.text
+    assert _counts(study.engine) == (0, 0, 0)
+
+
+def test_a_citation_must_name_the_evidence_the_edition_pins(study):
+    chart, chart_head = _artifact(study, _timeseries_spec(study))
+    narrative, narrative_head = _artifact(study, _markdown_spec(chart_head["id"]))
+    cited = {"evidence_item_key": "chart", "materialization_id": chart_head["id"]}
+
+    unacknowledged = _publish(
+        study, [_pin("chart", chart, chart_head), _pin("narrative", narrative, narrative_head)]
+    )
+    assert unacknowledged.status_code == 409, unacknowledged.text
+    assert unacknowledged.json()["detail"]["code"] == "publication_citation_unresolved"
+
+    versioned = study.client.post(
+        f"/api/artifacts/{chart['id']}/versions",
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": study.client.get(f"/api/artifacts/{chart['id']}").headers["ETag"],
+        },
+        json={"spec": _timeseries_spec(study, point_budget=4)},
+    )
+    assert versioned.status_code == 200, versioned.text
+    newer = study.client.get(f"/api/artifacts/{chart['id']}").json()
+    moved = _publish(
+        study,
+        [
+            _pin("chart", chart, newer["head_materialization"]),
+            _pin("narrative", narrative, narrative_head, citations=[cited]),
+        ],
+    )
+    assert moved.status_code == 409, moved.text
+    assert moved.json()["detail"] == {
+        "code": "publication_citation_unresolved",
+        "item_key": "narrative",
+        "evidence_item_key": "chart",
+    }
+    assert _counts(study.engine) == (0, 0, 0)
+
+    partial = dict(ACKNOWLEDGED, warnings=False)
+    unreviewed = study.client.post(
+        f"/api/boards/{BOARD}/publish",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": f'"board:{BOARD}:1"'},
+        json={
+            "title": "Titer study",
+            "items": [_pin("chart", chart, newer["head_materialization"])],
+            "acknowledgements": partial,
+        },
+    )
+    assert unreviewed.status_code == 422, unreviewed.text
+
+
+def test_preconditions_replay_and_the_capability_gate(study, monkeypatch):
+    items = _document(study)
+    malformed = _publish(study, items, if_match='"artifact:%s:3"' % BOARD)
+    assert malformed.status_code == 412
+    absent = study.client.post(
+        f"/api/boards/{BOARD}/publish",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"title": "Titer study", "items": items, "acknowledgements": ACKNOWLEDGED},
+    )
+    assert absent.status_code == 428
+    assert absent.json()["detail"]["code"] == "precondition_required"
+    other_board = _publish(study, items, if_match=f'"board:{uuid4()}:3"')
+    assert other_board.status_code == 412
+    assert other_board.json()["detail"]["code"] == "precondition_failed"
+    keyless = study.client.post(
+        f"/api/boards/{BOARD}/publish",
+        headers={"If-Match": f'"board:{BOARD}:3"'},
+        json={"title": "Titer study", "items": items, "acknowledgements": ACKNOWLEDGED},
+    )
+    assert keyless.status_code == 422
+    assert keyless.json()["detail"]["code"] == "idempotency_key_required"
+
+    key = str(uuid4())
+    first = _published(study, items, key=key)
+    replay = _publish(study, items, key=key)
+    assert replay.status_code == 201, replay.text
+    assert replay.headers["Command-Replayed"] == "true"
+    assert replay.json() == first.json()
+    assert _counts(study.engine) == (1, 4, 1)
+    mismatched = _publish(study, items, key=key, title="Another title")
+    assert mismatched.status_code == 409
+    assert mismatched.json()["detail"]["code"] == "idempotency_key_mismatch"
+
+    monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "false")
+    gated = _publish(study, items)
+    assert gated.status_code == 404
+    assert gated.json()["detail"] == {"code": "capability_unavailable", "capability": "reports"}
+    assert study.client.get("/api/report-publications").status_code == 200
+
+
+def test_reads_are_private_paged_scoped_and_generic(study):
+    items = _document(study)
+    published = [_published(study, items).json()["result"]["id"] for _ in range(3)]
+    listed = study.client.get("/api/report-publications", params={"limit": 2})
+    assert listed.status_code == 200, listed.text
+    assert listed.headers["Cache-Control"] == "private, no-store"
+    page = listed.json()
+    assert [entry["id"] for entry in page["items"]] == published[::-1][:2]
+    assert [entry["edition_number"] for entry in page["items"]] == [3, 2]
+    rest = study.client.get(
+        "/api/report-publications", params={"limit": 2, "cursor": page["next_cursor"]}
+    )
+    assert [entry["id"] for entry in rest.json()["items"]] == [published[0]]
+    foreign = study.client.get(
+        "/api/report-publications",
+        params={"limit": 2, "cursor": page["next_cursor"], "board_id": str(uuid4())},
+    )
+    assert foreign.status_code == 422
+    assert foreign.json()["detail"]["code"] == "invalid_cursor"
+
+    unknown = uuid4()
+    hidden = study.client.get(f"/api/report-publications/{unknown}")
+    assert hidden.status_code == 404
+    assert hidden.json()["detail"] == {"code": "not_found"}
+    assert str(unknown) not in hidden.text
+    assert hidden.headers["Cache-Control"] == "private, no-store"
+    detail = study.client.get(f"/api/report-publications/{published[0]}")
+    assert detail.headers["ETag"] == f'"report_publication:{published[0]}:1"'
+
+
+def test_strict_audit_failure_publishes_nothing(study, monkeypatch):
+    items = _document(study)
+    from app.services import report_publication as service
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("audit chain unavailable")
+
+    monkeypatch.setattr(service, "log_event", refuse)
+    with pytest.raises(RuntimeError):
+        _publish(study, items)
+    monkeypatch.undo()
+    assert _counts(study.engine) == (0, 0, 0)
