@@ -58,6 +58,7 @@ SUPPORTED_PAYLOAD_BUILDS = frozenset({PAYLOAD_SCHEMA_BUILD})
 NARRATIVE_BYTES = 16 * 1024
 ARTIFACT_PAGE_MAX = 100
 TITLE_MAX = 200
+FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
 class _Closed(BaseModel):
@@ -202,12 +203,12 @@ class SeriesEvidence(_Closed):
     variable_display_name: str
     unit: str | None
     observation_origins: list[ObservationOrigin]
-    times: list[float]
+    times: list[FiniteFloat]
     timestamps: list[datetime | None]
-    values: list[float]
+    values: list[FiniteFloat]
     qualities: list[MeasurementQuality]
     gap_after: list[bool]
-    median_interval_hours: float | None
+    median_interval_hours: FiniteFloat | None
     original_point_count: int = Field(ge=0)
     retained_point_count: int = Field(ge=0)
     excluded_point_count: int = Field(ge=0)
@@ -232,8 +233,6 @@ class SeriesEvidence(_Closed):
             raise ValueError("Retained and excluded points must account for the original count")
         if self.times != sorted(self.times):
             raise ValueError("points must be sorted by time_hours")
-        if any(value != value or value in (float("inf"), float("-inf")) for value in self.times):
-            raise ValueError("times must be finite")
         return self
 
 
@@ -273,7 +272,7 @@ class KpiContributor(_Closed):
     """One eligible run whose retained scalar contributed to the reported value."""
 
     run_id: UUID
-    value: float = Field(allow_inf_nan=False)
+    value: FiniteFloat
     analysis_run_id: UUID
     analysis_result_id: UUID
     input_manifest_id: UUID
@@ -290,7 +289,7 @@ class KpiPayload(_Closed):
     statistic: KpiStatistic
     block_label: str | None
     sample_role: SampleRole | None
-    value: float | None = Field(allow_inf_nan=False)
+    value: FiniteFloat | None
     unit_symbol: str | None
     candidate_count: int = Field(ge=0)
     eligible_count: int = Field(ge=0)
