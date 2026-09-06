@@ -19,6 +19,8 @@ import {
   useStudyReferences,
   useStudySummary,
 } from '../hooks/use-study-results';
+import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
+import { resultsEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
 import { isExperimentAccessError } from '../lib/experiment-utils';
 import { DesignUnavailable } from './design-controls';
 import { ResponseJobsPanel } from './response-jobs';
@@ -206,6 +208,16 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                 selection={selection}
                 disabled={matrix.isFetching}
                 onChange={update}
+              />
+              <SaveEvidenceDialog
+                disabled={matrix.isFetching}
+                build={() =>
+                  resultsEvidenceDraft({
+                    experimentId: experiment.id,
+                    matrix: study,
+                    title: `${study.experiment_name} responses`,
+                  })
+                }
               />
               {canRecompute && (
                 <section

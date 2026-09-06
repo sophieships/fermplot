@@ -17,6 +17,8 @@ import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metric-presets';
 import { useChartTheme } from '@/lib/chart-theme';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
+import { compareEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
 import { AddRunsSheet } from './components/add-runs-sheet';
 import { CohortMobileSheet } from './components/cohort-mobile-sheet';
 import { CohortPanelGrid } from './components/cohort-panel-grid';
@@ -204,6 +206,26 @@ export default function CompareView() {
       onExportLongCsv={exportLongCsv}
       onShare={share}
       exportDisabled={panels.length === 0}
+      saveEvidence={
+        <SaveEvidenceDialog
+          disabled={!comparison || panels.length === 0}
+          build={() =>
+            comparison
+              ? compareEvidenceDraft({
+                  runIds: selectedRunIds,
+                  comparison,
+                  request: {
+                    ...alignmentRequestFields(alignment),
+                    alignment: alignmentRequestFields(alignment).alignment ?? 'relative',
+                  },
+                  showInvalidated,
+                  units,
+                  title: `Compare: ${plottedMetrics.map((metric) => metric.name).join(', ')}`,
+                })
+              : null
+          }
+        />
+      }
     />
   );
 

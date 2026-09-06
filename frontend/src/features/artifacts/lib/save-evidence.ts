@@ -1,0 +1,99 @@
+import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
+import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
+import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import type { ArtifactDraft, ResponseTableDraft, TimeseriesDraft } from './artifact-drafts';
+import { emptyDraft } from './artifact-drafts';
+
+export interface EvidenceHandoff {
+  draft: ArtifactDraft;
+  /** Policies the source view is using that a saved definition cannot express. */
+  refusals: string[];
+}
+
+export interface CompareSelection {
+  runIds: readonly string[];
+  comparison: RunComparisonResponse;
+  /** The `alignment`/`event_anchor` pair the comparison was actually requested with. */
+  request: { alignment: 'relative' | 'absolute'; event_anchor?: string | null };
+  showInvalidated: boolean;
+  units: 'strict' | 'warn';
+  title: string;
+}
+
+/**
+ * A Compare cohort as a saved timeseries definition, carrying the acquisitions, metric
+ * identities, frame and quality the chart on screen was drawn from. Anything Compare is
+ * doing that a definition cannot record is refused by name, never dropped.
+ */
+export function compareEvidenceDraft(selection: CompareSelection): EvidenceHandoff {
+  const { comparison } = selection;
+  const metricIds = [...new Set(comparison.series.map((series) => series.descriptor.metric_id))];
+  const acquisitionIds = [...new Set(comparison.series.map((series) => series.acquisition_id))];
+  const quality = selection.showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER;
+
+  const refusals: string[] = [];
+  if (selection.units === 'warn') {
+    refusals.push(
+      'Compare is reconciling units in warn mode. A saved selection has no unit-reconciliation setting: the artifact records each series in the unit its acquisition reports.'
+    );
+  }
+  for (const missing of comparison.missing_series) {
+    if (missing.descriptor === null) {
+      refusals.push(
+        `${missing.variable_name} on run ${missing.run_id} has no resolved metric identity in this comparison, so it cannot be named in a saved selection.`
+      );
+    }
+  }
+  if (comparison.series.some((series) => series.downsampled)) {
+    refusals.push(
+      'Some series on screen are downsampled for display. The artifact records the point budget it is saved with, and the scientific values are computed before any reduction.'
+    );
+  }
+
+  const draft: TimeseriesDraft = {
+    ...(emptyDraft('timeseries:v1') as TimeseriesDraft),
+    title: selection.title,
+    runIds: [...selection.runIds].join('\n'),
+    metricIds: metricIds.join('\n'),
+    acquisitionIds: acquisitionIds.join('\n'),
+    alignment: selection.request.alignment,
+    eventAnchor: selection.request.event_anchor ?? '',
+    quality: [...quality],
+  };
+  return { draft, refusals };
+}
+
+export interface ResultsSelection {
+  experimentId: string;
+  matrix: PreparedStudy;
+  title: string;
+}
+
+/** The exact prepared page on screen as a saved response-table definition. */
+export function resultsEvidenceDraft(selection: ResultsSelection): EvidenceHandoff {
+  const { matrix } = selection;
+  const refusals: string[] = [];
+  if (!matrix.cohort_complete) {
+    refusals.push(
+      'This page does not carry the whole resolved cohort. The artifact saves the page it is defined by, not the runs outside it.'
+    );
+  }
+  if (matrix.over_capacity) {
+    refusals.push(
+      'The current selection exceeded the prepared-matrix capacity and was truncated on screen. Narrow the selection before saving it as evidence.'
+    );
+  }
+  const draft: ResponseTableDraft = {
+    ...(emptyDraft('response_table:v1') as ResponseTableDraft),
+    title: selection.title,
+    experimentId: selection.experimentId,
+    responseIds: matrix.responses.map((response) => response.id).join('\n'),
+    runIds: (matrix.selection.run_ids ?? matrix.resolved_run_ids).join('\n'),
+    referenceRunIds: matrix.selection.reference_run_ids.join('\n'),
+    limit: String(matrix.selection.limit),
+    offset: String(matrix.selection.offset),
+    sortResponseId: matrix.selection.sort_response_id ?? '',
+    direction: matrix.selection.direction,
+  };
+  return { draft, refusals };
+}
