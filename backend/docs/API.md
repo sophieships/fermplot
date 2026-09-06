@@ -523,6 +523,34 @@ narrative's own saved payload; anything else is
 what its item shows and leaves the citation where it was, reported as `older` until the
 author publishes a new narrative version and submits the matching pins.
 
+### Starter templates
+
+`docs/contracts/boards.md` locks the three code-owned templates, their typed slots and
+their aggregate budget. `GET /api/templates` and `GET /api/templates/{key}` are
+authenticated reads of code-owned definitions: a key, a version, a hash over the
+canonical definition, the typed slots and the items the template generates. They carry no
+workspace row and no concrete identity.
+
+`POST /api/templates/{key}/preview` is viewer-scoped, takes one slot from the shared
+interactive preparation counters, and returns one entry per generated item with its
+payload, byte length, hashes and warnings. A narrative entry has no payload and no
+definition hash because its citations resolve only at instantiation; it reports the
+sibling item keys it will cite. Preview creates no artifact, board or domain row.
+
+`POST /api/templates/{key}/instantiate` (201) is technician-scoped, requires
+`Idempotency-Key`, and is all-or-nothing: it publishes every artifact, definition,
+materialization, board, item, citation, receipt and audit row in one transaction or none
+of them, and answers `409 inputs_changed` without publishing anything when a pinned input
+moved between preparation and the command. The receipt names the board, and `Location`
+points at it. A repeated key yields one board.
+
+Both routes charge one aggregate budget across every item — retained points, discovered
+series and payload bytes summed over the whole template against the ceilings one
+interactive query gets — and refuse the whole operation with
+`422 template_budget_exceeded`. Incomplete or undeclared bindings are
+`422 template_binding_incomplete` / `template_slot_unknown`, and a binding naming a
+hidden or absent object is a generic `404`.
+
 ### Prepared study exports
 
 The existing `GET /api/experiments/{experiment_id}/export` defaults to

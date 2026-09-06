@@ -841,15 +841,15 @@ def _new_version(
     return version
 
 
-def create_artifact(
+def insert_artifact(
     db: Session, context: CommandContext, spec: ArtifactSpec, prepared: PreparedArtifact
-) -> CommandResult:
-    """Insert an artifact, its first definition and its first evidence in one transaction.
+) -> Artifact:
+    """Insert an artifact, its first definition and its first evidence, and audit it.
 
     The heads are set on the artifact row itself: both pointers are deferrable, so the
-    identity, its definition and its evidence are all published or none of them are.
+    identity, its definition and its evidence are all published or none of them are. The
+    caller has already fenced the prepared input vector inside this transaction.
     """
-    fence_input_vector(db, context.workspace_id, prepared)
     artifact_id, version_id, materialization_id = uuid4(), uuid4(), uuid4()
     artifact = Artifact(
         id=artifact_id,
@@ -884,6 +884,15 @@ def create_artifact(
             "payload_hash": materialization.payload_hash,
         },
     )
+    return artifact
+
+
+def create_artifact(
+    db: Session, context: CommandContext, spec: ArtifactSpec, prepared: PreparedArtifact
+) -> CommandResult:
+    """Fence the prepared inputs, then publish one new artifact and its first evidence."""
+    fence_input_vector(db, context.workspace_id, prepared)
+    artifact = insert_artifact(db, context, spec, prepared)
     return CommandResult(
         status_code=201,
         result_kind="artifact",

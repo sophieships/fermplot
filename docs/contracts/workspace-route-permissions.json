@@ -153,5 +153,9 @@
   "POST /api/boards": "workspace_technician",
   "GET /api/boards/{board_id}": "workspace_viewer",
   "PUT /api/boards/{board_id}": "workspace_technician",
-  "POST /api/boards/{board_id}/archive": "workspace_technician"
+  "POST /api/boards/{board_id}/archive": "workspace_technician",
+  "GET /api/templates": "authenticated",
+  "GET /api/templates/{key}": "authenticated",
+  "POST /api/templates/{key}/preview": "workspace_viewer",
+  "POST /api/templates/{key}/instantiate": "workspace_technician"
 }

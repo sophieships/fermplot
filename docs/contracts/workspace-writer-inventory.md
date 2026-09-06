@@ -615,3 +615,20 @@ Board writes touch no artifact, version, materialization, manifest, dependency e
 scientific row. Removing a board item deletes one `board_items` row; the artifact it
 showed and every dependency that artifact pins are `ON DELETE RESTRICT` and survive
 untouched. A board read evaluates no observation table.
+
+### Code-owned starter templates (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/artifact_templates.py` | One ephemeral `scientific_preparation_admissions` row and the workspace control row it locks, through the shared `admit_preparation`; nothing else directly | The workspace comes from the resolved request context; the admission is taken and released on a control session separate from both the read-only preparation snapshot and the command transaction |
+| `app/services/artifact_templates.py` | Through `services.artifacts` and `services.boards` only: the artifacts, versions, manifests, edges, materializations, board, items and citations of one instantiation | Every row carries the command's resolved `workspace_id`; preparation reads through the same bounded services the typed queries use, and the board document is re-resolved against workspace-scoped queries before a single row is written |
+
+`GET /api/templates` and `GET /api/templates/{key}` return only code-owned definitions.
+They carry no workspace row, are identical for every caller, and are classified
+`global`/`authenticated_global`. `POST /api/templates/{key}/preview` is a `POST` because
+the bindings are a body, not because it writes: it is a workspace read guarded like the
+typed queries, and it creates no artifact, board, version, materialization or domain row.
+
+One instantiation is one command transaction. A failure anywhere in it — a binding that
+resolves to nothing, a changed input vector, a refused citation set or an unstaged audit
+row — leaves no artifact, no board and no partial item set.

@@ -100,3 +100,54 @@ generic `404`.
 Board reads compute freshness for every item in three grouped reads over the artifact
 dependency edges plus the same bounded current-identity lookups a single artifact costs.
 Nothing on a board read touches an observation table.
+
+## Code-owned starter templates (2026-09-06)
+
+Three templates ship in code and nowhere else: `run-comparison:v1` (a chart plus a
+narrative), `study-response-review:v1` (the prepared response table, one approved summary
+statistic and a narrative) and `study-review-document:v1` (a chart, the response table and
+a narrative). Each has a version and a hash over its own canonical declarative definition:
+its typed slots and one spec per generated item, carrying slot placeholders. **A template
+contains no concrete run, acquisition, metric, study or response identity.**
+
+Slots are typed and closed: `run_ids`, `acquisition_ids`, `metric_id`, `experiment_id`,
+`response_id`, a bounded `title` and bounded narrative `text`. A binding supplies exactly
+the slots its template declares; a missing required slot is
+`422 template_binding_incomplete`, a slot the template does not declare is
+`template_slot_unknown`, and a selection outside a declared size is
+`template_slot_too_small` / `template_slot_too_large`. There are no partial bindings, no
+personal or workspace template CRUD, no arbitrary extraction, no nested composition and
+no automatic upgrades.
+
+Preview and instantiate charge **one aggregate budget across every item**, not one
+allowance per item: the retained points, discovered series and payload bytes of the whole
+template are added together and compared against the same ceilings one interactive query
+gets. Exceeding any of them refuses the whole operation with
+`422 template_budget_exceeded` naming the limit, the requested total and the allowance,
+and nothing further is prepared. Both routes also take exactly one shared interactive
+preparation slot.
+
+`POST /api/templates/{key}/preview` is viewer-scoped and creates no domain, artifact,
+version, materialization or board row. A narrative item returns no payload and no
+definition hash, because its citations resolve to materializations that do not exist until
+the template is instantiated; it reports the sibling item keys it will cite instead.
+
+`POST /api/templates/{key}/instantiate` is technician-scoped and all-or-nothing. Every
+evidence item is prepared under one scientific snapshot outside the command; the command
+fences the whole prepared set under one pass of share locks and then inserts every
+artifact, definition, materialization, board, item, citation, receipt and audit row, or
+inserts none of them. The narrative is prepared last, inside that transaction, because its
+citations name materializations the same transaction just created. A repeated
+`Idempotency-Key` returns the original receipt, so one key yields one board.
+
+The board persists the template key, version, hash and the exact bindings, and every
+generated item persists the same identity plus the template item key it came from. Those
+provenance columns are frozen by a trigger. An item may be explicitly detached, which
+moves its `origin` from `template` to `detached` and keeps every provenance column; the
+reverse transition is refused at the database boundary. Detaching a manual item is
+`422 board_item_not_from_template`.
+
+`GET /api/templates` and `GET /api/templates/{key}` return only code-owned definitions.
+They carry no workspace row and are identical for every caller, so they are classified
+`global` / `authenticated_global` rather than workspace-scoped, matching
+`GET /api/artifact-kinds`.
