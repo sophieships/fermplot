@@ -339,7 +339,9 @@ def get_artifact_versions(
     return service.read_versions(db, actor, artifact_id, limit=limit, cursor=cursor)
 
 
-def _editable(db: Session, workspace_id: UUID, artifact_id: UUID) -> Artifact:
+def _editable(
+    db: Session, workspace_id: UUID, artifact_id: UUID, *, lock: bool = False
+) -> Artifact:
     """Resolve a visible artifact and refuse one that has been archived.
 
     This read opens the request session's transaction, so a caller that goes on to
@@ -349,7 +351,7 @@ def _editable(db: Session, workspace_id: UUID, artifact_id: UUID) -> Artifact:
     Raises:
         HTTPException: The artifact is hidden or absent (404), or archived (409).
     """
-    artifact = service.visible_artifact(db, workspace_id, artifact_id)
+    artifact = service.visible_artifact(db, workspace_id, artifact_id, lock=lock)
     if artifact.state == "archived":
         raise HTTPException(409, detail={"code": "artifact_archived"})
     return artifact
@@ -365,16 +367,18 @@ def _commanded(
 ) -> Artifact:
     """Resolve the artifact inside the handler and assert its exact current revision.
 
-    The precondition is asserted here rather than before the
+    The row is taken exclusively before its revision is read, so two commands carrying
+    the same precondition are ordered: the loser reads the revision the winner published
+    and is refused with `412`. The precondition is asserted here rather than before the
     command, so a replay of a committed command — which arrives with the ``If-Match``
     the caller originally sent, stale by then — returns the committed receipt instead of
     a 412. Archiving is the one command that may name an already archived artifact,
     which its own handler refuses with ``artifact_already_archived``.
     """
     artifact = (
-        _editable(db, context.workspace_id, artifact_id)
+        _editable(db, context.workspace_id, artifact_id, lock=True)
         if require_active
-        else service.visible_artifact(db, context.workspace_id, artifact_id)
+        else service.visible_artifact(db, context.workspace_id, artifact_id, lock=True)
     )
     assert_artifact_revision(artifact, precondition)
     return artifact

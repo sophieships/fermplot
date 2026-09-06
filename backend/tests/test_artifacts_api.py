@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from threading import Event, Thread
+from time import sleep
 from uuid import UUID, uuid4
 
 import pytest
@@ -957,3 +958,56 @@ def test_archiving_a_cited_artifact_makes_the_narrative_evidence_unavailable(stu
         after["head_materialization"]["payload_hash"]
         == before["head_materialization"]["payload_hash"]
     )
+
+
+def test_two_commands_sharing_one_precondition_leave_the_loser_a_412(study, monkeypatch):
+    from app.services import artifacts as service
+
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    etag = study.etag(artifact_id)
+    original = service.insert_materialization
+    reached, release = Event(), Event()
+
+    def hold_the_first(*args, **kwargs):
+        materialization = original(*args, **kwargs)
+        if not reached.is_set():
+            reached.set()
+            release.wait(20)
+        return materialization
+
+    monkeypatch.setattr(service, "insert_materialization", hold_the_first)
+
+    def refresh():
+        return study.client.post(
+            f"/api/artifacts/{artifact_id}/refresh",
+            headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
+            json={"preparation": "inline"},
+        )
+
+    answers: list = []
+
+    def attempt() -> None:
+        try:
+            answers.append(refresh())
+        except Exception as exc:  # noqa: BLE001 - the unfenced loser raised here
+            answers.append(exc)
+
+    winner = Thread(target=attempt)
+    winner.start()
+    try:
+        assert reached.wait(20), "the first command never entered its transaction"
+        loser = Thread(target=attempt)
+        loser.start()
+        sleep(0.5)
+    finally:
+        release.set()
+        winner.join(30)
+        loser.join(30)
+
+    assert all(not isinstance(answer, Exception) for answer in answers), answers
+    assert sorted(answer.status_code for answer in answers) == [200, 412]
+    refused = next(answer for answer in answers if answer.status_code == 412)
+    assert refused.json()["detail"]["code"] == "precondition_failed"
+    assert refused.json()["detail"]["etag"] == study.etag(artifact_id)
+    with Session(study.engine) as db:
+        assert db.get(Artifact, artifact_id).record_revision == 2

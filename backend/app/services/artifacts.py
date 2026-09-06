@@ -106,15 +106,26 @@ def _attribution(row) -> ArtifactAttribution:
     )
 
 
-def visible_artifact(db: Session, workspace_id: UUID, artifact_id: UUID) -> Artifact:
+def visible_artifact(
+    db: Session, workspace_id: UUID, artifact_id: UUID, *, lock: bool = False
+) -> Artifact:
     """Return one artifact this workspace owns, or a generic not-found.
+
+    ``lock`` takes the row exclusively and overwrites whatever the session already holds,
+    which a command needs before it reads the revision its ``If-Match`` is asserted
+    against: two commands carrying the same precondition would otherwise both see the
+    revision the route read before the lock, both pass, and the loser would advance the
+    revision to a value the identity guard refuses.
 
     Raises:
         HTTPException: The artifact is hidden, foreign or absent (404).
     """
-    artifact = db.scalar(
-        select(Artifact).where(Artifact.id == artifact_id, Artifact.workspace_id == workspace_id)
+    statement = select(Artifact).where(
+        Artifact.id == artifact_id, Artifact.workspace_id == workspace_id
     )
+    if lock:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+    artifact = db.scalar(statement)
     if artifact is None:
         raise workspace_not_found("Artifact not found")
     return artifact
