@@ -417,3 +417,23 @@ def test_the_shared_deadline_refuses_the_whole_template(study, monkeypatch):
     assert refused.headers["Cache-Control"] == "private, no-store"
     assert prepared == []
     assert _counts(study.engine) == before
+
+
+def test_a_replay_and_a_closed_capability_prepare_nothing(study, monkeypatch):
+    key = f"template-{uuid4()}"
+    bindings = _review_bindings(study)
+    created = _instantiate(study, REVIEW, bindings, idempotency_key=key)
+    assert created.status_code == 201, created.text
+
+    prepared = _counted_preparation(monkeypatch)
+    replay = _instantiate(study, REVIEW, bindings, idempotency_key=key)
+    assert prepared == []
+    assert replay.status_code == 201, replay.text
+    assert replay.headers["Command-Replayed"] == "true"
+    assert replay.json() == created.json()
+
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
+    refused = _instantiate(study, COMPARISON, _comparison_bindings(study))
+    assert prepared == []
+    assert refused.status_code == 404, refused.text
+    assert refused.json()["detail"]["capability"] == "artifacts"

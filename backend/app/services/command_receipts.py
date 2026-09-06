@@ -225,6 +225,67 @@ def execute_command(
     )
 
 
+def _committed_receipt(
+    db: Session, workspace_id: UUID, actor: Principal, request: CommandRequest
+) -> CommandReceipt | None:
+    """Return the retained receipt of this scoped key, or ``None`` when it is unused.
+
+    Raises:
+        IdempotencyKeyMismatchError: The key was committed for a different request.
+        HTTPException: The credential that committed it no longer covers a replay.
+    """
+    existing = (
+        db.query(CommandReceipt)
+        .filter(
+            CommandReceipt.workspace_id == workspace_id,
+            CommandReceipt.principal_id == actor.id,
+            CommandReceipt.operation == request.operation,
+            CommandReceipt.idempotency_key == request.idempotency_key,
+        )
+        .first()
+    )
+    if existing is None:
+        return None
+    if existing.request_hash != request.request_hash:
+        raise IdempotencyKeyMismatchError(request.idempotency_key)
+    assert_command_credential_current(actor)
+    return existing
+
+
+def replay_command(
+    db: Session,
+    *,
+    actor: Principal,
+    minimum_role: str,
+    capability: CapabilityName,
+    request: CommandRequest,
+) -> CommandOutcome | None:
+    """Return an already-committed outcome for this scoped key, before any preparation.
+
+    A command whose preparation costs a scientific read resolves its capability gate and
+    its retained receipt first, so a disabled capability or a repeated key never pays for
+    work the command would discard. Nothing is committed here and every gate is taken
+    again inside the command transaction, which is what serializes two live callers.
+
+    Raises:
+        IdempotencyKeyMismatchError: The key was committed for a different request.
+        HTTPException: Live authority no longer covers the command (403/404), or the
+            capability is disabled (404).
+    """
+    workspace = active_workspace(actor)
+    try:
+        assert_live_workspace_authority(db, actor, minimum_role)
+        require_capability_enabled(capability)
+        existing = _committed_receipt(db, workspace.id, actor, request)
+        if existing is None:
+            return None
+        references = receipt_experiment_references(db, existing)
+        db.expunge(existing)
+    finally:
+        db.rollback()
+    return CommandOutcome(receipt=existing, replayed=True, experiments=references)
+
+
 def execute_response_job_cancellation(
     db: Session,
     *,
@@ -283,20 +344,8 @@ def _execute_scoped(
             assert_live_workspace_authority(db, actor, minimum_role)
             check_visibility()
             gate()
-            existing = (
-                db.query(CommandReceipt)
-                .filter(
-                    CommandReceipt.workspace_id == workspace.id,
-                    CommandReceipt.principal_id == actor.id,
-                    CommandReceipt.operation == request.operation,
-                    CommandReceipt.idempotency_key == request.idempotency_key,
-                )
-                .first()
-            )
+            existing = _committed_receipt(db, workspace.id, actor, request)
             if existing is not None:
-                if existing.request_hash != request.request_hash:
-                    raise IdempotencyKeyMismatchError(request.idempotency_key)
-                assert_command_credential_current(actor)
                 references = receipt_experiment_references(db, existing)
                 db.expunge(existing)
                 db.rollback()

@@ -1,11 +1,9 @@
 """Starter template discovery, bounded preview and the atomic board instantiation."""
 
-from uuid import UUID
-
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.admission import admitted_preparation
+from app.api.admission import PreparationSlot, admitted_preparation
 from app.api.command_routes import command_errors, no_store_route
 from app.core.auth import require_auth
 from app.core.authorization import (
@@ -31,7 +29,7 @@ from app.services.artifact_templates import (
     template_catalogue,
 )
 from app.services.audit_context import AuditContext
-from app.services.command_receipts import CommandRequest, execute_command
+from app.services.command_receipts import CommandRequest, execute_command, replay_command
 
 router = APIRouter(route_class=no_store_route("invalid_template_request"))
 
@@ -73,10 +71,12 @@ def post_template_preview(
     key: str,
     body: TemplateRequest,
     actor: Principal = Depends(require_workspace_viewer),
-    admission: UUID = Depends(admitted_preparation),
+    slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Prepare the whole template under one aggregate budget, writing no domain row."""
-    return preview_template(prepare_template(actor, named_template(key), body.bindings))
+    prepared = prepare_template(actor, named_template(key), body.bindings)
+    slot.release()
+    return preview_template(prepared)
 
 
 @router.post(
@@ -95,11 +95,10 @@ def post_template_instantiate(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-    admission: UUID = Depends(admitted_preparation),
+    slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Publish the complete board, its artifacts and its evidence, or publish none of it."""
     template = named_template(key)
-    prepared = prepare_template(actor, template, body.bindings)
     command = CommandRequest(
         operation="templates.instantiate",
         idempotency_key=idempotency_key,
@@ -107,18 +106,28 @@ def post_template_instantiate(
         body=body.model_dump(mode="json"),
     )
     with command_errors():
-        outcome = execute_command(
+        outcome = replay_command(
             db,
-            capability="artifacts",
             actor=actor,
-            audit=AuditContext.from_request(request, actor),
             minimum_role="technician",
+            capability="artifacts",
             request=command,
-            check_visibility=lambda: None,
-            handler=lambda context: instantiate_template(
-                db, context, prepared, body.bindings
-            ),
         )
+        if outcome is None:
+            prepared = prepare_template(actor, template, body.bindings)
+            slot.release()
+            outcome = execute_command(
+                db,
+                capability="artifacts",
+                actor=actor,
+                audit=AuditContext.from_request(request, actor),
+                minimum_role="technician",
+                request=command,
+                check_visibility=lambda: None,
+                handler=lambda context: instantiate_template(
+                    db, context, prepared, body.bindings
+                ),
+            )
     apply_receipt_headers(
         response, outcome, location=f"/api/boards/{outcome.receipt.result_id}"
     )

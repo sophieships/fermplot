@@ -134,7 +134,10 @@ cohort a second time and reports nothing these ceilings charge. The whole templa
 shares one wall-clock deadline, the one an interactive read is given, checked before
 every projection and every preparation; spending it is
 `503 template_deadline_exceeded` with `Retry-After`. Both routes take exactly one shared
-interactive preparation slot.
+interactive preparation slot and give it back the moment preparation ends, before the
+command transaction opens. Instantiate resolves the capability gate and its retained
+receipt before it prepares anything, so a disabled capability and a repeated key each
+cost nothing to refuse or replay.
 
 `POST /api/templates/{key}/preview` is viewer-scoped and creates no domain, artifact,
 version, materialization or board row. A narrative item returns no payload and no
