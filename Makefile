@@ -1,4 +1,4 @@
-.PHONY: help acceptance ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection ci-response-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images
+.PHONY: help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection ci-response-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images
 
 help:
 	@echo "  make ci-retained-restore   Explicit P20 Linux DB/file restore + scalar replay (separate release lane)"
@@ -58,6 +58,9 @@ help:
 	@echo "                             BACKUP_ARGS='--output /private/new-bundle'"
 	@echo "  make retained-restore      Restore a bundle into the new test database named by the test DSNs"
 	@echo "                             RESTORE_ARGS='--bundle DIR --destination-root NEWDIR --actor NAME --reason TEXT'"
+	@echo "  make mcp-serve             Serve the local stdio MCP adapter for one delegated session"
+	@echo "                             (FERMPLOT_API_ORIGIN, FERMPLOT_API_TOKEN, FERMPLOT_WORKSPACE_ID)"
+	@echo "  make mcp-guide             Regenerate docs/contracts/mcp/ from the tool definitions"
 	@echo "Release targets:"
 	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
 	@echo "                             Needs .env.publish for the frontend's NEXT_PUBLIC_* values:"
@@ -108,7 +111,7 @@ acceptance:
 
 # CI_ENV_READY=1 (set by scripts/ci_gate.py after the env lanes) skips the per-lane sync:
 # a lane-specific `uv sync --group` uninstalls packages a concurrent lane is using.
-BACKEND_GROUPS := --group test --group docs --group lint
+BACKEND_GROUPS := --group test --group docs --group lint --group mcp
 ifeq ($(CI_ENV_READY),1)
 BACKEND_SYNC := true
 FRONTEND_INSTALL := true
@@ -119,6 +122,14 @@ endif
 
 backend-env:
 	cd backend && uv sync --locked --no-dev $(BACKEND_GROUPS)
+
+# stdout is the MCP protocol channel: nothing else may print to it while serving.
+mcp-serve:
+	cd backend && uv sync --locked --no-dev --group mcp && UV_NO_SYNC=1 uv run python -m app.mcp
+
+mcp-guide:
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run python -m app.mcp.guide ../docs/contracts/mcp
 
 frontend-env:
 	cd frontend && bun install --frozen-lockfile
