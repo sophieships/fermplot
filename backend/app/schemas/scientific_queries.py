@@ -48,6 +48,12 @@ PREPARED_REFERENCE_RUN_LIMIT = 12
 PREPARED_RESPONSE_LIMIT = 12
 PAGE_DEFAULT = 50
 PAGE_MAX = 200
+# Outer bounds that keep an unbounded list out of an IN query. The budget ceilings above
+# are lower and refuse with the limit, the requested amount and the allowance, so these
+# only reject a selection no caller could mean.
+SELECTION_MAX_RUNS = 512
+SELECTION_MAX_METRICS = 64
+SELECTION_MAX_RESPONSES = 64
 
 RefusedLimit = Literal[
     "request_bytes",
@@ -75,9 +81,9 @@ class SeriesQuery(_Closed):
 
     kind: Literal["series"]
     series_representation: SeriesRepresentation
-    run_ids: list[UUID] = Field(min_length=1)
-    metric_ids: list[UUID] | None = None
-    acquisition_ids: list[UUID] | None = None
+    run_ids: list[UUID] = Field(min_length=1, max_length=SELECTION_MAX_RUNS)
+    metric_ids: list[UUID] | None = Field(default=None, max_length=SELECTION_MAX_METRICS)
+    acquisition_ids: list[UUID] | None = Field(default=None, max_length=SELECTION_MAX_RUNS)
     alignment: Literal["relative", "absolute"] = "relative"
     event_anchor: str | None = Field(default=None, min_length=1, max_length=120)
     phase_filter: str | None = Field(default=None, min_length=1, max_length=120)
@@ -110,9 +116,13 @@ class PreparedQuery(_Closed):
     """Explicit study, response and run selection shared by response and table reads."""
 
     experiment_id: UUID
-    response_ids: list[UUID] | None = Field(default=None, min_length=1)
-    run_ids: list[UUID] | None = Field(default=None, min_length=1)
-    reference_run_ids: list[UUID] = Field(default_factory=list)
+    response_ids: list[UUID] | None = Field(
+        default=None, min_length=1, max_length=SELECTION_MAX_RESPONSES
+    )
+    run_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=SELECTION_MAX_RUNS)
+    reference_run_ids: list[UUID] = Field(
+        default_factory=list, max_length=SELECTION_MAX_RESPONSES
+    )
     limit: int = PAGE_DEFAULT
     offset: int = Field(default=0, ge=0)
 

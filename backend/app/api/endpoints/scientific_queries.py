@@ -24,9 +24,12 @@ from app.services.scientific_admission import (
     admit_preparation,
     finish_preparation,
 )
-from app.services.scientific_queries import QueryRefused, estimate_query, run_query
-
-NO_STORE = {"Cache-Control": "private, no-store"}
+from app.services.scientific_queries import (
+    NO_STORE,
+    QueryRefused,
+    estimate_query,
+    run_query,
+)
 
 
 class QueryRoute(APIRoute):

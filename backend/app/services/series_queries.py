@@ -439,11 +439,7 @@ def _phase_diagnostics(
     )
 
 
-def _count_diagnostics(
-    selection: SeriesSelection,
-    result,
-    run_index: dict[str, int],
-) -> list[SeriesDiagnostic]:
+def _count_diagnostics(result, run_index: dict[str, int]) -> list[SeriesDiagnostic]:
     """Report every observation the selection discovered but could not plot."""
     legacy: dict[tuple[str, str], int] = {}
     missing_time: dict[tuple[str, str], int] = {}
@@ -629,7 +625,7 @@ def prepare_series(
             row.variable_name, row.variable_display_name or row.variable_name
         )
 
-    diagnostics.extend(_count_diagnostics(selection, result, run_index))
+    diagnostics.extend(_count_diagnostics(result, run_index))
     diagnostics.extend(
         _compatibility_diagnostics(
             selection, metric_display_names, metric_units, metric_methods, metric_bases

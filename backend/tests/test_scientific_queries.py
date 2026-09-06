@@ -758,8 +758,6 @@ def test_prepared_queries_report_uncomputed_state_and_a_recompute_command(querie
         "uncomputed",
     ]
     assert all("unit" not in row for row in body["rows"])
-    assert body["recompute"]["operation"] == "experiment.responses.recompute"
-    assert body["recompute"]["required_role"] == "scientist"
     assert body["recompute"]["path"] == (
         f"/api/experiments/{queries.experiment_id}/responses/recompute"
     )

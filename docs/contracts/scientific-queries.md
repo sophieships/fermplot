@@ -35,6 +35,11 @@ series the caller filtered out still occupies the selection's budget.
 `kind` discriminates the request and the result. Every route is viewer-scoped,
 private/no-store, and reads one bounded scientific snapshot.
 
+Every list selector also carries an outer schema bound — 512 run and acquisition IDs,
+64 metric and response IDs — so an unbounded list never reaches an `IN` query. Those
+bounds sit far above the budget ceilings below, which is where a realistic oversized
+selection is refused with the limit, the requested amount and the allowance.
+
 - `series` takes explicit ordered run IDs, optional ordered metric UUIDs, optional
   acquisition bindings, relative or absolute alignment, an optional event anchor and
   phase filter, an optional inclusive interval, an optional quality list, a point budget
@@ -47,8 +52,8 @@ private/no-store, and reads one bounded scientific snapshot.
 - `table` takes the same selection plus value sorting and returns the approved matrix
   page with its planned units, conditions and complete cohort totals.
 
-`responses` and `table` read prepared results through `prepare_study`/`read_study_matrix`
-only. They never evaluate a method, never scan observations and never enqueue work. A
+`responses` and `table` read prepared results through `read_study_matrix` only. They
+never evaluate a method, never scan observations and never enqueue work. A
 cell that is `uncomputed`, `stale` or `unavailable` is reported as such, and the result
 carries one `recompute` command naming the existing scientist operation, its path, the
 exact runs and the exact active spec versions that would refresh it.
@@ -67,9 +72,12 @@ exact runs and the exact active spec versions that would refresh it.
 | Prepared page | default 50, maximum 200 |
 | Statement / transaction / lock timeout | 5 s / 10 s / 250 ms |
 
-Visibility is resolved before any count or hint, so a hidden or mixed-workspace run,
-experiment or response is a generic `404 {"code": "not_found"}` whatever else the request
-asks for. Exceeding a ceiling refuses the whole operation: `422` (or `413` for the byte
+Run and study visibility is resolved before any count, hint or metric binding, so a
+hidden or mixed-workspace run, experiment or response is a generic
+`404 {"code": "not_found"}` whatever else the request asks for, and a caller who can see
+none of the requested runs learns nothing about whether a metric UUID exists.
+
+Exceeding a ceiling refuses the whole operation: `422` (or `413` for the byte
 ceilings) with `{"code": "scientific_query_refused", "refusals": [...]}`, where each
 refusal names the limit, the requested amount and the allowance. Nothing is silently
 truncated and no work is queued in place of a refusal. Snapshot budget exhaustion remains
@@ -78,9 +86,17 @@ truncated and no work is queued in place of a refusal. Snapshot budget exhaustio
 `/estimate` resolves the same visibility, then reports the effective limits, the bounded
 counts and every refusal the query would raise, without extracting a single observation.
 When the request shape alone is inadmissible it skips discovery entirely. Its
-`projected_retained_points` is the upper bound `min(eligible observations, discovered
-series × point budget)`; the retained-point ceiling is applied to that bound before
-extraction and to the actual retained count afterwards.
+`projected_retained_points` sums each discovered series' own eligible count capped at the
+point budget, which is the exact ceiling extraction can reach, and is null once the
+series ceiling is itself exceeded. The retained-point ceiling is applied to that bound
+before extraction and to the actual retained count afterwards. Both discovery counts stop
+one step past their ceiling, so refusing an oversized selection never costs as much as
+serving it.
+
+Every route that opens a scientific snapshot releases it when its handler returns, not
+when the response has been transmitted, so a slow reader cannot exhaust the transaction
+budget after a successful body has already gone out. A query result is serialized once,
+against its own byte ceiling, and those exact bytes are the response body.
 
 ## Shared interactive preparation admission (2026-09-06)
 

@@ -522,7 +522,7 @@ backend; and a released preview may only have its ephemeral payload cleared.
 
 `POST /api/experiments/{experiment_id}/responses/preview` is classified in the route
 permission inventory. It is not in the read-scope inventory, which covers `GET`
-operations plus the two named read-only `POST` paths; its hidden behavior is the same
+operations plus the named read-only `POST` paths; its hidden behavior is the same
 generic 404 as the surrounding study reads.
 
 ### Typed scientific queries (2026-09-06)
