@@ -52,7 +52,7 @@ PREVIOUS_TARGET_TYPES = (
     "user",
 )
 TARGET_TYPES = tuple(
-    sorted(PREVIOUS_TARGET_TYPES + ("artifact", "artifact_materialization_request"))
+    sorted(PREVIOUS_TARGET_TYPES + ("artifact", "artifact_request"))
 )
 
 KINDS = "('timeseries:v1','response_table:v1','kpi:v1','markdown:v1')"
@@ -714,11 +714,15 @@ def _create_control() -> None:
             name="artifact_requests_materialization_fkey",
             ondelete="RESTRICT",
         ),
+        # Deferred: the receipt is written by the command machinery after the handler
+        # that inserts this request returns, inside the same transaction.
         sa.ForeignKeyConstraint(
             ["receipt_id", "workspace_id"],
             ["command_receipts.id", "command_receipts.workspace_id"],
             name="artifact_requests_receipt_fkey",
             ondelete="RESTRICT",
+            deferrable=True,
+            initially="DEFERRED",
         ),
     )
     op.create_index(

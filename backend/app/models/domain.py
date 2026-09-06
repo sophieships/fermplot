@@ -66,7 +66,7 @@ class TargetType(StrEnum):
 
     ACCESS_REQUEST = "access_request"
     ARTIFACT = "artifact"
-    ARTIFACT_MATERIALIZATION_REQUEST = "artifact_materialization_request"
+    ARTIFACT_REQUEST = "artifact_request"
     ASSAY_RESULT = "assay_result"
     CURATION_ACTION = "curation_action"
     DATA_SOURCE = "data_source"
@@ -6056,6 +6056,8 @@ class ArtifactMaterializationRequest(Base):
             ["command_receipts.id", "command_receipts.workspace_id"],
             name="artifact_requests_receipt_fkey",
             ondelete="RESTRICT",
+            deferrable=True,
+            initially="DEFERRED",
         ),
         Index(
             "idx_artifact_requests_queued",

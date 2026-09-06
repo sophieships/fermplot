@@ -512,8 +512,13 @@ def prepare(actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
         return prepare_artifact(snapshot, actor, spec)
 
 
-def _fence(db: Session, workspace_id: UUID, prepared: PreparedArtifact) -> None:
-    """Refuse publication when the prepared input vector is no longer current."""
+def fence_input_vector(db: Session, workspace_id: UUID, prepared: PreparedArtifact) -> None:
+    """Refuse publication when the prepared input vector is no longer current.
+
+    Raises:
+        InputsChanged: A pinned run, study, response spec or the catalogue epoch moved
+            between preparation and this transaction. Nothing is published.
+    """
     frozen = [
         ArtifactDependency(
             manifest_id=uuid4(),
@@ -528,7 +533,7 @@ def _fence(db: Session, workspace_id: UUID, prepared: PreparedArtifact) -> None:
         raise InputsChanged(prepared.input_vector_hash)
 
 
-def _insert_materialization(
+def insert_materialization(
     db: Session,
     context: CommandContext,
     artifact_id: UUID,
@@ -633,7 +638,7 @@ def create_artifact(
     The heads are set on the artifact row itself: both pointers are deferrable, so the
     identity, its definition and its evidence are all published or none of them are.
     """
-    _fence(db, context.workspace_id, prepared)
+    fence_input_vector(db, context.workspace_id, prepared)
     artifact_id, version_id, materialization_id = uuid4(), uuid4(), uuid4()
     artifact = Artifact(
         id=artifact_id,
@@ -651,7 +656,7 @@ def create_artifact(
     db.flush()
     version = _new_version(db, context, artifact_id, spec, prepared, 1, identity=version_id)
     db.flush()
-    materialization = _insert_materialization(
+    materialization = insert_materialization(
         db, context, artifact_id, version, prepared, identity=materialization_id
     )
     db.flush()
@@ -701,11 +706,11 @@ def add_version(
     prepared: PreparedArtifact,
 ) -> CommandResult:
     """Publish a new definition and its evidence, leaving every earlier payload untouched."""
-    _fence(db, context.workspace_id, prepared)
+    fence_input_vector(db, context.workspace_id, prepared)
     version = _new_version(
         db, context, artifact.id, spec, prepared, artifact.version_count + 1
     )
-    materialization = _insert_materialization(db, context, artifact.id, version, prepared)
+    materialization = insert_materialization(db, context, artifact.id, version, prepared)
     db.flush()
     artifact.head_version_id = version.id
     artifact.head_materialization_id = materialization.id
@@ -742,8 +747,8 @@ def refresh_artifact(
     prepared: PreparedArtifact,
 ) -> CommandResult:
     """Re-materialize the head definition; a semantically identical result is reused."""
-    _fence(db, context.workspace_id, prepared)
-    materialization = _insert_materialization(db, context, artifact.id, version, prepared)
+    fence_input_vector(db, context.workspace_id, prepared)
+    materialization = insert_materialization(db, context, artifact.id, version, prepared)
     db.flush()
     artifact.head_materialization_id = materialization.id
     artifact.record_revision += 1

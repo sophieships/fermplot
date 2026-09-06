@@ -550,7 +550,7 @@ class ArtifactRequestPage(_Closed):
 class ArtifactResultRead(_Closed):
     """Stable reference to the committed result at the original commit."""
 
-    kind: Literal["artifact", "artifact_materialization_request"]
+    kind: Literal["artifact", "artifact_request"]
     id: UUID
     record_revision: str = Field(pattern=r"^(0|[1-9][0-9]*)$")
 

@@ -85,6 +85,7 @@ def enqueue_request(
     a new version inserts one but leaves the head where it is until publication.
     """
     authority = initiating_authority_fields(context.actor)
+    version_id = uuid4()
     if artifact is None:
         artifact = Artifact(
             id=uuid4(),
@@ -94,12 +95,14 @@ def enqueue_request(
             state="active",
             record_revision=1,
             version_count=1,
+            head_version_id=version_id,
             **authority,
         )
         db.add(artifact)
+        db.flush()
     if version is None:
         version = ArtifactVersion(
-            id=uuid4(),
+            id=version_id,
             artifact_id=artifact.id,
             workspace_id=context.workspace_id,
             kind=spec.kind,
@@ -113,11 +116,20 @@ def enqueue_request(
             **authority,
         )
         db.add(version)
-        if artifact.head_version_id is None:
-            artifact.head_version_id = version.id
-        else:
+        if artifact.head_version_id != version.id:
             artifact.version_count += 1
             artifact.record_revision += 1
+        db.flush()
+    live = db.scalar(
+        select(ArtifactMaterializationRequest.id).where(
+            ArtifactMaterializationRequest.target_version_id == version.id,
+            ArtifactMaterializationRequest.state.in_(LIVE_STATES),
+        )
+    )
+    if live is not None:
+        raise HTTPException(
+            409, detail={"code": "artifact_materialization_in_flight"}, headers=NO_STORE
+        )
     request = ArtifactMaterializationRequest(
         id=uuid4(),
         workspace_id=context.workspace_id,
@@ -145,7 +157,7 @@ def enqueue_request(
         db,
         ctx=context.audit,
         action=AuditAction.CREATE,
-        target_type=TargetType.ARTIFACT_MATERIALIZATION_REQUEST,
+        target_type=TargetType.ARTIFACT_REQUEST,
         target_id=str(request.id),
         after={
             "artifact_id": str(artifact.id),
@@ -158,7 +170,7 @@ def enqueue_request(
     )
     return CommandResult(
         status_code=202,
-        result_kind="artifact_materialization_request",
+        result_kind="artifact_request",
         result_id=request.id,
         record_revision=request.control_revision,
         context_revision=None,
@@ -266,7 +278,7 @@ def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> Co
         db,
         ctx=context.audit,
         action=AuditAction.UPDATE,
-        target_type=TargetType.ARTIFACT_MATERIALIZATION_REQUEST,
+        target_type=TargetType.ARTIFACT_REQUEST,
         target_id=str(row.id),
         after={"state": row.state, "cancel_requested_at": row.cancel_requested_at.isoformat()},
         workspace_id=context.workspace_id,
@@ -275,7 +287,7 @@ def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> Co
     )
     return CommandResult(
         status_code=200,
-        result_kind="artifact_materialization_request",
+        result_kind="artifact_request",
         result_id=row.id,
         record_revision=row.control_revision,
         context_revision=None,

@@ -1,10 +1,11 @@
-"""Response runtime service: one watchdog process that keeps its two consumers running.
+"""Response runtime service: one watchdog process that keeps its three consumers running.
 
-The watchdog runs in this process and outlives both consumers, each a subprocess
-restarted when it exits: the durable job supervisor and the dedicated preview consumer.
-All three share the service instance identity, the PID namespace and the configured
-retained volume. Each consumer runs at most one contained child at a time, and a preview
-child caps its own address space. Startup refuses a host without pidfd.
+The watchdog runs in this process and outlives every consumer, each a subprocess
+restarted when it exits: the durable scalar supervisor, the dedicated preview consumer
+and the artifact materialization consumer. All of them share the service instance
+identity, the PID namespace and the configured retained volume. Each consumer runs at
+most one contained child at a time under its own address-space cap. Startup refuses a
+host without pidfd.
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from app.services.retained_storage import MAX_RETAINED_BYTES
+from app.workers.artifact_child import CHILD_ADDRESS_SPACE_BYTES as ARTIFACT_ADDRESS_SPACE_BYTES
+from app.workers.artifact_supervisor import ArtifactSupervisor
 from app.workers.preview_supervisor import (
     HANDSHAKE_TIMEOUT_SECONDS,
     PREVIEW_ADDRESS_SPACE_BYTES,
@@ -38,6 +41,7 @@ from app.workers.response_watchdog import ResponseWatchdog, run_until_stopped
 logger = logging.getLogger(__name__)
 SUPERVISOR_MODULE = "app.workers.response_supervisor"
 PREVIEW_MODULE = "app.workers.preview_supervisor"
+ARTIFACT_MODULE = "app.workers.artifact_supervisor"
 SERVICE_INSTANCE_VARIABLE = "RESPONSE_SERVICE_INSTANCE_ID"
 RESTART_DELAY_SECONDS = 2.0
 
@@ -143,6 +147,23 @@ def build_preview_supervisor() -> tuple[PreviewSupervisor, float, object]:
     return supervisor, poll, engine
 
 
+def build_artifact_supervisor() -> tuple[ArtifactSupervisor, float, object]:
+    """Construct the artifact consumer from the environment; returns it, poll seconds and engine."""
+    _configure_logging()
+    engine = control_engine(os.environ["DATABASE_URL"], "fermplot-artifact-supervisor")
+    supervisor = ArtifactSupervisor(
+        engine,
+        host=_host(),
+        address_space_bytes=int(
+            _positive_number(
+                "ARTIFACT_ADDRESS_SPACE_BYTES", ARTIFACT_ADDRESS_SPACE_BYTES, integer=True
+            )
+        ),
+    )
+    poll = _positive_number("ARTIFACT_SUPERVISOR_POLL_SECONDS", 2.0, integer=False)
+    return supervisor, poll, engine
+
+
 def build_watchdog() -> tuple[ResponseWatchdog, float, object]:
     """Construct the watchdog from the environment; returns it with its interval and engine."""
     _configure_logging()
@@ -185,7 +206,7 @@ class _ConsumerKeeper:
 
 
 def main() -> int:
-    """Run the watchdog here and keep the durable and preview consumers alive beside it."""
+    """Run the watchdog here and keep the three consumers alive beside it."""
     _configure_logging()
     os.environ.setdefault(SERVICE_INSTANCE_VARIABLE, str(uuid4()))
     watchdog, interval, engine = build_watchdog()
@@ -194,6 +215,7 @@ def main() -> int:
     keepers = [
         _ConsumerKeeper(SUPERVISOR_MODULE, stopping),
         _ConsumerKeeper(PREVIEW_MODULE, stopping),
+        _ConsumerKeeper(ARTIFACT_MODULE, stopping),
     ]
     for keeper in keepers:
         keeper.start()

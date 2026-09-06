@@ -573,3 +573,18 @@ backup enumeration in the same revision.
 Nothing in this lane writes a measurement, response definition, spec version,
 `AnalysisRun`, `AnalysisResult`, retained manifest, chunk, blob, storage reservation,
 response job or current response pointer. A refresh never bumps `Run.data_revision`.
+
+#### Asynchronous materialization runtime (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/workers/artifact_control.py` | `artifact_materialization_requests` state, counters and outcome, `artifact_materialization_attempts`, and on publication the manifest, edges, materialization, artifact heads and audit row | Every write names the attempt token, so a superseded owner matches zero rows; publication reconstructs the initiating credential from the request and then actually authorizes it against live workspace membership before a row is inserted |
+| `app/workers/artifact_child.py` | Nothing directly; it prepares in a read-only scientific snapshot and calls the control publication | The reconstructed identity is authorized before preparation and again inside the publication transaction |
+| `app/workers/artifact_supervisor.py` | Claim, child identity, heartbeat and the terminal attempt row | A third typed consumer on the response runtime, with its own claim fences, heartbeat and 1 GiB address-space cap |
+
+The request's foreign key to its command receipt is deferred, because the receipt is
+written by the command machinery after the handler that inserts the request returns, in
+the same transaction. Success can only name a materialization of exactly
+`target_version_id`, and the publication refuses when the head the request observed is no
+longer the current head, so an old completion installs nothing. Failed, cancelled and
+stale attempts publish no payload.
