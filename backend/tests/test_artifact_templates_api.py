@@ -15,7 +15,10 @@ from app.models.domain import (
     BoardItem,
 )
 from app.services import artifact_templates as templates
-from tests.test_artifacts_api import study  # noqa: F401  the shared study fixture
+from tests.test_artifacts_api import (  # noqa: F401  the shared study fixture
+    _timeseries_spec,
+    study,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -321,4 +324,96 @@ def test_a_failure_inside_the_command_publishes_no_part_of_the_board(study, monk
     with pytest.raises(RuntimeError):
         _instantiate(study, COMPARISON, _comparison_bindings(study))
     monkeypatch.undo()
+    assert _counts(study.engine) == before
+
+
+def _twin_comparison(monkeypatch):
+    """Register a three-item template whose first two items read the same series twice."""
+    base = next(entry for entry in templates.TEMPLATES if entry.key == COMPARISON)
+    comparison, narrative = base.items
+    synthetic = templates.StarterTemplate(
+        key="twin-comparison:v1",
+        version=1,
+        title="Twin comparison",
+        description="Two run comparisons and one narrative written against both.",
+        mode="document",
+        slots=base.slots,
+        items=(
+            comparison,
+            templates.TemplateItem(
+                "second", comparison.kind, comparison.title, comparison.spec
+            ),
+            templates.TemplateItem(
+                narrative.item_key,
+                narrative.kind,
+                narrative.title,
+                narrative.spec,
+                cites=("comparison", "second"),
+            ),
+        ),
+    )
+    monkeypatch.setitem(templates._BY_KEY, synthetic.key, synthetic)
+    return synthetic.key
+
+
+def _counted_preparation(monkeypatch):
+    """Count how many items a template actually prepared."""
+    prepared: list = []
+    original = templates.prepare_artifact
+
+    def count(*arguments, **keywords):
+        prepared.append(arguments[2].title)
+        return original(*arguments, **keywords)
+
+    monkeypatch.setattr(templates, "prepare_artifact", count)
+    return prepared
+
+
+def test_a_later_item_over_the_allowance_prepares_none_of_the_template(study, monkeypatch):
+    estimate = study.client.post(
+        "/api/scientific-queries/estimate", json=_timeseries_spec(study)["query"]
+    )
+    assert estimate.status_code == 200, estimate.text
+    projected = estimate.json()["series"]["projected_retained_points"]
+    assert projected > 0
+
+    key = _twin_comparison(monkeypatch)
+    admitted = _preview(study, key, _comparison_bindings(study))
+    assert admitted.status_code == 200, admitted.text
+    assert [item["item_key"] for item in admitted.json()["items"]] == [
+        "comparison",
+        "second",
+        "narrative",
+    ]
+
+    monkeypatch.setattr(templates, "AGGREGATE_RETAINED_POINTS", projected)
+    prepared = _counted_preparation(monkeypatch)
+    before = _counts(study.engine)
+    refused = _preview(study, key, _comparison_bindings(study))
+    assert prepared == []
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == {
+        "code": "template_budget_exceeded",
+        "limit": "retained_points",
+        "item_key": "second",
+        "requested": 2 * projected,
+        "allowed": projected,
+    }
+    assert _counts(study.engine) == before
+
+
+def test_the_shared_deadline_refuses_the_whole_template(study, monkeypatch):
+    monkeypatch.setattr(templates, "AGGREGATE_SECONDS", 0)
+    prepared = _counted_preparation(monkeypatch)
+    before = _counts(study.engine)
+    refused = _preview(
+        study,
+        DOCUMENT,
+        {**_comparison_bindings(study), "experiment_id": str(study.experiment_id)},
+    )
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["detail"] == {"code": "template_deadline_exceeded"}
+    assert refused.headers["Retry-After"] == "1"
+    assert refused.headers["Cache-Control"] == "private, no-store"
+    assert prepared == []
     assert _counts(study.engine) == before

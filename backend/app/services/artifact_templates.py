@@ -12,13 +12,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from time import monotonic
 from typing import Any
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
-from app.db.database import engine, scientific_read_session
+from app.db.database import SCIENTIFIC_READ_TIMEOUT_MS, engine, scientific_read_session
 from app.models.domain import ARTIFACT_PAYLOAD_BYTES, Artifact
 from app.schemas.artifact_templates import (
     TemplateBindings,
@@ -33,6 +34,7 @@ from app.schemas.artifacts import (
     NARRATIVE_BYTES,
     PAYLOAD_SCHEMA_BUILD,
     RENDERER_PROFILE,
+    TimeseriesSpec,
 )
 from app.schemas.auth import Principal
 from app.schemas.boards import BoardCitationWrite, BoardCreate, BoardItemWrite
@@ -45,6 +47,7 @@ from app.services import boards as board_service
 from app.services.artifact_canonical import canonical_digest
 from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.scientific_queries import estimate_series
 
 NO_STORE = {"Cache-Control": "private, no-store"}
 _SPECS = TypeAdapter(ArtifactSpec)
@@ -55,6 +58,7 @@ _NARRATIVE_KIND = "markdown:v1"
 AGGREGATE_RETAINED_POINTS = SERIES_RETAINED_POINT_LIMIT
 AGGREGATE_DISCOVERED_SERIES = SERIES_DISCOVERED_LIMIT
 AGGREGATE_PAYLOAD_BYTES = ARTIFACT_PAYLOAD_BYTES
+AGGREGATE_SECONDS = SCIENTIFIC_READ_TIMEOUT_MS / 1000
 
 
 class TemplateRefused(HTTPException):
@@ -62,6 +66,17 @@ class TemplateRefused(HTTPException):
 
     def __init__(self, code: str, **detail: object) -> None:
         super().__init__(422, detail={"code": code, **detail}, headers=NO_STORE)
+
+
+class TemplateUnavailable(HTTPException):
+    """The whole template spent the wall clock one interactive read is allowed."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            detail={"code": "template_deadline_exceeded"},
+            headers={**NO_STORE, "Retry-After": "1"},
+        )
 
 
 @dataclass(frozen=True)
@@ -430,29 +445,105 @@ class PreparedTemplate:
         return [item.item_key for item in self.template.items if item.kind != _NARRATIVE_KIND]
 
 
-def _charge(total: int, addition: int | None, *, limit: int, name: str) -> int:
-    """Add one item's cost to the running aggregate, refusing the whole set above it.
+@dataclass
+class TemplateAllowance:
+    """One interactive query's ceilings and wall clock, spent across a whole template.
+
+    Every item is charged against the same running total and every step shares one
+    deadline, so a template of N items can neither read N times what one interactive
+    query may nor run for N times as long.
+    """
+
+    ceilings: dict[str, int]
+    deadline: float
+    spent: dict[str, int]
+
+    @classmethod
+    def interactive(cls) -> "TemplateAllowance":
+        """Open the allowance and the deadline the whole template shares."""
+        ceilings = {
+            "retained_points": AGGREGATE_RETAINED_POINTS,
+            "discovered_series": AGGREGATE_DISCOVERED_SERIES,
+            "payload_bytes": AGGREGATE_PAYLOAD_BYTES,
+        }
+        return cls(ceilings, monotonic() + AGGREGATE_SECONDS, dict.fromkeys(ceilings, 0))
+
+    def projection(self) -> "TemplateAllowance":
+        """Return the same ceilings and deadline for the estimate pass to spend first."""
+        return TemplateAllowance(self.ceilings, self.deadline, dict.fromkeys(self.ceilings, 0))
+
+    def spend(self, name: str, amount: int | None, *, item_key: str) -> None:
+        """Charge one item against what the items before it left.
+
+        Raises:
+            TemplateRefused: The aggregate ceiling is exceeded; the whole template is
+                refused and nothing further is read or prepared.
+        """
+        total = self.spent[name] + (amount or 0)
+        if total > self.ceilings[name]:
+            raise TemplateRefused(
+                "template_budget_exceeded",
+                limit=name,
+                item_key=item_key,
+                requested=total,
+                allowed=self.ceilings[name],
+            )
+        self.spent[name] = total
+
+    def assert_time_remains(self) -> None:
+        """Refuse the whole template once the shared wall clock is spent.
+
+        Raises:
+            TemplateUnavailable: The aggregate deadline passed.
+        """
+        if monotonic() >= self.deadline:
+            raise TemplateUnavailable()
+
+
+def _project(
+    snapshot: Session,
+    actor: Principal,
+    specs: dict[str, ArtifactSpec],
+    allowance: TemplateAllowance,
+) -> None:
+    """Charge every discoverable item's projected read before any item is prepared.
+
+    Only a series selection carries a cost the aggregate ceilings measure, and its
+    discovery count reads no observation. A prepared-study item is not projected: its
+    estimate would read the whole cohort a second time and reports nothing the aggregate
+    charges.
 
     Raises:
-        TemplateRefused: The aggregate ceiling is exceeded; nothing further is prepared.
+        HTTPException: The projected reads exceed the aggregate allowance, or the shared
+            deadline passed. Nothing has been prepared.
     """
-    charged = total + (addition or 0)
-    if charged > limit:
-        raise TemplateRefused(
-            "template_budget_exceeded", limit=name, requested=charged, allowed=limit
+    projection = allowance.projection()
+    for item_key, spec in specs.items():
+        if not isinstance(spec, TimeseriesSpec):
+            continue
+        projection.assert_time_remains()
+        estimate = estimate_series(snapshot, actor, spec.query).series
+        if estimate is None:
+            continue
+        projection.spend("discovered_series", estimate.discovered_series, item_key=item_key)
+        projection.spend(
+            "retained_points", estimate.projected_retained_points, item_key=item_key
         )
-    return charged
 
 
 def prepare_template(
     actor: Principal, template: StarterTemplate, bindings: TemplateBindings
 ) -> PreparedTemplate:
-    """Prepare every evidence item under one snapshot and one aggregate allowance.
+    """Prepare every evidence item under one snapshot, one allowance and one deadline.
+
+    Every item is projected against what the items before it leave before any of them is
+    prepared, so a template whose whole set is unaffordable refuses without extracting a
+    single observation for the items it could have afforded.
 
     Raises:
         HTTPException: A binding names a hidden or absent object, a kind refuses the
-            bound selection, or the aggregate points, series or payload ceiling is
-            exceeded. Nothing is prepared beyond the item that exceeded it.
+            bound selection, the aggregate points, series or payload ceiling is exceeded,
+            or the shared deadline passed. Nothing is prepared beyond that point.
     """
     values = _bound_values(template, bindings)
     specs = {
@@ -460,42 +551,32 @@ def prepare_template(
         for item in template.items
         if item.kind != _NARRATIVE_KIND
     }
-    points = series = payload = 0
+    allowance = TemplateAllowance.interactive()
     prepared: dict[str, PreparedArtifact] = {}
     with scientific_read_session(engine) as snapshot:
+        _project(snapshot, actor, specs, allowance)
         for item_key, spec in specs.items():
+            allowance.assert_time_remains()
             result = prepare_artifact(snapshot, actor, spec)
-            points = _charge(
-                points,
-                result.retained_point_count,
-                limit=AGGREGATE_RETAINED_POINTS,
-                name="retained_points",
+            allowance.spend("retained_points", result.retained_point_count, item_key=item_key)
+            allowance.spend(
+                "discovered_series", result.discovered_series_count, item_key=item_key
             )
-            series = _charge(
-                series,
-                result.discovered_series_count,
-                limit=AGGREGATE_DISCOVERED_SERIES,
-                name="discovered_series",
-            )
-            payload = _charge(
-                payload, result.payload_bytes, limit=AGGREGATE_PAYLOAD_BYTES, name="payload_bytes"
-            )
+            allowance.spend("payload_bytes", result.payload_bytes, item_key=item_key)
             prepared[item_key] = result
     narrative_bytes = min(len(values["narrative"].encode()), NARRATIVE_BYTES)
     for item in template.items:
         if item.kind == _NARRATIVE_KIND:
-            payload = _charge(
-                payload, narrative_bytes, limit=AGGREGATE_PAYLOAD_BYTES, name="payload_bytes"
-            )
+            allowance.spend("payload_bytes", narrative_bytes, item_key=item.item_key)
     return PreparedTemplate(
         template=template,
         values=values,
         specs=specs,
         prepared=prepared,
         narrative_bytes=narrative_bytes,
-        payload_bytes=payload,
-        retained_points=points,
-        discovered_series=series,
+        payload_bytes=allowance.spent["payload_bytes"],
+        retained_points=allowance.spent["retained_points"],
+        discovered_series=allowance.spent["discovered_series"],
         captured_at=datetime.now(timezone.utc),
     )
 

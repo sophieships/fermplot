@@ -125,9 +125,16 @@ Preview and instantiate charge **one aggregate budget across every item**, not o
 allowance per item: the retained points, discovered series and payload bytes of the whole
 template are added together and compared against the same ceilings one interactive query
 gets. Exceeding any of them refuses the whole operation with
-`422 template_budget_exceeded` naming the limit, the requested total and the allowance,
-and nothing further is prepared. Both routes also take exactly one shared interactive
-preparation slot.
+`422 template_budget_exceeded` naming the limit, the item, the requested total and the
+allowance. Every series item is first projected through the same discovery count the
+interactive estimate uses, against what the items before it leave, so a template whose
+whole set is unaffordable refuses before one observation is extracted for the items it
+could have afforded. A prepared-study item is not projected: its estimate would read the
+cohort a second time and reports nothing these ceilings charge. The whole template also
+shares one wall-clock deadline, the one an interactive read is given, checked before
+every projection and every preparation; spending it is
+`503 template_deadline_exceeded` with `Retry-After`. Both routes take exactly one shared
+interactive preparation slot.
 
 `POST /api/templates/{key}/preview` is viewer-scoped and creates no domain, artifact,
 version, materialization or board row. A narrative item returns no payload and no

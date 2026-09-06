@@ -547,7 +547,10 @@ points at it. A repeated key yields one board.
 Both routes charge one aggregate budget across every item — retained points, discovered
 series and payload bytes summed over the whole template against the ceilings one
 interactive query gets — and refuse the whole operation with
-`422 template_budget_exceeded`. Incomplete or undeclared bindings are
+`422 template_budget_exceeded`. Every series item is projected against what the items
+before it leave before any item is prepared, and the whole template shares one wall-clock
+deadline; spending it is `503 template_deadline_exceeded`.
+Incomplete or undeclared bindings are
 `422 template_binding_incomplete` / `template_slot_unknown`, and a binding naming a
 hidden or absent object is a generic `404`.
 
