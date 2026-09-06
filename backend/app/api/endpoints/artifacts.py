@@ -339,28 +339,44 @@ def get_artifact_versions(
     return service.read_versions(db, actor, artifact_id, limit=limit, cursor=cursor)
 
 
-def _editable(db: Session, actor: Principal, artifact_id: UUID):
-    """Resolve a visible, unarchived artifact; the revision is asserted inside the command.
+def _editable(db: Session, workspace_id: UUID, artifact_id: UUID) -> Artifact:
+    """Resolve a visible artifact and refuse one that has been archived.
 
     This read opens the request session's transaction, so a caller that goes on to
     prepare must close it with ``db.rollback()`` first: the preparation snapshot and the
     command transaction never overlap.
 
-    The precondition is deliberately not checked here: a replay of a committed command
-    arrives with the ``If-Match`` the caller originally sent, which is stale by then, and
-    the receipt must still be returned.
+    Raises:
+        HTTPException: The artifact is hidden or absent (404), or archived (409).
     """
-    artifact = service.visible_artifact(db, active_workspace(actor).id, artifact_id)
+    artifact = service.visible_artifact(db, workspace_id, artifact_id)
     if artifact.state == "archived":
         raise HTTPException(409, detail={"code": "artifact_archived"})
     return artifact
 
 
-def _guarded(db: Session, context: CommandContext, artifact_id: UUID, precondition: str | None):
-    artifact = service.visible_artifact(db, context.workspace_id, artifact_id)
+def _commanded(
+    db: Session,
+    context: CommandContext,
+    artifact_id: UUID,
+    precondition: str | None,
+    *,
+    require_active: bool = True,
+) -> Artifact:
+    """Resolve the artifact inside the handler and assert its exact current revision.
+
+    The precondition is asserted here rather than before the
+    command, so a replay of a committed command — which arrives with the ``If-Match``
+    the caller originally sent, stale by then — returns the committed receipt instead of
+    a 412. Archiving is the one command that may name an already archived artifact,
+    which its own handler refuses with ``artifact_already_archived``.
+    """
+    artifact = (
+        _editable(db, context.workspace_id, artifact_id)
+        if require_active
+        else service.visible_artifact(db, context.workspace_id, artifact_id)
+    )
     assert_artifact_revision(artifact, precondition)
-    if artifact.state == "archived":
-        raise HTTPException(409, detail={"code": "artifact_archived"})
     return artifact
 
 
@@ -383,7 +399,7 @@ def post_artifact_version(
     slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Publish a new definition; every earlier payload, hash and pin stays exactly as it was."""
-    artifact = _editable(db, actor, artifact_id)
+    artifact = _editable(db, active_workspace(actor).id, artifact_id)
     if artifact.kind != body.spec.kind:
         raise HTTPException(409, detail={"code": "artifact_kind_mismatch"})
     command = CommandRequest(
@@ -395,7 +411,7 @@ def post_artifact_version(
     )
 
     def check_visibility() -> None:
-        _editable(db, actor, artifact_id)
+        _editable(db, active_workspace(actor).id, artifact_id)
 
     if body.preparation == "async":
         slot.release()
@@ -408,7 +424,7 @@ def post_artifact_version(
                 db,
                 context,
                 spec=body.spec,
-                artifact=_guarded(db, context, artifact_id, if_match),
+                artifact=_commanded(db, context, artifact_id, if_match),
             ),
             check_visibility=check_visibility,
         )
@@ -422,7 +438,7 @@ def post_artifact_version(
         actor,
         command,
         handler=lambda context: service.add_version(
-            db, context, _guarded(db, context, artifact_id, if_match), body.spec, prepared
+            db, context, _commanded(db, context, artifact_id, if_match), body.spec, prepared
         ),
         check_visibility=check_visibility,
     )
@@ -448,7 +464,7 @@ def post_artifact_refresh(
     slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Re-materialize the head definition against current inputs, or refuse the whole command."""
-    artifact = _editable(db, actor, artifact_id)
+    artifact = _editable(db, active_workspace(actor).id, artifact_id)
     if artifact.head_version_id is None:
         raise HTTPException(409, detail={"code": "artifact_has_no_definition"})
     version = db.get(ArtifactVersion, artifact.head_version_id)
@@ -462,7 +478,7 @@ def post_artifact_refresh(
     )
 
     def check_visibility() -> None:
-        _editable(db, actor, artifact_id)
+        _editable(db, active_workspace(actor).id, artifact_id)
 
     if body.preparation == "async":
         slot.release()
@@ -475,7 +491,7 @@ def post_artifact_refresh(
                 db,
                 context,
                 spec=spec,
-                artifact=_guarded(db, context, artifact_id, if_match),
+                artifact=_commanded(db, context, artifact_id, if_match),
                 version=version,
             ),
             check_visibility=check_visibility,
@@ -492,7 +508,7 @@ def post_artifact_refresh(
         handler=lambda context: service.refresh_artifact(
             db,
             context,
-            _guarded(db, context, artifact_id, if_match),
+            _commanded(db, context, artifact_id, if_match),
             version,
             prepared,
         ),
@@ -540,17 +556,11 @@ def post_artifact_archive(
         actor,
         command,
         handler=lambda context: service.archive_artifact(
-            db, context, _archivable(db, context, artifact_id, if_match)
+            db, context, _commanded(db, context, artifact_id, if_match, require_active=False)
         ),
         check_visibility=check_visibility,
     )
     return _receipt(response, outcome)
-
-
-def _archivable(db: Session, context: CommandContext, artifact_id: UUID, precondition):
-    artifact = service.visible_artifact(db, context.workspace_id, artifact_id)
-    assert_artifact_revision(artifact, precondition)
-    return artifact
 
 
 @router.get(
