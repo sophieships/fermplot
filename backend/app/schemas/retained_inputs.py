@@ -270,13 +270,12 @@ class RetainedScalarResult(_Closed):
         return cls.model_validate(asdict(result))
 
 
-class RetainedManifestContext(_Closed):
-    """Everything needed to reconstruct one scalar without current product data."""
+class ScalarSnapshotContext(_Closed):
+    """Detached scientific identities, interpretation and result from one input snapshot."""
 
     schema_version: Literal[1] = 1
     workspace_id: UUID
     run_id: UUID
-    reservation_id: UUID
     run_revision: Annotated[str, Field(pattern=r"^(0|[1-9][0-9]*)$")]
     run_origin_ts_utc: datetime | None
     run_origin_kind: Literal["declared", "derived"] | None
@@ -297,6 +296,22 @@ class RetainedManifestContext(_Closed):
     runtime_python: str
     runtime_implementation: str
     resolver_implementation_digest: Digest
+
+
+class RetainedManifestContext(ScalarSnapshotContext):
+    """Everything needed to reconstruct one retained scalar without current product data."""
+
+    reservation_id: UUID
+
+
+class ScalarSourceEvidence(_Closed):
+    """The real source artifact identities and checksums verified during preparation."""
+
+    data_source_id: UUID
+    uploaded_file_id: UUID
+    role: Literal["original_upload", "synthetic_truth"]
+    sha256: Digest
+    byte_length: int = Field(ge=0)
 
 
 def canonical_retained_bytes(value: BaseModel | dict) -> bytes:

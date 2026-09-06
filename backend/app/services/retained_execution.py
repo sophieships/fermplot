@@ -8,6 +8,7 @@ import math
 import platform
 from collections import Counter
 from collections.abc import Callable, Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -56,6 +57,8 @@ from app.schemas.retained_inputs import (
     RetainedScalarResult,
     RetainedSourceReference,
     RetainedWindow,
+    ScalarSnapshotContext,
+    ScalarSourceEvidence,
     canonical_retained_bytes,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
@@ -103,24 +106,59 @@ from app.services.scientific_methods import (
 )
 
 
-class AttemptGuard(Protocol):
-    """Token-fenced durable worker ownership required during preparation and publication."""
+class PreparationGuard(Protocol):
+    """Token-fenced ownership of the scientific connection every preparation reads through."""
 
     def register_backend(self, connection: Connection) -> None:
-        """Register the actual science backend with its attempt token before any reads."""
+        """Register the actual science backend with its own token before any reads."""
         ...
 
     def clear_backend(self) -> None:
-        """Conditionally clear this attempt's registration after its connection has closed."""
+        """Conditionally clear this owner's registration after its connection has closed."""
         ...
 
     def check_active(self) -> None:
-        """Reject cancellation, expired lease or superseded attempt at a bounded checkpoint."""
+        """Reject cancellation, expired lease or superseded ownership at a bounded checkpoint."""
         ...
+
+
+class AttemptGuard(PreparationGuard, Protocol):
+    """A preparation guard that also fences the durable publication transaction."""
 
     def fence_publication(self, db: Session) -> None:
         """Hold response, job, attempt and active-plan authority through the caller's commit."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotBudget:
+    """The immutable time, lock and row limits one streaming preparation may consume.
+
+    Attributes:
+        wall_seconds: Whole allowance for checkout, statements, hashing and computation.
+        statement_ms: Ceiling for any single SQL statement.
+        lock_ms: Ceiling for any single lock wait.
+        row_limit: Largest eligible input row count the preparation may consume.
+        count_before_extraction: Whether a capped count refuses an oversized input first.
+    """
+
+    wall_seconds: float
+    statement_ms: int
+    lock_ms: int
+    row_limit: int
+    count_before_extraction: bool
+
+
+RETAINED_BUDGET = SnapshotBudget(
+    wall_seconds=600,
+    statement_ms=300_000,
+    lock_ms=250,
+    row_limit=25_000_000,
+    count_before_extraction=False,
+)
+PREVIEW_STATEMENT_MS = 5_000
+PREVIEW_LOCK_MS = 250
+PREVIEW_ROW_LIMIT = 1_000_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,7 +301,22 @@ def _bounded_facts(db, model, identity, *scope):
     return row[0]
 
 
-def _sources(db, base, workspace_id, run_id, writer):
+@dataclass(frozen=True, slots=True)
+class _VerifiedSource:
+    """One selected source's recorded facts and the artifact proofs that verified it."""
+
+    data_source_id: UUID
+    uploaded_file_id: UUID | None
+    facts: dict
+    artifacts: tuple[tuple[str, str, RetainedFile], ...]
+
+    @property
+    def available(self) -> bool:
+        """Whether every declared artifact of this source was found and matched its digest."""
+        return self.facts["retained_state"] == "verified"
+
+
+def _verified_sources(db, base, workspace_id, run_id, *, storage_root, checkpoint):
     identities = list(
         db.scalars(
             select(base.c.data_source_id)
@@ -275,9 +328,9 @@ def _sources(db, base, workspace_id, run_id, writer):
     )
     if len(identities) > 1024:
         raise RetainedStorageError("retained_source_limit")
-    references, proofs, unavailable = [], [], set()
+    verified = 0
     for identity in identities:
-        writer.checkpoint()
+        checkpoint()
         source = _bounded_facts(
             db,
             DataSource,
@@ -296,7 +349,6 @@ def _sources(db, base, workspace_id, run_id, writer):
         facts = {"source": source, "uploaded_file": uploaded, "retained_state": "verified"}
         artifacts = []
         if not uploaded or not uploaded["file_path"] or not source["checksum"]:
-            unavailable.add(identity)
             facts["retained_state"] = "retained_source_unavailable"
         else:
             artifacts.append(("original_upload", uploaded["file_path"], source["checksum"]))
@@ -305,7 +357,6 @@ def _sources(db, base, workspace_id, run_id, writer):
             truth_digest = (metadata.get("manifest") or {}).get("truth_sha256")
             if truth_path or truth_digest:
                 if not truth_path or not truth_digest:
-                    unavailable.add(identity)
                     facts["retained_state"] = "retained_source_unavailable"
                     artifacts = []
                 else:
@@ -313,47 +364,25 @@ def _sources(db, base, workspace_id, run_id, writer):
         checked = []
         if artifacts:
             keys = [
-                (
-                    role,
-                    original,
-                    retained_relative_key(original, storage_root=writer.storage_root),
-                    digest,
-                )
+                (role, original, retained_relative_key(original, storage_root=storage_root), digest)
                 for role, original, digest in artifacts
             ]
             with retained_file_exclusion(
-                writer.storage_root, tuple(writer.storage_root / item[2] for item in keys)
+                storage_root, tuple(storage_root / item[2] for item in keys)
             ):
                 try:
                     for role, original, key, digest in keys:
                         proof = verify_retained_file(
-                            writer.storage_root, key, digest, checkpoint=writer.checkpoint
+                            storage_root, key, digest, checkpoint=checkpoint
                         )
                         checked.append((role, original, proof))
                 except FileNotFoundError:
-                    unavailable.add(identity)
                     facts["retained_state"] = "retained_source_unavailable"
                     checked = []
-        ordinal = writer.append(
-            RetainedProvenance(category="source", identity=identity, facts=facts)
-        )
-        for role, original, proof in checked:
-            references.append(
-                RetainedSourceReference(
-                    data_source_id=identity,
-                    uploaded_file_id=uploaded_id,
-                    role=role,
-                    original_storage_key=original,
-                    storage_key=proof.storage_key,
-                    sha256=proof.sha256,
-                    byte_length=proof.byte_length,
-                    provenance_chunk_ordinal=ordinal,
-                )
-            )
-            proofs.append(proof)
-            if len(references) > 1024:
-                raise RetainedStorageError("retained_source_limit")
-    return tuple(references), tuple(proofs), unavailable, identities
+        verified += len(checked)
+        if verified > 1024:
+            raise RetainedStorageError("retained_source_limit")
+        yield _VerifiedSource(identity, uploaded_id, facts, tuple(checked))
 
 
 def _provenance(db, base, workspace_id, run_id, source_ids, writer):
@@ -449,6 +478,206 @@ def _observation(record: RetainedObservation) -> Observation:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _StreamedSnapshot:
+    """What one bounded streaming preparation resolved, verified and evaluated."""
+
+    context: ScalarSnapshotContext
+    evidence: tuple[ScalarSourceEvidence, ...]
+    references: tuple[RetainedSourceReference, ...]
+    proofs: tuple[RetainedFile, ...]
+
+
+@contextmanager
+def _scientific_snapshot(bind: Engine, guard: PreparationGuard, budget: SnapshotBudget):
+    """Open one read-only repeatable-read snapshot registered to ``guard`` under ``budget``."""
+    try:
+        with bind.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
+            with (
+                connection.begin(),
+                transaction_budget(
+                    connection,
+                    timeout_ms=max(int(budget.wall_seconds * 1000), 1),
+                    lock_timeout_ms=budget.lock_ms,
+                    statement_timeout_ms=budget.statement_ms,
+                ),
+            ):
+                connection.execute(text("SET TRANSACTION READ ONLY"))
+                guard.register_backend(connection)
+                with Session(connection, autoflush=False) as db:
+                    yield db
+    finally:
+        # Closing only a Session bound to an external connection does not close its snapshot.
+        guard.clear_backend()
+
+
+def _stream_scalar_snapshot(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    run_id: UUID,
+    spec: ScientificSpecV1,
+    catalogue_plan: PilotCataloguePlan,
+    storage_root: Path,
+    checkpoint: Callable[[], None],
+    budget: SnapshotBudget,
+    writer: _ChunkWriter | None,
+) -> _StreamedSnapshot:
+    """Select, verify and evaluate one run's scalar inside an already open snapshot.
+
+    Both preparations run this one path. ``writer`` is the durable chunk writer that
+    retains every observation and provenance record; a preview passes none and keeps only
+    the bounded source evidence the same verification produced.
+    """
+    run = db.execute(
+        select(Run.id, Run.data_revision, Run.origin_ts_utc, Run.origin_kind).where(
+            Run.id == run_id, Run.workspace_id == workspace_id
+        )
+    ).one_or_none()
+    if run is None:
+        raise workspace_not_found("Run not found")
+    epoch = read_catalog_epoch(db)
+    metric, approval, units, report, fingerprint = catalogue(
+        db, catalogue_plan, spec.input.metric_id
+    )
+    base = observation_query(workspace_id, run_id, spec, fingerprint)
+    evidence, references, proofs, unavailable, source_ids = [], [], [], set(), []
+    for source in _verified_sources(
+        db, base, workspace_id, run_id, storage_root=storage_root, checkpoint=checkpoint
+    ):
+        source_ids.append(source.data_source_id)
+        if not source.available:
+            unavailable.add(source.data_source_id)
+        ordinal = (
+            writer.append(
+                RetainedProvenance(
+                    category="source", identity=source.data_source_id, facts=source.facts
+                )
+            )
+            if writer is not None
+            else None
+        )
+        for role, original, proof in source.artifacts:
+            evidence.append(
+                ScalarSourceEvidence(
+                    data_source_id=source.data_source_id,
+                    uploaded_file_id=source.uploaded_file_id,
+                    role=role,
+                    sha256=proof.sha256,
+                    byte_length=proof.byte_length,
+                )
+            )
+            if ordinal is not None:
+                references.append(
+                    RetainedSourceReference(
+                        data_source_id=source.data_source_id,
+                        uploaded_file_id=source.uploaded_file_id,
+                        role=role,
+                        original_storage_key=original,
+                        storage_key=proof.storage_key,
+                        sha256=proof.sha256,
+                        byte_length=proof.byte_length,
+                        provenance_chunk_ordinal=ordinal,
+                    )
+                )
+                proofs.append(proof)
+    if writer is not None:
+        _provenance(db, base, workspace_id, run_id, source_ids, writer)
+    reason = eligibility(base, approval, unavailable)
+    if budget.count_before_extraction:
+        checkpoint()
+        eligible = db.scalar(
+            select(func.count()).select_from(
+                select(base.c.id).limit(budget.row_limit + 1).subquery()
+            )
+        )
+        if eligible > budget.row_limit:
+            raise RetainedStorageError("retained_observation_limit")
+    acquisition, acq_reason, acq_count = select_acquisition(
+        db, workspace_id, run_id, spec, base, reason
+    )
+    window = resolve_window(db, run, acquisition, spec)
+    unit_reason = output_reason(spec, approval, units)
+    unresolved = bool(acq_reason or unit_reason or window.kind == "unresolved")
+    counts = Counter()
+    selected_count = 0
+
+    def observations():
+        nonlocal selected_count
+        for record in observation_records(
+            db,
+            base,
+            reason,
+            acquisition=acquisition,
+            context_unresolved=unresolved,
+            spec=spec,
+            units=units,
+            run=run,
+            checkpoint=checkpoint,
+        ):
+            selected_count += 1
+            if selected_count > budget.row_limit:
+                raise RetainedStorageError("retained_observation_limit")
+            if writer is not None:
+                writer.append(record)
+            if record.exclusion:
+                counts[record.exclusion] += 1
+            else:
+                yield _observation(record)
+
+    records = observations()
+    result = evaluate(
+        spec, _input(run_id, spec, acquisition, acq_reason, unit_reason, window, records)
+    )
+    for _ in records:
+        pass
+    if writer is not None:
+        writer.flush()
+    if sum(counts.values()) + result.accounting.total != selected_count:
+        raise RetainedStorageError("retained_accounting_mismatch")
+    context = ScalarSnapshotContext(
+        workspace_id=workspace_id,
+        run_id=run_id,
+        run_revision=str(run.data_revision),
+        run_origin_ts_utc=run.origin_ts_utc,
+        run_origin_kind=run.origin_kind,
+        catalogue_fingerprint=fingerprint,
+        catalogue_epoch=epoch,
+        plan=RetainedPlanIdentity(
+            schema_version=1,
+            plan_digest=report["plan_digest"],
+            catalogue_digest=report["catalogue_digest"],
+            reviewer=catalogue_plan.reviewer,
+            reviewed_at=catalogue_plan.reviewed_at,
+            consumed_approval=approval,
+        ),
+        spec=spec,
+        metric=json.loads(
+            json.dumps(
+                next(
+                    item
+                    for item in report["definitions"]["measurement_types"]
+                    if item["id"] == metric.id
+                ),
+                default=str,
+            )
+        ),
+        units=retained_units(units),
+        acquisition=acquisition,
+        acquisition_reason=acq_reason,
+        eligible_acquisition_count=acq_count,
+        output_unit_reason=unit_reason,
+        window=window,
+        selected_count=selected_count,
+        resolver_exclusions=dict(counts),
+        result=RetainedScalarResult.from_result(result),
+        runtime_python=platform.python_version(),
+        runtime_implementation=platform.python_implementation(),
+        resolver_implementation_digest=RESOLVER_IMPLEMENTATION_DIGEST,
+    )
+    return _StreamedSnapshot(context, tuple(evidence), tuple(references), tuple(proofs))
+
+
 def prepare_retained_scalar(
     bind: Engine,
     actor: Principal,
@@ -475,7 +704,7 @@ def prepare_retained_scalar(
         )
         if reservation is None:
             raise RetainedStorageError("retained_reservation_missing")
-    deadline = monotonic() + 600
+    deadline = monotonic() + RETAINED_BUDGET.wall_seconds
 
     def checkpoint():
         if monotonic() >= deadline:
@@ -483,144 +712,82 @@ def prepare_retained_scalar(
         attempt_guard.check_active()
 
     writer = _ChunkWriter(bind, actor, reservation_id, storage_root, checkpoint)
-    try:
-        with bind.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
-            with (
-                connection.begin(),
-                transaction_budget(
-                    connection, timeout_ms=600000, lock_timeout_ms=250, statement_timeout_ms=300000
-                ),
-            ):
-                connection.execute(text("SET TRANSACTION READ ONLY"))
-                attempt_guard.register_backend(connection)
-                with Session(connection, autoflush=False) as db:
-                    run = db.execute(
-                        select(
-                            Run.id,
-                            Run.data_revision,
-                            Run.origin_ts_utc,
-                            Run.origin_kind,
-                        ).where(Run.id == run_id, Run.workspace_id == workspace_id)
-                    ).one_or_none()
-                    if run is None:
-                        raise workspace_not_found("Run not found")
-                    epoch = read_catalog_epoch(db)
-                    metric, approval, units, report, fingerprint = catalogue(
-                        db, catalogue_plan, spec.input.metric_id
-                    )
-                    base = observation_query(workspace_id, run_id, spec, fingerprint)
-                    source_refs, source_proofs, unavailable, source_ids = _sources(
-                        db, base, workspace_id, run_id, writer
-                    )
-                    _provenance(db, base, workspace_id, run_id, source_ids, writer)
-                    reason = eligibility(base, approval, unavailable)
-                    acquisition, acq_reason, acq_count = select_acquisition(
-                        db, workspace_id, run_id, spec, base, reason
-                    )
-                    window = resolve_window(db, run, acquisition, spec)
-                    unit_reason = output_reason(spec, approval, units)
-                    unresolved = bool(acq_reason or unit_reason or window.kind == "unresolved")
-                    counts = Counter()
-                    selected_count = 0
+    with _scientific_snapshot(bind, attempt_guard, RETAINED_BUDGET) as db:
+        snapshot = _stream_scalar_snapshot(
+            db,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            spec=spec,
+            catalogue_plan=catalogue_plan,
+            storage_root=storage_root,
+            checkpoint=checkpoint,
+            budget=RETAINED_BUDGET,
+            writer=writer,
+        )
+    context = RetainedManifestContext(reservation_id=reservation_id, **dict(snapshot.context))
+    if len(canonical_retained_bytes(context)) > MAX_CONTEXT_BYTES:
+        raise RetainedStorageError("retained_context_limit")
+    chunks = tuple(writer.chunks)
+    return PreparedScalarExecution(
+        manifest_id=uuid4(),
+        execution_id=uuid4(),
+        result_id=uuid4(),
+        context=context,
+        chunks=chunks,
+        sources=snapshot.references,
+        file_proofs=(*snapshot.proofs, *writer.proofs),
+        root_sha256=_root_digest(context, chunks, snapshot.references),
+    )
 
-                    def observations():
-                        nonlocal selected_count
-                        for record in observation_records(
-                            db,
-                            base,
-                            reason,
-                            acquisition=acquisition,
-                            context_unresolved=unresolved,
-                            spec=spec,
-                            units=units,
-                            run=run,
-                            checkpoint=checkpoint,
-                        ):
-                            selected_count += 1
-                            if selected_count > 25_000_000:
-                                raise RetainedStorageError("retained_observation_limit")
-                            writer.append(record)
-                            if record.exclusion:
-                                counts[record.exclusion] += 1
-                            else:
-                                yield _observation(record)
 
-                    records = observations()
-                    result = evaluate(
-                        spec,
-                        _input(
-                            run_id,
-                            spec,
-                            acquisition,
-                            acq_reason,
-                            unit_reason,
-                            window,
-                            records,
-                        ),
-                    )
-                    for _ in records:
-                        pass
-                    writer.flush()
-                    context = RetainedManifestContext(
-                        workspace_id=workspace_id,
-                        run_id=run_id,
-                        reservation_id=reservation_id,
-                        run_revision=str(run.data_revision),
-                        run_origin_ts_utc=run.origin_ts_utc,
-                        run_origin_kind=run.origin_kind,
-                        catalogue_fingerprint=fingerprint,
-                        catalogue_epoch=epoch,
-                        plan=RetainedPlanIdentity(
-                            schema_version=1,
-                            plan_digest=report["plan_digest"],
-                            catalogue_digest=report["catalogue_digest"],
-                            reviewer=catalogue_plan.reviewer,
-                            reviewed_at=catalogue_plan.reviewed_at,
-                            consumed_approval=approval,
-                        ),
-                        spec=spec,
-                        metric=json.loads(
-                            json.dumps(
-                                next(
-                                    item
-                                    for item in report["definitions"]["measurement_types"]
-                                    if item["id"] == metric.id
-                                ),
-                                default=str,
-                            )
-                        ),
-                        units=retained_units(units),
-                        acquisition=acquisition,
-                        acquisition_reason=acq_reason,
-                        eligible_acquisition_count=acq_count,
-                        output_unit_reason=unit_reason,
-                        window=window,
-                        selected_count=selected_count,
-                        resolver_exclusions=dict(counts),
-                        result=RetainedScalarResult.from_result(result),
-                        runtime_python=platform.python_version(),
-                        runtime_implementation=platform.python_implementation(),
-                        resolver_implementation_digest=RESOLVER_IMPLEMENTATION_DIGEST,
-                    )
-                    if len(canonical_retained_bytes(context)) > MAX_CONTEXT_BYTES:
-                        raise RetainedStorageError("retained_context_limit")
-                    if sum(counts.values()) + result.accounting.total != selected_count:
-                        raise RetainedStorageError("retained_accounting_mismatch")
-                    chunks = tuple(writer.chunks)
-                    prepared = PreparedScalarExecution(
-                        manifest_id=uuid4(),
-                        execution_id=uuid4(),
-                        result_id=uuid4(),
-                        context=context,
-                        chunks=chunks,
-                        sources=source_refs,
-                        file_proofs=(*source_proofs, *writer.proofs),
-                        root_sha256=_root_digest(context, chunks, source_refs),
-                    )
-    finally:
-        # Closing only a Session bound to an external connection does not close its snapshot.
-        attempt_guard.clear_backend()
-    return prepared
+def prepare_scalar_preview(
+    bind: Engine,
+    actor: Principal,
+    run_id: UUID,
+    spec: ScientificSpecV1,
+    preparation_guard: PreparationGuard,
+    *,
+    catalogue_plan: PilotCataloguePlan,
+    storage_root: Path,
+    deadline_monotonic: float,
+) -> tuple[ScalarSnapshotContext, tuple[ScalarSourceEvidence, ...]]:
+    """Evaluate one unsaved spec against live inputs and retain nothing.
+
+    The same streaming core the durable path uses reads through ``preparation_guard``'s
+    registered connection under the interactive budget. No reservation, chunk, manifest,
+    result or job row is created, and the returned context carries no execution identity.
+    """
+    require_capability_enabled("responses")
+    workspace_id = active_workspace(actor).id
+    with storage_transaction(bind) as authority_db:
+        assert_live_workspace_authority(authority_db, actor, "scientist")
+
+    def checkpoint():
+        if monotonic() >= deadline_monotonic:
+            raise RetainedStorageError("retained_snapshot_timeout")
+        preparation_guard.check_active()
+
+    checkpoint()
+    budget = SnapshotBudget(
+        wall_seconds=deadline_monotonic - monotonic(),
+        statement_ms=PREVIEW_STATEMENT_MS,
+        lock_ms=PREVIEW_LOCK_MS,
+        row_limit=PREVIEW_ROW_LIMIT,
+        count_before_extraction=True,
+    )
+    with _scientific_snapshot(bind, preparation_guard, budget) as db:
+        snapshot = _stream_scalar_snapshot(
+            db,
+            workspace_id=workspace_id,
+            run_id=run_id,
+            spec=spec,
+            catalogue_plan=catalogue_plan,
+            storage_root=storage_root,
+            checkpoint=checkpoint,
+            budget=budget,
+            writer=None,
+        )
+    return snapshot.context, snapshot.evidence
 
 
 def begin_retained_publication(
