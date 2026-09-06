@@ -7,9 +7,11 @@ one transaction.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -55,6 +57,7 @@ from app.services.screening_csv import (
     parse_screening_csv,
 )
 from app.services.unit_resolution import load_unit_resolver, units_share_dimension
+from app.services.upload_storage import resolve_upload_path
 
 BATCH_ETAG_KIND = "screening_import"
 PREVIEW_TTL = timedelta(hours=24)
@@ -477,6 +480,54 @@ def _existing_batch(
     ).scalar_one_or_none()
 
 
+class RetainedSourceError(Exception):
+    """The retained file on disk is not the file the batch was previewed from."""
+
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        super().__init__(message)
+
+
+def read_retained_source(db: Session, batch: ScreeningImportBatch) -> bytes:
+    """Return the retained bytes, proving the file on disk is still the admitted one.
+
+    The size and digest come from the file itself, not from the ``uploaded_files`` row
+    the same writer filled in, so a replaced or truncated file is caught rather than
+    confirmed.
+
+    Raises:
+        RetainedSourceError: The retained row or its file is gone or unreadable, or the
+            file's length or SHA-256 is no longer the one the batch recorded.
+    """
+    uploaded = db.execute(
+        select(UploadedFile).where(
+            UploadedFile.id == batch.uploaded_file_id,
+            UploadedFile.workspace_id == batch.workspace_id,
+        )
+    ).scalar_one_or_none()
+    if uploaded is None or uploaded.file_path is None:
+        raise RetainedSourceError("retained_source_missing", "Retained source is gone")
+    stored = Path(uploaded.file_path)
+    resolved = stored if stored.is_absolute() else resolve_upload_path(uploaded.file_path)
+    try:
+        measured = resolved.stat().st_size
+        payload = resolved.read_bytes()
+    except OSError as exc:
+        raise RetainedSourceError(
+            "retained_source_missing", f"Retained source is unreadable: {exc}"
+        ) from exc
+    if measured != batch.byte_length or len(payload) != batch.byte_length:
+        raise RetainedSourceError(
+            "retained_source_changed",
+            f"Retained source is {measured} bytes; the batch recorded {batch.byte_length}",
+        )
+    if hashlib.sha256(payload).hexdigest() != batch.file_sha256:
+        raise RetainedSourceError(
+            "retained_source_changed", "Retained source no longer matches its admitted digest"
+        )
+    return payload
+
+
 def create_preview(
     db: Session,
     *,
@@ -684,15 +735,7 @@ def admit_commit(db: Session, context: CommandContext, batch_id: UUID) -> Comman
 
 
 def _reverify_retained_source(db: Session, batch: ScreeningImportBatch) -> None:
-    uploaded = db.execute(
-        select(UploadedFile).where(
-            UploadedFile.id == batch.uploaded_file_id,
-            UploadedFile.workspace_id == batch.workspace_id,
-        )
-    ).scalar_one_or_none()
-    if uploaded is None or uploaded.file_path is None:
-        raise ScreeningImportError(409, "retained_source_missing")
-    if uploaded.file_size != batch.byte_length:
-        raise ScreeningImportError(409, "retained_source_changed")
-
-
+    try:
+        read_retained_source(db, batch)
+    except RetainedSourceError as exc:
+        raise ScreeningImportError(409, exc.code) from exc

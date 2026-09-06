@@ -644,7 +644,40 @@ def test_a_second_preview_cannot_de_admit_a_queued_batch(screening):
     assert _publish(engine).state == "published"
 
 
-def test_tampering_with_the_retained_file_refuses_the_publication(screening):
+def _retained_path(engine):
+    from app.services.upload_storage import resolve_upload_path
+
+    with Session(engine) as db:
+        stored = db.execute(
+            text("SELECT file_path FROM uploaded_files WHERE workspace_id = :w"),
+            {"w": str(WORKSPACE)},
+        ).scalar_one()
+    return resolve_upload_path(stored)
+
+
+def test_tampering_with_the_retained_file_refuses_the_commit(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    body = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    ).json()
+
+    _retained_path(engine).write_text("plate_key,well,sample_code,od\nP1,A1,S-1,9.9\n")
+
+    refused = _commit(client, body)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "retained_source_changed"
+    with Session(engine) as db:
+        state = db.execute(
+            text("SELECT state FROM screening_import_batches WHERE id = :b"),
+            {"b": body["batch_id"]},
+        ).scalar_one()
+    assert state == "previewed"
+    assert _publish(engine) is None
+    assert _counts(engine, experiment_id)["runs"] == 0
+
+
+def test_a_retained_file_truncated_after_the_commit_refuses_the_publication(screening):
     client, engine, catalogue = screening
     experiment_id = _study(engine, placements=["P1/A01"])
     body = _preview(
@@ -652,14 +685,7 @@ def test_tampering_with_the_retained_file_refuses_the_publication(screening):
     ).json()
     assert _commit(client, body).status_code == 202
 
-    with Session(engine) as db:
-        path = db.execute(
-            text("SELECT file_path FROM uploaded_files WHERE workspace_id = :w"),
-            {"w": str(WORKSPACE)},
-        ).scalar_one()
-    from app.services.upload_storage import resolve_upload_path
-
-    resolve_upload_path(path).write_text("plate_key,well,sample_code,od\nP1,A1,S-1,9.9\n")
+    _retained_path(engine).write_text("plate_key,well,sample_code,od\n")
 
     outcome = _publish(engine)
     assert outcome.failure_code == "retained_source_changed"

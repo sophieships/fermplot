@@ -8,10 +8,8 @@ refusal here leaves the study exactly as the preview found it.
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -40,7 +38,6 @@ from app.models.domain import (
     ScreeningImportState,
     ScreeningPlateFormat,
     TargetType,
-    UploadedFile,
 )
 from app.schemas.auth import Principal
 from app.services.acquisitions import ensure_source_segment
@@ -60,14 +57,18 @@ from app.services.screening_csv import (
     canonical_digest,
     parse_screening_csv,
 )
-from app.services.screening_imports import culture_placement, resolve_targets
+from app.services.screening_imports import (
+    RetainedSourceError,
+    culture_placement,
+    read_retained_source,
+    resolve_targets,
+)
 from app.services.scientific_catalog import (
     fence_catalog_epoch,
     read_catalog_epoch,
     scientific_catalog_fingerprint,
 )
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
-from app.services.upload_storage import resolve_upload_path
 
 RESULT_SCHEMA_VERSION = 1
 
@@ -144,30 +145,13 @@ def retained_bytes(db: Session, batch: ScreeningImportBatch) -> bytes:
     """Read the retained source, refusing anything but the exact admitted bytes.
 
     Raises:
-        ScreeningPublicationError: The file is gone, unreadable, or no longer the bytes
-            whose digest the batch was admitted under.
+        ScreeningPublicationError: The file is gone, unreadable, or no longer the length
+            and digest the batch was admitted under.
     """
-    uploaded = db.execute(
-        select(UploadedFile).where(
-            UploadedFile.id == batch.uploaded_file_id,
-            UploadedFile.workspace_id == batch.workspace_id,
-        )
-    ).scalar_one_or_none()
-    if uploaded is None or uploaded.file_path is None:
-        raise ScreeningPublicationError("retained_source_missing", "Retained source is gone")
-    path = Path(uploaded.file_path)
-    resolved = path if path.is_absolute() else resolve_upload_path(uploaded.file_path)
     try:
-        payload = resolved.read_bytes()
-    except OSError as exc:
-        raise ScreeningPublicationError(
-            "retained_source_missing", f"Retained source is unreadable: {exc}"
-        ) from exc
-    if hashlib.sha256(payload).hexdigest() != batch.file_sha256:
-        raise ScreeningPublicationError(
-            "retained_source_changed", "Retained source no longer matches its admitted digest"
-        )
-    return payload
+        return read_retained_source(db, batch)
+    except RetainedSourceError as exc:
+        raise ScreeningPublicationError(exc.code, str(exc)) from exc
 
 
 def _live_authority(db: Session, batch: ScreeningImportBatch) -> Principal:
