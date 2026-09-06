@@ -12,10 +12,9 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useMemo } from 'react';
-import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { useChartTheme } from '@/lib/chart-theme';
 import { artifactChartOption } from '@/lib/render/artifact-chart-option';
-import type { RenderChart } from '@/lib/render/artifact-rendering';
+import type { EvidenceRenderOptions, RenderChart } from '@/lib/render/artifact-rendering';
 
 echarts.use([
   TooltipComponent,
@@ -30,29 +29,22 @@ echarts.use([
 
 export default function ArtifactChartCanvas({
   chart,
-  width,
-  height = PANEL_CHART_HEIGHT_PX,
-  locale,
-  profile,
+  render,
 }: {
   chart: RenderChart;
-  width: number;
-  height?: number;
-  locale: string;
-  profile: string;
+  render: EvidenceRenderOptions;
 }) {
   const theme = useChartTheme();
   const option = useMemo(
-    () =>
-      artifactChartOption(chart, { width, height, theme, locale, profile }),
-    [chart, height, locale, profile, theme, width]
+    () => artifactChartOption(chart, { ...render, theme }),
+    [chart, render, theme]
   );
   return (
     <ReactEChartsCore
       echarts={echarts}
       option={option}
       notMerge
-      style={{ height, width: '100%' }}
+      style={{ height: render.height, width: '100%' }}
       opts={{ renderer: 'canvas' }}
     />
   );

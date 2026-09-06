@@ -10,7 +10,12 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isAPIError } from '@/lib/api/errors';
+import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { useChartTheme } from '@/lib/chart-theme';
+import {
+  DEFAULT_RENDER_TIME_ZONE,
+  type EvidenceRenderOptions,
+} from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
 import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
 import { ArtifactEvidence } from './components/artifact-evidence';
@@ -21,7 +26,13 @@ import { freshnessBadges, KIND_LABELS } from './lib/artifact-display';
 import { useArtifact } from './hooks/use-artifacts';
 import { useArtifactCommand } from './hooks/use-artifact-command';
 
-const DETAIL_CHART_WIDTH = 880;
+const DETAIL_RENDER: EvidenceRenderOptions = {
+  width: 880,
+  height: PANEL_CHART_HEIGHT_PX,
+  locale: 'en-US',
+  timeZone: DEFAULT_RENDER_TIME_ZONE,
+  profile: RENDERER_PROFILE,
+};
 
 export default function ArtifactDetailView({ artifactId }: { artifactId: string }) {
   const router = useRouter();
@@ -39,13 +50,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
     return renderStoredPayload(
       materialization.payload,
       detail.artifact.title,
-      {
-        width: DETAIL_CHART_WIDTH,
-        height: 320,
-        theme,
-        locale: 'en-US',
-        profile: RENDERER_PROFILE,
-      },
+      { ...DETAIL_RENDER, theme },
       materialization.renderer_profile
     );
   }, [detail, materialization, theme]);
@@ -156,12 +161,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
               </Alert>
             ) : rendered?.supported ? (
               <div className="space-y-4">
-                <ArtifactEvidence
-                  rendering={rendered.rendering}
-                  chartWidth={DETAIL_CHART_WIDTH}
-                  locale="en-US"
-                  profile={RENDERER_PROFILE}
-                />
+                <ArtifactEvidence rendering={rendered.rendering} render={DETAIL_RENDER} />
                 <section aria-label="Materialization identity">
                   <h3 className="text-muted-foreground mb-1 text-xs">Materialization</h3>
                   <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">

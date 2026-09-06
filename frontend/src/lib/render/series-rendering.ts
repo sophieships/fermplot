@@ -138,6 +138,17 @@ export function seriesCharts(payload: SeriesPayload): RenderChart[] {
   });
 }
 
+const TIMESTAMP_FORMAT_FIELDS = {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+  timeZoneName: 'short',
+} as const;
+
 function originLabel(origin: SeriesEvidence['observation_origins'][number]): string {
   if (origin.kind === 'source_cell') {
     return `${origin.column_name} row ${origin.row_index} of source ${origin.data_source_id}`;
@@ -153,6 +164,10 @@ export function retainedPointTable(
   options: RenderOptions
 ): RenderTable {
   const unit = formatUnitSymbol(chart.unit);
+  const timestampFormat = new Intl.DateTimeFormat(options.locale, {
+    ...TIMESTAMP_FORMAT_FIELDS,
+    timeZone: options.timeZone,
+  });
   const members = payload.series.filter((series) => chartKey(series) === chart.key);
   const rows = members.flatMap((series) =>
     series.times.map((time, index) => {
@@ -165,8 +180,7 @@ export function retainedPointTable(
           { text: series.run_id, value: null, detail: series.series_id, status: null },
           { text: time.toFixed(3), value: time, detail: null, status: null },
           {
-            text:
-              timestamp === null ? NO_VALUE : new Date(timestamp).toLocaleString(options.locale),
+            text: timestamp === null ? NO_VALUE : timestampFormat.format(new Date(timestamp)),
             value: null,
             detail: timestamp,
             status: null,

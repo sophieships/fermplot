@@ -17,6 +17,7 @@ const options: RenderOptions = {
   height: 320,
   theme: UNSTYLED_CHART_THEME,
   locale: 'en-US',
+  timeZone: 'UTC',
   profile: RENDERER_PROFILE,
 };
 
@@ -322,5 +323,45 @@ describe('renderer purity', () => {
       delete (globals as { localStorage?: unknown }).localStorage;
       if (savedFetch !== undefined) globals.fetch = savedFetch;
     }
+  });
+});
+
+describe('locale and time zone', () => {
+  function absoluteFixture() {
+    const document = artifactFixture('timeseries-v1') as {
+      series: { frame: string }[];
+    };
+    for (const series of document.series) series.frame = 'absolute';
+    return SeriesPayloadSchema.parse(document);
+  }
+
+  function renderUnderHostZone(zone: string) {
+    const host = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      const rendering = renderArtifact(absoluteFixture(), 'Titer', options);
+      const axis = artifactChartOption(rendering.charts[0], options).xAxis as {
+        axisLabel: { formatter: (value: number) => string };
+      };
+      return {
+        table: rendering.tables[0].rows.map((row) => row.cells.map((cell) => cell.text)),
+        axis: [0, 1, 2].map((hours) => axis.axisLabel.formatter(hours)),
+      };
+    } finally {
+      process.env.TZ = host;
+    }
+  }
+
+  it('renders the same table and axis text whatever zone the host is in', () => {
+    const utc = renderUnderHostZone('UTC');
+    const tokyo = renderUnderHostZone('Asia/Tokyo');
+    expect(tokyo).toEqual(utc);
+  });
+
+  it('renders every timestamp and clock label in the declared zone', () => {
+    const { table, axis } = renderUnderHostZone('Asia/Tokyo');
+    expect(table[0][2]).toBe('Jan 1, 2026, 00:00:00 UTC');
+    expect(table[1][2]).toBe('Jan 1, 2026, 01:00:00 UTC');
+    expect(axis).toEqual(['Jan 1, 12:00 AM', 'Jan 1, 01:00 AM', 'Jan 1, 02:00 AM']);
   });
 });

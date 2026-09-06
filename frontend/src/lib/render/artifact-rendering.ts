@@ -19,9 +19,17 @@ export interface RenderOptions {
   height: number;
   theme: ChartTheme;
   locale: string;
-  /** The renderer profile the payload was captured under, e.g. `interactive-v1`. */
+  /** IANA zone every timestamp and clock axis label is rendered in. */
+  timeZone: string;
+  /** The renderer profile this rendering is produced for, e.g. `interactive-v1`. */
   profile: string;
 }
+
+/** The zone saved evidence is rendered in unless a caller names another. */
+export const DEFAULT_RENDER_TIME_ZONE = 'UTC';
+
+/** What a view declares; the theme is read from the running document, never from a payload. */
+export type EvidenceRenderOptions = Omit<RenderOptions, 'theme'>;
 
 /** A status the reader must be able to act on with the colour channel removed. */
 export interface RenderStatus {

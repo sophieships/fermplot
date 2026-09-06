@@ -14,9 +14,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import type {
   ArtifactRendering,
+  EvidenceRenderOptions,
   RenderNotice,
   RenderStatus,
   RenderTable,
@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils';
 // ECharts is the largest module on this route and only the timeseries kind draws one.
 const ArtifactChartCanvas = dynamic(() => import('./artifact-chart-canvas'), {
   ssr: false,
-  loading: () => <Skeleton style={{ height: PANEL_CHART_HEIGHT_PX }} className="w-full" />,
+  loading: () => <Skeleton className="h-44 w-full" />,
 });
 
 const TONE_CLASS: Record<RenderStatus['tone'], string> = {
@@ -180,14 +180,10 @@ function NarrativeBlockView({ block }: { block: NarrativeBlock }) {
 
 export function ArtifactEvidence({
   rendering,
-  chartWidth,
-  locale,
-  profile,
+  render,
 }: {
   rendering: ArtifactRendering;
-  chartWidth: number;
-  locale: string;
-  profile: string;
+  render: EvidenceRenderOptions;
 }) {
   return (
     <div className="space-y-6">
@@ -213,12 +209,7 @@ export function ArtifactEvidence({
               {chart.qualityFilter.join(', ')}
             </span>
           </header>
-          <ArtifactChartCanvas
-            chart={chart}
-            width={chartWidth}
-            locale={locale}
-            profile={profile}
-          />
+          <ArtifactChartCanvas chart={chart} render={render} />
           <EvidenceTable table={rendering.tables[index]} />
         </section>
       ))}

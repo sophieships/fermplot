@@ -17,9 +17,14 @@ import { Input } from '@/components/ui/input';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { isAPIError } from '@/lib/api/errors';
+import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { useChartTheme } from '@/lib/chart-theme';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
-import type { ArtifactRendering } from '@/lib/render/artifact-rendering';
+import {
+  type ArtifactRendering,
+  DEFAULT_RENDER_TIME_ZONE,
+  type EvidenceRenderOptions,
+} from '@/lib/render/artifact-rendering';
 import {
   type ArtifactKindName,
   type ArtifactPreviewRead,
@@ -36,7 +41,13 @@ import { KIND_DESCRIPTIONS, KIND_LABELS } from '../lib/artifact-display';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
 import { KpiFields, MarkdownFields, ResponseTableFields, TimeseriesFields } from './artifact-form-fields';
 
-const PREVIEW_WIDTH = 640;
+const PREVIEW_RENDER: EvidenceRenderOptions = {
+  width: 640,
+  height: PANEL_CHART_HEIGHT_PX,
+  locale: 'en-US',
+  timeZone: DEFAULT_RENDER_TIME_ZONE,
+  profile: RENDERER_PROFILE,
+};
 
 export function ArtifactFormBody({
   draft,
@@ -93,13 +104,7 @@ export function ArtifactEditor({
       const result = renderStoredPayload(
         read.payload,
         draft.title.trim(),
-        {
-          width: PREVIEW_WIDTH,
-          height: 320,
-          theme,
-          locale: 'en-US',
-          profile: RENDERER_PROFILE,
-        },
+        { ...PREVIEW_RENDER, theme },
         read.renderer_profile
       );
       setPreview({
@@ -241,12 +246,7 @@ export function ArtifactEditor({
             version or materialization exists yet.
           </p>
           {preview.rendering ? (
-            <ArtifactEvidence
-              rendering={preview.rendering}
-              chartWidth={PREVIEW_WIDTH}
-              locale="en-US"
-              profile={RENDERER_PROFILE}
-            />
+            <ArtifactEvidence rendering={preview.rendering} render={PREVIEW_RENDER} />
           ) : (
             <Alert variant="error">
               <AlertDescription>{preview.reason}</AlertDescription>

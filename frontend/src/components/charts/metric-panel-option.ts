@@ -111,6 +111,8 @@ export interface MetricPanelInput {
   xMode: RunTimeAxisMode;
   /** Epoch ms of elapsed hour 0; null falls back to hour labels in either mode. */
   clockOriginMs: number | null;
+  /** Clock axis labels are formatted in this locale and zone; omitted, the viewer's own. */
+  clock?: ClockZone;
   /** Ignored when `series` is given. */
   slot?: number;
   theme: ChartTheme;
@@ -138,22 +140,47 @@ export function panelSlotColor(slot: number, theme: ChartTheme): string {
   return theme.series[slot % theme.series.length];
 }
 
-export function clockLabel(hours: number, clockOriginMs: number): string {
-  const at = new Date(clockOriginMs + hours * 3_600_000);
-  return at.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+/** Locale and IANA zone a clock axis is labelled in. */
+export interface ClockZone {
+  locale: string;
+  timeZone: string;
+}
+
+const CLOCK_FORMAT_FIELDS = {
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+} as const;
+
+// Constructing an Intl.DateTimeFormat costs more than formatting with one, and the axis
+// formatter runs per label on every redraw.
+const clockFormats = new Map<string, Intl.DateTimeFormat>();
+
+function clockFormat(clock: ClockZone | undefined): Intl.DateTimeFormat {
+  const key = clock ? `${clock.locale}|${clock.timeZone}` : '';
+  const known = clockFormats.get(key);
+  if (known) return known;
+  const format = clock
+    ? new Intl.DateTimeFormat(clock.locale, { ...CLOCK_FORMAT_FIELDS, timeZone: clock.timeZone })
+    : new Intl.DateTimeFormat(undefined, CLOCK_FORMAT_FIELDS);
+  clockFormats.set(key, format);
+  return format;
+}
+
+/** An omitted `clock` labels in the viewer's own locale and zone, which is what a panel on
+ *  screen means; saved evidence passes its own so it reads the same on every desk. */
+export function clockLabel(hours: number, clockOriginMs: number, clock?: ClockZone): string {
+  return clockFormat(clock).format(new Date(clockOriginMs + hours * 3_600_000));
 }
 
 export function panelXAxisLabel(
   hours: number,
   xMode: RunTimeAxisMode,
-  clockOriginMs: number | null
+  clockOriginMs: number | null,
+  clock?: ClockZone
 ): string {
-  if (xMode === 'clock' && clockOriginMs !== null) return clockLabel(hours, clockOriginMs);
+  if (xMode === 'clock' && clockOriginMs !== null) return clockLabel(hours, clockOriginMs, clock);
   return String(Math.round(hours));
 }
 
@@ -337,7 +364,8 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
         // With a hard `max` ECharts labels the domain end as well as the last round tick,
         // and at 313px they collide (`60 64`).
         showMaxLabel: false,
-        formatter: (value: number) => panelXAxisLabel(value, input.xMode, input.clockOriginMs),
+        formatter: (value: number) =>
+          panelXAxisLabel(value, input.xMode, input.clockOriginMs, input.clock),
       },
       // On the axis, not under `tooltip`: ECharts only collects a tooltip-configured
       // pointer while that tooltip shows content, and this one shows none.
@@ -354,7 +382,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
           fontSize: PANEL_LABEL_SIZE_PX,
           padding: [2, 4],
           formatter: ({ value }: { value: string | number | Date }) =>
-            `${panelXAxisLabel(Number(value), input.xMode, input.clockOriginMs)}${
+            `${panelXAxisLabel(Number(value), input.xMode, input.clockOriginMs, input.clock)}${
               input.xMode === 'relative' ? ' h' : ''
             }`,
         },

@@ -34,6 +34,7 @@ export function artifactChartOption(
     plotWidthPx: Math.max(options.width, PANEL_WIDTH),
     xMode: chart.xMode,
     clockOriginMs: chart.clockOriginMs,
+    clock: { locale: options.locale, timeZone: options.timeZone },
     theme: options.theme,
   };
   return buildMetricPanelOption(input);
