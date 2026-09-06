@@ -652,3 +652,25 @@ def test_the_watchdog_leaves_a_preview_its_own_supervisor_still_owns(previewable
     with Session(engine) as db:
         held = db.scalars(select(ScientificPreviewAttempt)).one()
         assert held.released_at is None and held.finished_at is None
+
+
+@pytest.mark.integration
+def test_a_watchdog_pass_expires_stale_admissions_and_keeps_occupied_ones(previewable):  # noqa: F811
+    """Nothing else sweeps admissions, so without this pass they accumulate for ever."""
+    from app.workers.process_identity import HostIdentity
+    from app.workers.response_watchdog import ResponseWatchdog
+
+    engine = previewable.engine
+    _admit(previewable, 2)
+    with Session(engine) as db:
+        _claim_with_backend(db, limit=1)
+        _age_admissions(db)
+        db.commit()
+    assert _rows(engine, ScientificPreviewAttempt) == 2
+    assert _rows(engine, ScientificPreparationAdmission) == 2
+    ResponseWatchdog(engine, host=HostIdentity(uuid4(), 4026531836, uuid4())).run_once()
+    assert _rows(engine, ScientificPreviewAttempt) == 1
+    assert _rows(engine, ScientificPreparationAdmission) == 1
+    with Session(engine) as db:
+        held = db.scalars(select(ScientificPreviewAttempt)).one()
+        assert held.backend_pid is not None and held.released_at is None

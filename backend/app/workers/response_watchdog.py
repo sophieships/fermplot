@@ -19,6 +19,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJobAttempt, ScientificPreviewAttempt
+from app.services.scientific_admission import expire_preparations
 from app.workers.preview_control import finalize_preview, stop_preview_backend
 from app.workers.process_identity import ChildHandle, HostIdentity
 from app.workers.response_control import (
@@ -43,7 +44,25 @@ class ResponseWatchdog:
 
     def run_once(self) -> int:
         """Recover local refused, expired or unreleased work and end overdue backends."""
-        return self._recover_attempts() + self._recover_previews()
+        recovered = self._recover_attempts() + self._recover_previews()
+        self._expire_preparations()
+        return recovered
+
+    def _expire_preparations(self) -> None:
+        """Drop long-expired admissions nothing occupies, in their own short transaction.
+
+        Nothing else sweeps them, so without this pass admission rows and the previews no
+        consumer ever claimed accumulate for the life of the deployment.
+        """
+        try:
+            with Session(self._engine) as db:
+                bound_control_session(db)
+                removed = expire_preparations(db)
+                db.commit()
+            if removed:
+                logger.info("Expired %s preparation admissions", removed)
+        except DBAPIError:
+            logger.exception("Preparation expiry failed; retrying on the next pass")
 
     def _recover_attempts(self) -> int:
         now = datetime.now(timezone.utc)
