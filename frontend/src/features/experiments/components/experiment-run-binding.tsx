@@ -99,6 +99,7 @@ export function ExperimentRunBinding({
     }
   }
   async function save() {
+    if (readOnlyReason) return;
     const prepared = prepareBindings(drafts);
     if (!prepared.ok) {
       command.localErrors(prepared.errors);
@@ -325,9 +326,7 @@ export function ExperimentRunBinding({
             </Button>
             <Button
               type="submit"
-              disabled={
-                command.busy || command.conflict || (Boolean(readOnlyReason) && !command.pending)
-              }
+              disabled={command.busy || command.conflict || Boolean(readOnlyReason)}
             >
               {command.busy
                 ? 'Assigning…'

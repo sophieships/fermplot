@@ -56,9 +56,18 @@ export function RunOverlayChart({
       ...assays.series.map((entry) => entry.metricCode),
     ]),
   ];
-  const metricNames = new Map(variables.map((variable) => [variable.series_id, metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null)]));
+  const metricNames = new Map(
+    variables.map((variable) => [
+      variable.series_id,
+      metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null),
+    ])
+  );
   for (const result of assayResults) {
-    if (result.descriptor) metricNames.set(`assay:${descriptorIdentity(result.descriptor)}`, metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol));
+    if (result.descriptor)
+      metricNames.set(
+        `assay:${descriptorIdentity(result.descriptor)}`,
+        metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol)
+      );
   }
   const panels = buildRunMetricPanels({ ...data, variables: [...variables] }, codes, assays, 1000);
   const groups = runPanelGroups(panels);
@@ -132,7 +141,9 @@ export function RunOverlayChart({
                   />
                   {[...new Set(axis.map((panel) => metricNames.get(panel.code)))].join(', ')} ·{' '}
                   {new Set(axis.map((panel) => panel.descriptor.acquisition.id)).size}{' '}
-                  {new Set(axis.map((panel) => panel.descriptor.acquisition.id)).size === 1 ? 'acquisition' : 'acquisitions'}
+                  {new Set(axis.map((panel) => panel.descriptor.acquisition.id)).size === 1
+                    ? 'acquisition'
+                    : 'acquisitions'}
                   {axis[0].unit ? ` · ${formatUnitSymbol(axis[0].unit)}` : ''} ·{' '}
                   {index === 0 ? 'left' : 'right'}
                 </span>

@@ -1,5 +1,7 @@
 'use client';
 
+import { useRef } from 'react';
+import { isAPIError } from '@/lib/api/errors';
 import { useQuery } from '@tanstack/react-query';
 import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
 import type { PlanningOperation } from '@/lib/validation/capabilities.schema';
@@ -19,15 +21,34 @@ export function useSessionCapabilities() {
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
   });
-  const data = enabled && !query.error && query.data?.workspace_id === workspaceId && !query.data.context_required
-    ? query.data : undefined;
-  function can(operation: PlanningOperation): boolean {
-    const planning = data?.capabilities.planning;
+  const revokedThrough = useRef(0);
+  if (isAPIError(query.error) && [401, 403, 404].includes(query.error.status)) {
+    revokedThrough.current = Math.max(revokedThrough.current, query.dataUpdatedAt);
+  }
+  const retainedData =
+    enabled &&
+    query.dataUpdatedAt > revokedThrough.current &&
+    query.data?.workspace_id === workspaceId &&
+    !query.data.context_required
+      ? query.data
+      : undefined;
+  const data = !query.error ? retainedData : undefined;
+  function permits(source: typeof data, operation: PlanningOperation): boolean {
+    const planning = source?.capabilities.planning;
     const read = operation === 'experiments.read' || operation === 'experiments.export';
-    return Boolean(planning && (read || planning.enabled) && planning.operations.includes(operation));
+    return Boolean(
+      planning && (read || planning.enabled) && planning.operations.includes(operation)
+    );
+  }
+  function can(operation: PlanningOperation): boolean {
+    return permits(data, operation);
+  }
+  function retains(operation: PlanningOperation): boolean {
+    return permits(retainedData, operation);
   }
   return {
     can,
+    retains,
     data,
     isLoading: enabled && query.isPending,
     error: query.error,

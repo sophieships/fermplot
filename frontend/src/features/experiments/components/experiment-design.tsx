@@ -23,7 +23,8 @@ function DesignContent({
 }) {
   const { principal } = useCurrentUser();
   const [tab, setTab] = useState('factors');
-  const readOnlyReason = designReadOnlyReason(experiment.status, principal?.active_workspace?.role) ?? capabilityReason;
+  const readOnlyReason =
+    designReadOnlyReason(experiment.status, principal?.active_workspace?.role) ?? capabilityReason;
   return (
     <section aria-label="Study design" className="min-w-0 space-y-4">
       <div>
@@ -85,7 +86,7 @@ export function ExperimentDesign({
   const canBind = capabilities.can('experiments.bind');
   return (
     <DesignContent
-      key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}:${canEdit}:${canBind}`}
+      key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}:${capabilities.retains('experiments.design.write')}:${capabilities.retains('experiments.bind')}`}
       capabilityReason={canEdit ? null : capabilities.writeUnavailableReason}
       experiment={experiment}
       active={active}

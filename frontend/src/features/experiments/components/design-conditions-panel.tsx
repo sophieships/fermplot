@@ -323,6 +323,7 @@ export function DesignConditionsPanel({
     );
   }
   async function save() {
+    if (readOnly) return;
     if (!drafts || !unitId) return;
     const prepared = prepareConditions(unitId, kind, drafts);
     if (!prepared.ok) {
@@ -616,7 +617,7 @@ export function DesignConditionsPanel({
                   <DesignSaveActions
                     busy={command.busy}
                     pending={Boolean(command.pending)}
-                    conflict={command.conflict || (Boolean(readOnly) && !command.pending)}
+                    conflict={command.conflict || Boolean(readOnly)}
                     onCancel={() => {
                       command.close();
                       setEditing(false);

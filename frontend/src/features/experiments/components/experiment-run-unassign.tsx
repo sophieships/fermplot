@@ -64,6 +64,7 @@ export function ExperimentRunUnassign({
     if (!command.pending) onClose();
   }
   async function save() {
+    if (readOnlyReason) return;
     const parsed = ExecutionUnassignSchema.safeParse({ reason });
     if (!parsed.success) {
       command.localErrors(parsed.error.issues.map((issue) => issue.message));
@@ -142,9 +143,7 @@ export function ExperimentRunUnassign({
               </Button>
               <Button
                 type="submit"
-                disabled={
-                  command.busy || command.conflict || (Boolean(readOnlyReason) && !command.pending)
-                }
+                disabled={command.busy || command.conflict || Boolean(readOnlyReason)}
               >
                 {command.busy
                   ? 'Unassigning…'

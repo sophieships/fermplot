@@ -10,11 +10,16 @@ import { ExperimentAuthoring } from '../components/experiment-authoring';
 const auth = vi.hoisted(() => ({
   role: 'scientist',
   capability: true,
+  unavailable: false,
   scopeKey: 'person:workspace',
 }));
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({ can: () => auth.capability, writeUnavailableReason: 'Planning changes are unavailable in this workspace.' }),
+  useSessionCapabilities: () => ({
+    can: () => auth.capability && !auth.unavailable,
+    retains: () => auth.capability,
+    writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
+  }),
 }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -75,6 +80,7 @@ beforeEach(() => {
   for (const method of Object.values(experimentsAPI)) vi.mocked(method).mockReset();
   auth.role = 'scientist';
   auth.capability = true;
+  auth.unavailable = false;
   auth.scopeKey = 'person:workspace';
   vi.mocked(experimentsAPI.get).mockResolvedValue(experiment);
   vi.mocked(experimentsAPI.create).mockResolvedValue(receipt);
@@ -210,4 +216,18 @@ it('discards an open metadata draft when the capability is withdrawn', async () 
   await user.click(screen.getByRole('button', { name: 'New experiment' }));
   expect(screen.getByLabelText(/Name/)).toHaveValue('');
   expect(experimentsAPI.create).not.toHaveBeenCalled();
+});
+
+it('preserves an open draft during unavailable verification and blocks saves until recovery', async () => {
+  const view = renderWithProviders(<ExperimentAuthoring />);
+  await fillCreate();
+  auth.unavailable = true;
+  view.rerender(<ExperimentAuthoring />);
+  expect(screen.getByLabelText(/Name/)).toHaveValue('Feed study');
+  expect(screen.getByRole('button', { name: 'Create planned experiment' })).toBeDisabled();
+  expect(experimentsAPI.create).not.toHaveBeenCalled();
+  auth.unavailable = false;
+  view.rerender(<ExperimentAuthoring />);
+  expect(screen.getByLabelText(/Name/)).toHaveValue('Feed study');
+  expect(screen.getByRole('button', { name: 'Create planned experiment' })).toBeEnabled();
 });

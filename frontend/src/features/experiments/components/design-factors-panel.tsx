@@ -165,6 +165,7 @@ export function DesignFactorsPanel({
     );
   }
   async function save() {
+    if (readOnlyReason) return;
     if (!drafts) return;
     const prepared = prepareFactors(drafts);
     if (!prepared.ok) {
@@ -477,7 +478,7 @@ export function DesignFactorsPanel({
               <DesignSaveActions
                 busy={command.busy}
                 pending={Boolean(command.pending)}
-                conflict={command.conflict || (Boolean(readOnlyReason) && !command.pending)}
+                conflict={command.conflict || Boolean(readOnlyReason)}
                 onCancel={close}
               />
             </form>

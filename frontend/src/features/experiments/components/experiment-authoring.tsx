@@ -89,11 +89,13 @@ function MetadataForm({
   onClose,
   onDismiss,
   recovery,
+  writeUnavailableReason,
 }: {
   experiment?: ExperimentDetail;
   onClose: () => void;
   onDismiss: () => void;
   recovery: RefObject<EditorRecovery | null>;
+  writeUnavailableReason: string | null;
 }) {
   const { scopeKey } = useCurrentUser();
   const router = useRouter();
@@ -141,6 +143,7 @@ function MetadataForm({
     setError(null);
   }
   async function save() {
+    if (writeUnavailableReason) return;
     let command = pending;
     if (!command) {
       const submitted: Partial<Draft> = { ...draft };
@@ -272,6 +275,11 @@ function MetadataForm({
         void save();
       }}
     >
+      {writeUnavailableReason && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {writeUnavailableReason}
+        </p>
+      )}
       <fieldset disabled={busy || Boolean(pending)} className="space-y-4 disabled:opacity-70">
         <div className="space-y-1.5">
           <Label htmlFor="experiment-name">
@@ -426,7 +434,7 @@ function MetadataForm({
         <Button type="button" variant="outline" onClick={onDismiss}>
           {pending ? 'Close and recover later' : 'Cancel'}
         </Button>
-        <Button type="submit" disabled={busy || stale}>
+        <Button type="submit" disabled={busy || stale || Boolean(writeUnavailableReason)}>
           {busy
             ? 'Saving…'
             : pending
@@ -440,7 +448,13 @@ function MetadataForm({
   );
 }
 
-function AuthoringSession({ experiment }: { experiment?: ExperimentDetail }) {
+function AuthoringSession({
+  experiment,
+  writeUnavailableReason,
+}: {
+  experiment?: ExperimentDetail;
+  writeUnavailableReason: string | null;
+}) {
   const { principal, scopeKey, isSwitching } = useCurrentUser();
   const [open, setOpen] = useState(false);
   const recovery = useRef<EditorRecovery | null>(null);
@@ -467,7 +481,11 @@ function AuthoringSession({ experiment }: { experiment?: ExperimentDetail }) {
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : dismiss())}>
       <DialogTrigger asChild>
-        <Button size="sm" variant={experiment ? 'outline' : 'default'}>
+        <Button
+          size="sm"
+          disabled={Boolean(writeUnavailableReason)}
+          variant={experiment ? 'outline' : 'default'}
+        >
           {recovery.current?.pending
             ? 'Recover saved request'
             : experiment
@@ -492,6 +510,7 @@ function AuthoringSession({ experiment }: { experiment?: ExperimentDetail }) {
             key={scopeKey}
             experiment={experiment}
             recovery={recovery}
+            writeUnavailableReason={writeUnavailableReason}
             onClose={finish}
             onDismiss={dismiss}
           />
@@ -504,13 +523,15 @@ function AuthoringSession({ experiment }: { experiment?: ExperimentDetail }) {
 export function ExperimentAuthoring({ experiment }: { experiment?: ExperimentDetail }) {
   const { scopeKey, principal, isSwitching } = useCurrentUser();
   const capabilities = useSessionCapabilities();
-  const allowed = capabilities.can(experiment ? 'experiments.update' : 'experiments.create');
+  const operation = experiment ? 'experiments.update' : 'experiments.create';
+  const allowed = capabilities.can(operation);
   if (isSwitching) return null;
-  if (!allowed) return null;
+  if (!capabilities.retains(operation)) return null;
   return (
     <AuthoringSession
       key={`${scopeKey}:${principal?.active_workspace?.role}`}
       experiment={experiment}
+      writeUnavailableReason={allowed ? null : capabilities.writeUnavailableReason}
     />
   );
 }

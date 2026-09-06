@@ -31,7 +31,11 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({ can: () => true, writeUnavailableReason: 'Planning changes are unavailable in this workspace.' }),
+  useSessionCapabilities: () => ({
+    can: () => true,
+    retains: () => true,
+    writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
+  }),
 }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: auth.principal }),
