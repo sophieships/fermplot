@@ -524,8 +524,8 @@ def finalize_attempt(
 ) -> str | None:
     """Close one attempt and, when its containment is proven, release its slot.
 
-    A non-published terminal code fails the request when no attempt remains, and returns
-    it to ``queued`` for a transient failure that still has attempts left. The shared
+    The terminal code fails the request when no attempt remains, and returns it to
+    ``queued`` for a transient failure that still has attempts left. The shared
     preparation slot is given back with the attempt, never before its containment is
     proven. Returns the request state the row now carries, or None when a stale owner
     matched nothing.
@@ -560,10 +560,10 @@ def finalize_attempt(
         .where(ArtifactMaterializationRequest.id == request_id)
         .with_for_update()
     ).scalar_one()
+    # A published attempt finished its request inside the publication transaction, so
+    # only an unpublished outcome reaches an unfinished request here.
     if request.finished_at is None:
-        if code == PUBLISHED:
-            request.state = "succeeded"
-        elif request.cancel_requested_at is not None:
+        if request.cancel_requested_at is not None:
             request.state = "cancelled"
             request.finished_at = moment
             request.control_revision += 1
