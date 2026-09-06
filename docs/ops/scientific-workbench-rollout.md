@@ -1,54 +1,83 @@
 # Scientific workbench release rehearsal — R2
 
-This is the deployment and rehearsal plan for the R2 scientific workbench release on
-top of the already-merged canonical-unit release. It states what the release changes,
-the order an operator runs it in, what has been measured, and what has not. It is a
-plan, not a certification: the release cannot be certified until the open items in the
-final section are closed.
+This is the deployment and rehearsal plan for the R2 scientific workbench release. It
+states what the release changes, the order an operator runs it in, what has been
+measured, and what has not. It is a plan, not a certification: the release cannot be
+certified until the open items in the final section are closed.
 
 Structure and procedure follow [the canonical-unit release
 rehearsal](scientific-data-rollout-20260905.md); its drained-window procedure is
 reused rather than restated, and only the differences are described here.
 
+**Reconciled 2026-09-06.** Earlier versions of this plan assumed the canonical-unit
+release had already been deployed to beta, so that beta stood at schema
+`sample_imports_20260905_01` with the reviewed canonical plan applied and the data
+volume grown to 80 GB. None of that happened. Beta was read on 2026-09-06 (21:47 and
+21:56 UTC) and is still at the frozen baseline: schema `pre_user_20260827_01`
+(revision 0001), images published from `7b170d3`, data volume 20 GB with 4.8 GB free,
+database 13.97 GB. The canonical-unit release was never deployed, and beta is 27
+revisions behind the candidate head. The move from that state to the M1 candidate,
+with its two candidate strategies and rollback, is planned separately in
+[M1 replacement deployment](m1-replacement-deployment.md); this document keeps the
+release content, the topology change and the capacity bounds.
+
 ## Preconditions
 
-The already-merged canonical-unit release is `origin/main` at `dbb769b7`, whose schema
-head is `sample_imports_20260905_01`
-(`backend/alembic/versions/0015_stable_sample_imports.py`). This plan assumes beta is
-deployed at that head with the reviewed canonical plan
-(`docs/ops/canonical-unit-plan-20260905.json`) already applied. Confirm it before
-anything else:
+Beta runs the frozen baseline. Confirm it before anything else:
 
 ```bash
 ssh fermPlot_11.29.23 'docker exec fermplot-db psql -U fermplot -d fermplot -Atc "select version_num from alembic_version"'
+# pre_user_20260827_01
 ```
 
-If the answer is anything below `sample_imports_20260905_01`, run
-[the canonical-unit procedure](scientific-data-rollout-20260905.md) to completion
-first. This plan does not repeat it and does not cover a combined window.
+Because the canonical-unit release (revisions 0002 through 0015 plus the reviewed
+canonical plan in `docs/ops/canonical-unit-plan-20260905.json`) was never applied, a
+deployment of this release from the present beta state is a combined window: it either
+runs the whole chain 0002 through 0028 in place, or it replaces the database. Neither
+path is a small step on top of the canonical-unit procedure. Read
+[M1 replacement deployment](m1-replacement-deployment.md) for the choice, the
+measurements and the rollback; the canonical-unit procedure's one-off command shapes,
+timeouts and rehearsal evidence still apply to the in-place path.
 
-Step 2 of that procedure required growing beta's 20 GB gp3 volume to 80 GB. Verify the
-volume size, filesystem free space and the mounted device again here; this release adds
-retained scientific input files to the same volume as the database, and the retained
-storage floor has to be chosen with the database's own peak in mind
+The data volume is 20 GB, not 80 GB. Step 2 of the canonical-unit procedure required
+growing it to 80 GB before the window; that has not been done, and 4.8 GB free does not
+cover the whole-table rewrite in `0017` (arithmetic in the replacement plan). Verify
+the volume size, filesystem free space and the mounted device before the window; this
+release adds retained scientific input files to the same volume as the database, and
+the retained storage floor has to be chosen with the database's own peak in mind
 ([retained storage](retained-storage.md), "Measure").
 
 ## Versions this release pins
 
 | Item | Value |
 | --- | --- |
-| Candidate source | `b7e351ca` (`refactor(experiments): drop the dead response capability field`) |
-| Deployed source before the window | `dbb769b7` (`origin/main`) |
-| Schema head before | `sample_imports_20260905_01` |
-| Schema head after | `job_failure_detail_20260906_01` |
+| Candidate source | `d7894c77` (`fix(models): store SQL NULL for absent JSONB payloads`), branch `feat/scientific-workbench`, draft PR #734 |
+| Deployed source before the window | `7b170d3a` (merge of PR #600); the running images are the `:latest` tags published from it |
+| Schema head before | `pre_user_20260827_01` (0001, the frozen baseline) |
+| Schema head after | `job_failure_detail_20260906_01` (0028) |
 | Images | `ghcr.io/sophieships/fermplot-backend` and `-frontend`, pinned `sha-<short>` tags from `make publish-images` |
 | Catalogue | the reviewed pilot plan registered and activated in the window; digest recorded at registration |
 
-The gap between the deployed head and the candidate head is thirteen revisions, read
-from `backend/alembic/versions/`:
+The gap between the deployed head and the candidate head is 27 revisions, read from
+`backend/alembic/versions/`. The first fourteen are the canonical-unit release that was
+never deployed; the last thirteen are this release.
 
 ```
-sample_imports_20260905_01        (0015, deployed)
+pre_user_20260827_01              (0001, deployed)
+  run_data_revision_20260829_01   (0002)
+  ingestion_job_leases_20260829_01(0003)
+  ingestion_lineage_20260829_01   (0004)
+  lineage_triggers_20260830_01    (0005)
+  no_inf_measurements_20260830_01 (0006)
+  source_kind_20260830_01         (0007)
+  source_interp_20260830_01       (0008)
+  unit_ratios_20260903_01         (0009)
+  curation_ident_20260903_01      (0010)
+  run_origin_20260903_01          (0011)  whole-table update; 20,430 s in the Mac rehearsal
+  dup_ts_index_20260904_01        (0012)
+  unit_resolution_20260904_01     (0013)
+  lease_token_20260904_01         (0014)
+  sample_imports_20260905_01      (0015)  canonical-unit release head
   study_planning_20260905_01      (0016)
   acquisition_identity_20260905_01(0017)
   experiment_binding_20260905_01  (0018)
@@ -64,14 +93,17 @@ sample_imports_20260905_01        (0015, deployed)
   job_failure_detail_20260906_01  (0028, head)
 ```
 
-`0017_acquisition_identity.py` is the one to plan the window around. It rewrites every
-row of `measurements_raw`, `measurements_normalized` and `measurements` — 6,247,992
+`0017_acquisition_identity.py` is the one to plan the window around. It updates every
+row of `measurements_raw`, `measurements_normalized` and `measurements` (6,247,992
 rows in each on the 2026-09-05 beta backup, per the data checks in the canonical-unit
-rehearsal — and builds a JSONB `observation_origin` value on the curated table while
-doing it. No rehearsal of this revision against a restored beta backup exists. The
-comparable single revision in the previous release (run origin) logged 20,430 seconds
-on a 32 GiB Mac. Treat the duration of this window as unmeasured until it has been
-rehearsed; see the open items.
+rehearsal; PostgreSQL's planner estimates on beta on 2026-09-06 were 5,995,533,
+6,171,697 and 6,247,992) and the 126,248-row `assay_results` table, and builds a JSONB
+`observation_origin` value on the curated and assay tables while doing it. No
+rehearsal of this revision against a restored beta backup exists. The comparable
+single revision in the canonical-unit release (run origin, `0011`) logged 20,430
+seconds on a 32 GiB Mac, and that revision is also still ahead of beta. Treat the
+duration of this window as unmeasured until it has been rehearsed; see the open items
+and the disk arithmetic in [M1 replacement deployment](m1-replacement-deployment.md).
 
 ## Compose topology change
 
@@ -163,9 +195,14 @@ Then, in order:
    entrypoint so the migration cannot also start the API, exactly as the canonical-unit
    procedure's "One-off production commands" section shows. Verify
    `statement_timeout` and `lock_timeout` on the owner connection before starting.
-   Run `alembic upgrade acquisition_identity_20260905_01` first and let it commit; the
-   whole-table rewrite is the expensive part and isolating it keeps the rest of the
-   chain out of the same transaction. Then `alembic upgrade head`. Record wall time,
+   From the present beta state (`0001`) the chain has more than two stages: the
+   canonical-unit stages (`lease_token_20260904_01`, then
+   `sample_imports_20260905_01`, then the reviewed canonical plan) come first and are
+   stated in [M1 replacement deployment](m1-replacement-deployment.md), strategy A.
+   For the R2 portion, run `alembic upgrade acquisition_identity_20260905_01` as its
+   own invocation and let it commit; the whole-table rewrite is the expensive part and
+   isolating it keeps the rest of the chain out of the same transaction. Then
+   `alembic upgrade head`. Record wall time,
    free space, database and WAL size across both. Finish with `alembic current` — the
    stamp must read `job_failure_detail_20260906_01` — and `alembic check`. Never stamp
    or hand-edit migration history.
@@ -292,10 +329,13 @@ The address-space caps are enforced by the child on itself with `RLIMIT_AS` befo
 reports its identity, so they cover scripted work too. A child that exceeds its cap
 fails closed. Raise either cap only with evidence of what needed the memory.
 
-Beta is a t4g.medium with 4 GiB of RAM. Two job children at 512 MiB, a preview child at
-1 GiB, the API, the ingestion worker and PostgreSQL do not obviously fit that budget
-together, and no measurement of the combined resident set on beta exists. The
-concurrency limit, not the address-space cap, is what has to be sized for that host.
+Beta is a t4g.medium with 3.7 GiB of usable RAM (`free -m` total 3,831 MiB on
+2026-09-06) and no swap. Two job children at 512 MiB, a preview child at 1 GiB, the
+API, the ingestion worker and PostgreSQL do not obviously fit that budget together, and
+no measurement of the combined resident set exists. The concurrency limit, not the
+address-space cap, is what has to be sized for that host. The resident-set figure is to
+be read with `docker stats` on the the runner host prototype and recorded before the
+window ([M1 replacement deployment](m1-replacement-deployment.md), "Memory").
 
 ## Restore evidence, and what it does not prove
 
@@ -323,11 +363,13 @@ release's head, so the rehearsal did not cover 0025 through 0028 either.
 
 ## Open before this release can be certified
 
-1. **The `responses` capability is registered but off by default.** Since `c686c199`,
-   `IMPLEMENTED_CAPABILITIES` in `backend/app/core/capabilities.py` admits `responses`,
-   so a deployment can enable it with `FEATURE_RESPONSES_ENABLED=true`. Leave the flag
-   unset on beta until the scientist review below is recorded; enabling it is the
-   activation decision, not a configuration default.
+1. **The `responses` capability is registered but off by default.** Since `c686c199`
+   (`feat(responses): register the responses capability`), `IMPLEMENTED_CAPABILITIES`
+   in `backend/app/core/capabilities.py` is `{"planning", "responses"}`, so a
+   deployment can enable it with `FEATURE_RESPONSES_ENABLED=true`. Leave the flag unset
+   on beta until the scientist review below is recorded; enabling it is the activation
+   decision, not a configuration default. This item is closed as a build question and
+   open as a decision.
 
 2. **Scientist review of methods and catalogue.** No reviewed production pilot plan
    exists. The only registered plan on record is the acceptance stack's, whose reviewer
@@ -335,15 +377,28 @@ release's head, so the rehearsal did not cover 0025 through 0028 either.
    `docs/contracts/scientific-specifications.md` also still records preliminary
    scientist review as pending.
 
-3. **Pilot walkthrough.** The acceptance stack verified every R2 route over HTTP and
-   through the frontend proxy, but no in-browser click-through, screenshot or visual
-   confirmation of the responses UI was captured, and no scientist has walked the flow.
+3. **Browser evidence on the exact commit.** The acceptance stack verified every R2
+   route over HTTP and through the frontend proxy (transcripts for image
+   `acceptance-b7e351ca`). A browser walkthrough of the core flows was done on the
+   local stack at `05789d62` with API transcripts, but only one screenshot (the jobs
+   list) was saved, and `05789d62` is not the M1 candidate. Browser acceptance with
+   saved screenshots on the exact candidate commit is therefore still open, and no
+   scientist has walked the flow.
 
-4. **P20b durable server restore.** Not started.
+4. **Durable server restore (the P20b lane).** Not started.
 
-5. **Measured envelope.** There is no rehearsal of `0016` through `0028` against a
+5. **Measured envelope.** There is no rehearsal of `0002` through `0028` against a
    restored beta backup, so the window has no duration, lock, WAL or free-space
-   evidence — and `0017` rewrites three 6.2 M-row tables. There is also no measured
-   resident-set figure for the six-container topology on a 4 GiB t4g.medium. Both are
-   prerequisites for choosing the maintenance window and the retained-storage floor,
-   and neither can be inferred from the canonical-unit rehearsal.
+   evidence for the chain beta actually needs. The canonical-unit rehearsal covers
+   `0002` through `0015` on a 32 GiB Mac (28,389 s for `0002`–`0014`), not on beta,
+   and `0017` rewrites three 6.2 M-row tables that the rehearsal never reached. There
+   is also no measured resident-set figure for the six-container topology on a 3.7 GiB
+   t4g.medium. Both are prerequisites for choosing the maintenance window and the
+   retained-storage floor, and neither can be inferred from the canonical-unit
+   rehearsal.
+
+6. **Deployment strategy and volume growth.** Whether beta's synthetic corpus is
+   migrated in place or the replacement starts from a fresh database with the corpus
+   reloaded, and how far the 20 GB data volume grows, are user decisions. Both options
+   and their space and time requirements are in
+   [M1 replacement deployment](m1-replacement-deployment.md).
