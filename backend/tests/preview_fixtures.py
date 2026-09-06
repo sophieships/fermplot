@@ -1,0 +1,139 @@
+"""Shared admission, claim and request helpers for the contained preview suites.
+
+The containment module cannot reach fixtures defined inside another test module, so the
+preview fixture and the helpers that stand in for a consumer live here and are imported
+by every suite that drives a preview.
+"""
+
+import subprocess
+import sys
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+
+from app.models.domain import ScientificPreviewAttempt
+from app.schemas.response_preview import ResponsePreviewRequest
+from app.workers.process_identity import process_start_ticks
+from tests.test_response_jobs_api import (  # noqa: F401
+    _activate_plan,
+    _experiment_with_runs,
+    _spec,
+    responses,
+)
+
+
+def _age_admissions(db) -> None:
+    db.execute(
+        text(
+            "UPDATE scientific_preparation_admissions SET"
+            " admitted_at = now() - interval '10 min',"
+            " expires_at = now() - interval '5 min'"
+        )
+    )
+
+
+def _dead_pid() -> int:
+    """Return a PID that has certainly exited, by starting and reaping a process."""
+    process = subprocess.Popen([sys.executable, "-c", ""])
+    process.wait(timeout=30)
+    return process.pid
+
+
+def _claim_with_backend(db, *, limit=None, boot=None, inode=1, supervisor_pid=None) -> None:
+    """Record the claim and backend identity a real consumer writes before it reads."""
+    pid = supervisor_pid or _dead_pid()
+    # A live supervisor must carry its real start ticks; a mismatch is exactly what proves
+    # a PID was recycled, so inventing one would make every live owner look dead.
+    ticks = (process_start_ticks(pid) or 0) if supervisor_pid else 1
+    rows = db.scalars(
+        select(ScientificPreviewAttempt.id).order_by(ScientificPreviewAttempt.created_at)
+    ).all()
+    for identity in rows[:limit]:
+        db.execute(
+            text(
+                "UPDATE scientific_preview_attempts SET claimed_at = now(),"
+                " service_instance_id = :instance, host_boot_id = :boot,"
+                " pid_namespace_inode = :inode, supervisor_pid = :pid,"
+                " supervisor_start_ticks = :ticks,"
+                " backend_pid = :pid, backend_start = now(),"
+                " backend_application_name = 'fermplot-response-preview:test'"
+                " WHERE id = :id"
+            ),
+            {
+                "instance": uuid4(),
+                "boot": boot or uuid4(),
+                "inode": inode,
+                "pid": pid,
+                "ticks": ticks,
+                "id": identity,
+            },
+        )
+    db.flush()
+
+
+def _claim_with_child(db, *, limit=None, child_pid=None) -> None:
+    _claim_with_backend(db, limit=limit)
+    rows = db.scalars(
+        select(ScientificPreviewAttempt.id).order_by(ScientificPreviewAttempt.created_at)
+    ).all()
+    for identity in rows[:limit]:
+        db.execute(
+            text(
+                "UPDATE scientific_preview_attempts SET child_pid = :pid, child_start_ticks = 1"
+                " WHERE id = :id"
+            ),
+            {"pid": child_pid or _dead_pid(), "id": identity},
+        )
+    db.flush()
+
+
+@pytest.fixture
+def previewable(responses):  # noqa: F811
+    client, engine, actor, catalogue = responses
+    experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=1)
+    _activate_plan(engine, catalogue)
+    return SimpleNamespace(
+        client=client,
+        engine=engine,
+        actor=actor,
+        catalogue=catalogue,
+        experiment_id=experiment_id,
+        run_id=run_ids[0],
+    )
+
+
+def _post(fixture, run_id=None, spec=None, experiment_id=None):
+    return fixture.client.post(
+        f"/api/experiments/{experiment_id or fixture.experiment_id}/responses/preview",
+        json={
+            "run_id": str(run_id or fixture.run_id),
+            "spec": spec or _spec(fixture.catalogue),
+        },
+    )
+
+
+def _rows(engine, model):
+    with Session(engine) as db:
+        return db.scalar(select(func.count(model.id)))
+
+
+def _admit(fixture, count=1) -> None:
+    """Admit previews through the real service without the route's bounded wait.
+
+    The route cancels its own request when no consumer claims it, and a cancellation is
+    immutable, so a case about what happens to a live preview cannot go through it.
+    """
+    from app.services.response_preview import admit_preview
+
+    with Session(fixture.engine) as db:
+        for _ in range(count):
+            admit_preview(
+                db,
+                fixture.actor,
+                fixture.experiment_id,
+                ResponsePreviewRequest(run_id=fixture.run_id, spec=_spec(fixture.catalogue)),
+            )
+        db.commit()

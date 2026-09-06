@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
@@ -20,9 +21,16 @@ from app.schemas.response_preview import PREVIEW_TOTAL_SECONDS
 from app.schemas.response_preview import ResponsePreviewRequest
 from app.services.response_preview import admit_preview, cancel_preview
 from app.workers.preview_supervisor import PREVIEW_ADDRESS_SPACE_BYTES
-from app.workers.process_identity import ChildHandle, require_linux_pidfd
-from tests.test_response_jobs_api import _spec  # noqa: F401
-from tests.test_response_preview import previewable  # noqa: F401
+from app.workers.process_identity import ChildHandle, HostIdentity, require_linux_pidfd
+from app.workers.response_control import control_engine
+from app.workers.response_watchdog import ResponseWatchdog
+from tests.preview_fixtures import (  # noqa: F401
+    _claim_with_backend,
+    _dead_pid,
+    _spec,
+    previewable,
+    responses,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.containment]
 SUPERVISOR_SCRIPT = """
@@ -236,3 +244,70 @@ def test_a_caller_disconnect_cancels_the_preview_and_publishes_no_output(contain
         final = db.get(ScientificPreviewAttempt, preview.id)
         assert final.terminal_reason == "preview_cancelled"
         assert final.payload is None and final.released_at is not None
+
+
+def _await_deadline(fixture, preview) -> None:
+    _wait(
+        lambda: _preview(fixture.engine).deadline_at
+        <= datetime.now(timezone.utc),
+        timeout=PREVIEW_TOTAL_SECONDS + 5,
+    )
+
+
+def _watchdog() -> ResponseWatchdog:
+    engine = control_engine(os.environ["DATABASE_URL"], "containment-preview-watchdog")
+    return ResponseWatchdog(engine, host=HostIdentity.local(uuid4()))
+
+
+def test_the_watchdog_terminates_an_orphaned_child_through_its_pidfd(contained_preview):
+    """The supervisor dies mid-run; only the watchdog can end the child and free the slot."""
+    supervisor = _supervisor("spin_cooperative")
+    preview = _queue_preview(contained_preview)
+    try:
+        child = _wait(lambda: _preview(contained_preview.engine).child_pid)
+        ticks = _preview(contained_preview.engine).child_start_ticks
+    finally:
+        supervisor.kill()
+        supervisor.wait(timeout=10)
+    assert _alive(child, ticks)
+    _await_deadline(contained_preview, preview)
+    assert _watchdog().run_once() >= 1
+    assert not _alive(child, ticks)
+    with Session(contained_preview.engine) as db:
+        recovered = db.get(ScientificPreviewAttempt, preview.id)
+        assert recovered.terminal_reason == "preview_deadline_exceeded"
+        assert recovered.exit_confirmed_at is not None
+        assert recovered.released_at is not None and recovered.backend_pid is None
+        assert recovered.payload is None
+
+
+def test_a_child_the_watchdog_cannot_prove_dead_keeps_its_slot(contained_preview, monkeypatch):
+    """Unproven termination must retain occupancy, not release it on a signal alone.
+
+    The preview is cancelled rather than left to expire: waiting for the deadline would
+    race the child's own wall timer, and this case needs the child still running.
+    """
+    supervisor = _supervisor("spin_cooperative")
+    preview = _queue_preview(contained_preview)
+    try:
+        child = _wait(lambda: _preview(contained_preview.engine).child_pid)
+        ticks = _preview(contained_preview.engine).child_start_ticks
+    finally:
+        supervisor.kill()
+        supervisor.wait(timeout=10)
+    with Session(contained_preview.engine) as db:
+        cancel_preview(db, preview.id, preview.token)
+        db.commit()
+    assert _alive(child, ticks)
+    monkeypatch.setattr(ChildHandle, "terminate", lambda *_a, **_k: False)
+    assert _watchdog().run_once() == 0
+    with Session(contained_preview.engine) as db:
+        retained = db.get(ScientificPreviewAttempt, preview.id)
+        assert retained.released_at is None and retained.exit_confirmed_at is None
+        assert retained.child_pid == child
+    monkeypatch.undo()
+    assert _watchdog().run_once() >= 1
+    assert not _alive(child, ticks)
+    with Session(contained_preview.engine) as db:
+        released = db.get(ScientificPreviewAttempt, preview.id)
+        assert released.released_at is not None and released.terminal_reason == "preview_cancelled"

@@ -1288,3 +1288,45 @@ def test_a_preview_refuses_an_oversized_provenance_record_exactly_as_the_durable
         retained(scalar_fixture)
     assert str(previewed.value) == str(published.value) == "retained_record_limit"
     assert _domain_counts(scalar_fixture.engine)["AnalysisRun"] == 0
+
+
+@pytest.mark.integration
+def test_a_preview_refuses_an_oversized_context_exactly_as_the_durable_path_does(
+    scalar_fixture, monkeypatch
+):
+    monkeypatch.setattr(execution, "MAX_CONTEXT_BYTES", 16)
+    with pytest.raises(RetainedStorageError) as previewed:
+        preview(scalar_fixture)
+    with pytest.raises(RetainedStorageError) as published:
+        retained(scalar_fixture)
+    assert str(previewed.value) == str(published.value) == "retained_context_limit"
+
+
+@pytest.mark.integration
+def test_a_preview_cannot_succeed_where_the_durable_chunk_ceiling_refuses(
+    scalar_fixture, monkeypatch
+):
+    """The 512-chunk ceiling bounds retained evidence, which a preview never accumulates.
+
+    Rather than make a preview encode every record just to count bytes it will not keep,
+    which would spend its ten-second budget on accounting, the preview is bounded by its
+    own eligible-row cap. What must hold is that it never returns a scalar for an input
+    the durable path refuses on that ceiling.
+    """
+    monkeypatch.setattr(execution._ChunkWriter, "append", _refuse_after_one_chunk())
+    with pytest.raises(RetainedStorageError, match="retained_chunk_limit"):
+        retained(scalar_fixture)
+    monkeypatch.setattr(execution, "PREVIEW_ROW_LIMIT", 1)
+    with pytest.raises(RetainedStorageError, match="retained_observation_limit"):
+        preview(scalar_fixture)
+
+
+def _refuse_after_one_chunk():
+    original = execution._ChunkWriter.append
+
+    def append(self, record):
+        if len(self.chunks) >= 1:
+            raise RetainedStorageError("retained_chunk_limit")
+        return original(self, record)
+
+    return append
