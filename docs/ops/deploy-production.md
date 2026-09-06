@@ -236,7 +236,8 @@ uploads directory. Default connection ceilings are 10 for the API and 3 for the
 worker, leaving 87 of PostgreSQL's 100 connections unused (67 after the 20-connection
 operator and maintenance reserve). `python3 scripts/check-worker-compose.py` renders
 the production overlays and enforces the shared image, storage mount, worker command,
-and connection budget.
+and connection budget. The `response-runtime` service (`docs/ops/response-runtime.md`)
+shares the same image and uploads mount and adds four unpooled connections.
 
 ### 3. `.env.prod`
 

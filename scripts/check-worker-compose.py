@@ -11,6 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SERVER_CONNECTIONS = 100
 RESERVED_CONNECTIONS = 20
+# Unpooled: watchdog, supervisor, and the child's control plus science connections.
+RESPONSE_RUNTIME_CONNECTIONS = 4
 
 
 def _render_compose(
@@ -21,6 +23,8 @@ def _render_compose(
   backend:
     env_file: !reset []
   worker:
+    env_file: !reset []
+  response-runtime:
     env_file: !reset []
   db:
     env_file: !reset []
@@ -90,13 +94,21 @@ def main() -> int:
     uploads = "/app/storage/uploads"
     assert _mount_source(worker, uploads) == _mount_source(backend, uploads)
 
+    runtime = services["response-runtime"]
+    if not isinstance(runtime, dict):
+        raise AssertionError("response-runtime service must be an object")
+    assert runtime.get("image") == backend.get("image")
+    assert runtime.get("command") == ["python", "-m", "app.workers.response_runtime"]
+    assert runtime.get("restart") == "unless-stopped"
+    assert _mount_source(runtime, uploads) == _mount_source(backend, uploads)
+
     api_env = _environment(backend)
     worker_env = _environment(worker)
     api_ceiling = int(api_env["POOL_SIZE"]) + int(api_env["POOL_MAX_OVERFLOW"])
     worker_ceiling = int(worker_env["POOL_SIZE"]) + int(
         worker_env["POOL_MAX_OVERFLOW"]
     )
-    projected = api_ceiling + worker_ceiling
+    projected = api_ceiling + worker_ceiling + RESPONSE_RUNTIME_CONNECTIONS
     available = SERVER_CONNECTIONS - RESERVED_CONNECTIONS
     assert projected <= available, (
         f"API + worker project {projected} connections but only {available} are "
@@ -104,7 +116,8 @@ def main() -> int:
     )
     print(
         "Production compose worker verified: "
-        f"API={api_ceiling}, worker={worker_ceiling}, projected={projected}, "
+        f"API={api_ceiling}, worker={worker_ceiling}, "
+        f"response-runtime={RESPONSE_RUNTIME_CONNECTIONS}, projected={projected}, "
         f"server headroom={SERVER_CONNECTIONS - projected}."
     )
     return 0

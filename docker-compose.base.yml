@@ -78,6 +78,39 @@ services:
     entrypoint: []
     command: ["python", "-m", "app.workers"]
 
+  # Linux only: the supervisor and watchdog prove child identity through pidfd, /proc
+  # start ticks and the kernel boot id, and refuse to start anywhere else. The same
+  # uploads volume as the API and worker is required: retained capacity is keyed on the
+  # measured device identity of that mount.
+  response-runtime:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend/Dockerfile
+    image: fermplot-backend:${IMAGE_TAG:-0.0.0}
+    container_name: fermplot-response-runtime
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - fermplot_network
+    environment:
+      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
+      - UPLOAD_STORAGE_DIR=/app/storage/uploads
+      - FEATURE_PLANNING_ENABLED=${FEATURE_PLANNING_ENABLED:-false}
+      - FEATURE_RESPONSES_ENABLED=${FEATURE_RESPONSES_ENABLED:-false}
+      - FEATURE_ARTIFACTS_ENABLED=${FEATURE_ARTIFACTS_ENABLED:-false}
+      - FEATURE_REPORTS_ENABLED=${FEATURE_REPORTS_ENABLED:-false}
+      - FEATURE_AGENT_ACCESS_ENABLED=${FEATURE_AGENT_ACCESS_ENABLED:-false}
+      - FEATURE_SCREENING_ENABLED=${FEATURE_SCREENING_ENABLED:-false}
+      - RESPONSE_SUPERVISOR_POLL_SECONDS=${RESPONSE_SUPERVISOR_POLL_SECONDS:-5}
+      - RESPONSE_ATTEMPT_LEASE_SECONDS=${RESPONSE_ATTEMPT_LEASE_SECONDS:-120}
+      - RESPONSE_HEARTBEAT_SECONDS=${RESPONSE_HEARTBEAT_SECONDS:-20}
+      - RESPONSE_WATCHDOG_INTERVAL_SECONDS=${RESPONSE_WATCHDOG_INTERVAL_SECONDS:-5}
+    volumes:
+      - fermplot_uploads:/app/storage/uploads
+    entrypoint: []
+    command: ["python", "-m", "app.workers.response_runtime"]
+
   frontend:
     build:
       context: ./frontend

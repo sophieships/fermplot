@@ -49,6 +49,14 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml build --no-c
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
 ```
 
+### Response runtime
+
+`response-runtime` (`python -m app.workers.response_runtime`) is Linux only: it proves child
+process identity through pidfd and `/proc` and refuses to start elsewhere, which is why it is
+a compose service and not a native process. It mounts the same `fermplot_uploads` volume as
+the API and worker. `make ci-response-containment` runs its process containment suite in
+this dev image (`docs/ops/response-runtime.md`).
+
 ## Production-like Mode (locally)
 
 ```bash
