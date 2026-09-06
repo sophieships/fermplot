@@ -219,7 +219,7 @@ def run_linux(
     if tmpfs:
         command += ["--tmpfs", "/app/storage:rw,size=128m,mode=0777"]
     else:
-        command += ["--mount", f"type=volume,src={storage_volume},dst=/app/storage"]
+        command += ["--mount", f"type=volume,src={storage_volume},dst=/app/storage,volume-nocopy"]
     if source_tree is not None:
         command += [
             "--mount",

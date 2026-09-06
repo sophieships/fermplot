@@ -215,7 +215,7 @@ def source_phase(window: int) -> None:
             retained_limit_bytes=fixture_allowance,
             rationale="Synthetic two-row restore fixture; 32 MiB includes full P12 metadata",
         )
-        storage_plan = RetainedStoragePlan.model_validate(template)
+        storage_plan = RetainedStoragePlan.model_validate_json(json.dumps(template))
         plan_path = EVIDENCE / "approved-synthetic-capacity.json"
         write_json(plan_path, storage_plan.model_dump(mode="json"))
         call_cli(
@@ -404,7 +404,7 @@ def restore_phase(window: int) -> None:
     template.update(
         minimum_free_bytes=1024**2, rationale="Bounded nondurable Linux tmpfs restore proof"
     )
-    plan = RestoreBindingPlan.model_validate(template)
+    plan = RestoreBindingPlan.model_validate_json(json.dumps(template))
     write_json(EVIDENCE / "approved-synthetic-restore.json", plan.model_dump(mode="json"))
     report = restore_bundle(
         config,

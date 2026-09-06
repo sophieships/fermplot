@@ -137,7 +137,7 @@ def test_linux_operator_mounts_shared_lock_parent_and_host_private_evidence(tmp_
     finally:
         process.stdout.close()
     command = popen.call_args.args[0]
-    assert "type=volume,src=owned,dst=/app/storage" in command
+    assert "type=volume,src=owned,dst=/app/storage,volume-nocopy" in command
     assert f"type=bind,src={tmp_path},dst=/evidence" in command
     assert f"{os.getuid()}:{os.getgid()}" in command
     assert URL not in command and "secret" not in " ".join(command)
