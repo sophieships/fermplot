@@ -20,6 +20,7 @@ from app.api.endpoints import (
     access_requests,
     activity,
     analysis,
+    artifacts,
     audit,
     auth,
     curation,
@@ -261,6 +262,7 @@ app.include_router(response_input_discovery.router, prefix="/api", tags=["experi
 app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(scientific_queries.router, prefix="/api", tags=["scientific-queries"])
+app.include_router(artifacts.router, prefix="/api", tags=["artifacts"])
 app.include_router(samples.router, prefix="/api", tags=["samples"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
 app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])

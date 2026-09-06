@@ -135,5 +135,18 @@
   "POST /api/experiments/{experiment_id}/responses/preview": "workspace_scientist",
   "GET /api/experiments/{experiment_id}/response-jobs": "workspace_viewer",
   "GET /api/response-jobs/{job_id}": "workspace_viewer",
-  "POST /api/response-jobs/{job_id}/cancel": "workspace_scientist"
+  "POST /api/response-jobs/{job_id}/cancel": "workspace_scientist",
+  "GET /api/artifact-kinds": "authenticated",
+  "POST /api/artifacts/preview": "workspace_viewer",
+  "GET /api/artifacts": "workspace_viewer",
+  "POST /api/artifacts": "workspace_technician",
+  "GET /api/artifacts/{artifact_id}": "workspace_viewer",
+  "GET /api/artifacts/{artifact_id}/versions": "workspace_viewer",
+  "POST /api/artifacts/{artifact_id}/versions": "workspace_technician",
+  "POST /api/artifacts/{artifact_id}/refresh": "workspace_technician",
+  "POST /api/artifacts/{artifact_id}/archive": "workspace_technician",
+  "GET /api/artifact-materializations/{materialization_id}": "workspace_viewer",
+  "GET /api/artifact-materialization-requests": "workspace_viewer",
+  "GET /api/artifact-materialization-requests/{request_id}": "workspace_viewer",
+  "POST /api/artifact-materialization-requests/{request_id}/cancel": "workspace_technician"
 }

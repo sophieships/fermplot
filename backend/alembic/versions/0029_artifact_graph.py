@@ -83,7 +83,7 @@ _EDGE_SHAPE = (
     "(edge_kind = 'acquisition' AND run_id IS NOT NULL AND acquisition_id IS NOT NULL "
     "AND data_source_id IS NULL AND experiment_id IS NULL AND analysis_run_id IS NULL "
     "AND materialization_id IS NULL) OR "
-    "(edge_kind = 'data_source' AND data_source_id IS NOT NULL AND source_sha256 IS NOT NULL "
+    "(edge_kind = 'data_source' AND data_source_id IS NOT NULL "
     "AND run_id IS NULL AND acquisition_id IS NULL AND experiment_id IS NULL "
     "AND analysis_run_id IS NULL AND materialization_id IS NULL) OR "
     "(edge_kind = 'experiment' AND experiment_id IS NOT NULL AND context_revision IS NOT NULL "
@@ -426,7 +426,7 @@ def _create_input_manifests() -> None:
             "AND (retained_point_count IS NULL OR original_point_count IS NULL "
             "OR retained_point_count <= original_point_count) "
             "AND (reduction_algorithm IS NULL) = (reduction_version IS NULL) "
-            "AND (catalog_fingerprint IS NULL) = (catalogue_epoch IS NULL) "
+            "AND (catalog_fingerprint IS NULL OR catalogue_epoch IS NOT NULL) "
             "AND (catalogue_epoch IS NULL OR catalogue_epoch >= 0)",
             name="chk_artifact_input_manifests_counters",
         ),

@@ -1,6 +1,5 @@
 """Typed bounded scientific queries over series, retained responses and study tables."""
 
-from collections.abc import Iterator
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -8,21 +7,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace, require_workspace_viewer
+from app.api.admission import admitted_preparation
+from app.core.authorization import require_workspace_viewer
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_scientific_db
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import (
-    ADMISSION_TTL_SECONDS,
     REQUEST_BYTES,
     QueryEstimateResponse,
     ScientificQuery,
     ScientificQueryResult,
-)
-from app.services.scientific_admission import (
-    AdmissionRefused,
-    admit_preparation,
-    finish_preparation,
 )
 from app.services.scientific_queries import (
     NO_STORE,
@@ -95,41 +89,6 @@ def post_estimate(
 ):
     """Report the effective ceilings and bounded counts without extracting observations."""
     return estimate_query(db, actor, query)
-
-
-def admitted_preparation(
-    actor: Principal = Depends(require_workspace_viewer),
-    control: Session = Depends(get_db),
-) -> Iterator[UUID]:
-    """Hold one shared interactive preparation slot for the length of this query.
-
-    The control transaction commits before the scientific snapshot opens, so no admission
-    lock is held while the query reads, and the slot is released in a second short
-    transaction whether the query succeeded, refused or raised.
-    """
-    try:
-        token = admit_preparation(
-            control,
-            workspace_id=active_workspace(actor).id,
-            principal_id=actor.id,
-            ttl_seconds=ADMISSION_TTL_SECONDS,
-        ).token
-        control.commit()
-    except AdmissionRefused as exc:
-        control.rollback()
-        raise HTTPException(429, detail=exc.detail, headers=NO_STORE) from exc
-    except Exception:
-        control.rollback()
-        raise
-    try:
-        yield token
-    finally:
-        try:
-            finish_preparation(control, token)
-            control.commit()
-        except Exception:
-            control.rollback()
-            raise
 
 
 @router.post(

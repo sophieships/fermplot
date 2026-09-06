@@ -49,6 +49,19 @@ RESPONSE_OPERATIONS = {
     "responses.recompute": "scientist",
     "response_jobs.cancel": "scientist",
 }
+ARTIFACT_LIMITS = {
+    "payload_bytes": 5 * 1024 * 1024,
+    "narrative_bytes": 16 * 1024,
+    "list_page": 100,
+    "spec_bytes": 256 * 1024,
+}
+ARTIFACT_OPERATIONS = {
+    "artifacts.create": "technician",
+    "artifacts.version": "technician",
+    "artifacts.refresh": "technician",
+    "artifacts.archive": "technician",
+    "artifacts.cancel_materialization": "technician",
+}
 
 
 def configured_capabilities() -> dict[CapabilityName, bool]:
@@ -103,11 +116,22 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
                 operation for operation, floor in RESPONSE_OPERATIONS.items()
                 if level >= WORKSPACE_ROLE_LEVEL[floor]
             )
+        if name == "artifacts" and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+            operations.extend(["artifacts.read", "artifacts.preview"])
+            if enabled:
+                operations.extend(
+                    operation for operation, floor in ARTIFACT_OPERATIONS.items()
+                    if level >= WORKSPACE_ROLE_LEVEL[floor]
+                )
         states[name] = CapabilityState(enabled=enabled and ready, operations=sorted(operations))
     contract = {
         "schema": SessionCapabilities.model_json_schema(),
-        "operations": {**PLANNING_OPERATIONS, **RESPONSE_OPERATIONS},
-        "limits": {"planning": PLANNING_LIMITS, "responses": RESPONSE_LIMITS},
+        "operations": {**PLANNING_OPERATIONS, **RESPONSE_OPERATIONS, **ARTIFACT_OPERATIONS},
+        "limits": {
+            "planning": PLANNING_LIMITS,
+            "responses": RESPONSE_LIMITS,
+            "artifacts": ARTIFACT_LIMITS,
+        },
     }
     digest = hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()
     return SessionCapabilities(
@@ -119,6 +143,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
             {
                 **{f"planning.{key}": value for key, value in PLANNING_LIMITS.items()},
                 **{f"responses.{key}": value for key, value in RESPONSE_LIMITS.items()},
+                **{f"artifacts.{key}": value for key, value in ARTIFACT_LIMITS.items()},
             }
             if ready
             else {}

@@ -1,0 +1,31 @@
+{
+  "block_label": null,
+  "candidate_count": 2,
+  "contributors": [
+    {
+      "analysis_result_id": "ad8c2049-cac2-4c72-9093-2dee4e5762b9",
+      "analysis_run_id": "4bcec351-40ef-4434-82a9-956ea2fdc9fa",
+      "input_manifest_id": "85c808a0-ec2a-4f30-bb71-acf782c3e761",
+      "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+      "value": 3.0
+    },
+    {
+      "analysis_result_id": "feb417ab-bb4c-4c51-b67d-b8856860441e",
+      "analysis_run_id": "1e00c087-2415-4706-b10b-833f72d59b33",
+      "input_manifest_id": "8fad1641-6bc4-42c4-9ced-4d4ef82e216b",
+      "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+      "value": 6.0
+    }
+  ],
+  "eligible_count": 2,
+  "exclusions": {},
+  "kind": "kpi:v1",
+  "objective": "maximize",
+  "response_id": "0e7c0c0b-d266-4b06-829d-9607ec6c5481",
+  "response_label": "Mean",
+  "sample_role": null,
+  "schema_version": 1,
+  "statistic": "mean",
+  "unit_symbol": "g/L-artifact",
+  "value": 4.5
+}

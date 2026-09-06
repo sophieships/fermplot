@@ -443,6 +443,48 @@ admission's `preparation_rate_exceeded` or `preparation_concurrency_exceeded` de
 slot is taken before the read snapshot opens and released after the query ends, however it
 ended. `/estimate` takes no slot.
 
+### Immutable artifacts
+
+`docs/contracts/artifacts.md` locks the artifact graph, the four kinds, the canonical
+JSON profile, freshness and the commands. Every response is private/no-store, lists
+default to 25 and cap at 100 behind a stable scoped cursor, and a hidden, foreign or
+absent identity is a generic `404 {"code": "not_found"}`.
+
+`GET /api/artifact-kinds` is authenticated and returns the code-owned spec and payload
+JSON Schemas for `timeseries:v1`, `response_table:v1`, `kpi:v1` and `markdown:v1`, with
+the renderer profile and whether the kind supports asynchronous preparation.
+
+`POST /api/artifacts/preview` is viewer-scoped, takes one slot from the shared
+interactive preparation counters, and returns the payload, its byte length, its
+definition and input-vector hashes and its warnings. It creates no artifact, version,
+materialization or domain row.
+
+`GET /api/artifacts`, `GET /api/artifacts/{artifact_id}`,
+`GET /api/artifacts/{artifact_id}/versions` and
+`GET /api/artifact-materializations/{materialization_id}` are viewer-scoped reads. The
+artifact detail carries an `ETag` of `"artifact:<id>:<record_revision>"`, which the
+commands require as `If-Match`. Every read of saved evidence reports three independent
+axes: `data_state` (`fresh`/`stale`/`unavailable`), `definition_state`
+(`current`/`older_version`) and `render_state` (`supported`/`unsupported`), with reasons
+only after the complete dependency chain is authorized.
+
+`POST /api/artifacts` (201), `POST /api/artifacts/{id}/versions`,
+`POST /api/artifacts/{id}/refresh` and `POST /api/artifacts/{id}/archive` are
+technician-scoped commands behind the default-off `artifacts` capability. They require
+`Idempotency-Key`, and every one except create requires `If-Match`. Preparation happens
+before the command, outside every publication lock; the command re-fences the frozen
+input vector and answers `409 {"code": "inputs_changed"}` without publishing anything if
+a pinned run, study, response spec or the catalogue epoch moved. Missing preconditions
+are `428 precondition_required` and stale ones `412 precondition_failed`; a repeated key
+with a different body is `409 idempotency_key_mismatch`; lock or statement timeouts are
+`409 command_busy`. Responses are reference-only receipts carrying `Command-Receipt-ID`
+and, on replay, `Command-Replayed: true`.
+
+`preparation: "async"` records a durable request instead of preparing inline and answers
+202. `GET /api/artifact-materialization-requests[/{id}]` rediscovers those requests and
+`POST /api/artifact-materialization-requests/{id}/cancel` cancels one. A completion can
+only publish to the exact version the request named, and never over a newer head.
+
 ### Prepared study exports
 
 The existing `GET /api/experiments/{experiment_id}/export` defaults to

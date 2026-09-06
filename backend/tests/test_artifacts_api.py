@@ -1,0 +1,577 @@
+"""Artifact kinds, immutability across versioning, dedup, races and freshness."""
+
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event, select, text
+from sqlalchemy.orm import Session
+
+from app.core import capabilities
+from app.core.auth import require_auth
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.main import app
+from app.models.domain import (
+    Artifact,
+    ArtifactDependency,
+    ArtifactMaterialization,
+    ArtifactVersion,
+    MeasurementType,
+    Run,
+    Unit,
+)
+from app.schemas.auth import Principal, WorkspaceAccess
+from app.services.run_data_revisions import bump_run_data_revisions
+from tests.artifact_fixtures import build_study
+
+pytestmark = pytest.mark.integration
+
+OBSERVATION_TABLES = (
+    "measurements",
+    "measurements_raw",
+    "measurements_normalized",
+    "assay_results",
+)
+
+
+@pytest.fixture
+def study(guarded_database, monkeypatch, tmp_path):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
+    monkeypatch.setattr(
+        capabilities,
+        "IMPLEMENTED_CAPABILITIES",
+        frozenset({"planning", "responses", "artifacts"}),
+    )
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        seed_development(db)
+        unit = Unit(
+            id=uuid4(), symbol="g/L-artifact", name="synthetic g/L", unit_type="concentration"
+        )
+        db.add(unit)
+        db.flush()
+        metric = MeasurementType(
+            id=uuid4(),
+            code="synthetic_artifact_titer",
+            name="Synthetic artifact titer",
+            data_type="numeric",
+            default_unit_id=unit.id,
+            is_active=True,
+            is_reviewed=True,
+            current_version=1,
+        )
+        db.add(metric)
+        db.commit()
+        catalogue = dict(unit_id=unit.id, metric_id=metric.id)
+    actor = Principal(
+        id=DEVELOPER_USER_ID,
+        display_name="Developer",
+        principal_type="user",
+        roles=["scientist"],
+        active_workspace=WorkspaceAccess(
+            id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
+        ),
+    )
+    app.dependency_overrides[require_auth] = lambda: actor
+    try:
+        with TestClient(app) as client:
+            yield build_study(client, engine, actor, catalogue, tmp_path)
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
+
+
+def _timeseries_spec(study, **overrides):
+    return {
+        "kind": "timeseries:v1",
+        "title": "Titer over time",
+        "query": {
+            "kind": "series",
+            "series_representation": "acquisition-v1",
+            "run_ids": [str(run_id) for run_id in study.run_ids],
+            "metric_ids": [str(study.catalogue["metric_id"])],
+            **overrides,
+        },
+    }
+
+
+def _table_query(study, **overrides):
+    return {
+        "kind": "table",
+        "experiment_id": str(study.experiment_id),
+        "run_ids": [str(run_id) for run_id in study.run_ids],
+        **overrides,
+    }
+
+
+def _table_spec(study, **overrides):
+    return {"kind": "response_table:v1", "title": "Response table", "query": _table_query(study)}
+
+
+def _kpi_spec(study, **overrides):
+    return {
+        "kind": "kpi:v1",
+        "title": "Mean of the treatment block",
+        "query": _table_query(study),
+        "response_id": str(study.response_id),
+        "statistic": "mean",
+        **overrides,
+    }
+
+
+def _markdown_spec(materialization_id=None):
+    citation = (
+        [{"type": "citation", "materialization_id": str(materialization_id), "label": "Fig 1"}]
+        if materialization_id
+        else []
+    )
+    return {
+        "kind": "markdown:v1",
+        "title": "Interpretation",
+        "blocks": [
+            {"type": "heading", "level": 2, "content": [{"type": "text", "value": "Findings"}]},
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "value": "The treatment block ran higher."},
+                    *citation,
+                ],
+            },
+        ],
+    }
+
+
+def _create(study, spec, *, key=None):
+    return study.client.post(
+        "/api/artifacts",
+        headers={"Idempotency-Key": key or str(uuid4())},
+        json={"spec": spec},
+    )
+
+
+def _created_artifact(study, spec, *, key=None):
+    created = _create(study, spec, key=key)
+    assert created.status_code == 201, created.text
+    return UUID(created.json()["result"]["id"])
+
+
+def _detail(study, artifact_id):
+    read = study.client.get(f"/api/artifacts/{artifact_id}")
+    assert read.status_code == 200, read.text
+    return read.json()
+
+
+def test_every_kind_survives_create_version_refresh_and_archive_unchanged(study):
+    identities = {}
+    for name, spec in (
+        ("timeseries", _timeseries_spec(study)),
+        ("table", _table_spec(study)),
+        ("kpi", _kpi_spec(study)),
+    ):
+        identities[name] = _created_artifact(study, spec)
+    chart = _detail(study, identities["timeseries"])
+    narrative_id = _created_artifact(
+        study, _markdown_spec(chart["head_materialization"]["id"])
+    )
+    identities["markdown"] = narrative_id
+
+    frozen = {}
+    for name, artifact_id in identities.items():
+        detail = _detail(study, artifact_id)
+        head = detail["head_materialization"]
+        assert detail["artifact"]["version_count"] == 1
+        assert detail["artifact"]["freshness"]["data_state"] == "fresh"
+        assert detail["artifact"]["freshness"]["definition_state"] == "current"
+        assert detail["artifact"]["freshness"]["render_state"] == "supported"
+        frozen[name] = (head["id"], head["payload_hash"], head["payload"])
+
+    versioned = study.client.post(
+        f"/api/artifacts/{identities['timeseries']}/versions",
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": study.etag(identities["timeseries"]),
+        },
+        json={"spec": _timeseries_spec(study, point_budget=4)},
+    )
+    assert versioned.status_code == 200, versioned.text
+    after = _detail(study, identities["timeseries"])
+    assert after["artifact"]["version_count"] == 2
+    assert after["head_materialization"]["id"] != frozen["timeseries"][0]
+
+    original = study.client.get(f"/api/artifact-materializations/{frozen['timeseries'][0]}")
+    assert original.status_code == 200, original.text
+    assert original.json()["payload_hash"] == frozen["timeseries"][1]
+    assert original.json()["payload"] == frozen["timeseries"][2]
+    assert original.json()["freshness"]["definition_state"] == "older_version"
+
+    refreshed = study.client.post(
+        f"/api/artifacts/{identities['kpi']}/refresh",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(identities["kpi"])},
+        json={"preparation": "inline"},
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    reused = _detail(study, identities["kpi"])["head_materialization"]
+    assert reused["id"] == frozen["kpi"][0]
+    assert reused["payload_hash"] == frozen["kpi"][1]
+
+    for name, artifact_id in identities.items():
+        archived = study.client.post(
+            f"/api/artifacts/{artifact_id}/archive",
+            headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
+        )
+        assert archived.status_code == 200, archived.text
+        detail = _detail(study, artifact_id)
+        assert detail["artifact"]["state"] == "archived"
+        head = study.client.get(f"/api/artifact-materializations/{frozen[name][0]}").json()
+        assert (head["payload_hash"], head["payload"]) == frozen[name][1:]
+
+
+def test_table_and_kpi_kinds_never_read_an_observation_table(study):
+    from app.db import database as database_module
+
+    touched = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        lowered = statement.lower()
+        for table in OBSERVATION_TABLES:
+            if f" {table}" in lowered or f'"{table}"' in lowered:
+                touched.append(table)
+
+    event.listen(database_module.engine, "before_cursor_execute", record)
+    try:
+        # Positive control: the trap listens on the engine the API actually uses, so an
+        # empty list below is evidence rather than a matcher that never fired.
+        _created_artifact(study, _timeseries_spec(study))
+        assert "measurements" in touched
+        touched.clear()
+        table_id = _created_artifact(study, _table_spec(study))
+        kpi_id = _created_artifact(study, _kpi_spec(study))
+    finally:
+        event.remove(database_module.engine, "before_cursor_execute", record)
+    assert touched == [], touched
+    assert (
+        _detail(study, table_id)["head_materialization"]["payload"]["kind"]
+        == "response_table:v1"
+    )
+    kpi = _detail(study, kpi_id)["head_materialization"]["payload"]
+    assert kpi["statistic"] == "mean"
+    assert len(kpi["contributors"]) == kpi["eligible_count"]
+    assert kpi["value"] == pytest.approx(
+        sum(item["value"] for item in kpi["contributors"]) / len(kpi["contributors"])
+    )
+
+
+def test_kpi_pins_every_contributing_scalar_as_a_relational_edge(study):
+    kpi_id = _created_artifact(study, _kpi_spec(study))
+    detail = _detail(study, kpi_id)
+    payload = detail["head_materialization"]["payload"]
+    edges = detail["head_materialization"]["input_manifest"]["dependencies"]
+    results = {
+        edge["analysis_result_id"] for edge in edges if edge["edge_kind"] == "response_result"
+    }
+    assert results == {item["analysis_result_id"] for item in payload["contributors"]}
+    assert any(edge["edge_kind"] == "experiment" for edge in edges)
+    for edge in edges:
+        if edge["edge_kind"] == "response_result":
+            assert edge["scientific_input_manifest_id"] is not None
+            assert edge["spec_version_id"] is not None
+
+
+def test_timeseries_pins_runs_acquisitions_and_their_sources(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    edges = _detail(study, artifact_id)["head_materialization"]["input_manifest"]["dependencies"]
+    kinds = {edge["edge_kind"] for edge in edges}
+    assert kinds == {"run", "acquisition", "data_source"}
+    assert {UUID(edge["run_id"]) for edge in edges if edge["edge_kind"] == "run"} == set(
+        study.run_ids
+    )
+    for edge in edges:
+        if edge["edge_kind"] == "data_source":
+            assert edge["source_sha256"] is not None
+
+
+def test_semantic_dedup_and_transport_replay_are_separate(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    head = _detail(study, artifact_id)["head_materialization"]["id"]
+
+    key = str(uuid4())
+    first = study.client.post(
+        f"/api/artifacts/{artifact_id}/refresh",
+        headers={"Idempotency-Key": key, "If-Match": study.etag(artifact_id)},
+        json={"preparation": "inline"},
+    )
+    assert first.status_code == 200, first.text
+    etag_after = study.etag(artifact_id)
+    replay = study.client.post(
+        f"/api/artifacts/{artifact_id}/refresh",
+        headers={"Idempotency-Key": key, "If-Match": first.request.headers["If-Match"]},
+        json={"preparation": "inline"},
+    )
+    assert replay.status_code == 200
+    assert replay.headers["Command-Replayed"] == "true"
+    assert replay.json() == first.json()
+
+    again = study.client.post(
+        f"/api/artifacts/{artifact_id}/refresh",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": etag_after},
+        json={"preparation": "inline"},
+    )
+    assert again.status_code == 200, again.text
+    assert _detail(study, artifact_id)["head_materialization"]["id"] == head
+    with Session(study.engine) as db:
+        assert db.query(ArtifactMaterialization).filter_by(artifact_id=artifact_id).count() == 1
+
+
+def test_a_source_edit_between_preparation_and_publication_is_refused(study, monkeypatch):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    from app.services import artifacts as service
+
+    original = service.prepare
+
+    def edit_after_preparing(actor, spec):
+        prepared = original(actor, spec)
+        with Session(study.engine) as db:
+            bump_run_data_revisions(
+                db, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[study.run_ids[0]]
+            )
+            db.commit()
+        return prepared
+
+    monkeypatch.setattr(service, "prepare", edit_after_preparing)
+    refused = study.client.post(
+        f"/api/artifacts/{artifact_id}/refresh",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
+        json={"preparation": "inline"},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "inputs_changed"
+    monkeypatch.undo()
+    with Session(study.engine) as db:
+        assert db.query(ArtifactMaterialization).filter_by(artifact_id=artifact_id).count() == 1
+    stale = _detail(study, artifact_id)
+    assert stale["artifact"]["freshness"]["data_state"] == "stale"
+    assert stale["artifact"]["freshness"]["reasons"] == ["run_changed"]
+
+
+def test_archiving_a_pinned_run_makes_evidence_unavailable_but_still_readable(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    materialization_id = _detail(study, artifact_id)["head_materialization"]["id"]
+    with Session(study.engine) as db:
+        run = db.get(Run, study.run_ids[0])
+        run.status = "archived"
+        db.commit()
+    detail = _detail(study, artifact_id)
+    assert detail["artifact"]["freshness"]["data_state"] == "unavailable"
+    assert "run_archived" in detail["artifact"]["freshness"]["reasons"]
+    saved = study.client.get(f"/api/artifact-materializations/{materialization_id}")
+    assert saved.status_code == 200
+    assert saved.json()["payload"]["kind"] == "timeseries:v1"
+
+
+def test_markdown_rejects_markup_remote_assets_and_unknown_citations(study):
+    for blocks in (
+        [{"type": "html", "value": "<script>alert(1)</script>"}],
+        [{"type": "paragraph", "content": [{"type": "image", "src": "https://example.test/a.png"}]}],
+        [
+            {
+                "type": "paragraph",
+                "content": [{"type": "text", "value": "x", "onclick": "steal()"}],
+            }
+        ],
+        [{"type": "paragraph", "content": [{"type": "text", "value": "x", "href": "javascript:1"}]}],
+    ):
+        refused = _create(study, {"kind": "markdown:v1", "title": "Bad", "blocks": blocks})
+        assert refused.status_code == 422, refused.text
+
+    missing = _create(study, _markdown_spec(uuid4()))
+    assert missing.status_code == 404
+    assert missing.json()["detail"]["code"] == "not_found"
+
+
+def test_markdown_freezes_the_exact_evidence_it_cited(study):
+    chart_id = _created_artifact(study, _timeseries_spec(study))
+    cited = _detail(study, chart_id)["head_materialization"]
+    narrative_id = _created_artifact(study, _markdown_spec(cited["id"]))
+    payload = _detail(study, narrative_id)["head_materialization"]["payload"]
+    assert payload["citations"] == [
+        {
+            "materialization_id": cited["id"],
+            "artifact_id": str(chart_id),
+            "version_id": cited["version_id"],
+            "label": "Fig 1",
+            "payload_hash": cited["payload_hash"],
+        }
+    ]
+
+    versioned = study.client.post(
+        f"/api/artifacts/{chart_id}/versions",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(chart_id)},
+        json={"spec": _timeseries_spec(study, point_budget=4)},
+    )
+    assert versioned.status_code == 200, versioned.text
+    unchanged = _detail(study, narrative_id)["head_materialization"]["payload"]
+    assert unchanged["citations"][0]["materialization_id"] == cited["id"]
+    assert unchanged["citations"][0]["payload_hash"] == cited["payload_hash"]
+
+
+def test_reads_are_private_paged_and_scoped_to_their_own_cursor(study):
+    for index in range(3):
+        _created_artifact(study, {**_timeseries_spec(study), "title": f"Chart {index}"})
+    listed = study.client.get("/api/artifacts", params={"limit": 2})
+    assert listed.status_code == 200, listed.text
+    assert listed.headers["Cache-Control"] == "private, no-store"
+    body = listed.json()
+    assert len(body["items"]) == 2 and body["next_cursor"]
+    second = study.client.get(
+        "/api/artifacts", params={"limit": 2, "cursor": body["next_cursor"]}
+    )
+    assert second.status_code == 200
+    assert {item["id"] for item in second.json()["items"]}.isdisjoint(
+        {item["id"] for item in body["items"]}
+    )
+    foreign = study.client.get(
+        "/api/artifacts",
+        params={"limit": 2, "cursor": body["next_cursor"], "state": "active"},
+    )
+    assert foreign.status_code == 422
+    assert foreign.json()["detail"]["code"] == "invalid_cursor"
+    assert study.client.get("/api/artifacts", params={"limit": 101}).status_code == 422
+
+
+def test_commands_require_the_current_revision_and_a_key(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    missing = study.client.post(
+        f"/api/artifacts/{artifact_id}/archive", headers={"Idempotency-Key": str(uuid4())}
+    )
+    assert missing.status_code == 428
+    assert missing.json()["detail"]["code"] == "precondition_required"
+    stale = study.client.post(
+        f"/api/artifacts/{artifact_id}/archive",
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": '"artifact:%s:99"' % artifact_id,
+        },
+    )
+    assert stale.status_code == 412
+    assert stale.json()["detail"]["code"] == "precondition_failed"
+    keyless = study.client.post("/api/artifacts", json={"spec": _timeseries_spec(study)})
+    assert keyless.status_code == 422
+    assert keyless.json()["detail"]["code"] == "idempotency_key_required"
+
+
+def test_hidden_and_foreign_identities_stay_a_generic_not_found(study):
+    unknown = uuid4()
+    for path in (
+        f"/api/artifacts/{unknown}",
+        f"/api/artifacts/{unknown}/versions",
+        f"/api/artifact-materializations/{unknown}",
+        f"/api/artifact-materialization-requests/{unknown}",
+    ):
+        answer = study.client.get(path)
+        assert answer.status_code == 404, path
+        assert answer.json()["detail"] == {"code": "not_found"}, path
+        assert str(unknown) not in answer.text
+
+
+def test_a_preview_writes_nothing_and_reports_the_same_hashes_a_save_would(study):
+    before = _counts(study.engine)
+    preview = study.client.post(
+        "/api/artifacts/preview", json={"spec": _timeseries_spec(study)}
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.headers["Cache-Control"] == "private, no-store"
+    assert _counts(study.engine) == before
+
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    saved = _detail(study, artifact_id)["head_materialization"]
+    assert preview.json()["payload"] == saved["payload"]
+    assert preview.json()["input_vector_hash"] == saved["input_vector_hash"]
+    assert preview.json()["definition_hash"] == _detail(study, artifact_id)["head_version"][
+        "definition_hash"
+    ]
+
+
+def _counts(engine):
+    with Session(engine) as db:
+        return tuple(
+            db.query(model).count()
+            for model in (Artifact, ArtifactVersion, ArtifactMaterialization, ArtifactDependency)
+        )
+
+
+def test_artifact_kinds_report_the_schemas_the_frontend_shares(study):
+    listed = study.client.get("/api/artifact-kinds")
+    assert listed.status_code == 200, listed.text
+    kinds = {entry["kind"]: entry for entry in listed.json()["kinds"]}
+    assert set(kinds) == {"timeseries:v1", "response_table:v1", "kpi:v1", "markdown:v1"}
+    for entry in kinds.values():
+        assert entry["renderer_profile"] == "interactive-v1"
+        assert entry["spec_schema"]["type"] == "object"
+        assert entry["payload_schema"]["type"] == "object"
+    assert kinds["markdown:v1"]["supports_async_preparation"] is False
+
+
+def test_strict_audit_failure_rolls_the_whole_command_back(study, monkeypatch):
+    from app.services import artifacts as service
+
+    def refuse(*args, **kwargs):
+        raise RuntimeError("audit chain unavailable")
+
+    monkeypatch.setattr(service, "log_event", refuse)
+    with pytest.raises(RuntimeError):
+        _create(study, _timeseries_spec(study))
+    monkeypatch.undo()
+    assert _counts(study.engine) == (0, 0, 0, 0)
+
+
+def test_a_direct_payload_edit_is_refused_after_publication(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    materialization_id = _detail(study, artifact_id)["head_materialization"]["id"]
+    with Session(study.engine) as db:
+        with pytest.raises(Exception) as error:
+            db.execute(
+                text(
+                    "UPDATE artifact_materializations SET payload_hash = :digest WHERE id = :id"
+                ),
+                {"digest": "c" * 64, "id": materialization_id},
+            )
+        assert "immutable" in str(error.value)
+        db.rollback()
+        stored = db.scalar(
+            select(ArtifactMaterialization.payload_hash).where(
+                ArtifactMaterialization.id == materialization_id
+            )
+        )
+    assert stored != "c" * 64
+
+
+def test_commands_are_unavailable_while_the_capability_is_disabled(study, monkeypatch):
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
+    refused = _create(study, _timeseries_spec(study))
+    assert refused.status_code == 404
+    assert refused.json()["detail"]["capability"] == "artifacts"
+    assert study.client.get("/api/artifacts").status_code == 200
+    assert (
+        study.client.post(
+            "/api/artifacts/preview", json={"spec": _timeseries_spec(study)}
+        ).status_code
+        == 200
+    )
+
+
+def test_canonical_payload_bytes_are_stable_and_finite(study):
+    from app.services.artifact_canonical import CanonicalizationError, canonical_bytes
+
+    assert canonical_bytes({"b": 1, "a": [2, -0.0]}) == b'{"a":[2,0.0],"b":1}'
+    assert canonical_bytes({"unicode": "µ"}) == '{"unicode":"µ"}'.encode()
+    with pytest.raises(CanonicalizationError):
+        canonical_bytes({"value": float("inf")})
+    with pytest.raises(CanonicalizationError):
+        canonical_bytes({"when": datetime(2026, 1, 1, tzinfo=timezone.utc), "bad": {1: "x"}})

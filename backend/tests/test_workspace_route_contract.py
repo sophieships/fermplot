@@ -59,6 +59,7 @@ BATCH_GUARD_HIDDEN_CODES = {
     "POST /api/runs/compare": "comparison_runs_not_found",
     "POST /api/scientific-queries": "not_found",
     "POST /api/scientific-queries/estimate": "not_found",
+    "POST /api/artifacts/preview": "not_found",
 }
 DEPENDENCY_BY_PERMISSION = {
     "authenticated": "require_auth",
@@ -115,6 +116,7 @@ def test_every_read_operation_has_one_scope_classification():
         "POST /api/experiments/{experiment_id}/responses/preview",
         "POST /api/scientific-queries",
         "POST /api/scientific-queries/estimate",
+        "POST /api/artifacts/preview",
     }
 
     assert set(read_scopes) == read_operations

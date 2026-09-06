@@ -1,0 +1,571 @@
+"""Preparation of the four artifact kinds over the shared scientific query services.
+
+Every kind reads through the same bounded services the interactive queries use, so a
+saved artifact can never see more than a query may. Table and KPI evidence comes from
+the prepared study reader and pins its existing immutable executions; neither kind
+reaches an observation table, and neither recomputes a scalar.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.authorization import active_workspace
+from app.models.domain import (
+    AcquisitionSourceSegment,
+    ArtifactEdgeKind,
+    ArtifactManifestKind,
+    ArtifactMaterialization,
+    DataSource,
+)
+from app.schemas.artifacts import (
+    ArtifactSpec,
+    KpiContributor,
+    KpiPayload,
+    KpiSpec,
+    MarkdownPayload,
+    MarkdownSpec,
+    NARRATIVE_BYTES,
+    PAYLOAD_SCHEMA_BUILD,
+    RENDERER_PROFILE,
+    ResolvedCitation,
+    ResponseTablePayload,
+    ResponseTableSpec,
+    SeriesEvidence,
+    SeriesPayload,
+    TimeseriesSpec,
+)
+from app.schemas.auth import Principal
+from app.schemas.prepared_study import PreparedResponse, PreparedStudy
+from app.schemas.study_summary import ResponseSummary, SummaryOptions
+from app.services.artifact_canonical import (
+    canonical_bytes,
+    canonical_object,
+    definition_digest,
+    input_vector_digest,
+    payload_digest,
+    presentation_digest,
+)
+from app.services.scientific_queries import build_prepared_study, build_series_result
+from app.services.study_summary import summarize_study, summary_exclusion
+
+NO_STORE = {"Cache-Control": "private, no-store"}
+
+
+class ArtifactPreparationError(HTTPException):
+    """One preparation refused for a reason the caller can act on."""
+
+    def __init__(self, code: str, status: int = 422) -> None:
+        super().__init__(status, detail={"code": code}, headers=NO_STORE)
+
+
+@dataclass(frozen=True)
+class PreparedArtifact:
+    """Detached result of preparing one definition under one scientific snapshot."""
+
+    kind: str
+    payload: dict
+    payload_bytes: int
+    warnings: list[dict]
+    manifest_kind: str
+    selection: dict
+    catalog_fingerprint: str | None
+    catalogue_epoch: int | None
+    discovered_series_count: int | None
+    original_point_count: int | None
+    retained_point_count: int | None
+    reduction_algorithm: str | None
+    reduction_version: int | None
+    edges: tuple[dict, ...]
+    definition_hash: str
+    presentation_hash: str
+    input_vector_hash: str
+    payload_hash: str
+    captured_at: datetime
+
+    @property
+    def renderer_profile(self) -> str:
+        """Name the profile this payload was captured for."""
+        return RENDERER_PROFILE
+
+    @property
+    def renderer_build(self) -> str:
+        """Name the payload schema build that produced these bytes."""
+        return PAYLOAD_SCHEMA_BUILD
+
+
+def _presentation(spec: ArtifactSpec) -> dict:
+    """Return the display-only part of a definition, separate from its scientific input."""
+    if isinstance(spec, TimeseriesSpec):
+        return {
+            "title": spec.title,
+            "point_budget": spec.query.point_budget,
+            "alignment": spec.query.alignment,
+            "include_events": spec.query.include_events,
+            "include_phases": spec.query.include_phases,
+        }
+    if isinstance(spec, ResponseTableSpec):
+        return {
+            "title": spec.title,
+            "limit": spec.query.limit,
+            "offset": spec.query.offset,
+            "sort_response_id": spec.query.sort_response_id,
+            "direction": spec.query.direction,
+        }
+    if isinstance(spec, KpiSpec):
+        return {
+            "title": spec.title,
+            "statistic": spec.statistic,
+            "block_label": spec.block_label,
+            "sample_role": spec.sample_role,
+        }
+    return {"title": spec.title}
+
+
+def _series_edges(db: Session, workspace_id: UUID, result) -> list[dict]:
+    """Pin every consumed run, its acquisitions and the sources those acquisitions parse."""
+    edges = [
+        {
+            "edge_kind": ArtifactEdgeKind.RUN.value,
+            "run_id": UUID(str(revision.run_id)),
+            "data_revision": int(revision.data_revision),
+            "catalogue_epoch": int(result.catalogue_epoch),
+        }
+        for revision in result.input_revisions
+    ]
+    acquisitions = sorted(
+        {
+            (series.descriptor.acquisition.id, series.descriptor.acquisition.run_id)
+            for series in result.series
+        },
+        key=lambda pair: str(pair[0]),
+    )
+    edges.extend(
+        {
+            "edge_kind": ArtifactEdgeKind.ACQUISITION.value,
+            "run_id": run_id,
+            "acquisition_id": acquisition_id,
+        }
+        for acquisition_id, run_id in acquisitions
+    )
+    if not acquisitions:
+        return edges
+    sources = db.execute(
+        select(DataSource.id, DataSource.checksum)
+        .join(
+            AcquisitionSourceSegment,
+            AcquisitionSourceSegment.data_source_id == DataSource.id,
+        )
+        .where(
+            AcquisitionSourceSegment.acquisition_id.in_(
+                [acquisition_id for acquisition_id, _ in acquisitions]
+            ),
+            AcquisitionSourceSegment.workspace_id == workspace_id,
+        )
+        .distinct()
+        .order_by(DataSource.id)
+    ).all()
+    edges.extend(
+        {
+            "edge_kind": ArtifactEdgeKind.DATA_SOURCE.value,
+            "data_source_id": source_id,
+            "source_sha256": checksum,
+        }
+        for source_id, checksum in sources
+    )
+    return edges
+
+
+def _prepare_timeseries(
+    db: Session, actor: Principal, spec: TimeseriesSpec
+) -> tuple[dict, list[dict], dict, dict]:
+    result = build_series_result(db, actor, spec.query)
+    edges = _series_edges(db, active_workspace(actor).id, result)
+    payload = SeriesPayload(
+        kind="timeseries:v1",
+        series_representation=result.series_representation,
+        catalog_fingerprint=result.catalog_fingerprint,
+        catalogue_epoch=result.catalogue_epoch,
+        input_revisions=result.input_revisions,
+        runs=result.runs,
+        reduction_algorithm=result.reduction_algorithm,
+        reduction_version=result.reduction_version,
+        point_budget=result.point_budget,
+        discovered_series=result.discovered_series,
+        original_point_count=result.original_point_count,
+        retained_point_count=result.retained_point_count,
+        excluded_point_count=result.excluded_point_count,
+        series=[
+            SeriesEvidence(
+                series_id=item.series_id, **item.model_dump(exclude={"series_id"})
+            )
+            for item in result.series
+        ],
+        missing_series=result.missing_series,
+        quality_filter=result.quality_filter,
+        events=result.events,
+        phases=result.phases,
+    )
+    manifest = {
+        "manifest_kind": ArtifactManifestKind.SERIES_SELECTION.value,
+        "selection": {
+            "schema_version": 1,
+            "query": spec.query.model_dump(mode="json"),
+            "quality_filter": result.quality_filter,
+            "reduction_algorithm": result.reduction_algorithm,
+            "reduction_version": result.reduction_version,
+        },
+        "catalog_fingerprint": result.catalog_fingerprint,
+        "catalogue_epoch": int(result.catalogue_epoch),
+        "discovered_series_count": result.discovered_series,
+        "original_point_count": result.original_point_count,
+        "retained_point_count": result.retained_point_count,
+        "reduction_algorithm": result.reduction_algorithm,
+        "reduction_version": result.reduction_version,
+    }
+    warnings = [
+        {"code": item.code, "message": item.message, "detail": item.detail}
+        for item in result.diagnostics
+    ]
+    return payload.model_dump(mode="json"), edges, manifest, {"warnings": warnings}
+
+
+def _prepared_edges(study: PreparedStudy, *, response_ids: set[UUID] | None) -> list[dict]:
+    """Pin the study context and every immutable scalar execution the page displays."""
+    edges: list[dict] = [
+        {
+            "edge_kind": ArtifactEdgeKind.EXPERIMENT.value,
+            "experiment_id": study.experiment_id,
+            "context_revision": int(study.context_revision),
+            "catalogue_epoch": int(study.catalogue_epoch),
+        }
+    ]
+    for row in study.rows:
+        for cell in row.cells:
+            if response_ids is not None and cell.response_id not in response_ids:
+                continue
+            if cell.analysis_run_id is None or cell.analysis_result_id is None:
+                continue
+            edges.append(
+                {
+                    "edge_kind": ArtifactEdgeKind.RESPONSE_RESULT.value,
+                    "experiment_id": study.experiment_id,
+                    "response_id": cell.response_id,
+                    "spec_version_id": cell.spec_version_id,
+                    "analysis_run_id": cell.analysis_run_id,
+                    "analysis_result_id": cell.analysis_result_id,
+                    "scientific_input_manifest_id": cell.input_manifest_id,
+                    "run_id": row.id,
+                    "data_revision": int(cell.run_data_revision),
+                    "catalogue_epoch": int(cell.catalogue_epoch),
+                }
+            )
+    return edges
+
+
+def _prepared_manifest(study: PreparedStudy) -> dict:
+    return {
+        "manifest_kind": ArtifactManifestKind.PREPARED_STUDY.value,
+        "selection": {
+            "schema_version": 1,
+            "experiment_id": str(study.experiment_id),
+            "selection": study.selection.model_dump(mode="json"),
+            "resolved_run_ids": [str(run_id) for run_id in study.resolved_run_ids],
+            "cohort_complete": study.cohort_complete,
+        },
+        "catalog_fingerprint": None,
+        "catalogue_epoch": int(study.catalogue_epoch),
+        "discovered_series_count": None,
+        "original_point_count": None,
+        "retained_point_count": None,
+        "reduction_algorithm": None,
+        "reduction_version": None,
+    }
+
+
+def _prepare_response_table(
+    db: Session, actor: Principal, spec: ResponseTableSpec
+) -> tuple[dict, list[dict], dict, dict]:
+    study = build_prepared_study(db, actor, spec.query)
+    payload = ResponseTablePayload(kind="response_table:v1", matrix=study)
+    warnings = [
+        {"code": "prepared_cohort_incomplete", "message": "The selected cohort is truncated"}
+    ] if not study.cohort_complete else []
+    manifest = _prepared_manifest(study)
+    manifest["catalog_fingerprint"] = None
+    return (
+        payload.model_dump(mode="json"),
+        _prepared_edges(study, response_ids=None),
+        manifest,
+        {"warnings": warnings},
+    )
+
+
+def _summary_for(
+    study: PreparedStudy, response_id: UUID
+) -> tuple[ResponseSummary, PreparedResponse]:
+    summary = summarize_study(study, SummaryOptions())
+    for entry in summary.responses:
+        if entry.response.id == response_id:
+            return entry, entry.response
+    raise ArtifactPreparationError("artifact_response_not_selected")
+
+
+def _kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec):
+    """Return the eligible (run, cell, value) entries the reported statistic covers."""
+    entries = []
+    for row in study.rows:
+        cell = next(cell for cell in row.cells if cell.response_id == response_id)
+        if summary_exclusion(row, cell) is not None:
+            continue
+        if spec.block_label is not None and row.unit.block_label != spec.block_label:
+            continue
+        if spec.sample_role is not None and row.unit.sample_role != spec.sample_role:
+            continue
+        entries.append((row, cell))
+    return entries
+
+
+_RANGE_FIELDS = {
+    "below_range_count": "below",
+    "within_range_count": "within",
+    "above_range_count": "above",
+}
+
+
+def _kpi_value(summary: ResponseSummary, spec: KpiSpec) -> float | None:
+    """Read the named statistic out of the summary the prepared study already computed."""
+    if spec.statistic == "candidate_count":
+        return float(summary.candidate_count)
+    if spec.statistic == "eligible_count":
+        return float(summary.eligible_count)
+    block = next(
+        (item for item in summary.blocks if item.block_label == spec.block_label), None
+    )
+    if block is None:
+        raise ArtifactPreparationError("artifact_kpi_block_not_present")
+    if spec.statistic in _RANGE_FIELDS:
+        if block.range_counts is None:
+            raise ArtifactPreparationError("artifact_kpi_range_unavailable")
+        return float(getattr(block.range_counts, _RANGE_FIELDS[spec.statistic]))
+    statistics = block.statistics
+    if spec.sample_role is not None:
+        roles = [item for item in block.roles if item.sample_role == spec.sample_role]
+        statistics = roles[0].statistics if roles else None
+    if statistics is None:
+        return None
+    value = getattr(statistics, spec.statistic)
+    return None if value is None else float(value)
+
+
+def _prepare_kpi(
+    db: Session, actor: Principal, spec: KpiSpec
+) -> tuple[dict, list[dict], dict, dict]:
+    study = build_prepared_study(db, actor, spec.query)
+    summary, response = _summary_for(study, spec.response_id)
+    entries = _kpi_scope(study, spec.response_id, spec)
+    value = _kpi_value(summary, spec)
+    unit = summary.output_unit.symbol if summary.output_unit is not None else None
+    payload = KpiPayload(
+        kind="kpi:v1",
+        response_id=response.id,
+        response_label=response.label,
+        objective=response.objective.value,
+        statistic=spec.statistic,
+        block_label=spec.block_label,
+        sample_role=spec.sample_role,
+        value=value,
+        unit_symbol=unit,
+        candidate_count=summary.candidate_count,
+        eligible_count=summary.eligible_count,
+        exclusions={key: count for key, count in sorted(summary.exclusions.items())},
+        contributors=[
+            KpiContributor(
+                run_id=row.id,
+                value=cell.scalar.value,
+                analysis_run_id=cell.analysis_run_id,
+                analysis_result_id=cell.analysis_result_id,
+                input_manifest_id=cell.input_manifest_id,
+            )
+            for row, cell in entries
+        ],
+    )
+    manifest = _prepared_manifest(study)
+    manifest["selection"]["response_id"] = str(spec.response_id)
+    manifest["selection"]["statistic"] = spec.statistic
+    manifest["selection"]["block_label"] = spec.block_label
+    manifest["selection"]["sample_role"] = spec.sample_role
+    return (
+        payload.model_dump(mode="json"),
+        _prepared_edges(study, response_ids={spec.response_id}),
+        manifest,
+        {"warnings": []},
+    )
+
+
+def _prepare_markdown(
+    db: Session, actor: Principal, spec: MarkdownSpec
+) -> tuple[dict, list[dict], dict, dict]:
+    """Freeze every citation to the exact materialization the author wrote against."""
+    narrative_bytes = len(canonical_bytes([block.model_dump(mode="json") for block in spec.blocks]))
+    if narrative_bytes > NARRATIVE_BYTES:
+        raise ArtifactPreparationError("artifact_narrative_too_large", status=413)
+    cited: list[UUID] = []
+    labels: dict[UUID, str | None] = {}
+    for block in spec.blocks:
+        for node in _inline_nodes(block):
+            if node.type == "citation" and node.materialization_id not in labels:
+                cited.append(node.materialization_id)
+                labels[node.materialization_id] = node.label
+    workspace_id = active_workspace(actor).id
+    rows = (
+        db.execute(
+            select(ArtifactMaterialization)
+            .where(
+                ArtifactMaterialization.id.in_(cited),
+                ArtifactMaterialization.workspace_id == workspace_id,
+            )
+            .order_by(ArtifactMaterialization.id)
+        )
+        .scalars()
+        .all()
+        if cited
+        else []
+    )
+    found = {row.id: row for row in rows}
+    if set(found) != set(cited):
+        raise HTTPException(404, detail={"code": "not_found"}, headers=NO_STORE)
+    citations = [
+        ResolvedCitation(
+            materialization_id=identity,
+            artifact_id=found[identity].artifact_id,
+            version_id=found[identity].version_id,
+            label=labels[identity],
+            payload_hash=found[identity].payload_hash,
+        )
+        for identity in cited
+    ]
+    payload = MarkdownPayload(
+        kind="markdown:v1",
+        blocks=list(spec.blocks),
+        citations=citations,
+        narrative_bytes=narrative_bytes,
+    )
+    edges = [
+        {
+            "edge_kind": ArtifactEdgeKind.MATERIALIZATION.value,
+            "materialization_id": citation.materialization_id,
+            "digest": citation.payload_hash,
+        }
+        for citation in citations
+    ]
+    manifest = {
+        "manifest_kind": ArtifactManifestKind.CITATIONS.value,
+        "selection": {
+            "schema_version": 1,
+            "cited_materialization_ids": [
+                str(citation.materialization_id) for citation in citations
+            ],
+        },
+        "catalog_fingerprint": None,
+        "catalogue_epoch": None,
+        "discovered_series_count": None,
+        "original_point_count": None,
+        "retained_point_count": None,
+        "reduction_algorithm": None,
+        "reduction_version": None,
+    }
+    return payload.model_dump(mode="json"), edges, manifest, {"warnings": []}
+
+
+def _inline_nodes(block) -> list[Any]:
+    if block.type == "list":
+        return [node for item in block.items for node in item]
+    return list(block.content)
+
+
+_PREPARERS = {
+    TimeseriesSpec: _prepare_timeseries,
+    ResponseTableSpec: _prepare_response_table,
+    KpiSpec: _prepare_kpi,
+    MarkdownSpec: _prepare_markdown,
+}
+
+
+def _edge_identity(edge: dict) -> dict:
+    """Return the frozen identity of one edge, without its ordinal or transient keys."""
+    return {key: value for key, value in sorted(edge.items()) if value is not None}
+
+
+def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
+    """Prepare one definition under the caller's bounded scientific snapshot.
+
+    Raises:
+        HTTPException: The selection exceeded a shared ceiling, named a hidden object,
+            or the kind's own preconditions were not met.
+    """
+    payload, edges, manifest, extra = _PREPARERS[type(spec)](db, actor, spec)
+    ordered = [{**edge, "ordinal": index} for index, edge in enumerate(edges)]
+    canonical_payload = canonical_object(payload)
+    body = canonical_bytes(canonical_payload)
+    return PreparedArtifact(
+        kind=spec.kind,
+        payload=canonical_payload,
+        payload_bytes=len(body),
+        warnings=extra["warnings"],
+        edges=tuple(ordered),
+        definition_hash=definition_digest(
+            kind=spec.kind, title=spec.title, spec=spec.model_dump(mode="json")
+        ),
+        presentation_hash=presentation_digest(
+            kind=spec.kind,
+            renderer_profile=RENDERER_PROFILE,
+            presentation=_presentation(spec),
+        ),
+        input_vector_hash=input_vector_digest(
+            [_edge_identity(edge) for edge in ordered]
+        ),
+        payload_hash=payload_digest(canonical_payload),
+        captured_at=datetime.now(timezone.utc),
+        **manifest,
+    )
+
+
+def experiment_ids(edges: tuple[dict, ...]) -> list[UUID]:
+    """Return the distinct experiments an edge set consumed, in canonical order."""
+    return sorted(
+        {edge["experiment_id"] for edge in edges if edge.get("experiment_id")}, key=str
+    )
+
+
+def run_ids(edges: tuple[dict, ...]) -> list[UUID]:
+    """Return the distinct runs an edge set consumed, in canonical order."""
+    return sorted({edge["run_id"] for edge in edges if edge.get("run_id")}, key=str)
+
+
+def kind_catalogue() -> list[dict]:
+    """Describe every implemented kind, its schemas and its preparation options."""
+    return [
+        {
+            "kind": model.model_fields["kind"].annotation.__args__[0],
+            "title": title,
+            "renderer_profile": RENDERER_PROFILE,
+            "renderer_build": PAYLOAD_SCHEMA_BUILD,
+            "supports_async_preparation": asynchronous,
+            "spec_schema": model.model_json_schema(),
+            "payload_schema": payload.model_json_schema(),
+        }
+        for model, payload, title, asynchronous in (
+            (TimeseriesSpec, SeriesPayload, "Time series", True),
+            (ResponseTableSpec, ResponseTablePayload, "Response table", True),
+            (KpiSpec, KpiPayload, "Key performance indicator", True),
+            (MarkdownSpec, MarkdownPayload, "Narrative", False),
+        )
+    ]

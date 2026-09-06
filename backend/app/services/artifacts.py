@@ -1,0 +1,801 @@
+"""Artifact reads, three-axis freshness and the commands that publish saved evidence.
+
+Preparation happens under its own short scientific snapshot, outside every publication
+lock. The command transaction re-reads the frozen input vector under row locks taken in
+canonical identity order, refuses a changed vector with ``inputs_changed``, and only
+then inserts the immutable manifest, edges and materialization and advances the heads.
+"""
+
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
+
+from fastapi import HTTPException
+from pydantic import TypeAdapter, ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.authorization import active_workspace, workspace_not_found
+from app.db.database import engine, scientific_read_session
+from app.models.domain import (
+    Artifact,
+    ArtifactDependency,
+    ArtifactInputManifest,
+    ArtifactMaterialization,
+    ArtifactVersion,
+    AuditAction,
+    Experiment,
+    ExperimentResponseDefinition,
+    ExperimentResponseSpecVersion,
+    Run,
+    TargetType,
+)
+from app.schemas.artifacts import (
+    ARTIFACT_PAGE_MAX,
+    ArtifactAttribution,
+    ArtifactDependencyRead,
+    ArtifactDetail,
+    ArtifactFreshness,
+    ArtifactManifestRead,
+    ArtifactMaterializationRead,
+    ArtifactPage,
+    ArtifactPayload,
+    ArtifactRead,
+    ArtifactSpec,
+    ArtifactVersionPage,
+    ArtifactVersionRead,
+    DataStateReason,
+    SUPPORTED_PAYLOAD_BUILDS,
+    SUPPORTED_RENDERER_PROFILES,
+)
+from app.schemas.auth import Principal
+from app.services.artifact_canonical import CanonicalizationError, canonical_bytes, dedup_key
+from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
+from app.services.audit import log_event
+from app.services.command_receipts import CommandContext, CommandResult
+from app.services.initiating_authority import initiating_authority_fields
+from app.services.scientific_catalog import read_catalog_epoch
+
+NO_STORE = {"Cache-Control": "private, no-store"}
+
+
+class InputsChanged(Exception):
+    """The frozen input vector no longer matches the current one; nothing was published."""
+
+
+class CursorInvalid(HTTPException):
+    """A list cursor did not belong to this scoped listing."""
+
+    def __init__(self) -> None:
+        super().__init__(422, detail={"code": "invalid_cursor"}, headers=NO_STORE)
+
+
+def encode_cursor(scope: str, moment: datetime, identity: UUID) -> str:
+    """Encode one opaque cursor bound to the listing scope that produced it."""
+    raw = f"{scope}|{moment.isoformat()}|{identity}".encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_cursor(scope: str, cursor: str) -> tuple[datetime, UUID]:
+    """Decode a cursor, refusing one minted for another listing, workspace or parent.
+
+    Raises:
+        CursorInvalid: The cursor is malformed or was scoped to a different listing.
+    """
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        prefix, moment, identity = base64.urlsafe_b64decode(padded).decode().split("|")
+        if prefix != scope:
+            raise CursorInvalid()
+        return datetime.fromisoformat(moment), UUID(identity)
+    except CursorInvalid:
+        raise
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise CursorInvalid() from exc
+
+
+def _attribution(row) -> ArtifactAttribution:
+    return ArtifactAttribution(
+        principal_id=row.principal_id,
+        principal_type=row.principal_type,
+        actor_name=row.actor_name,
+        credential_kind=row.credential_kind,
+    )
+
+
+def visible_artifact(db: Session, workspace_id: UUID, artifact_id: UUID) -> Artifact:
+    """Return one artifact this workspace owns, or a generic not-found.
+
+    Raises:
+        HTTPException: The artifact is hidden, foreign or absent (404).
+    """
+    artifact = db.scalar(
+        select(Artifact).where(Artifact.id == artifact_id, Artifact.workspace_id == workspace_id)
+    )
+    if artifact is None:
+        raise workspace_not_found("Artifact not found")
+    return artifact
+
+
+@dataclass(frozen=True)
+class InputVector:
+    """Current bounded identity of everything one materialization consumed."""
+
+    run_revisions: dict[UUID, int]
+    archived_runs: frozenset[UUID]
+    experiment_revisions: dict[UUID, int]
+    archived_experiments: frozenset[UUID]
+    active_spec_versions: dict[UUID, UUID]
+    retired_responses: frozenset[UUID]
+    catalogue_epoch: int
+
+
+def _pinned(edges: list[ArtifactDependency], attribute: str) -> list[UUID]:
+    return sorted({getattr(edge, attribute) for edge in edges if getattr(edge, attribute)}, key=str)
+
+
+def read_input_vector(
+    db: Session, workspace_id: UUID, edges: list[ArtifactDependency], *, lock: bool = False
+) -> InputVector:
+    """Read the current identity of every pinned input with bounded indexed lookups.
+
+    Nothing here scans an observation table: runs, studies, response definitions and the
+    catalogue epoch each answer from their own key. ``lock`` takes a share lock on the
+    pinned runs and studies in canonical identity order, which the command transaction
+    needs and a read never does.
+    """
+    runs = _pinned(edges, "run_id")
+    experiments = _pinned(edges, "experiment_id")
+    responses = _pinned(edges, "response_id")
+    run_statement = select(Run.id, Run.data_revision, Run.status).where(
+        Run.id.in_(runs), Run.workspace_id == workspace_id
+    ).order_by(Run.id)
+    experiment_statement = select(
+        Experiment.id, Experiment.context_revision, Experiment.status
+    ).where(
+        Experiment.id.in_(experiments), Experiment.workspace_id == workspace_id
+    ).order_by(Experiment.id)
+    if lock:
+        run_statement = run_statement.with_for_update(read=True)
+        experiment_statement = experiment_statement.with_for_update(read=True)
+    run_rows = db.execute(run_statement).all() if runs else []
+    experiment_rows = db.execute(experiment_statement).all() if experiments else []
+    active: dict[UUID, UUID] = {}
+    retired: set[UUID] = set()
+    if responses:
+        newest = (
+            select(
+                ExperimentResponseSpecVersion.response_id,
+                func.max(ExperimentResponseSpecVersion.version).label("version"),
+            )
+            .where(ExperimentResponseSpecVersion.response_id.in_(responses))
+            .group_by(ExperimentResponseSpecVersion.response_id)
+            .subquery()
+        )
+        rows = db.execute(
+            select(
+                ExperimentResponseSpecVersion.response_id,
+                ExperimentResponseSpecVersion.id,
+                ExperimentResponseDefinition.retired_at,
+            )
+            .join(
+                newest,
+                (newest.c.response_id == ExperimentResponseSpecVersion.response_id)
+                & (newest.c.version == ExperimentResponseSpecVersion.version),
+            )
+            .join(
+                ExperimentResponseDefinition,
+                ExperimentResponseDefinition.id == ExperimentResponseSpecVersion.response_id,
+            )
+            .where(ExperimentResponseDefinition.workspace_id == workspace_id)
+            .order_by(ExperimentResponseSpecVersion.response_id)
+        ).all()
+        for response_id, spec_version_id, retired_at in rows:
+            active[response_id] = spec_version_id
+            if retired_at is not None:
+                retired.add(response_id)
+    return InputVector(
+        run_revisions={row[0]: int(row[1]) for row in run_rows},
+        archived_runs=frozenset(row[0] for row in run_rows if row[2] == "archived"),
+        experiment_revisions={row[0]: int(row[1]) for row in experiment_rows},
+        archived_experiments=frozenset(row[0] for row in experiment_rows if row[2] == "archived"),
+        active_spec_versions=active,
+        retired_responses=frozenset(retired),
+        catalogue_epoch=read_catalog_epoch(db),
+    )
+
+
+def compare_input_vector(
+    edges: list[ArtifactDependency], current: InputVector
+) -> tuple[str, list[DataStateReason]]:
+    """Compare the frozen edges to the current vector and report the data state."""
+    reasons: set[DataStateReason] = set()
+    unavailable = False
+    for edge in edges:
+        if edge.edge_kind == "run":
+            if edge.run_id in current.archived_runs:
+                unavailable = True
+                reasons.add("run_archived")
+            elif current.run_revisions.get(edge.run_id) != edge.data_revision:
+                reasons.add("run_changed")
+            if edge.catalogue_epoch != current.catalogue_epoch:
+                reasons.add("catalogue_changed")
+        elif edge.edge_kind == "experiment":
+            if edge.experiment_id in current.archived_experiments:
+                unavailable = True
+                reasons.add("experiment_archived")
+            elif current.experiment_revisions.get(edge.experiment_id) != edge.context_revision:
+                reasons.add("context_changed")
+            if edge.catalogue_epoch != current.catalogue_epoch:
+                reasons.add("catalogue_changed")
+        elif edge.edge_kind == "response_result":
+            if edge.response_id in current.retired_responses:
+                unavailable = True
+                reasons.add("source_removed")
+            elif current.active_spec_versions.get(edge.response_id) != edge.spec_version_id:
+                reasons.add("spec_changed")
+            if current.run_revisions.get(edge.run_id) != edge.data_revision:
+                reasons.add("run_changed")
+    if unavailable:
+        return "unavailable", sorted(reasons)
+    return ("stale" if reasons else "fresh"), sorted(reasons)
+
+
+_PAYLOADS = TypeAdapter(ArtifactPayload)
+
+
+def payload_is_supported(materialization: ArtifactMaterialization) -> bool:
+    """Validate a stored payload on read; an unsupported one stays retained and explicit.
+
+    Validation runs over the canonical bytes rather than the decoded object, because the
+    closed payload schemas are strict and a stored UUID or timestamp is a JSON string.
+    """
+    if (
+        materialization.renderer_profile not in SUPPORTED_RENDERER_PROFILES
+        or materialization.renderer_build not in SUPPORTED_PAYLOAD_BUILDS
+    ):
+        return False
+    try:
+        _PAYLOADS.validate_json(canonical_bytes(materialization.payload))
+    except (ValidationError, CanonicalizationError):
+        return False
+    return True
+
+
+def _render_state(materialization: ArtifactMaterialization) -> str:
+    return "supported" if payload_is_supported(materialization) else "unsupported"
+
+
+def read_edges(db: Session, manifest_id: UUID) -> list[ArtifactDependency]:
+    """Read one manifest's ordered dependency edges."""
+    return list(
+        db.scalars(
+            select(ArtifactDependency)
+            .where(ArtifactDependency.manifest_id == manifest_id)
+            .order_by(ArtifactDependency.ordinal)
+        ).all()
+    )
+
+
+def freshness(
+    db: Session,
+    workspace_id: UUID,
+    artifact: Artifact,
+    materialization: ArtifactMaterialization,
+) -> ArtifactFreshness:
+    """Report the three independent freshness axes of one saved materialization."""
+    edges = read_edges(db, materialization.input_manifest_id)
+    data_state, reasons = compare_input_vector(
+        edges, read_input_vector(db, workspace_id, edges)
+    )
+    return ArtifactFreshness(
+        data_state=data_state,
+        definition_state=(
+            "current" if materialization.version_id == artifact.head_version_id else "older_version"
+        ),
+        render_state=_render_state(materialization),
+        reasons=reasons,
+    )
+
+
+def _artifact_read(
+    db: Session, workspace_id: UUID, artifact: Artifact, *, with_freshness: bool
+) -> ArtifactRead:
+    head = (
+        db.get(ArtifactMaterialization, artifact.head_materialization_id)
+        if with_freshness and artifact.head_materialization_id
+        else None
+    )
+    return ArtifactRead(
+        id=artifact.id,
+        kind=artifact.kind,
+        title=artifact.title,
+        state=artifact.state,
+        record_revision=artifact.record_revision,
+        version_count=artifact.version_count,
+        head_version_id=artifact.head_version_id,
+        head_materialization_id=artifact.head_materialization_id,
+        creator=_attribution(artifact),
+        created_at=artifact.created_at,
+        archived_at=artifact.archived_at,
+        freshness=None if head is None else freshness(db, workspace_id, artifact, head),
+    )
+
+
+def _version_read(version: ArtifactVersion) -> ArtifactVersionRead:
+    return ArtifactVersionRead(
+        id=version.id,
+        artifact_id=version.artifact_id,
+        kind=version.kind,
+        version_number=version.version_number,
+        title=version.title,
+        definition_hash=version.definition_hash,
+        spec=version.spec,
+        author=_attribution(version),
+        created_at=version.created_at,
+    )
+
+
+def _dependency_read(edge: ArtifactDependency) -> ArtifactDependencyRead:
+    return ArtifactDependencyRead(
+        edge_kind=edge.edge_kind,
+        run_id=edge.run_id,
+        acquisition_id=edge.acquisition_id,
+        data_source_id=edge.data_source_id,
+        source_sha256=edge.source_sha256,
+        experiment_id=edge.experiment_id,
+        response_id=edge.response_id,
+        spec_version_id=edge.spec_version_id,
+        analysis_run_id=edge.analysis_run_id,
+        analysis_result_id=edge.analysis_result_id,
+        scientific_input_manifest_id=edge.scientific_input_manifest_id,
+        materialization_id=edge.materialization_id,
+        data_revision=edge.data_revision,
+        context_revision=edge.context_revision,
+        catalogue_epoch=edge.catalogue_epoch,
+        digest=edge.digest,
+    )
+
+
+def _materialization_read(
+    db: Session, workspace_id: UUID, artifact: Artifact, row: ArtifactMaterialization
+) -> ArtifactMaterializationRead:
+    manifest = db.get(ArtifactInputManifest, row.input_manifest_id)
+    edges = read_edges(db, row.input_manifest_id)
+    return ArtifactMaterializationRead(
+        id=row.id,
+        artifact_id=row.artifact_id,
+        version_id=row.version_id,
+        payload=row.payload,
+        payload_bytes=row.payload_bytes,
+        payload_hash=row.payload_hash,
+        presentation_hash=row.presentation_hash,
+        input_vector_hash=row.input_vector_hash,
+        warnings=row.warnings,
+        renderer_profile=row.renderer_profile,
+        renderer_build=row.renderer_build,
+        captured_at=row.captured_at,
+        created_at=row.created_at,
+        input_manifest=ArtifactManifestRead(
+            id=manifest.id,
+            manifest_kind=manifest.manifest_kind,
+            root_sha256=manifest.root_sha256,
+            selection=manifest.selection,
+            catalog_fingerprint=manifest.catalog_fingerprint,
+            catalogue_epoch=manifest.catalogue_epoch,
+            discovered_series_count=manifest.discovered_series_count,
+            original_point_count=manifest.original_point_count,
+            retained_point_count=manifest.retained_point_count,
+            reduction_algorithm=manifest.reduction_algorithm,
+            reduction_version=manifest.reduction_version,
+            dependencies=[_dependency_read(edge) for edge in edges],
+        ),
+        freshness=freshness(db, workspace_id, artifact, row),
+    )
+
+
+def read_artifacts(
+    db: Session,
+    actor: Principal,
+    *,
+    limit: int,
+    cursor: str | None,
+    state: str | None,
+) -> ArtifactPage:
+    """List this workspace's artifacts newest first, behind a stable scoped cursor."""
+    workspace_id = active_workspace(actor).id
+    scope = f"artifacts:{workspace_id}:{state or 'all'}"
+    statement = select(Artifact).where(Artifact.workspace_id == workspace_id)
+    if state is not None:
+        statement = statement.where(Artifact.state == state)
+    if cursor is not None:
+        moment, identity = decode_cursor(scope, cursor)
+        statement = statement.where(
+            (Artifact.created_at, Artifact.id) < (moment, identity)
+        )
+    rows = list(
+        db.scalars(
+            statement.order_by(Artifact.created_at.desc(), Artifact.id.desc()).limit(limit + 1)
+        ).all()
+    )
+    page, more = rows[:limit], len(rows) > limit
+    return ArtifactPage(
+        items=[_artifact_read(db, workspace_id, row, with_freshness=True) for row in page],
+        next_cursor=(
+            encode_cursor(scope, page[-1].created_at, page[-1].id) if more and page else None
+        ),
+    )
+
+
+def read_artifact(db: Session, actor: Principal, artifact_id: UUID) -> ArtifactDetail:
+    """Read one artifact with its head definition and head evidence resolved."""
+    workspace_id = active_workspace(actor).id
+    artifact = visible_artifact(db, workspace_id, artifact_id)
+    version = (
+        db.get(ArtifactVersion, artifact.head_version_id) if artifact.head_version_id else None
+    )
+    materialization = (
+        db.get(ArtifactMaterialization, artifact.head_materialization_id)
+        if artifact.head_materialization_id
+        else None
+    )
+    return ArtifactDetail(
+        artifact=_artifact_read(db, workspace_id, artifact, with_freshness=True),
+        head_version=None if version is None else _version_read(version),
+        head_materialization=(
+            None
+            if materialization is None
+            else _materialization_read(db, workspace_id, artifact, materialization)
+        ),
+    )
+
+
+def read_versions(
+    db: Session, actor: Principal, artifact_id: UUID, *, limit: int, cursor: str | None
+) -> ArtifactVersionPage:
+    """List one artifact's definitions newest first, behind a stable scoped cursor."""
+    workspace_id = active_workspace(actor).id
+    visible_artifact(db, workspace_id, artifact_id)
+    scope = f"artifact-versions:{workspace_id}:{artifact_id}"
+    statement = select(ArtifactVersion).where(
+        ArtifactVersion.artifact_id == artifact_id,
+        ArtifactVersion.workspace_id == workspace_id,
+    )
+    if cursor is not None:
+        moment, identity = decode_cursor(scope, cursor)
+        statement = statement.where(
+            (ArtifactVersion.created_at, ArtifactVersion.id) < (moment, identity)
+        )
+    rows = list(
+        db.scalars(
+            statement.order_by(
+                ArtifactVersion.created_at.desc(), ArtifactVersion.id.desc()
+            ).limit(limit + 1)
+        ).all()
+    )
+    page, more = rows[:limit], len(rows) > limit
+    return ArtifactVersionPage(
+        items=[_version_read(row) for row in page],
+        next_cursor=(
+            encode_cursor(scope, page[-1].created_at, page[-1].id) if more and page else None
+        ),
+    )
+
+
+def read_materialization(
+    db: Session, actor: Principal, materialization_id: UUID
+) -> ArtifactMaterializationRead:
+    """Read one saved materialization after checking its complete owning chain."""
+    workspace_id = active_workspace(actor).id
+    row = db.scalar(
+        select(ArtifactMaterialization).where(
+            ArtifactMaterialization.id == materialization_id,
+            ArtifactMaterialization.workspace_id == workspace_id,
+        )
+    )
+    if row is None:
+        raise workspace_not_found("Materialization not found")
+    artifact = visible_artifact(db, workspace_id, row.artifact_id)
+    return _materialization_read(db, workspace_id, artifact, row)
+
+
+def prepare(actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
+    """Prepare one definition in its own short read-only snapshot, holding no lock.
+
+    Raises:
+        HTTPException: The snapshot was unavailable, or the kind refused the selection.
+    """
+    with scientific_read_session(engine) as snapshot:
+        return prepare_artifact(snapshot, actor, spec)
+
+
+def _fence(db: Session, workspace_id: UUID, prepared: PreparedArtifact) -> None:
+    """Refuse publication when the prepared input vector is no longer current."""
+    frozen = [
+        ArtifactDependency(
+            manifest_id=uuid4(),
+            ordinal=edge["ordinal"],
+            workspace_id=workspace_id,
+            **{key: value for key, value in edge.items() if key != "ordinal"},
+        )
+        for edge in prepared.edges
+    ]
+    state, _ = compare_input_vector(frozen, read_input_vector(db, workspace_id, frozen, lock=True))
+    if state != "fresh":
+        raise InputsChanged(prepared.input_vector_hash)
+
+
+def _insert_materialization(
+    db: Session,
+    context: CommandContext,
+    artifact_id: UUID,
+    version: ArtifactVersion,
+    prepared: PreparedArtifact,
+    identity: UUID | None = None,
+) -> ArtifactMaterialization:
+    """Reuse the semantically identical evidence of this version, or insert new evidence."""
+    key = dedup_key(
+        definition_hash=prepared.definition_hash,
+        input_vector_hash=prepared.input_vector_hash,
+        presentation_hash=prepared.presentation_hash,
+    )
+    existing = db.scalar(
+        select(ArtifactMaterialization).where(
+            ArtifactMaterialization.version_id == version.id,
+            ArtifactMaterialization.dedup_key == key,
+        )
+    )
+    if existing is not None:
+        return existing
+    manifest = ArtifactInputManifest(
+        id=uuid4(),
+        workspace_id=context.workspace_id,
+        manifest_kind=prepared.manifest_kind,
+        schema_version=1,
+        root_sha256=prepared.input_vector_hash,
+        selection=prepared.selection,
+        catalog_fingerprint=prepared.catalog_fingerprint,
+        catalogue_epoch=prepared.catalogue_epoch,
+        edge_count=len(prepared.edges),
+        discovered_series_count=prepared.discovered_series_count,
+        original_point_count=prepared.original_point_count,
+        retained_point_count=prepared.retained_point_count,
+        reduction_algorithm=prepared.reduction_algorithm,
+        reduction_version=prepared.reduction_version,
+    )
+    db.add(manifest)
+    # The manifest must exist before its edges: the dependency insert is a composite
+    # foreign key, and unit-of-work table ordering does not order these two on its own.
+    db.flush()
+    db.add_all(
+        ArtifactDependency(
+            manifest_id=manifest.id,
+            workspace_id=context.workspace_id,
+            **edge,
+        )
+        for edge in prepared.edges
+    )
+    materialization = ArtifactMaterialization(
+        id=identity or uuid4(),
+        artifact_id=artifact_id,
+        version_id=version.id,
+        workspace_id=context.workspace_id,
+        input_manifest_id=manifest.id,
+        payload=prepared.payload,
+        payload_bytes=prepared.payload_bytes,
+        payload_hash=prepared.payload_hash,
+        presentation_hash=prepared.presentation_hash,
+        input_vector_hash=prepared.input_vector_hash,
+        dedup_key=key,
+        warnings=prepared.warnings,
+        renderer_profile=prepared.renderer_profile,
+        renderer_build=prepared.renderer_build,
+        captured_at=prepared.captured_at,
+    )
+    db.add(materialization)
+    return materialization
+
+
+def _new_version(
+    db: Session,
+    context: CommandContext,
+    artifact_id: UUID,
+    spec: ArtifactSpec,
+    prepared: PreparedArtifact,
+    version_number: int,
+    identity: UUID | None = None,
+) -> ArtifactVersion:
+    authority = initiating_authority_fields(context.actor)
+    version = ArtifactVersion(
+        id=identity or uuid4(),
+        artifact_id=artifact_id,
+        workspace_id=context.workspace_id,
+        kind=spec.kind,
+        version_number=version_number,
+        title=spec.title,
+        spec_schema_version=1,
+        spec=spec.model_dump(mode="json"),
+        definition_hash=prepared.definition_hash,
+        **authority,
+    )
+    db.add(version)
+    return version
+
+
+def create_artifact(
+    db: Session, context: CommandContext, spec: ArtifactSpec, prepared: PreparedArtifact
+) -> CommandResult:
+    """Insert an artifact, its first definition and its first evidence in one transaction.
+
+    The heads are set on the artifact row itself: both pointers are deferrable, so the
+    identity, its definition and its evidence are all published or none of them are.
+    """
+    _fence(db, context.workspace_id, prepared)
+    artifact_id, version_id, materialization_id = uuid4(), uuid4(), uuid4()
+    artifact = Artifact(
+        id=artifact_id,
+        workspace_id=context.workspace_id,
+        kind=spec.kind,
+        title=spec.title,
+        state="active",
+        record_revision=1,
+        version_count=1,
+        head_version_id=version_id,
+        head_materialization_id=materialization_id,
+        **initiating_authority_fields(context.actor),
+    )
+    db.add(artifact)
+    db.flush()
+    version = _new_version(db, context, artifact_id, spec, prepared, 1, identity=version_id)
+    db.flush()
+    materialization = _insert_materialization(
+        db, context, artifact_id, version, prepared, identity=materialization_id
+    )
+    db.flush()
+    _artifact_audit(
+        db,
+        context,
+        AuditAction.CREATE,
+        artifact,
+        {
+            "kind": artifact.kind,
+            "version_id": str(version.id),
+            "materialization_id": str(materialization.id),
+            "definition_hash": version.definition_hash,
+            "payload_hash": materialization.payload_hash,
+        },
+    )
+    return CommandResult(
+        status_code=201,
+        result_kind="artifact",
+        result_id=artifact.id,
+        record_revision=artifact.record_revision,
+        context_revision=None,
+    )
+
+
+def _artifact_audit(
+    db: Session, context: CommandContext, action: AuditAction, artifact: Artifact, after: dict
+) -> None:
+    log_event(
+        db,
+        ctx=context.audit,
+        action=action,
+        target_type=TargetType.ARTIFACT,
+        target_id=str(artifact.id),
+        after=after,
+        workspace_id=context.workspace_id,
+        idempotency_key=context.request.idempotency_key,
+        strict=True,
+    )
+
+
+def add_version(
+    db: Session,
+    context: CommandContext,
+    artifact: Artifact,
+    spec: ArtifactSpec,
+    prepared: PreparedArtifact,
+) -> CommandResult:
+    """Publish a new definition and its evidence, leaving every earlier payload untouched."""
+    _fence(db, context.workspace_id, prepared)
+    version = _new_version(
+        db, context, artifact.id, spec, prepared, artifact.version_count + 1
+    )
+    materialization = _insert_materialization(db, context, artifact.id, version, prepared)
+    db.flush()
+    artifact.head_version_id = version.id
+    artifact.head_materialization_id = materialization.id
+    artifact.version_count += 1
+    artifact.title = spec.title
+    artifact.record_revision += 1
+    db.flush()
+    _artifact_audit(
+        db,
+        context,
+        AuditAction.UPDATE,
+        artifact,
+        {
+            "version_id": str(version.id),
+            "version_number": version.version_number,
+            "materialization_id": str(materialization.id),
+            "payload_hash": materialization.payload_hash,
+        },
+    )
+    return CommandResult(
+        status_code=200,
+        result_kind="artifact",
+        result_id=artifact.id,
+        record_revision=artifact.record_revision,
+        context_revision=None,
+    )
+
+
+def refresh_artifact(
+    db: Session,
+    context: CommandContext,
+    artifact: Artifact,
+    version: ArtifactVersion,
+    prepared: PreparedArtifact,
+) -> CommandResult:
+    """Re-materialize the head definition; a semantically identical result is reused."""
+    _fence(db, context.workspace_id, prepared)
+    materialization = _insert_materialization(db, context, artifact.id, version, prepared)
+    db.flush()
+    artifact.head_materialization_id = materialization.id
+    artifact.record_revision += 1
+    db.flush()
+    _artifact_audit(
+        db,
+        context,
+        AuditAction.UPDATE,
+        artifact,
+        {
+            "version_id": str(version.id),
+            "materialization_id": str(materialization.id),
+            "payload_hash": materialization.payload_hash,
+        },
+    )
+    return CommandResult(
+        status_code=200,
+        result_kind="artifact",
+        result_id=artifact.id,
+        record_revision=artifact.record_revision,
+        context_revision=None,
+    )
+
+
+def archive_artifact(
+    db: Session, context: CommandContext, artifact: Artifact
+) -> CommandResult:
+    """Archive the identity; every version, payload and pin is preserved exactly."""
+    if artifact.state == "archived":
+        raise HTTPException(
+            409, detail={"code": "artifact_already_archived"}, headers=NO_STORE
+        )
+    artifact.state = "archived"
+    artifact.archived_at = datetime.now(timezone.utc)
+    artifact.record_revision += 1
+    db.flush()
+    _artifact_audit(db, context, AuditAction.UPDATE, artifact, {"state": "archived"})
+    return CommandResult(
+        status_code=200,
+        result_kind="artifact",
+        result_id=artifact.id,
+        record_revision=artifact.record_revision,
+        context_revision=None,
+    )
+
+
+def page_limit(requested: int | None) -> int:
+    """Clamp a requested page size to the shared artifact list ceiling."""
+    if requested is None:
+        return 25
+    if not 1 <= requested <= ARTIFACT_PAGE_MAX:
+        raise HTTPException(
+            422, detail={"code": "invalid_page_limit"}, headers=NO_STORE
+        )
+    return requested

@@ -34,6 +34,9 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
   contained attempts and the conditional current-result pointer.
 - `scientific-queries.md` — the shared series preparation service and the typed
   `POST /api/scientific-queries[/estimate]` budgets and refusals.
+- `artifacts.md` — the immutable artifact graph, its four kinds, the canonical JSON
+  profile, three-axis freshness and the materialization commands; shared payload
+  fixtures in `fixtures/artifact-payloads/`.
 - `ingestion-worker.md` — ingestion lease, retry, replay, asynchronous upload.
 - `workspace-ownership.md` — workspace ownership and authorisation boundary.
 - `workspace-writer-inventory.md` — per-writer workspace duties for every database writer.

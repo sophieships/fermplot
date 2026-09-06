@@ -461,7 +461,9 @@ def _query_series(prepared: PreparedSeriesRead) -> list[QuerySeries]:
     ]
 
 
-def run_series_query(db: Session, actor: Principal, query: SeriesQuery) -> Response:
+def build_series_result(
+    db: Session, actor: Principal, query: SeriesQuery
+) -> SeriesQueryResult:
     """Extract a bounded series payload, or refuse the whole selection before extraction."""
     admission = admit_series(db, actor, query)
     _refuse(list(admission.refusals))
@@ -528,7 +530,12 @@ def run_series_query(db: Session, actor: Principal, query: SeriesQuery) -> Respo
             else None
         ),
     )
-    return _bounded_json_response(result)
+    return result
+
+
+def run_series_query(db: Session, actor: Principal, query: SeriesQuery) -> Response:
+    """Serialize one bounded series result against its own byte ceiling."""
+    return _bounded_json_response(build_series_result(db, actor, query))
 
 
 def _recompute_command(experiment_id: UUID, prepared: PreparedStudy) -> RecomputeCommand | None:
@@ -590,6 +597,16 @@ def run_responses_query(db: Session, actor: Principal, query: ResponsesQuery) ->
         recompute=_recompute_command(query.experiment_id, prepared),
     )
     return _bounded_json_response(result)
+
+
+def build_prepared_study(db: Session, actor: Principal, query: PreparedQuery) -> PreparedStudy:
+    """Read one bounded prepared cohort, resolving visibility before any refusal."""
+    refusals = _shape_refusals(query)
+    _assert_visible_experiment(db, actor, query.experiment_id)
+    _refuse(refusals)
+    prepared = _read_prepared(db, actor, query)
+    _refuse(_cohort_refusals(prepared))
+    return prepared
 
 
 def run_table_query(db: Session, actor: Principal, query: TableQuery) -> Response:

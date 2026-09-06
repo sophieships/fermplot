@@ -545,3 +545,31 @@ job, receipt, audit row, retained file, response definition, spec version, execu
 result, manifest or current pointer. Metric UUIDs resolve against the global catalogue.
 `services.assay_reads` moves the existing sample and assay projections out of the samples
 endpoint without changing what they read.
+
+### Immutable artifacts (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/artifacts.py` | One ephemeral `scientific_preparation_admissions` row and the workspace control row it locks, through the shared `admit_preparation`; nothing else directly | The workspace comes from the resolved request context; the admission is taken and released on a control session separate from both the read-only preparation snapshot and the command transaction |
+| `app/services/artifacts.py` | `artifacts`, `artifact_versions`, `artifact_input_manifests`, `artifact_dependencies`, `artifact_materializations`, plus the command receipt and audit rows `execute_command` owns | Every row carries the command's resolved `workspace_id`; the artifact is resolved through the workspace-scoped query first, and every parent chain is a composite key that includes the workspace |
+| `app/services/artifact_requests.py` | `artifact_materialization_requests`, and the `artifacts`/`artifact_versions` rows an asynchronous create or version needs | Same resolved workspace; the request's target version is reached through the same composite key, and cancellation locks the request row inside the command transaction |
+| `app/services/artifact_kinds.py`, `app/services/artifact_canonical.py` | Nothing | Preparation reads through the same bounded series and prepared-study services the typed queries use, which resolve visibility before any count |
+
+`GET /api/artifact-kinds` returns only code-owned JSON Schemas. It carries no workspace
+row, is identical for every caller, and is classified `global`/`authenticated_global`
+rather than workspace-scoped. `POST /api/artifacts/preview` is a `POST` because the
+selection is a body, not because it writes: it is a workspace read guarded like the typed
+queries, and it creates no artifact, version, materialization or domain row.
+
+The artifact dependency edges pin `runs`, `acquisitions`, `data_sources`, `experiments`,
+`analysis_runs`, `analysis_results` and `scientific_input_manifests` with
+`ON DELETE RESTRICT`. They introduce **no storage key of their own**: retention runs edge
+→ `data_sources`/`uploaded_files` row → path, so `retained_storage`'s
+`assert_retained_paths_unpinned` and the `retained_cleanup_referenced` check still cover
+every retained storage key, and the operator backup enumeration is unchanged. A later kind
+that pins a blob or storage key directly must extend those guards, this inventory and the
+backup enumeration in the same revision.
+
+Nothing in this lane writes a measurement, response definition, spec version,
+`AnalysisRun`, `AnalysisResult`, retained manifest, chunk, blob, storage reservation,
+response job or current response pointer. A refresh never bumps `Run.data_revision`.
