@@ -193,6 +193,7 @@ export function CohortPanelGrid({
         <div className={COHORT_GRID_CLASS}>
           {panels.map((panel, index) => {
             const unitNote = cohortUnitNote(panel, units);
+            const runCount = new Set(panel.series.map((entry) => entry.runId)).size;
             return (
               <MetricPanelBoundary
                 key={`${panel.code}-${retryTokens.get(panel.code) ?? 0}`}
@@ -212,12 +213,12 @@ export function CohortPanelGrid({
                       <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
                         ·{' '}
                         <span className="font-mono tabular-nums">
-                          {new Set(panel.series.map((entry) => entry.runId)).size}
+                          {runCount}
                         </span>{' '}
-                        {panel.series.length === 1 ? 'run' : 'runs'}
+                        {runCount === 1 ? 'run' : 'runs'}
                       </span>
                     }
-                    plotLabel={`${panel.name} for ${panel.series.length} runs against the shared time axis`}
+                    plotLabel={`${panel.name}: ${panel.series.length} independent series in ${runCount} ${runCount === 1 ? 'run' : 'runs'} against ${panel.coordinateLabel}`}
                     footnote={
                       <>
                         {cohortPanelFootnote(panel)} · {panel.coordinateLabel}
@@ -227,8 +228,8 @@ export function CohortPanelGrid({
                     onCursorChange={setCursorHours}
                     onExportPng={() => onExportPanel(panel.code)}
                     onExportCsv={() => onExportCsv(panel.code)}
-                    exportCsvLabel={`Export CSV, ${panel.series.length} ${
-                      panel.series.length === 1 ? 'run' : 'runs'
+                    exportCsvLabel={`Export CSV, ${runCount} ${
+                      runCount === 1 ? 'run' : 'runs'
                     }`}
                     onViewAsTable={() => onViewAsTable(panel.code)}
                   />

@@ -214,6 +214,8 @@ export function buildRunTimeSeriesOption(
     },
     legend: {
       type: 'scroll',
+      left: 0,
+      right: 0,
       top: 0,
       textStyle: { color: theme.foreground },
       // Explicit so the event annotation series gets no legend entry; `selected` is untouched.
@@ -224,6 +226,8 @@ export function buildRunTimeSeriesOption(
     },
     // No saveAsImage: the data tab's Export menu replaces it (#466).
     toolbox: {
+      top: 24,
+      right: 0,
       feature: {
         dataZoom: { yAxisIndex: 'none' },
         restore: {},

@@ -232,6 +232,9 @@ export default function CompareView() {
     <FeatureErrorBoundary featureName="Compare">
       <div className="min-w-0 px-4 py-5 lg:px-6 2xl:px-8">
         {header}
+        <p className="mb-4 text-xs text-muted-foreground">
+          Comparison shows time-series measurements. Independent assay results remain available in each run’s Data and Assays views.
+        </p>
 
         <div className="max-sm:hidden">
           <CohortStrip

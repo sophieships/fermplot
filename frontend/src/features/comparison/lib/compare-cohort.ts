@@ -290,7 +290,7 @@ export function cohortPanelFootnote(panel: CohortPanel): string {
   if (seriesCount !== runs) {
     const points = panel.series.reduce((total, entry) => total + entry.pointCount, 0);
     const original = panel.series.reduce((total, entry) => total + entry.originalPointCount, 0);
-    return `${points.toLocaleString()}${points !== original ? ` of ${original.toLocaleString()}` : ''} observations across ${seriesCount} independent series in ${runs} runs`;
+    return `${points.toLocaleString()}${points !== original ? ` of ${original.toLocaleString()}` : ''} observations across ${seriesCount} independent series in ${runs} ${runs === 1 ? 'run' : 'runs'}`;
   }
   if (panel.offline) {
     const points = panel.series.reduce((total, entry) => total + entry.pointCount, 0);
