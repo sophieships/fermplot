@@ -33,7 +33,7 @@ from app.core.tokens import issue_access_token
 from app.db import retained_backup, retained_storage
 from app.db.retained_linux import ROOT, run_linux, translated_url
 from app.db.retained_restore import database_address, restore_bundle, write_destination_measurement
-from app.db.seeds.runner import seed_development
+from app.db.seeds.runner import seed_development, seed_metrics
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.db.test_database import (
     create_test_database,
@@ -133,6 +133,7 @@ def source_phase(window: int) -> None:
         with Session(engine) as db:
             server_version = int(db.execute(text("SHOW server_version_num")).scalar_one())
             assert 160000 <= server_version < 170000
+            seed_metrics(db)
             seed_development(db)
             metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
             metric.is_reviewed = True
