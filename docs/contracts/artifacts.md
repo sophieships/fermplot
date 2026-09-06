@@ -187,7 +187,7 @@ the existing materialization instead of inserting a duplicate.
 | --- | --- | --- |
 | `GET /api/artifact-kinds` | authenticated | Code-owned schema discovery; see the deviation recorded below |
 | `POST /api/artifacts/preview` | viewer | Bounded ephemeral evidence for an unsaved definition; creates no artifact, version, materialization or domain row |
-| `GET /api/artifacts`, `GET /api/artifacts/{id}` | viewer | Default 25, max 100, stable scoped cursors |
+| `GET /api/artifacts`, `GET /api/artifacts/{id}` | viewer | Default 25, max 100, stable scoped cursors; the listing filters on `state`, `kind` and `freshness`, and its cursor belongs to the exact selection that minted it |
 | `POST /api/artifacts` | technician | 201 with a `Location` header |
 | `GET`/`POST /api/artifacts/{id}/versions` | viewer / technician | `If-Match` required on the command |
 | `POST /api/artifacts/{id}/refresh`, `/archive` | technician | `If-Match` required |

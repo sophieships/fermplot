@@ -61,6 +61,10 @@ from app.services.initiating_authority import initiating_authority_fields
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 
 NO_STORE = {"Cache-Control": "private, no-store"}
+# A freshness filter is computed, not indexed, so one request examines a bounded
+# number of artifacts and hands back a cursor rather than scanning the workspace.
+FRESHNESS_SCAN_LIMIT = 500
+FRESHNESS_WINDOW = 100
 
 
 class InputsChanged(Exception):
@@ -530,31 +534,79 @@ def read_artifacts(
     limit: int,
     cursor: str | None,
     state: str | None,
+    kind: str | None = None,
+    data_state: str | None = None,
 ) -> ArtifactPage:
-    """List this workspace's artifacts newest first, behind a stable scoped cursor."""
+    """List this workspace's artifacts newest first, behind a stable scoped cursor.
+
+    ``state`` and ``kind`` are stored columns and narrow the statement itself. Freshness
+    is computed rather than stored, so ``data_state`` narrows scanned windows instead: at
+    most ``FRESHNESS_SCAN_LIMIT`` artifacts are examined per request, the cursor names the
+    last artifact examined rather than the last returned, and the cursor's scope carries
+    every filter, so a cursor minted under one selection is refused under another.
+    """
     workspace_id = active_workspace(actor).id
-    scope = f"artifacts:{workspace_id}:{state or 'all'}"
+    scope = (
+        f"artifacts:{workspace_id}:{state or 'all'}:{kind or 'all'}:{data_state or 'all'}"
+    )
     statement = select(Artifact).where(Artifact.workspace_id == workspace_id)
     if state is not None:
         statement = statement.where(Artifact.state == state)
+    if kind is not None:
+        statement = statement.where(Artifact.kind == kind)
     if cursor is not None:
         moment, identity = decode_cursor(scope, cursor)
         statement = statement.where(
             (Artifact.created_at, Artifact.id) < (moment, identity)
         )
-    rows = list(
-        db.scalars(
-            statement.order_by(Artifact.created_at.desc(), Artifact.id.desc()).limit(limit + 1)
-        ).all()
-    )
-    page, more = rows[:limit], len(rows) > limit
-    reported = page_freshness(db, workspace_id, page)
+    statement = statement.order_by(Artifact.created_at.desc(), Artifact.id.desc())
+    if data_state is None:
+        rows = list(db.scalars(statement.limit(limit + 1)).all())
+        page, last = rows[:limit], rows[limit - 1] if len(rows) > limit else None
+        reported = page_freshness(db, workspace_id, page)
+    else:
+        page, reported, last = _matching_freshness(
+            db, workspace_id, statement, limit=limit, data_state=data_state
+        )
     return ArtifactPage(
         items=[_artifact_read(row, reported.get(row.id)) for row in page],
         next_cursor=(
-            encode_cursor(scope, page[-1].created_at, page[-1].id) if more and page else None
+            encode_cursor(scope, last.created_at, last.id) if last is not None else None
         ),
     )
+
+
+def _matching_freshness(
+    db: Session,
+    workspace_id: UUID,
+    statement,
+    *,
+    limit: int,
+    data_state: str,
+) -> tuple[list[Artifact], dict[UUID, ArtifactFreshness], Artifact | None]:
+    """Scan bounded windows for artifacts whose head evidence reports ``data_state``."""
+    page: list[Artifact] = []
+    reported: dict[UUID, ArtifactFreshness] = {}
+    rows: list[Artifact] = []
+    examined = 0
+    while examined < FRESHNESS_SCAN_LIMIT:
+        window = min(FRESHNESS_SCAN_LIMIT - examined, max(limit, FRESHNESS_WINDOW))
+        rows = list(db.scalars(statement.offset(examined).limit(window)).all())
+        if not rows:
+            return page, reported, None
+        examined += len(rows)
+        freshness_of = page_freshness(db, workspace_id, rows)
+        for row in rows:
+            reported_state = freshness_of.get(row.id)
+            if reported_state is None or reported_state.data_state != data_state:
+                continue
+            page.append(row)
+            reported[row.id] = reported_state
+            if len(page) == limit:
+                return page, reported, row
+        if len(rows) < window:
+            return page, reported, None
+    return page, reported, rows[-1]
 
 
 def read_artifact(db: Session, actor: Principal, artifact_id: UUID) -> ArtifactDetail:

@@ -26,6 +26,7 @@ from app.db.database import get_db
 from app.models.domain import Artifact, ArtifactVersion
 from app.schemas.artifacts import (
     ArtifactCreate,
+    ArtifactKindName,
     ArtifactSpec,
     ArtifactDetail,
     ArtifactKindRead,
@@ -42,6 +43,7 @@ from app.schemas.artifacts import (
     ArtifactVersionPage,
     ArtifactResultRead,
     ARTIFACT_PAGE_MAX,
+    DataState,
 )
 from app.schemas.auth import Principal
 from app.services import artifacts as service
@@ -241,11 +243,26 @@ def get_artifacts(
     limit: int = Query(25, ge=1, le=ARTIFACT_PAGE_MAX),
     cursor: str | None = Query(None, max_length=512),
     state: str | None = Query(None, pattern="^(active|archived)$"),
+    kind: ArtifactKindName | None = Query(None),
+    freshness: DataState | None = Query(None),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List this workspace's artifacts newest first behind a stable scoped cursor."""
-    return service.read_artifacts(db, actor, limit=limit, cursor=cursor, state=state)
+    """List this workspace's artifacts newest first behind a stable scoped cursor.
+
+    ``state`` and ``kind`` narrow the query itself. ``freshness`` narrows on the computed
+    data state, so it examines a bounded number of artifacts per request and answers with
+    the cursor to continue from. A cursor belongs to the exact selection that minted it.
+    """
+    return service.read_artifacts(
+        db,
+        actor,
+        limit=limit,
+        cursor=cursor,
+        state=state,
+        kind=kind,
+        data_state=freshness,
+    )
 
 
 @router.post(

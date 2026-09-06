@@ -462,6 +462,11 @@ materialization or domain row.
 `GET /api/artifacts`, `GET /api/artifacts/{artifact_id}`,
 `GET /api/artifacts/{artifact_id}/versions` and
 `GET /api/artifact-materializations/{materialization_id}` are viewer-scoped reads. The
+listing takes `state`, `kind` and `freshness` filters and pages them server-side:
+`state` and `kind` narrow the query, `freshness` narrows on the computed data state by
+examining a bounded number of artifacts per request and answering with the cursor to
+continue from. A cursor belongs to the exact selection that minted it and any other
+selection refuses it with `422 invalid_cursor`. The
 artifact detail carries an `ETag` of `"artifact:<id>:<record_revision>"`, which the
 commands require as `If-Match`. Every read of saved evidence reports three independent
 axes: `data_state` (`fresh`/`stale`/`unavailable`), `definition_state`

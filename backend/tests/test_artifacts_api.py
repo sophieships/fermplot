@@ -1018,3 +1018,52 @@ def test_two_commands_sharing_one_precondition_leave_the_loser_a_412(study, monk
     assert refused.json()["detail"]["etag"] == study.etag(artifact_id)
     with Session(study.engine) as db:
         assert db.get(Artifact, artifact_id).record_revision == 2
+
+
+def test_the_listing_filters_by_kind_and_by_freshness_behind_its_own_cursor(study):
+    chart_id = _created_artifact(study, _timeseries_spec(study))
+    table_id = _created_artifact(study, _table_spec(study))
+    _created_artifact(study, _kpi_spec(study))
+
+    def listed(**query):
+        answer = study.client.get("/api/artifacts", params=query)
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    charts = listed(kind="timeseries:v1")
+    assert [UUID(item["id"]) for item in charts["items"]] == [chart_id]
+    assert charts["next_cursor"] is None
+    assert {item["kind"] for item in listed()["items"]} == {
+        "timeseries:v1",
+        "response_table:v1",
+        "kpi:v1",
+    }
+
+    assert len(listed(freshness="fresh")["items"]) == 3
+    assert listed(freshness="stale")["items"] == []
+
+    with Session(study.engine) as db:
+        bump_run_data_revisions(
+            db, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[study.run_ids[0]]
+        )
+        db.commit()
+    stale = listed(freshness="stale")
+    assert len(stale["items"]) == 3
+    assert {chart_id, table_id} <= {UUID(item["id"]) for item in stale["items"]}
+    assert all(item["freshness"]["data_state"] == "stale" for item in stale["items"])
+    assert listed(freshness="fresh")["items"] == []
+    assert [UUID(item["id"]) for item in listed(kind="response_table:v1")["items"]] == [
+        table_id
+    ]
+
+    paged = listed(freshness="stale", limit=1)
+    assert len(paged["items"]) == 1 and paged["next_cursor"]
+    following = listed(freshness="stale", limit=1, cursor=paged["next_cursor"])
+    assert len(following["items"]) == 1
+    assert following["items"][0]["id"] != paged["items"][0]["id"]
+
+    crossed = study.client.get(
+        "/api/artifacts", params={"freshness": "fresh", "cursor": paged["next_cursor"]}
+    )
+    assert crossed.status_code == 422
+    assert crossed.json()["detail"]["code"] == "invalid_cursor"
