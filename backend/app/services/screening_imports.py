@@ -489,12 +489,16 @@ def create_preview(
 ) -> ScreeningPreview:
     """Parse retained bytes against live targets and record the batch a commit can name.
 
-    A file whose identity is already published returns that batch untouched. An
-    unpublished batch of the same identity is revalidated in place, so a target that
-    changed since the last preview is reported now rather than at publication.
+    A file whose identity is already published returns that batch untouched. A batch
+    already admitted for publication is refused rather than revalidated, because
+    revalidating resets its state and discards the receipt a commit already answered.
+    Any other unpublished batch of the same identity is revalidated in place, so a
+    target that changed since the last preview is reported now rather than at
+    publication.
 
     Raises:
-        ScreeningImportError: The study is not open to an import.
+        ScreeningImportError: The study is not open to an import, or this file is
+            already admitted.
     """
     experiment = visible_experiment(db, workspace_id, experiment_id, lock=True)
     if experiment.status not in {"planned", "active"}:
@@ -558,7 +562,7 @@ def create_preview(
         )
         db.add(batch)
     else:
-        if batch.state == ScreeningImportState.RUNNING:
+        if batch.state in {ScreeningImportState.QUEUED, ScreeningImportState.RUNNING}:
             raise ScreeningImportError(409, "screening_import_running")
         batch.state = ScreeningImportState.PREVIEWED.value
         batch.receipt_id = None

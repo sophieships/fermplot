@@ -619,6 +619,31 @@ def test_a_second_preview_of_the_same_identity_retains_one_file(screening):
     assert len(items) == 1
 
 
+def test_a_second_preview_cannot_de_admit_a_queued_batch(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    csv_text = "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n"
+    body = _preview(client, experiment_id, csv_text, _mapping(catalogue)).json()
+    assert _commit(client, body).status_code == 202
+
+    refused = _preview(client, experiment_id, csv_text, _mapping(catalogue))
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "screening_import_running"
+    with Session(engine) as db:
+        admitted = db.execute(
+            text(
+                "SELECT state, receipt_id IS NOT NULL AS admitted, committed_at IS NOT NULL"
+                " AS committed, (SELECT count(*) FROM screening_import_items"
+                " WHERE batch_id = b.id) AS items FROM screening_import_batches b"
+                " WHERE b.id = :b"
+            ),
+            {"b": body["batch_id"]},
+        ).mappings().one()
+    assert dict(admitted) == {"state": "queued", "admitted": True, "committed": True, "items": 1}
+    assert _publish(engine).state == "published"
+
+
 def test_tampering_with_the_retained_file_refuses_the_publication(screening):
     client, engine, catalogue = screening
     experiment_id = _study(engine, placements=["P1/A01"])
