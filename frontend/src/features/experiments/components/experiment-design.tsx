@@ -1,5 +1,6 @@
 'use client';
 
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { Experiment } from '@/lib/validation/experiments.schema';
@@ -13,14 +14,16 @@ function DesignContent({
   experiment,
   active,
   onAssignRuns,
+  capabilityReason,
 }: {
   experiment: Experiment;
   active: boolean;
-  onAssignRuns: () => void;
+  onAssignRuns?: () => void;
+  capabilityReason: string | null;
 }) {
   const { principal } = useCurrentUser();
   const [tab, setTab] = useState('factors');
-  const readOnlyReason = designReadOnlyReason(experiment.status, principal?.active_workspace?.role);
+  const readOnlyReason = designReadOnlyReason(experiment.status, principal?.active_workspace?.role) ?? capabilityReason;
   return (
     <section aria-label="Study design" className="min-w-0 space-y-4">
       <div>
@@ -77,12 +80,16 @@ export function ExperimentDesign({
   onAssignRuns: () => void;
 }) {
   const { scopeKey, principal } = useCurrentUser();
+  const capabilities = useSessionCapabilities();
+  const canEdit = capabilities.can('experiments.design.write');
+  const canBind = capabilities.can('experiments.bind');
   return (
     <DesignContent
-      key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}`}
+      key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}:${canEdit}:${canBind}`}
+      capabilityReason={canEdit ? null : capabilities.writeUnavailableReason}
       experiment={experiment}
       active={active}
-      onAssignRuns={onAssignRuns}
+      onAssignRuns={canBind ? onAssignRuns : undefined}
     />
   );
 }

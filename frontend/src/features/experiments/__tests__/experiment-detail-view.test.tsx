@@ -30,6 +30,9 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({ can: () => true, writeUnavailableReason: 'Planning changes are unavailable in this workspace.' }),
+}));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: auth.principal }),
 }));

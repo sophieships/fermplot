@@ -1,5 +1,6 @@
 'use client';
 
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { IconArrowsLeftRight, IconRoute2 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -83,9 +84,10 @@ function RunsSession({
   bindingRequest: number;
 }) {
   const { scopeKey, principal } = useCurrentUser();
+  const capabilities = useSessionCapabilities();
   return (
     <RunsSection
-      key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}`}
+      key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}:${capabilities.can('experiments.bind')}:${capabilities.can('experiments.unassign')}`}
       experiment={experiment}
       bindingRequest={bindingRequest}
     />
@@ -99,7 +101,10 @@ function RunsSection({
   bindingRequest: number;
 }) {
   const { principal } = useCurrentUser();
+  const capabilities = useSessionCapabilities();
   const readOnlyReason = designReadOnlyReason(experiment.status, principal?.active_workspace?.role);
+  const bindingReason = readOnlyReason ?? (capabilities.can('experiments.bind') ? null : capabilities.writeUnavailableReason);
+  const unassignReason = readOnlyReason ?? (capabilities.can('experiments.unassign') ? null : capabilities.writeUnavailableReason);
   const [bindingPending, setBindingPending] = useState(false),
     [unassignPending, setUnassignPending] = useState(false);
   const [unassignRun, setUnassignRun] = useState<RunSummary | null>(null),
@@ -200,7 +205,7 @@ function RunsSection({
       <ExperimentRunBinding
         experiment={experiment}
         readOnlyReason={
-          readOnlyReason ||
+          bindingReason ||
           (unassignPending
             ? 'Recover the pending unassignment before assigning another run.'
             : null)
@@ -219,7 +224,7 @@ function RunsSection({
           key={unassignRun.id}
           experiment={experiment}
           run={unassignRun}
-          readOnlyReason={readOnlyReason}
+          readOnlyReason={unassignReason}
           onClose={closeUnassign}
           onPendingChange={setUnassignPending}
           onRestoreFocus={restoreUnassignFocus}
@@ -241,7 +246,7 @@ function RunsSection({
         <ExperimentRunsTable
           runs={runs}
           assignmentAction={
-            readOnlyReason
+            unassignReason
               ? undefined
               : (run) => (
                   <Button

@@ -9,9 +9,13 @@ import { ExperimentAuthoring } from '../components/experiment-authoring';
 
 const auth = vi.hoisted(() => ({
   role: 'scientist',
+  capability: true,
   scopeKey: 'person:workspace',
 }));
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({ can: () => auth.capability, writeUnavailableReason: 'Planning changes are unavailable in this workspace.' }),
+}));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     principal: { active_workspace: { role: auth.role } },
@@ -70,6 +74,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   for (const method of Object.values(experimentsAPI)) vi.mocked(method).mockReset();
   auth.role = 'scientist';
+  auth.capability = true;
   auth.scopeKey = 'person:workspace';
   vi.mocked(experimentsAPI.get).mockResolvedValue(experiment);
   vi.mocked(experimentsAPI.create).mockResolvedValue(receipt);
@@ -190,4 +195,19 @@ describe('Experiment metadata authoring', () => {
     await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
     expect(screen.getByLabelText(/Name/)).toHaveValue('Feed study');
   });
+});
+
+it('discards an open metadata draft when the capability is withdrawn', async () => {
+  const view = renderWithProviders(<ExperimentAuthoring />);
+  await fillCreate();
+  auth.capability = false;
+  view.rerender(<ExperimentAuthoring />);
+  expect(screen.queryByLabelText(/Name/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'New experiment' })).not.toBeInTheDocument();
+  auth.capability = true;
+  view.rerender(<ExperimentAuthoring />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'New experiment' }));
+  expect(screen.getByLabelText(/Name/)).toHaveValue('');
+  expect(experimentsAPI.create).not.toHaveBeenCalled();
 });

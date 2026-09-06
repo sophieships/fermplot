@@ -1,5 +1,6 @@
 'use client';
 
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -502,7 +503,11 @@ function AuthoringSession({ experiment }: { experiment?: ExperimentDetail }) {
 
 export function ExperimentAuthoring({ experiment }: { experiment?: ExperimentDetail }) {
   const { scopeKey, principal, isSwitching } = useCurrentUser();
-  return isSwitching ? null : (
+  const capabilities = useSessionCapabilities();
+  const allowed = capabilities.can(experiment ? 'experiments.update' : 'experiments.create');
+  if (isSwitching) return null;
+  if (!allowed) return null;
+  return (
     <AuthoringSession
       key={`${scopeKey}:${principal?.active_workspace?.role}`}
       experiment={experiment}
