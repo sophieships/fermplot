@@ -64,6 +64,8 @@ def test_storage_upgrade_preserves_audit_history_and_applies_measured_capacity(
             ).all()
         upgraded = _alembic(target, "upgrade", "storage_ops_20260905_01")
         assert upgraded.returncode == 0, upgraded.stderr
+        head = _alembic(target, "upgrade", "head")
+        assert head.returncode == 0, head.stderr
         checked = _alembic(target, "check")
         assert checked.returncode == 0, checked.stdout + checked.stderr
         with Session(engine) as db:
