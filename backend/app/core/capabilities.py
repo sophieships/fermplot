@@ -9,8 +9,14 @@ from fastapi import HTTPException
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import WORKSPACE_ROLE_LEVEL
+from app.core.delegated_policy import granted_operations
 from app.schemas.auth import Principal
-from app.schemas.capabilities import CapabilityName, CapabilityState, SessionCapabilities
+from app.schemas.capabilities import (
+    CapabilityName,
+    CapabilityState,
+    DelegatedAuthority,
+    SessionCapabilities,
+)
 
 IMPLEMENTED_CAPABILITIES = frozenset({"planning", "responses"})
 PLANNING_LIMITS = {
@@ -93,6 +99,22 @@ def require_capability_enabled(name: CapabilityName) -> None:
         raise HTTPException(404, detail={"code": "capability_unavailable", "capability": name})
 
 
+def delegated_authority(principal: Principal) -> DelegatedAuthority | None:
+    """Project the presented delegated ceiling; enforcement stays with the policy guard."""
+    grant = principal.delegated
+    if grant is None:
+        return None
+    return DelegatedAuthority(
+        fingerprint=grant.fingerprint,
+        resource_mode=grant.resource_mode,
+        role_ceiling=grant.role_ceiling,
+        scopes=sorted(grant.scopes),
+        run_count=len(grant.run_ids),
+        expires_at=grant.expires_at,
+        operations=granted_operations(grant.scopes, grant.resource_mode),
+    )
+
+
 def session_capabilities(principal: Principal) -> SessionCapabilities:
     """Project effective operations from current server flags and workspace membership."""
     configured = configured_capabilities()
@@ -160,4 +182,5 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
             if ready
             else {}
         ),
+        delegated=delegated_authority(principal),
     )

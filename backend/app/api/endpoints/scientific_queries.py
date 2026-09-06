@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.api.admission import PreparationSlot, admitted_preparation
 from app.core.authorization import require_workspace_viewer
+from app.core.delegated_credentials import assert_workspace_resource_mode
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import (
     REQUEST_BYTES,
+    PreparedQuery,
     QueryEstimateResponse,
     ScientificQuery,
     ScientificQueryResult,
@@ -72,6 +74,16 @@ def require_bounded_request(request: Request) -> None:
         )
 
 
+def _assert_query_within_grant(actor: Principal, query: ScientificQuery) -> None:
+    """Refuse an experiment-shaped query to a credential fixed to individual runs.
+
+    The study modes resolve their selection from experiment membership, which a
+    fixed-run grant is defined never to follow.
+    """
+    if isinstance(query, PreparedQuery):
+        assert_workspace_resource_mode(actor)
+
+
 @router.post(
     "/scientific-queries/estimate",
     response_model=QueryEstimateResponse,
@@ -86,6 +98,7 @@ def post_estimate(
     db: Session = Depends(get_scientific_db, scope="function"),
 ):
     """Report the effective ceilings and bounded counts without extracting observations."""
+    _assert_query_within_grant(actor, query)
     return estimate_query(db, actor, query)
 
 
@@ -104,4 +117,5 @@ def post_query(
     db: Session = Depends(get_scientific_db, scope="function"),
 ):
     """Run one typed query, or refuse the whole selection with structured diagnostics."""
+    _assert_query_within_grant(actor, query)
     return run_query(db, actor, query)

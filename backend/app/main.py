@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.api.endpoints import (
     access_requests,
     activity,
+    api_tokens,
     analysis,
     artifact_templates,
     artifacts,
@@ -53,6 +54,7 @@ from app.api.endpoints import (
 )
 from app.core.capabilities import configured_capabilities
 from app.core.auth import workspace_enforcement_enabled
+from app.core.delegated_policy import enforce_delegated_policy
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
 from app.core.origins import allowed_origins
 from app.core.mail import email_backend
@@ -88,7 +90,12 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(title="FermPlot API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="FermPlot API",
+    version="0.1.0",
+    lifespan=lifespan,
+    dependencies=[Depends(enforce_delegated_policy)],
+)
 
 
 def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
@@ -247,6 +254,7 @@ app.add_middleware(CORSMiddleware, **cors_config)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
+app.include_router(api_tokens.router, prefix="/api", tags=["api-tokens"])
 app.include_router(capabilities.router, prefix="/api", tags=["capabilities"])
 app.include_router(audit.router, prefix="/api", tags=["audit"])
 app.include_router(curation.router, prefix="/api", tags=["curation"])

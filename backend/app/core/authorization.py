@@ -13,6 +13,7 @@ from app.core.auth import (
     resolve_workspace_context,
     workspace_enforcement_enabled,
 )
+from app.core.delegated_credentials import restrict_delegated_resources
 from app.db.database import get_db
 from app.schemas.auth import Principal, WorkspaceAccess
 
@@ -134,10 +135,11 @@ def scope_workspace_query(
     workspace_column: Any,
     principal: Principal,
 ) -> Query:
-    """Constrain a direct-owner query to the authorized active workspace."""
+    """Constrain a direct-owner query to the authorized active workspace and resource grant."""
     if not workspace_enforcement_enabled():
         return query
-    return query.filter(workspace_column == active_workspace(principal).id)
+    scoped = query.filter(workspace_column == active_workspace(principal).id)
+    return restrict_delegated_resources(scoped, workspace_column, principal)
 
 
 def workspace_not_found(legacy_detail: Any) -> HTTPException:
@@ -167,7 +169,7 @@ def get_scoped_object_or_404(
         return result
     workspace = active_workspace(principal)
     result = (
-        db.query(model)
+        restrict_delegated_resources(db.query(model), model.workspace_id, principal)
         .filter(
             model.id == object_id,
             model.workspace_id == workspace.id,

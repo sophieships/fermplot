@@ -1,0 +1,300 @@
+"""Route-aware delegated policy: the runtime inventory and the dispatch guard."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+from fastapi import HTTPException, Request, Response, status
+
+from app.core.auth import (
+    _resolve_user_principal,
+    charge_to_principal,
+    workspace_enforcement_enabled,
+)
+from app.core.delegated_credentials import (
+    InvalidDelegatedCredential,
+    invalid_token_error,
+    last_use_due,
+    looks_delegated,
+    record_last_use,
+    resolve_delegated_grant,
+)
+from app.db.database import SessionLocal, engine
+from app.schemas.auth import Principal
+
+logger = logging.getLogger(__name__)
+
+AMBIGUOUS_CREDENTIALS_DETAIL = {"code": "ambiguous_credentials"}
+DELEGATED_UNAVAILABLE_DETAIL = {"code": "delegated_access_unavailable"}
+ROUTE_DENIED_DETAIL = {"code": "delegated_route_denied"}
+SCOPE_DENIED_DETAIL = {"code": "delegated_scope_denied"}
+RESOURCE_DENIED_DETAIL = {"code": "delegated_resource_denied"}
+NO_STORE = "private, no-store"
+WORKSPACE_MODE = frozenset({"workspace"})
+EITHER_MODE = frozenset({"workspace", "runs"})
+
+
+@dataclass(frozen=True)
+class DelegatedAllowance:
+    """What one operation demands of a delegated credential before it may run."""
+
+    scopes: frozenset[str]
+    resource_modes: frozenset[str]
+
+
+ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
+    "GET /api/capabilities": DelegatedAllowance(frozenset(), EITHER_MODE),
+    "GET /api/metrics": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
+    "GET /api/metrics/{code}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
+    "GET /api/runs": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
+    "GET /api/runs/{run_id}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
+    "POST /api/scientific-queries": DelegatedAllowance(
+        frozenset({"data:read"}), EITHER_MODE
+    ),
+    "POST /api/scientific-queries/estimate": DelegatedAllowance(
+        frozenset({"data:read"}), EITHER_MODE
+    ),
+    "GET /api/experiments": DelegatedAllowance(
+        frozenset({"experiments:read"}), WORKSPACE_MODE
+    ),
+    "GET /api/experiments/{experiment_id}": DelegatedAllowance(
+        frozenset({"experiments:read"}), WORKSPACE_MODE
+    ),
+    "GET /api/experiments/{experiment_id}/matrix": DelegatedAllowance(
+        frozenset({"experiments:read"}), WORKSPACE_MODE
+    ),
+    "GET /api/experiments/{experiment_id}/summary": DelegatedAllowance(
+        frozenset({"experiments:read"}), WORKSPACE_MODE
+    ),
+}
+
+DENIED_OPERATIONS: frozenset[str] = frozenset(
+    {
+        "GET /",
+        "GET /health",
+        "GET /api/access-requests",
+        "POST /api/access-requests/{request_id}/approve",
+        "POST /api/access-requests/{request_id}/decline",
+        "GET /api/activity",
+        "GET /api/analysis-runs",
+        "GET /api/analysis-runs/{analysis_run_id}",
+        "POST /api/analysis-runs",
+        "POST /api/analyze/{file_id}",
+        "GET /api/api-tokens",
+        "POST /api/api-tokens",
+        "POST /api/api-tokens/{token_id}/revoke",
+        "GET /api/audit-logs",
+        "GET /api/audit-logs/verify",
+        "GET /api/auth/invite",
+        "GET /api/auth/me",
+        "GET /api/auth/password-reset",
+        "POST /api/auth/accept-invite",
+        "POST /api/auth/forgot-password",
+        "POST /api/auth/login",
+        "POST /api/auth/logout",
+        "POST /api/auth/password-reset",
+        "POST /api/auth/refresh",
+        "POST /api/auth/request-access",
+        "POST /api/curation/actions/{action_id}/reverse",
+        "POST /api/curation/data-sources/{data_source_id}/columns/remap-metric",
+        "POST /api/curation/measurements/deviation-note",
+        "POST /api/curation/measurements/mark-invalid",
+        "POST /api/curation/measurements/mark-suspect",
+        "POST /api/curation/measurements/restore-quality",
+        "POST /api/curation/measurements/{measurement_id}/edit-value",
+        "POST /api/curation/metric-mappings/{mapping_id}/remap",
+        "GET /api/data-sources/{data_source_id}/metric-mappings",
+        "GET /api/data/normalized",
+        "GET /api/data/{file_id}",
+        "GET /api/docs/database",
+        "GET /api/docs/database/",
+        "GET /api/docs/database/{path}",
+        "GET /api/docs/schema",
+        "GET /api/docs/schema/tables",
+        "POST /api/docs/build",
+        "GET /api/experiments/facets",
+        "GET /api/experiments/owners",
+        "POST /api/experiments",
+        "POST /api/experiments/move-runs",
+        "PATCH /api/experiments/{experiment_id}",
+        "GET /api/experiments/{experiment_id}/activity",
+        "GET /api/experiments/{experiment_id}/completion-snapshots",
+        "GET /api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}",
+        "GET /api/experiments/{experiment_id}/conditions",
+        "PUT /api/experiments/{experiment_id}/conditions",
+        "GET /api/experiments/{experiment_id}/design-units",
+        "PUT /api/experiments/{experiment_id}/design-units",
+        "POST /api/experiments/{experiment_id}/duplicate",
+        "GET /api/experiments/{experiment_id}/export",
+        "GET /api/experiments/{experiment_id}/factors",
+        "PUT /api/experiments/{experiment_id}/factors",
+        "GET /api/experiments/{experiment_id}/reference-runs",
+        "POST /api/experiments/{experiment_id}/reference-runs",
+        "POST /api/experiments/{experiment_id}/reference-runs/{run_id}/remove",
+        "GET /api/experiments/{experiment_id}/response-input-runs",
+        "GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/acquisitions",
+        "GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/events",
+        "GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/phases",
+        "GET /api/experiments/{experiment_id}/response-jobs",
+        "GET /api/experiments/{experiment_id}/responses",
+        "PUT /api/experiments/{experiment_id}/responses",
+        "POST /api/experiments/{experiment_id}/responses/preview",
+        "POST /api/experiments/{experiment_id}/responses/recompute",
+        "POST /api/experiments/{experiment_id}/runs",
+        "POST /api/experiments/{experiment_id}/runs/{run_id}/unassign",
+        "POST /api/experiments/{experiment_id}/transitions",
+        "GET /api/ingestions",
+        "GET /api/ingestions/{job_id}",
+        "POST /api/ingestions/{data_source_id}/reprocess",
+        "POST /api/ingestions/{job_id}/retry",
+        "PATCH /api/metric-mappings/{mapping_id}",
+        "POST /api/metric-mappings/{mapping_id}/confirm",
+        "GET /api/metric-types/selected",
+        "GET /api/metric-types/{metric_id}/quality-rules",
+        "PUT /api/metric-types/{metric_id}/quality-rules",
+        "POST /api/metrics",
+        "DELETE /api/metrics/{code}",
+        "PUT /api/metrics/{code}",
+        "GET /api/metrics/{code}/history",
+        "POST /api/metrics/{code}/review",
+        "POST /api/metrics/resolve",
+        "GET /api/response-jobs/{job_id}",
+        "POST /api/response-jobs/{job_id}/cancel",
+        "GET /api/runs/facets",
+        "GET /api/runs/summary",
+        "POST /api/runs/compare",
+        "DELETE /api/runs/{run_id}",
+        "PATCH /api/runs/{run_id}",
+        "GET /api/runs/{run_id}/assay-results",
+        "GET /api/runs/{run_id}/curation-actions",
+        "GET /api/runs/{run_id}/data",
+        "GET /api/runs/{run_id}/derived-metrics",
+        "POST /api/runs/{run_id}/derived-metrics/recompute",
+        "GET /api/runs/{run_id}/events",
+        "POST /api/runs/{run_id}/events",
+        "GET /api/runs/{run_id}/export",
+        "GET /api/runs/{run_id}/ingestions",
+        "GET /api/runs/{run_id}/metric-mappings",
+        "GET /api/runs/{run_id}/phases",
+        "POST /api/runs/{run_id}/phases",
+        "PUT /api/runs/{run_id}/phases/{phase_id}",
+        "GET /api/runs/{run_id}/samples",
+        "POST /api/runs/{run_id}/samples",
+        "GET /api/samples/{sample_id}",
+        "GET /api/samples/{sample_id}/assay-results",
+        "POST /api/samples/{sample_id}/assay-results",
+        "GET /api/settings",
+        "GET /api/settings/timezone/default",
+        "GET /api/settings/{key}",
+        "PUT /api/settings/{key}",
+        "GET /api/units",
+        "GET /api/units/{unit_id}",
+        "PUT /api/units/{unit_id}",
+        "POST /api/upload",
+        "GET /api/upload/limits",
+        "GET /api/users",
+        "POST /api/users",
+        "PATCH /api/users/{user_id}",
+        "POST /api/users/{user_id}/invite",
+        "POST /api/users/{user_id}/memberships",
+        "DELETE /api/users/{user_id}/memberships/{workspace_id}",
+        "GET /api/workspace-audit-logs",
+    }
+)
+
+CLASSIFIED_OPERATIONS: frozenset[str] = frozenset(ALLOWED_OPERATIONS) | DENIED_OPERATIONS
+
+
+def allowance_for(operation: str) -> DelegatedAllowance | None:
+    """Return the allowance for one ``METHOD path`` operation, or ``None`` when denied."""
+    return ALLOWED_OPERATIONS.get(operation)
+
+
+def granted_operations(scopes: frozenset[str], resource_mode: str) -> list[str]:
+    """List the operations a credential's scopes and resource mode currently reach."""
+    return sorted(
+        operation
+        for operation, allowance in ALLOWED_OPERATIONS.items()
+        if allowance.scopes <= scopes and resource_mode in allowance.resource_modes
+    )
+
+
+def _presented_secret(request: Request) -> str | None:
+    """Return the delegated secret this request selects, refusing conflicting credentials.
+
+    Raises:
+        HTTPException: 400 ``ambiguous_credentials`` when the two credential headers
+            disagree and at least one of them selects delegated authentication.
+    """
+    authorization = request.headers.get("Authorization")
+    bearer = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
+    api_key = request.headers.get("X-API-Key")
+    candidates = [value for value in (bearer, api_key) if value is not None]
+    if not any(looks_delegated(value) for value in candidates):
+        return None
+    if len(candidates) == 2 and candidates[0] != candidates[1]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=AMBIGUOUS_CREDENTIALS_DETAIL,
+        )
+    return candidates[0]
+
+
+def _authorize(request: Request, principal: Principal) -> None:
+    """Refuse the request unless this operation is explicitly open to this credential."""
+    grant = principal.delegated
+    route = request.scope["route"]
+    operation = f"{request.method} {route.path_format}"
+    allowance = allowance_for(operation)
+    if allowance is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ROUTE_DENIED_DETAIL)
+    if not allowance.scopes <= grant.scopes:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SCOPE_DENIED_DETAIL)
+    if grant.resource_mode not in allowance.resource_modes:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=RESOURCE_DENIED_DETAIL)
+
+
+def enforce_delegated_policy(request: Request, response: Response) -> Iterator[None]:
+    """Authenticate a delegated credential and refuse every operation not opened to it.
+
+    Authority is held in this guard's own session, not the request session an endpoint
+    may commit: the credential row stays share-locked until the response is built, so a
+    revocation racing a read waits for that read and denies every later one.
+
+    Raises:
+        HTTPException: 400 on conflicting credentials, 401 on an unusable one,
+            403 when the operation, scope set or resource mode does not cover it,
+            503 when the workspace boundary this credential depends on is inactive.
+    """
+    secret = _presented_secret(request)
+    if secret is None:
+        yield
+        return
+    if not workspace_enforcement_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=DELEGATED_UNAVAILABLE_DETAIL,
+        )
+    authority = SessionLocal()
+    try:
+        try:
+            grant, user = resolve_delegated_grant(authority, secret)
+        except InvalidDelegatedCredential as exc:
+            logger.warning("Delegated authentication refused: %s", exc)
+            raise invalid_token_error() from None
+
+        principal = _resolve_user_principal(authority, user)
+        principal.credential_type = "delegated"
+        principal.delegated = grant
+        principal.credential_expires_at = grant.expires_at
+        request.state.delegated_principal = principal
+        charge_to_principal(request, principal)
+        response.headers["Cache-Control"] = NO_STORE
+        _authorize(request, principal)
+        if last_use_due(authority, grant.credential_id):
+            record_last_use(engine, grant.credential_id)
+        yield
+    finally:
+        authority.close()

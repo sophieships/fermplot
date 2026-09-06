@@ -12,6 +12,7 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import budget_identity
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
@@ -221,6 +222,18 @@ def _resolve_dev_persona(db: Session, request: Request) -> Principal:
     return _resolve_user_principal(db, user)
 
 
+def charge_to_principal(request: Request, principal: Principal) -> Principal:
+    """Key this request's shared rate budget to the principal rather than its credential."""
+    if principal.registered:
+        request.state.budget_identity = budget_identity(principal.id)
+    return principal
+
+
+def delegated_principal(request: Request) -> Principal | None:
+    """Return the principal the route-aware delegated guard resolved for this request."""
+    return getattr(request.state, "delegated_principal", None)
+
+
 def _resolve_disabled_principal(db: Session, request: Request) -> Principal:
     """Resolve the development identity for ``AUTH_MODE=disabled``.
 
@@ -389,6 +402,33 @@ def _load_workspace_access(db: Session, principal: Principal) -> list[WorkspaceA
     ]
 
 
+def _delegated_workspace(principal: Principal, active: WorkspaceAccess) -> WorkspaceAccess:
+    """Confine a delegated request to the credential's workspace and role ceiling.
+
+    The credential never resolves a selection: a bearer with several memberships and no
+    ``X-Workspace-ID`` still gets ``workspace_context_required`` rather than this one.
+    """
+    from app.core.authorization import WORKSPACE_ROLE_LEVEL
+
+    grant = principal.delegated
+    if grant.workspace_id != active.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "workspace_not_found"},
+        )
+    ceiling = min(
+        WORKSPACE_ROLE_LEVEL.get(active.role, -1),
+        WORKSPACE_ROLE_LEVEL[grant.role_ceiling],
+    )
+    if ceiling < 0:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "workspace_not_found"},
+        )
+    clamped = next(role for role, level in WORKSPACE_ROLE_LEVEL.items() if level == ceiling)
+    return active.model_copy(update={"role": clamped})
+
+
 def resolve_workspace_context(
     db: Session,
     principal: Principal,
@@ -413,6 +453,9 @@ def resolve_workspace_context(
         elif len(workspaces) > 1:
             context_required = True
 
+    if principal.delegated is not None and active_workspace is not None:
+        active_workspace = _delegated_workspace(principal, active_workspace)
+
     return principal.model_copy(
         update={
             "workspaces": workspaces,
@@ -436,6 +479,10 @@ def require_auth(
     Raises:
         HTTPException: 401 if authentication fails.
     """
+    delegated = delegated_principal(request)
+    if delegated is not None:
+        return delegated
+
     auth_mode = get_auth_mode()
 
     if auth_mode == AuthMode.DISABLED:
@@ -466,7 +513,7 @@ def require_auth(
             )
 
         try:
-            return _resolve_api_key_principal(db, api_key)
+            return charge_to_principal(request, _resolve_api_key_principal(db, api_key))
         except InactiveServicePrincipalError:
             logger.warning(
                 "Authentication failed: inactive service principal from %s",
@@ -532,7 +579,7 @@ def require_auth(
         principal.credential_type = "session"
         principal.session_id = claims.session_id
         principal.credential_expires_at = claims.expires_at
-        return principal
+        return charge_to_principal(request, principal)
 
     raise HTTPException(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -547,6 +594,10 @@ def get_current_actor(
     db: Session = Depends(get_db),
 ) -> Principal:
     """Get current principal, returning anonymous for missing or invalid credentials."""
+    delegated = delegated_principal(request)
+    if delegated is not None:
+        return delegated
+
     auth_mode = get_auth_mode()
 
     if auth_mode == AuthMode.DISABLED:
@@ -562,7 +613,7 @@ def get_current_actor(
                 )
                 return _build_anonymous_principal()
             try:
-                return _resolve_api_key_principal(db, api_key)
+                return charge_to_principal(request, _resolve_api_key_principal(db, api_key))
             except InactiveServicePrincipalError:
                 logger.warning(
                     "Authentication failed: inactive service principal from %s",
@@ -605,7 +656,7 @@ def get_current_actor(
                 principal.credential_type = "session"
                 principal.session_id = claims.session_id
                 principal.credential_expires_at = claims.expires_at
-                return principal
+                return charge_to_principal(request, principal)
             logger.warning(
                 "Authentication downgraded to anonymous: session token names unknown "
                 "user %s from %s",

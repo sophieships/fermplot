@@ -1,5 +1,6 @@
 """Live session discovery for independently gated workbench capabilities."""
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -18,6 +19,19 @@ class CapabilityState(BaseModel):
     operations: list[str]
 
 
+class DelegatedAuthority(BaseModel):
+    """Effective ceiling of the delegated credential this request presented."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    fingerprint: str
+    resource_mode: Literal["workspace", "runs"]
+    role_ceiling: str
+    scopes: list[str]
+    run_count: int
+    expires_at: datetime
+    operations: list[str]
+
+
 class SessionCapabilities(BaseModel):
     """Current workspace operations and implemented limits, never an authorization grant."""
 
@@ -28,3 +42,4 @@ class SessionCapabilities(BaseModel):
     context_required: bool
     capabilities: dict[CapabilityName, CapabilityState]
     limits: dict[str, int]
+    delegated: DelegatedAuthority | None = None

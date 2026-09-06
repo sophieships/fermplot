@@ -1,0 +1,210 @@
+"""Hash-only delegated credentials: secret format, live resolution and resource ceilings."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import secrets
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from fastapi import HTTPException, status
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Query, Session
+
+from app.models.domain import (
+    DelegatedCredential,
+    DelegatedCredentialRun,
+    DelegatedCredentialScope,
+    DelegatedCredentialUsage,
+    Run,
+    User,
+)
+from app.schemas.auth import DelegatedGrant, Principal
+
+SECRET_PREFIX = "fp_"
+SECRET_BYTES = 32
+SECRET_PATTERN = re.compile(r"^fp_[A-Za-z0-9_-]{43}$")
+FINGERPRINT_LENGTH = 16
+DEFAULT_TTL_DAYS = 30
+MAXIMUM_TTL_DAYS = 90
+MAXIMUM_ACTIVE_PER_USER_WORKSPACE = 20
+DEFAULT_LAST_USE_INTERVAL_SECONDS = 3600
+INVALID_TOKEN_DETAIL = {"code": "invalid_token"}
+DELEGATED_CHALLENGE = {"WWW-Authenticate": "Bearer"}
+RESOURCE_DENIED_DETAIL = {"code": "delegated_resource_denied"}
+
+
+class InvalidDelegatedCredential(Exception):
+    """The presented secret is unknown, malformed, expired, revoked or inactive."""
+
+
+def issue_secret() -> str:
+    """Return a new delegated secret; the caller must show it once and keep no copy."""
+    return SECRET_PREFIX + secrets.token_urlsafe(SECRET_BYTES)
+
+
+def looks_delegated(value: str | None) -> bool:
+    """Return whether a presented credential selects delegated authentication."""
+    return value is not None and value.startswith(SECRET_PREFIX)
+
+
+def secret_digest(secret: str) -> str:
+    """Return the stored SHA-256 hex digest of a delegated secret."""
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def fingerprint_of(digest: str) -> str:
+    """Return the public, non-invertible identifier derived from a stored digest."""
+    return hashlib.sha256(digest.encode()).hexdigest()[:FINGERPRINT_LENGTH]
+
+
+def last_use_interval() -> timedelta:
+    """Return the minimum spacing between last-use writes from the environment."""
+    raw = os.getenv("DELEGATED_LAST_USE_INTERVAL_SECONDS")
+    if raw in (None, ""):
+        return timedelta(seconds=DEFAULT_LAST_USE_INTERVAL_SECONDS)
+    try:
+        seconds = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(
+            "DELEGATED_LAST_USE_INTERVAL_SECONDS must be an integer number of seconds"
+        ) from exc
+    if seconds <= 0:
+        raise RuntimeError("DELEGATED_LAST_USE_INTERVAL_SECONDS must be positive")
+    return timedelta(seconds=seconds)
+
+
+def load_live_credential(db: Session, secret: str) -> DelegatedCredential:
+    """Read the credential under a share lock, so a concurrent revocation waits for this read.
+
+    Raises:
+        InvalidDelegatedCredential: The secret is malformed, unknown, expired or revoked.
+    """
+    if SECRET_PATTERN.match(secret) is None:
+        raise InvalidDelegatedCredential("malformed secret")
+    credential = (
+        db.query(DelegatedCredential)
+        .filter(DelegatedCredential.secret_hash == secret_digest(secret))
+        .populate_existing()
+        .with_for_update(read=True)
+        .first()
+    )
+    if credential is None:
+        raise InvalidDelegatedCredential("unknown secret")
+    if credential.revoked_at is not None:
+        raise InvalidDelegatedCredential("revoked credential")
+    if credential.expires_at <= datetime.now(UTC):
+        raise InvalidDelegatedCredential("expired credential")
+    return credential
+
+
+def _grant_from(db: Session, credential: DelegatedCredential) -> DelegatedGrant:
+    scopes = {
+        scope
+        for (scope,) in db.query(DelegatedCredentialScope.scope).filter(
+            DelegatedCredentialScope.credential_id == credential.id
+        )
+    }
+    run_ids = {
+        run_id
+        for (run_id,) in db.query(DelegatedCredentialRun.run_id).filter(
+            DelegatedCredentialRun.credential_id == credential.id
+        )
+    }
+    return DelegatedGrant(
+        credential_id=credential.id,
+        fingerprint=credential.fingerprint,
+        workspace_id=credential.workspace_id,
+        role_ceiling=credential.role_ceiling,
+        resource_mode=credential.resource_mode,
+        scopes=frozenset(scopes),
+        run_ids=frozenset(run_ids),
+        expires_at=credential.expires_at,
+    )
+
+
+def resolve_delegated_grant(db: Session, secret: str) -> tuple[DelegatedGrant, User]:
+    """Return the live grant and its bearer, or refuse the secret.
+
+    Raises:
+        InvalidDelegatedCredential: The credential or its bearer is no longer usable.
+    """
+    credential = load_live_credential(db, secret)
+    user = db.query(User).filter(User.id == credential.user_id).first()
+    if user is None or not user.is_active:
+        raise InvalidDelegatedCredential("inactive bearer")
+    return _grant_from(db, credential), user
+
+
+def last_use_due(db: Session, credential_id: UUID) -> bool:
+    """Return whether this credential's last-use mark is older than the write interval."""
+    last_used_at = (
+        db.query(DelegatedCredentialUsage.last_used_at)
+        .filter(DelegatedCredentialUsage.credential_id == credential_id)
+        .scalar()
+    )
+    return last_used_at is None or last_used_at < datetime.now(UTC) - last_use_interval()
+
+
+def record_last_use(engine, credential_id: UUID) -> None:
+    """Write the bounded last-use mark on its own connection, outside the request's lock."""
+    now = datetime.now(UTC)
+    with engine.begin() as connection:
+        connection.execute(
+            insert(DelegatedCredentialUsage)
+            .values(credential_id=credential_id, last_used_at=now)
+            .on_conflict_do_update(
+                index_elements=[DelegatedCredentialUsage.credential_id],
+                set_={"last_used_at": now},
+                where=DelegatedCredentialUsage.last_used_at < now - last_use_interval(),
+            )
+        )
+
+
+def invalid_token_error() -> HTTPException:
+    """Return the single 401 every unusable delegated credential shares."""
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=INVALID_TOKEN_DETAIL,
+        headers=DELEGATED_CHALLENGE,
+    )
+
+
+def resource_denied_error() -> HTTPException:
+    """Return the 403 a fixed-run credential receives instead of a hidden count."""
+    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=RESOURCE_DENIED_DETAIL)
+
+
+def restrict_delegated_resources(
+    query: Query,
+    workspace_column,
+    principal: Principal,
+) -> Query:
+    """Narrow an already workspace-scoped query to a fixed-run credential's allow-list.
+
+    Anything the allow-list cannot express by run lineage is refused rather than
+    returned, so a query this ceiling does not understand can never widen it.
+    """
+    grant = principal.delegated
+    if grant is None or grant.resource_mode != "runs":
+        return query
+    entity = workspace_column.class_
+    if entity is Run:
+        return query.filter(Run.id.in_(grant.run_ids))
+    run_column = getattr(entity, "run_id", None)
+    if run_column is None:
+        raise resource_denied_error()
+    return query.filter(run_column.in_(grant.run_ids))
+
+
+def assert_workspace_resource_mode(principal: Principal) -> None:
+    """Refuse an experiment-wide read to a credential fixed to individual runs.
+
+    Raises:
+        HTTPException: 403 ``delegated_resource_denied``.
+    """
+    grant = principal.delegated
+    if grant is not None and grant.resource_mode != "workspace":
+        raise resource_denied_error()

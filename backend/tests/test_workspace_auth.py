@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
@@ -47,6 +48,7 @@ def _request(persona: str | None = None, cookies: dict[str, str] | None = None):
         headers={"X-Dev-Persona": persona} if persona is not None else {},
         cookies=cookies or {},
         client=MagicMock(host="127.0.0.1"),
+        state=SimpleNamespace(),
     )
 
 

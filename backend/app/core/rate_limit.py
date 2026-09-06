@@ -2,6 +2,7 @@
 
 import os
 import re
+from uuid import UUID
 
 from fastapi import Request
 from slowapi import Limiter
@@ -37,7 +38,20 @@ def _get_client_ip(request: Request) -> str:
     return get_remote_address(request)
 
 
-limiter = Limiter(key_func=_get_client_ip)
+def budget_identity(principal_id: UUID) -> str:
+    """Return the shared budget key for one principal, whatever credential it presented."""
+    return f"principal:{principal_id}"
+
+
+def _request_budget_key(request: Request) -> str:
+    """Charge a request to its principal, so extra delegated credentials add no capacity."""
+    identity = getattr(request.state, "budget_identity", None)
+    if identity is not None:
+        return identity
+    return _get_client_ip(request)
+
+
+limiter = Limiter(key_func=_request_budget_key)
 
 UPLOAD_LIMIT = os.getenv("RATE_LIMIT_UPLOAD", "5/minute")
 DATA_LIMIT = os.getenv("RATE_LIMIT_DATA", "100/minute")
