@@ -57,9 +57,11 @@ export const AcquisitionReadSchema = z
   })
   .strict();
 
+export const SeriesFrameSchema = z.enum(['anchor_relative', 'run_relative', 'absolute']);
+
 export const SeriesViewSchema = z
   .object({
-    frame: z.enum(['anchor_relative', 'run_relative', 'absolute']),
+    frame: SeriesFrameSchema,
     run_origin_ts_utc: DatetimeSchema.nullable(),
     run_origin_kind: z.string().nullable(),
     anchor_event_id: z.string().uuid().nullable(),
@@ -96,6 +98,7 @@ export const SeriesDescriptorSchema = z
   })
   .strict();
 
+export type SeriesFrame = z.infer<typeof SeriesFrameSchema>;
 export type NativeOrigin = z.infer<typeof NativeOriginSchema>;
 export type ObservationOrigin = z.infer<typeof ObservationOriginSchema>;
 export type AcquisitionRead = z.infer<typeof AcquisitionReadSchema>;
