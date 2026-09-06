@@ -25,6 +25,7 @@ import { ArtifactVersionDialog } from './components/artifact-version-dialog';
 import { freshnessBadges, KIND_LABELS } from './lib/artifact-display';
 import { useArtifact } from './hooks/use-artifacts';
 import { useArtifactCommand } from './hooks/use-artifact-command';
+import { useReviewedRevision } from './hooks/use-reviewed-revision';
 
 const DETAIL_RENDER: EvidenceRenderOptions = {
   width: 880,
@@ -42,8 +43,15 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const [tab, setTab] = useState('evidence');
 
   const detail = query.data?.data;
-  const etag = query.data?.etag ?? null;
+  const revision = useReviewedRevision(query.data?.etag ?? null);
+  const etag = revision.etag;
   const materialization = detail?.head_materialization ?? null;
+
+  // A command the reader ran themselves moves the revision; the next read is adopted
+  // without a second review, because they are looking at its receipt.
+  const run = async (send: () => Promise<unknown>) => {
+    if (await send()) revision.review();
+  };
 
   const rendered = useMemo(() => {
     if (!materialization || !detail) return null;
@@ -92,21 +100,21 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
               <ArtifactVersionDialog
                 artifactId={artifactId}
                 kind={artifact.kind}
-                etag={etag}
+                liveEtag={query.data?.etag ?? null}
                 disabled={archived}
                 spec={detail.head_version?.spec ?? null}
               />
               <Button
                 variant="outline"
-                disabled={archived || etag === null || command.busy}
-                onClick={() => etag && void command.refresh(artifactId, 'inline', etag)}
+                disabled={archived || etag === null || revision.diverged || command.busy}
+                onClick={() => etag && void run(() => command.refresh(artifactId, 'inline', etag))}
               >
                 Refresh
               </Button>
               <Button
                 variant="outline"
-                disabled={archived || etag === null || command.busy}
-                onClick={() => etag && void command.archive(artifactId, etag)}
+                disabled={archived || etag === null || revision.diverged || command.busy}
+                onClick={() => etag && void run(() => command.archive(artifactId, etag))}
               >
                 Archive
               </Button>
@@ -124,6 +132,21 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
             )}
           </div>
         </PageHeader>
+
+        {revision.diverged ? (
+          <Alert variant="warning">
+            <AlertDescription className="flex flex-wrap items-center gap-3">
+              <span className="flex-1">
+                This artifact changed while it was open: revision {artifact.record_revision} is
+                now on screen, and no command will be sent against the revision you read.
+                Review what is shown, then continue.
+              </span>
+              <Button variant="outline" size="sm" onClick={revision.review}>
+                Review and continue
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
 
         {command.error ? (
           <Alert variant="error">

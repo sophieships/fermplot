@@ -21,18 +21,19 @@ import type {
 import { ArtifactFormBody } from './artifact-authoring';
 import { buildArtifactSpec, emptyDraft, specToDraft } from '../lib/artifact-drafts';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
+import { useReviewedRevision } from '../hooks/use-reviewed-revision';
 
 /** A new definition of an existing artifact; the kind is fixed by the artifact that owns it. */
 export function ArtifactVersionDialog({
   artifactId,
   kind,
-  etag,
+  liveEtag,
   spec,
   disabled,
 }: {
   artifactId: string;
   kind: ArtifactKindName;
-  etag: string | null;
+  liveEtag: string | null;
   spec: ArtifactSpec | null;
   disabled: boolean;
 }) {
@@ -41,16 +42,17 @@ export function ArtifactVersionDialog({
   const [preparation, setPreparation] = useState<PreparationMode>('inline');
   const [errors, setErrors] = useState<string[]>([]);
   const command = useArtifactCommand(artifactId);
+  const revision = useReviewedRevision(liveEtag);
 
   async function save() {
-    if (etag === null) return;
+    if (revision.etag === null || revision.diverged) return;
     const built = buildArtifactSpec(draft);
     if (!built.valid) {
       setErrors(built.errors);
       return;
     }
     setErrors([]);
-    const receipt = await command.addVersion(artifactId, built.spec, preparation, etag);
+    const receipt = await command.addVersion(artifactId, built.spec, preparation, revision.etag);
     if (receipt) setOpen(false);
   }
 
@@ -59,11 +61,14 @@ export function ArtifactVersionDialog({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) setDraft(spec ? specToDraft(spec) : emptyDraft(kind));
+        if (next) {
+          setDraft(spec ? specToDraft(spec) : emptyDraft(kind));
+          revision.review();
+        }
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" disabled={disabled || etag === null}>
+        <Button variant="outline" disabled={disabled || liveEtag === null}>
           New version
         </Button>
       </DialogTrigger>
@@ -110,8 +115,26 @@ export function ArtifactVersionDialog({
               <AlertDescription>{command.error}</AlertDescription>
             </Alert>
           ) : null}
+          {revision.diverged ? (
+            <Alert variant="warning">
+              <AlertDescription className="flex flex-wrap items-center gap-3">
+                <span className="flex-1">
+                  This artifact changed since this dialog opened. Your draft is preserved, and
+                  nothing will be saved against the definition you started from. Read the
+                  current definition behind this dialog, then continue.
+                </span>
+                <Button variant="outline" size="sm" onClick={revision.review}>
+                  Review and continue
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : null}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={() => void save()} disabled={command.busy}>
+            <Button
+              type="button"
+              onClick={() => void save()}
+              disabled={command.busy || revision.diverged || revision.etag === null}
+            >
               {command.busy ? 'Saving…' : 'Save version'}
             </Button>
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>

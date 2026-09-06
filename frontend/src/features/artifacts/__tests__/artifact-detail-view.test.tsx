@@ -5,6 +5,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
 import ArtifactDetailView from '../artifact-detail-view';
+import { ArtifactVersionDialog } from '../components/artifact-version-dialog';
 import {
   artifactRead,
   freshness,
@@ -208,6 +209,93 @@ describe('artifact commands', () => {
     expect(await screen.findByRole('button', { name: 'Refresh' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'New version' })).toBeDisabled();
+  });
+});
+
+describe('committing against a reviewed revision', () => {
+  const receipt = {
+    receipt_id: ids.request,
+    operation: 'artifacts.refresh',
+    idempotency_key: 'k',
+    status_code: 200,
+    committed_at: '2026-09-02T00:00:00Z',
+    result: { kind: 'artifact' as const, id: ids.artifact, record_revision: '5' },
+  };
+
+  it('stops a command against a revision that moved while the page was open', async () => {
+    read.mockResolvedValueOnce(versionedDetail());
+    read.mockResolvedValue(
+      versionedDetail({ artifact: artifactRead({ record_revision: 4, version_count: 3 }) })
+    );
+    vi.mocked(artifactsAPI.requests).mockResolvedValue({
+      schema_version: 1,
+      items: [requestRead({ state: 'succeeded', materialization_id: ids.materialization })],
+      next_cursor: null,
+    });
+    vi.mocked(artifactsAPI.refresh).mockResolvedValue(receipt);
+    const user = userEvent.setup();
+    render();
+
+    await user.click(await screen.findByRole('tab', { name: 'Preparation' }));
+    await user.click(await screen.findByRole('button', { name: 'View evidence' }));
+
+    expect(await screen.findByText(/changed while it was open/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Review and continue' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() =>
+      expect(artifactsAPI.refresh).toHaveBeenCalledWith(
+        ids.artifact,
+        'inline',
+        expect.stringMatching(/^ui-/),
+        `"artifact:${ids.artifact}:4"`
+      )
+    );
+  });
+
+  it('holds a new version at the definition the dialog opened on', async () => {
+    vi.mocked(artifactsAPI.addVersion).mockResolvedValue({
+      ...receipt,
+      operation: 'artifacts.add_version',
+    });
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(
+      <ArtifactVersionDialog
+        artifactId={ids.artifact}
+        kind="timeseries:v1"
+        liveEtag={`"artifact:${ids.artifact}:3"`}
+        spec={versionRead().spec}
+        disabled={false}
+      />
+    );
+    await user.click(screen.getByRole('button', { name: 'New version' }));
+
+    rerender(
+      <ArtifactVersionDialog
+        artifactId={ids.artifact}
+        kind="timeseries:v1"
+        liveEtag={`"artifact:${ids.artifact}:4"`}
+        spec={versionRead().spec}
+        disabled={false}
+      />
+    );
+    expect(await screen.findByText(/changed since this dialog opened/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save version' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Review and continue' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save version' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Save version' }));
+    await waitFor(() =>
+      expect(artifactsAPI.addVersion).toHaveBeenCalledWith(
+        ids.artifact,
+        expect.objectContaining({ kind: 'timeseries:v1' }),
+        'inline',
+        expect.stringMatching(/^ui-/),
+        `"artifact:${ids.artifact}:4"`
+      )
+    );
   });
 });
 
