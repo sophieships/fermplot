@@ -61,13 +61,19 @@ cell text in `screening_import_items.original_cells`.
 No supplied physical origin means no invented origin. A row's frame is one of:
 
 - `absent` — no time column. The sample carries no time; all-window reductions still work.
-- `relative` — `sample_time_hours` only. Absolute fields stay NULL and the created data
-  source records `origin_provenance = relative_frame`.
+- `relative` — `sample_time_hours` only. The sample's absolute fields stay NULL and the
+  created data source records `origin_provenance = relative_frame`.
 - `absolute` — `sample_ts_utc` only. That is an observation timestamp, not a culture
-  origin, so the run's origin stays NULL.
+  origin.
 - `anchored` — elapsed and absolute together. This requires a declared
-  `run_origin_ts_utc`, and the two must agree within 1e-3 h; the run then records that
-  origin with `origin_kind = declared`.
+  `run_origin_ts_utc`, and the two must agree within 1e-3 h.
+
+A declared `run_origin_ts_utc` is the run's own origin and is written to
+`runs.origin_ts_utc` with `origin_kind = declared` in every frame that has an elapsed or
+absolute reading for it to anchor — the relative frame included, which is exactly the
+case a declared origin exists for. A run whose file declares no origin keeps a NULL
+origin, and a `run_origin_ts_utc` with neither an elapsed nor an absolute reading anchors
+nothing and is refused as `time_origin_unanchored`.
 
 Naive timestamps are parsed under the mapping's declared timezone through the existing
 strict policy, including its DST rules; there is no upload-time default. A sample-assay

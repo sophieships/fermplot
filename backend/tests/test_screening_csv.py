@@ -190,6 +190,29 @@ def test_a_relative_only_row_keeps_no_absolute_field():
     assert time.origin_ts_utc is None
 
 
+def test_a_relative_row_carries_the_origin_the_file_declared():
+    manifest = parse(
+        "plate_key,well,sample_code,sample_time_hours,run_origin_ts_utc,od600\n"
+        "P1,A1,S-1,24.5,2026-03-01T12:00:00Z,0.42\n"
+    )
+
+    time = manifest.rows[0].source_time
+    assert time.frame == "relative"
+    assert time.elapsed_hours == 24.5
+    assert time.observed_ts_utc is None
+    assert time.origin_ts_utc.isoformat() == "2026-03-01T12:00:00+00:00"
+
+
+def test_a_declared_origin_with_nothing_to_anchor_is_refused():
+    manifest = parse(
+        "plate_key,well,sample_code,run_origin_ts_utc,od600\n"
+        "P1,A1,S-1,2026-03-01T12:00:00Z,0.42\n"
+    )
+
+    assert codes(manifest) == ["time_origin_unanchored"]
+    assert manifest.rows == ()
+
+
 def test_an_absolute_sample_time_is_an_observation_not_an_origin():
     manifest = parse(
         "plate_key,well,sample_code,sample_ts_utc,od600\n"

@@ -183,9 +183,12 @@ TimeFrame = Literal["absent", "relative", "absolute", "anchored"]
 class ScreeningSourceTime:
     """What the row said about time, with no origin invented for what it did not say.
 
-    ``relative`` keeps source-relative provenance and no absolute instant; ``absolute``
-    is an observation timestamp and still not a culture origin; only ``anchored`` names
-    a declared physical origin the elapsed column agrees with.
+    ``relative`` keeps source-relative provenance and no observed instant; ``absolute``
+    is an observation timestamp and still not a culture origin; ``anchored`` names a
+    declared physical origin the elapsed column agrees with. A declared
+    ``origin_ts_utc`` survives in every frame that has something for it to anchor, and
+    is the run's own origin; a frame with neither an elapsed nor an absolute reading
+    has nothing to anchor and is refused instead.
     """
 
     frame: TimeFrame
@@ -481,7 +484,19 @@ def _culture_time(
             "absolute", observed_ts_utc=observed, origin_ts_utc=origin, source_text=source_text
         )
     if elapsed is not None:
-        return ScreeningSourceTime("relative", elapsed_hours=elapsed, source_text=source_text)
+        return ScreeningSourceTime(
+            "relative", elapsed_hours=elapsed, origin_ts_utc=origin, source_text=source_text
+        )
+    if origin is not None:
+        problems.add(
+            "time_origin_unanchored",
+            f"Row {row_number}: run_origin_ts_utc anchors nothing without an elapsed or "
+            "absolute sample time",
+            row=row_number,
+            column="run_origin_ts_utc",
+            value=source_text["run_origin_ts_utc"],
+        )
+        return None
     return ScreeningSourceTime("absent", source_text=source_text)
 
 

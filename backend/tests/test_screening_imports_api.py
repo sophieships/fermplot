@@ -392,6 +392,40 @@ def test_time_rules_reach_the_published_sample_and_run(
     assert source.origin_provenance == ("relative_frame" if frame == "relative" else None)
 
 
+def test_a_relative_culture_row_records_the_declared_origin_on_its_run(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+
+    body = _preview(
+        client,
+        experiment_id,
+        "plate_key,well,sample_code,sample_time_hours,run_origin_ts_utc,od\n"
+        "P1,A1,S-1,24.5,2026-03-01T12:00:00Z,0.2\n",
+        _mapping(catalogue),
+    ).json()
+    assert body["problem_total"] == 0, body["problems"]
+    assert _commit(client, body).status_code == 202
+    assert _publish(engine).state == "published"
+
+    with Session(engine) as db:
+        origin = db.execute(
+            text(
+                "SELECT r.origin_ts_utc, r.origin_kind, s.sample_time_hours, s.sample_ts_utc,"
+                " d.origin_provenance FROM runs r"
+                " JOIN samples s ON s.run_id = r.id JOIN data_sources d ON d.run_id = r.id"
+                " WHERE r.experiment_id = :e"
+            ),
+            {"e": str(experiment_id)},
+        ).mappings().one()
+    assert dict(origin) == {
+        "origin_ts_utc": datetime(2026, 3, 1, 12, tzinfo=timezone.utc),
+        "origin_kind": "declared",
+        "sample_time_hours": 24.5,
+        "sample_ts_utc": None,
+        "origin_provenance": "relative_frame",
+    }
+
+
 def _sample_assay_study(engine, *, wells, samples=("S-1",)):
     experiment_id = _study(engine, placements=[])
     with Session(engine) as db:
