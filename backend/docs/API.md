@@ -30,6 +30,10 @@ recorded on every audited write.
 - `disabled`: development only, with the `X-Dev-Persona` header selecting a seeded
   persona (`docs/workspace-demo-runbook.md`).
 
+A credential beginning `fp_`, in either `Authorization: Bearer` or `X-API-Key`, selects
+delegated authentication instead, whatever `AUTH_MODE` says and whatever ambient cookie
+the request carries. See "Delegated credentials" below.
+
 ### Sessions
 
 `POST /api/auth/login` verifies `{email, password}` and sets two `httpOnly`,
@@ -313,6 +317,45 @@ Every write stages an `audit_logs` row in the same transaction. The first admini
 an empty database comes from `python -m app.db.bootstrap_admin`, which refuses to add an
 administrator to a database that already holds accounts unless `--force-add` is passed and
 never rewrites an existing password.
+
+### Delegated credentials
+
+A delegated credential lets a narrow external client act for one human in one workspace
+under a ceiling fixed at issue time. `docs/contracts/delegated-credentials.md` is the
+locked contract; `app/core/delegated_policy.py` holds the runtime route inventory.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/api/api-tokens` | The caller's own credentials in the active workspace, metadata only |
+| `POST` | `/api/api-tokens` | `{name, scopes, role_ceiling, resource_mode, run_ids?, expires_in_days?}`; requires `Idempotency-Key`; `201` returns the secret once |
+| `POST` | `/api/api-tokens/{id}/revoke` | Idempotent; applies to every delegated path at once |
+
+All three are session-only and denied to delegated credentials, which therefore cannot
+mint, list or revoke anything. A viewer may mint read-only scopes; `artifacts:draft`
+requires at least a technician ceiling and no ceiling above the issuer's live role is
+accepted. A holder keeps at most 20 active credentials per workspace, each living at most
+90 days (30 by default).
+
+Creation is the show-once exception to receipt replay: the receipt references the
+credential row and never the secret, so replaying the key answers `secret: null` and
+`secret_available: false` with `Command-Replayed: true`. A lost create response is
+recovered by listing and revoking the unused credential and minting another.
+
+Presenting a credential: `Authorization: Bearer fp_…` (or `X-API-Key`) plus
+`X-Workspace-ID`, which stays the sole workspace selector. Two differing credential
+headers are `400 ambiguous_credentials`. Unknown, malformed, expired, revoked and inactive
+credentials share `401 {"code": "invalid_token"}` with `WWW-Authenticate: Bearer`; there is
+no fallback to a cookie, a legacy key or the anonymous principal. With
+`WORKSPACE_ENFORCEMENT_ENABLED` off a presented credential is
+`503 delegated_access_unavailable`.
+
+Every operation is default-denied. `GET /api/capabilities` projects the effective ceiling
+under `delegated`, including the exact operations the credential reaches. The refusals are
+distinct: `403 delegated_route_denied` for an operation outside the inventory,
+`403 delegated_scope_denied` for a missing scope, `403 delegated_resource_denied` for a
+resource mode the operation does not accept. A run outside a fixed-run grant is hidden as
+the ordinary `404`. Every delegated response carries `Cache-Control: private, no-store`.
+Rate budgets key on the human, so extra credentials add no capacity.
 
 ## Example session
 

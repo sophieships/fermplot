@@ -24,6 +24,7 @@ Paths in the tables are relative to `backend/`.
 | `app/api/endpoints/units.py` | Global unit definitions | Platform-admin gate |
 | `app/api/endpoints/settings.py` | Global system settings | Platform-admin gate |
 | `app/api/endpoints/docs.py` | Generated schema documentation artifacts | No workspace owner; platform-admin gate for build |
+| `app/api/endpoints/api_tokens.py` | Delegated credentials, their scope rows and fixed-run grants | Bind every credential to the active workspace and the calling human; a fixed-run grant carries the same workspace through composite foreign keys |
 
 ## Service and Worker Writers
 
@@ -36,6 +37,7 @@ Paths in the tables are relative to `backend/`.
 | `app/services/curation/remap_handler.py` | Mapping updates and reprocessed measurements | Require the source workspace |
 | `app/services/analysis_results.py` | Analysis run and results | Require workspace context and validate selected inputs |
 | `app/services/derived_metrics.py` | Materialized derived metrics | Derive from run plus analysis lineage |
+| `app/services/delegated_credentials.py` | Delegated credential creation, revocation and their audit rows | Require the active workspace, refuse a ceiling above the issuer's live role, and hide a run the workspace cannot see |
 | `app/services/audit.py` | Append-only audit rows | Write hash-v2 rows with nullable global/workspace scope |
 | `app/db/seeds/runner.py` | Global metric catalog | Remains platform-admin/operator-only; it never receives a workspace |
 
