@@ -13,8 +13,13 @@ looked up by and ``fingerprint`` is a non-invertible digest of that digest, safe
 and to name a credential in queued work. A fixed-run grant carries its runs through
 composite foreign keys, so the shared workspace is a database fact rather than an
 application check, and the grant can never widen to a run in another workspace. Last use
-lives in its own table because a request holds ``FOR SHARE`` on its credential row for
-the whole read, and writing to that row would need the same row's exclusive lock.
+lives in its own table because a request holds ``FOR SHARE`` on its credential row while
+it resolves, and writing to that row would need the same row's exclusive lock.
+
+An issued credential is sealed by triggers, not by application discipline. The row takes
+no edit but its own revocation, revocation cannot be undone, and the scope and fixed-run
+tables accept a row only in the transaction that created its parent: after issue, a
+grant can be revoked but never widened, renamed or extended.
 """
 
 import sqlalchemy as sa
@@ -180,13 +185,66 @@ def _create_usage() -> None:
     )
 
 
+_IMMUTABLE_CREDENTIAL = """
+CREATE FUNCTION delegated_credential_immutable() RETURNS trigger AS $$
+BEGIN
+    IF (
+        NEW.id, NEW.workspace_id, NEW.user_id, NEW.name, NEW.secret_hash, NEW.fingerprint,
+        NEW.role_ceiling, NEW.resource_mode, NEW.issued_at, NEW.expires_at
+    ) IS DISTINCT FROM (
+        OLD.id, OLD.workspace_id, OLD.user_id, OLD.name, OLD.secret_hash, OLD.fingerprint,
+        OLD.role_ceiling, OLD.resource_mode, OLD.issued_at, OLD.expires_at
+    ) THEN
+        RAISE EXCEPTION 'delegated credential % accepts no edit but revocation', OLD.id
+            USING ERRCODE = '23514';
+    END IF;
+    IF OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NULL THEN
+        RAISE EXCEPTION 'delegated credential % cannot be un-revoked', OLD.id
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+"""
+
+_SEALED_GRANT = """
+CREATE FUNCTION delegated_credential_grant_sealed() RETURNS trigger AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM delegated_credentials
+        WHERE id = NEW.credential_id AND xmin = pg_current_xact_id()::xid
+    ) THEN
+        RAISE EXCEPTION 'delegated credential % was issued in an earlier transaction',
+            NEW.credential_id USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+"""
+
+
+def _create_immutability_guards() -> None:
+    op.execute(_IMMUTABLE_CREDENTIAL)
+    op.execute(_SEALED_GRANT)
+    op.execute(
+        "CREATE TRIGGER delegated_credentials_immutable BEFORE UPDATE ON delegated_credentials"
+        " FOR EACH ROW EXECUTE FUNCTION delegated_credential_immutable()"
+    )
+    for table in ("delegated_credential_scopes", "delegated_credential_runs"):
+        op.execute(
+            f"CREATE TRIGGER {table}_sealed BEFORE INSERT OR UPDATE ON {table}"
+            " FOR EACH ROW EXECUTE FUNCTION delegated_credential_grant_sealed()"
+        )
+
+
 def upgrade() -> None:
-    """Create the delegated credential tables and admit their audit target type."""
+    """Create the delegated credential tables, their guards and the audit target type."""
     _replace_audit_target_types(TARGET_TYPES)
     _create_credentials()
     _create_scopes()
     _create_runs()
     _create_usage()
+    _create_immutability_guards()
 
 
 def downgrade() -> None:
@@ -206,4 +264,6 @@ def downgrade() -> None:
         "idx_delegated_credentials_user_workspace_live", table_name="delegated_credentials"
     )
     op.drop_table("delegated_credentials")
+    op.execute("DROP FUNCTION delegated_credential_grant_sealed()")
+    op.execute("DROP FUNCTION delegated_credential_immutable()")
     _replace_audit_target_types(PREVIOUS_TARGET_TYPES, validate=False)

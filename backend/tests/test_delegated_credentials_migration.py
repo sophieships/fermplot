@@ -125,3 +125,139 @@ def test_the_narrowed_vocabulary_still_refuses_a_new_delegated_audit_row(minted)
         )
 
     assert "audit_logs_target_type_check" in str(refused.value)
+
+
+def test_an_issued_credential_takes_no_edit_but_its_own_revocation(minted):
+    _, engine, _, _, credential_id = minted
+
+    with pytest.raises(DBAPIError) as renamed, engine.begin() as connection:
+        connection.execute(
+            text("UPDATE delegated_credentials SET name = 'widened' WHERE id = :id"),
+            {"id": credential_id},
+        )
+    with pytest.raises(DBAPIError) as raised, engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE delegated_credentials SET role_ceiling = 'scientist' WHERE id = :id"
+            ),
+            {"id": credential_id},
+        )
+    with pytest.raises(DBAPIError) as extended, engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE delegated_credentials"
+                " SET expires_at = expires_at + interval '365 days' WHERE id = :id"
+            ),
+            {"id": credential_id},
+        )
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE delegated_credentials"
+                " SET revoked_at = CURRENT_TIMESTAMP, revoked_reason = 'revoked_by_holder'"
+                " WHERE id = :id"
+            ),
+            {"id": credential_id},
+        )
+        revoked_at = connection.execute(
+            text("SELECT revoked_at FROM delegated_credentials WHERE id = :id"),
+            {"id": credential_id},
+        ).scalar_one()
+
+    assert "accepts no edit but revocation" in str(renamed.value)
+    assert "accepts no edit but revocation" in str(raised.value)
+    assert "accepts no edit but revocation" in str(extended.value)
+    assert revoked_at is not None
+
+
+def test_a_revocation_cannot_be_undone(minted):
+    _, engine, _, _, credential_id = minted
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE delegated_credentials"
+                " SET revoked_at = CURRENT_TIMESTAMP, revoked_reason = 'revoked_by_holder'"
+                " WHERE id = :id"
+            ),
+            {"id": credential_id},
+        )
+
+    with pytest.raises(DBAPIError) as restored, engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE delegated_credentials"
+                " SET revoked_at = NULL, revoked_reason = NULL WHERE id = :id"
+            ),
+            {"id": credential_id},
+        )
+
+    assert "cannot be un-revoked" in str(restored.value)
+
+
+@pytest.mark.parametrize(
+    ("table", "columns", "values"),
+    [
+        ("delegated_credential_scopes", "credential_id, scope", ":credential_id, 'artifacts:read'"),
+        (
+            "delegated_credential_runs",
+            "credential_id, run_id, workspace_id",
+            ":credential_id, :run_id, :workspace_id",
+        ),
+    ],
+)
+def test_a_grant_table_refuses_a_row_added_after_issue(minted, table, columns, values):
+    _, engine, workspace_id, _, credential_id = minted
+    with engine.begin() as connection:
+        run_id = connection.execute(
+            text(
+                "INSERT INTO runs (workspace_id, name) VALUES (:workspace_id, 'Later run')"
+                " RETURNING id"
+            ),
+            {"workspace_id": workspace_id},
+        ).scalar_one()
+
+    with pytest.raises(DBAPIError) as widened, engine.begin() as connection:
+        connection.execute(
+            text(f"INSERT INTO {table} ({columns}) VALUES ({values})"),
+            {"credential_id": credential_id, "run_id": run_id, "workspace_id": workspace_id},
+        )
+
+    assert "issued in an earlier transaction" in str(widened.value)
+
+
+def test_a_scope_row_cannot_be_repointed_after_issue(minted):
+    _, engine, _, _, credential_id = minted
+
+    with pytest.raises(DBAPIError) as repointed, engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE delegated_credential_scopes SET scope = 'artifacts:draft'"
+                " WHERE credential_id = :id"
+            ),
+            {"id": credential_id},
+        )
+
+    assert "issued in an earlier transaction" in str(repointed.value)
+
+
+def test_a_grant_row_is_accepted_in_the_transaction_that_issues_it(minted):
+    _, engine, workspace_id, user_id, _ = minted
+    credential_id = uuid4()
+
+    with engine.begin() as connection:
+        _mint(connection, workspace_id, user_id, credential_id=credential_id)
+        connection.execute(
+            text(
+                "INSERT INTO delegated_credential_scopes (credential_id, scope)"
+                " VALUES (:credential_id, 'data:read')"
+            ),
+            {"credential_id": credential_id},
+        )
+        scopes = connection.execute(
+            text(
+                "SELECT count(*) FROM delegated_credential_scopes WHERE credential_id = :id"
+            ),
+            {"id": credential_id},
+        ).scalar_one()
+
+    assert scopes == 1

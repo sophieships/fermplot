@@ -457,11 +457,23 @@ def test_conflicting_credential_headers_are_refused_before_authentication(delega
 
 def test_a_malformed_or_expired_credential_shares_one_refusal(delegated):
     client, engine = delegated
-    secret, payload = _mint(client)
+    _, payload = _mint(client)
+    secret = "fp_" + "e" * 43
     with Session(engine) as db:
-        credential = db.query(DelegatedCredential).one()
-        credential.issued_at = datetime.now(UTC) - timedelta(days=2)
-        credential.expires_at = datetime.now(UTC) - timedelta(days=1)
+        db.add(
+            DelegatedCredential(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                user_id=DEVELOPER_USER_ID,
+                name="lapsed agent",
+                secret_hash=secret_digest(secret),
+                fingerprint="0123456789abcdef",
+                role_ceiling="viewer",
+                resource_mode="workspace",
+                issued_at=datetime.now(UTC) - timedelta(days=2),
+                expires_at=datetime.now(UTC) - timedelta(days=1),
+            )
+        )
         db.commit()
 
     expired = client.get("/api/runs", headers=_bearer(secret))
@@ -721,7 +733,6 @@ def test_a_credential_row_cannot_grant_a_run_from_another_workspace(delegated):
             expires_at=datetime.now(UTC) + timedelta(days=1),
         )
         db.add(credential)
-        db.commit()
         db.add(
             DelegatedCredentialRun(
                 credential_id=credential.id,
