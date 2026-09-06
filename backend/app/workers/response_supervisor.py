@@ -266,6 +266,7 @@ class ResponseSupervisor:
         exited: bool,
         backend_confirmed: bool,
     ) -> None:
+        detail = None
         if refusal is not None:
             code = refusal
         elif report is None:
@@ -273,7 +274,7 @@ class ResponseSupervisor:
         elif report.get("outcome") == PUBLISHED:
             code = PUBLISHED
         else:
-            code = report["code"]
+            code, detail = report["code"], report.get("detail")
         with Session(self._engine) as db:
             state = finalize_attempt(
                 db,
@@ -281,6 +282,7 @@ class ResponseSupervisor:
                 attempt_id=claimed.attempt_id,
                 token=claimed.token,
                 code=code,
+                detail=detail,
                 exit_confirmed=exited,
                 backend_confirmed=backend_confirmed,
                 actor_name=SUPERVISOR_ACTOR,

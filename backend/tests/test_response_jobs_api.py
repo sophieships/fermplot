@@ -1353,3 +1353,80 @@ def test_prepared_completion_freezes_all_columns_and_home_reference_coverage(res
         assert db.query(ExperimentCompletionSnapshot).count() == 1
         assert db.query(ExperimentCompletionScalarPin).count() == 0
         assert db.query(ResponseJob).count() == 0
+
+
+@pytest.mark.integration
+def test_a_storage_refusal_names_its_cause_and_figures_on_the_job(responses):
+    """`storage_refused` alone told an operator nothing about what to free or raise."""
+    from app.workers.response_control import finalize_attempt
+
+    client, engine, actor, catalogue = responses
+    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
+    with Session(engine) as db:
+        claimed = _claim(db)
+        finalize_attempt(
+            db,
+            job_id=claimed.job_id,
+            attempt_id=claimed.attempt_id,
+            token=claimed.token,
+            code="storage_refused",
+            detail={
+                "refusal": "retained_capacity_exhausted",
+                "requested_bytes": 2147483648,
+                "available_bytes": 16384,
+            },
+            exit_confirmed=True,
+            backend_confirmed=True,
+            actor_name="tester",
+        )
+        db.commit()
+    read = client.get(f"/api/response-jobs/{claimed.job_id}")
+    assert read.status_code == 200, read.text
+    body = read.json()
+    assert body["state"] == "failed" and body["failure_code"] == "storage_refused"
+    assert body["failure_detail"] == {
+        "refusal": "retained_capacity_exhausted",
+        "requested_bytes": 2147483648,
+        "available_bytes": 16384,
+    }
+
+
+@pytest.mark.integration
+def test_an_exhausted_scientific_reservation_reports_both_byte_figures(responses, tmp_path):
+    from app.models.domain import RetainedStorageCapacity, ScientificStorageBudget
+    from app.services.retained_storage import RetainedStorageError, reserve_scientific_storage
+
+    client, engine, actor, catalogue = responses
+    _experiment_with_runs(client, engine, runs=1)
+    with Session(engine) as db:
+        digest = "0" * 64
+        db.add(
+            RetainedStorageCapacity(
+                id=1,
+                volume_device=tmp_path.stat().st_dev,
+                minimum_free_bytes=0,
+                reserved_bytes=0,
+                measurement_digest=digest,
+            )
+        )
+        db.add(
+            ScientificStorageBudget(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                retained_limit_bytes=1024,
+                accounted_bytes=0,
+                reserved_bytes=0,
+                measurement_digest=digest,
+            )
+        )
+        db.commit()
+    with pytest.raises(RetainedStorageError) as refused:
+        reserve_scientific_storage(
+            engine,
+            actor,
+            request_id=uuid4(),
+            attempt_id=uuid4(),
+            max_bytes=64 * 1024**2,
+            storage_root=tmp_path,
+        )
+    assert refused.value.code == "retained_capacity_exhausted"
+    assert refused.value.detail == {"requested_bytes": 64 * 1024**2, "available_bytes": 1024}

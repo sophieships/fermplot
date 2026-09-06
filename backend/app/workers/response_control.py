@@ -376,6 +376,7 @@ def _transition_job(
     job: ResponseJob,
     *,
     code: str,
+    detail: dict | None,
     released: bool,
     actor_name: str,
     now: datetime,
@@ -391,6 +392,7 @@ def _transition_job(
     else:
         job.state = "failed"
         job.failure_code = code
+        job.failure_detail = detail or None
         job.finished_at = now
     job.control_revision += 1
     db.flush()
@@ -405,6 +407,7 @@ def _transition_job(
             "state": job.state,
             "attempt_count": job.attempt_count,
             "attempt_outcome": code,
+            "failure_detail": job.failure_detail,
             "control_revision": str(job.control_revision),
         },
         workspace_id=job.workspace_id,
@@ -422,6 +425,7 @@ def finalize_attempt(
     exit_confirmed: bool,
     backend_confirmed: bool,
     actor_name: str,
+    detail: dict | None = None,
     now: datetime | None = None,
 ) -> str | None:
     """Finish and optionally release exactly one attempt, then route its job, in Job→Attempt order.
@@ -463,7 +467,7 @@ def finalize_attempt(
     if code == PUBLISHED or job.state != "running" or attempt.attempt_number != job.attempt_count:
         return job.state
     return _transition_job(
-        db, job, code=code, released=released, actor_name=actor_name, now=moment
+        db, job, code=code, detail=detail, released=released, actor_name=actor_name, now=moment
     )
 
 

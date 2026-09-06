@@ -6,7 +6,15 @@ from decimal import Decimal, InvalidOperation
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictBool,
+    field_validator,
+    model_validator,
+)
 
 from app.models.domain import ResponseJobState, ResponseObjective
 from app.schemas.experiment_design import RetireDesignItem
@@ -145,6 +153,7 @@ class ResponseJobRead(BaseModel):
     spec_version_id: UUID
     state: ResponseJobState
     failure_code: str | None
+    failure_detail: dict[str, JsonValue] | None
     attempt_count: int
     control_revision: Revision
     etag: str

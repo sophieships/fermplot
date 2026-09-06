@@ -38,11 +38,16 @@ LOCK_WAIT_SECONDS = 0.250
 
 
 class RetainedStorageError(Exception):
-    """A retained write could not satisfy its measured capacity or evidence contract."""
+    """A retained write could not satisfy its measured capacity or evidence contract.
 
-    def __init__(self, code: str) -> None:
+    ``detail`` carries the figures an operator needs to act, and never anything private:
+    byte counts and limits only.
+    """
+
+    def __init__(self, code: str, **detail: int) -> None:
         super().__init__(code)
         self.code = code
+        self.detail = detail
 
 
 def _open_descriptor(path: Path, flags: int, mode: int = 0o600) -> int:
@@ -174,8 +179,13 @@ def reserve_retained_upload(
             raise RetainedStorageError("retained_reservation_already_used")
         volume = os.statvfs(storage_root)
         available = volume.f_bavail * volume.f_frsize
-        if available - capacity.minimum_free_bytes - capacity.reserved_bytes < max_bytes:
-            raise RetainedStorageError("retained_capacity_exhausted")
+        headroom = available - capacity.minimum_free_bytes - capacity.reserved_bytes
+        if headroom < max_bytes:
+            raise RetainedStorageError(
+                "retained_capacity_exhausted",
+                requested_bytes=max_bytes,
+                available_bytes=headroom,
+            )
         reservation_id = uuid4()
         db.add(
             ScientificStorageReservation(
@@ -228,12 +238,16 @@ def reserve_scientific_storage(
             raise RetainedStorageError("retained_reservation_already_used")
         volume = os.statvfs(storage_root)
         available = volume.f_bavail * volume.f_frsize
-        if (
-            available - capacity.minimum_free_bytes - capacity.reserved_bytes < max_bytes
-            or budget.retained_limit_bytes - budget.accounted_bytes - budget.reserved_bytes
-            < max_bytes
-        ):
-            raise RetainedStorageError("retained_capacity_exhausted")
+        volume_headroom = available - capacity.minimum_free_bytes - capacity.reserved_bytes
+        workspace_headroom = (
+            budget.retained_limit_bytes - budget.accounted_bytes - budget.reserved_bytes
+        )
+        if volume_headroom < max_bytes or workspace_headroom < max_bytes:
+            raise RetainedStorageError(
+                "retained_capacity_exhausted",
+                requested_bytes=max_bytes,
+                available_bytes=min(volume_headroom, workspace_headroom),
+            )
         reservation_id = uuid4()
         db.add(
             ScientificStorageReservation(

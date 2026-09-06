@@ -3436,6 +3436,7 @@ class ResponseJob(Base):
         api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
         state: ``ResponseJobState``.
         failure_code: Closed safe reason when failed.
+        failure_detail: Bounded originating refusal and its figures, for an operator.
         attempt_count: Attempts claimed so far, at most three.
         analysis_run_id: Immutable scientific execution on success.
         analysis_result_id: Its single result on success.
@@ -3459,6 +3460,12 @@ class ResponseJob(Base):
             "AND (state = 'failed') = (failure_code IS NOT NULL) "
             "AND (state <> 'cancelled' OR cancel_requested_at IS NOT NULL)",
             name="chk_response_jobs_outcome",
+        ),
+        CheckConstraint(
+            "failure_detail IS NULL OR (failure_code IS NOT NULL "
+            "AND jsonb_typeof(failure_detail) = 'object' "
+            "AND octet_length(failure_detail::text) <= 4096)",
+            name="chk_response_jobs_failure_detail",
         ),
         CheckConstraint(
             "attempt_count BETWEEN 0 AND 3 AND control_revision >= 0 "
@@ -3553,6 +3560,7 @@ class ResponseJob(Base):
     api_key_fingerprint = Column(String(64), nullable=True)
     state = Column(String(12), nullable=False, server_default=ResponseJobState.QUEUED.value)
     failure_code = Column(String(40), nullable=True)
+    failure_detail = Column(JSONB, nullable=True)
     attempt_count = Column(Integer, nullable=False, server_default=text("0"))
     analysis_run_id = Column(UUID(as_uuid=True), nullable=True)
     analysis_result_id = Column(UUID(as_uuid=True), nullable=True)

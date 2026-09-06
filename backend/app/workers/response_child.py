@@ -74,8 +74,9 @@ _AUTHORITY_FIELDS = (
 )
 
 
-def _failure(code: str) -> dict:
-    return {"outcome": "failed", "code": code, "transient": code in TRANSIENT_FAILURES}
+def _failure(code: str, **detail: object) -> dict:
+    outcome = {"outcome": "failed", "code": code, "transient": code in TRANSIENT_FAILURES}
+    return {**outcome, "detail": detail} if detail else outcome
 
 
 def run_attempt(
@@ -170,7 +171,7 @@ def run_attempt(
         return _failure("catalogue_changed")
     except RetainedStorageError as exc:
         logger.warning("Attempt %s refused by retained storage: %s", claimed.attempt_id, exc)
-        return _failure("storage_refused")
+        return _failure("storage_refused", refusal=exc.code, **exc.detail)
     except TransactionBudgetExceeded:
         return _failure("busy_contention")
     except DBAPIError as exc:

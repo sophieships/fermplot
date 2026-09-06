@@ -317,6 +317,7 @@ def _job_read(job: ResponseJob) -> ResponseJobRead:
         spec_version_id=job.spec_version_id,
         state=job.state,
         failure_code=job.failure_code,
+        failure_detail=job.failure_detail,
         attempt_count=job.attempt_count,
         control_revision=str(job.control_revision),
         etag=job_etag(job),
