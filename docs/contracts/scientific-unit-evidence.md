@@ -75,3 +75,11 @@ quality or operator-confirmed mappings. Orphans cannot be applied without a run 
 Queued repair is not a successful repair: prior unsafe values remain ineligible until
 a new generation supplies valid evidence. Budgets and operator usage are documented
 in `docs/ops/scientific-readiness.md`.
+
+
+### Historical metric-version agreement (2026-09-05)
+
+Curated and normalized metric versions must agree before any measurement can be
+admitted. Historical reviews pin the curated metric version as well as the normalized
+identity; a review copied across a version change is invalid. Repair reprocesses the
+source rather than rewriting an older record's version label.

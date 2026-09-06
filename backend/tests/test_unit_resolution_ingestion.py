@@ -418,6 +418,7 @@ def test_review_is_generation_pinned_and_cannot_override_unknown_units(ingest_en
             "normalized_id": str(normalized.id),
             "unit_id": str(measurement.unit_id),
             "metric_id": str(measurement.measurement_type_id),
+            "metric_version": measurement.measurement_type_version,
         }
         measurement.measurement_metadata = {"scientific_unit_review": review}
         db.flush()
@@ -448,6 +449,7 @@ def test_dimensionless_identity_needs_an_explicit_pinned_review(ingest_env, clie
             "normalized_id": str(measurement.normalized_measurement_id),
             "unit_id": None,
             "metric_id": str(measurement.measurement_type_id),
+            "metric_version": measurement.measurement_type_version,
             "dimensionless": True,
         }
         measurement.measurement_metadata = {"scientific_unit_review": review}

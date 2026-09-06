@@ -137,6 +137,9 @@ def measurement_ineligibility_reason(measurement, normalized, *, catalogue_finge
         review["normalized_id"].astext == cast(normalized.id, String),
         review["metric_id"].astext == cast(measurement.measurement_type_id, String),
         review["unit_id"].astext.is_not_distinct_from(cast(measurement.unit_id, String)),
+        review["metric_version"].astext.is_not_distinct_from(
+            cast(measurement.measurement_type_version, String)
+        ),
     )
     recorded = and_(
         evidence["schema_version"] == one,
@@ -171,6 +174,12 @@ def measurement_ineligibility_reason(measurement, normalized, *, catalogue_finge
         (normalized.id.is_(None), "unit_provenance_missing"),
         (
             measurement.measurement_type_id.is_distinct_from(normalized.measurement_type_id),
+            "metric_lineage_mismatch",
+        ),
+        (
+            measurement.measurement_type_version.is_distinct_from(
+                normalized.measurement_type_version
+            ),
             "metric_lineage_mismatch",
         ),
         (measurement.unit_id.is_distinct_from(normalized.unit_id), "unit_lineage_mismatch"),

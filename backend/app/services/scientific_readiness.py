@@ -308,8 +308,8 @@ class ReadinessInventory:
         projection = not is_measurement and (
             observation.measurement_id is not None
             or (
-                record.source is not None
-                and record.source.source_kind == "timeseries"
+                record.acquisition is not None
+                and record.acquisition.source_kind == "timeseries"
                 and (observation.observation_origin or {}).get("kind") == "source_cell"
             )
         )
@@ -380,6 +380,7 @@ class ReadinessInventory:
             return False
         if (
             observation.measurement_type_id != normalized.measurement_type_id
+            or observation.measurement_type_version != normalized.measurement_type_version
             or observation.unit_id != normalized.unit_id
             or normalized.unit_id != approval.canonical_unit_id
             or normalized.measurement_type_version
@@ -603,6 +604,7 @@ def apply_readiness_batch(
                     "unit_id": str(observation.unit_id)
                     if observation.unit_id is not None
                     else None,
+                    "metric_version": observation.measurement_type_version,
                     "dimensionless": inventory.approvals[row.metric_id].dimensionless,
                 }
             )

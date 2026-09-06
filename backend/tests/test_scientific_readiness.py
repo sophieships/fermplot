@@ -217,7 +217,8 @@ def test_retained_assay_evidence_is_admitted_without_inventing_a_value(historica
         assert reason is None
 
 
-def test_inventory_separates_projection_aliases_and_orphan_rows(historical):
+@pytest.mark.parametrize("source_link", [True, False])
+def test_inventory_separates_projection_aliases_and_orphan_rows(historical, source_link):
     _, workspace_id, plan, ids = historical
     with SessionLocal() as db:
         measurement = db.get(Measurement, ids[0])
@@ -227,7 +228,8 @@ def test_inventory_separates_projection_aliases_and_orphan_rows(historical):
         db.flush()
         projection = AssayResult(
             id=uuid4(), sample_id=sample.id, run_id=measurement.run_id,
-            data_source_id=normalized.data_source_id, acquisition_id=measurement.acquisition_id,
+            data_source_id=normalized.data_source_id if source_link else None,
+            acquisition_id=measurement.acquisition_id,
             acquisition_source_segment_id=measurement.acquisition_source_segment_id,
             observation_origin=measurement.observation_origin, measurement_id=None,
             measurement_type_id=measurement.measurement_type_id, value_numeric=9.25,
@@ -313,3 +315,25 @@ def test_dimensionless_history_requires_an_explicit_approval(historical, client)
         ).batches() if batch.run_id == run_id)
         assert (admitted.observations[0].status, admitted.observations[0].action) == ("safe", "preserve")
         assert db.get(Measurement, measurement.id).value_numeric == 0.1
+
+
+def test_historical_metric_version_disagreement_remains_excluded(historical):
+    run_id, _, plan, ids = historical
+    with SessionLocal() as db:
+        measurement = db.get(Measurement, ids[0])
+        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        measurement.measurement_type_version = normalized.measurement_type_version + 1
+        db.commit()
+        batch = _batch(db, historical)
+        row = next(row for row in batch.observations if row.observation_id == ids[0])
+        assert (row.status, row.action) == ("repairable", "reprocess")
+        reason = measurement_ineligibility_reason(
+            Measurement, MeasurementNormalized, catalogue_fingerprint=batch.catalogue_fingerprint,
+        )
+        assert db.scalar(select(reason).select_from(Measurement).join(
+            MeasurementNormalized, MeasurementNormalized.id == Measurement.normalized_measurement_id
+        ).where(Measurement.id == ids[0])) == "metric_lineage_mismatch"
+        _apply(db, batch, plan)
+        db.commit()
+        assert db.get(Measurement, ids[0]).value_numeric == 9.25
+        assert db.get(Measurement, ids[0]).measurement_metadata[REVIEW_KEY]["decision"] == "withheld"
