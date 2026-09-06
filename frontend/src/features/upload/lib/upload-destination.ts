@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
+import { isAPIError, isNetworkError, isTimeoutError, isValidationError } from '@/lib/api/errors';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
@@ -27,7 +27,6 @@ export function experimentEtag(
   return `"experiment:${experiment.id}:${experiment.record_revision}"`;
 }
 
-/** The coherent read a destination upload is checked against, exactly as it will be sent. */
 export interface UploadDestinationContext {
   experiment: ExperimentDetail;
   unit: PlannedUnit;
@@ -35,8 +34,8 @@ export interface UploadDestinationContext {
 }
 
 /**
- * Every part of the server's request fingerprint. Two requests share an idempotency key only
- * when all of them are identical; a changed part gets a fresh key (`sameDestinationRequest`).
+ * Every part of the server's request fingerprint. A key belongs to exactly one of these; the
+ * retained `file` is the immutable object that was sent, never a metadata lookalike.
  */
 export interface DestinationUploadRequest {
   file: File;
@@ -47,16 +46,14 @@ export interface DestinationUploadRequest {
   key: string;
 }
 
-function sameFile(a: File, b: File): boolean {
-  return a === b || (a.name === b.name && a.size === b.size && a.lastModified === b.lastModified);
-}
-
+// Object identity only: name, size and lastModified can agree across different bytes, and a
+// replay under the same key must send the same bytes.
 export function sameDestinationRequest(
   a: Omit<DestinationUploadRequest, 'key'>,
   b: Omit<DestinationUploadRequest, 'key'>
 ): boolean {
   return (
-    sameFile(a.file, b.file) &&
+    a.file === b.file &&
     a.fileKind === b.fileKind &&
     a.timezone === b.timezone &&
     a.destination.experiment_id === b.destination.experiment_id &&
@@ -93,7 +90,7 @@ export type DestinationUploadFailure =
   | { kind: 'denied' }
   | { kind: 'busy' }
   | { kind: 'rejected'; message: string }
-  | { kind: 'uncertain' };
+  | { kind: 'uncertain'; reason: 'network' | 'response' };
 
 const REJECTION_MESSAGES: Record<string, string> = {
   unit_bound: 'This planned unit already has an execution. Choose an empty unit.',
@@ -112,12 +109,15 @@ const REJECTION_MESSAGES: Record<string, string> = {
   upload_too_large: 'This file exceeds the upload size limit.',
 };
 
-/** Which recovery the failed request permits; `uncertain` keeps the exact request for replay. */
+// Only a decoded 4xx is a decision. A 2xx whose body failed validation, a transport failure or
+// an unknown throw may sit on top of a committed receipt, so the request and key stay.
 export function classifyDestinationUploadFailure(error: unknown): DestinationUploadFailure {
-  if (isNetworkError(error) || isTimeoutError(error)) return { kind: 'uncertain' };
-  if (!isAPIError(error)) return { kind: 'rejected', message: 'The upload could not be sent.' };
+  if (isNetworkError(error) || isTimeoutError(error))
+    return { kind: 'uncertain', reason: 'network' };
+  if (isValidationError(error) || !isAPIError(error))
+    return { kind: 'uncertain', reason: 'response' };
   if ([401, 403, 404].includes(error.status)) return { kind: 'denied' };
-  if (error.status >= 500) return { kind: 'uncertain' };
+  if (error.status >= 500) return { kind: 'uncertain', reason: 'network' };
   const parsed = FailureBodySchema.safeParse(error.body);
   const code = parsed.success ? parsed.data.detail.code : null;
   if (error.status === 412)

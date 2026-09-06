@@ -8,7 +8,7 @@ import { APIError, ValidationError } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { experimentEtag, type UploadDestinationContext } from '../lib/upload-destination';
 
-/** One coherent read of the parent and the unit at a single study revision. */
+/** The parent and the unit at one study revision; a revision moving between reads is a failure. */
 export async function readDestinationContext(
   experimentId: string,
   unitId: string,

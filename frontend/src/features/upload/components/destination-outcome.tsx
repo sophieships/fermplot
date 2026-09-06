@@ -7,20 +7,17 @@ import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
 import type { DestinationUploadFailure } from '../lib/upload-destination';
 
-/** Recovery for a destination upload the server did not queue. */
 export function DestinationUploadFailureAlert({
   failure,
   busy,
   retained,
   onRetry,
-  onDiscard,
   onReviewLatest,
 }: {
   failure: DestinationUploadFailure;
   busy: boolean;
   retained: boolean;
   onRetry: () => void;
-  onDiscard: () => void;
   onReviewLatest: () => void;
 }) {
   if (failure.kind === 'precondition') {
@@ -55,26 +52,32 @@ export function DestinationUploadFailureAlert({
     return (
       <Alert variant="warning" data-testid="destination-uncertain">
         <AlertTitle>
-          {failure.kind === 'busy' ? 'The study is busy' : 'The upload outcome is unknown'}
+          {failure.kind === 'busy'
+            ? 'The study is busy'
+            : 'It is not known whether this file was accepted'}
         </AlertTitle>
         <AlertDescription className="block space-y-2">
           <p>
             {failure.kind === 'busy'
-              ? 'Another change to this study is being saved. Retry in a moment; the server answers the original receipt if this upload was already queued.'
-              : 'The connection failed before an answer arrived. Retrying sends the identical request, and the server answers the original receipt if it already queued this upload.'}
+              ? 'Another change to this study is being saved. Retry in a moment.'
+              : failure.reason === 'response'
+                ? 'The server answered, but the answer could not be read.'
+                : 'The connection dropped before an answer arrived.'}{' '}
+            Retrying sends exactly the same file and destination again, and the server answers with
+            the original acceptance if it already has this upload. The file and its destination stay
+            locked until that is resolved.
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button type="button" size="sm" onClick={onRetry} disabled={busy || !retained}>
               {busy ? 'Retrying…' : 'Retry the same upload'}
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={onDiscard} disabled={busy}>
-              Discard this attempt
-            </Button>
+            <a href="#recent-uploads" className="text-sm font-medium underline underline-offset-4">
+              Check Recent uploads
+            </a>
+            <Link href="/data-library" className="text-sm font-medium underline underline-offset-4">
+              Open Data Library
+            </Link>
           </div>
-          <p className="text-xs">
-            Discarding does not cancel a queued upload; Recent uploads shows whatever the server
-            accepted.
-          </p>
         </AlertDescription>
       </Alert>
     );
@@ -96,21 +99,26 @@ export function DestinationUploadFailureAlert({
 export function DestinationBoundAlert({
   job,
   destination,
+  studyName,
+  unitLabel,
   children,
 }: {
   job: IngestionJobDetail;
   destination: BoundUploadDestination;
+  studyName: string;
+  unitLabel: string;
   children?: React.ReactNode;
 }) {
   return (
     <Alert variant="success" className="mt-4 p-4" data-testid="destination-bound">
-      <AlertTitle className="mb-2">Run bound to its planned unit</AlertTitle>
+      <AlertTitle className="mb-2">File ingested into its planned unit</AlertTitle>
       <AlertDescription className="block text-xs">
         <p>
-          {job.result?.filename ?? job.filename} was ingested and its new run now occupies the
-          planned unit. The study is at record revision{' '}
-          <span className="font-mono tabular-nums">{destination.record_revision}</span>, context
-          revision <span className="font-mono tabular-nums">{destination.context_revision}</span>.
+          {job.result?.filename ?? job.filename} is now a run in {unitLabel} of {studyName}.
+        </p>
+        <p className="mt-1 text-current/80">
+          Study revision{' '}
+          <span className="font-mono tabular-nums">{destination.record_revision}</span>.
         </p>
         {children}
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">

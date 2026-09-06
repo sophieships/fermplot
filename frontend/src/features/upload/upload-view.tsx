@@ -132,8 +132,6 @@ export default function UploadView() {
       : capabilities.writeUnavailableReason,
   };
 
-  // The worker advanced the study and filled the unit: every cached read of that study, its
-  // design pages, its runs and the study list is now behind.
   const destinationBound = useCallback(
     (destination: BoundUploadDestination) => {
       void queryClient.invalidateQueries({
@@ -178,7 +176,7 @@ export default function UploadView() {
           />
         </div>
 
-        <Card>
+        <Card id="recent-uploads">
           <CardHeader>
             <CardTitle>Recent uploads</CardTitle>
             <CardDescription>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APIError, NetworkError, TimeoutError } from '@/lib/api/errors';
+import { APIError, NetworkError, TimeoutError, ValidationError } from '@/lib/api/errors';
 import {
   classifyDestinationUploadFailure,
   destinationFormData,
@@ -35,7 +35,7 @@ describe('destination upload request identity', () => {
     expect(
       sameDestinationRequest(parts, {
         ...parts,
-        file: new File(['a,b\n1,3'], 'data.csv', { type: 'text/csv', lastModified: 2 }),
+        file: new File(['a,b\n1,2'], 'data.csv', { type: 'text/csv', lastModified: 1 }),
       })
     ).toBe(false);
   });
@@ -67,12 +67,22 @@ describe('destination upload failure classification', () => {
   it('keeps the exact request only for outcomes the server may already have queued', () => {
     expect(classifyDestinationUploadFailure(new NetworkError('offline'))).toEqual({
       kind: 'uncertain',
+      reason: 'network',
     });
     expect(classifyDestinationUploadFailure(new TimeoutError('slow', 1000))).toEqual({
       kind: 'uncertain',
+      reason: 'network',
     });
     expect(classifyDestinationUploadFailure(new APIError(503, 'Unavailable'))).toEqual({
       kind: 'uncertain',
+      reason: 'network',
+    });
+    expect(
+      classifyDestinationUploadFailure(new ValidationError('Response validation failed', null))
+    ).toEqual({ kind: 'uncertain', reason: 'response' });
+    expect(classifyDestinationUploadFailure(new Error('unexpected'))).toEqual({
+      kind: 'uncertain',
+      reason: 'response',
     });
     expect(
       classifyDestinationUploadFailure(

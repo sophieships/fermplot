@@ -15,7 +15,6 @@ export function experimentRunsHref(experimentId: string): string {
   return `/runs?experiment_id=${encodeURIComponent(experimentId)}`;
 }
 
-/** The upload page with this planned unit preselected; the context is still reviewed there. */
 export function uploadDestinationHref(experimentId: string, unitId: string): string {
   const params = new URLSearchParams({ experiment_id: experimentId, unit_id: unitId });
   return `/upload?${params.toString()}`;

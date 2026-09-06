@@ -21,8 +21,9 @@ export interface DestinationUploadState {
 }
 
 /**
- * Owns the exact request of one destination upload. An uncertain outcome keeps it, key
- * included, so a retry is a byte-identical replay; a changed part always mints a new key.
+ * Owns the exact request of one destination upload. While its outcome is unresolved the
+ * only permitted send is a byte-identical replay under the same key; a changed request is
+ * refused here, not only by the disabled form, so nothing can queue a second upload.
  */
 export function useDestinationUpload({ onDenied }: { onDenied: () => void }) {
   const [pending, setPending] = useState<DestinationUploadRequest | null>(null);
@@ -39,6 +40,7 @@ export function useDestinationUpload({ onDenied }: { onDenied: () => void }) {
     };
   }, []);
 
+  // Only scope or authority loss may drop an unresolved request; the form never offers it.
   const discard = useCallback(() => {
     controller.current?.abort();
     setPending(null);
@@ -89,16 +91,19 @@ export function useDestinationUpload({ onDenied }: { onDenied: () => void }) {
   );
 
   const submit = useCallback(
-    (parts: Omit<DestinationUploadRequest, 'key'>) => {
-      const replay = pending && sameDestinationRequest(pending, parts) ? pending : null;
-      return send(replay ?? { ...parts, key: newIdempotencyKey() });
+    (parts: Omit<DestinationUploadRequest, 'key'>): Promise<UploadDestinationAccepted | null> => {
+      if (busy) return Promise.resolve(null);
+      if (pending) {
+        return sameDestinationRequest(pending, parts) ? send(pending) : Promise.resolve(null);
+      }
+      return send({ ...parts, key: newIdempotencyKey() });
     },
-    [pending, send]
+    [busy, pending, send]
   );
 
   const retry = useCallback(
-    () => (pending ? send(pending) : Promise.resolve(null)),
-    [pending, send]
+    () => (pending && !busy ? send(pending) : Promise.resolve(null)),
+    [busy, pending, send]
   );
 
   return { pending, accepted, failure, busy, submit, retry, discard };

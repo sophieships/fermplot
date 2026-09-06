@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { APIError, NetworkError } from '@/lib/api/errors';
+import { APIError, NetworkError, ValidationError } from '@/lib/api/errors';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import FileUpload, { type DestinationAccess } from '../components/file-upload';
@@ -250,7 +250,9 @@ describe('Upload into a planned unit', () => {
     expect(etag).toBe(`"experiment:${experimentId}:3"`);
     expect(apiClient.upload).not.toHaveBeenCalled();
     expect(screen.getByText('Upload queued')).toBeInTheDocument();
-    expect(screen.getByTestId('destination-queued')).toHaveTextContent('record revision 3');
+    expect(screen.getByTestId('destination-queued')).toHaveTextContent(
+      'waiting to be ingested into Reactor A of Glucose feed screen'
+    );
     expect(screen.queryByTestId('destination-bound')).toBeNull();
   });
 
@@ -274,7 +276,9 @@ describe('Upload into a planned unit', () => {
     await act(async () => vi.advanceTimersByTimeAsync(1000));
 
     const bound = screen.getByTestId('destination-bound');
-    expect(bound).toHaveTextContent('record revision 4');
+    expect(bound).toHaveTextContent('data.csv is now a run in Reactor A of Glucose feed screen');
+    expect(bound).toHaveTextContent('Study revision 4');
+    expect(screen.queryByTestId('upload-destination-review')).toBeNull();
     expect(within(bound).getByRole('link', { name: 'View run' })).toHaveAttribute(
       'href',
       `/runs/${runId}`
@@ -345,11 +349,18 @@ describe('Upload into a planned unit', () => {
     const second = lastUploadCall();
     expect(second.etag).toBe(`"experiment:${experimentId}:5"`);
     expect(second.key).not.toBe(first.key);
-    expect(screen.getByTestId('destination-queued')).toHaveTextContent('record revision 5');
+    expect(screen.getByTestId('destination-queued-revision')).toHaveTextContent('revision 5');
   });
 
-  it('replays the identical request after an uncertain outcome and locks edits meanwhile', async () => {
-    mocks.toDestination.mockRejectedValueOnce(new NetworkError('connection lost'));
+  it.each([
+    ['the connection drops', new NetworkError('connection lost'), 'connection dropped'],
+    [
+      'the 202 cannot be decoded',
+      new ValidationError('Response validation failed', null),
+      'could not be read',
+    ],
+  ])('keeps the exact request when %s and only allows its identical replay', async (_case, error, wording) => {
+    mocks.toDestination.mockRejectedValueOnce(error);
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
     await chooseUnitDestination();
     selectFile();
@@ -358,10 +369,17 @@ describe('Upload into a planned unit', () => {
     });
 
     const notice = screen.getByTestId('destination-uncertain');
+    expect(notice).toHaveTextContent(wording);
+    expect(within(notice).queryByRole('button', { name: /Discard/ })).toBeNull();
+    expect(within(notice).getByRole('link', { name: 'Check Recent uploads' })).toHaveAttribute(
+      'href',
+      '#recent-uploads'
+    );
     const first = lastUploadCall();
     expect(screen.getByRole('button', { name: 'Remove data.csv' })).toBeDisabled();
     expect(screen.getByLabelText('File Kind')).toBeDisabled();
     expect(screen.getByRole('radio', { name: /Reactor A/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'A new run on its own' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Upload into planned unit' })).toBeDisabled();
 
     await act(async () => {
@@ -371,6 +389,7 @@ describe('Upload into a planned unit', () => {
     const second = lastUploadCall();
     expect(second.key).toBe(first.key);
     expect(second.etag).toBe(first.etag);
+    expect(second.formData.get('file')).toBe(first.formData.get('file'));
     expect(second.formData.get('destination')).toBe(first.formData.get('destination'));
     expect(screen.getByText('Upload queued')).toBeInTheDocument();
     expect(screen.getByText(/data\.csv is safely stored/)).toBeInTheDocument();

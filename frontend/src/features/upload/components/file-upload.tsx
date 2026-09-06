@@ -20,6 +20,8 @@ import type {
   BoundUploadDestination,
   UploadDestinationAccepted,
 } from '@/lib/validation/upload-destination.schema';
+import { plannedUnitLabel } from '@/features/experiments/lib/design-utils';
+import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useDestinationContext } from '../hooks/use-destination-context';
 import { useDestinationUpload } from '../hooks/use-destination-upload';
@@ -73,13 +75,18 @@ interface FileUploadProps {
   onDestinationBound?: (destination: BoundUploadDestination) => void;
 }
 
-// One queued job whichever route accepted it: the run-only 202 or the destination receipt.
+interface DestinationPlace {
+  studyName: string;
+  unitLabel: string;
+}
+
 interface QueuedUpload {
   job_id: string;
   filename: string;
   status: string;
   run: FileUploadAcceptedResponse | null;
   destination: UploadDestinationAccepted | null;
+  place: DestinationPlace | null;
 }
 
 type DestinationMode = 'run' | 'unit';
@@ -130,6 +137,9 @@ export default function FileUpload({
   const [destination, setDestination] = useState<DestinationSelection>(
     initialDestination ?? NO_DESTINATION
   );
+  // Names of the reviewed study and unit at send time, so a later replay or the outcome
+  // panel does not depend on a context read that may have moved on.
+  const destinationPlace = useRef<DestinationPlace | null>(null);
   const [pollError, setPollError] = useState<unknown>(null);
   const pollNowRef = useRef<() => void>(() => {});
   const [isRetrying, setIsRetrying] = useState(false);
@@ -261,7 +271,11 @@ export default function FileUpload({
             const bound = result.destination ?? null;
             setBoundDestination(bound);
             setUploadMessage(null);
-            if (bound) onDestinationBoundRef.current?.(bound);
+            if (bound) {
+              onDestinationBoundRef.current?.(bound);
+              // The unit is filled now; the next upload needs a fresh choice.
+              setDestination((current) => ({ ...current, unitId: null }));
+            }
             onUploadCompleteRef.current?.(true, result.filename);
           } else {
             onUploadCompleteRef.current?.(false, acceptedUpload.filename);
@@ -394,6 +408,7 @@ export default function FileUpload({
           status: data.status,
           run: data,
           destination: null,
+          place: null,
         });
         setJobDetail(null);
         setUploadMessage(null);
@@ -457,6 +472,10 @@ export default function FileUpload({
     setAcceptedUpload(null);
     setJobDetail(null);
     setPollError(null);
+    destinationPlace.current = {
+      studyName: experimentDisplayName(context.experiment),
+      unitLabel: plannedUnitLabel(context.unit),
+    };
     const receipt = await destinationUpload.submit({
       file,
       fileKind,
@@ -473,6 +492,7 @@ export default function FileUpload({
       status: 'pending',
       run: null,
       destination: receipt,
+      place: destinationPlace.current,
     });
     onUploadQueuedRef.current?.(file.name);
   }
@@ -487,6 +507,7 @@ export default function FileUpload({
       status: 'pending',
       run: null,
       destination: receipt,
+      place: destinationPlace.current,
     });
     setJobDetail(null);
     setPollError(null);
@@ -658,7 +679,6 @@ export default function FileUpload({
                   busy={destinationUpload.busy || contextQuery.isFetching}
                   retained={destinationUpload.pending !== null}
                   onRetry={() => void destinationUpload.retry().then(afterRetry)}
-                  onDiscard={destinationUpload.discard}
                   onReviewLatest={() => void contextRefetch()}
                 />
               ) : null}
@@ -796,13 +816,25 @@ export default function FileUpload({
               progress remains in Recent uploads and the Data Library.
             </p>
             {acceptedUpload.destination && (
-              <p className="mt-2" data-testid="destination-queued">
-                Queued for a planned unit against study record revision{' '}
-                <span className="font-mono tabular-nums">
-                  {acceptedUpload.destination.expected_record_revision}
-                </span>
-                . The unit stays empty until ingestion succeeds and publishes the binding.
-              </p>
+              <>
+                <p className="mt-2" data-testid="destination-queued">
+                  It is waiting to be ingested into{' '}
+                  {acceptedUpload.place
+                    ? `${acceptedUpload.place.unitLabel} of ${acceptedUpload.place.studyName}`
+                    : 'its planned unit'}
+                  . The unit stays empty until ingestion succeeds.
+                </p>
+                <p
+                  className="mt-1 text-xs text-current/80"
+                  data-testid="destination-queued-revision"
+                >
+                  Checked against study revision{' '}
+                  <span className="font-mono tabular-nums">
+                    {acceptedUpload.destination.expected_record_revision}
+                  </span>
+                  .
+                </p>
+              </>
             )}
             <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-info/15">
               <div className="h-full w-1/3 animate-pulse rounded-full bg-info" />
@@ -879,7 +911,12 @@ export default function FileUpload({
       )}
 
       {boundDestination && jobDetail && (
-        <DestinationBoundAlert job={jobDetail} destination={boundDestination}>
+        <DestinationBoundAlert
+          job={jobDetail}
+          destination={boundDestination}
+          studyName={acceptedUpload?.place?.studyName ?? 'its study'}
+          unitLabel={acceptedUpload?.place?.unitLabel ?? 'its planned unit'}
+        >
           {jobDetail.result && (
             <div className="mt-2 space-y-1">
               <div className="flex justify-between">
