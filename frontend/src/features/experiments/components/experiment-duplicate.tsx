@@ -146,9 +146,11 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
         >
           <DialogHeader>
             <DialogTitle>Create planned follow-up</DialogTitle>
-            <DialogDescription>
-              Copy the selected planned design into a new study linked to this predecessor.
-              Executions, recorded conditions and completion history stay with the source.
+            <DialogDescription data-testid="follow-up-scope">
+              The selected planned units, their placements, factors and planned conditions are
+              copied under new ids into a new study linked to this predecessor. Executions,
+              recorded conditions, observations, response definitions, completion history and
+              conclusions are not copied: they stay with the source.
             </DialogDescription>
           </DialogHeader>
           <form

@@ -415,6 +415,18 @@ describe('CompareView', () => {
     expect(within(table).getByText('not loaded')).toBeInTheDocument();
   });
 
+  it('sends every run a link names past the cap, rather than plotting a silent subset', async () => {
+    const ids = Array.from(
+      { length: 13 },
+      (_, index) => `${index.toString(16)}0000000-0000-4000-8000-000000000000`
+    );
+    mockSearchParams = new URLSearchParams(`runs=${ids.join(',')}`);
+    renderView(<CompareView />);
+
+    await waitFor(() => expect(runsAPI.compare).toHaveBeenCalled());
+    expect(vi.mocked(runsAPI.compare).mock.calls[0][0]).toMatchObject({ run_ids: ids });
+  });
+
   it('offers one action and one sentence when nothing is picked', async () => {
     mockSearchParams = new URLSearchParams();
     renderView(<CompareView />);

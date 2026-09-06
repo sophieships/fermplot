@@ -338,6 +338,18 @@ it('adds separately labeled references with an explicit display order', async ()
     position: 2,
   });
 });
+it('names what a follow-up copies and what stays with the source', async () => {
+  renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
+  const scope = screen.getByTestId('follow-up-scope');
+  expect(scope).toHaveTextContent(
+    'planned units, their placements, factors and planned conditions are copied under new ids'
+  );
+  expect(scope).toHaveTextContent(
+    'observations, response definitions, completion history and conclusions are not copied'
+  );
+});
 it('duplicates planned units only after explicit legacy role classification and reference choice', async () => {
   renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
   const user = userEvent.setup();
