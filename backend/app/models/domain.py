@@ -2836,6 +2836,7 @@ class DataSource(Base):
             postgresql_where=text("checksum IS NOT NULL"),
         ),
         UniqueConstraint("id", "workspace_id", name="uq_data_sources_id_workspace"),
+        UniqueConstraint("id", "run_id", "workspace_id", name="uq_data_sources_id_run_workspace"),
         Index("idx_data_sources_workspace_created", "workspace_id", "created_at"),
         Index("idx_data_sources_run_id", "run_id"),
         ForeignKeyConstraint(
@@ -3097,6 +3098,7 @@ class IngestionJob(Base):
             name="chk_ingestion_jobs_terminal_completed_at",
         ),
         Index("idx_ingestion_jobs_claim", "status", "available_at", "created_at"),
+        UniqueConstraint("id", "data_source_id", name="uq_ingestion_jobs_id_source"),
         Index("idx_ingestion_jobs_ds", "data_source_id"),
         Index("idx_ingestion_jobs_status", "status"),
         Index(
@@ -3807,4 +3809,122 @@ class CorpusLoadItem(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class IngestionUploadDestination(Base):
+    """Immutable approved empty-slot destination and private initiating authority.
+
+    Queueing retains intent without reserving or binding the slot. A worker must
+    revalidate it and publish binding only with the successful scientific transaction.
+    The job marker survives a deleted destination, so execution then fails closed.
+
+    Attributes:
+        id: Immutable destination marker stored in the worker payload.
+        workspace_id: Required workspace owner shared by every referenced row.
+        job_id: Exactly one queued ingestion attempt family.
+        data_source_id: Source owned by the queued job.
+        run_id: New unhomed execution created by this upload.
+        experiment_id: Approved destination experiment.
+        unit_id: Existing planned slot; no design is created by the upload.
+        receipt_id: Retained enqueue command receipt.
+        expected_record_revision: Exact destination revision approved by the uploader.
+        principal_id: Server-derived initiating identity.
+        principal_type: Human or service identity discriminator.
+        actor_name: Initiating display name retained for authored history.
+        credential_kind: Session, API key, or registered development authentication.
+        session_id: Session family to recheck, when session-authenticated.
+        credential_expires_at: Signed access expiration, rechecked before publication.
+        api_key_fingerprint: SHA-256 of the verifier, never a token or verifier itself.
+        created_at: Database queue-intent creation timestamp.
+    """
+
+    __tablename__ = "ingestion_upload_destinations"
+    __table_args__ = (
+        UniqueConstraint("job_id", name="uq_ingestion_upload_destinations_job"),
+        CheckConstraint(
+            "expected_record_revision >= 0",
+            name="chk_ingestion_upload_destinations_revision",
+        ),
+        CheckConstraint(
+            "principal_type IN ('user','service')",
+            name="chk_ingestion_upload_destinations_principal",
+        ),
+        CheckConstraint(
+            "(credential_kind = 'session' AND principal_type = 'user' AND session_id IS NOT NULL "
+            "AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS NULL) OR "
+            "(credential_kind = 'api_key' AND principal_type = 'service' AND session_id IS NULL "
+            "AND credential_expires_at IS NULL AND api_key_fingerprint IS NOT NULL "
+            "AND api_key_fingerprint ~ '^[0-9a-f]{64}$') OR "
+            "(credential_kind = 'development' AND session_id IS NULL "
+            "AND credential_expires_at IS NULL AND api_key_fingerprint IS NULL)",
+            name="chk_ingestion_upload_destinations_authority",
+        ),
+        ForeignKeyConstraint(
+            ["job_id", "data_source_id"],
+            ["ingestion_jobs.id", "ingestion_jobs.data_source_id"],
+            name="ingestion_upload_destinations_job_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["data_source_id", "run_id", "workspace_id"],
+            ["data_sources.id", "data_sources.run_id", "data_sources.workspace_id"],
+            name="ingestion_upload_destinations_source_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["unit_id", "experiment_id", "workspace_id"],
+            [
+                "experiment_design_units.id",
+                "experiment_design_units.experiment_id",
+                "experiment_design_units.workspace_id",
+            ],
+            name="ingestion_upload_destinations_unit_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["receipt_id", "experiment_id", "workspace_id"],
+            [
+                "command_receipts.id",
+                "command_receipts.experiment_id",
+                "command_receipts.workspace_id",
+            ],
+            name="ingestion_upload_destinations_receipt_id_fkey",
+            ondelete="CASCADE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "idx_ingestion_upload_destinations_workspace",
+            "workspace_id",
+            "experiment_id",
+        ),
+    )
+
+    id = Column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    job_id = Column(UUID(as_uuid=True), nullable=False)
+    data_source_id = Column(UUID(as_uuid=True), nullable=False)
+    run_id = Column(UUID(as_uuid=True), nullable=False)
+    experiment_id = Column(UUID(as_uuid=True), nullable=False)
+    unit_id = Column(UUID(as_uuid=True), nullable=False)
+    receipt_id = Column(UUID(as_uuid=True), nullable=False)
+    expected_record_revision = Column(BigInteger, nullable=False)
+    principal_id = Column(UUID(as_uuid=True), nullable=False)
+    principal_type = Column(String(10), nullable=False)
+    actor_name = Column(String(255), nullable=False)
+    credential_kind = Column(String(12), nullable=False)
+    session_id = Column(UUID(as_uuid=True), nullable=True)
+    credential_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    api_key_fingerprint = Column(String(64), nullable=True)
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
     )
