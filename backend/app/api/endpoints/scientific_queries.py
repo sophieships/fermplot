@@ -88,7 +88,7 @@ def post_estimate(
     request: Request,
     query: ScientificQuery = Body(),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ):
     """Report the effective ceilings and bounded counts without extracting observations."""
     return estimate_query(db, actor, query)
@@ -141,7 +141,7 @@ def post_query(
     query: ScientificQuery = Body(),
     actor: Principal = Depends(require_workspace_viewer),
     admission: UUID = Depends(admitted_preparation),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ):
     """Run one typed query, or refuse the whole selection with structured diagnostics."""
     return run_query(db, actor, query)

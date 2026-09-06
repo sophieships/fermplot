@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core import capabilities
 from app.core.auth import require_auth
 from app.db import database as database_module
+from app.db.database import get_scientific_db
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -835,3 +837,51 @@ def test_query_admission_slot_is_released_after_success_refusal_and_failure(quer
 
     again = queries.client.post("/api/scientific-queries", json=_series_body(queries))
     assert again.status_code == 200, again.text
+
+
+def _snapshot_dependency_scopes(operation):
+    routes = {
+        f"{method} {route.path_format}": route
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in route.methods
+    }
+    found, pending = [], list(routes[operation].dependant.dependencies)
+    while pending:
+        dependency = pending.pop()
+        if dependency.call is get_scientific_db:
+            found.append(dependency.scope)
+        pending.extend(dependency.dependencies)
+    return found
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        "POST /api/scientific-queries",
+        "POST /api/scientific-queries/estimate",
+        "POST /api/runs/compare",
+        "GET /api/runs/{run_id}/data",
+    ],
+)
+def test_scientific_snapshot_is_released_when_the_handler_returns(operation):
+    assert _snapshot_dependency_scopes(operation) == ["function"]
+
+
+def test_query_leaves_no_open_scientific_transaction(queries):
+    observed: dict = {}
+    original = query_service.run_query
+
+    def record_backend(db, actor, query):
+        observed["pid"] = db.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        return original(db, actor, query)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(query_endpoint, "run_query", record_backend)
+        answered = queries.client.post("/api/scientific-queries", json=_series_body(queries))
+    assert answered.status_code == 200, answered.text
+    with Session(queries.engine) as observer:
+        assert observer.execute(
+            text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"),
+            {"pid": observed["pid"]},
+        ).scalar_one()
