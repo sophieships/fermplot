@@ -392,6 +392,36 @@ def test_time_rules_reach_the_published_sample_and_run(
     assert source.origin_provenance == ("relative_frame" if frame == "relative" else None)
 
 
+def test_a_culture_well_is_a_placement_not_a_replicate_label(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01", "P1/B07"])
+
+    body = _preview(
+        client,
+        experiment_id,
+        "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\nP1,B7,S-2,0.3\n",
+        _mapping(catalogue),
+    ).json()
+    assert body["problem_total"] == 0, body["problems"]
+    assert _commit(client, body).status_code == 202
+    assert _publish(engine).state == "published"
+
+    with Session(engine) as db:
+        placed = db.execute(
+            text(
+                "SELECT a.placement->>'kind' AS kind, a.placement->>'well' AS well,"
+                " a.technical_replicate_label AS label FROM acquisitions a"
+                " JOIN runs r ON r.id = a.run_id WHERE r.experiment_id = :e"
+                " ORDER BY a.placement->>'well'"
+            ),
+            {"e": str(experiment_id)},
+        ).mappings().all()
+    assert [dict(row) for row in placed] == [
+        {"kind": "culture_well", "well": "A01", "label": None},
+        {"kind": "culture_well", "well": "B07", "label": None},
+    ]
+
+
 def test_a_relative_culture_row_records_the_declared_origin_on_its_run(screening):
     client, engine, catalogue = screening
     experiment_id = _study(engine, placements=["P1/A01"])

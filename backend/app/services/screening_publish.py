@@ -310,10 +310,10 @@ def _data_source(
     return source
 
 
-def _well_placement(row: ScreeningRow) -> dict:
+def _well_placement(row: ScreeningRow, kind: str) -> dict:
     return {
         "schema_version": 1,
-        "kind": "assay_well",
+        "kind": kind,
         "plate_key": row.plate_key,
         "well": row.well,
     }
@@ -429,8 +429,7 @@ def _publish_culture(
             channel_key=f"{row.plate_key}/{row.well}",
             channel_kind="assay_results",
             coordinate_frame="sample_collection",
-            technical_replicate_label=row.well,
-            placement=_well_placement(row),
+            placement=_well_placement(row, "culture_well"),
         )
         time = row.source_time
         sample = create_sample(
@@ -506,7 +505,7 @@ def _publish_sample_assay(
             channel_kind="assay_results",
             coordinate_frame="sample_collection",
             technical_replicate_label=row.technical_replicate_id,
-            placement=_well_placement(row),
+            placement=_well_placement(row, "assay_well"),
         )
         sample = db.get(Sample, item.target_sample_id)
         _write_observations(

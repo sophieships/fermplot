@@ -18,9 +18,12 @@ run name, factor setting or well count. `Run.execution_kind` is `vessel`, `cultu
 or `unknown`; a culture import writes `culture_well`, every run authored before the
 declaration existed holds `unknown`, and nothing infers a kind from scale or name. An
 assay well is never a run: it is `Acquisition.placement`, an object with
-`schema_version`, `kind: assay_well`, `plate_key` and a canonical `well`, unique per run
-with the acquisition's `technical_replicate_label`. Placement and the replicate label are
-part of the acquisition's identity and the lineage trigger refuses to change either, so
+`schema_version`, `kind`, `plate_key` and a canonical `well`, unique per run together
+with the acquisition's `technical_replicate_label`. A `culture_well` placement is where
+one culture grew and carries no replicate label; an `assay_well` placement is where one
+read happened and always carries the label that separates the wells of one sample. The
+database holds both halves of that rule. Placement and the replicate label are part of
+the acquisition's identity and the lineage trigger refuses to change either, so
 `ensure_source_segment` takes them at creation or never.
 
 ## The four culture well states

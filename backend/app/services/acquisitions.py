@@ -55,8 +55,10 @@ def ensure_source_segment(
 
     An explicit association declares that both segments use the same native coordinates;
     this function never translates, concatenates or rebases the observations. A replicate
-    label and an assay-well placement are part of the created acquisition's identity, and
-    the database refuses to change either afterwards, so they are supplied here or never.
+    label and a plate placement are part of the created acquisition's identity, and the
+    database refuses to change either afterwards, so they are supplied here or never. A
+    well an assay read is a placement plus the replicate label that distinguishes wells
+    of one sample; a well a culture grew in is a placement and nothing else.
     """
     if not channel_key or len(channel_key) > 255:
         raise ValueError("An acquisition channel needs a parser token of at most 255 characters")
@@ -71,8 +73,13 @@ def ensure_source_segment(
         raise ValueError("Acquisition channel and coordinate frame disagree")
     if (acquisition_id is None) != (declared_native_origin is None):
         raise ValueError("An explicit acquisition mapping requires its declared native origin")
-    if placement is not None and technical_replicate_label is None:
-        raise ValueError("An assay-well placement needs its technical replicate label")
+    if placement is not None and (placement["kind"] == "assay_well") != (
+        technical_replicate_label is not None
+    ):
+        raise ValueError(
+            "An assay-well placement needs a technical replicate label and a culture well "
+            "cannot carry one"
+        )
     if acquisition_id is not None and (
         placement is not None or technical_replicate_label is not None
     ):

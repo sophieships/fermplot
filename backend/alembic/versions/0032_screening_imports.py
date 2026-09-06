@@ -9,7 +9,9 @@ an existing table. Nothing existing is rewritten and no row is seeded.
 
 ``runs.execution_kind`` backfills to ``unknown`` because no existing run declared its
 physical container, and nothing infers one from scale or name. ``acquisitions.placement``
-stays null for every existing stream. ``samples`` gains ``(id, run_id)`` so an import item
+stays null for every existing stream; it carries the plate coordinate of an assay well or
+of a culture well, and only an assay well also carries a technical replicate label.
+``samples`` gains ``(id, run_id)`` so an import item
 can carry its target sample and that sample's run in one foreign key, which is what makes
 the same-run lineage a database fact. The ``audit_logs`` target-type check is replaced the
 way 0016/0023/0024/0029/0030/0031 replace it, so its members are the ones 0031 left.
@@ -464,23 +466,24 @@ def upgrade() -> None:
         "placement IS NULL OR ("
         "jsonb_typeof(placement) = 'object' "
         "AND placement->'schema_version' = '1'::jsonb "
-        "AND placement->>'kind' = 'assay_well' "
+        "AND placement->>'kind' IN ('assay_well', 'culture_well') "
         "AND length(placement->>'plate_key') BETWEEN 1 AND 120 "
         f"AND placement->>'well' ~ '{_WELL}')",
     )
     op.create_check_constraint(
         "chk_acquisitions_placement_replicate",
         "acquisitions",
-        "placement IS NULL OR technical_replicate_label IS NOT NULL",
+        "placement IS NULL "
+        "OR (placement->>'kind' = 'assay_well') = (technical_replicate_label IS NOT NULL)",
     )
     op.create_index(
-        "uq_acquisitions_assay_well",
+        "uq_acquisitions_placed_well",
         "acquisitions",
         [
             "run_id",
             sa.text("(placement->>'plate_key')"),
             sa.text("(placement->>'well')"),
-            "technical_replicate_label",
+            sa.text("coalesce(technical_replicate_label, '')"),
         ],
         unique=True,
         postgresql_where=sa.text("placement IS NOT NULL"),
@@ -501,7 +504,7 @@ def downgrade() -> None:
     op.drop_table("screening_import_batches")
     op.drop_constraint("uq_samples_id_run", "samples", type_="unique")
     _replace_acquisition_immutability(_ACQUISITION_IDENTITY)
-    op.drop_index("uq_acquisitions_assay_well", table_name="acquisitions")
+    op.drop_index("uq_acquisitions_placed_well", table_name="acquisitions")
     op.drop_constraint("chk_acquisitions_placement_replicate", "acquisitions", type_="check")
     op.drop_constraint("chk_acquisitions_placement", "acquisitions", type_="check")
     op.drop_column("acquisitions", "placement")

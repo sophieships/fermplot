@@ -4269,7 +4269,7 @@ class Acquisition(Base):
         instrument_label: Explicit instrument label, when supplied.
         channel_label: Explicit scientific channel label, when supplied.
         technical_replicate_label: Explicit technical replicate label, when supplied.
-        placement: Assay plate coordinate of this acquisition, when it has one.
+        placement: Plate coordinate of this acquisition, when it sat in a well.
         created_at: Timestamp at which the identity was recorded.
     """
 
@@ -4300,22 +4300,23 @@ class Acquisition(Base):
             "placement IS NULL OR ("
             "jsonb_typeof(placement) = 'object' "
             "AND placement->'schema_version' = '1'::jsonb "
-            "AND placement->>'kind' = 'assay_well' "
+            "AND placement->>'kind' IN ('assay_well', 'culture_well') "
             "AND length(placement->>'plate_key') BETWEEN 1 AND 120 "
             "AND placement->>'well' ~ '^[A-P](0[1-9]|1[0-9]|2[0-4])$')",
             name="chk_acquisitions_placement",
         ),
         CheckConstraint(
-            "placement IS NULL OR technical_replicate_label IS NOT NULL",
+            "placement IS NULL "
+            "OR (placement->>'kind' = 'assay_well') = (technical_replicate_label IS NOT NULL)",
             name="chk_acquisitions_placement_replicate",
         ),
         Index("idx_acquisitions_workspace_run", "workspace_id", "run_id"),
         Index(
-            "uq_acquisitions_assay_well",
+            "uq_acquisitions_placed_well",
             "run_id",
             text("(placement->>'plate_key')"),
             text("(placement->>'well')"),
-            "technical_replicate_label",
+            text("coalesce(technical_replicate_label, '')"),
             unique=True,
             postgresql_where=text("placement IS NOT NULL"),
         ),

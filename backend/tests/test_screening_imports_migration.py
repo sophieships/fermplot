@@ -115,7 +115,7 @@ def test_a_populated_upgrade_preserves_rows_and_declares_nothing_it_cannot_know(
 
 
 @pytest.mark.integration
-def test_the_upgraded_schema_refuses_a_placement_without_a_replicate_label(guarded_database):
+def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(guarded_database):
     target = _prepared_target(guarded_database, "screening_upgrade_guards")
     engine = create_engine(target.migration_database_url)
     try:
@@ -141,7 +141,42 @@ def test_the_upgraded_schema_refuses_a_placement_without_a_replicate_label(guard
             connection.rollback()
 
         with engine.connect() as connection:
-            with pytest.raises(Exception, match="uq_acquisitions_assay_well"):
+            with pytest.raises(Exception, match="chk_acquisitions_placement_replicate"):
+                connection.execute(
+                    text(
+                        "INSERT INTO acquisitions"
+                        " (id, workspace_id, run_id, source_kind, native_origin,"
+                        "  identity_status, technical_replicate_label, placement)"
+                        " VALUES (:id, :workspace_id, :run_id, 'assay',"
+                        " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
+                        " 'recorded', 'r1',"
+                        " '{\"schema_version\": 1, \"kind\": \"culture_well\","
+                        "   \"plate_key\": \"P1\", \"well\": \"A01\"}'::jsonb)"
+                    ),
+                    {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
+                )
+            connection.rollback()
+
+        with engine.connect() as connection:
+            with pytest.raises(Exception, match="uq_acquisitions_placed_well"):
+                for _ in range(2):
+                    connection.execute(
+                        text(
+                            "INSERT INTO acquisitions"
+                            " (id, workspace_id, run_id, source_kind, native_origin,"
+                            "  identity_status, placement)"
+                            " VALUES (:id, :workspace_id, :run_id, 'assay',"
+                            " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
+                            " 'recorded',"
+                            " '{\"schema_version\": 1, \"kind\": \"culture_well\","
+                            "   \"plate_key\": \"P1\", \"well\": \"A01\"}'::jsonb)"
+                        ),
+                        {"id": str(uuid4()), "workspace_id": WORKSPACE, "run_id": RUN},
+                    )
+            connection.rollback()
+
+        with engine.connect() as connection:
+            with pytest.raises(Exception, match="uq_acquisitions_placed_well"):
                 for _ in range(2):
                     connection.execute(
                         text(
