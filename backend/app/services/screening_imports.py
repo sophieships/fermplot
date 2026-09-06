@@ -381,11 +381,16 @@ def _assay_targets(
 def _replay_problems(
     db: Session, manifest: ScreeningManifest, targets: dict[int, RowTarget]
 ) -> list[ScreeningProblem]:
-    """Refuse a row whose plate, well and replicate identity is already recorded."""
+    """Refuse a row whose plate coordinate or declared replicate identity is recorded.
+
+    A replicate is identified twice over: by where it sat on the assay plate, and by the
+    label the file declares for that sample. Either one already on record means this row
+    is a replay, whichever well it now names.
+    """
     run_ids = {target.run_id for target in targets.values() if target.run_id is not None}
     if not run_ids:
         return []
-    recorded = {
+    placed = {
         (
             row.run_id,
             row.placement["plate_key"],
@@ -398,18 +403,39 @@ def _replay_problems(
             )
         ).scalars()
     }
+    sample_ids = {target.sample_id for target in targets.values() if target.sample_id is not None}
+    labelled = set(
+        db.execute(
+            select(AssayResult.sample_id, Acquisition.technical_replicate_label)
+            .join(Acquisition, Acquisition.id == AssayResult.acquisition_id)
+            .where(
+                AssayResult.sample_id.in_(sample_ids),
+                Acquisition.technical_replicate_label.isnot(None),
+            )
+            .distinct()
+        ).all()
+    )
     problems = []
     for row in manifest.rows:
         target = targets.get(row.row_number)
         if target is None:
             continue
-        identity = (target.run_id, row.plate_key, row.well, row.technical_replicate_id)
-        if identity in recorded:
+        if (target.run_id, row.plate_key, row.well, row.technical_replicate_id) in placed:
             problems.append(
                 _row_problem(
                     "replicate_identity_replayed",
                     f"Row {row.row_number}: plate {row.plate_key!r} well {row.well} replicate "
                     f"{row.technical_replicate_id!r} is already recorded for this sample's run",
+                    row,
+                    "technical_replicate_id",
+                )
+            )
+        elif (target.sample_id, row.technical_replicate_id) in labelled:
+            problems.append(
+                _row_problem(
+                    "replicate_identity_replayed",
+                    f"Row {row.row_number}: replicate {row.technical_replicate_id!r} of sample "
+                    f"{row.sample_reference!r} is already recorded, in another well",
                     row,
                     "technical_replicate_id",
                 )

@@ -514,6 +514,50 @@ def test_repeating_a_replicate_identity_is_a_conflict_not_a_new_replicate(screen
     assert [problem["code"] for problem in repeat["problems"]] == ["replicate_identity_replayed"]
 
 
+def test_one_replicate_identity_in_two_wells_is_refused_in_the_file(screening):
+    client, engine, catalogue = screening
+    experiment_id, _ = _sample_assay_study(engine, wells=1)
+
+    body = _preview(
+        client,
+        experiment_id,
+        _assay_csv([("S-1", "A01", "r1", "0.2"), ("S-1", "A02", "r1", "0.3")]),
+        _mapping(catalogue, mode="sample_assay:v1", plate_format="384"),
+    ).json()
+
+    assert [problem["code"] for problem in body["problems"]] == ["replicate_identity_duplicate"]
+    assert body["problems"][0]["row"] == 3
+    assert body["row_count"] == 1
+    assert _commit(client, body).status_code == 409
+
+
+def test_a_published_replicate_identity_cannot_return_in_another_well(screening):
+    client, engine, catalogue = screening
+    experiment_id, run_id = _sample_assay_study(engine, wells=1)
+    mapping = _mapping(catalogue, mode="sample_assay:v1", plate_format="384")
+
+    first = _preview(
+        client, experiment_id, _assay_csv([("S-1", "A01", "r1", "0.2")]), mapping
+    ).json()
+    assert _commit(client, first).status_code == 202
+    assert _publish(engine).state == "published"
+
+    repeat = _preview(
+        client,
+        experiment_id,
+        _assay_csv([("S-1", "A02", "r1", "0.9")]),
+        mapping,
+        filename="moved.csv",
+    ).json()
+
+    assert [problem["code"] for problem in repeat["problems"]] == ["replicate_identity_replayed"]
+    with Session(engine) as db:
+        acquisitions = db.execute(
+            text("SELECT count(*) FROM acquisitions WHERE run_id = :r"), {"r": str(run_id)}
+        ).scalar_one()
+    assert acquisitions == 1
+
+
 def test_an_unknown_sample_reference_names_itself(screening):
     client, engine, catalogue = screening
     experiment_id, _ = _sample_assay_study(engine, wells=1)

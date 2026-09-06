@@ -91,7 +91,9 @@ cover the file, the mapping (an unknown metric or unit, or a unit sharing no dim
 with the metric's canonical unit) and the targets: a missing or already-executed culture
 unit, a sample reference that names no sample or several in the study's home and reference
 runs, a replicate identity already recorded, and the study's position and capacity limits
-of 500.
+of 500. A sample-assay replicate is identified both by its plate coordinate and by
+`(sample_id, technical_replicate_id)`: naming one declared replicate of one sample in two
+wells of the same file, or in a well of a later file, is a refusal either way.
 
 The accepted identity is `(workspace, experiment, mode, file_sha256, mapping_digest,
 parser_version)`, a unique key. Previewing the same identity again revalidates the

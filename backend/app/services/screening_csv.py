@@ -685,6 +685,7 @@ def parse_screening_csv(
     plate_column = "plate_key" if culture else "assay_plate_key"
     rows: list[ScreeningRow] = []
     seen_wells: dict[tuple[str, str], int] = {}
+    seen_replicates: dict[tuple[str, str], int] = {}
     for row_number, cells in records:
         if len(cells) > len(columns):
             problems.add(
@@ -756,6 +757,20 @@ def parse_screening_csv(
             or source_time is None
         ):
             continue
+        if not culture:
+            replicate = (identity["sample_reference"], identity["technical_replicate_id"])
+            first = seen_replicates.get(replicate)
+            if first is not None:
+                problems.add(
+                    "replicate_identity_duplicate",
+                    f"Row {row_number}: sample {replicate[0]!r} replicate {replicate[1]!r} "
+                    f"was already named on row {first}",
+                    row=row_number,
+                    column="technical_replicate_id",
+                    value=replicate[1],
+                )
+                continue
+            seen_replicates[replicate] = row_number
         rows.append(
             ScreeningRow(
                 row_number=row_number,
