@@ -7,9 +7,7 @@ blocks the commit.
 
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import json
 import math
 import re
@@ -22,6 +20,7 @@ from uuid import UUID
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 from app.models.domain import ScreeningImportMode, ScreeningPlateFormat
+from app.services.csv_reader import CsvDocument, CsvStructureError, read_csv_document
 
 SCREENING_PARSER_VERSION = "fermplot_screening_csv_v1"
 MAX_FILE_BYTES = 16 * 1024 * 1024
@@ -53,7 +52,6 @@ TIME_CONSISTENCY_TOLERANCE_HOURS = 1e-3
 
 _WELL = re.compile(r"^([A-Z])(\d{1,2})$")
 _CENSORED = re.compile(r"^(?:[<>]\s*[0-9].*|ND|NQ|BLQ|BDL|LOD|LOQ|N/?A)$", re.IGNORECASE)
-_BOM = "﻿"
 
 
 class ScreeningMappingError(ValueError):
@@ -334,30 +332,6 @@ def canonical_well(text: str, plate_format: ScreeningPlateFormat) -> str | None:
     return f"{row_letter}{column_number:02d}"
 
 
-def _normalize_headers(raw_columns: Sequence[str], problems: _Collector) -> list[str] | None:
-    normalized: list[str] = []
-    positions: dict[str, int] = {}
-    for position, raw_name in enumerate(raw_columns, start=1):
-        name = raw_name.lstrip(_BOM).strip().casefold()
-        if not name:
-            problems.add(
-                "header_empty",
-                f"Header column {position} is empty after normalization",
-            )
-            return None
-        first = positions.get(name)
-        if first is not None:
-            problems.add(
-                "header_duplicate",
-                f"Header {name!r} appears at columns {first} and {position}",
-                column=name,
-            )
-            return None
-        positions[name] = position
-        normalized.append(name)
-    return normalized
-
-
 def _require_columns(
     columns: Sequence[str], mapping: ScreeningMapping, problems: _Collector
 ) -> bool:
@@ -593,30 +567,18 @@ def _observations(
     return tuple(observations)
 
 
-def _read_records(
-    text: str, problems: _Collector
-) -> tuple[list[str], list[tuple[int, list[str]]]] | None:
-    reader = csv.reader(io.StringIO(text, newline=""))
+def _read_document(text: str, problems: _Collector) -> CsvDocument | None:
+    """Read the file's framing, recording the one problem that stops a structural read."""
     try:
-        raw_columns = next(reader)
-    except StopIteration:
-        problems.add("file_empty", "The file has no header row")
-        return None
-    except csv.Error as exc:
-        problems.add("header_invalid", f"The header row is invalid: {exc}")
-        return None
-    records: list[tuple[int, list[str]]] = []
-    try:
-        for cells in reader:
-            if not any(cell.strip() for cell in cells):
-                continue
-            records.append((reader.line_num, cells))
-    except csv.Error as exc:
+        return read_csv_document(text)
+    except CsvStructureError as exc:
         problems.add(
-            "row_invalid", f"Row {reader.line_num} is invalid: {exc}", row=reader.line_num
+            "file_empty" if exc.code == "header_missing" else exc.code,
+            str(exc),
+            row=exc.row,
+            column=exc.name,
         )
         return None
-    return raw_columns, records
 
 
 def _culture_identity(
@@ -701,14 +663,12 @@ def parse_screening_csv(
         problems.add("file_encoding_invalid", f"The file is not valid UTF-8 at byte {exc.start}")
         return finish()
 
-    read = _read_records(text, problems)
-    if read is None:
+    document = _read_document(text, problems)
+    if document is None:
         return finish()
-    raw_columns, records = read
-    columns = _normalize_headers(raw_columns, problems)
-    if columns is None:
-        return finish()
-    original_columns = tuple(name.lstrip(_BOM).strip() for name in raw_columns)
+    columns = list(document.normalized_columns)
+    records = document.records
+    original_columns = document.original_columns
     if not _require_columns(columns, mapping, problems):
         return finish(original_columns)
     if len(records) > MAX_ROWS:
