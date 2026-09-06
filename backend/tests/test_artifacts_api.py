@@ -625,3 +625,21 @@ def test_the_storage_measurement_reports_the_artifact_payload_bytes_it_holds(stu
     assert after.volume_ledger.artifact_payload_bytes == saved["payload_bytes"]
     # Nothing charges this growth yet: the allowance the operator reviewed is unmoved.
     assert after.budget == before.budget
+
+
+def test_evidence_past_the_payload_ceiling_is_refused_before_it_is_stored(study):
+    before = _counts(study.engine)
+    with pytest.MonkeyPatch.context() as ceiling:
+        ceiling.setattr("app.services.artifact_kinds.PAYLOAD_BYTES", 512)
+        preview = study.client.post(
+            "/api/artifacts/preview", json={"spec": _timeseries_spec(study)}
+        )
+        assert preview.status_code == 413, preview.text
+        assert preview.json()["detail"]["code"] == "artifact_payload_too_large"
+
+        created = _create(study, _timeseries_spec(study))
+        assert created.status_code == 413, created.text
+        assert created.json()["detail"]["code"] == "artifact_payload_too_large"
+        assert _counts(study.engine) == before
+
+    assert _create(study, _timeseries_spec(study)).status_code == 201

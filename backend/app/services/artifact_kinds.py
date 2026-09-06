@@ -44,6 +44,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedResponse, PreparedStudy
+from app.schemas.scientific_queries import PAYLOAD_BYTES
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
 from app.services.artifact_canonical import (
     canonical_bytes,
@@ -507,14 +508,21 @@ def _edge_identity(edge: dict) -> dict:
 def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
     """Prepare one definition under the caller's bounded scientific snapshot.
 
+    The evidence is refused above the same byte ceiling a typed query refuses at, so a
+    preview never returns a body the equivalent query would refuse and a command never
+    reaches the column check with an oversized payload.
+
     Raises:
-        HTTPException: The selection exceeded a shared ceiling, named a hidden object,
-            or the kind's own preconditions were not met.
+        HTTPException: The selection exceeded a shared ceiling, produced evidence past
+            the payload ceiling (413), named a hidden object, or the kind's own
+            preconditions were not met.
     """
     payload, edges, manifest, extra = _PREPARERS[type(spec)](db, actor, spec)
     ordered = [{**edge, "ordinal": index} for index, edge in enumerate(edges)]
     canonical_payload = canonical_object(payload)
     body = canonical_bytes(canonical_payload)
+    if len(body) > PAYLOAD_BYTES:
+        raise ArtifactPreparationError("artifact_payload_too_large", status=413)
     return PreparedArtifact(
         kind=spec.kind,
         payload=canonical_payload,
