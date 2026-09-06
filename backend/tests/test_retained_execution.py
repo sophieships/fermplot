@@ -668,6 +668,8 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
 def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_observations(
     scalar_fixture, monkeypatch,
 ):
+    import csv
+    import io
     from uuid import UUID
     from fastapi.testclient import TestClient
     from app.core.auth import require_auth
@@ -866,6 +868,50 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
             assert frozen["scalar_pins"]["pins"][0]["input_manifest_id"] == str(published.manifest_id)
             page = client.get(snapshot_path, params={"pin_offset": 1, "pin_limit": 1}).json()
             assert page["scalar_pins"] == {"pins": [], "total": 1, "limit": 1, "offset": 1}
+            export_path = f"/api/experiments/{experiment_id}/export"
+            matrix_params = {"representation": "matrix"}
+            history_params = {**matrix_params, "completion_snapshot_id": snapshot_id}
+
+            def json_cells(payload):
+                return [(run["id"], cell["response_id"], cell["freshness"],
+                         None if cell["scalar"] is None else cell["scalar"]["value"],
+                         cell["analysis_result_id"])
+                        for run in payload["rows"] for cell in run["cells"]]
+
+            def csv_cells(body_text):
+                return [(row["run_id"], row["response_id"], row["freshness"],
+                         None if row["value"] == "" else float(row["value"]),
+                         row["analysis_result_id"] or None)
+                        for row in csv.DictReader(io.StringIO(body_text))
+                        if row["row_kind"] == "cell"]
+
+            live = client.get(f"/api/experiments/{experiment_id}/matrix")
+            assert live.status_code == 200, live.text
+            current_export = client.get(export_path, params=matrix_params)
+            assert current_export.status_code == 200, current_export.text
+            assert current_export.json()["matrix"] == live.json()
+            assert current_export.json()["completion"] is None
+            assert current_export.headers["Cache-Control"] == "private, no-store"
+            current_csv = client.get(export_path, params={**matrix_params, "format": "csv"})
+            assert current_csv.status_code == 200, current_csv.text
+            assert csv_cells(current_csv.text) == json_cells(live.json())
+            original_history = client.get(export_path, params=history_params)
+            assert original_history.status_code == 200, original_history.text
+            history_matrix = original_history.json()["matrix"]
+            assert original_history.json()["completion"] == {
+                "id": snapshot_id, "conclusion": body["conclusion"], "digest": frozen["digest"],
+                "created_at": frozen["created_at"], "change_id": frozen["change_id"],
+                "receipt_id": frozen["receipt_id"], "acknowledge_incomplete": False,
+                "incomplete_reasons": [],
+            }
+            revisions = ("record_revision", "context_revision")
+            assert {key: value for key, value in history_matrix.items() if key not in revisions} == {
+                key: value for key, value in live.json().items() if key not in revisions
+            }
+            original_history_csv = client.get(export_path,
+                                              params={**history_params, "format": "csv"})
+            assert original_history_csv.status_code == 200, original_history_csv.text
+            assert csv_cells(original_history_csv.text) == json_cells(history_matrix)
             with Session(fixture.engine) as db:
                 pin = db.query(ExperimentCompletionScalarPin).one()
                 pin_values = {column.name: getattr(pin, column.name)
@@ -960,6 +1006,13 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
                 time_hours=10.0 + index, quality="good",
             ))
         db.get(Run, fixture.run_id).data_revision += 1
+        db.get(Run, fixture.run_id).name = "Renamed execution"
+        db.get(Experiment, experiment_id).name = "Renamed after completion"
+        relabelled = db.scalar(select(ExperimentDesignUnit).where(
+            ExperimentDesignUnit.current_run_id == fixture.run_id,
+            ExperimentDesignUnit.experiment_id == experiment_id,
+        ))
+        relabelled.label, relabelled.block_label = "Relabelled after completion", "Z"
         db.get(Unit, fixture.spec.output.unit_id).symbol = "Changed label"
         db.commit()
     queries.clear()
@@ -979,5 +1032,21 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
                                                               "reason": "Retain prior measurement generation."})
             assert acknowledged.status_code == 200, acknowledged.text
             assert client.get(snapshot_path).json() == frozen
+            assert client.get(export_path, params=history_params).content == original_history.content
+            assert client.get(export_path, params={**history_params, "format": "csv"}).content == \
+                original_history_csv.content
+            assert history_matrix["experiment_name"] == "Renamed context"
+            assert history_matrix["rows"][0]["name"] == "Synthetic retained fixture"
+            assert history_matrix["rows"][0]["unit"]["block_label"] == "A"
+            assert history_matrix["rows"][0]["cells"][0]["analysis_run_id"] == str(published.execution_id)
+            assert history_matrix["rows"][0]["cells"][0]["evidence"]["output_unit"]["symbol"] == frozen_symbol
+            changed = client.get(export_path, params=matrix_params)
+            assert changed.status_code == 200, changed.text
+            assert changed.content != current_export.content
+            assert changed.json()["matrix"]["experiment_name"] == "Renamed after completion"
+            assert changed.json()["matrix"]["rows"][0]["name"] == "Renamed execution"
+            assert changed.json()["matrix"]["rows"][0]["unit"]["block_label"] == "Z"
+            assert changed.json()["matrix"]["rows"][0]["cells"][0]["freshness"] == "stale"
+            assert changed.json()["matrix"]["rows"][0]["cells"][0]["analysis_run_id"] == str(republished.execution_id)
     finally:
         app.dependency_overrides.clear()

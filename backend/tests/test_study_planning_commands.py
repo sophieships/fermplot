@@ -1769,6 +1769,52 @@ def test_historical_export_uses_only_frozen_names_units_and_execution_revisions(
     assert client.get(f"/api/experiments/{hidden}/export", params=params).status_code == 404
 
 
+def test_matrix_export_refuses_mixed_selectors_and_original_unavailable_milestones(planning, monkeypatch):
+    from app.services import experiment_export
+
+    client, engine, _ = planning
+    source, _, units = _design_seed(client)
+    run = _execution_rows(engine)[0]
+    assert _binding_command(client, source, {"bindings": [{"run_id": run, "unit_id": units[0]["id"]}]}).status_code == 200
+    completed = _transition(client, source, {"action": "complete", "conclusion": "Original conclusion",
+                                             "acknowledge_incomplete": True, "reason": "Responses unavailable"})
+    assert completed.status_code == 200, completed.text
+    snapshot = client.get(f"/api/experiments/{source}/completion-snapshots").json()["snapshots"][0]["id"]
+    path = f"/api/experiments/{source}/export"
+    unavailable = client.get(path, params={"representation": "matrix", "completion_snapshot_id": snapshot})
+    assert unavailable.status_code == 409, unavailable.text
+    assert unavailable.json()["detail"]["code"] == "completion_responses_unavailable"
+    assert unavailable.headers["Cache-Control"] == "private, no-store"
+    design = client.get(path, params={"completion_snapshot_id": snapshot})
+    assert design.status_code == 200, design.text
+    assert design.json()["response_manifest"]["availability"] == "responses_unavailable"
+    for params in ({"representation": "matrix", "unit_ids": units[0]["id"]},
+                   {"representation": "matrix", "include_retired": "true"},
+                   {"representation": "matrix", "run_ids": [run, run]},
+                   {"response_ids": str(uuid4())}, {"direction": "desc"}):
+        refused = client.get(path, params=params)
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"]["code"] == "invalid_export_selection"
+        assert refused.headers["Cache-Control"] == "private, no-store"
+    current = client.get(path, params={"representation": "matrix"})
+    assert current.status_code == 200, current.text
+    assert current.json()["matrix"] == client.get(f"/api/experiments/{source}/matrix").json()
+    assert current.json()["source"] == {"kind": "current", "experiment_id": source,
+                                        "record_revision": current.json()["matrix"]["record_revision"],
+                                        "context_revision": current.json()["matrix"]["context_revision"],
+                                        "completion_snapshot_id": None}
+    other = _create(client, key=str(uuid4())).json()["result"]["id"]
+    foreign = client.get(f"/api/experiments/{other}/export",
+                         params={"representation": "matrix", "completion_snapshot_id": snapshot})
+    assert foreign.status_code == 404 and foreign.json()["detail"] == {"code": "not_found"}
+    unknown = client.get(path, params={"representation": "matrix", "completion_snapshot_id": str(uuid4())})
+    assert unknown.status_code == 404 and unknown.json()["detail"] == {"code": "not_found"}
+    monkeypatch.setattr(experiment_export, "MANIFEST_BYTES", 200)
+    for form in ("json", "csv"):
+        oversized = client.get(path, params={"representation": "matrix", "format": form})
+        assert oversized.status_code == 413, oversized.text
+
+
 def test_duplicate_legacy_selection_requires_explicit_type_and_sample_roles(planning):
     from app.models.domain import ExperimentDesignUnit
 

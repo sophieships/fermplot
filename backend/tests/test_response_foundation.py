@@ -490,6 +490,95 @@ def _summary_fixture():
     return study, row, response, rows
 
 
+def test_frozen_matrix_selection_preserves_evidence_and_scope_before_paging():
+    from fastapi import HTTPException
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.experiment_export import select_frozen_matrix
+
+    study, row, definition, rows = _summary_fixture()
+    reference = row(999.0, membership="reference", reference_label="Frozen reference", unit=None)
+    frozen = study(rows + [reference])
+    original = frozen.model_dump_json()
+    selection = PreparedSelection(
+        run_ids=[rows[2].id, reference.id, rows[0].id], reference_run_ids=[reference.id],
+        response_ids=[definition.id], sort_response_id=definition.id, direction="desc", limit=1,
+    )
+    selected = select_frozen_matrix(frozen, selection)
+    assert selected.resolved_run_ids == [reference.id, rows[2].id, rows[0].id]
+    assert selected.rows == [reference]
+    assert selected.totals.runs == 3 and selected.totals.references == 1
+    assert selected.totals.home_runs == sum(g.count for g in selected.totals.groups if g.membership == "home") == 2
+    assert selected.totals.unexecuted_units == 3
+    assert select_frozen_matrix(frozen, PreparedSelection()).totals.references == 0
+    for bad in (
+        PreparedSelection(run_ids=[reference.id]), PreparedSelection(reference_run_ids=[rows[0].id]),
+        PreparedSelection(response_ids=[uuid4()]),
+    ):
+        with pytest.raises(HTTPException) as refused:
+            select_frozen_matrix(frozen, bad)
+        assert refused.value.status_code == 404
+    assert frozen.model_dump_json() == original
+
+
+def test_frozen_matrix_defaults_and_sort_scope_match_the_live_matrix_rules():
+    from fastapi import HTTPException
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.experiment_export import select_frozen_matrix
+
+    study, _, definition, rows = _summary_fixture()
+    definitions = [definition.model_copy(update={"id": uuid4(), "position": index})
+                   for index in range(1, 6)]
+    cells = [rows[0].cells[0].model_copy(update={"response_id": item.id}) for item in definitions]
+    frozen = study([rows[0].model_copy(update={"cells": cells})], responses=definitions)
+    default = select_frozen_matrix(frozen, PreparedSelection())
+    assert [item.id for item in default.responses] == [item.id for item in definitions[:4]]
+    assert [cell.response_id for cell in default.rows[0].cells] == [item.id for item in definitions[:4]]
+    assert default.totals.active_responses == 1
+    chosen = select_frozen_matrix(frozen, PreparedSelection(
+        response_ids=[definitions[3].id, definitions[1].id]))
+    assert [item.id for item in chosen.responses] == [definitions[3].id, definitions[1].id]
+    assert [cell.response_id for cell in chosen.rows[0].cells] == [definitions[3].id, definitions[1].id]
+    with pytest.raises(HTTPException) as refused:
+        select_frozen_matrix(frozen, PreparedSelection(
+            response_ids=[definitions[0].id], sort_response_id=definitions[1].id))
+    assert refused.value.status_code == 422
+    assert refused.value.detail == {"code": "matrix_sort_response_not_selected"}
+
+
+def test_matrix_csv_preserves_numbers_frozen_labels_and_explicit_selection(monkeypatch):
+    import csv
+    import io
+    import json
+    from fastapi import HTTPException
+    from app.schemas.experiment_export import ExperimentExportSource, ExperimentMatrixExport
+    from app.services import experiment_export
+
+    study, row, definition, _ = _summary_fixture()
+    run = row(-7.25, name="=external()")
+    frozen = study([run], definition.model_copy(update={"label": "+external()"}))
+    manifest = ExperimentMatrixExport(
+        source=ExperimentExportSource(kind="current", experiment_id=frozen.experiment_id,
+                                      record_revision="9", context_revision="8"), matrix=frozen,
+    )
+    exported = list(csv.DictReader(io.StringIO(experiment_export.matrix_csv(manifest).decode())))
+    assert len(exported) == 2
+    metadata, cell = exported
+    assert metadata["row_kind"] == "selection"
+    assert json.loads(metadata["resolved_run_ids"]) == [str(run.id)]
+    assert json.loads(metadata["totals"])["unexecuted_units"] == 3
+    assert json.loads(metadata["specifications"])[0]["id"] == str(definition.spec_version_id)
+    assert cell["run_name"] == "'=external()" and cell["response_label"] == "'+external()"
+    assert cell["value"] == "-7.25" and cell["freshness"] == "current"
+    assert cell["analysis_result_id"] == str(run.cells[0].analysis_result_id)
+    assert json.loads(cell["output_unit"])["symbol"] == "frozen g/L"
+    assert json.loads(cell["acquisition"])["channel_label"] == "A"
+    assert json.loads(cell["scalar_accounting"])["accounting"]["included"] == 4
+    monkeypatch.setattr(experiment_export, "MANIFEST_BYTES", 100)
+    with pytest.raises(HTTPException) as refused:
+        experiment_export.matrix_csv(manifest)
+    assert refused.value.status_code == 413
+
+
 def test_summary_preserves_blocks_roles_and_complete_dense_ranks_before_paging():
     from app.schemas.prepared_study import PreparedSelection
     from app.schemas.study_summary import SummaryOptions
