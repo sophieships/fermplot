@@ -18,7 +18,9 @@ import {
 import { Label } from '@/components/ui/label';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import {
+  CompletionAcknowledgmentDetailSchema,
   ExperimentTransitionSchema,
+  type CompletionAcknowledgmentReason,
   type ExperimentTransition,
   type TransitionAction,
 } from '@/lib/validation/experiment-actions.schema';
@@ -26,6 +28,7 @@ import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
+import { INCOMPLETE_REASON_LABELS } from '../lib/completion-display';
 import { designSelectClass, designTextareaClass } from '../lib/design-utils';
 import { transitionAvailable, transitionLabels, transitionOperations } from '../lib/lifecycle';
 import {
@@ -58,6 +61,7 @@ function TransitionDialog({
   const [reason, setReason] = useState(''),
     [conclusion, setConclusion] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
+  const [incomplete, setIncomplete] = useState<CompletionAcknowledgmentReason[] | null>(null);
   const [classification, setClassification] = useState(''),
     [restoreAs, setRestoreAs] = useState('');
   const command = useExperimentAction<ExperimentTransition>({
@@ -67,6 +71,10 @@ function TransitionDialog({
         signal,
       }),
     onDenied: onClose,
+    onRefused: (detail) => {
+      const parsed = CompletionAcknowledgmentDetailSchema.safeParse(detail);
+      if (parsed.success) setIncomplete(parsed.data.reasons);
+    },
   });
   function dismiss() {
     if (command.pending) setOpen(false);
@@ -77,11 +85,19 @@ function TransitionDialog({
   }
   async function save() {
     if (!allowed) return;
+    if (action === 'complete' && incomplete && !acknowledged) {
+      command.localError('Acknowledge the incomplete response evidence listed above.');
+      return;
+    }
     const body =
       action === 'start'
         ? { action }
         : action === 'complete'
-          ? { action, conclusion, acknowledge_incomplete: acknowledged, reason }
+          ? {
+              action,
+              conclusion,
+              ...(acknowledged ? { acknowledge_incomplete: true, reason } : {}),
+            }
           : action === 'classify_legacy'
             ? { action, reason, target_status: classification }
             : action === 'restore'
@@ -93,11 +109,7 @@ function TransitionDialog({
               : { action, reason };
     const parsed = ExperimentTransitionSchema.safeParse(body);
     if (!parsed.success) {
-      command.localError(
-        action === 'complete' && !acknowledged
-          ? 'Acknowledge that response results are unavailable before completing this study.'
-          : parsed.error.issues[0].message
-      );
+      command.localError(parsed.error.issues[0].message);
       return;
     }
     if (await command.submit(parsed.data, { [experiment.id]: experiment.record_revision }))
@@ -105,6 +117,7 @@ function TransitionDialog({
   }
   const latest = command.latest?.find((row) => row.id === experiment.id);
   const editable = latest ?? experiment;
+  const needsReason = action === 'complete' ? incomplete !== null : action !== 'start';
   return (
     <>
       {!open && (
@@ -149,18 +162,30 @@ function TransitionDialog({
                       onChange={(event) => setConclusion(event.target.value)}
                     />
                   </div>
-                  <label className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-1 accent-primary"
-                      checked={acknowledged}
-                      onChange={(event) => setAcknowledged(event.target.checked)}
-                    />
-                    <span>
-                      Response results are unavailable. I acknowledge this completion contains no
-                      calculated response results.
-                    </span>
-                  </label>
+                  {incomplete && (
+                    <div className="space-y-2 rounded-md border p-3">
+                      <p className="text-sm font-medium">
+                        The server refused this completion as incomplete evidence:
+                      </p>
+                      <ul className="list-disc space-y-1 pl-5 text-sm">
+                        {incomplete.map((code) => (
+                          <li key={code}>{INCOMPLETE_REASON_LABELS[code]}</li>
+                        ))}
+                      </ul>
+                      <label className="flex items-start gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="mt-1 accent-primary"
+                          checked={acknowledged}
+                          onChange={(event) => setAcknowledged(event.target.checked)}
+                        />
+                        <span>
+                          I acknowledge that this completion freezes the incomplete evidence listed
+                          above.
+                        </span>
+                      </label>
+                    </div>
+                  )}
                 </>
               )}
               {action === 'classify_legacy' && (
@@ -208,11 +233,11 @@ function TransitionDialog({
                     </select>
                   </div>
                 ))}
-              {action !== 'start' && (
+              {needsReason && (
                 <div className="space-y-1">
                   <Label htmlFor="study-action-reason">
                     {action === 'complete'
-                      ? 'Reason for completing without response results'
+                      ? 'Reason for completing with incomplete response evidence'
                       : 'Reason'}
                   </Label>
                   <textarea

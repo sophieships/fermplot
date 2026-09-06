@@ -9,13 +9,15 @@ import type { ExperimentActionReceipt } from '@/lib/validation/experiment-action
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-const FailureSchema = z.object({ detail: z.object({ code: z.string() }) });
+const FailureSchema = z.object({
+  detail: z.object({ code: z.string(), reasons: z.array(z.string()).optional() }),
+});
 const messages: Record<string, string> = {
   experiment_transition_conflict: 'This action is not available in the study’s current state.',
   completion_requires_home_execution:
     'A study needs at least one non-archived home run before it can be completed.',
   completion_acknowledgment_required:
-    'Acknowledge unavailable response results and explain why you are completing the study.',
+    'This study has incomplete response evidence. Acknowledge it and explain why you are completing the study.',
   reference_home_overlap: 'A home run cannot also be a reference in the same study.',
   experiment_reference_capacity_exceeded:
     'A study can have at most 12 active references. Remove a reference before adding another.',
@@ -42,6 +44,7 @@ export function useExperimentAction<TBody extends object>({
   allowed,
   write,
   onDenied,
+  onRefused,
 }: {
   allowed: boolean;
   write: (
@@ -51,6 +54,7 @@ export function useExperimentAction<TBody extends object>({
     signal: AbortSignal
   ) => Promise<ExperimentActionReceipt>;
   onDenied: () => void;
+  onRefused?: (detail: { code: string; reasons: string[] }) => void;
 }) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
@@ -163,7 +167,8 @@ export function useExperimentAction<TBody extends object>({
         return null;
       }
       const parsed = isAPIError(failure) ? FailureSchema.safeParse(failure.body) : null;
-      const code = parsed?.success ? parsed.data.detail.code : null;
+      const refusal = parsed?.success ? parsed.data.detail : null;
+      const code = refusal?.code ?? null;
       if (isAPIError(failure) && failure.status === 412) {
         setPending(null);
         setConflict(true);
@@ -182,6 +187,7 @@ export function useExperimentAction<TBody extends object>({
         setError(
           (code && messages[code]) || 'No changes were saved. Review your selection and try again.'
         );
+        if (refusal) onRefused?.({ code: refusal.code, reasons: refusal.reasons ?? [] });
       } else setError('The result could not be confirmed. Retry the saved request safely.');
       return null;
     } finally {

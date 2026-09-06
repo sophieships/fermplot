@@ -19,8 +19,8 @@ export const ExperimentTransitionSchema = z.discriminatedUnion('action', [
     .object({
       action: z.literal('complete'),
       conclusion: z.string().trim().min(1, 'Enter a conclusion.').max(20000),
-      acknowledge_incomplete: z.literal(true),
-      reason: ReasonSchema,
+      acknowledge_incomplete: z.literal(true).optional(),
+      reason: ReasonSchema.optional(),
     })
     .strict(),
   z.object({ action: z.literal('reopen'), reason: ReasonSchema }).strict(),
@@ -147,6 +147,19 @@ export const UnavailableResponseManifestSchema = z
     responses: z.array(z.never()).length(0),
   })
   .strict();
+const IncompleteReasons = [
+  'no_response_definitions',
+  'unexecuted_units',
+  'uncomputed_response',
+  'unavailable_response',
+  'stale_response',
+  'non_value_response',
+] as const;
+/** The server also repeats the first reason under a `reason` key that this ignores. */
+export const CompletionAcknowledgmentDetailSchema = z.object({
+  code: z.literal('completion_acknowledgment_required'),
+  reasons: z.array(z.enum([...IncompleteReasons, 'responses_unavailable'])).min(1),
+});
 export const CompletionSnapshotDetailSchema = CompletionSnapshotSchema.extend({
   context: ExperimentContextSchema,
   response_manifest: UnavailableResponseManifestSchema,
@@ -257,6 +270,9 @@ export type ReferenceRun = z.infer<typeof ReferenceRunSchema>;
 export type ReferenceRunPage = z.infer<typeof ReferenceRunPageSchema>;
 export type CompletionSnapshot = z.infer<typeof CompletionSnapshotSchema>;
 export type CompletionSnapshotDetail = z.infer<typeof CompletionSnapshotDetailSchema>;
+export type CompletionAcknowledgmentReason = z.infer<
+  typeof CompletionAcknowledgmentDetailSchema
+>['reasons'][number];
 export type ExperimentDuplicate = z.infer<typeof ExperimentDuplicateSchema>;
 export type ExecutionMoveBatch = z.infer<typeof ExecutionMoveBatchSchema>;
 export type ExperimentActionReceipt =

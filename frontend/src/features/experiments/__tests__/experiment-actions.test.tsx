@@ -222,32 +222,60 @@ async function chooseLifecycle(label: string) {
   await user.click(screen.getByRole('menuitem', { name: label }));
   return user;
 }
-it('requires explicit conclusion, acknowledgement and reason before completion', async () => {
+it('completes on a conclusion alone while the server raises no incomplete evidence', async () => {
   renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
   const user = await chooseLifecycle('Complete study');
   await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
-  await user.type(
-    screen.getByLabelText('Reason for completing without response results'),
-    'Definitions unavailable'
-  );
-  await user.click(screen.getByRole('button', { name: 'Complete study' }));
-  expect(experimentActionsAPI.transition).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('checkbox'));
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByLabelText(/Reason for completing/)).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Complete study' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1));
   expect(vi.mocked(experimentActionsAPI.transition).mock.calls[0].slice(0, 4)).toEqual([
     id,
-    {
-      action: 'complete',
-      conclusion: 'Recorded conclusions',
-      acknowledge_incomplete: true,
-      reason: 'Definitions unavailable',
-    },
+    { action: 'complete', conclusion: 'Recorded conclusions' },
     expect.any(String),
     '1',
   ]);
   expect(transitionAvailable({ ...experiment, run_count: 0 }, 'complete')).toBe(false);
   expect(transitionAvailable({ ...experiment, status: 'completed' }, 'reopen')).toBe(true);
+});
+it('names every refused reason and resubmits only after an explicit acknowledgement', async () => {
+  vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
+    new APIError(409, 'Conflict', {
+      detail: {
+        code: 'completion_acknowledgment_required',
+        reasons: ['unexecuted_units', 'stale_response'],
+        reason: 'unexecuted_units',
+      },
+    })
+  );
+  renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  const user = await chooseLifecycle('Complete study');
+  await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
+  await user.click(screen.getByRole('button', { name: 'Complete study' }));
+  expect(await screen.findByText('planned units were never executed')).toBeInTheDocument();
+  expect(screen.getByText('a response is out of date')).toBeInTheDocument();
+  await user.type(
+    screen.getByLabelText('Reason for completing with incomplete response evidence'),
+    'The campaign slot closes today'
+  );
+  await user.click(screen.getByRole('button', { name: 'Complete study' }));
+  expect(
+    await screen.findByText('Acknowledge the incomplete response evidence listed above.')
+  ).toBeInTheDocument();
+  expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('checkbox'));
+  await user.click(screen.getByRole('button', { name: 'Complete study' }));
+  await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
+  const [first, second] = vi.mocked(experimentActionsAPI.transition).mock.calls;
+  expect(second[1]).toEqual({
+    action: 'complete',
+    conclusion: 'Recorded conclusions',
+    acknowledge_incomplete: true,
+    reason: 'The campaign slot closes today',
+  });
+  expect(second[2]).not.toBe(first[2]);
+  expect(second[3]).toBe('1');
 });
 it('replays an uncertain lifecycle command exactly and preserves the draft during unavailable discovery', async () => {
   vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
