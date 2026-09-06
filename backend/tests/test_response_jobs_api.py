@@ -1026,7 +1026,7 @@ def test_matrix_bounds_visibility_and_legacy_pages_never_claim_complete_sorting(
     client, engine, _, catalogue = responses
     experiment_id, run_ids, foreign_id = _experiment_with_runs(client, engine, runs=501)
     created = _put_responses(client, experiment_id, {"responses": [
-        {"label": "Titer", "position": 1, "spec": _spec(catalogue)}
+        {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)}
     ]})
     assert created.status_code == 200, created.text
     path = f"/api/experiments/{experiment_id}/matrix"

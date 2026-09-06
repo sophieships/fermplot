@@ -702,7 +702,8 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
             )
             assert bound.status_code == 200, bound.text
             defined = _put_responses(client, experiment_id, {"responses": [
-                {"label": "Retained mean", "position": 1, "spec": fixture.spec.model_dump(mode="json")}
+                {"label": "Retained mean", "position": 1, "is_primary": True,
+                 "spec": fixture.spec.model_dump(mode="json")}
             ]})
             assert defined.status_code == 200, defined.text
             version = _versions(client, experiment_id)["Retained mean"]["active_spec"]
