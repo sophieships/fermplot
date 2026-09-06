@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from app.models.domain import ResponseObjective
 from app.schemas.experiment_responses import RecomputeRequest, ResponseUpsert
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.experiment_responses import canonical_spec_digest
@@ -253,7 +254,7 @@ def _prepared_fixture():
         spec=ScientificSpecV1.model_validate(SPEC),
     )
     response = PreparedResponse(
-        id=response_id, label="Yield", position=1, objective="maximize", target_value=None,
+        id=response_id, label="Yield", position=1, objective=ResponseObjective.MAXIMIZE, target_value=None,
         range_low=None, range_high=None, is_primary=True, spec_version_id=version_id,
     )
     pointer = ExperimentResponseResult(
@@ -325,7 +326,7 @@ def test_prepared_context_edits_preserve_execution_but_spec_and_implementation_s
     from app.services.prepared_study import prepared_cell
 
     response, spec, stored = _prepared_fixture()
-    changed = response.model_copy(update={"label": "Renamed", "objective": "minimize"})
+    changed = response.model_copy(update={"label": "Renamed", "objective": ResponseObjective.MINIMIZE})
     current = prepared_cell(changed, spec, spec, 7, 3, stored.pointer.plan_registration_id,
                             "b" * 64, stored, None)
     assert current.freshness == "current"
@@ -555,21 +556,21 @@ def test_summary_target_ties_exact_range_boundaries_and_descriptive_have_explici
 
     study, row, definition, _ = _summary_fixture()
     rows = [row(1.0), row(2.0), row(3.0)]
-    target = definition.model_copy(update={"objective": "target", "target_value": "2.000000000000000001"})
+    target = definition.model_copy(update={"objective": ResponseObjective.TARGET, "target_value": "2.000000000000000001"})
     result = summarize_study(study(rows, target), SummaryOptions()).responses[0]
     assert [member.value for member in result.members] == [2, 3, 1]
     assert [member.rank for member in result.members] == [1, 2, 3]
     exact = target.model_copy(update={"target_value": "2"})
     tied = summarize_study(study(rows, exact), SummaryOptions()).responses[0]
     assert [member.rank for member in tied.members] == [1, 2, 2]
-    minimize = definition.model_copy(update={"objective": "minimize"})
+    minimize = definition.model_copy(update={"objective": ResponseObjective.MINIMIZE})
     minimum = summarize_study(study(rows, minimize), SummaryOptions()).responses[0]
     assert [member.value for member in minimum.members] == [1, 2, 3]
-    ranged = definition.model_copy(update={"objective": "within_range", "range_low": "1", "range_high": "2"})
+    ranged = definition.model_copy(update={"objective": ResponseObjective.WITHIN_RANGE, "range_low": "1", "range_high": "2"})
     result = summarize_study(study(rows, ranged), SummaryOptions()).responses[0]
     assert result.blocks[0].range_counts.model_dump() == {"below": 0, "within": 2, "above": 1}
     assert all(member.rank is None and member.score is None for member in result.members)
-    descriptive = definition.model_copy(update={"objective": "descriptive"})
+    descriptive = definition.model_copy(update={"objective": ResponseObjective.DESCRIPTIVE})
     result = summarize_study(study(rows, descriptive), SummaryOptions()).responses[0]
     assert result.blocks[0].range_counts is None
     assert all(member.rank is None for member in result.members)

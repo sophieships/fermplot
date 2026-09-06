@@ -6,8 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.models.domain import ResponseObjective
 from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, ReplicateKindInput
-from app.schemas.experiment_responses import ResponseObjectiveInput
 from app.schemas.experiments import Revision
 from app.schemas.retained_inputs import (
     Digest,
@@ -64,7 +64,7 @@ class PreparedResponse(_Closed):
     id: UUID
     label: str
     position: int
-    objective: ResponseObjectiveInput
+    objective: ResponseObjective
     target_value: str | None
     range_low: str | None
     range_high: str | None
