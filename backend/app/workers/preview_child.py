@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import math
 import os
 import resource
 import signal
@@ -127,11 +126,9 @@ def run_preview(
     *,
     database_url: str,
     storage_root: Path,
-    address_space_bytes: int,
     stop: threading.Event,
 ) -> PreviewChildSuccess | PreviewChildFailure:
     """Evaluate the admitted specification and return the detached preview or a refusal."""
-    resource.setrlimit(resource.RLIMIT_AS, (address_space_bytes, address_space_bytes))
     remaining = (claim.deadline_at - datetime.now(timezone.utc)).total_seconds()
     if remaining <= 0:
         return PreviewChildFailure(code="preview_deadline_exceeded")
@@ -230,9 +227,9 @@ def _read_bounded_line(stream, limit: int) -> str | None:
 def main(run: Callable[..., PreviewChildSuccess | PreviewChildFailure] = run_preview) -> int:
     """Handshake with the preview supervisor, evaluate after GO and report one outcome line.
 
-    ``run`` receives the claim and keyword arguments ``database_url``, ``storage_root``,
-    ``address_space_bytes`` and ``stop``; the containment suite substitutes scripted work
-    while keeping this exact handshake, address-space cap and timer.
+    ``run`` receives the claim and keyword arguments ``database_url``, ``storage_root``
+    and ``stop``; the containment suite substitutes scripted work while keeping this exact
+    handshake, address-space cap and timer.
     """
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -249,9 +246,15 @@ def main(run: Callable[..., PreviewChildSuccess | PreviewChildFailure] = run_pre
     remaining = (claim.deadline_at - datetime.now(timezone.utc)).total_seconds()
     if remaining <= 0:
         return EXIT_BEFORE_GO
-    # SIGALRM keeps its default disposition, so this timer ends the process even when
-    # both control processes are gone; nothing here ever calls alarm() again.
-    signal.alarm(max(1, math.ceil(remaining)))
+    # The cap is applied here, not in the work itself, so a scripted child cannot run
+    # without it. RLIMIT_AS also has to precede the imports the work will pull in.
+    resource.setrlimit(
+        resource.RLIMIT_AS, (descriptor.address_space_bytes, descriptor.address_space_bytes)
+    )
+    # setitimer, not alarm: alarm rounds up to a whole second and would let the child
+    # outlive its deadline. SIGALRM keeps its default disposition, so this ends the
+    # process even when both control processes are gone; nothing rearms it.
+    signal.setitimer(signal.ITIMER_REAL, remaining)
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     sys.stdout.write(
@@ -267,7 +270,6 @@ def main(run: Callable[..., PreviewChildSuccess | PreviewChildFailure] = run_pre
         claim,
         database_url=os.environ["DATABASE_URL"],
         storage_root=Path(descriptor.storage_root),
-        address_space_bytes=descriptor.address_space_bytes,
         stop=stop,
     )
     sys.stdout.write(report.model_dump_json() + "\n")

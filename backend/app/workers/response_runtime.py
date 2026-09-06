@@ -3,8 +3,8 @@
 The watchdog runs in this process and outlives both consumers, each a subprocess
 restarted when it exits: the durable job supervisor and the dedicated preview consumer.
 All three share the service instance identity, the PID namespace and the configured
-retained volume, and each declares the physical footprint it may take. Startup refuses a
-host without pidfd.
+retained volume. Each consumer runs at most one contained child at a time, and a preview
+child caps its own address space. Startup refuses a host without pidfd.
 """
 
 from __future__ import annotations
@@ -15,12 +15,10 @@ import signal
 import subprocess
 import sys
 import threading
-from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
 from app.services.retained_storage import MAX_RETAINED_BYTES
-from app.services.scientific_admission import ACTIVE_LIMIT_PER_PROCESS
 from app.workers.preview_supervisor import PREVIEW_ADDRESS_SPACE_BYTES, PreviewSupervisor
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
 from app.workers.response_control import (
@@ -38,40 +36,6 @@ SUPERVISOR_MODULE = "app.workers.response_supervisor"
 PREVIEW_MODULE = "app.workers.preview_supervisor"
 SERVICE_INSTANCE_VARIABLE = "RESPONSE_SERVICE_INSTANCE_ID"
 RESTART_DELAY_SECONDS = 2.0
-
-
-@dataclass(frozen=True, slots=True)
-class ConsumerBudget:
-    """The physical footprint one response-runtime consumer may take on its host.
-
-    Attributes:
-        supervisor_processes: Long-lived processes the runtime keeps alive for it.
-        concurrent_children: Contained children it may have running at once.
-        child_connections: Unpooled control and science connections one child holds.
-        child_address_space_bytes: Address space a child caps itself at, or None when
-            its memory is bounded by its own streaming buffers instead of an rlimit.
-    """
-
-    supervisor_processes: int
-    concurrent_children: int
-    child_connections: int
-    child_address_space_bytes: int | None
-
-
-# The durable child streams into a 4 MiB chunk buffer under the 512 MiB coordinator
-# budget of docs/contracts/scientific-response-jobs.md; it sets no address-space rlimit.
-DURABLE_BUDGET = ConsumerBudget(
-    supervisor_processes=1,
-    concurrent_children=ACTIVE_LIMIT_PER_PROCESS,
-    child_connections=2,
-    child_address_space_bytes=None,
-)
-PREVIEW_BUDGET = ConsumerBudget(
-    supervisor_processes=1,
-    concurrent_children=1,
-    child_connections=2,
-    child_address_space_bytes=PREVIEW_ADDRESS_SPACE_BYTES,
-)
 
 
 def _positive_number(name: str, default: float, *, integer: bool) -> float:
@@ -158,7 +122,7 @@ def build_preview_supervisor() -> tuple[PreviewSupervisor, float, object]:
         address_space_bytes=int(
             _positive_number(
                 "RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES",
-                PREVIEW_BUDGET.child_address_space_bytes,
+                PREVIEW_ADDRESS_SPACE_BYTES,
                 integer=True,
             )
         ),
@@ -176,11 +140,10 @@ def build_watchdog() -> tuple[ResponseWatchdog, float, object]:
 
 
 class _ConsumerKeeper:
-    """Keep exactly ``budget.supervisor_processes`` copies of one consumer module alive."""
+    """Keep one process of a consumer module running, restarting it when it exits."""
 
-    def __init__(self, module: str, budget: ConsumerBudget, stopping: threading.Event) -> None:
+    def __init__(self, module: str, stopping: threading.Event) -> None:
         self.module = module
-        self.budget = budget
         self._stopping = stopping
         self._process: subprocess.Popen | None = None
         self._thread = threading.Thread(
@@ -217,8 +180,8 @@ def main() -> int:
     stopping = threading.Event()
     install_stop_signals(stopping)
     keepers = [
-        _ConsumerKeeper(SUPERVISOR_MODULE, DURABLE_BUDGET, stopping),
-        _ConsumerKeeper(PREVIEW_MODULE, PREVIEW_BUDGET, stopping),
+        _ConsumerKeeper(SUPERVISOR_MODULE, stopping),
+        _ConsumerKeeper(PREVIEW_MODULE, stopping),
     ]
     for keeper in keepers:
         keeper.start()
