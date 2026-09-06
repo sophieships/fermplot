@@ -7,9 +7,9 @@ import logging
 from collections.abc import Mapping
 from contextlib import nullcontext
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import insert
+from sqlalchemy import insert, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -248,3 +248,48 @@ def log_event(
         return False
 
     return True
+
+
+def stage_required_audit(
+    db: Session,
+    *,
+    ctx: AuditContext,
+    action: AuditAction,
+    target_type: TargetType,
+    target_id: str,
+    before: dict[str, Any] | None = None,
+    after: dict[str, Any] | None = None,
+    workspace_id: UUID | None = None,
+) -> int:
+    """Stage one strict audit row and return its identifier for a compact reference.
+
+    Raises:
+        RuntimeError: The row was not staged; the caller's publication must abort.
+    """
+    marker = str(uuid4())
+    payload = {**(after or {}), "audit_event_id": marker}
+    if (
+        log_event(
+            db,
+            ctx=ctx,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            before=before,
+            after=payload,
+            workspace_id=workspace_id,
+            strict=True,
+        )
+        is not True
+    ):
+        raise RuntimeError("Required audit event was not staged")
+    audit_id = db.execute(
+        select(AuditLog.id).where(
+            AuditLog.target_type == TargetType(target_type).value,
+            AuditLog.target_id == target_id,
+            AuditLog.after_json["audit_event_id"].astext == marker,
+        )
+    ).scalar_one_or_none()
+    if audit_id is None:
+        raise RuntimeError("Required audit reference is missing")
+    return audit_id

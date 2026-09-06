@@ -38,6 +38,17 @@ PLANNING_OPERATIONS = {
     "experiments.restore": "admin",
     "experiments.classify_legacy": "admin",
 }
+RESPONSE_LIMITS = {
+    "responses": 12,
+    "recompute_pairs": 6144,
+    "queued_jobs": 500,
+    "active_jobs": 2,
+}
+RESPONSE_OPERATIONS = {
+    "responses.write": "scientist",
+    "responses.recompute": "scientist",
+    "response_jobs.cancel": "scientist",
+}
 
 
 def configured_capabilities() -> dict[CapabilityName, bool]:
@@ -86,11 +97,17 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
                     operation for operation, floor in PLANNING_OPERATIONS.items()
                     if level >= WORKSPACE_ROLE_LEVEL[floor]
                 )
+        if name == "responses" and enabled and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+            operations.extend(["responses.read", "response_jobs.read"])
+            operations.extend(
+                operation for operation, floor in RESPONSE_OPERATIONS.items()
+                if level >= WORKSPACE_ROLE_LEVEL[floor]
+            )
         states[name] = CapabilityState(enabled=enabled and ready, operations=sorted(operations))
     contract = {
         "schema": SessionCapabilities.model_json_schema(),
-        "operations": PLANNING_OPERATIONS,
-        "limits": PLANNING_LIMITS,
+        "operations": {**PLANNING_OPERATIONS, **RESPONSE_OPERATIONS},
+        "limits": {"planning": PLANNING_LIMITS, "responses": RESPONSE_LIMITS},
     }
     digest = hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()
     return SessionCapabilities(
@@ -99,6 +116,11 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
         context_required=principal.context_required,
         capabilities=states,
         limits=(
-            {f"planning.{key}": value for key, value in PLANNING_LIMITS.items()} if ready else {}
+            {
+                **{f"planning.{key}": value for key, value in PLANNING_LIMITS.items()},
+                **{f"responses.{key}": value for key, value in RESPONSE_LIMITS.items()},
+            }
+            if ready
+            else {}
         ),
     )

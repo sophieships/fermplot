@@ -197,7 +197,7 @@ def execute_command(
     actor: Principal,
     audit: AuditContext,
     minimum_role: str,
-    capability: CapabilityName,
+    capability: CapabilityName | None,
     request: CommandRequest,
     handler: Callable[[CommandContext], CommandResult],
     check_visibility: Callable[[], None],
@@ -206,6 +206,8 @@ def execute_command(
 
     ``handler`` stages every domain, history and audit row for the command and returns
     the result reference. Any failure, including an unstaged audit, aborts publication.
+    ``capability`` is ``None`` only for a control command that must stay available while
+    its feature is disabled, such as cancelling queued work; every other gate still runs.
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
@@ -229,7 +231,8 @@ def execute_command(
             )
             assert_live_workspace_authority(db, actor, minimum_role)
             check_visibility()
-            require_capability_enabled(capability)
+            if capability is not None:
+                require_capability_enabled(capability)
             existing = (
                 db.query(CommandReceipt)
                 .filter(

@@ -1,4 +1,4 @@
-"""Inspect and validate an explicitly reviewed pilot catalogue without changing data."""
+"""Inspect, validate, register or activate an explicitly reviewed pilot catalogue plan."""
 
 import argparse
 import json
@@ -12,41 +12,85 @@ from app.db.transaction_budget import transaction_budget
 from app.models.domain import MeasurementType, Unit, UnitAlias
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot, validate_pilot_catalogue
+from app.services.pilot_catalogue_plans import PlanRegistrationError, register_pilot_plan
+
+
+def _inspect(engine, plan: PilotCataloguePlan | None) -> dict:
+    with engine.connect() as connection:
+        connection = connection.execution_options(
+            isolation_level="REPEATABLE READ", postgresql_readonly=True
+        )
+        with Session(bind=connection, autoflush=False) as db:
+            with transaction_budget(
+                db.connection(), timeout_ms=10_000,
+                statement_timeout_ms=5_000, lock_timeout_ms=250,
+            ):
+                metrics = db.scalars(select(MeasurementType).order_by(MeasurementType.id)).all()
+                units = db.scalars(select(Unit).order_by(Unit.id)).all()
+                aliases = db.scalars(select(UnitAlias).order_by(UnitAlias.id)).all()
+                report = (
+                    validate_pilot_catalogue(plan, metrics, units, aliases)
+                    if plan is not None
+                    else catalogue_snapshot(metrics, units, aliases)
+                )
+                db.commit()
+    return report
+
+
+def _register(engine, plan: PilotCataloguePlan, *, actor: str, activate: bool) -> dict:
+    with Session(engine) as db:
+        with transaction_budget(
+            db.connection(), timeout_ms=15_000, statement_timeout_ms=5_000, lock_timeout_ms=2_000
+        ):
+            try:
+                registration, report = register_pilot_plan(
+                    db, plan=plan, operator=actor, activate=activate
+                )
+            except PlanRegistrationError as exc:
+                db.rollback()
+                return {**exc.report, "registered": False, "activated": False}
+            db.commit()
+            return {
+                **report,
+                "registered": True,
+                "registration_id": str(registration.id),
+                "activated": activate,
+            }
 
 
 def main() -> int:
-    """Print a coherent catalogue snapshot or the result of checking a supplied approval."""
+    """Print a catalogue snapshot, a validation report, or the outcome of a registration."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", type=Path, help="Reviewed JSON approval to validate")
+    parser.add_argument(
+        "--register", action="store_true", help="Register the validated plan durably"
+    )
+    parser.add_argument(
+        "--activate",
+        action="store_true",
+        help="Register and make the plan the active admission plan",
+    )
+    parser.add_argument("--actor", help="Operator identity recorded in the strict audit row")
     args = parser.parse_args()
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
     if not database_url:
         parser.error("MIGRATION_DATABASE_URL is required")
+    writing = args.register or args.activate
+    if writing and (args.plan is None or not args.actor):
+        parser.error("--register and --activate require --plan and --actor")
     plan = PilotCataloguePlan.model_validate_json(args.plan.read_text()) if args.plan else None
     engine = create_engine(database_url)
     try:
-        with engine.connect() as connection:
-            connection = connection.execution_options(
-                isolation_level="REPEATABLE READ", postgresql_readonly=True
-            )
-            with Session(bind=connection, autoflush=False) as db:
-                with transaction_budget(
-                    db.connection(), timeout_ms=10_000,
-                    statement_timeout_ms=5_000, lock_timeout_ms=250,
-                ):
-                    metrics = db.scalars(select(MeasurementType).order_by(MeasurementType.id)).all()
-                    units = db.scalars(select(Unit).order_by(Unit.id)).all()
-                    aliases = db.scalars(select(UnitAlias).order_by(UnitAlias.id)).all()
-                    report = (
-                        validate_pilot_catalogue(plan, metrics, units, aliases)
-                        if plan is not None
-                        else catalogue_snapshot(metrics, units, aliases)
-                    )
-                    db.commit()
-        print(json.dumps(report, indent=2, sort_keys=True, default=str, allow_nan=False))
-        return 1 if plan is not None and not report["ready"] else 0
+        report = (
+            _register(engine, plan, actor=args.actor, activate=args.activate)
+            if writing
+            else _inspect(engine, plan)
+        )
     finally:
         engine.dispose()
+    report.pop("definitions", None) if writing else None
+    print(json.dumps(report, indent=2, sort_keys=True, default=str, allow_nan=False))
+    return 1 if plan is not None and not report["ready"] else 0
 
 
 if __name__ == "__main__":

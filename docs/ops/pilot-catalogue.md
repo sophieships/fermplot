@@ -30,3 +30,20 @@ Reviewer identity is an operator assertion, not an authentication grant. Passing
 validation establishes the supplied catalogue checks; it does not prove historical
 source units, repair old curated values, enable a scientific capability, or replace
 the publication fence and retained evidence required by the scientific workbench.
+
+## Registering and activating a reviewed plan
+
+A validated plan admits scalar work only after it is registered on the host:
+
+```sh
+make pilot-catalogue CATALOGUE_ARGS='--plan /absolute/path/plan.json --register --actor "Operator name"'
+make pilot-catalogue CATALOGUE_ARGS='--plan /absolute/path/plan.json --activate --actor "Operator name"'
+```
+
+Registration validates the plan again inside one bounded transaction, fences the shared
+catalogue epoch last and writes an immutable `pilot_catalogue_registrations` row with a
+strict global audit entry naming the operator. `--activate` also points the singleton
+`active_pilot_catalogue_plan` row at the registration and advances its control revision.
+An identical plan reuses its registration. There is no HTTP route for this and no seeded
+plan; the command exits nonzero and writes nothing when validation finds issues. Any
+catalogue change stales every registration; review, register and activate again.

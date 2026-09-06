@@ -47,9 +47,11 @@ from app.schemas.runs import ARCHIVED_RUN_STATUS
 
 from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key, versioned_etag
 from app.services.audit_context import AuditContext
+from app.schemas.capabilities import CapabilityName
 from app.services.command_receipts import (
     CommandBusyError,
     CommandContext,
+    CommandOutcome,
     CommandResult,
     CommandRequest,
     IdempotencyKeyMismatchError,
@@ -365,43 +367,28 @@ def _patch_visibility(
     check_references(db, workspace_id, body.model_dump(mode="json", exclude_unset=True))
 
 
-def _command_response(
+def run_scoped_command(
     request: Request,
-    response: Response,
     db: Session,
     actor: Principal,
     command: CommandRequest,
-    experiment_id: UUID | None = None,
     *,
-    handler: Callable[[CommandContext], CommandResult] | None = None,
-    design_visibility: Callable[[], None] | None = None,
-    minimum_role: str = "scientist",
-) -> CommandReceiptRead:
-    def check_visibility():
-        workspace_id = active_workspace(actor).id
-        if experiment_id is not None:
-            visible_experiment(db, workspace_id, experiment_id)
-        check_references(db, workspace_id, dict(command.body))
-        if design_visibility is not None:
-            design_visibility()
-
+    handler: Callable[[CommandContext], CommandResult],
+    check_visibility: Callable[[], None],
+    minimum_role: str,
+    capability: CapabilityName | None,
+) -> CommandOutcome:
+    """Execute one guarded command and translate its typed outcomes to HTTP errors."""
     try:
-        outcome = execute_command(
+        return execute_command(
             db,
-            capability="planning",
+            capability=capability,
             actor=actor,
             audit=AuditContext.from_request(request, actor),
             minimum_role=minimum_role,
             request=command,
             check_visibility=check_visibility,
-            handler=handler
-            or (
-                lambda context: (
-                    create_experiment(db, context)
-                    if experiment_id is None
-                    else update_experiment(db, context, experiment_id)
-                )
-            ),
+            handler=handler,
         )
     except CommandBusyError as exc:
         raise HTTPException(
@@ -425,6 +412,46 @@ def _command_response(
                 "etag": exc.etag,
             },
         ) from exc
+
+
+def _command_response(
+    request: Request,
+    response: Response,
+    db: Session,
+    actor: Principal,
+    command: CommandRequest,
+    experiment_id: UUID | None = None,
+    *,
+    handler: Callable[[CommandContext], CommandResult] | None = None,
+    design_visibility: Callable[[], None] | None = None,
+    minimum_role: str = "scientist",
+    capability: CapabilityName = "planning",
+) -> CommandReceiptRead:
+    def check_visibility():
+        workspace_id = active_workspace(actor).id
+        if experiment_id is not None:
+            visible_experiment(db, workspace_id, experiment_id)
+        check_references(db, workspace_id, dict(command.body))
+        if design_visibility is not None:
+            design_visibility()
+
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        command,
+        handler=handler
+        or (
+            lambda context: (
+                create_experiment(db, context)
+                if experiment_id is None
+                else update_experiment(db, context, experiment_id)
+            )
+        ),
+        check_visibility=check_visibility,
+        minimum_role=minimum_role,
+        capability=capability,
+    )
     receipt = outcome.receipt
     response.status_code = receipt.status_code
     response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL

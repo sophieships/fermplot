@@ -187,6 +187,13 @@ and `GET /api/experiments/{id}`. `run_count` counts the runs `GET /api/runs?expe
 would list, so archived runs are excluded from both. Creating experiments and assigning
 runs is not implemented (#185).
 
+Responses and jobs (`docs/contracts/scientific-response-jobs.md`): `GET`/`PUT
+/api/experiments/{id}/responses` (scientist, `Idempotency-Key`, experiment `If-Match`),
+`POST /api/experiments/{id}/responses/recompute` (202 reference-only batch receipt or a
+whole-request refusal), `GET /api/experiments/{id}/response-jobs`, `GET /api/response-jobs/{id}`
+and `POST /api/response-jobs/{id}/cancel` (`If-Match: "response_job:<id>:<control_revision>"`).
+New authoring and recompute require `FEATURE_RESPONSES_ENABLED`; cancellation does not.
+
 ### Samples and assay results
 
 `GET`/`POST /api/runs/{run_id}/samples`, `GET /api/samples/{sample_id}`,

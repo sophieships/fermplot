@@ -52,6 +52,11 @@ from app.services.experiments import visible_experiment
 class DesignRoute(APIRoute):
     """Bound request bytes before parsing and return compact batch diagnostics."""
 
+    error_code = "design_validation_failed"
+    union_members = frozenset(
+        {"FactorUpsert", "RetireDesignItem", "UnitUpsert", "ConditionValue", "ConditionClear"}
+    )
+
     def get_route_handler(self):
         """Enforce design payload and diagnostic limits before the response is sent."""
         handler = super().get_route_handler()
@@ -73,22 +78,14 @@ class DesignRoute(APIRoute):
                 raise HTTPException(
                     422,
                     detail={
-                        "code": "design_validation_failed",
+                        "code": self.error_code,
                         "errors": [
                             {
                                 "pointer": "/"
                                 + "/".join(
                                     str(part).replace("~", "~0").replace("/", "~1")
                                     for part in error["loc"]
-                                    if part
-                                    not in {
-                                        "body",
-                                        "FactorUpsert",
-                                        "RetireDesignItem",
-                                        "UnitUpsert",
-                                        "ConditionValue",
-                                        "ConditionClear",
-                                    }
+                                    if part != "body" and part not in self.union_members
                                 ),
                                 "code": error["type"],
                             }

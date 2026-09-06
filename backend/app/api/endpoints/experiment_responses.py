@@ -1,0 +1,408 @@
+"""Response definition authoring, explicit recompute admission and durable job control."""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.api.endpoints.experiment_design import DesignRoute, _read_headers
+from app.api.endpoints.experiments import _command_response, run_scoped_command
+from app.core.authorization import (
+    active_workspace,
+    get_authorization_context,
+    require_workspace_scientist,
+    require_workspace_viewer,
+)
+from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key
+from app.core.rate_limit import DATA_LIMIT, limiter
+from app.db.database import get_db, get_scientific_db
+from app.models.domain import (
+    ExperimentResponseDefinition,
+    ExperimentResponseSpecVersion,
+    ResponseJob,
+)
+from app.schemas.auth import Principal
+from app.schemas.experiment_responses import (
+    JobCommandReceiptRead,
+    JobCommandResultRead,
+    RecomputeRequest,
+    ResponseBatch,
+    ResponseDefinitionRead,
+    ResponseJobListResponse,
+    ResponseJobRead,
+    ResponseJobResultRead,
+    ResponseListResponse,
+    SpecVersionRead,
+)
+from app.schemas.experiments import CommandReceiptRead
+from app.services.command_receipts import CommandOutcome, CommandRequest
+from app.services.experiment_responses import check_response_visibility, edit_responses
+from app.services.experiments import visible_experiment
+from app.services.response_jobs import (
+    admit_recompute,
+    cancel_job,
+    check_recompute_visibility,
+    job_etag,
+    visible_job,
+)
+
+
+class ResponseRoute(DesignRoute):
+    """Bound response payloads and name the response batch members in diagnostics."""
+
+    error_code = "response_validation_failed"
+    union_members = frozenset({"ResponseUpsert", "RetireDesignItem"})
+
+
+router = APIRouter(route_class=ResponseRoute)
+JobState = str
+
+
+def _response_visibility(
+    experiment_id: UUID,
+    body: ResponseBatch,
+    actor: Principal = Depends(get_authorization_context),
+    db: Session = Depends(get_db),
+) -> None:
+    check_response_visibility(
+        db,
+        active_workspace(actor).id,
+        experiment_id,
+        body.model_dump(mode="json", exclude_unset=True),
+    )
+
+
+def _recompute_visibility(
+    experiment_id: UUID,
+    body: RecomputeRequest,
+    actor: Principal = Depends(get_authorization_context),
+    db: Session = Depends(get_db),
+) -> None:
+    check_recompute_visibility(
+        db, active_workspace(actor).id, experiment_id, body.model_dump(mode="json")
+    )
+
+
+def _job_visibility(
+    job_id: UUID,
+    actor: Principal = Depends(get_authorization_context),
+    db: Session = Depends(get_db),
+) -> None:
+    visible_job(db, active_workspace(actor).id, job_id)
+
+
+def _latest_versions(db: Session, response_ids: list[UUID]) -> dict:
+    latest = (
+        select(ExperimentResponseSpecVersion)
+        .where(ExperimentResponseSpecVersion.response_id.in_(response_ids))
+        .distinct(ExperimentResponseSpecVersion.response_id)
+        .order_by(
+            ExperimentResponseSpecVersion.response_id,
+            ExperimentResponseSpecVersion.version.desc(),
+        )
+    )
+    return {row.response_id: row for row in db.execute(latest).scalars()}
+
+
+def _response_read(row: ExperimentResponseDefinition, version) -> ResponseDefinitionRead:
+    decimal = lambda value: None if value is None else format(value, "f")  # noqa: E731
+    return ResponseDefinitionRead(
+        id=row.id,
+        label=row.label,
+        position=row.position,
+        objective=row.objective,
+        target_value=decimal(row.target_value),
+        range_low=decimal(row.range_low),
+        range_high=decimal(row.range_high),
+        is_primary=row.is_primary,
+        retired_at=row.retired_at,
+        active_spec=SpecVersionRead(
+            id=version.id,
+            version=version.version,
+            spec=version.spec,
+            spec_digest=version.spec_digest,
+            method=version.method,
+            metric_id=version.metric_id,
+            output_unit_id=version.output_unit_id,
+            output_dimensionless=version.output_dimensionless,
+            created_at=version.created_at,
+        ),
+    )
+
+
+@router.get(
+    "/experiments/{experiment_id}/responses",
+    response_model=ResponseListResponse,
+    operation_id="list_experiment_responses",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_responses(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    include_retired: bool = False,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Read a bounded snapshot of responses with their active immutable spec versions."""
+    workspace_id = _read_headers(db, actor, experiment_id, response)
+    query = db.query(ExperimentResponseDefinition).filter(
+        ExperimentResponseDefinition.workspace_id == workspace_id,
+        ExperimentResponseDefinition.experiment_id == experiment_id,
+    )
+    if not include_retired:
+        query = query.filter(ExperimentResponseDefinition.retired_at.is_(None))
+    total = query.count()
+    rows = (
+        query.order_by(ExperimentResponseDefinition.position, ExperimentResponseDefinition.id)
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    versions = _latest_versions(db, [row.id for row in rows])
+    return ResponseListResponse(
+        responses=[_response_read(row, versions[row.id]) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.put(
+    "/experiments/{experiment_id}/responses",
+    response_model=CommandReceiptRead,
+    operation_id="edit_experiment_responses",
+    dependencies=[Depends(_response_visibility), Depends(require_workspace_scientist)],
+)
+@limiter.limit(DATA_LIMIT)
+def put_responses(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    body: ResponseBatch,
+    key: str = Depends(require_idempotency_key),
+    if_match: str | None = Header(None, alias="If-Match"),
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+):
+    """Upsert or retire responses atomically; a changed spec creates an immutable version."""
+    values = body.model_dump(mode="json", exclude_unset=True)
+    return _command_response(
+        request,
+        response,
+        db,
+        actor,
+        CommandRequest(
+            operation="experiment.responses.write",
+            idempotency_key=key,
+            path={"experiment_id": str(experiment_id)},
+            body=values,
+            precondition=if_match,
+        ),
+        experiment_id,
+        handler=lambda context: edit_responses(db, context, experiment_id),
+        design_visibility=lambda: check_response_visibility(
+            db, active_workspace(actor).id, experiment_id, values
+        ),
+        capability="responses",
+    )
+
+
+def _job_receipt(response: Response, outcome: CommandOutcome) -> JobCommandReceiptRead:
+    receipt = outcome.receipt
+    response.status_code = receipt.status_code
+    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers["Command-Receipt-ID"] = str(receipt.id)
+    if outcome.replayed:
+        response.headers["Command-Replayed"] = "true"
+    revision = receipt.result_record_revision
+    revision = None if revision is None else str(revision)
+    if receipt.result_kind == "response_job":
+        result = JobCommandResultRead(
+            kind="response_job", id=receipt.result_id, control_revision=revision
+        )
+    else:
+        result = JobCommandResultRead(
+            kind="response_job_batch",
+            id=receipt.result_id,
+            record_revision=revision,
+            context_revision=str(receipt.result_context_revision),
+        )
+    return JobCommandReceiptRead(
+        receipt_id=receipt.id,
+        operation=receipt.operation,
+        idempotency_key=receipt.idempotency_key,
+        status_code=receipt.status_code,
+        committed_at=receipt.committed_at,
+        result=result,
+    )
+
+
+@router.post(
+    "/experiments/{experiment_id}/responses/recompute",
+    response_model=JobCommandReceiptRead,
+    operation_id="recompute_experiment_responses",
+    status_code=202,
+    dependencies=[Depends(_recompute_visibility), Depends(require_workspace_scientist)],
+)
+@limiter.limit(DATA_LIMIT)
+def post_recompute(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    body: RecomputeRequest,
+    key: str = Depends(require_idempotency_key),
+    if_match: str | None = Header(None, alias="If-Match"),
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+):
+    """Queue one job per selected run and active spec version, or refuse the whole request."""
+    values = body.model_dump(mode="json")
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation="experiment.responses.recompute",
+            idempotency_key=key,
+            path={"experiment_id": str(experiment_id)},
+            body=values,
+            precondition=if_match,
+        ),
+        handler=lambda context: admit_recompute(db, context, experiment_id),
+        check_visibility=lambda: check_recompute_visibility(
+            db, active_workspace(actor).id, experiment_id, values
+        ),
+        minimum_role="scientist",
+        capability="responses",
+    )
+    return _job_receipt(response, outcome)
+
+
+def _job_read(job: ResponseJob) -> ResponseJobRead:
+    return ResponseJobRead(
+        id=job.id,
+        experiment_id=job.experiment_id,
+        batch_id=job.batch_id,
+        run_id=job.run_id,
+        response_id=job.response_id,
+        spec_version_id=job.spec_version_id,
+        state=job.state,
+        failure_code=job.failure_code,
+        attempt_count=job.attempt_count,
+        control_revision=str(job.control_revision),
+        etag=job_etag(job),
+        cancel_requested_at=job.cancel_requested_at,
+        created_at=job.created_at,
+        finished_at=job.finished_at,
+        result=(
+            ResponseJobResultRead(
+                analysis_run_id=job.analysis_run_id, analysis_result_id=job.analysis_result_id
+            )
+            if job.analysis_run_id is not None
+            else None
+        ),
+    )
+
+
+@router.get(
+    "/experiments/{experiment_id}/response-jobs",
+    response_model=ResponseJobListResponse,
+    operation_id="list_experiment_response_jobs",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_response_jobs(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    batch_id: UUID | None = None,
+    state: JobState | None = Query(
+        None, pattern="^(queued|running|succeeded|failed|cancelled)$"
+    ),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Rediscover durable job state for a study, newest first, with a complete total."""
+    workspace_id = active_workspace(actor).id
+    visible_experiment(db, workspace_id, experiment_id)
+    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    query = select(ResponseJob).where(
+        ResponseJob.workspace_id == workspace_id, ResponseJob.experiment_id == experiment_id
+    )
+    if batch_id is not None:
+        query = query.where(ResponseJob.batch_id == batch_id)
+    if state is not None:
+        query = query.where(ResponseJob.state == state)
+    total = db.execute(select(func.count()).select_from(query.subquery())).scalar_one()
+    rows = db.execute(
+        query.order_by(ResponseJob.created_at.desc(), ResponseJob.id.desc())
+        .offset(offset)
+        .limit(limit)
+    ).scalars()
+    return ResponseJobListResponse(
+        jobs=[_job_read(job) for job in rows], total=total, limit=limit, offset=offset
+    )
+
+
+@router.get(
+    "/response-jobs/{job_id}",
+    response_model=ResponseJobRead,
+    operation_id="get_response_job",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_response_job(
+    request: Request,
+    response: Response,
+    job_id: UUID,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Read one job's safe durable state and its control ETag."""
+    job = visible_job(db, active_workspace(actor).id, job_id)
+    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers["ETag"] = job_etag(job)
+    return _job_read(job)
+
+
+@router.post(
+    "/response-jobs/{job_id}/cancel",
+    response_model=JobCommandReceiptRead,
+    operation_id="cancel_response_job",
+    dependencies=[Depends(_job_visibility), Depends(require_workspace_scientist)],
+)
+@limiter.limit(DATA_LIMIT)
+def post_cancel(
+    request: Request,
+    response: Response,
+    job_id: UUID,
+    key: str = Depends(require_idempotency_key),
+    if_match: str | None = Header(None, alias="If-Match"),
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+):
+    """Cancel a job at its expected control revision; a terminal job is a successful no-op."""
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation="response_job.cancel",
+            idempotency_key=key,
+            path={"job_id": str(job_id)},
+            body={},
+            precondition=if_match,
+        ),
+        handler=lambda context: cancel_job(db, context, job_id),
+        check_visibility=lambda: visible_job(db, active_workspace(actor).id, job_id),
+        minimum_role="scientist",
+        capability=None,
+    )
+    return _job_receipt(response, outcome)
