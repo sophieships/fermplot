@@ -1,0 +1,160 @@
+"""Reviewable documents for measuring the retained volume and applying one allowance.
+
+A measurement is what the operator command observed; a plan is what the operator reviewed
+and chose, pinned to that measurement's digest and to the exact accounting state it saw.
+Every byte value is an exact integer and unknown fields fail, so a rounded display value or
+an extra key cannot be applied by accident.
+"""
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.schemas.catalogue_readiness import Digest
+
+Bytes = Annotated[int, Field(ge=0)]
+PositiveBytes = Annotated[int, Field(gt=0)]
+Rationale = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class _Document(BaseModel):
+    """Base for operator documents: closed, strictly typed and immutable."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+
+class VolumeMeasurement(_Document):
+    """What ``statvfs`` and ``stat`` reported for the canonical retained root."""
+
+    platform: str
+    kernel: str
+    root: str
+    device: int
+    filesystem_bytes: Bytes
+    available_bytes: Bytes
+    measured_at: datetime
+    duration_ms: Bytes
+
+
+class DatabaseIdentity(_Document):
+    """The database the measurement read, without credentials or host routing."""
+
+    database: str
+    server_version_num: int
+    size_bytes: Bytes
+    schema_revision: str
+
+
+class CapacityRecord(_Document):
+    """The singleton ``retained_storage_capacity`` row as observed or expected."""
+
+    volume_device: int
+    minimum_free_bytes: Bytes
+    reserved_bytes: Bytes
+    measurement_digest: Digest
+
+
+class BudgetRecord(_Document):
+    """One workspace's ``scientific_storage_budgets`` row as observed or expected."""
+
+    retained_limit_bytes: PositiveBytes
+    accounted_bytes: Bytes
+    reserved_bytes: Bytes
+    measurement_digest: Digest
+
+
+class OtherBudget(_Document):
+    """Another workspace's allowance, reported so the operator can review allocation."""
+
+    workspace_id: UUID
+    retained_limit_bytes: PositiveBytes
+    accounted_bytes: Bytes
+    reserved_bytes: Bytes
+
+
+class ReservationTotals(_Document):
+    """Reservation ledger sums; active remaining bytes are the outstanding charge."""
+
+    active_count: Bytes
+    active_remaining_bytes: Bytes
+    upload_active_remaining_bytes: Bytes
+    scalar_active_remaining_bytes: Bytes
+    published_count: Bytes
+    abandoned_count: Bytes
+
+
+class LedgerTotals(_Document):
+    """Immutable evidence counts; blobs are counted once whatever pins them."""
+
+    blob_count: Bytes
+    blob_bytes: Bytes
+    manifest_count: Bytes
+    chunk_count: Bytes
+    source_pin_count: Bytes
+    upload_count: Bytes
+    upload_bytes: Bytes
+
+
+class RetainedStorageMeasurement(_Document):
+    """One read-only observation of volume, database and accounting state."""
+
+    schema_version: Literal[1]
+    workspace_id: UUID
+    volume: VolumeMeasurement
+    database: DatabaseIdentity
+    capacity: CapacityRecord | None
+    budget: BudgetRecord | None
+    volume_reservations: ReservationTotals
+    workspace_reservations: ReservationTotals
+    volume_ledger: LedgerTotals
+    workspace_ledger: LedgerTotals
+    other_budgets: tuple[OtherBudget, ...]
+    unledgered_chunk_bytes: Bytes
+
+
+class RetainedStoragePlan(_Document):
+    """The operator's reviewed floor and allowance, pinned to the state they reviewed.
+
+    ``expected_*`` fields restate the accounting the operator saw; apply refuses when the
+    live state differs. A missing capacity or budget row is expected as ``None`` and the
+    corresponding sums must then prove zero.
+    """
+
+    schema_version: Literal[1]
+    database: str
+    workspace_id: UUID
+    root: str
+    device: int
+    measurement_digest: Digest
+    expected_capacity: CapacityRecord | None
+    expected_budget: BudgetRecord | None
+    expected_volume_remaining_bytes: Bytes
+    expected_workspace_blob_bytes: Bytes
+    expected_workspace_scalar_remaining_bytes: Bytes
+    minimum_free_bytes: Bytes
+    retained_limit_bytes: PositiveBytes
+    rationale: Rationale
+
+
+class PlanArithmetic(_Document):
+    """The headroom arithmetic a plan was checked against, in exact bytes."""
+
+    available_bytes: Bytes
+    total_remaining_reserve_bytes: Bytes
+    volume_available_for_new_reservations: int
+    workspace_committed_bytes: Bytes
+    additional_allowance_bytes: Bytes
+
+
+class RetainedStorageApplyResult(_Document):
+    """What one apply left in the database."""
+
+    schema_version: Literal[1]
+    applied: bool
+    workspace_id: UUID
+    plan_digest: Digest
+    capacity: CapacityRecord
+    budget: BudgetRecord
+    arithmetic: PlanArithmetic

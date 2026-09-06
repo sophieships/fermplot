@@ -50,6 +50,8 @@ help:
 	@echo "  make db-compile-statements Print the four baseline query shapes as placeholder SQL"
 	@echo "                             COMPILE_ARGS='--shape dense-run --script explain' emits a psql script"
 	@echo "  make db-backup             Back up DATABASE_URL without changing it"
+	@echo "  make retained-storage      Measure the retained volume or apply one reviewed allowance"
+	@echo "                             STORAGE_ARGS='--workspace UUID --output /private/new-dir'"
 	@echo "Release targets:"
 	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
 	@echo "                             Needs .env.publish for the frontend's NEXT_PUBLIC_* values:"
@@ -393,7 +395,7 @@ publish-images:
 		fi; \
 	fi
 
-.PHONY: canonical-unit-rollout pilot-catalogue scientific-readiness
+.PHONY: canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage
 canonical-unit-rollout: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.adopt_canonical_units $(ROLLOUT_ARGS)
 
@@ -402,3 +404,6 @@ pilot-catalogue: backend-env
 
 scientific-readiness: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.scientific_readiness $(READINESS_ARGS)
+
+retained-storage: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_storage $(STORAGE_ARGS)

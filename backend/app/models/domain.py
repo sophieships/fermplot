@@ -78,6 +78,7 @@ class TargetType(StrEnum):
     PILOT_CATALOGUE_PLAN = "pilot_catalogue_plan"
     PROCESS_PHASE = "process_phase"
     RESPONSE_JOB = "response_job"
+    RETAINED_STORAGE = "retained_storage"
     RUN = "run"
     RUN_EVENT = "run_event"
     SAMPLE = "sample"

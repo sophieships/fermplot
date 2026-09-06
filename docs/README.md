@@ -46,6 +46,7 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 - `scientific-readiness.md` — historical inventory, reviewed containment/admission and queued repair.
 - `response-runtime.md` — the Linux response supervisor/watchdog service, recovery and the
   containment lane.
+- `retained-storage.md` — measured retained-volume capacity and reviewed workspace allowances.
 
 - `deploy-production.md` — `beta.fermplot.com`: topology, host prep, image publishing,
   first and routine deploys, TLS, rollback, backups, cost checklist, corpus load.
