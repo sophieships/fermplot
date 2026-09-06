@@ -784,12 +784,12 @@ class TestRunEndpointsWithMocks:
     def _mock_retained_selector(self, monkeypatch: pytest.MonkeyPatch):
         """Make endpoint unit tests consume bounded seam results, not SQLAlchemy internals."""
         self._retained_source_rows = []
-        monkeypatch.setattr("app.api.endpoints.runs._comparison_events", lambda db, run_ids: {})
+        monkeypatch.setattr("app.api.endpoints.runs.read_cohort_events", lambda db, run_ids: {})
+        for module in ("app.api.endpoints.runs", "app.services.series_queries"):
+            monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
+            monkeypatch.setattr(f"{module}.read_catalog_epoch", lambda db: 0)
         monkeypatch.setattr(
-            "app.api.endpoints.runs.scientific_catalog_fingerprint", lambda db: "a" * 64
-        )
-        monkeypatch.setattr(
-            "app.api.endpoints.runs._scientific_companions",
+            "app.api.endpoints.runs.read_run_companions",
             lambda db, run_id, **kwargs: {
                 "samples": [],
                 "assay_results": [],
@@ -921,7 +921,7 @@ class TestRunEndpointsWithMocks:
             )
 
         monkeypatch.setattr(
-            "app.api.endpoints.runs.select_retained_measurements",
+            "app.services.series_queries.select_retained_measurements",
             select_for_test,
         )
 
@@ -1563,7 +1563,7 @@ class TestRunEndpointsWithMocks:
         run_query.filter.return_value.first.return_value = mock_run
         mock_db.query.return_value = run_query
         selector = MagicMock()
-        monkeypatch.setattr("app.api.endpoints.runs.select_retained_measurements", selector)
+        monkeypatch.setattr("app.services.series_queries.select_retained_measurements", selector)
 
         with pytest.raises(HTTPException) as exc:
             get_run_data(
@@ -1617,7 +1617,7 @@ class TestRunEndpointsWithMocks:
             raise RuntimeError("retained selector failed")
 
         monkeypatch.setattr(
-            "app.api.endpoints.runs.select_retained_measurements",
+            "app.services.series_queries.select_retained_measurements",
             fail_selector,
         )
         mock_db = MagicMock()

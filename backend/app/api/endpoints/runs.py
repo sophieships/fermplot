@@ -21,7 +21,6 @@ from sqlalchemy import (
     case,
     cast,
     func,
-    false,
     literal,
     null,
     not_,
@@ -34,8 +33,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, aggregate_order_by
 from sqlalchemy.orm import Session
 
-from app.api.endpoints.samples import _assay_result_query, _assay_result_read, _sample_read
 from app.services.scientific_catalog import (
+    read_catalog_epoch,
     scientific_catalog_fingerprint,
     scientific_metric_definitions,
 )
@@ -66,10 +65,6 @@ from app.db.database import (
     ScientificReadUnavailable,
 )
 from app.models.domain import (
-    Acquisition,
-    AssayResult,
-    Unit,
-    Sample,
     AuditAction,
     DataSource,
     IngestionJob,
@@ -84,12 +79,8 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.series import (
     SERIES_REPRESENTATION,
-    AcquisitionRead,
-    SeriesDescriptor,
     SeriesRepresentation,
-    SeriesView,
 )
-from app.services.scientific_eligibility import assay_ineligibility_reason
 from app.schemas.runs import (
     ARCHIVED_RUN_STATUS,
     MAX_SEED,
@@ -99,8 +90,8 @@ from app.schemas.runs import (
     SPARKLINE_MAX_POINTS,
     RunComparisonAlignment,
     RunComparisonMetric,
-    RunComparisonMissingReason,
     RunComparisonMissingSeries,
+    RunComparisonPoint,
     RunComparisonRequest,
     RunComparisonResponse,
     RunComparisonSeries,
@@ -118,7 +109,6 @@ from app.schemas.runs import (
     RunFacetField,
     RunFacets,
     RunFacetsResponse,
-    RunEventSummary,
     RunListResponse,
     RunSortField,
     RunSortOrder,
@@ -135,27 +125,31 @@ from app.schemas.runs import (
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseMutationResponse,
-    ProcessPhaseRead,
     ProcessPhaseUpdate,
 )
 from app.services.audit_snapshots import (
     AnalysisWarningCode,
-    JsonValue,
-    analysis_warning_snapshot,
 )
 from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
-from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.retained_measurements import (
-    RetainedMeasurementRow,
     retained_cte,
     measurement_series_statement,
     SERIES_COLUMNS,
     ORIGIN_COLUMNS,
-    select_retained_measurements,
+)
+from app.services.series_queries import (
+    SeriesScope,
+    SeriesSelection,
+    no_curated_measurement_diagnostics,
+    prepare_series,
+    process_phase_read,
+    read_cohort_events,
+    read_run_companions,
+    resolve_series_scope,
+    run_event_summary,
 )
 from app.services.run_data_revisions import (
-    RunDataRevision,
     bump_run_data_revisions,
     parse_data_revision_wire,
 )
@@ -707,27 +701,6 @@ def _facet_value(field: str, value: str) -> str | float | int:
     return value
 
 
-def _comparison_warning(
-    code: AnalysisWarningCode,
-    message: str,
-    **detail: JsonValue,
-) -> RunComparisonWarning:
-    warning = analysis_warning_snapshot(code=code, message=message, detail=detail)
-    return RunComparisonWarning(**warning)
-
-
-def _aligned_time_hours(
-    row: RetainedMeasurementRow,
-    anchor_ts: datetime | None,
-) -> float:
-    """Return one point's hours from the anchor, or its persisted run-relative hours."""
-    if anchor_ts is None:
-        return row.time_hours
-    # No None guard: an anchored series holding a point without ts_utc is excluded before
-    # it reaches here, and a fallback to run-relative hours would mix two frames (#638).
-    return (row.ts_utc - anchor_ts).total_seconds() / 3600
-
-
 def _canonical_job_step_details(
     db: Session,
     actor: Principal,
@@ -818,78 +791,6 @@ def _run_data_warnings(db: Session, actor: Principal, run_id: str) -> list[RunDa
     """Collect every run-level warning about the curated rows behind a data response."""
     job_details = _canonical_job_step_details(db, actor, run_id)
     return _duplicate_time_warnings(job_details) + _unresolved_unit_warnings(job_details)
-
-
-def _no_curated_measurement_warnings(
-    db: Session,
-    actor: Principal,
-    *,
-    run_ids: list[str],
-    runs_with_points: set[str],
-) -> list[RunComparisonWarning]:
-    """Warn for every compared run that holds no curated measurements at all.
-
-    Counts curated rows, not the filtered result, so "never ingested" and "filters
-    dropped every point" stay distinguishable.
-    """
-    candidates = [run_id for run_id in run_ids if run_id not in runs_with_points]
-    if not candidates:
-        return []
-
-    curated_counts = {
-        str(run_id): count
-        for run_id, count in scope_workspace_query(
-            db.query(Measurement.run_id, func.count(Measurement.id)),
-            Measurement.workspace_id,
-            actor,
-        )
-        .filter(Measurement.run_id.in_(candidates))
-        .group_by(Measurement.run_id)
-        .all()
-    }
-    empty_run_ids = [run_id for run_id in candidates if curated_counts.get(run_id, 0) == 0]
-    if not empty_run_ids:
-        return []
-
-    unresolved_by_run = {
-        str(run_id): count
-        for run_id, count in db.query(DataSource.run_id, func.count(MetricMapping.id))
-        .join(MetricMapping, MetricMapping.data_source_id == DataSource.id)
-        .filter(
-            DataSource.run_id.in_(empty_run_ids),
-            MetricMapping.measurement_type_id.is_(None),
-        )
-        .group_by(DataSource.run_id)
-        .all()
-    }
-
-    return [
-        _comparison_warning(
-            AnalysisWarningCode.NO_CURATED_MEASUREMENTS,
-            f"Run '{run_id}' has no curated measurements; its upload produced no mapped columns.",
-            run_id=run_id,
-            unresolved_mapping_count=unresolved_by_run.get(run_id, 0),
-        )
-        for run_id in empty_run_ids
-    ]
-
-
-def _process_phase_read(phase: ProcessPhase) -> ProcessPhaseRead:
-    return ProcessPhaseRead(
-        id=phase.id,
-        run_id=phase.run_id,
-        phase_type=phase.phase_type,
-        start_event_id=phase.start_event_id,
-        end_event_id=phase.end_event_id,
-        start_ts_utc=phase.start_ts_utc,
-        end_ts_utc=phase.end_ts_utc,
-        start_time_hours=phase.start_time_hours,
-        end_time_hours=phase.end_time_hours,
-        description=phase.description,
-        metadata=phase.phase_metadata,
-        created_at=phase.created_at,
-        updated_at=phase.updated_at,
-    )
 
 
 def _phase_audit_payload(phase: ProcessPhase) -> dict:
@@ -1568,30 +1469,17 @@ def compare_runs(
 ):
     """Compare persisted sparse time-series measurements across runs."""
     with performance_phase("db_fetch") as phase:
-        runs = (
-            scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-            .filter(Run.id.in_(comparison.run_ids))
-            .all()
+        scope = resolve_series_scope(
+            db,
+            actor,
+            comparison.run_ids,
+            missing_code="comparison_runs_not_found",
+            legacy_detail=True,
         )
-        phase.annotate(run_count=len(runs))
-    runs_by_id = {str(run.id): run for run in runs}
-    missing_run_ids = [run_id for run_id in comparison.run_ids if run_id not in runs_by_id]
-    if missing_run_ids:
-        if not workspace_enforcement_enabled():
-            raise HTTPException(
-                status_code=404,
-                detail={"message": "Run not found", "run_ids": missing_run_ids},
-            )
-        raise HTTPException(
-            status_code=404,
-            detail={"code": "comparison_runs_not_found"},
-        )
-
-    catalog_fingerprint = scientific_catalog_fingerprint(db)
-    input_revisions = [
-        RunDataRevision(run_id=run_id, data_revision=runs_by_id[run_id].data_revision)
-        for run_id in comparison.run_ids
-    ]
+        phase.annotate(run_count=len(scope.runs))
+    runs_by_id = scope.runs_by_id
+    catalog_fingerprint = scope.catalog_fingerprint
+    input_revisions = list(scope.input_revisions)
     if (
         comparison.expected_revisions is not None
         and any(
@@ -1622,420 +1510,36 @@ def compare_runs(
     }
     encoded_identity = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
     fingerprint = hashlib.sha256(encoded_identity).hexdigest()
+
+    with performance_phase("db_fetch") as phase:
+        prepared = prepare_series(
+            db,
+            actor,
+            scope,
+            SeriesSelection(
+                run_ids=tuple(comparison.run_ids),
+                qualities=tuple(
+                    normalize_quality_filter(comparison.quality, default=DEFAULT_QUALITY_FILTER)
+                ),
+                point_budget=comparison.max_points_per_series,
+                metric_codes=tuple(comparison.metrics) if comparison.metrics else None,
+                alignment=comparison.alignment,
+                event_anchor=comparison.event_anchor,
+                phase_filter=comparison.phase_filter,
+                requested_unit=comparison.requested_unit,
+            ),
+        )
+        phase.annotate(measurement_row_count=prepared.hydrated_measurement_count)
+
+    transformation = performance_phase("python_transform")
     metric_categories = {
         item["code"]: item["measurement_category"] for item in scientific_metric_definitions(db)
     }
-
-    warnings: list[RunComparisonWarning] = []
-    anchor_by_run: dict[str, datetime] = {}
-    anchor_id_by_run: dict[str, UUID] = {}
-    if comparison.event_anchor:
-        with performance_phase("db_fetch") as phase:
-            anchors = resolve_event_anchor_alignment_inputs(
-                db,
-                comparison.run_ids,
-                comparison.event_anchor,
-            )
-            phase.annotate(anchor_count=len(anchors))
-        for anchor in anchors:
-            if anchor.status == "found" and anchor.event_ts_utc is not None:
-                anchor_by_run[anchor.run_id] = anchor.event_ts_utc
-                anchor_id_by_run[anchor.run_id] = UUID(str(anchor.event_id))
-                continue
-            warnings.append(
-                _comparison_warning(
-                    AnalysisWarningCode.MISSING_ANCHOR,
-                    f"Run '{anchor.run_id}' is missing event anchor '{anchor.event_type}'.",
-                    run_id=anchor.run_id,
-                    event_anchor=anchor.event_type,
-                    status=anchor.status,
-                    event_id=anchor.event_id,
-                )
-            )
-
-    phases_by_run: dict[str, list[ProcessPhase]] = {}
-    if comparison.phase_filter:
-        with performance_phase("db_fetch") as phase:
-            phases = (
-                db.query(ProcessPhase)
-                .filter(
-                    ProcessPhase.run_id.in_(comparison.run_ids),
-                    ProcessPhase.phase_type == comparison.phase_filter,
-                )
-                .all()
-            )
-            phase.annotate(phase_count=len(phases))
-        for phase in phases:
-            phases_by_run.setdefault(str(phase.run_id), []).append(phase)
-        for run_id in comparison.run_ids:
-            if run_id not in phases_by_run:
-                warnings.append(
-                    _comparison_warning(
-                        AnalysisWarningCode.MISSING_PHASE,
-                        f"Run '{run_id}' has no phase '{comparison.phase_filter}'.",
-                        run_id=run_id,
-                        phase_filter=comparison.phase_filter,
-                    )
-                )
-
-    allowed_qualities = normalize_quality_filter(
-        comparison.quality,
-        default=DEFAULT_QUALITY_FILTER,
-    )
-
-    with performance_phase("db_fetch") as phase:
-        selection = select_retained_measurements(
-            db,
-            actor,
-            catalog_fingerprint=catalog_fingerprint,
-            run_ids=comparison.run_ids,
-            max_points=comparison.max_points_per_series,
-            metric_codes=comparison.metrics,
-            qualities=allowed_qualities,
-            phase_type=comparison.phase_filter,
-        )
-        phase.annotate(measurement_row_count=selection.hydrated_measurement_count)
-
-    transformation = performance_phase("python_transform")
-    grouped_rows: dict[tuple, list] = {}
-    metric_display_names: dict[str, str] = {}
-    metric_units: dict[str, set[str]] = {}
-    metric_run_ids: dict[str, set[str]] = {}
-    run_index = {run_id: index for index, run_id in enumerate(comparison.run_ids)}
-    metadata_incomplete_counts = selection.metadata_incomplete_counts
-    legacy_metric_identity_counts: dict[tuple[str, str], int] = {}
-    missing_time_counts: dict[tuple[str, str], int] = {}
-    non_numeric_counts: dict[tuple[str, str], int] = {}
-    metric_methods: dict[str, set[str]] = {}
-    metric_bases: dict[str, set[str]] = {}
-
-    for metadata in selection.series_metadata:
-        key = (metadata.run_id, metadata.variable_name)
-        if metadata.legacy_identity_count:
-            legacy_metric_identity_counts[key] = (
-                legacy_metric_identity_counts.get(key, 0) + metadata.legacy_identity_count
-            )
-        if metadata.missing_time_count:
-            missing_time_counts[key] = missing_time_counts.get(key, 0) + metadata.missing_time_count
-        if metadata.non_numeric_count:
-            non_numeric_counts[key] = non_numeric_counts.get(key, 0) + metadata.non_numeric_count
-        if metadata.plottable_count:
-            metric_run_ids.setdefault(metadata.variable_name, set()).add(metadata.run_id)
-            if metadata.unit is not None:
-                metric_units.setdefault(metadata.variable_name, set()).add(metadata.unit)
-            if metadata.method is not None:
-                metric_methods.setdefault(metadata.variable_name, set()).add(metadata.method)
-            if metadata.basis is not None:
-                metric_bases.setdefault(metadata.variable_name, set()).add(metadata.basis)
-
-    for row in selection.rows:
-        variable_name = row.variable_name
-        grouped_rows.setdefault(row.key, []).append(row)
-        metric_display_names.setdefault(variable_name, row.variable_display_name or variable_name)
-
-    for run_id, count in sorted(
-        metadata_incomplete_counts.items(),
-        key=lambda item: run_index.get(item[0], len(run_index)),
-    ):
-        logger.warning(
-            "Skipping comparison measurement rows with incomplete metadata",
-            extra={"run_id": run_id, "row_count": count},
-        )
-        warnings.append(
-            _comparison_warning(
-                AnalysisWarningCode.METADATA_INCOMPLETE,
-                f"Skipped {count} measurement row(s) without variable metadata.",
-                run_id=run_id,
-            )
-        )
-
-    for (run_id, variable_name), count in sorted(
-        legacy_metric_identity_counts.items(),
-        key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
-    ):
-        logger.warning(
-            "Withholding comparison measurements without a joined metric identity",
-            extra={
-                "run_id": run_id,
-                "variable_name": variable_name,
-                "row_count": count,
-            },
-        )
-        warnings.append(
-            _comparison_warning(
-                AnalysisWarningCode.LEGACY_METRIC_IDENTITY,
-                f"Withheld {count} measurement row(s) "
-                f"for '{variable_name}' because MeasurementType could not be joined.",
-                run_id=run_id,
-                variable_name=variable_name,
-            )
-        )
-
-    for (run_id, variable_name), count in sorted(
-        missing_time_counts.items(),
-        key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
-    ):
-        logger.warning(
-            "Skipping comparison measurement rows with missing relative time",
-            extra={
-                "run_id": run_id,
-                "variable_name": variable_name,
-                "row_count": count,
-            },
-        )
-        warnings.append(
-            _comparison_warning(
-                AnalysisWarningCode.MISSING_RELATIVE_TIME,
-                f"Skipped {count} measurement row(s) for '{variable_name}' without time_hours.",
-                run_id=run_id,
-                variable_name=variable_name,
-            )
-        )
-
-    for (run_id, variable_name), count in sorted(
-        non_numeric_counts.items(),
-        key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
-    ):
-        logger.warning(
-            "Skipping comparison measurement rows with non-numeric values",
-            extra={
-                "run_id": run_id,
-                "variable_name": variable_name,
-                "row_count": count,
-            },
-        )
-        warnings.append(
-            _comparison_warning(
-                AnalysisWarningCode.NON_NUMERIC_SKIPPED,
-                f"Skipped {count} measurement row(s) for '{variable_name}' without numeric values.",
-                run_id=run_id,
-                variable_name=variable_name,
-            )
-        )
-
-    for variable_name in sorted(metric_display_names):
-        units = metric_units.get(variable_name, set())
-        if len(units) > 1:
-            warnings.append(
-                _comparison_warning(
-                    AnalysisWarningCode.UNIT_MISMATCH,
-                    f"Metric '{variable_name}' has multiple units; "
-                    "values are returned without conversion.",
-                    variable_name=variable_name,
-                    units=sorted(units),
-                )
-            )
-        if comparison.requested_unit and (not units or comparison.requested_unit not in units):
-            warnings.append(
-                _comparison_warning(
-                    AnalysisWarningCode.UNSAFE_CONVERSION,
-                    f"Metric '{variable_name}' was requested as "
-                    f"'{comparison.requested_unit}' but conversion is not automatic.",
-                    variable_name=variable_name,
-                    requested_unit=comparison.requested_unit,
-                    units=sorted(units),
-                )
-            )
-
-    for variable_name, methods in sorted(metric_methods.items()):
-        if len(methods) > 1:
-            warnings.append(
-                _comparison_warning(
-                    AnalysisWarningCode.METHOD_MISMATCH,
-                    f"Metric '{variable_name}' has multiple methods.",
-                    variable_name=variable_name,
-                    methods=sorted(methods),
-                )
-            )
-
-    for variable_name, bases in sorted(metric_bases.items()):
-        if len(bases) > 1:
-            warnings.append(
-                _comparison_warning(
-                    AnalysisWarningCode.BASIS_MISMATCH,
-                    f"Metric '{variable_name}' has multiple reporting bases.",
-                    variable_name=variable_name,
-                    bases=sorted(bases),
-                )
-            )
-
-    series: list[RunComparisonSeries] = []
-    excluded_series: dict[tuple, RunComparisonMissingReason] = {}
-    anchored = comparison.event_anchor is not None and comparison.alignment != "absolute"
-    views = {
-        run_id: SeriesView(
-            frame="absolute"
-            if comparison.alignment == "absolute"
-            else ("anchor_relative" if anchored and run_id in anchor_by_run else "run_relative"),
-            run_origin_ts_utc=run.origin_ts_utc,
-            run_origin_kind=run.origin_kind,
-            anchor_event_id=anchor_id_by_run.get(run_id)
-            if anchored and run_id in anchor_by_run
-            else None,
-            anchor_event_type=comparison.event_anchor
-            if anchored and run_id in anchor_by_run
-            else None,
-            anchor_ts_utc=anchor_by_run.get(run_id) if anchored else None,
-        )
-        for run_id, run in runs_by_id.items()
-    }
-    discovered = {}
-    for metadata in selection.series_metadata:
-        if metadata.acquisition is None or metadata.measurement_type_id is None:
-            continue
-        if metadata.key not in discovered or metadata.ineligibility_reason is None:
-            discovered[metadata.key] = metadata
-    for exclusion in selection.quality_exclusions:
-        identity = exclusion["identity"]
-        discovered[identity.key] = identity
-    for key, variable_rows in sorted(
-        grouped_rows.items(),
-        key=lambda item: (
-            run_index[item[0][0]],
-            item[1][0].variable_name,
-            tuple(str(value or "") for value in item[0][1:]),
-        ),
-    ):
-        run_id = variable_rows[0].run_id
-        variable_name = variable_rows[0].variable_name
-        first_row = variable_rows[0]
-        original_point_count = first_row.original_point_count
-        downsampled = original_point_count > len(variable_rows)
-        anchor_ts = anchor_by_run.get(run_id) if anchored else None
-        if anchored and anchor_ts is None:
-            excluded_series[key] = "missing_anchor"
-            continue
-        if (
-            anchor_ts is not None or comparison.alignment == "absolute"
-        ) and first_row.missing_absolute_count:
-            # Every anchored point comes from a persisted ts_utc. Deriving one here from a
-            # run origin would place exactly the rows the ingestion pipeline refused to
-            # place, against a relation nothing enforces (#638).
-            missing_count = first_row.missing_absolute_count
-            excluded_series[key] = "missing_absolute_timestamps"
-            warnings.append(
-                _comparison_warning(
-                    AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS,
-                    f"Series '{variable_name}' for run '{run_id}' is excluded from "
-                    f"'{comparison.event_anchor or comparison.alignment}' alignment: "
-                    f"{missing_count} point(s) "
-                    "have no ts_utc. Declaring a run origin persists one for the run's "
-                    "relative-frame rows.",
-                    run_id=run_id,
-                    variable_name=variable_name,
-                    event_anchor=comparison.event_anchor,
-                    missing_point_count=missing_count,
-                    acquisition_id=str(first_row.acquisition.id),
-                )
-            )
-            continue
-        point_records = [
-            {
-                "point": {
-                    "observation_origin": row.observation_origin,
-                    "time_hours": _aligned_time_hours(row, anchor_ts),
-                    "ts_utc": row.ts_utc,
-                    "value": row.value_numeric,
-                    "quality": row.quality,
-                },
-                "gap_after": row.gap_after,
-            }
-            for row in variable_rows
-        ]
-        point_records.sort(key=lambda record: record["point"]["time_hours"])
-        points = [record["point"] for record in point_records]
-
-        series.append(
-            RunComparisonSeries(
-                descriptor=first_row.descriptor(catalog_fingerprint, views[run_id]),
-                run_id=run_id,
-                variable_name=variable_name,
-                variable_display_name=first_row.variable_display_name or variable_name,
-                unit=first_row.unit,
-                points=points,
-                median_interval_hours=first_row.median_interval_hours,
-                gap_after=[record["gap_after"] for record in point_records],
-                point_count=len(variable_rows),
-                original_point_count=original_point_count,
-                downsampled=downsampled,
-                frame=(
-                    "absolute"
-                    if comparison.alignment == "absolute"
-                    else "anchor_relative"
-                    if anchor_ts is not None
-                    else "run_relative"
-                ),
-                anchor_event_type=comparison.event_anchor if anchor_ts is not None else None,
-            )
-        )
-
-        if downsampled:
-            warnings.append(
-                _comparison_warning(
-                    AnalysisWarningCode.SERIES_DOWNSAMPLED,
-                    f"Series '{variable_name}' for run '{run_id}' was "
-                    f"downsampled from {original_point_count} to "
-                    f"{len(variable_rows)} points.",
-                    run_id=run_id,
-                    variable_name=variable_name,
-                    point_count=len(variable_rows),
-                    original_point_count=original_point_count,
-                )
-            )
-
-    metric_names = comparison.metrics or sorted(
-        {
-            *metric_display_names,
-            *(metadata.variable_name for metadata in selection.series_metadata),
-        }
-    )
-    returned_keys = set(grouped_rows) - set(excluded_series)
-    missing_series = [
-        RunComparisonMissingSeries(
-            run_id=identity.run_id,
-            variable_name=identity.variable_name,
-            descriptor=identity.descriptor(catalog_fingerprint, views[identity.run_id]),
-            reason=excluded_series.get(
-                key,
-                "ineligible_observations"
-                if identity.ineligibility_reason
-                else "no_numeric_measurements",
-            ),
-        )
-        for key, identity in sorted(
-            discovered.items(), key=lambda item: tuple(str(value or "") for value in item[0])
-        )
-        if key not in returned_keys
-    ]
-    discovered_pairs = {
-        (identity.run_id, identity.variable_name) for identity in discovered.values()
-    }
-    ineligible_pairs = {
-        (str(item["run_id"]), item["variable_name"]) for item in selection.eligibility_exclusions
-    }
-    missing_series.extend(
-        RunComparisonMissingSeries(
-            run_id=run_id,
-            variable_name=variable_name,
-            reason="ineligible_observations"
-            if (run_id, variable_name) in ineligible_pairs
-            else "no_numeric_measurements",
-        )
-        for run_id in comparison.run_ids
-        for variable_name in metric_names
-        if (run_id, variable_name) not in discovered_pairs
-    )
-    missing_series.sort(
-        key=lambda item: (
-            run_index[item.run_id],
-            item.variable_name,
-            str(item.descriptor.acquisition.id) if item.descriptor else "",
-        )
-    )
+    warnings = [RunComparisonWarning(**vars(item)) for item in prepared.diagnostics]
     transformation.annotate(
-        input_row_count=selection.hydrated_measurement_count,
-        output_series_count=len(series),
-        output_point_count=sum(series_item.point_count for series_item in series),
+        input_row_count=prepared.hydrated_measurement_count,
+        output_series_count=len(prepared.series),
+        output_point_count=prepared.retained_point_count,
     )
     transformation.finish()
 
@@ -2054,11 +1558,12 @@ def compare_runs(
 
     with performance_phase("db_fetch"):
         warnings.extend(
-            _no_curated_measurement_warnings(
+            RunComparisonWarning(**vars(item))
+            for item in no_curated_measurement_diagnostics(
                 db,
                 actor,
                 run_ids=comparison.run_ids,
-                runs_with_points={key[0] for key in grouped_rows},
+                runs_with_points=set(prepared.runs_with_observations),
             )
         )
 
@@ -2066,49 +1571,71 @@ def compare_runs(
         response = RunComparisonResponse(
             series_representation=SERIES_REPRESENTATION,
             request=comparison,
-            events=_comparison_events(db, comparison.run_ids),
+            events=read_cohort_events(db, comparison.run_ids),
             fingerprint=fingerprint,
             catalog_fingerprint=catalog_fingerprint,
-            input_revisions=[
-                RunDataRevision(
-                    run_id=run.id,
-                    data_revision=run.data_revision,
-                )
-                for run in (runs_by_id[run_id] for run_id in comparison.run_ids)
-            ],
+            input_revisions=input_revisions,
             alignment=RunComparisonAlignment(
                 mode=comparison.alignment,
                 x_field=("ts_utc" if comparison.alignment == "absolute" else "time_hours"),
             ),
-            runs=[
-                _run_summary_from_model(run)
-                for run in (runs_by_id[run_id] for run_id in comparison.run_ids)
-            ],
+            runs=[_run_summary_from_model(run) for run in scope.runs],
             metrics=[
                 RunComparisonMetric(
-                    measurement_category=metric_categories.get(variable_name),
-                    variable_name=variable_name,
-                    variable_display_name=metric_display_names.get(
-                        variable_name,
-                        variable_name,
-                    ),
-                    units=sorted(metric_units.get(variable_name, set())),
-                    run_ids=sorted(
-                        metric_run_ids.get(variable_name, set()),
-                        key=lambda run_id: run_index.get(run_id, len(run_index)),
-                    ),
+                    measurement_category=metric_categories.get(metric.variable_name),
+                    variable_name=metric.variable_name,
+                    variable_display_name=metric.variable_display_name,
+                    units=list(metric.units),
+                    run_ids=list(metric.run_ids),
                 )
-                for variable_name in sorted(metric_display_names)
+                for metric in prepared.metrics
             ],
-            series=series,
-            missing_series=missing_series,
+            series=[
+                RunComparisonSeries(
+                    descriptor=item.descriptor,
+                    run_id=item.run_id,
+                    variable_name=item.variable_name,
+                    variable_display_name=item.variable_display_name,
+                    unit=item.unit,
+                    points=[
+                        RunComparisonPoint(
+                            observation_origin=origin,
+                            time_hours=time_hours,
+                            ts_utc=ts_utc,
+                            value=value,
+                            quality=quality,
+                        )
+                        for origin, time_hours, ts_utc, value, quality in zip(
+                            item.observation_origins,
+                            item.times,
+                            item.timestamps,
+                            item.values,
+                            item.qualities,
+                        )
+                    ],
+                    median_interval_hours=item.median_interval_hours,
+                    gap_after=list(item.gap_after),
+                    point_count=item.retained_point_count,
+                    original_point_count=item.original_point_count,
+                    downsampled=item.excluded_point_count > 0,
+                    frame=item.frame,
+                    anchor_event_type=item.anchor_event_type,
+                )
+                for item in prepared.series
+            ],
+            missing_series=[
+                RunComparisonMissingSeries(
+                    run_id=item.run_id,
+                    variable_name=item.variable_name,
+                    descriptor=item.descriptor,
+                    reason=item.reason,
+                )
+                for item in prepared.missing_series
+            ],
             warnings=warnings,
-            quality_filter=list(allowed_qualities),
-            quality_exclusions=[
-                _quality_exclusion_payload(item, catalog_fingerprint, views[str(item["run_id"])])
-                for item in selection.quality_exclusions
-            ],
-            eligibility_exclusions=list(selection.eligibility_exclusions),
+            quality_filter=list(prepared.selection.qualities),
+            quality_exclusions=list(prepared.quality_exclusions),
+            eligibility_exclusions=list(prepared.eligibility_exclusions),
         )
         phase.annotate(warning_count=len(response.warnings))
         return response
@@ -2278,217 +1805,6 @@ def archive_run(
     return None
 
 
-def _quality_exclusion_payload(exclusion: dict, catalog_fingerprint: str, view: SeriesView) -> dict:
-    return {
-        "descriptor": exclusion["identity"].descriptor(catalog_fingerprint, view),
-        "run_id": str(exclusion["run_id"]),
-        "variable_name": exclusion["variable_name"],
-        "unit": exclusion["unit"],
-        "quality": exclusion["quality"],
-        "count": exclusion["count"],
-    }
-
-
-def _comparison_events(db: Session, run_ids: list[str]) -> dict[str, list[RunEventSummary]]:
-    """Read cohort annotations in the same snapshot as comparison curves."""
-    result: dict[str, list[RunEventSummary]] = {run_id: [] for run_id in run_ids}
-    for row in (
-        db.query(RunEvent)
-        .filter(RunEvent.run_id.in_(run_ids))
-        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at, RunEvent.id)
-        .all()
-    ):
-        result[str(row.run_id)].append(
-            RunEventSummary(
-                id=str(row.id),
-                event_type=row.event_type,
-                event_ts_utc=row.event_ts_utc,
-                time_source=row.time_source,
-                description=row.description,
-                created_at=row.created_at,
-                created_by=row.created_by,
-            )
-        )
-    return result
-
-
-def _scientific_companions(
-    db: Session,
-    run_id: UUID,
-    *,
-    run: Run,
-    catalog_fingerprint: str,
-    metric_codes: list[str] | None,
-    qualities: Sequence[str],
-    start_hours: float | None,
-    end_hours: float | None,
-) -> dict:
-    """Read independent assay observations and chart annotations in the same snapshot."""
-    samples = db.query(Sample).filter(Sample.run_id == run_id)
-    reason = case(
-        (AssayResult.acquisition_id.is_(None), "acquisition_unresolved"),
-        else_=assay_ineligibility_reason(AssayResult, catalogue_fingerprint=catalog_fingerprint),
-    )
-    projection = or_(
-        AssayResult.measurement_id.isnot(None),
-        and_(
-            Acquisition.source_kind == "timeseries",
-            AssayResult.observation_origin["kind"].astext == "source_cell",
-        ),
-    )
-    assays = (
-        _assay_result_query(db)
-        .outerjoin(Acquisition, Acquisition.id == AssayResult.acquisition_id)
-        .join(Sample, Sample.id == AssayResult.sample_id)
-        .filter(AssayResult.run_id == run_id)
-    )
-    if metric_codes is not None:
-        assays = assays.filter(
-            MeasurementType.code.in_([code for code in metric_codes if "\x00" not in code])
-        )
-    if start_hours is not None:
-        assays = assays.filter(Sample.sample_time_hours >= start_hours)
-    if end_hours is not None:
-        assays = assays.filter(Sample.sample_time_hours <= end_hours)
-    projected_count = assays.filter(projection).count()
-    independent = assays.filter(~func.coalesce(projection, false()))
-    effective_unit = func.coalesce(AssayResult.canonical_unit_id, MeasurementType.default_unit_id)
-    method = func.coalesce(AssayResult.method, MeasurementType.method)
-    exclusion_columns = (
-        AssayResult.run_id,
-        AssayResult.acquisition_id,
-        AssayResult.measurement_type_id,
-        MeasurementType.code.label("variable_name"),
-        effective_unit.label("unit_id"),
-        reason.label("ineligibility_reason"),
-    )
-    eligibility_exclusions = [
-        dict(row._mapping)
-        for row in independent.with_entities(
-            *exclusion_columns,
-            func.count().label("count"),
-        )
-        .filter(reason.isnot(None))
-        .group_by(*exclusion_columns)
-        .all()
-    ]
-    quality_groups = (
-        independent.with_entities(
-            Acquisition,
-            MeasurementType,
-            effective_unit.label("unit_id"),
-            method.label("method"),
-            AssayResult.measurement_type_version,
-            AssayResult.quality,
-            func.count().label("count"),
-        )
-        .filter(reason.is_(None), AssayResult.quality.not_in(qualities))
-        .group_by(
-            Acquisition.id,
-            MeasurementType.id,
-            effective_unit,
-            method,
-            AssayResult.measurement_type_version,
-            AssayResult.quality,
-        )
-        .all()
-    )
-    admitted = independent.filter(reason.is_(None), AssayResult.quality.in_(qualities))
-    assay_total = admitted.count()
-    assay_rows = admitted.add_columns(Acquisition).order_by(AssayResult.id).limit(5000).all()
-    unit_ids = {row[1].default_unit_id for row in assay_rows}
-    unit_ids.update(row.unit_id for row in quality_groups)
-    unit_ids.update(row["unit_id"] for row in eligibility_exclusions)
-    units = (
-        dict(db.query(Unit.id, Unit.symbol).filter(Unit.id.in_(unit_ids - {None})).all())
-        if unit_ids - {None}
-        else {}
-    )
-    view = SeriesView(
-        frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
-    )
-
-    def descriptor(acquisition, metric, version, unit_id, effective_method):
-        return SeriesDescriptor(
-            acquisition=AcquisitionRead.model_validate(acquisition),
-            metric_id=metric.id,
-            metric_version=version,
-            unit_id=unit_id,
-            unit_symbol=units.get(unit_id),
-            method=effective_method,
-            basis=metric.basis,
-            catalog_fingerprint=catalog_fingerprint,
-            view=view,
-        )
-
-    assay_results = []
-    for result, metric, unit, canonical_unit, acquisition in assay_rows:
-        result_read = _assay_result_read(result, metric, unit, canonical_unit)
-        result_read.descriptor = descriptor(
-            acquisition,
-            metric,
-            result.measurement_type_version,
-            result.canonical_unit_id or metric.default_unit_id,
-            result.method or metric.method,
-        )
-        assay_results.append(result_read)
-    quality_exclusions = [
-        {
-            "descriptor": descriptor(acquisition, metric, version, unit_id, effective_method),
-            "run_id": str(run_id),
-            "variable_name": metric.code,
-            "unit": units.get(unit_id),
-            "quality": quality,
-            "count": count,
-        }
-        for (
-            acquisition,
-            metric,
-            unit_id,
-            effective_method,
-            version,
-            quality,
-            count,
-        ) in quality_groups
-    ]
-    for exclusion in eligibility_exclusions:
-        exclusion["unit"] = units.get(exclusion["unit_id"])
-    events = (
-        db.query(RunEvent)
-        .filter(RunEvent.run_id == run_id)
-        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at, RunEvent.id)
-        .all()
-    )
-    phases = (
-        db.query(ProcessPhase)
-        .filter(ProcessPhase.run_id == run_id)
-        .order_by(ProcessPhase.created_at, ProcessPhase.id)
-        .all()
-    )
-    return {
-        "samples": [_sample_read(row) for row in samples.order_by(Sample.id).limit(5000).all()],
-        "assay_results": assay_results,
-        "assay_projection_count": projected_count,
-        "assay_eligibility_exclusions": eligibility_exclusions,
-        "assay_quality_exclusions": quality_exclusions,
-        "sample_total": samples.count(),
-        "assay_result_total": assay_total,
-        "events": [
-            RunEventSummary(
-                id=str(row.id),
-                event_type=row.event_type,
-                event_ts_utc=row.event_ts_utc,
-                time_source=row.time_source,
-                description=row.description,
-                created_at=row.created_at,
-                created_by=row.created_by,
-            )
-            for row in events
-        ],
-        "phases": [_process_phase_read(row) for row in phases],
-    }
-
-
 @router.get(
     "/runs/{run_id}/data",
     response_model=RunDataResponse,
@@ -2595,81 +1911,44 @@ def get_run_data(
         )
 
     with performance_phase("db_fetch") as phase:
-        selection = select_retained_measurements(
+        prepared = prepare_series(
             db,
             actor,
-            catalog_fingerprint=catalog_fingerprint,
-            run_ids=[run_id],
-            max_points=max_points,
-            metric_codes=selected_metrics,
-            qualities=allowed_qualities,
-            start_hours=start_hours,
-            end_hours=end_hours,
+            SeriesScope(
+                runs=(run,),
+                catalog_fingerprint=catalog_fingerprint,
+                catalogue_epoch=read_catalog_epoch(db),
+            ),
+            SeriesSelection(
+                run_ids=(str(run.id),),
+                qualities=tuple(allowed_qualities),
+                point_budget=max_points,
+                metric_codes=tuple(selected_metrics) if selected_metrics is not None else None,
+                start_hours=start_hours,
+                end_hours=end_hours,
+            ),
         )
-        phase.annotate(row_count=selection.hydrated_measurement_count)
+        phase.annotate(row_count=prepared.hydrated_measurement_count)
         warnings = _run_data_warnings(db, actor, run_id)
 
     transformation = performance_phase("python_transform")
-    variables_dict: dict = {}
-    view = SeriesView(
-        frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
-    )
-
-    for metadata in selection.series_metadata:
-        if metadata.legacy_identity_count:
-            logger.warning(
-                "Using legacy metadata metric identity for run data measurement",
-                extra={
-                    "run_id": run_id,
-                    "row_count": metadata.legacy_identity_count,
-                    "variable_name": metadata.variable_name,
-                },
-            )
-
-    for row in selection.rows:
-        var_name = row.variable_name
-        key = row.key
-
-        if key not in variables_dict:
-            variables_dict[key] = {
-                "descriptor": row.descriptor(catalog_fingerprint, view),
-                "observation_origins": [],
-                "variable_name": var_name,
-                "variable_display_name": row.variable_display_name or var_name,
-                "unit": row.unit,
-                "times": [],
-                "values": [],
-                "qualities": [],
-                "median_interval_hours": row.median_interval_hours,
-                "gap_after": [],
-                "original_point_count": row.original_point_count,
-            }
-        variables_dict[key]["observation_origins"].append(row.observation_origin)
-        variables_dict[key]["times"].append(row.time_hours)
-        variables_dict[key]["values"].append(row.value_numeric)
-        variables_dict[key]["qualities"].append(row.quality)
-        variables_dict[key]["gap_after"].append(row.gap_after)
-
-    variables: list[RunDataVariable] = []
-    time_set: set[float] = set()
-    for v in variables_dict.values():
-        time_set.update(v["times"])
-        variables.append(
-            RunDataVariable(
-                descriptor=v["descriptor"],
-                observation_origins=v["observation_origins"],
-                variable_name=v["variable_name"],
-                variable_display_name=v["variable_display_name"],
-                unit=v["unit"],
-                times=v["times"],
-                values=v["values"],
-                qualities=v["qualities"],
-                median_interval_hours=v["median_interval_hours"],
-                gap_after=v["gap_after"],
-                original_point_count=v["original_point_count"],
-                downsampled=v["original_point_count"] > len(v["times"]),
-            )
+    variables = [
+        RunDataVariable(
+            descriptor=item.descriptor,
+            observation_origins=list(item.observation_origins),
+            variable_name=item.variable_name,
+            variable_display_name=item.variable_display_name,
+            unit=item.unit,
+            times=list(item.times),
+            values=list(item.values),
+            qualities=list(item.qualities),
+            median_interval_hours=item.median_interval_hours,
+            gap_after=list(item.gap_after),
+            original_point_count=item.original_point_count,
+            downsampled=item.excluded_point_count > 0,
         )
+        for item in prepared.series
+    ]
 
     units_by_metric: dict[str, set[str | None]] = {}
     for variable in variables:
@@ -2699,13 +1978,13 @@ def get_run_data(
         )
 
     # The union of per-variable grids, so it can exceed max_points by design.
-    unified_time = sorted(time_set)
+    unified_time = sorted({time_hours for item in prepared.series for time_hours in item.times})
 
     downsampled = any(variable.downsampled for variable in variables)
     transformation.annotate(
-        input_row_count=selection.hydrated_measurement_count,
+        input_row_count=prepared.hydrated_measurement_count,
         output_series_count=len(variables),
-        output_point_count=sum(len(variable.times) for variable in variables),
+        output_point_count=prepared.retained_point_count,
     )
     transformation.finish()
 
@@ -2714,7 +1993,7 @@ def get_run_data(
             series_representation=SERIES_REPRESENTATION,
             run_id=str(run.id),
             catalog_fingerprint=catalog_fingerprint,
-            **_scientific_companions(
+            **read_run_companions(
                 db,
                 run.id,
                 run=run,
@@ -2731,11 +2010,8 @@ def get_run_data(
             unified_time=unified_time,
             variables=variables,
             quality_filter=list(allowed_qualities),
-            quality_exclusions=[
-                _quality_exclusion_payload(item, catalog_fingerprint, view)
-                for item in selection.quality_exclusions
-            ],
-            eligibility_exclusions=list(selection.eligibility_exclusions),
+            quality_exclusions=list(prepared.quality_exclusions),
+            eligibility_exclusions=list(prepared.eligibility_exclusions),
             downsampled=downsampled,
             downsample_method="minmax" if downsampled else None,
             warnings=warnings,
@@ -2843,18 +2119,7 @@ def get_run_events(
 
     return RunEventsResponse(
         run_id=str(run.id),
-        events=[
-            RunEventSummary(
-                id=str(e.id),
-                event_type=e.event_type,
-                event_ts_utc=e.event_ts_utc,
-                time_source=e.time_source,
-                description=e.description,
-                created_at=e.created_at,
-                created_by=e.created_by,
-            )
-            for e in events
-        ],
+        events=[run_event_summary(event) for event in events],
         total=len(events),
     )
 
@@ -2952,7 +2217,7 @@ def list_run_phases(
     )
     return ProcessPhaseListResponse(
         run_id=str(run.id),
-        phases=[_process_phase_read(phase) for phase in phases],
+        phases=[process_phase_read(phase) for phase in phases],
         total=len(phases),
     )
 
@@ -3006,7 +2271,7 @@ def create_run_phase(
         run_ids=[run.id],
     )
     response = ProcessPhaseMutationResponse(
-        **_process_phase_read(db_phase).model_dump(by_alias=True),
+        **process_phase_read(db_phase).model_dump(by_alias=True),
         data_revision=revision.data_revision,
     )
     db.commit()
@@ -3076,7 +2341,7 @@ def update_run_phase(
         )
         data_revision = revision.data_revision
     response = ProcessPhaseMutationResponse(
-        **_process_phase_read(phase).model_dump(by_alias=True),
+        **process_phase_read(phase).model_dump(by_alias=True),
         data_revision=data_revision,
     )
     db.commit()

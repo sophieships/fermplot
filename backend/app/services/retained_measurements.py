@@ -204,10 +204,13 @@ def _domain_filters(
     start_hours: float | None,
     end_hours: float | None,
     phase_type: str | None,
+    acquisition_ids: Sequence[UUID] | None = None,
 ):
     filters = [Measurement.run_id.in_(run_ids)]
     if workspace_enforcement_enabled():
         filters.append(Measurement.workspace_id == active_workspace(actor).id)
+    if acquisition_ids is not None:
+        filters.append(Measurement.acquisition_id.in_(acquisition_ids))
     if qualities is not None:
         filters.append(Measurement.quality.in_(qualities))
     if metric_codes is not None:
@@ -740,6 +743,110 @@ def _read_series_identity(
     }
 
 
+@dataclass(frozen=True)
+class DiscoveredSeriesCounts:
+    """Native partitions and capped point bounds taken without transferring observations."""
+
+    discovered_series: int
+    eligible_observations: int
+    observation_ceiling: int
+    series_ceiling: int
+    retained_point_bound: int | None
+
+    @property
+    def observations_over_ceiling(self) -> bool:
+        """Report whether the capped count reached its ceiling instead of a total."""
+        return self.eligible_observations > self.observation_ceiling
+
+    @property
+    def series_over_ceiling(self) -> bool:
+        """Report whether more native series exist than the selection may return."""
+        return self.discovered_series > self.series_ceiling
+
+
+def count_discovered_series(
+    db: Session,
+    actor: Principal,
+    *,
+    run_ids: Sequence[str | UUID],
+    catalog_fingerprint: str,
+    observation_ceiling: int,
+    series_ceiling: int,
+    point_budget: int,
+    metric_codes: Sequence[str] | None = None,
+    acquisition_ids: Sequence[UUID] | None = None,
+    start_hours: float | None = None,
+    end_hours: float | None = None,
+    phase_type: str | None = None,
+) -> DiscoveredSeriesCounts:
+    """Count the discovered native series and bound the points they could retain.
+
+    Both counts stop one step past their ceiling, so a refusal never pays to enumerate
+    an unbounded selection: the grouped partitions are limited to one more than the
+    series ceiling, and the eligible observations to one more than theirs. Quality is
+    deliberately not applied, because a series the caller filtered out still occupies the
+    selection's series budget. ``retained_point_bound`` sums each series' own plottable
+    count capped at the point budget, which is the exact ceiling extraction can reach; it
+    is ``None`` once the series ceiling itself is exceeded, where the partial sum over the
+    limited groups would mean nothing.
+    """
+    if observation_ceiling < 1 or series_ceiling < 1 or point_budget < 1:
+        raise ValueError("Discovery ceilings and the point budget must be positive")
+    domain = measurement_series_statement(
+        _domain_filters(
+            db,
+            actor,
+            run_ids=run_ids,
+            metric_codes=metric_codes,
+            qualities=None,
+            start_hours=start_hours,
+            end_hours=end_hours,
+            phase_type=phase_type,
+            acquisition_ids=acquisition_ids,
+        ),
+        catalog_fingerprint=catalog_fingerprint,
+    ).subquery("discovery_domain")
+    plottable = and_(
+        domain.c.ineligibility_reason.is_(None),
+        domain.c.variable_name.isnot(None),
+        domain.c.time_hours.isnot(None),
+        domain.c.value_numeric.isnot(None),
+        domain.c.value_numeric != cast(literal("NaN"), Float),
+    )
+    partitions = (
+        select(
+            *_series_columns(domain),
+            func.count().filter(plottable).label("plottable_count"),
+        )
+        .where(domain.c.acquisition_id.isnot(None), domain.c.measurement_type_id.isnot(None))
+        .group_by(*_series_columns(domain))
+        .limit(series_ceiling + 1)
+        .subquery("discovered_series")
+    )
+    discovered, retained_bound = db.execute(
+        select(
+            func.count(),
+            func.coalesce(
+                func.sum(func.least(partitions.c.plottable_count, point_budget)), 0
+            ),
+        ).select_from(partitions)
+    ).one()
+    capped = (
+        select(literal(1))
+        .select_from(domain)
+        .where(plottable)
+        .limit(observation_ceiling + 1)
+        .subquery("capped_eligible_observations")
+    )
+    return DiscoveredSeriesCounts(
+        discovered_series=discovered,
+        eligible_observations=db.scalar(select(func.count()).select_from(capped)),
+        observation_ceiling=observation_ceiling,
+        series_ceiling=series_ceiling,
+        retained_point_bound=None if discovered > series_ceiling else int(retained_bound),
+    )
+
+
 def select_retained_measurements(
     db: Session,
     actor: Principal,
@@ -748,6 +855,7 @@ def select_retained_measurements(
     max_points: int,
     catalog_fingerprint: str,
     metric_codes: Sequence[str] | None = None,
+    acquisition_ids: Sequence[UUID] | None = None,
     qualities: Sequence[str] | None = None,
     start_hours: float | None = None,
     end_hours: float | None = None,
@@ -766,6 +874,7 @@ def select_retained_measurements(
         start_hours=start_hours,
         end_hours=end_hours,
         phase_type=phase_type,
+        acquisition_ids=acquisition_ids,
     )
     unfiltered = _domain_filters(
         db,
@@ -776,6 +885,7 @@ def select_retained_measurements(
         start_hours=start_hours,
         end_hours=end_hours,
         phase_type=phase_type,
+        acquisition_ids=acquisition_ids,
     )
     excluded = []
     eligibility_exclusions = []

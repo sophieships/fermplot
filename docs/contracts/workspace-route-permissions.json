@@ -59,6 +59,8 @@
   "GET /api/runs/{run_id}/data": "workspace_viewer",
   "GET /api/runs/{run_id}/export": "workspace_viewer",
   "POST /api/runs/compare": "workspace_viewer",
+  "POST /api/scientific-queries": "workspace_viewer",
+  "POST /api/scientific-queries/estimate": "workspace_viewer",
   "GET /api/data/{file_id}": "workspace_viewer",
   "GET /api/data/normalized": "workspace_viewer",
   "POST /api/upload": "workspace_technician",

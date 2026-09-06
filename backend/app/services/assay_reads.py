@@ -1,0 +1,93 @@
+"""Shared projections of stored samples and assay results into their read schemas."""
+
+from sqlalchemy.orm import Session, aliased
+
+from app.models.domain import AssayResult, MeasurementType, Sample, Unit
+from app.schemas.samples import AssayResultRead, CanonicalStatus, SampleRead
+
+
+def assay_result_query(db: Session):
+    """Read assay results with their metric, reported unit, and canonical unit."""
+    CanonicalUnit = aliased(Unit)
+    return (
+        db.query(AssayResult, MeasurementType, Unit, CanonicalUnit)
+        .join(MeasurementType, AssayResult.measurement_type_id == MeasurementType.id)
+        .outerjoin(Unit, AssayResult.unit_id == Unit.id)
+        .outerjoin(CanonicalUnit, AssayResult.canonical_unit_id == CanonicalUnit.id)
+    )
+
+
+def sample_read(sample: Sample) -> SampleRead:
+    """Project one stored sample, keeping its recorded time source and raw instant."""
+    return SampleRead(
+        id=sample.id,
+        run_id=sample.run_id,
+        data_source_id=sample.data_source_id,
+        sample_code=sample.sample_code,
+        sample_name=sample.sample_name,
+        sample_time_hours=sample.sample_time_hours,
+        sample_ts_utc=sample.sample_ts_utc,
+        sample_ts_raw=sample.sample_ts_raw,
+        timezone=sample.timezone,
+        time_source=sample.time_source,
+        source_type=sample.source_type,
+        run_event_id=sample.run_event_id,
+        phase_label=sample.phase_label,
+        metadata=sample.sample_metadata,
+        created_at=sample.created_at,
+        updated_at=sample.updated_at,
+    )
+
+
+def canonical_status(result: AssayResult, metric: MeasurementType) -> CanonicalStatus:
+    """Say why a result does or does not carry a canonical value.
+
+    An analyte with no ``default_unit_id`` defines no canonical unit and a result with no
+    numeric value has nothing to convert, so nothing was expected of either row; the
+    reader must not read those as a failed conversion.
+    """
+    if result.value_numeric is None:
+        return "no_value"
+    if result.canonical_value_numeric is not None:
+        return "converted"
+    return "no_canonical_unit" if metric.default_unit_id is None else "unconvertible"
+
+
+def assay_result_read(
+    result: AssayResult,
+    metric: MeasurementType,
+    unit: Unit | None,
+    canonical_unit: Unit | None,
+) -> AssayResultRead:
+    """Project one assay result beside its reported and canonical unit symbols."""
+    return AssayResultRead(
+        id=result.id,
+        sample_id=result.sample_id,
+        run_id=result.run_id,
+        data_source_id=result.data_source_id,
+        measurement_type_id=result.measurement_type_id,
+        metric_code=metric.code,
+        metric_display_name=metric.name,
+        measurement_type_version=result.measurement_type_version,
+        unit_id=result.unit_id,
+        unit_symbol=unit.symbol if unit else None,
+        canonical_unit_id=result.canonical_unit_id,
+        canonical_unit_symbol=canonical_unit.symbol if canonical_unit else None,
+        canonical_status=canonical_status(result, metric),
+        measurement_id=result.measurement_id,
+        acquisition_id=result.acquisition_id,
+        acquisition_source_segment_id=result.acquisition_source_segment_id,
+        observation_origin=result.observation_origin,
+        value_numeric=result.value_numeric,
+        canonical_value_numeric=result.canonical_value_numeric,
+        value_text=result.value_text,
+        value_json=result.value_json,
+        method=result.method,
+        preparation=result.preparation,
+        dilution_factor=result.dilution_factor,
+        quality=result.quality,
+        validation_flags=result.validation_flags,
+        metadata=result.result_metadata,
+        created_at=result.created_at,
+        updated_at=result.updated_at,
+    )

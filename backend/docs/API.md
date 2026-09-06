@@ -99,7 +99,7 @@ The per-route mapping is the `@limiter.limit` decorator on each handler under
 | Variable | Default | Applies to |
 | --- | --- | --- |
 | `RATE_LIMIT_UPLOAD` | `5/minute` | `POST /api/upload` |
-| `RATE_LIMIT_DATA` | `100/minute` | Ordinary authenticated reads across access requests, activity, analysis, assays, audit, curation, data, docs, experiments, ingestions, mappings, metrics, runs, samples, settings, units, upload limits and users; also `POST /api/runs/compare` |
+| `RATE_LIMIT_DATA` | `100/minute` | Ordinary authenticated reads across access requests, activity, analysis, assays, audit, curation, data, docs, experiments, ingestions, mappings, metrics, runs, samples, settings, units, upload limits and users; also `POST /api/runs/compare` and the typed scientific queries |
 | `RATE_LIMIT_WRITE` | `30/minute` | Access-request decisions; curation; ingestion retry/reprocess; mapping, metric, unit and settings writes; run, event and phase writes; sample and assay writes; user, invite and membership writes; `POST /api/docs/build` |
 | `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me`, invite and password-reset token previews; `POST /api/auth/logout`, `/refresh` |
 | `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/accept-invite`, `/password-reset` |
@@ -171,6 +171,10 @@ state changes.
 have relative time), `max_points_per_series`, `quality`, `event_anchor`, `phase_filter`,
 `requested_unit` and `compatibility_mode`. It does not interpolate, convert units or
 synthesise missing points.
+
+Both comparison and run data are adapters over one detached series preparation service
+(`docs/contracts/scientific-queries.md`); their request and response shapes, cache
+protocol and conflict codes are unchanged.
 
 `GET /api/runs/{run_id}/export` streams a ZIP with `manifest.json`, `run.json`,
 `curation_actions.json`, `timeseries.csv` (full resolution), `assays.csv`, `events.csv`,
@@ -395,6 +399,46 @@ retained context and a closed versioned `response_manifest`: version 1 remains
 Its `scalar_pins` page includes the exact response, run, spec-version, execution, result
 and input-manifest IDs, with `pin_limit` default 50/maximum 200 and `pin_offset` default
 zero. Lists remain metadata-only; all reads remain viewer-scoped and private/no-store.
+
+### Typed scientific queries
+
+`POST /api/scientific-queries` and `POST /api/scientific-queries/estimate` are
+viewer-scoped and private/no-store; `docs/contracts/scientific-queries.md` locks them.
+The body is discriminated by `kind`.
+
+`kind=series` takes ordered `run_ids` (at most 12), optional ordered `metric_ids`
+(catalogue UUIDs, at most 8), optional `acquisition_ids`, `alignment`, `event_anchor`,
+`phase_filter`, `start_hours`/`end_hours`, `quality`, `point_budget` (4–2,000, default
+1,000) and `include_events`/`include_phases`. It returns full series descriptors, the
+ordered consumed revisions, the per-run coordinate view, the catalogue fingerprint and
+epoch, sparse equal-length times/timestamps/values/qualities/gap markers, per-series original, retained and excluded
+counts, missing-series reasons, selection diagnostics and the reduction algorithm and
+version actually used. All discovered acquisitions count against the 48-series ceiling,
+including ones a quality filter or an eligibility reason excluded.
+
+`kind=responses` and `kind=table` take an `experiment_id`, optional `response_ids`,
+`run_ids` and `reference_run_ids`, and `limit`/`offset`; `table` also takes
+`sort_response_id` and `direction`. Both read prepared results only: no observation scan,
+no evaluation and no queued work. `responses` returns retained cells without planned
+design context; `table` returns the approved matrix page. Any cell that is not `current`
+adds one `recompute` command naming
+`POST /api/experiments/{id}/responses/recompute`, its required scientist role and the
+exact runs and active spec versions that would refresh it.
+
+`/estimate` resolves the same visibility, then reports the effective limits, the bounded
+discovery counts and every refusal the query would raise, without extracting an
+observation. Hidden or mixed-workspace IDs are a generic `404 {"code": "not_found"}` on
+both routes; an unknown metric UUID is `404 metric_not_found`. Exceeding a ceiling refuses
+the whole operation with `422` — `413` for the 64 KiB request and 5 MiB payload ceilings —
+and `{"code": "scientific_query_refused", "refusals": [{"limit", "requested", "allowed"}]}`.
+Snapshot budget exhaustion is `503 scientific_read_unavailable`.
+
+`POST /api/scientific-queries` holds one slot from the shared interactive preparation
+counters (60/principal/minute, 300/workspace/minute, 2 concurrent per principal, 8 per
+workspace) that every interactive preparation shares; exhausting one is `429` with the
+admission's `preparation_rate_exceeded` or `preparation_concurrency_exceeded` detail. The
+slot is taken before the read snapshot opens and released after the query ends, however it
+ended. `/estimate` takes no slot.
 
 ### Prepared study exports
 

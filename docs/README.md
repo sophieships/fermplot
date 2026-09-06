@@ -32,6 +32,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 - `scientific-unit-evidence.md` — generation-pinned source units and shared exclusion decisions.
 - `scientific-response-jobs.md` — trusted pilot plans, response versions, recompute admission,
   contained attempts and the conditional current-result pointer.
+- `scientific-queries.md` — the shared series preparation service and the typed
+  `POST /api/scientific-queries[/estimate]` budgets and refusals.
 - `ingestion-worker.md` — ingestion lease, retry, replay, asynchronous upload.
 - `workspace-ownership.md` — workspace ownership and authorisation boundary.
 - `workspace-writer-inventory.md` — per-writer workspace duties for every database writer.

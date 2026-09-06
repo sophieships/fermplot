@@ -22,6 +22,7 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import Measurement, MeasurementType, ProcessPhase, Run
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.services import series_queries
 from app.services.retained_measurements import retained_cte, select_retained_measurements
 
 
@@ -385,17 +386,15 @@ def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
     finally:
         engine.dispose()
 
-    from app.api.endpoints import runs as runs_endpoint
-
     observed_ids: list[list[str]] = []
-    production_selector = runs_endpoint.select_retained_measurements
+    production_selector = series_queries.select_retained_measurements
 
     def observe_selector(*args, **kwargs):
         result = production_selector(*args, **kwargs)
         observed_ids.append([str(row.measurement_id) for row in result.rows])
         return result
 
-    monkeypatch.setattr(runs_endpoint, "select_retained_measurements", observe_selector)
+    monkeypatch.setattr(series_queries, "select_retained_measurements", observe_selector)
     with TestClient(app) as client:
         detail = client.get(
             f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
@@ -790,17 +789,15 @@ def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
     finally:
         engine.dispose()
 
-    from app.api.endpoints import runs as runs_endpoint
-
     observed_ids: list[str] = []
-    production_selector = runs_endpoint.select_retained_measurements
+    production_selector = series_queries.select_retained_measurements
 
     def observe_selector(*args, **kwargs):
         result = production_selector(*args, **kwargs)
         observed_ids.extend(str(row.measurement_id) for row in result.rows)
         return result
 
-    monkeypatch.setattr(runs_endpoint, "select_retained_measurements", observe_selector)
+    monkeypatch.setattr(series_queries, "select_retained_measurements", observe_selector)
     with TestClient(app) as client:
         response = client.post(
             "/api/runs/compare",
