@@ -7,7 +7,7 @@ import { ExperimentReferences } from './components/experiment-references';
 import { ExperimentLifecycle } from './components/experiment-lifecycle';
 import { ExperimentCompletions } from './components/experiment-completions';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import { IconArrowsLeftRight, IconRoute2 } from '@tabler/icons-react';
+import { IconArrowsLeftRight, IconRoute2, IconTableImport } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -337,6 +337,8 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   // No tab and no read while the session does not advertise response reads; a hidden
   // capability leaves nothing behind, not even a placeholder.
   const showResults = capabilities.retains('responses.read');
+  // Same rule for screening: without the capability there is no link and no placeholder.
+  const showImports = capabilities.retains('screening.imports.read');
   useEffect(() => {
     if (!showResults && tab === 'results') setTab('overview');
   }, [showResults, tab]);
@@ -396,6 +398,14 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
             <ExperimentLifecycle experiment={experiment} />
             <ExperimentDuplicate experiment={experiment} />
             <ExperimentDesignExport experimentId={experiment.id} />
+            {showImports && (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/experiments/${encodeURIComponent(experiment.id)}/imports`}>
+                  <IconTableImport aria-hidden="true" />
+                  Screening import
+                </Link>
+              </Button>
+            )}
             <Button variant="outline" size="sm" asChild>
               <Link href={experimentRunsHref(experiment.id)}>
                 <IconRoute2 aria-hidden="true" />
