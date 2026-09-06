@@ -219,7 +219,7 @@ const SeriesEvidenceSchema = z
     observation_origins: z.array(ObservationOriginSchema),
     times: z.array(z.number().finite()),
     timestamps: z.array(DatetimeSchema.nullable()),
-    values: z.array(z.number()),
+    values: z.array(z.number().finite()),
     qualities: z.array(QualitySchema),
     gap_after: z.array(z.boolean()),
     median_interval_hours: z.number().finite().nullable(),
@@ -332,6 +332,13 @@ export const KpiPayloadSchema = z
     contributors: z.array(KpiContributorSchema),
   })
   .strict();
+
+/** One diagnostic the capture recorded, as `artifact_kinds` writes it. */
+const ArtifactWarningSchema = z.object({
+  code: z.string().min(1),
+  message: z.string().min(1),
+  detail: z.record(z.unknown()).nullish(),
+});
 
 const ResolvedCitationSchema = z
   .object({
@@ -471,7 +478,7 @@ export const ArtifactMaterializationReadSchema = z
     payload_hash: DigestSchema,
     presentation_hash: DigestSchema,
     input_vector_hash: DigestSchema,
-    warnings: z.array(z.record(z.unknown())),
+    warnings: z.array(ArtifactWarningSchema),
     renderer_profile: z.string().min(1),
     renderer_build: z.string().min(1),
     captured_at: DatetimeSchema,
@@ -531,7 +538,7 @@ export const ArtifactPreviewReadSchema = z
     input_vector_hash: DigestSchema,
     payload: z.record(z.unknown()),
     payload_bytes: z.number().int().positive(),
-    warnings: z.array(z.record(z.unknown())),
+    warnings: z.array(ArtifactWarningSchema),
     renderer_profile: z.string().min(1),
     renderer_build: z.string().min(1),
     captured_at: DatetimeSchema,
@@ -615,6 +622,7 @@ export type ArtifactFreshness = z.infer<typeof ArtifactFreshnessSchema>;
 export type ArtifactKindRead = z.infer<typeof ArtifactKindReadSchema>;
 export type ArtifactKindsRead = z.infer<typeof ArtifactKindsReadSchema>;
 export type ArtifactAttribution = z.infer<typeof ArtifactAttributionSchema>;
+export type ArtifactWarning = z.infer<typeof ArtifactWarningSchema>;
 export type ArtifactVersionRead = z.infer<typeof ArtifactVersionReadSchema>;
 export type ArtifactDependencyRead = z.infer<typeof ArtifactDependencyReadSchema>;
 export type ArtifactManifestRead = z.infer<typeof ArtifactManifestReadSchema>;

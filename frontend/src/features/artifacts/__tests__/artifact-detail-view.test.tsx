@@ -94,6 +94,25 @@ describe('artifact evidence', () => {
     expect(screen.getByText('run')).toBeInTheDocument();
   });
 
+  it('reads a capture warning out instead of printing its JSON', async () => {
+    read.mockResolvedValue(
+      versionedDetail({
+        head_materialization: materializationRead({
+          warnings: [
+            {
+              code: 'prepared_cohort_incomplete',
+              message: 'The selected cohort is truncated',
+            },
+          ],
+        }),
+      })
+    );
+    render();
+    expect(
+      await screen.findByText('Prepared cohort incomplete: The selected cohort is truncated')
+    ).toBeInTheDocument();
+  });
+
   it('reports a stale artifact and why', async () => {
     read.mockResolvedValue(
       versionedDetail({

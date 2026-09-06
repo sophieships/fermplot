@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isAPIError } from '@/lib/api/errors';
+import { humanizeCode } from '@/lib/status';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { useChartTheme } from '@/lib/chart-theme';
 import {
@@ -219,8 +220,8 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                       <p className="font-medium">Capture warnings</p>
                       <ul className="mt-1 list-disc pl-5">
                         {materialization.warnings.map((warning, index) => (
-                          <li key={`warning:${index}`} className="break-all">
-                            {JSON.stringify(warning)}
+                          <li key={`${warning.code}:${index}`}>
+                            {humanizeCode(warning.code)}: {warning.message}
                           </li>
                         ))}
                       </ul>
