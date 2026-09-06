@@ -59,7 +59,12 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
   plan, historical assay repair, maintenance and recovery.
 - `scientific-workbench-rollout.md` — the R2 workbench release: pinned versions, the
   `response-runtime` topology change, the drained-window operator sequence, capacity
-  bounds and what remains open before certification.
+  bounds and what remains open before certification. Reconciled 2026-09-06 with beta's
+  real state (still at the frozen baseline, 27 revisions behind).
+- `m1-replacement-deployment.md` — moving beta from `7b170d3`/revision 0001 to the M1
+  candidate: measured destination, disk arithmetic for the `0017` rewrite, the in-place
+  and replacement strategies with rollback, consistency rules and the readiness
+  checklist.
 
 ## `performance/`
 
