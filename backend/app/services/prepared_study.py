@@ -23,6 +23,7 @@ from app.models.domain import (
     FactorDefinitionVersion,
     PilotCatalogueRegistration,
     ResponseJob,
+    ResponseObjective,
     Run,
     ScientificInputManifest,
 )
@@ -142,7 +143,7 @@ def _responses(db, workspace_id, experiment_id, selected):
             id=row.id,
             label=row.label,
             position=row.position,
-            objective=row.objective,
+            objective=ResponseObjective(row.objective),
             target_value=_decimal(row.target_value),
             range_low=_decimal(row.range_low),
             range_high=_decimal(row.range_high),
