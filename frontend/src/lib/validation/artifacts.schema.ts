@@ -619,6 +619,7 @@ export type MarkdownPayload = z.infer<typeof MarkdownPayloadSchema>;
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>;
 export type ArtifactFreshness = z.infer<typeof ArtifactFreshnessSchema>;
 export type ArtifactKindRead = z.infer<typeof ArtifactKindReadSchema>;
+export type ArtifactKindsRead = z.infer<typeof ArtifactKindsReadSchema>;
 export type ArtifactAttribution = z.infer<typeof ArtifactAttributionSchema>;
 export type ArtifactVersionRead = z.infer<typeof ArtifactVersionReadSchema>;
 export type ArtifactDependencyRead = z.infer<typeof ArtifactDependencyReadSchema>;

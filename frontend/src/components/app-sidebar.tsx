@@ -3,6 +3,7 @@
 import type { Icon } from '@tabler/icons-react';
 import {
   IconChartBar,
+  IconChartHistogram,
   IconDatabase,
   IconFlask,
   IconFlask2,
@@ -82,6 +83,7 @@ const analyzeItems: NavItem[] = [
   { title: 'Runs', url: '/runs', icon: IconRoute2 },
   { title: 'Compare', url: '/analytics/compare', icon: IconGitCompare },
   { title: 'Analytics', url: '/analytics', icon: IconChartBar },
+  { title: 'Artifacts', url: '/artifacts', icon: IconChartHistogram },
 ];
 
 const dataItems: NavItem[] = [
