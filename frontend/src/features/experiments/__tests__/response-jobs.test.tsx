@@ -1,0 +1,179 @@
+import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
+import { APIError } from '@/lib/api/errors';
+import { StudyResults } from '../components/study-results';
+import { FAST_POLL_MS, SLOW_POLL_AFTER_MS, SLOW_POLL_MS } from '../hooks/use-response-jobs';
+import { experiment, ids, job, jobReceipt, study } from './study-results-fixtures';
+
+vi.mock('@/lib/api/endpoints/study-results', () => ({
+  studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), exportMatrix: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
+  experimentResponsesAPI: {
+    list: vi.fn(),
+    jobs: vi.fn(),
+    job: vi.fn(),
+    cancelJob: vi.fn(),
+    recompute: vi.fn(),
+  },
+}));
+vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
+  experimentActionsAPI: { references: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/experiment-design', () => ({
+  experimentDesignAPI: { factors: vi.fn() },
+}));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    can: () => true,
+    retains: () => true,
+    writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
+  }),
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { id: 'w', role: 'scientist' } },
+  }),
+}));
+
+const jobs = vi.mocked(experimentResponsesAPI.jobs);
+const page = (rows: ReturnType<typeof job>[]) => ({
+  jobs: rows,
+  total: rows.length,
+  limit: 50,
+  offset: 0,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(studyResultsAPI.matrix).mockResolvedValue(study());
+  jobs.mockResolvedValue(page([job()]));
+  vi.mocked(experimentResponsesAPI.job).mockResolvedValue(job());
+  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+    data: { responses: [], total: 0, limit: 20, offset: 0 },
+    etag: `"experiment:${ids.experiment}:7"`,
+  });
+  vi.mocked(experimentActionsAPI.references).mockResolvedValue({
+    data: { references: [], total: 0, limit: 20, offset: 0 },
+    etag: `"experiment:${ids.experiment}:7"`,
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function openJobs() {
+  const user = userEvent.setup();
+  renderWithProviders(<StudyResults experiment={experiment} active />);
+  await screen.findByRole('row', { name: /Run A/ });
+  await user.click(screen.getByRole('tab', { name: 'Jobs' }));
+  await screen.findByRole('region', { name: 'Job list' });
+  return user;
+}
+
+describe('Response job control', () => {
+  it('names the run and response of each job and its durable state', async () => {
+    await openJobs();
+    const row = screen.getByRole('row', { name: /Run A/ });
+    expect(row).toHaveTextContent('Peak titer');
+    expect(row).toHaveTextContent('Running');
+  });
+
+  it('cancels at the job control ETag and never at the study revision', async () => {
+    const user = await openJobs();
+    vi.mocked(experimentResponsesAPI.cancelJob).mockResolvedValue(jobReceipt());
+    await user.click(screen.getByRole('button', { name: 'Cancel job for Run A' }));
+    await screen.findByText(/Cancellation requested/);
+    const [jobId, key, etag] = vi.mocked(experimentResponsesAPI.cancelJob).mock.calls[0];
+    expect(jobId).toBe(ids.job);
+    expect(key).toMatch(/^ui-/);
+    expect(etag).toBe(`"response_job:${ids.job}:9007199254740993"`);
+  });
+
+  it('asks for a reload when the job control revision moved under a cancel', async () => {
+    const user = await openJobs();
+    vi.mocked(experimentResponsesAPI.cancelJob).mockRejectedValue(
+      new APIError(412, 'Precondition Failed')
+    );
+    await user.click(screen.getByRole('button', { name: 'Cancel job for Run A' }));
+    expect(await screen.findByText(/This job changed/)).toBeInTheDocument();
+  });
+
+  it('reports the server refusal without claiming anything was cancelled', async () => {
+    const user = await openJobs();
+    vi.mocked(experimentResponsesAPI.cancelJob).mockRejectedValue(
+      new APIError(409, 'Conflict', { detail: { code: 'command_busy' } })
+    );
+    await user.click(screen.getByRole('button', { name: 'Cancel job for Run A' }));
+    expect(await screen.findByText(/Nothing was cancelled/)).toBeInTheDocument();
+    expect(screen.queryByText(/Cancellation requested/)).toBeNull();
+  });
+
+  it('shows a succeeded job without claiming the cell is current', async () => {
+    const succeeded = job({
+      state: 'succeeded',
+      finished_at: '2026-09-05T01:00:00Z',
+      result: { analysis_run_id: ids.analysisRun, analysis_result_id: ids.analysisResult },
+    });
+    jobs.mockResolvedValue(page([succeeded]));
+    vi.mocked(experimentResponsesAPI.job).mockResolvedValue(succeeded);
+    const user = await openJobs();
+    expect(screen.queryByRole('button', { name: 'Cancel job for Run A' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Inspect job for Run A' }));
+    const detail = await screen.findByLabelText('Job detail');
+    expect(detail).toHaveTextContent(
+      'A succeeded job does not make a cell current. The matrix cell owns freshness.'
+    );
+    expect(detail).toHaveTextContent(ids.analysisResult);
+  });
+});
+
+describe('Response job polling', () => {
+  it('polls an active job quickly, slows down and stops once every job is terminal', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithProviders(<StudyResults experiment={experiment} active />);
+    await screen.findByRole('row', { name: /Run A/ });
+    await user.click(screen.getByRole('tab', { name: 'Jobs' }));
+    await screen.findByRole('region', { name: 'Job list' });
+    const first = jobs.mock.calls.length;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FAST_POLL_MS + 100);
+    });
+    expect(jobs.mock.calls.length).toBeGreaterThan(first);
+
+    const beforeSlow = jobs.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SLOW_POLL_AFTER_MS);
+    });
+    const fastPolls = jobs.mock.calls.length - beforeSlow;
+    const slowStart = jobs.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SLOW_POLL_MS + 100);
+    });
+    expect(jobs.mock.calls.length - slowStart).toBeLessThan(fastPolls);
+
+    jobs.mockResolvedValue(
+      page([job({ state: 'cancelled', finished_at: '2026-09-05T01:00:00Z' })])
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SLOW_POLL_MS + 100);
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('row', { name: /Run A/ })).toHaveTextContent('Cancelled')
+    );
+    const terminal = jobs.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SLOW_POLL_MS * 4);
+    });
+    expect(jobs.mock.calls.length).toBe(terminal);
+  });
+});
