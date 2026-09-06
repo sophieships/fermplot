@@ -1,9 +1,11 @@
 """Board authoring: ordering, bindings, citation pins that only an explicit rebind moves."""
 
+from threading import Thread
+from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
@@ -433,3 +435,63 @@ def test_a_strict_audit_failure_rolls_the_whole_board_back(study, monkeypatch):
         assert db.query(Board).count() == 0
         assert db.query(BoardItem).count() == 0
         assert db.scalar(select(BoardCitation.id)) is None
+
+
+def _await_blocked_writer(engine):
+    """Wait until the competing command is blocked on the board row this test holds."""
+    deadline = monotonic() + 30
+    with engine.connect() as watcher:
+        while monotonic() < deadline:
+            blocked = watcher.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity"
+                    " WHERE datname = current_database() AND state = 'active'"
+                    " AND wait_event_type = 'Lock'"
+                )
+            ).scalar()
+            watcher.rollback()
+            if blocked:
+                return
+            sleep(0.02)
+    raise AssertionError("the competing command never reached the board row")
+
+
+def test_a_concurrent_edit_under_another_key_fails_its_precondition(study):
+    board_id, chart_id, _narrative_id, _evidence = _cited_board(study)
+    stale = _etag(study, board_id)
+    refused: list = []
+    edit = Thread(
+        target=lambda: refused.append(
+            _put(
+                study,
+                board_id,
+                {"title": "Loser", "mode": "grid", "items": [_item("chart", chart_id)]},
+                etag=stale,
+            )
+        )
+    )
+    with Session(study.engine) as winner:
+        winner.execute(
+            text(
+                "UPDATE boards SET title = 'Winner',"
+                " record_revision = record_revision + 1 WHERE id = :id"
+            ),
+            {"id": board_id},
+        )
+        winner.flush()
+        edit.start()
+        try:
+            _await_blocked_writer(study.engine)
+            winner.commit()
+        finally:
+            edit.join(60)
+
+    assert refused[0].status_code == 412, refused[0].text
+    assert refused[0].json()["detail"] == {
+        "code": "precondition_failed",
+        "current_record_revision": "2",
+        "etag": f'"board:{board_id}:2"',
+    }
+    detail = _board_detail(study, board_id)
+    assert detail["board"]["title"] == "Winner"
+    assert [item["item_key"] for item in detail["items"]] == ["chart", "narrative"]

@@ -88,7 +88,9 @@ through the shared receipt machinery behind the default-off `artifacts` capabili
 require `Idempotency-Key`, and `PUT` and archive require `If-Match`. A repeated key
 returns the original receipt, so one instantiation or one create yields one board.
 Missing preconditions are `428`, stale ones `412`, and a reused key with a different body
-is `409 idempotency_key_mismatch`.
+is `409 idempotency_key_mismatch`. Two edits under different idempotency keys take
+different advisory locks, so a command locks the board row before it compares `If-Match`:
+the loser waits for the winner's commit, reads the advanced revision and is refused `412`.
 
 `PUT` submits the whole document. An item that keeps its key and its artifact keeps its
 identity, placement time and template provenance; the rest is replaced. Positions are the

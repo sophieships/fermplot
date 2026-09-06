@@ -82,15 +82,24 @@ class ResolvedItem:
     template_slot: str | None
 
 
-def visible_board(db: Session, workspace_id: UUID, board_id: UUID) -> Board:
+def visible_board(
+    db: Session, workspace_id: UUID, board_id: UUID, *, for_update: bool = False
+) -> Board:
     """Return one board this workspace owns, or a generic not-found.
+
+    Two commands under different idempotency keys take different advisory locks, so a
+    command must hold the board row itself before it compares ``If-Match`` against the
+    stored revision. Without ``for_update`` both read the same revision, both pass the
+    precondition, and the loser is refused by the board's guard trigger rather than by
+    the precondition it actually failed.
 
     Raises:
         HTTPException: The board is hidden, foreign or absent (404).
     """
-    board = db.scalar(
-        select(Board).where(Board.id == board_id, Board.workspace_id == workspace_id)
-    )
+    statement = select(Board).where(Board.id == board_id, Board.workspace_id == workspace_id)
+    if for_update:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+    board = db.scalar(statement)
     if board is None:
         raise workspace_not_found("Board not found")
     return board

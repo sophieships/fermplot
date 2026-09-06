@@ -93,7 +93,7 @@ def _editable(db: Session, actor: Principal, board_id: UUID) -> Board:
 def _guarded(
     db: Session, context: CommandContext, board_id: UUID, precondition: str | None
 ) -> Board:
-    board = service.visible_board(db, context.workspace_id, board_id)
+    board = service.visible_board(db, context.workspace_id, board_id, for_update=True)
     assert_record_revision("board", board.id, board.record_revision, precondition)
     if board.state == "archived":
         raise HTTPException(409, detail={"code": "board_archived"})
@@ -240,7 +240,7 @@ def post_board_archive(
     )
 
     def archivable(context: CommandContext) -> Board:
-        board = service.visible_board(db, context.workspace_id, board_id)
+        board = service.visible_board(db, context.workspace_id, board_id, for_update=True)
         assert_record_revision("board", board.id, board.record_revision, if_match)
         return board
 
