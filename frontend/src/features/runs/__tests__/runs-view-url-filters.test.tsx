@@ -72,7 +72,6 @@ const EXPERIMENT = {
   completed_at: null,
   archived_at: null,
   archived_from_status: null,
-  capabilities: { responses: false },
   id: EXPERIMENT_ID,
   name: 'Glucose feed screen',
   description: 'Two-factor DOE',

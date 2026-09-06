@@ -40,7 +40,6 @@ export const ExperimentSchema = z.object({
   archived_from_status: ExperimentStatusFilterSchema.nullable(),
 });
 export const ExperimentDetailSchema = ExperimentSchema.extend({
-  capabilities: z.object({ responses: z.boolean() }).strict(),
   owner: z
     .object({
       membership_id: UuidSchema,

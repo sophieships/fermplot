@@ -66,7 +66,6 @@ function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail
     completed_at: null,
     archived_at: null,
     archived_from_status: null,
-    capabilities: { responses: false },
     owner: null,
     predecessor: null,
     ...overrides,

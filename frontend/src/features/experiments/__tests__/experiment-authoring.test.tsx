@@ -64,7 +64,6 @@ const experiment: ExperimentDetail = {
   completed_at: null,
   archived_at: null,
   archived_from_status: null,
-  capabilities: { responses: false },
 };
 const receipt = {
   receipt_id: id,

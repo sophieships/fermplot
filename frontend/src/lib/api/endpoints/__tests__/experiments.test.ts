@@ -28,7 +28,6 @@ const experiment = {
   completed_at: null,
   archived_at: null,
   archived_from_status: null,
-  capabilities: { responses: false },
   owner: null,
   predecessor: null,
   name: 'DOE-1',
