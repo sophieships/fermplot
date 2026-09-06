@@ -4,7 +4,7 @@ import { RevisionSchema } from './experiments.schema';
 import { MeasurementCategorySchema } from './metrics.schema';
 import { NativeOriginSchema } from './series.schema';
 
-const StudySchema = z
+export const ResponseInputStudySchema = z
   .object({
     experiment_id: UuidSchema,
     record_revision: RevisionSchema,
@@ -22,7 +22,9 @@ export const ResponseInputRunSchema = z
     reference_label: z.string().max(120).nullable(),
   })
   .strict();
-const ContextSchema = z.object({ study: StudySchema, run: ResponseInputRunSchema }).strict();
+const ContextSchema = z
+  .object({ study: ResponseInputStudySchema, run: ResponseInputRunSchema })
+  .strict();
 const page = {
   total: z.number().int().nonnegative(),
   limit: z.number().int().min(1).max(200),
@@ -30,7 +32,11 @@ const page = {
   selection_mode: z.enum(['page', 'explicit']),
 };
 export const ResponseInputRunPageSchema = z
-  .object({ ...page, study: StudySchema, runs: z.array(ResponseInputRunSchema).max(200) })
+  .object({
+    ...page,
+    study: ResponseInputStudySchema,
+    runs: z.array(ResponseInputRunSchema).max(200),
+  })
   .strict();
 export const ResponseAcquisitionSchema = z
   .object({
