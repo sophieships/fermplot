@@ -21,6 +21,25 @@ class WorkspaceAccess(BaseModel):
     role: str
 
 
+class DelegatedGrant(BaseModel):
+    """Live ceiling a presented delegated credential carries for exactly one request.
+
+    Every field is re-read from the database on each request; nothing here is cached
+    between requests and nothing here widens the bearer's live workspace membership.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    credential_id: UUID
+    fingerprint: str
+    workspace_id: UUID
+    role_ceiling: str
+    resource_mode: Literal["workspace", "runs"]
+    scopes: frozenset[str]
+    run_ids: frozenset[UUID]
+    expires_at: datetime
+
+
 class Principal(BaseModel):
     """Authenticated principal shared across human and service actors."""
 
@@ -39,6 +58,7 @@ class Principal(BaseModel):
     credential_type: Literal["session", "api_key", "delegated"] | None = Field(
         default=None, exclude=True
     )
+    delegated: DelegatedGrant | None = Field(default=None, exclude=True)
     session_id: UUID | None = Field(default=None, exclude=True)
     credential_expires_at: datetime | None = Field(default=None, exclude=True)
     api_key_hash: str | None = Field(default=None, exclude=True, repr=False)
