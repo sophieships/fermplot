@@ -401,3 +401,18 @@ def test_summarize_assay_csv_rejects_conflicting_sample_metadata():
 
     with pytest.raises(AssayCSVError, match="conflicting sample_name"):
         summarize_assay_csv(parse_assay_csv(path))
+
+
+@pytest.mark.parametrize("method", ["HPLC", "different method"])
+def test_duplicate_sample_analyte_is_rejected_with_both_rows(method):
+    path = _write_csv(
+        "sample_code,sample_time_hours,analyte,value,unit,method\n"
+        "S-1,8,glucose,4,g/L,HPLC\n"
+        f"S-1,8,glucose,4,g/L,{method}\n"
+    )
+    with pytest.raises(AssayCSVError) as error:
+        parse_assay_csv(path)
+    assert error.value.code == "assay_duplicate_result"
+    assert error.value.context["row"] == 3
+    assert error.value.context["previous_row"] == 2
+    assert "one result per sample/analyte" in str(error.value)

@@ -371,6 +371,20 @@ def _rows_from_records(
         _parse_row(record, column_set, row_number=line_number, interpretation=interpretation)
         for line_number, record in records
     ]
+    seen_results: dict[tuple[str, str], int] = {}
+    for row in rows:
+        identity = (row.sample_code, row.analyte)
+        if identity in seen_results:
+            previous_row = seen_results[identity]
+            raise AssayCSVError(
+                f"Rows {previous_row} and {row.row_number}: sample {row.sample_code!r} "
+                f"repeats analyte {row.analyte!r}; only one result per sample/analyte "
+                "per generation is supported, including different methods or preparations",
+                code="assay_duplicate_result",
+                context={"row": row.row_number, "previous_row": previous_row,
+                         "sample_code": row.sample_code, "analyte": row.analyte},
+            )
+        seen_results[identity] = row.row_number
     _validate_sample_metadata(rows)
     return rows
 

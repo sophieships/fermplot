@@ -255,3 +255,12 @@ Two writers in that amendment's table still write no audit row: the opportunisti
 password rehash on `POST /api/auth/login` (`_rehash_password_if_needed`) and the
 operator command `app/db/bootstrap_admin.py`. Every duty in the amendment is
 otherwise unchanged.
+
+## Stable sample import associations (2026-09-05)
+
+`app/services/ingestion_pipeline.py` writes `sample_imports` inside the worker's
+scientific transaction. Ownership is inherited through the stable sample's run;
+a database constraint trigger requires the source to share that run and the job
+to share that source. Generation reset and replacement remove only associations
+and results belonging to the selected generation/source. They never delete a
+physical sample. The worker remains the sole revision owner for this mutation.

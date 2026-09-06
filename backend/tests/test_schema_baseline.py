@@ -479,7 +479,7 @@ def test_source_kind_is_backfilled_from_the_upload_and_then_constrained(guarded_
                     {"id": sources["assay-source"]},
                 )
         assert rejected.value.orig.sqlstate == "23514"
-        assert rejected.value.orig.diag.constraint_name == "chk_data_sources_source_kind"
+        assert "source_kind is immutable" in str(rejected.value.orig)
 
         with pytest.raises(IntegrityError) as null_kind:
             with engine.begin() as connection:
@@ -487,7 +487,8 @@ def test_source_kind_is_backfilled_from_the_upload_and_then_constrained(guarded_
                     text("UPDATE data_sources SET source_kind = NULL WHERE id = :id"),
                     {"id": sources["assay-source"]},
                 )
-        assert null_kind.value.orig.sqlstate == "23502"
+        assert null_kind.value.orig.sqlstate == "23514"
+        assert "source_kind is immutable" in str(null_kind.value.orig)
     finally:
         engine.dispose()
 

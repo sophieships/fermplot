@@ -2190,7 +2190,7 @@ class Sample(Base):
         run_event_id: Optional event anchor associated with this sample.
         phase_label: Optional phase name until ProcessPhase lands.
         sample_metadata: JSONB for method/source-specific sample details.
-        ingestion_job_id: Direct ingestion generation lineage for replay cleanup.
+        ingestion_job_id: Historical first-import provenance; associations own generation lineage.
         created_at: Record creation timestamp.
         updated_at: Record last-modified timestamp.
     """
@@ -2245,6 +2245,32 @@ class Sample(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class SampleImport(Base):
+    """Source generation association for a stable run-scoped physical sample.
+
+    Attributes:
+        sample_id: Stable physical sample identity.
+        ingestion_job_id: Import generation that reported this sample.
+        data_source_id: Source associated with the import generation.
+    """
+
+    __tablename__ = "sample_imports"
+    __table_args__ = (
+        Index("idx_sample_imports_ingestion_job_id", "ingestion_job_id"),
+        Index("idx_sample_imports_data_source_id", "data_source_id"),
+    )
+
+    sample_id = Column(
+        UUID(as_uuid=True), ForeignKey("samples.id", ondelete="CASCADE"), primary_key=True
+    )
+    ingestion_job_id = Column(
+        UUID(as_uuid=True), ForeignKey("ingestion_jobs.id", ondelete="CASCADE"), primary_key=True
+    )
+    data_source_id = Column(
+        UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="CASCADE"), nullable=False
     )
 
 

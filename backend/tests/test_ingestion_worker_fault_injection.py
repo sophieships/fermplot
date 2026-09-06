@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import multiprocessing
+import hashlib
 import time
 from datetime import datetime, timedelta, timezone
 from multiprocessing.connection import Connection
@@ -16,6 +17,9 @@ from sqlalchemy.orm import Session
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     AuditLog,
+    AssayResult,
+    Sample,
+    SampleImport,
     DataSource,
     IngestionJob,
     Measurement,
@@ -31,6 +35,7 @@ from app.workers.ingestion import (
     DEFAULT_LEASE_SECONDS,
     IngestionWorker,
     enqueue_ingestion_job,
+    enqueue_assay_ingestion_job,
     enqueue_reprocess_job,
 )
 
@@ -54,8 +59,9 @@ def _run_worker_at_pipeline_barrier(
 ) -> None:
     """Run the default worker and pause after one production pipeline method."""
     assert control is not None
-    engine = create_engine(database_url)
-    original = getattr(IngestionPipeline, method_name)
+    engine = create_engine(database_url, connect_args={"application_name": worker_id})
+    owner = IngestionWorker if method_name in {"_publish_terminal_result", "_write_attempt_state"} else IngestionPipeline
+    original = getattr(owner, method_name)
 
     def barrier(pipeline: IngestionPipeline, *args, **kwargs):
         result = original(pipeline, *args, **kwargs)
@@ -64,7 +70,7 @@ def _run_worker_at_pipeline_barrier(
         control.recv()
         return result
 
-    setattr(IngestionPipeline, method_name, barrier)
+    setattr(owner, method_name, barrier)
     try:
         with Session(engine) as db:
             IngestionWorker(
@@ -146,6 +152,7 @@ def _enqueue_timeseries_job(
     database_url: str,
     file_path: Path,
     label: str,
+    kind: str = "timeseries",
 ) -> tuple[UUID, UUID, UUID]:
     engine = create_engine(database_url)
     run_id = uuid4()
@@ -181,13 +188,15 @@ def _enqueue_timeseries_job(
                     run_id=run_id,
                     uploaded_file_id=uploaded_file_id,
                     source_type="csv_upload",
-                    source_kind="timeseries",
+                    source_kind=kind,
                     source_name=file_path.name,
-                    checksum=f"fi-{uuid4()}",
+                    checksum=(hashlib.sha256(file_path.read_bytes()).hexdigest()
+                              if kind == "assay" else f"fi-{uuid4()}"),
                 )
             )
             db.commit()
-            job = enqueue_ingestion_job(
+            enqueue = enqueue_assay_ingestion_job if kind == "assay" else enqueue_ingestion_job
+            job = enqueue(
                 db,
                 file_path=str(file_path),
                 data_source_id=str(source_id),
@@ -970,5 +979,158 @@ def test_a_heartbeat_advances_while_a_real_worker_holds_a_long_write(
                 _EXPECTED_ROW_COUNT,
             )
             assert db.get(Run, run_id).data_revision == 1
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("reprocess,barrier", [
+    (reprocess, barrier)
+    for reprocess in (False, True)
+    for barrier in ("_stage_sample_import", "_step_assay_ingest", "_complete_job",
+                    "_publish_terminal_result", "_write_attempt_state")
+] + [(True, "_replace_canonical_generation")])
+@pytest.mark.parametrize("failure", ["process", "connection"])
+def test_assay_crash_recovery_preserves_canonical_identity(
+    guarded_database, tmp_path, reprocess, barrier, failure
+):
+    database_url = guarded_database.database_url
+    csv_path = tmp_path / "assay-crash.csv"
+    csv_path.write_text(
+        "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
+    )
+    run_id, source_id, initial_job_id = _enqueue_timeseries_job(
+        database_url, csv_path, "assay", kind="assay"
+    )
+    engine = create_engine(database_url)
+    prior_sample_id = None
+    job_id = initial_job_id
+    with Session(engine) as db:
+        if reprocess:
+            IngestionWorker(db).run_once()
+            prior_sample_id = db.scalar(select(Sample.id).where(Sample.run_id == run_id))
+            job = enqueue_reprocess_job(
+                db, data_source_id=str(source_id), actor="assay-crash",
+                workspace_id=LEGACY_QUARANTINE_ID,
+            )
+            db.commit()
+            job_id = job.id
+    process, control = _start_barrier_process(
+        _run_worker_at_pipeline_barrier,
+        (database_url, "assay-crash-worker", barrier, DEFAULT_LEASE_SECONDS),
+        expected_event=barrier,
+    )
+    try:
+        with Session(engine) as db:
+            assert db.get(Run, run_id).data_revision == int(reprocess)
+            assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == int(reprocess)
+            assert db.query(SampleImport).filter(SampleImport.ingestion_job_id == job_id).count() == 0
+        if failure == "process":
+            _kill_at_barrier(process, control, database_url)
+        else:
+            with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+                pids = conn.execute(text(
+                    "SELECT pid FROM pg_stat_activity WHERE application_name = 'assay-crash-worker' "
+                    "AND datname = current_database() AND state = 'idle in transaction'"
+                )).scalars().all()
+                assert len(pids) == 1
+                assert conn.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pids[0]}).scalar_one()
+            _release_at_barrier(process, control, database_url, expect_failure=True)
+        with Session(engine) as db:
+            assert db.get(Run, run_id).data_revision == int(reprocess)
+            assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == int(reprocess)
+            state = db.get(IngestionJob, job_id).status
+        if state == "running":
+            recovered = _recover_expired_job(database_url, job_id)
+        else:
+            assert state == "pending"
+            with Session(engine) as db:
+                IngestionWorker(db, now=lambda: datetime.now(timezone.utc) + timedelta(hours=1)).run_once()
+                recovered = db.get(IngestionJob, job_id)
+        assert recovered.status == "completed"
+        assert recovered.job_attempt == 2
+        with Session(engine) as db:
+            assert db.get(Run, run_id).data_revision == int(reprocess) + 1
+            samples = db.query(Sample).filter(Sample.run_id == run_id).all()
+            assert len(samples) == 1
+            if reprocess:
+                assert samples[0].id == prior_sample_id
+                assert db.get(IngestionJob, initial_job_id).status == "superseded"
+            results = db.query(AssayResult).filter(AssayResult.run_id == run_id).all()
+            assert len(results) == 1
+            assert results[0].value_numeric == 4.2
+            assert results[0].ingestion_job_id == job_id
+            assert db.query(SampleImport).filter(SampleImport.data_source_id == source_id).count() == 1
+            audit_keys = db.scalars(select(AuditLog.idempotency_key).where(
+                AuditLog.idempotency_key.like(f"{job_id}:2:%")
+            )).all()
+            assert len(audit_keys) == len(set(audit_keys))
+            assert any(key.endswith(":completed") for key in audit_keys)
+            broken = db.execute(text("""
+                SELECT count(*) FROM (
+                    SELECT row_hash, prev_hash, lag(row_hash) OVER (ORDER BY id) prior_hash,
+                        audit_log_compute_hash_v2(event_time, actor, action, target_type,
+                            target_id, before_json, after_json, request_id, ip_address,
+                            user_agent, workspace_id, prev_hash) expected_hash
+                    FROM audit_logs
+                ) chain WHERE row_hash IS DISTINCT FROM expected_hash
+                    OR prev_hash IS DISTINCT FROM prior_hash
+            """)).scalar_one()
+            assert broken == 0
+    finally:
+        if process.is_alive():
+            process.kill()
+            process.join(_PROCESS_TIMEOUT_SECONDS)
+        engine.dispose()
+
+
+def _run_worker_after_scientific_commit(database_url, job_id, control):
+    engine = create_engine(database_url)
+    original = IngestionWorker._commit
+
+    def pause_after_commit(worker):
+        original(worker)
+        if worker._db.get(IngestionJob, job_id).status == "completed":
+            control.send({"event": "committed"})
+            control.recv()
+
+    IngestionWorker._commit = pause_after_commit
+    try:
+        with Session(engine) as db:
+            IngestionWorker(db).run_once()
+    finally:
+        control.close()
+        engine.dispose()
+
+
+@pytest.mark.parametrize("reprocess", [False, True])
+def test_assay_postcommit_kill_does_not_republish(guarded_database, tmp_path, reprocess):
+    database_url = guarded_database.database_url
+    path = tmp_path / "committed-assay.csv"
+    path.write_text("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4,g/L\n")
+    run_id, source_id, job_id = _enqueue_timeseries_job(database_url, path, "postcommit", kind="assay")
+    engine = create_engine(database_url)
+    try:
+        if reprocess:
+            with Session(engine) as db:
+                IngestionWorker(db).run_once()
+                job = enqueue_reprocess_job(db, data_source_id=str(source_id), actor="postcommit",
+                                            workspace_id=LEGACY_QUARANTINE_ID)
+                db.commit()
+                job_id = job.id
+        process, control = _start_barrier_process(
+            _run_worker_after_scientific_commit, (database_url, job_id), expected_event="committed"
+        )
+        _kill_at_barrier(process, control, database_url)
+        with Session(engine) as db:
+            samples = db.scalars(select(Sample.id).where(Sample.run_id == run_id)).all()
+            results = db.scalars(select(AssayResult.id).where(AssayResult.run_id == run_id)).all()
+            worker = IngestionWorker(db, now=lambda: datetime.now(timezone.utc) + timedelta(hours=1))
+            assert worker.reap_expired_leases() == 0
+            assert worker.run_once() is None
+            assert db.get(IngestionJob, job_id).status == "completed"
+            assert db.get(Run, run_id).data_revision == int(reprocess) + 1
+            assert db.scalars(select(Sample.id).where(Sample.run_id == run_id)).all() == samples
+            assert db.scalars(select(AssayResult.id).where(AssayResult.run_id == run_id)).all() == results
+            assert len(samples) == len(results) == 1
     finally:
         engine.dispose()
