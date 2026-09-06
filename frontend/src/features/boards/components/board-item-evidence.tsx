@@ -7,18 +7,14 @@ import { ArtifactEvidence } from '@/features/artifacts/components/artifact-evide
 import { isAPIError } from '@/lib/api/errors';
 import { useChartTheme } from '@/lib/chart-theme';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
-import {
-  type ArtifactMaterializationRead,
-  RENDERER_PROFILE,
-} from '@/lib/validation/artifacts.schema';
+import type { EvidenceRenderOptions } from '@/lib/render/artifact-rendering';
+import type { ArtifactMaterializationRead } from '@/lib/validation/artifacts.schema';
 
 export interface MaterializationResult {
   data: ArtifactMaterializationRead | undefined;
   isPending: boolean;
   error: unknown;
 }
-
-export const ITEM_CHART_HEIGHT = 260;
 
 /**
  * One board item's evidence, drawn from the artifact graph through the same pure
@@ -27,23 +23,21 @@ export const ITEM_CHART_HEIGHT = 260;
 export function BoardItemEvidence({
   result,
   title,
-  width,
+  render,
 }: {
   result: MaterializationResult;
   title: string;
-  width: number;
+  render: EvidenceRenderOptions;
 }) {
   const theme = useChartTheme();
   const materialization = result.data;
   const rendered = useMemo(() => {
     if (!materialization) return null;
-    return renderStoredPayload(
-      materialization.payload,
-      title,
-      { width, height: ITEM_CHART_HEIGHT, theme, locale: 'en-US', profile: RENDERER_PROFILE },
-      materialization.renderer_profile
-    );
-  }, [materialization, theme, title, width]);
+    return renderStoredPayload(materialization.payload, title, { ...render, theme }, {
+      profile: materialization.renderer_profile,
+      build: materialization.renderer_build,
+    });
+  }, [materialization, render, theme, title]);
 
   if (result.isPending) return <Skeleton className="h-40 w-full" />;
 
@@ -73,12 +67,5 @@ export function BoardItemEvidence({
     );
   }
 
-  return (
-    <ArtifactEvidence
-      rendering={rendered.rendering}
-      chartWidth={width}
-      locale="en-US"
-      profile={RENDERER_PROFILE}
-    />
-  );
+  return <ArtifactEvidence rendering={rendered.rendering} render={render} />;
 }

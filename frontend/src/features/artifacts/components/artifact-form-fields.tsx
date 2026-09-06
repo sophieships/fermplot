@@ -292,11 +292,19 @@ export function KpiFields({
   );
 }
 
+/** Evidence a citation may name by title instead of by raw materialization id. */
+export interface CitableEvidence {
+  materializationId: string;
+  title: string;
+}
+
 function BlockFields({
   block,
+  evidence,
   onChange,
 }: {
   block: NarrativeDraftBlock;
+  evidence: readonly CitableEvidence[] | null;
   onChange: (block: NarrativeDraftBlock) => void;
 }) {
   if (block.type === 'heading') {
@@ -354,13 +362,28 @@ function BlockFields({
         </Field>
       </div>
       <Field
-        label="Cited materialization ID"
+        label="Cited evidence"
         hint="Uncited text stays the author's own; it is never labelled a calculated fact."
       >
-        <Input
-          value={block.citationId}
-          onChange={(event) => onChange({ ...block, citationId: event.target.value })}
-        />
+        {evidence === null ? (
+          <Input
+            value={block.citationId}
+            onChange={(event) => onChange({ ...block, citationId: event.target.value })}
+          />
+        ) : (
+          <select
+            className={designSelectClass}
+            value={block.citationId}
+            onChange={(event) => onChange({ ...block, citationId: event.target.value })}
+          >
+            <option value="">No citation</option>
+            {evidence.map((entry) => (
+              <option key={entry.materializationId} value={entry.materializationId}>
+                {entry.title}
+              </option>
+            ))}
+          </select>
+        )}
       </Field>
       <Field label="Citation label">
         <Input
@@ -374,9 +397,11 @@ function BlockFields({
 
 export function MarkdownFields({
   draft,
+  evidence = null,
   onChange,
 }: {
   draft: MarkdownDraft;
+  evidence?: readonly CitableEvidence[] | null;
   onChange: (draft: ArtifactDraft) => void;
 }) {
   const setBlocks = (blocks: NarrativeDraftBlock[]) => onChange({ ...draft, blocks });
@@ -413,6 +438,7 @@ export function MarkdownFields({
           </legend>
           <BlockFields
             block={block}
+            evidence={evidence}
             onChange={(next) =>
               setBlocks(draft.blocks.map((entry, position) => (position === index ? next : entry)))
             }

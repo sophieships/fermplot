@@ -245,7 +245,7 @@ describe('authoring a narrative against board evidence', () => {
       'The treated runs ran higher.'
     );
     await userEvent.selectOptions(
-      within(dialog).getByRole('combobox', { name: /Cited evidence on this board/ }),
+      within(dialog).getByRole('combobox', { name: /Cited evidence/ }),
       boardIds.chart
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save narrative and place it' }));

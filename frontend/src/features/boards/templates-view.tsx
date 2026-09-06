@@ -12,8 +12,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ArtifactEvidence } from '@/features/artifacts/components/artifact-evidence';
 import { KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
 import { designTextareaClass } from '@/features/experiments/lib/design-utils';
+import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { useChartTheme } from '@/lib/chart-theme';
+import {
+  DEFAULT_RENDER_TIME_ZONE,
+  type EvidenceRenderOptions,
+} from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
 import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
 import type {
@@ -31,7 +36,13 @@ import {
 import { useTemplates } from './hooks/use-boards';
 import { useBoardCommand } from './hooks/use-board-command';
 
-const PREVIEW_WIDTH = 640;
+const PREVIEW_RENDER: EvidenceRenderOptions = {
+  width: 640,
+  height: PANEL_CHART_HEIGHT_PX,
+  locale: 'en-US',
+  timeZone: DEFAULT_RENDER_TIME_ZONE,
+  profile: RENDERER_PROFILE,
+};
 const NOT_FOUND =
   'One bound run, study, metric or response is not visible in this workspace. Nothing was prepared and no board was created.';
 
@@ -77,17 +88,20 @@ function SlotField({
   );
 }
 
-function PreviewItem({ item, template }: { item: TemplatePreviewRead['items'][number]; template: TemplateRead }) {
+function PreviewItem({
+  item,
+  template,
+  capture,
+}: {
+  item: TemplatePreviewRead['items'][number];
+  template: TemplateRead;
+  capture: { profile: string; build: string };
+}) {
   const theme = useChartTheme();
   const rendered = useMemo(() => {
     if (item.payload === null) return null;
-    return renderStoredPayload(
-      item.payload,
-      item.title,
-      { width: PREVIEW_WIDTH, height: 300, theme, locale: 'en-US', profile: RENDERER_PROFILE },
-      RENDERER_PROFILE
-    );
-  }, [item.payload, item.title, theme]);
+    return renderStoredPayload(item.payload, item.title, { ...PREVIEW_RENDER, theme }, capture);
+  }, [capture, item.payload, item.title, theme]);
 
   const citedTitles = item.cites.map(
     (key) => template.items.find((entry) => entry.item_key === key)?.title ?? key
@@ -101,12 +115,7 @@ function PreviewItem({ item, template }: { item: TemplatePreviewRead['items'][nu
         <span className="text-muted-foreground text-xs">{item.payload_bytes} bytes</span>
       </header>
       {rendered?.supported ? (
-        <ArtifactEvidence
-          rendering={rendered.rendering}
-          chartWidth={PREVIEW_WIDTH}
-          locale="en-US"
-          profile={RENDERER_PROFILE}
-        />
+        <ArtifactEvidence rendering={rendered.rendering} render={PREVIEW_RENDER} />
       ) : item.payload === null ? (
         <p className="text-sm">
           This narrative has no evidence yet: its citations resolve only once the template is
@@ -230,7 +239,12 @@ function TemplateBinder({ template }: { template: TemplateRead }) {
             artifact, board or evidence row exists yet.
           </p>
           {preview.items.map((item) => (
-            <PreviewItem key={item.item_key} item={item} template={template} />
+            <PreviewItem
+              key={item.item_key}
+              item={item}
+              template={template}
+              capture={{ profile: preview.renderer_profile, build: preview.renderer_build }}
+            />
           ))}
         </section>
       ) : null}

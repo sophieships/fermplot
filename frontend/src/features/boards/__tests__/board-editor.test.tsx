@@ -132,15 +132,16 @@ describe('board editor states', () => {
     ).toBeInTheDocument();
   });
 
-  it('retains an unsupported payload and names its hash rather than reinterpreting it', async () => {
+  it('retains a payload written under an unknown build and names its hash', async () => {
     get.mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
     vi.mocked(artifactsAPI.materialization).mockResolvedValue(
-      chartMaterialization({ renderer_profile: 'exporter-v2' })
+      chartMaterialization({ renderer_build: 'artifact-payload-9' })
     );
     await open();
     expect(
-      await screen.findByText(/captured under renderer profile exporter-v2/)
+      await screen.findByText(/written under payload build artifact-payload-9/)
     ).toBeInTheDocument();
+    expect(screen.getByText(/It is retained exactly as saved; payload hash/)).toBeInTheDocument();
   });
 });
 
@@ -169,6 +170,11 @@ describe('board arrangement', () => {
 
     const reordered = screen.getAllByRole('article');
     expect(reordered[0]).toHaveAccessibleName('Board item 1: Interpretation');
+    // Move up is now disabled at the top of the list, so the keyboard falls to its sibling
+    // rather than back to the document.
+    expect(document.activeElement).toBe(
+      within(reordered[0]).getByRole('button', { name: 'Move down' })
+    );
 
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(update).toHaveBeenCalled());

@@ -5,7 +5,12 @@ import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
-import type { ArtifactMaterializationRead } from '@/lib/validation/artifacts.schema';
+import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
+import {
+  DEFAULT_RENDER_TIME_ZONE,
+  type EvidenceRenderOptions,
+} from '@/lib/render/artifact-rendering';
+import { RENDERER_PROFILE, type ArtifactMaterializationRead } from '@/lib/validation/artifacts.schema';
 import type {
   BoardCitationWrite,
   BoardItemBinding,
@@ -39,10 +44,27 @@ const GRID_SPAN: Record<number, string> = {
   12: 'lg:col-span-12',
 };
 
-const CHART_WIDTH: Record<BoardMode, number> = { grid: 560, document: 880 };
+const ITEM_RENDER: Record<BoardMode, EvidenceRenderOptions> = {
+  grid: {
+    width: 560,
+    height: PANEL_CHART_HEIGHT_PX,
+    locale: 'en-US',
+    timeZone: DEFAULT_RENDER_TIME_ZONE,
+    profile: RENDERER_PROFILE,
+  },
+  document: {
+    width: 880,
+    height: PANEL_CHART_HEIGHT_PX,
+    locale: 'en-US',
+    timeZone: DEFAULT_RENDER_TIME_ZONE,
+    profile: RENDERER_PROFILE,
+  },
+};
+
+export type MoveDirection = 'up' | 'down';
 
 export interface BoardItemCallbacks {
-  onMove: (delta: number) => void;
+  onMove: (direction: MoveDirection) => void;
   onRemove: () => void;
   onCaption: (caption: string) => void;
   onBinding: (binding: BoardItemBinding) => void;
@@ -58,6 +80,7 @@ export function BoardItemCard({
   disabled,
   result,
   callbacks,
+  registerControl,
 }: {
   item: DraftItem;
   items: readonly DraftItem[];
@@ -66,6 +89,7 @@ export function BoardItemCard({
   disabled: boolean;
   result: MaterializationResult;
   callbacks: BoardItemCallbacks;
+  registerControl: (direction: MoveDirection, node: HTMLButtonElement | null) => void;
 }) {
   const shown = item.shown;
   const narrative = item.kind === NARRATIVE_KIND;
@@ -108,7 +132,7 @@ export function BoardItemCard({
         </p>
       </header>
 
-      <BoardItemEvidence result={result} title={item.title} width={CHART_WIDTH[mode]} />
+      <BoardItemEvidence result={result} title={item.title} render={ITEM_RENDER[mode]} />
 
       {narrative ? (
         <BoardItemCitations
@@ -154,18 +178,20 @@ export function BoardItemCard({
 
       <div className="flex flex-wrap gap-2">
         <Button
+          ref={(node) => registerControl('up', node)}
           variant="outline"
           size="sm"
           disabled={disabled || index === 0}
-          onClick={() => callbacks.onMove(-1)}
+          onClick={() => callbacks.onMove('up')}
         >
           Move up
         </Button>
         <Button
+          ref={(node) => registerControl('down', node)}
           variant="outline"
           size="sm"
           disabled={disabled || index === items.length - 1}
-          onClick={() => callbacks.onMove(1)}
+          onClick={() => callbacks.onMove('down')}
         >
           Move down
         </Button>

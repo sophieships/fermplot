@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -14,7 +14,7 @@ import { isAPIError } from '@/lib/api/errors';
 import { BoardDocumentSchema, type BoardMode } from '@/lib/validation/boards.schema';
 import { cn } from '@/lib/utils';
 import { BoardAddItem } from './components/board-add-item';
-import { BoardItemCard } from './components/board-item-card';
+import { BoardItemCard, type MoveDirection } from './components/board-item-card';
 import { BoardNarrativeComposer } from './components/board-narrative-composer';
 import { AUTHORSHIP_LABELS, MODE_DESCRIPTIONS, MODE_LABELS } from './lib/board-display';
 import {
@@ -60,8 +60,23 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
     }
   }, [loadedRevision, revision, saved]);
 
-  const items = draft?.items ?? [];
+  const items = useMemo(() => draft?.items ?? [], [draft]);
   const materializations = useItemMaterializations(items.map((item) => item.shownMaterializationId));
+  const controls = useRef(new Map<string, HTMLButtonElement | null>());
+  const justMoved = useRef<{ key: string; direction: MoveDirection } | null>(null);
+
+  // A moved item carries its controls with it, but the one that was pressed can become
+  // disabled at either end, and a disabled button drops the keyboard back to the document.
+  useEffect(() => {
+    const target = justMoved.current;
+    if (target === null) return;
+    justMoved.current = null;
+    const pressed = controls.current.get(`${target.key}:${target.direction}`);
+    const sibling = controls.current.get(
+      `${target.key}:${target.direction === 'up' ? 'down' : 'up'}`
+    );
+    (pressed && !pressed.disabled ? pressed : sibling)?.focus();
+  }, [items]);
 
   const setItems = (next: DraftItem[]) => {
     if (!draft) return;
@@ -280,8 +295,14 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                   isPending: materializations[index]?.isPending ?? true,
                   error: materializations[index]?.error,
                 }}
+                registerControl={(direction, node) =>
+                  controls.current.set(`${item.itemKey}:${direction}`, node)
+                }
                 callbacks={{
-                  onMove: (delta) => setItems(moved(items, index, delta)),
+                  onMove: (direction) => {
+                    justMoved.current = { key: item.itemKey, direction };
+                    setItems(moved(items, index, direction === 'up' ? -1 : 1));
+                  },
                   onRemove: () => setItems(withoutItem(items, item.itemKey)),
                   onCaption: (caption) => patchItem(item.itemKey, { caption }),
                   onBinding: (binding) =>

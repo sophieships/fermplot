@@ -12,11 +12,14 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
+import {
+  type CitableEvidence,
+  MarkdownFields,
+} from '@/features/artifacts/components/artifact-form-fields';
 import {
   buildArtifactSpec,
+  draftBlockId,
   type MarkdownDraft,
-  type NarrativeDraftBlock,
 } from '@/features/artifacts/lib/artifact-drafts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
@@ -31,87 +34,20 @@ export interface ComposedNarrative {
   citations: BoardCitationWrite[];
 }
 
-const EMPTY: MarkdownDraft = {
-  kind: 'markdown:v1',
-  title: '',
-  blocks: [{ type: 'paragraph', text: '', citationId: '', citationLabel: '' }],
-};
-
-function evidenceOptions(items: readonly DraftItem[]) {
-  return items
-    .filter((item) => item.kind !== NARRATIVE_KIND)
-    .map((item) => ({
-      itemKey: item.itemKey,
-      title: item.title,
-      materializationId: item.shownMaterializationId,
-    }));
+function emptyDraft(): MarkdownDraft {
+  return {
+    kind: 'markdown:v1',
+    title: '',
+    blocks: [
+      { id: draftBlockId(), type: 'paragraph', text: '', citationId: '', citationLabel: '' },
+    ],
+  };
 }
 
-function BlockEditor({
-  block,
-  options,
-  onChange,
-}: {
-  block: NarrativeDraftBlock;
-  options: ReturnType<typeof evidenceOptions>;
-  onChange: (block: NarrativeDraftBlock) => void;
-}) {
-  if (block.type === 'heading') {
-    return (
-      <label className="block text-sm">
-        <span className="text-muted-foreground mb-1 block text-xs">Heading</span>
-        <Input value={block.text} onChange={(event) => onChange({ ...block, text: event.target.value })} />
-      </label>
-    );
-  }
-  if (block.type === 'list') {
-    return (
-      <label className="block text-sm">
-        <span className="text-muted-foreground mb-1 block text-xs">Items, one per line</span>
-        <textarea
-          className={designTextareaClass}
-          rows={3}
-          value={block.items}
-          onChange={(event) => onChange({ ...block, items: event.target.value })}
-        />
-      </label>
-    );
-  }
-  return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <label className="block text-sm sm:col-span-2">
-        <span className="text-muted-foreground mb-1 block text-xs">Paragraph</span>
-        <textarea
-          className={designTextareaClass}
-          rows={3}
-          value={block.text}
-          onChange={(event) => onChange({ ...block, text: event.target.value })}
-        />
-      </label>
-      <label className="block text-sm">
-        <span className="text-muted-foreground mb-1 block text-xs">Cited evidence on this board</span>
-        <select
-          className={designSelectClass}
-          value={block.citationId}
-          onChange={(event) => onChange({ ...block, citationId: event.target.value })}
-        >
-          <option value="">No citation — the author’s own text</option>
-          {options.map((option) => (
-            <option key={option.itemKey} value={option.materializationId}>
-              {option.title}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="block text-sm">
-        <span className="text-muted-foreground mb-1 block text-xs">Citation label</span>
-        <Input
-          value={block.citationLabel}
-          onChange={(event) => onChange({ ...block, citationLabel: event.target.value })}
-        />
-      </label>
-    </div>
-  );
+function boardEvidence(items: readonly DraftItem[]): CitableEvidence[] {
+  return items
+    .filter((item) => item.kind !== NARRATIVE_KIND)
+    .map((item) => ({ materializationId: item.shownMaterializationId, title: item.title }));
 }
 
 /**
@@ -129,13 +65,11 @@ export function BoardNarrativeComposer({
   onComposed: (narrative: ComposedNarrative) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<MarkdownDraft>(EMPTY);
+  const [draft, setDraft] = useState<MarkdownDraft>(emptyDraft);
   const [errors, setErrors] = useState<string[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const options = evidenceOptions(items);
-
-  const setBlocks = (blocks: NarrativeDraftBlock[]) => setDraft({ ...draft, blocks });
+  const evidence = boardEvidence(items);
 
   const save = useCallback(async () => {
     const built = buildArtifactSpec(draft);
@@ -163,7 +97,7 @@ export function BoardNarrativeComposer({
         return;
       }
       setOpen(false);
-      setDraft(EMPTY);
+      setDraft(emptyDraft());
       onComposed({
         artifactId: receipt.result.id,
         title: saved.data.artifact.title,
@@ -195,10 +129,13 @@ export function BoardNarrativeComposer({
 
         <label className="block text-sm">
           <span className="text-muted-foreground mb-1 block text-xs">Title</span>
-          <Input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
+          <Input
+            value={draft.title}
+            onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+          />
         </label>
 
-        {options.length === 0 ? (
+        {evidence.length === 0 ? (
           <Alert variant="warning">
             <AlertDescription>
               This board holds no evidence yet, so a narrative written here can cite nothing.
@@ -206,82 +143,11 @@ export function BoardNarrativeComposer({
           </Alert>
         ) : null}
 
-        <div className="space-y-4">
-          {draft.blocks.map((block, index) => (
-            <fieldset key={`block:${index}`} className="rounded-md border p-3">
-              <legend className="px-1 text-xs font-medium">
-                {block.type} {index + 1}
-              </legend>
-              <BlockEditor
-                block={block}
-                options={options}
-                onChange={(next) =>
-                  setBlocks(draft.blocks.map((entry, position) => (position === index ? next : entry)))
-                }
-              />
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={index === 0}
-                  onClick={() => {
-                    const next = [...draft.blocks];
-                    [next[index - 1], next[index]] = [next[index], next[index - 1]];
-                    setBlocks(next);
-                  }}
-                >
-                  Move up
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={index === draft.blocks.length - 1}
-                  onClick={() => {
-                    const next = [...draft.blocks];
-                    [next[index], next[index + 1]] = [next[index + 1], next[index]];
-                    setBlocks(next);
-                  }}
-                >
-                  Move down
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={draft.blocks.length === 1}
-                  onClick={() => setBlocks(draft.blocks.filter((_, position) => position !== index))}
-                >
-                  Remove block
-                </Button>
-              </div>
-            </fieldset>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setBlocks([...draft.blocks, { type: 'heading', level: 2, text: '' }])}
-          >
-            Add heading
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              setBlocks([...draft.blocks, { type: 'paragraph', text: '', citationId: '', citationLabel: '' }])
-            }
-          >
-            Add paragraph
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setBlocks([...draft.blocks, { type: 'list', ordered: false, items: '' }])}
-          >
-            Add list
-          </Button>
-        </div>
+        <MarkdownFields
+          draft={draft}
+          evidence={evidence}
+          onChange={(next) => setDraft(next as MarkdownDraft)}
+        />
 
         {errors.length > 0 ? (
           <Alert variant="error">
