@@ -1,12 +1,12 @@
 """Durable asynchronous materialization: claims, reauthorization and publication fences."""
 
 from contextlib import contextmanager, suppress
-from threading import Event
+from threading import Event, Thread
 from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -539,3 +539,66 @@ def test_an_async_definition_hashes_exactly_as_the_inline_one_does(study):
             UUID(_detail(study, inline_id)["head_materialization"]["id"]),
         )
         assert published.dedup_key == inline_head.dedup_key
+
+
+def test_a_second_request_for_one_version_is_refused_not_a_server_error(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    version_id = UUID(_detail(study, artifact_id)["artifact"]["head_version_id"])
+    other_id = _created_artifact(study, {**_timeseries_spec(study), "title": "Other chart"})
+    assert _async_refresh(study, other_id).status_code == 202
+
+    contended: list = []
+
+    def contend() -> None:
+        try:
+            contended.append(_async_refresh(study, artifact_id))
+        except Exception as exc:  # noqa: BLE001 - the unfenced insert raised here
+            contended.append(exc)
+
+    with Session(study.engine) as blocker:
+        template = blocker.query(ArtifactMaterializationRequest).one()
+        blocker.execute(
+            select(ArtifactVersion.id)
+            .where(ArtifactVersion.id == version_id)
+            .with_for_update()
+        )
+        blocker.add(
+            ArtifactMaterializationRequest(
+                id=uuid4(),
+                workspace_id=template.workspace_id,
+                artifact_id=artifact_id,
+                target_version_id=version_id,
+                kind=template.kind,
+                request_digest=template.request_digest,
+                intent=template.intent,
+                receipt_id=template.receipt_id,
+                state="queued",
+                attempt_count=0,
+                control_revision=1,
+                principal_id=template.principal_id,
+                principal_type=template.principal_type,
+                actor_name=template.actor_name,
+                credential_kind=template.credential_kind,
+                session_id=template.session_id,
+                credential_expires_at=template.credential_expires_at,
+                api_key_fingerprint=template.api_key_fingerprint,
+            )
+        )
+        blocker.flush()
+        thread = Thread(target=contend)
+        thread.start()
+        sleep(0.3)
+        assert not contended, "the second enqueue did not wait for the first"
+        blocker.commit()
+        thread.join(20)
+
+    assert len(contended) == 1 and not isinstance(contended[0], Exception), contended
+    assert contended[0].status_code == 409, contended[0].text
+    assert contended[0].json()["detail"]["code"] == "artifact_materialization_in_flight"
+    with Session(study.engine) as db:
+        assert (
+            db.query(ArtifactMaterializationRequest)
+            .filter_by(target_version_id=version_id)
+            .count()
+            == 1
+        )

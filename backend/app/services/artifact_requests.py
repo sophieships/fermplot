@@ -116,6 +116,10 @@ def enqueue_request(
             artifact.version_count += 1
             artifact.record_revision += 1
         db.flush()
+    # The live-request index is partial, so two enqueues for one version would both see
+    # no live request and the loser's insert would raise. Serializing on the version row
+    # makes the second caller read the first caller's committed request and refuse.
+    db.execute(select(ArtifactVersion.id).where(ArtifactVersion.id == version.id).with_for_update())
     live = db.scalar(
         select(ArtifactMaterializationRequest.id).where(
             ArtifactMaterializationRequest.target_version_id == version.id,
