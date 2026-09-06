@@ -314,6 +314,11 @@ deleted with its admission, so undispatched previews cannot exhaust a principal'
 preparation limit. The independent watchdog recovers a preview whose supervisor died,
 under the same identity proofs it applies to durable attempts.
 
+Occupancy is freed as soon as exit and backend absence are proven, which is before the
+caller has been handed anything, so delivery necessarily updates an already released
+preview. That row admits exactly one further mutation: taking its payload. Nothing else
+about it may change and a payload never returns, so a preview is delivered at most once.
+
 Caller disconnect sets a token-fenced cancellation, which is immutable once set and
 outranks every other release reason. Output is withheld unless the child's exit and the
 absence of its backend are both proven, and the payload is cleared on release whether or

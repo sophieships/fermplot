@@ -1,5 +1,6 @@
 """Admission, nested visibility and fenced release of contained response previews."""
 
+import json
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -199,8 +200,10 @@ def release_preview_payload(
 ) -> tuple[ResponsePreview | None, str | None]:
     """Hand a finished preview's payload to its caller once, or name why it is withheld.
 
-    The payload is cleared whether or not it is released, so a revoked, expired or
-    replanned request can never receive private scientific output on a later read.
+    The payload is cleared whether or not it is handed over, so a revoked, expired or
+    replanned request can never receive private scientific output on a later read. A row
+    with nothing left to clear is not written at all, so a second caller reads the empty
+    state instead of touching a preview whose identity is already closed.
     Output computed by a child whose exit and backend absence are not both proven is
     withheld: an unproven preview may still be reading, and its result is not evidence.
 
@@ -218,11 +221,12 @@ def release_preview_payload(
     if preview is None:
         return None, "preview_internal_error"
     payload = preview.payload
-    # null(), not None: psycopg encodes a Python None bound to JSONB as the JSON value
-    # null, which is not SQL NULL and breaks the payload/payload_bytes pairing check.
-    preview.payload = null()
-    preview.payload_bytes = None
-    db.flush()
+    if payload is not None:
+        # null(), not None: psycopg encodes a Python None bound to JSONB as the JSON value
+        # null, which is not SQL NULL and breaks the payload/payload_bytes pairing check.
+        preview.payload = null()
+        preview.payload_bytes = None
+        db.flush()
     if preview.cancel_requested_at is not None:
         return None, "preview_cancelled"
     if preview.finished_at is None or payload is None:
@@ -239,7 +243,9 @@ def release_preview_payload(
     plan = active_plan(db)
     if plan is None or plan.registration.id != preview.plan_registration_id:
         return None, "preview_plan_changed"
-    return ResponsePreview.model_validate(payload), None
+    # Strict decoding from JSON, not from the driver's dict: JSONB gives back UUIDs and
+    # timestamps as strings, which a strict model rejects.
+    return ResponsePreview.model_validate_json(json.dumps(payload)), None
 
 
 def preview_refusal(code: str) -> HTTPException:

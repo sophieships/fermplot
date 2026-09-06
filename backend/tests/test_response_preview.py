@@ -674,3 +674,79 @@ def test_a_watchdog_pass_expires_stale_admissions_and_keeps_occupied_ones(previe
     with Session(engine) as db:
         held = db.scalars(select(ScientificPreviewAttempt)).one()
         assert held.backend_pid is not None and held.released_at is None
+
+
+def _be_the_consumer(fixture, storage_root):
+    """Claim, evaluate and finalise one preview exactly as the real consumer does."""
+    from app.workers.preview_child import run_preview
+    from app.workers.preview_control import claim_next_preview, finalize_preview
+    from app.workers.process_identity import HostIdentity
+
+    url = str(fixture.engine.url.render_as_string(hide_password=False))
+    with Session(fixture.engine) as db:
+        claim = claim_next_preview(
+            db,
+            host=HostIdentity(uuid4(), 4026531836, uuid4()),
+            supervisor_pid=os.getpid(),
+            supervisor_start_ticks=0,
+        )
+    assert claim is not None
+    report = run_preview(
+        claim,
+        database_url=url,
+        storage_root=storage_root,
+        stop=threading.Event(),
+    )
+    assert report.outcome == "prepared", report
+    with Session(fixture.engine) as db:
+        finalize_preview(
+            db,
+            preview_id=claim.preview_id,
+            token=claim.token,
+            code="prepared",
+            payload=report.preview,
+            exit_confirmed=True,
+            backend_confirmed=True,
+        )
+        db.commit()
+        settled = db.get(ScientificPreviewAttempt, claim.preview_id)
+        assert settled.released_at is not None, "occupancy is freed on containment proof"
+        assert settled.payload is not None, "the payload is waiting for its caller"
+    return report.preview
+
+
+@pytest.mark.integration
+def test_a_successful_preview_reaches_its_caller_exactly_once(
+    previewable,  # noqa: F811
+    monkeypatch,
+    tmp_path,
+):
+    """The whole delivery, on a row already released by containment proof.
+
+    Every successful preview returned 500 because the release guard refused the update
+    that hands the payload over. Nothing asserted a 200 through the route, so nothing
+    caught it.
+    """
+    from app.services import response_preview as service
+
+    engine = previewable.engine
+    consumed = []
+
+    def poll(db, preview_id, token):
+        if not consumed:
+            consumed.append(_be_the_consumer(previewable, tmp_path))
+        return service.preview_terminal_reason(db, preview_id, token)
+
+    monkeypatch.setattr("app.api.endpoints.response_preview.preview_terminal_reason", poll)
+    response = _post(previewable)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["committed"] is False and body["kind"] == "response_preview"
+    assert body["snapshot"] == consumed[0].snapshot.model_dump(mode="json")
+    assert response.headers["Cache-Control"] == "private, no-store"
+    with Session(engine) as db:
+        taken = db.scalars(select(ScientificPreviewAttempt)).one()
+        assert taken.payload is None and taken.payload_bytes is None
+        assert taken.released_at is not None
+        again = service.release_preview_payload(db, previewable.actor, taken.id, taken.token)
+        assert again == (None, "preview_internal_error")
