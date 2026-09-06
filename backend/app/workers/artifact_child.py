@@ -17,8 +17,10 @@ import signal
 import sys
 import threading
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import datetime, timezone
 from time import monotonic
+from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy.exc import DBAPIError
@@ -122,8 +124,6 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
 
 def encode_claim(claim: ArtifactClaim) -> dict:
     """Render one claim as the JSON the supervisor hands to its child."""
-    from dataclasses import asdict
-
     encoded = asdict(claim)
     for key, value in encoded.items():
         if isinstance(value, (datetime,)):
@@ -134,8 +134,6 @@ def encode_claim(claim: ArtifactClaim) -> dict:
 
 
 def _decoded(document: dict) -> dict:
-    from uuid import UUID
-
     decoded = dict(document)
     for key in (
         "request_id",

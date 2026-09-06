@@ -34,7 +34,6 @@ from app.models.domain import (
     TargetType,
 )
 from app.schemas.artifacts import (
-    ARTIFACT_PAGE_MAX,
     ArtifactAttribution,
     ArtifactDependencyRead,
     ArtifactDetail,
@@ -793,14 +792,3 @@ def archive_artifact(
         record_revision=artifact.record_revision,
         context_revision=None,
     )
-
-
-def page_limit(requested: int | None) -> int:
-    """Clamp a requested page size to the shared artifact list ceiling."""
-    if requested is None:
-        return 25
-    if not 1 <= requested <= ARTIFACT_PAGE_MAX:
-        raise HTTPException(
-            422, detail={"code": "invalid_page_limit"}, headers=NO_STORE
-        )
-    return requested

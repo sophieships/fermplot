@@ -6,6 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
+from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
@@ -25,6 +26,7 @@ from app.db.database import get_db
 from app.models.domain import Artifact, ArtifactVersion
 from app.schemas.artifacts import (
     ArtifactCreate,
+    ArtifactSpec,
     ArtifactDetail,
     ArtifactKindRead,
     ArtifactKindsRead,
@@ -63,6 +65,7 @@ from app.services.command_receipts import (
 )
 
 NO_STORE = {"Cache-Control": "private, no-store"}
+_SPECS = TypeAdapter(ArtifactSpec)
 
 
 class ArtifactRoute(APIRoute):
@@ -485,12 +488,9 @@ def post_artifact_refresh(
     return _receipt(response, outcome)
 
 
-def _spec_of(version: ArtifactVersion):
-    from pydantic import TypeAdapter
-
-    from app.schemas.artifacts import ArtifactSpec
-
-    return TypeAdapter(ArtifactSpec).validate_python(version.spec)
+def _spec_of(version: ArtifactVersion) -> ArtifactSpec:
+    """Reconstruct the definition a refresh must re-materialize."""
+    return _SPECS.validate_python(version.spec)
 
 
 @router.post(

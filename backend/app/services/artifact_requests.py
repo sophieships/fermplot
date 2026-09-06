@@ -40,10 +40,6 @@ NO_STORE = {"Cache-Control": "private, no-store"}
 LIVE_STATES = ("queued", "running")
 
 
-class RequestNotPublishable(Exception):
-    """The claimed request can no longer install a head; nothing was published."""
-
-
 def _request_read(row: ArtifactMaterializationRequest) -> ArtifactRequestRead:
     return ArtifactRequestRead(
         id=row.id,

@@ -538,18 +538,6 @@ def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> Prepa
     )
 
 
-def experiment_ids(edges: tuple[dict, ...]) -> list[UUID]:
-    """Return the distinct experiments an edge set consumed, in canonical order."""
-    return sorted(
-        {edge["experiment_id"] for edge in edges if edge.get("experiment_id")}, key=str
-    )
-
-
-def run_ids(edges: tuple[dict, ...]) -> list[UUID]:
-    """Return the distinct runs an edge set consumed, in canonical order."""
-    return sorted({edge["run_id"] for edge in edges if edge.get("run_id")}, key=str)
-
-
 def kind_catalogue() -> list[dict]:
     """Describe every implemented kind, its schemas and its preparation options."""
     return [

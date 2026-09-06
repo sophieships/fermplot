@@ -12,7 +12,6 @@ import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from time import monotonic
-from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import Engine, func, select, update
@@ -37,6 +36,7 @@ from app.schemas.auth import Principal
 from app.services import artifacts as artifact_service
 from app.services.artifact_kinds import PreparedArtifact
 from app.services.audit import log_event
+from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.audit_context import AuditContext
 from app.services.initiating_authority import restore_initiating_authority
 from app.workers.process_identity import HostIdentity
@@ -51,7 +51,6 @@ ACTIVE_LIMIT_PER_WORKSPACE = 2
 PUBLICATION_BUDGET_MS = 60_000
 PUBLISHED = "published"
 TRANSIENT_FAILURES = frozenset({"supervisor_lost", "lease_expired", "busy_contention"})
-SUPERVISOR_ACTOR = "artifact-supervisor"
 _AUTHORITY_FIELDS = (
     "principal_id",
     "principal_type",
@@ -417,9 +416,10 @@ def publish_materialization(
     return published
 
 
-def _publication_context(claim: ArtifactClaim, actor: Principal, request) -> Any:
-    from app.services.command_receipts import CommandContext, CommandRequest
-
+def _publication_context(
+    claim: ArtifactClaim, actor: Principal, request: ArtifactMaterializationRequest
+) -> CommandContext:
+    """Build the command context the shared insertion helpers publish evidence under."""
     return CommandContext(
         receipt_id=request.receipt_id,
         workspace_id=claim.workspace_id,
