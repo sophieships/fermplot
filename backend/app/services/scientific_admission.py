@@ -8,7 +8,7 @@ never a counter that a failed process would have to decrement.
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,7 @@ from app.models.domain import (
     ResponseJob,
     ResponseJobAttempt,
     ScientificPreparationAdmission,
+    ScientificPreviewAttempt,
     ScientificWorkspaceControl,
 )
 from app.services.command_receipts import _advisory_lock_key
@@ -40,6 +41,18 @@ class AdmissionRefused(Exception):
 
 def _now(now: datetime | None) -> datetime:
     return now or datetime.now(timezone.utc)
+
+
+def _held_preview(admission_id):
+    """Match an admission whose preview still occupies a slot without release proof."""
+    return (
+        select(ScientificPreviewAttempt.id)
+        .where(
+            ScientificPreviewAttempt.admission_id == admission_id,
+            ScientificPreviewAttempt.released_at.is_(None),
+        )
+        .exists()
+    )
 
 
 def lock_workspace_control(db: Session, workspace_id: UUID) -> None:
@@ -136,7 +149,11 @@ def admit_preparation(
             )
         active = db.execute(
             select(func.count(model.id)).where(
-                predicate, model.finished_at.is_(None), model.expires_at > moment
+                predicate,
+                or_(
+                    and_(model.finished_at.is_(None), model.expires_at > moment),
+                    _held_preview(model.id),
+                ),
             )
         ).scalar_one()
         if active >= PREPARATION_CONCURRENT_LIMITS[scope]:
@@ -176,10 +193,23 @@ def finish_preparation(db: Session, token: UUID, *, now: datetime | None = None)
 
 
 def expire_preparations(db: Session, *, now: datetime | None = None) -> int:
-    """Delete admission control rows that expired more than a minute ago."""
+    """Delete long-expired admissions whose physical occupancy has been proven released.
+
+    An admission whose preview has not proven child exit and backend absence keeps its
+    row, so cleanup can never erase an unconfirmed process identity or free its slot.
+    """
+    stale = ScientificPreparationAdmission.expires_at < _now(now) - _MINUTE
+    db.execute(
+        delete(ScientificPreviewAttempt).where(
+            ScientificPreviewAttempt.released_at.is_not(None),
+            ScientificPreviewAttempt.admission_id.in_(
+                select(ScientificPreparationAdmission.id).where(stale)
+            ),
+        )
+    )
     result = db.execute(
         delete(ScientificPreparationAdmission).where(
-            ScientificPreparationAdmission.expires_at < _now(now) - _MINUTE
+            stale, ~_held_preview(ScientificPreparationAdmission.id)
         )
     )
     return result.rowcount
