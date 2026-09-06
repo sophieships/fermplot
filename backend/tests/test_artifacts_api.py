@@ -594,3 +594,34 @@ def test_canonical_payload_bytes_are_stable_and_finite(study):
         canonical_bytes({"value": float("inf")})
     with pytest.raises(CanonicalizationError):
         canonical_bytes({"when": datetime(2026, 1, 1, tzinfo=timezone.utc), "bad": {1: "x"}})
+
+
+def test_the_storage_measurement_reports_the_artifact_payload_bytes_it_holds(study, tmp_path):
+    from time import monotonic
+
+    from app.services.retained_storage_operations import measure
+
+    with Session(study.engine) as db:
+        before = measure(
+            db,
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            storage_root=tmp_path,
+            deadline=monotonic() + 10,
+        )
+    assert before.workspace_ledger.artifact_payload_count == 0
+    assert before.workspace_ledger.artifact_payload_bytes == 0
+
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    saved = _detail(study, artifact_id)["head_materialization"]
+    with Session(study.engine) as db:
+        after = measure(
+            db,
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            storage_root=tmp_path,
+            deadline=monotonic() + 10,
+        )
+    assert after.workspace_ledger.artifact_payload_count == 1
+    assert after.workspace_ledger.artifact_payload_bytes == saved["payload_bytes"]
+    assert after.volume_ledger.artifact_payload_bytes == saved["payload_bytes"]
+    # Nothing charges this growth yet: the allowance the operator reviewed is unmoved.
+    assert after.budget == before.budget

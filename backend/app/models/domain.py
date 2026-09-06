@@ -6113,6 +6113,7 @@ class ArtifactMaterializationAttempt(Base):
         id: Attempt identity.
         workspace_id: Workspace whose slot the attempt occupies.
         request_id: Claimed request.
+        admission_id: Shared interactive preparation slot this attempt occupies.
         attempt_number: Claim ordinal within the request, from 1.
         token: Fence token a stale attempt can never match.
         service_instance_id: Supervisor service instance that claimed the request.
@@ -6140,6 +6141,7 @@ class ArtifactMaterializationAttempt(Base):
     __tablename__ = "artifact_materialization_attempts"
     __table_args__ = (
         UniqueConstraint("token", name="uq_artifact_attempts_token"),
+        UniqueConstraint("admission_id", name="uq_artifact_attempts_admission"),
         UniqueConstraint("request_id", "attempt_number", name="uq_artifact_attempts_number"),
         CheckConstraint("attempt_number BETWEEN 1 AND 3", name="chk_artifact_attempts_number"),
         CheckConstraint(
@@ -6171,6 +6173,12 @@ class ArtifactMaterializationAttempt(Base):
             name="artifact_attempts_request_fkey",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["admission_id"],
+            ["scientific_preparation_admissions.id"],
+            name="artifact_attempts_admission_fkey",
+            ondelete="RESTRICT",
+        ),
         Index(
             "idx_artifact_attempts_occupancy",
             "workspace_id",
@@ -6182,6 +6190,7 @@ class ArtifactMaterializationAttempt(Base):
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
     request_id = Column(UUID(as_uuid=True), nullable=False)
+    admission_id = Column(UUID(as_uuid=True), nullable=False)
     attempt_number = Column(SmallInteger, nullable=False)
     token = Column(UUID(as_uuid=True), nullable=False)
     service_instance_id = Column(UUID(as_uuid=True), nullable=False)

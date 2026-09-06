@@ -1,23 +1,36 @@
 """Durable asynchronous materialization: claims, reauthorization and publication fences."""
 
+from contextlib import contextmanager, suppress
 from threading import Event
+from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     Artifact,
     ArtifactMaterialization,
     ArtifactMaterializationAttempt,
     ArtifactMaterializationRequest,
     ArtifactVersion,
+    ScientificPreparationAdmission,
 )
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.scientific_admission import admit_preparation, finish_preparation
 from app.workers.artifact_child import run_attempt
-from app.workers.artifact_control import claim_next_request
+from app.workers.artifact_control import (
+    ArtifactAttemptGuard,
+    claim_next_request,
+    finalize_attempt,
+)
 from app.workers.process_identity import HostIdentity
+from app.workers.response_control import control_engine
+from app.workers.response_watchdog import ResponseWatchdog
+from tests.preview_fixtures import _dead_pid
 from tests.test_artifacts_api import (  # noqa: F401
     _created_artifact,
     _detail,
@@ -258,11 +271,11 @@ def test_only_one_live_request_exists_per_version_and_slots_are_bounded(study):
     assert _async_refresh(study, third_id).status_code == 202
     claims = [_claim(study.engine), _claim(study.engine)]
     assert all(claim is not None for claim in claims)
-    assert {claim.token for claim in claims} == {claims[0].token, claims[1].token}
-    assert _claim(study.engine) is None, "the workspace holds only two preparation slots"
+    assert _claim(study.engine) is None, "one principal holds only two shared slots"
     with Session(study.engine) as db:
         held = db.query(ArtifactMaterializationAttempt).all()
         assert len(held) == 2 and all(row.released_at is None for row in held)
+        assert len({row.admission_id for row in held}) == 2
 
 
 def test_a_failed_attempt_leaves_the_request_discoverable_with_its_reason(study):
@@ -271,11 +284,15 @@ def test_a_failed_attempt_leaves_the_request_discoverable_with_its_reason(study)
     request_id = UUID(accepted.json()["result"]["id"])
     claim = _claim(study.engine)
 
-    from app.workers.artifact_control import finalize_attempt
-
     with Session(study.engine) as db:
         state = finalize_attempt(
-            db, claim, code="internal_error", exit_confirmed=True, backend_confirmed=True
+            db,
+            request_id=claim.request_id,
+            attempt_id=claim.attempt_id,
+            token=claim.token,
+            code="internal_error",
+            exit_confirmed=True,
+            backend_confirmed=True,
         )
         db.commit()
     assert state == "failed"
@@ -339,3 +356,158 @@ def test_the_version_a_request_names_is_the_only_one_it_can_publish_to(study):
             )
         assert "immutable" in str(error.value)
         db.rollback()
+
+
+def test_a_claim_and_an_interactive_query_contend_for_one_shared_allowance(study):
+    """One principal's two slots cover materialization and interactive reads together."""
+    first_id = _created_artifact(study, _timeseries_spec(study))
+    second_id = _created_artifact(study, {**_timeseries_spec(study), "title": "Second chart"})
+    assert _async_refresh(study, first_id).status_code == 202
+    assert _async_refresh(study, second_id).status_code == 202
+
+    query = {
+        "kind": "series",
+        "series_representation": "acquisition-v1",
+        "run_ids": [str(run_id) for run_id in study.run_ids],
+    }
+    assert study.client.post("/api/scientific-queries", json=query).status_code == 200
+
+    claim = _claim(study.engine)
+    assert claim is not None
+    with Session(study.engine) as db:
+        held = db.get(ArtifactMaterializationAttempt, claim.attempt_id)
+        admission = db.get(ScientificPreparationAdmission, held.admission_id)
+        assert admission.finished_at is None
+        assert admission.principal_id == DEVELOPER_USER_ID
+        assert admission.workspace_id == DEVELOPMENT_SANDBOX_ID
+
+    # One slot is held by the claim, so the interactive routes see one left, then none.
+    with _held_slot(study):
+        refused = study.client.post("/api/scientific-queries", json=query)
+        assert refused.status_code == 429, refused.text
+        assert refused.json()["detail"]["code"] == "preparation_concurrency_exceeded"
+        assert _claim(study.engine) is None
+
+        preview = study.client.post(
+            "/api/artifacts/preview", json={"spec": _timeseries_spec(study)}
+        )
+        assert preview.status_code == 429
+        assert preview.json()["detail"]["code"] == "preparation_concurrency_exceeded"
+
+    assert study.client.post("/api/scientific-queries", json=query).status_code == 200
+
+
+@contextmanager
+def _held_slot(study):
+    """Hold one shared preparation slot the way any interactive caller would."""
+    with Session(study.engine) as db:
+        token = admit_preparation(
+            db,
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            principal_id=DEVELOPER_USER_ID,
+            ttl_seconds=60,
+        ).token
+        db.commit()
+    try:
+        yield
+    finally:
+        with Session(study.engine) as db:
+            finish_preparation(db, token)
+            db.commit()
+
+
+def test_finalising_an_attempt_gives_its_shared_slot_back(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    _async_refresh(study, artifact_id)
+    claim = _claim(study.engine)
+    with Session(study.engine) as db:
+        admission_id = db.get(ArtifactMaterializationAttempt, claim.attempt_id).admission_id
+        assert db.get(ScientificPreparationAdmission, admission_id).finished_at is None
+        # Containment is not yet proven, so the slot must stay charged.
+        finalize_attempt(
+            db,
+            request_id=claim.request_id,
+            attempt_id=claim.attempt_id,
+            token=claim.token,
+            code="internal_error",
+            exit_confirmed=False,
+            backend_confirmed=False,
+        )
+        db.commit()
+        assert db.get(ScientificPreparationAdmission, admission_id).finished_at is None
+        assert db.get(ArtifactMaterializationAttempt, claim.attempt_id).released_at is None
+        finalize_attempt(
+            db,
+            request_id=claim.request_id,
+            attempt_id=claim.attempt_id,
+            token=claim.token,
+            code="internal_error",
+            exit_confirmed=True,
+            backend_confirmed=True,
+        )
+        db.commit()
+        assert db.get(ScientificPreparationAdmission, admission_id).finished_at is not None
+        assert db.get(ArtifactMaterializationAttempt, claim.attempt_id).released_at is not None
+
+
+def test_the_watchdog_releases_an_orphaned_attempt_and_ends_its_backend(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    head = _detail(study, artifact_id)["head_materialization"]["id"]
+    accepted = _async_refresh(study, artifact_id)
+    request_id = UUID(accepted.json()["result"]["id"])
+    with Session(study.engine) as db:
+        claim = claim_next_request(
+            db,
+            host=HOST,
+            supervisor_pid=_dead_pid(),
+            supervisor_start_ticks=1,
+            lease_seconds=1,
+            wall_deadline_seconds=2,
+            sql_deadline_seconds=1,
+        )
+    assert claim is not None
+
+    science = control_engine(_database_url(study.engine), "fermplot-artifact-orphan")
+    connection = science.connect()
+    try:
+        guard = ArtifactAttemptGuard(
+            control_engine(_database_url(study.engine), "fermplot-artifact-orphan-control"),
+            claim,
+            stop=Event(),
+            wall_deadline_monotonic=monotonic() + 60,
+        )
+        guard.register_backend(connection)
+        with Session(study.engine) as db:
+            attempt = db.get(ArtifactMaterializationAttempt, claim.attempt_id)
+            assert attempt.backend_pid is not None
+            assert attempt.admission_id is not None
+            backend_pid = attempt.backend_pid
+
+        sleep(2.5)
+        watchdog = ResponseWatchdog(
+            control_engine(_database_url(study.engine), "fermplot-artifact-watchdog"),
+            host=HOST,
+        )
+        assert watchdog.run_once() >= 1
+    finally:
+        # The watchdog proved this backend absent by terminating it, so closing the
+        # client side of that same connection reports the shutdown it caused.
+        with suppress(OperationalError):
+            connection.close()
+        science.dispose()
+
+    with Session(study.engine) as db:
+        attempt = db.get(ArtifactMaterializationAttempt, claim.attempt_id)
+        assert attempt.finished_at is not None
+        assert attempt.terminal_reason in ("deadline_exceeded", "supervisor_lost")
+        assert attempt.exit_confirmed_at is not None
+        assert attempt.backend_pid is None and attempt.released_at is not None
+        assert db.get(ScientificPreparationAdmission, attempt.admission_id).finished_at is not None
+        alive = db.execute(
+            text("SELECT count(*) FROM pg_stat_activity WHERE pid = :pid"), {"pid": backend_pid}
+        ).scalar_one()
+        assert alive == 0, "the registered science backend must be proven absent"
+    read = study.client.get(f"/api/artifact-materialization-requests/{request_id}").json()
+    assert read["state"] == "failed" and read["materialization_id"] is None
+    assert _detail(study, artifact_id)["head_materialization"]["id"] == head
+    assert _claim(study.engine) is None, "a failed request keeps no queued work"

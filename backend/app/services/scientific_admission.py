@@ -3,6 +3,10 @@
 Every count is taken under the workspace control row lock so two admissions cannot both
 see room for the last slot. Execution occupancy is the number of unreleased attempts,
 never a counter that a failed process would have to decrement.
+
+One pool serves every interactive preparation: typed queries, response previews, artifact
+previews and the artifact materialization attempts a supervisor claims. Moving the same
+work to another route cannot multiply a principal's allowance.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -13,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
+    ArtifactMaterializationAttempt,
     ResponseJob,
     ResponseJobAttempt,
     ScientificPreparationAdmission,
@@ -65,6 +70,41 @@ def _held_preview(admission_id):
     return (
         select(ScientificPreviewAttempt.id)
         .where(ScientificPreviewAttempt.admission_id == admission_id, preview_occupies_slot())
+        .exists()
+    )
+
+
+def artifact_attempt_occupies_slot():
+    """Match a materialization attempt holding a slot because a real process may still exist.
+
+    Same rule as a preview: occupancy needs something physical. An attempt that started a
+    contained child or registered a scientific backend keeps its admission past the
+    admission's own expiry, and one that started neither pins nothing.
+    """
+    return and_(
+        ArtifactMaterializationAttempt.released_at.is_(None),
+        or_(
+            ArtifactMaterializationAttempt.child_pid.is_not(None),
+            ArtifactMaterializationAttempt.backend_pid.is_not(None),
+        ),
+    )
+
+
+def _attempt_references(admission_id):
+    return (
+        select(ArtifactMaterializationAttempt.id)
+        .where(ArtifactMaterializationAttempt.admission_id == admission_id)
+        .exists()
+    )
+
+
+def _held_attempt(admission_id):
+    return (
+        select(ArtifactMaterializationAttempt.id)
+        .where(
+            ArtifactMaterializationAttempt.admission_id == admission_id,
+            artifact_attempt_occupies_slot(),
+        )
         .exists()
     )
 
@@ -167,6 +207,7 @@ def admit_preparation(
                 or_(
                     and_(model.finished_at.is_(None), model.expires_at > moment),
                     _held_preview(model.id),
+                    _held_attempt(model.id),
                 ),
             )
         ).scalar_one()
@@ -209,9 +250,11 @@ def finish_preparation(db: Session, token: UUID, *, now: datetime | None = None)
 def expire_preparations(db: Session, *, now: datetime | None = None) -> int:
     """Delete long-expired admissions that no live preview process still occupies.
 
-    A preview that recorded a child or a backend keeps its row until that identity is
-    proven released, so cleanup can never erase an unconfirmed process. A preview no
-    consumer claimed started nothing and is deleted with its admission.
+    A preview or materialization attempt that recorded a child or a backend keeps its row
+    until that identity is proven released, so cleanup can never erase an unconfirmed
+    process. A preview no consumer claimed started nothing and is deleted with its
+    admission. A materialization attempt is durable control state that is never deleted and
+    references its admission, so an admission any attempt consumed is retained with it.
     """
     stale = ScientificPreparationAdmission.expires_at < _now(now) - _MINUTE
     db.execute(
@@ -224,7 +267,19 @@ def expire_preparations(db: Session, *, now: datetime | None = None) -> int:
     )
     result = db.execute(
         delete(ScientificPreparationAdmission).where(
-            stale, ~_held_preview(ScientificPreparationAdmission.id)
+            stale,
+            ~_held_preview(ScientificPreparationAdmission.id),
+            ~_attempt_references(ScientificPreparationAdmission.id),
         )
     )
     return result.rowcount
+
+
+def finish_admission(db: Session, admission_id: UUID, *, now: datetime | None = None) -> bool:
+    """Release the slot an attempt holds by admission identity rather than by token."""
+    token = db.execute(
+        select(ScientificPreparationAdmission.token).where(
+            ScientificPreparationAdmission.id == admission_id
+        )
+    ).scalar_one_or_none()
+    return False if token is None else finish_preparation(db, token, now=now)

@@ -93,7 +93,13 @@ class ReservationTotals(_Document):
 
 
 class LedgerTotals(_Document):
-    """Immutable evidence counts; blobs are counted once whatever pins them."""
+    """Immutable evidence counts; blobs are counted once whatever pins them.
+
+    ``artifact_payload_*`` report the JSONB artifact evidence this scope holds. Nothing
+    charges that growth against the retained allowance yet, so it is observation an
+    operator can act on rather than accounting; the decision is recorded in
+    ``docs/contracts/artifacts.md``.
+    """
 
     blob_count: Bytes
     blob_bytes: Bytes
@@ -102,6 +108,8 @@ class LedgerTotals(_Document):
     source_pin_count: Bytes
     upload_count: Bytes
     upload_bytes: Bytes
+    artifact_payload_count: Bytes = 0
+    artifact_payload_bytes: Bytes = 0
 
 
 class RetainedStorageMeasurement(_Document):

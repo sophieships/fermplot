@@ -214,12 +214,14 @@ BEGIN
         RAISE EXCEPTION 'materialization attempt % is durable', OLD.id USING ERRCODE = '23514';
     END IF;
     IF ROW(NEW.id, NEW.workspace_id, NEW.request_id, NEW.attempt_number, NEW.token,
-           NEW.service_instance_id, NEW.host_boot_id, NEW.pid_namespace_inode,
+           NEW.admission_id, NEW.service_instance_id, NEW.host_boot_id,
+           NEW.pid_namespace_inode,
            NEW.supervisor_pid, NEW.supervisor_start_ticks, NEW.claimed_at,
            NEW.sql_deadline_at, NEW.wall_deadline_at)
        IS DISTINCT FROM
        ROW(OLD.id, OLD.workspace_id, OLD.request_id, OLD.attempt_number, OLD.token,
-           OLD.service_instance_id, OLD.host_boot_id, OLD.pid_namespace_inode,
+           OLD.admission_id, OLD.service_instance_id, OLD.host_boot_id,
+           OLD.pid_namespace_inode,
            OLD.supervisor_pid, OLD.supervisor_start_ticks, OLD.claimed_at,
            OLD.sql_deadline_at, OLD.wall_deadline_at) THEN
         RAISE EXCEPTION 'materialization attempt identity is immutable' USING ERRCODE = '23514';
@@ -750,6 +752,7 @@ def _create_control() -> None:
             nullable=False,
         ),
         sa.Column("request_id", _UUID, nullable=False),
+        sa.Column("admission_id", _UUID, nullable=False),
         sa.Column("attempt_number", sa.SmallInteger, nullable=False),
         sa.Column("token", _UUID, nullable=False),
         sa.Column("service_instance_id", _UUID, nullable=False),
@@ -773,6 +776,7 @@ def _create_control() -> None:
         sa.Column("exit_confirmed_at", _TIME, nullable=True),
         sa.Column("released_at", _TIME, nullable=True),
         sa.UniqueConstraint("token", name="uq_artifact_attempts_token"),
+        sa.UniqueConstraint("admission_id", name="uq_artifact_attempts_admission"),
         sa.UniqueConstraint(
             "request_id", "attempt_number", name="uq_artifact_attempts_number"
         ),
@@ -793,6 +797,12 @@ def _create_control() -> None:
                 "artifact_materialization_requests.workspace_id",
             ],
             name="artifact_attempts_request_fkey",
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["admission_id"],
+            ["scientific_preparation_admissions.id"],
+            name="artifact_attempts_admission_fkey",
             ondelete="RESTRICT",
         ),
     )

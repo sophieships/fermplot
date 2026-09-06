@@ -162,7 +162,7 @@ the existing materialization instead of inserting a duplicate.
 
 | Route | Role | Notes |
 | --- | --- | --- |
-| `GET /api/artifact-kinds` | authenticated | Code-owned schema discovery; the response is identical for every workspace and contains no workspace data, so it is classified `global`/`authenticated_global` rather than workspace-scoped |
+| `GET /api/artifact-kinds` | authenticated | Code-owned schema discovery; see the deviation recorded below |
 | `POST /api/artifacts/preview` | viewer | Bounded ephemeral evidence for an unsaved definition; creates no artifact, version, materialization or domain row |
 | `GET /api/artifacts`, `GET /api/artifacts/{id}` | viewer | Default 25, max 100, stable scoped cursors |
 | `POST /api/artifacts` | technician | 201 with a `Location` header |
@@ -182,6 +182,32 @@ in `IMPLEMENTED_CAPABILITIES`; enabling it in this build raises at startup. Read
 preview are available without it. `artifacts.read` and `artifacts.preview` are projected
 in the session capability discovery alongside the five gated operations.
 
+**Deviation from packet 04 §5, accepted 2026-09-06.** That table labels
+`GET /artifact-kinds` a viewer route. It is implemented as `authenticated` and classified
+`global` / `authenticated_global`. The response is code-owned JSON Schema, identical for
+every caller, and carries no workspace row or private identity; requiring a workspace
+context for it would make the classification claim a hidden-row behaviour that does not
+exist and would force the frontend to refetch a static schema per workspace. Every other
+artifact route keeps the packet's role.
+
+## Storage accounting is deferred (2026-09-06)
+
+Packet 04 and the P16 slice ask for measured workspace and volume admission before
+artifact writes, covering accumulated payload cost. **That accounting is deferred to the
+accepted P20 operator contract and is not implemented here** (accepted 2026-09-06). What
+this contract does enforce is per-object: a payload is at most 5 MiB with a database check
+on both the byte count and the encoded JSONB, a specification or async intent at most
+256 KiB, a narrative at most 16 KiB, and every preparation runs under the same interactive
+budgets and the same shared admission pool an interactive query does. What it does not do
+is charge accumulated JSONB growth against `ScientificStorageBudget`, because a quota
+invented here would be a second, unreviewed allowance beside the operator's.
+
+So that the gap is visible rather than silent, `LedgerTotals` in the retained-storage
+measurement now reports `artifact_payload_count` and `artifact_payload_bytes` for both the
+volume and the workspace, from two aggregates beside the existing ledger counts. The
+operator sees the growth; nothing charges it. Whoever lands the P20 accounting owns
+turning that observation into admission.
+
 ## Typed asynchronous materialization (2026-09-06)
 
 `preparation: "async"` on create, version or refresh records the intended definition
@@ -199,3 +225,24 @@ one queued or running request per version. Failed, cancelled and stale attempts 
 no payload, and a queued request that is cancelled ends immediately while a running one
 records the cancellation for its attempt to observe. Pending control state is never
 presented as a successful materialization.
+
+**One shared allowance.** A claim takes a slot from the same
+`scientific_preparation_admissions` pool the typed queries, the response preview and the
+artifact preview take, charged to the request's own principal, and the attempt row names
+that admission. There is no private per-workspace ceiling beside it: a principal already
+holding its two concurrent preparations leaves its requests queued rather than starting
+another process, and a materialization in flight is visible to the next interactive query
+as an occupied slot. The slot is given back only when the attempt is released, which
+requires the child's exit and its backend's absence to be proven; an attempt that recorded
+a child or a backend keeps its admission past the admission's own expiry, exactly as a
+preview does. An admission a materialization attempt consumed is retained with that
+attempt rather than expired, because the attempt is durable control state.
+
+**Recovery.** The preparation snapshot registers its database backend by PID, start time
+and application name, so its identity is provable rather than assumed. `ResponseWatchdog`
+recovers artifact attempts alongside scalar attempts and previews: only on the claiming
+host and PID namespace, terminating the child through a pidfd verified against the
+recorded start ticks, cancelling then terminating the registered backend by exact
+identity, and releasing the slot only once exit and absence are both proven. It leaves an
+attempt whose own supervisor is still alive, and an attempt selected only by its
+preparation deadline has its backend ended while the attempt stays with its supervisor.

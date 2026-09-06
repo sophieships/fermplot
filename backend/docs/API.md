@@ -483,7 +483,11 @@ and, on replay, `Command-Replayed: true`.
 `preparation: "async"` records a durable request instead of preparing inline and answers
 202. `GET /api/artifact-materialization-requests[/{id}]` rediscovers those requests and
 `POST /api/artifact-materialization-requests/{id}/cancel` cancels one. A completion can
-only publish to the exact version the request named, and never over a newer head.
+only publish to the exact version the request named, and never over a newer head. A second
+live request for the same version is `409 artifact_materialization_in_flight`. A claimed
+attempt occupies one slot of the same shared interactive preparation pool the queries and
+previews use, so a principal at its allowance leaves its requests queued and its next
+query is `429`.
 
 ### Prepared study exports
 

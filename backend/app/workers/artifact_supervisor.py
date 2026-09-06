@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from time import monotonic
 
 from sqlalchemy import Engine
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.workers.artifact_child import CHILD_ADDRESS_SPACE_BYTES, encode_claim
@@ -34,6 +35,7 @@ from app.workers.artifact_control import (
     finalize_attempt,
     heartbeat_attempt,
     record_child_identity,
+    stop_artifact_backend,
 )
 from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
 
@@ -108,7 +110,7 @@ class ArtifactSupervisor:
         )
         report: dict | None = None
         refusal: str | None = None
-        exited = False
+        exited = backend_confirmed = False
         handle = ChildHandle.open(process.pid)
         try:
             if handle is None:
@@ -117,11 +119,13 @@ class ArtifactSupervisor:
                 report, refusal = self._gate_and_monitor(process, handle, claim)
         finally:
             try:
+                self._stop_backend(claim, terminate=False)
                 exited = self._ensure_exit(process, handle)
+                backend_confirmed = self._stop_backend(claim, terminate=True)
             finally:
                 if handle is not None:
                     handle.close()
-        self._finalise(claim, report, refusal, exited)
+        self._finalise(claim, report, refusal, exited, backend_confirmed)
 
     def _gate_and_monitor(
         self, process: subprocess.Popen, handle: ChildHandle, claim: ArtifactClaim
@@ -162,9 +166,14 @@ class ArtifactSupervisor:
     ) -> tuple[dict | None, str | None]:
         now = datetime.now(timezone.utc)
         deadline = monotonic() + max((claim.wall_deadline_at - now).total_seconds(), 0)
+        sql_deadline = monotonic() + (claim.sql_deadline_at - now).total_seconds()
         next_heartbeat = monotonic() + self._heartbeat_seconds
+        backend_cancelled = backend_settled = False
         while True:
-            timeout = max(0.0, min(deadline, next_heartbeat) - monotonic())
+            checkpoints = [deadline, next_heartbeat]
+            if not backend_settled:
+                checkpoints.append(sql_deadline)
+            timeout = max(0.0, min(checkpoints) - monotonic())
             readable, _, _ = select.select([process.stdout, handle.fd], [], [], timeout)
             if process.stdout in readable:
                 line = process.stdout.readline()
@@ -174,6 +183,12 @@ class ArtifactSupervisor:
             moment = monotonic()
             if moment >= deadline:
                 return None, "deadline_exceeded"
+            if not backend_settled and moment >= sql_deadline:
+                # The original preparation deadline: cancel the registered science backend,
+                # then terminate it after the grace period if it is still there.
+                backend_settled = self._stop_backend(claim, terminate=backend_cancelled)
+                backend_cancelled = True
+                sql_deadline = moment + TERMINATE_GRACE_SECONDS
             if moment >= next_heartbeat:
                 with Session(self._engine) as db:
                     renewed = heartbeat_attempt(
@@ -183,6 +198,20 @@ class ArtifactSupervisor:
                 if not renewed and reason is not None:
                     return None, reason
                 next_heartbeat = moment + self._heartbeat_seconds
+
+    def _stop_backend(self, claim: ArtifactClaim, *, terminate: bool) -> bool:
+        try:
+            with Session(self._engine) as db:
+                confirmed = stop_artifact_backend(
+                    db, claim.attempt_id, claim.token, terminate=terminate
+                )
+                db.commit()
+            return confirmed
+        except DBAPIError:
+            logger.exception(
+                "Backend stop unconfirmed for attempt %s; recovery retained", claim.attempt_id
+            )
+            return False
 
     def _ensure_exit(self, process: subprocess.Popen, handle: ChildHandle | None) -> bool:
         if process.poll() is None and handle is not None:
@@ -197,7 +226,12 @@ class ArtifactSupervisor:
         return True
 
     def _finalise(
-        self, claim: ArtifactClaim, report: dict | None, refusal: str | None, exited: bool
+        self,
+        claim: ArtifactClaim,
+        report: dict | None,
+        refusal: str | None,
+        exited: bool,
+        backend_confirmed: bool,
     ) -> None:
         if refusal is not None:
             code = refusal
@@ -209,7 +243,13 @@ class ArtifactSupervisor:
             code = report["code"]
         with Session(self._engine) as db:
             state = finalize_attempt(
-                db, claim, code=code, exit_confirmed=exited, backend_confirmed=exited
+                db,
+                request_id=claim.request_id,
+                attempt_id=claim.attempt_id,
+                token=claim.token,
+                code=code,
+                exit_confirmed=exited,
+                backend_confirmed=backend_confirmed,
             )
             db.commit()
         if state is None:

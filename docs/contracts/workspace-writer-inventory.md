@@ -588,3 +588,18 @@ the same transaction. Success can only name a materialization of exactly
 `target_version_id`, and the publication refuses when the head the request observed is no
 longer the current head, so an old completion installs nothing. Failed, cancelled and
 stale attempts publish no payload.
+
+A claim also writes one `scientific_preparation_admissions` row through the shared
+`admit_preparation`, charged to the request's own principal, and the attempt names it.
+That is the same pool the typed queries, the response preview and the artifact preview
+draw on, so materialization cannot add capacity beside them. `finalize_attempt` finishes
+that admission only when it releases the attempt, and `expire_preparations` never removes
+an admission a materialization attempt references.
+
+`ResponseWatchdog` now recovers artifact attempts as well as scalar attempts and previews:
+same host and PID namespace, same pidfd-verified child termination, same cancel-then-
+terminate of the registered scientific backend by exact identity, and the slot released
+only once exit and absence are both proven. `app/services/retained_storage_operations.py`
+reports `artifact_payload_count` and `artifact_payload_bytes` per volume and per workspace
+in its measurement; it charges nothing, and the deferred accounting decision is recorded
+in `docs/contracts/artifacts.md`.

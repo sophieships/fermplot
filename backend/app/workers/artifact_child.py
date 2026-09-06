@@ -2,8 +2,10 @@
 
 The child installs its non-renewable wall timer and reports its identity before it is
 allowed to start; an EOF before ``GO`` ends it without any work. Preparation happens in a
-read-only scientific snapshot with no write transaction open. Publication is a separate
-short transaction that reauthorizes, fences the head and re-checks the input vector.
+read-only scientific snapshot with no write transaction open, whose database backend it
+registers by exact identity so a supervisor or the watchdog can end it. Publication is a
+separate short transaction that reauthorizes, fences the head and re-checks the input
+vector.
 """
 
 from __future__ import annotations
@@ -71,8 +73,12 @@ def run_attempt(claim: ArtifactClaim, *, database_url: str, stop: threading.Even
         with Session(control) as db:
             actor = reauthorize(db, claim)
         guard.check_active()
-        with scientific_read_session(science) as snapshot:
-            prepared = prepare_artifact(snapshot, actor, claim.spec)
+        try:
+            with scientific_read_session(science) as snapshot:
+                guard.register_backend(snapshot.connection())
+                prepared = prepare_artifact(snapshot, actor, claim.spec)
+        finally:
+            guard.clear_backend()
         guard.check_active()
         with Session(control) as db:
             materialization_id = publish_materialization(db, claim, prepared)

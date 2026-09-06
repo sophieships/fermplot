@@ -4,6 +4,10 @@ Every control write names the attempt token, so a superseded or forged owner mat
 zero rows. Publication is one short transaction that reauthorizes the initiating
 credential, requires the head the request observed to still be the current head, and
 re-fences the frozen input vector before a single row is inserted.
+
+A claim occupies one slot of the shared interactive preparation pool, charged to the
+principal that asked for the work, so materialization and interactive queries contend for
+the same allowance instead of adding a private ceiling beside it.
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from time import monotonic
 from uuid import UUID, uuid4
 
-from sqlalchemy import Engine, func, select, update
+from sqlalchemy import Connection, Engine, func, select, text, update
 from sqlalchemy.orm import Session
 from pydantic import TypeAdapter
 
@@ -37,19 +41,28 @@ from app.services import artifacts as artifact_service
 from app.services.artifact_kinds import PreparedArtifact
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandRequest
+from app.services.scientific_admission import (
+    AdmissionRefused,
+    admit_preparation,
+    finish_admission,
+)
 from app.services.audit_context import AuditContext
 from app.services.initiating_authority import restore_initiating_authority
 from app.workers.process_identity import HostIdentity
-from app.workers.response_control import AttemptRefused, bound_control_session
+from app.workers.response_control import (
+    AttemptRefused,
+    bound_control_session,
+    stop_registered_backend,
+)
 
 MAX_ATTEMPTS = 3
 DEFAULT_LEASE_SECONDS = 120
 DEFAULT_HEARTBEAT_SECONDS = 20
 SQL_DEADLINE_SECONDS = 300
 WALL_DEADLINE_SECONDS = 600
-ACTIVE_LIMIT_PER_WORKSPACE = 2
 PUBLICATION_BUDGET_MS = 60_000
 PUBLISHED = "published"
+BACKEND_APPLICATION_PREFIX = "fermplot-artifact-science"
 TRANSIENT_FAILURES = frozenset({"supervisor_lost", "lease_expired", "busy_contention"})
 _AUTHORITY_FIELDS = (
     "principal_id",
@@ -80,6 +93,7 @@ class ArtifactClaim:
     target_version_id: UUID
     expected_head_materialization_id: UUID | None
     kind: str
+    admission_id: UUID
     intent: dict = field(repr=False)
     sql_deadline_at: datetime = field(default_factory=_now)
     wall_deadline_at: datetime = field(default_factory=_now)
@@ -88,17 +102,6 @@ class ArtifactClaim:
     def spec(self) -> ArtifactSpec:
         """Return the exact definition this request recorded at admission."""
         return _SPECS.validate_python(self.intent["spec"])
-
-
-def _occupied(db: Session, workspace_id: UUID) -> int:
-    return db.scalar(
-        select(func.count())
-        .select_from(ArtifactMaterializationAttempt)
-        .where(
-            ArtifactMaterializationAttempt.workspace_id == workspace_id,
-            ArtifactMaterializationAttempt.released_at.is_(None),
-        )
-    )
 
 
 def claim_next_request(
@@ -111,10 +114,12 @@ def claim_next_request(
     sql_deadline_seconds: int = SQL_DEADLINE_SECONDS,
     wall_deadline_seconds: int = WALL_DEADLINE_SECONDS,
 ) -> ArtifactClaim | None:
-    """Claim the oldest queued request of a workspace with a free slot, and commit it.
+    """Claim the oldest queued request whose principal still has a shared slot, and commit it.
 
-    The deadlines are absolute from the claim and are never renewed. A cancelled request
-    is never claimed.
+    The deadlines are absolute from the claim and are never renewed. A cancelled request is
+    never claimed. The slot comes from the shared interactive preparation pool and is
+    charged to the request's own principal; a workspace or principal already at its
+    allowance leaves its requests queued rather than starting another process.
     """
     bound_control_session(db)
     workspaces = (
@@ -131,8 +136,6 @@ def claim_next_request(
         .all()
     )
     for workspace_id in workspaces:
-        if _occupied(db, workspace_id) >= ACTIVE_LIMIT_PER_WORKSPACE:
-            continue
         request = db.execute(
             select(ArtifactMaterializationRequest)
             .where(
@@ -149,11 +152,23 @@ def claim_next_request(
         ).scalar_one_or_none()
         if request is None:
             continue
+        try:
+            admission = admit_preparation(
+                db,
+                workspace_id=workspace_id,
+                principal_id=request.principal_id,
+                ttl_seconds=wall_deadline_seconds,
+            )
+        except AdmissionRefused:
+            db.rollback()
+            bound_control_session(db)
+            continue
         moment = _now()
         attempt = ArtifactMaterializationAttempt(
             id=uuid4(),
             workspace_id=workspace_id,
             request_id=request.id,
+            admission_id=admission.id,
             attempt_number=request.attempt_count + 1,
             token=uuid4(),
             service_instance_id=host.service_instance_id,
@@ -182,6 +197,7 @@ def claim_next_request(
             expected_head_materialization_id=request.expected_head_materialization_id,
             kind=request.kind,
             intent=dict(request.intent),
+            admission_id=admission.id,
             sql_deadline_at=attempt.sql_deadline_at,
             wall_deadline_at=attempt.wall_deadline_at,
         )
@@ -292,6 +308,68 @@ class ArtifactAttemptGuard:
             reason = attempt_refused(db, self.claim)
         if reason is not None:
             raise AttemptRefused(reason)
+
+    def register_backend(self, connection: Connection) -> None:
+        """Name the scientific connection and record its PID and start time.
+
+        Recording it is what lets a supervisor or the watchdog end this preparation's
+        database work by exact identity, and what makes the attempt's occupancy provable
+        rather than assumed.
+
+        Raises:
+            AttemptRefused: The attempt was cancelled or superseded while registering.
+        """
+        application_name = f"{BACKEND_APPLICATION_PREFIX}:{self.claim.attempt_id}"
+        connection.execute(
+            text("SELECT set_config('application_name', :name, false)"),
+            {"name": application_name},
+        )
+        pid, backend_start = connection.execute(
+            text("SELECT pid, backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()")
+        ).one()
+        with Session(self._control) as db:
+            bound_control_session(db)
+            matched = _fenced_attempt_update(
+                db,
+                self.claim,
+                {
+                    "backend_pid": pid,
+                    "backend_start": backend_start,
+                    "backend_application_name": application_name,
+                },
+            )
+            db.commit()
+        if not matched:
+            raise AttemptRefused("lease_expired")
+        self.check_active()
+
+    def clear_backend(self) -> None:
+        """Forget the backend identity after its snapshot connection has closed."""
+        with Session(self._control) as db:
+            bound_control_session(db)
+            _fenced_attempt_update(
+                db,
+                self.claim,
+                {"backend_pid": None, "backend_start": None, "backend_application_name": None},
+            )
+            db.commit()
+
+
+def stop_artifact_backend(db: Session, attempt_id: UUID, token: UUID, *, terminate: bool) -> bool:
+    """Cancel or terminate this attempt's registered science backend; true means proven absent.
+
+    The row is reread here so the decision uses the backend triple as it stands now, not
+    one an earlier pass cached.
+    """
+    attempt = db.execute(
+        select(ArtifactMaterializationAttempt).where(
+            ArtifactMaterializationAttempt.id == attempt_id,
+            ArtifactMaterializationAttempt.token == token,
+        )
+    ).scalar_one_or_none()
+    if attempt is None:
+        return True
+    return stop_registered_backend(db, attempt, terminate=terminate)
 
 
 def restore_actor(db: Session, claim: ArtifactClaim) -> Principal:
@@ -436,8 +514,10 @@ def _publication_context(
 
 def finalize_attempt(
     db: Session,
-    claim: ArtifactClaim,
     *,
+    request_id: UUID,
+    attempt_id: UUID,
+    token: UUID,
     code: str,
     exit_confirmed: bool,
     backend_confirmed: bool,
@@ -445,16 +525,18 @@ def finalize_attempt(
     """Close one attempt and, when its containment is proven, release its slot.
 
     A non-published terminal code fails the request when no attempt remains, and returns
-    it to ``queued`` for a transient failure that still has attempts left. Returns the
-    request state the row now carries, or None when a stale owner matched nothing.
+    it to ``queued`` for a transient failure that still has attempts left. The shared
+    preparation slot is given back with the attempt, never before its containment is
+    proven. Returns the request state the row now carries, or None when a stale owner
+    matched nothing.
     """
     moment = _now()
     bound_control_session(db)
     attempt = db.execute(
         select(ArtifactMaterializationAttempt)
         .where(
-            ArtifactMaterializationAttempt.id == claim.attempt_id,
-            ArtifactMaterializationAttempt.token == claim.token,
+            ArtifactMaterializationAttempt.id == attempt_id,
+            ArtifactMaterializationAttempt.token == token,
             ArtifactMaterializationAttempt.released_at.is_(None),
         )
         .with_for_update()
@@ -472,9 +554,10 @@ def finalize_attempt(
         attempt.backend_pid = attempt.backend_start = None
         attempt.backend_application_name = None
         attempt.released_at = moment
+        finish_admission(db, attempt.admission_id)
     request = db.execute(
         select(ArtifactMaterializationRequest)
-        .where(ArtifactMaterializationRequest.id == claim.request_id)
+        .where(ArtifactMaterializationRequest.id == request_id)
         .with_for_update()
     ).scalar_one()
     if request.finished_at is None:
