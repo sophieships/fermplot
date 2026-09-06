@@ -527,20 +527,20 @@ generic 404 as the surrounding study reads.
 
 ### Typed scientific queries (2026-09-06)
 
-`endpoints.scientific_queries`, `services.scientific_queries` and
-`services.series_queries` add no writer. Series reads resolve every requested run
-through the workspace-scoped run query and refuse a hidden or mixed selection as a
-generic 404 before any count; response and table reads go through the existing prepared
-study reader with the same guarantee. Metric UUIDs resolve against the global catalogue.
-These routes take one read-only scientific snapshot, never evaluate a method, never
-scan observations for prepared results, and never create jobs, receipts, audit rows or
-retained files. `services.assay_reads` moves the existing sample and assay projections
-out of the samples endpoint without changing what they read.
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/scientific_queries.py` | One ephemeral `scientific_preparation_admissions` row and the workspace control row it locks, through the shared `admit_preparation`; nothing else | The workspace comes from the resolved request context, and the admission is taken and released on a control session separate from the read-only scientific snapshot |
+| `app/services/scientific_queries.py`, `app/services/series_queries.py`, `app/services/assay_reads.py` | Nothing | Series reads resolve every requested run through the workspace-scoped run query; response and table reads go through the existing prepared study reader; both refuse a hidden or mixed selection as a generic 404 before any count |
 
-`POST /api/scientific-queries` writes one ephemeral `scientific_preparation_admissions`
-row and touches the workspace control row through the shared `admit_preparation`, in a
-short control transaction that commits before the scientific snapshot opens; a second
-short transaction releases the slot whether the query succeeded, refused or raised. That
-row is interactive control state, not domain evidence: it carries no scientific value,
-and both operations remain classified as workspace reads in the route and read-scope
-inventories. `POST /api/scientific-queries/estimate` writes nothing at all.
+`POST /api/scientific-queries` takes its slot in a short control transaction that commits
+before the scientific snapshot opens, and releases it in a second short transaction
+whether the query succeeded, refused or raised. That row is interactive control state, not
+domain evidence: it carries no scientific value, expires on its own, and both operations
+remain classified as workspace reads in the route and read-scope inventories.
+`POST /api/scientific-queries/estimate` writes nothing at all.
+
+Neither route evaluates a method, scans observations for prepared results, or creates a
+job, receipt, audit row, retained file, response definition, spec version, execution,
+result, manifest or current pointer. Metric UUIDs resolve against the global catalogue.
+`services.assay_reads` moves the existing sample and assay projections out of the samples
+endpoint without changing what they read.
