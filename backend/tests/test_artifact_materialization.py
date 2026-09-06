@@ -511,3 +511,31 @@ def test_the_watchdog_releases_an_orphaned_attempt_and_ends_its_backend(study):
     assert read["state"] == "failed" and read["materialization_id"] is None
     assert _detail(study, artifact_id)["head_materialization"]["id"] == head
     assert _claim(study.engine) is None, "a failed request keeps no queued work"
+
+
+def test_an_async_definition_hashes_exactly_as_the_inline_one_does(study):
+    spec = _timeseries_spec(study)
+    inline_id = _created_artifact(study, spec)
+    inline = _detail(study, inline_id)["head_version"]
+
+    accepted = study.client.post(
+        "/api/artifacts",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"spec": spec, "preparation": "async"},
+    )
+    assert accepted.status_code == 202, accepted.text
+    pending = _request(study.engine, UUID(accepted.json()["result"]["id"]))
+    with Session(study.engine) as db:
+        queued = db.get(ArtifactVersion, pending.target_version_id)
+        assert queued.definition_hash == inline["definition_hash"]
+
+    claim = _claim(study.engine)
+    outcome = run_attempt(claim, database_url=_database_url(study.engine), stop=Event())
+    assert outcome["outcome"] == "published", outcome
+    with Session(study.engine) as db:
+        published = db.get(ArtifactMaterialization, UUID(outcome["materialization_id"]))
+        inline_head = db.get(
+            ArtifactMaterialization,
+            UUID(_detail(study, inline_id)["head_materialization"]["id"]),
+        )
+        assert published.dedup_key == inline_head.dedup_key

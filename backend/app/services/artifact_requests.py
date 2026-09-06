@@ -31,7 +31,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.services import artifacts as artifact_service
-from app.services.artifact_canonical import canonical_digest
+from app.services.artifact_canonical import canonical_digest, definition_digest
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
@@ -106,8 +106,8 @@ def enqueue_request(
             title=spec.title,
             spec_schema_version=1,
             spec=spec.model_dump(mode="json"),
-            definition_hash=canonical_digest(
-                {"kind": spec.kind, "title": spec.title, "spec": spec.model_dump(mode="json")}
+            definition_hash=definition_digest(
+                kind=spec.kind, title=spec.title, spec=spec.model_dump(mode="json")
             ),
             **authority,
         )
