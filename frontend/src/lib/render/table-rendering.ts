@@ -72,7 +72,13 @@ export function matrixTable(payload: ResponseTablePayload): RenderTable {
   };
 }
 
-function coverage(matrix: PreparedStudy): { withValue: number; total: number } {
+export interface MatrixCoverage {
+  withValue: number;
+  total: number;
+}
+
+/** How many of the page's cells carry a value; read once and shared by facts and notices. */
+export function matrixCoverage(matrix: PreparedStudy): MatrixCoverage {
   let withValue = 0;
   let total = 0;
   for (const row of matrix.rows) {
@@ -85,9 +91,8 @@ function coverage(matrix: PreparedStudy): { withValue: number; total: number } {
   return { withValue, total };
 }
 
-export function matrixFacts(payload: ResponseTablePayload): RenderFact[] {
+export function matrixFacts(payload: ResponseTablePayload, counts: MatrixCoverage): RenderFact[] {
   const matrix = payload.matrix;
-  const counts = coverage(matrix);
   return [
     { label: 'Study', value: `${matrix.experiment_name} (${matrix.experiment_id})` },
     {
@@ -128,7 +133,10 @@ export function matrixFacts(payload: ResponseTablePayload): RenderFact[] {
   ];
 }
 
-export function matrixNotices(payload: ResponseTablePayload): RenderNotice[] {
+export function matrixNotices(
+  payload: ResponseTablePayload,
+  counts: MatrixCoverage
+): RenderNotice[] {
   const matrix = payload.matrix;
   const notices: RenderNotice[] = [];
   if (matrix.rows.length === 0) {
@@ -152,7 +160,6 @@ export function matrixNotices(payload: ResponseTablePayload): RenderNotice[] {
       message: 'The selection exceeded the prepared-matrix capacity and was truncated.',
     });
   }
-  const counts = coverage(matrix);
   if (counts.withValue < counts.total) {
     notices.push({
       code: 'missing_cells',

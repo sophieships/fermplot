@@ -36,6 +36,9 @@ export function useArtifactCommand(artifactId: string | null) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
   const pending = useRef<string | null>(null);
+  // A ref, not `state.busy`: two clicks in one tick both read the pre-render state and the
+  // second would issue a fresh idempotency key for the same command.
+  const running = useRef(false);
   const [state, setState] = useState<ArtifactCommandState>({
     busy: false,
     error: null,
@@ -58,7 +61,8 @@ export function useArtifactCommand(artifactId: string | null) {
 
   const run = useCallback(
     async (send: (key: string) => Promise<ArtifactReceipt>): Promise<ArtifactReceipt | null> => {
-      if (state.busy) return null;
+      if (running.current) return null;
+      running.current = true;
       const key = pending.current ?? `ui-${crypto.randomUUID()}`;
       pending.current = key;
       setState({ busy: true, error: null, receipt: null });
@@ -104,9 +108,11 @@ export function useArtifactCommand(artifactId: string | null) {
             'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.',
         });
         return null;
+      } finally {
+        running.current = false;
       }
     },
-    [invalidate, state.busy]
+    [invalidate]
   );
 
   return {

@@ -5,11 +5,14 @@ import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import type {
   ArtifactPage,
   ArtifactRequestPage,
+  ArtifactRequestRead,
+  ArtifactRequestState,
   ArtifactState,
 } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-export const ARTIFACTS_PAGE_SIZE = 25;
+/** The request states a durable materialization request can still leave. */
+export const OPEN_REQUEST_STATES: readonly ArtifactRequestState[] = ['queued', 'running'];
 
 export function useArtifactPages(state: ArtifactState | undefined) {
   const { scopeKey, isSwitching } = useCurrentUser();
@@ -19,7 +22,7 @@ export function useArtifactPages(state: ArtifactState | undefined) {
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
       artifactsAPI.list(
-        { limit: ARTIFACTS_PAGE_SIZE, ...(state ? { state } : {}), ...(pageParam ? { cursor: pageParam as string } : {}) },
+        { ...(state ? { state } : {}), ...(pageParam ? { cursor: pageParam as string } : {}) },
         { signal }
       ),
     getNextPageParam: (page) => page.next_cursor ?? undefined,
@@ -60,8 +63,22 @@ export function useArtifactKinds() {
   });
 }
 
-const OPEN_STATES = new Set(['queued', 'running']);
 const JOB_POLL_MS = 4000;
+
+/**
+ * How long until the next poll, or `false` to stop. It reads the query's own status rather
+ * than its last successful page: polling driven by stale data keeps asking a route that has
+ * started answering 403.
+ */
+export function requestPollInterval(
+  status: 'pending' | 'error' | 'success',
+  items: readonly ArtifactRequestRead[] | undefined
+): number | false {
+  if (status !== 'success') return false;
+  return (items ?? []).some((item) => OPEN_REQUEST_STATES.includes(item.state))
+    ? JOB_POLL_MS
+    : false;
+}
 
 /**
  * Durable materialization requests for one artifact. An open request is rediscovered on
@@ -73,8 +90,7 @@ export function useArtifactRequests(artifactId: string, enabled: boolean) {
     queryKey: ['artifact', scopeKey, artifactId, 'requests'],
     enabled,
     queryFn: ({ signal }) => artifactsAPI.requests({ artifact_id: artifactId }, { signal }),
-    refetchInterval: (query) =>
-      query.state.data?.items.some((item) => OPEN_STATES.has(item.state)) ? JOB_POLL_MS : false,
+    refetchInterval: (query) => requestPollInterval(query.state.status, query.state.data?.items),
     staleTime: 0,
     gcTime: 0,
   });

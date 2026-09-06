@@ -2,7 +2,7 @@ import type { ArtifactPayload } from '@/lib/validation/artifacts.schema';
 import { ArtifactPayloadSchema, SUPPORTED_PAYLOAD_BUILDS } from '@/lib/validation/artifacts.schema';
 import type { ArtifactRendering, RenderNotice, RenderOptions } from './artifact-rendering';
 import { kpiContributorTable, kpiFacts, kpiNotices, kpiValue } from './kpi-rendering';
-import { matrixFacts, matrixNotices, matrixTable } from './table-rendering';
+import { matrixCoverage, matrixFacts, matrixNotices, matrixTable } from './table-rendering';
 import { cautionStatus } from './render-status';
 import {
   retainedPointTable,
@@ -57,13 +57,14 @@ export function renderArtifact(
     };
   }
   if (payload.kind === 'response_table:v1') {
+    const coverage = matrixCoverage(payload.matrix);
     return {
       kind: payload.kind,
       title,
       charts: [],
       tables: [matrixTable(payload)],
-      facts: matrixFacts(payload),
-      notices: matrixNotices(payload),
+      facts: matrixFacts(payload, coverage),
+      notices: matrixNotices(payload, coverage),
       kpi: null,
       narrative: null,
     };
