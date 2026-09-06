@@ -133,27 +133,27 @@ export function ArtifactEditor({
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium">Kind</span>
-          <select
-            className={designSelectClass}
-            value={draft.kind}
-            onChange={(event) => {
-              setDraft(emptyDraft(event.target.value as ArtifactKindName));
-              setPreview(null);
-              setErrors([]);
-            }}
-          >
-            {(Object.keys(KIND_LABELS) as ArtifactKindName[]).map((kind) => (
-              <option key={kind} value={kind}>
-                {KIND_LABELS[kind]}
-              </option>
-            ))}
-          </select>
-          <span className="text-muted-foreground mt-1 block text-xs">
-            {KIND_DESCRIPTIONS[draft.kind]}
-          </span>
-        </label>
+        <div>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">Kind</span>
+            <select
+              className={designSelectClass}
+              value={draft.kind}
+              onChange={(event) => {
+                setDraft(emptyDraft(event.target.value as ArtifactKindName));
+                setPreview(null);
+                setErrors([]);
+              }}
+            >
+              {(Object.keys(KIND_LABELS) as ArtifactKindName[]).map((kind) => (
+                <option key={kind} value={kind}>
+                  {KIND_LABELS[kind]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="text-muted-foreground mt-1 text-xs">{KIND_DESCRIPTIONS[draft.kind]}</p>
+        </div>
         <label className="block text-sm">
           <span className="mb-1 block font-medium">Title</span>
           <Input

@@ -26,11 +26,14 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className="block text-sm">
-      <span className="mb-1 block font-medium">{label}</span>
-      {children}
-      {hint ? <span className="text-muted-foreground mt-1 block text-xs">{hint}</span> : null}
-    </label>
+    <div>
+      {/* The hint sits outside the label: inside it, it would join the field's accessible name. */}
+      <label className="block text-sm">
+        <span className="mb-1 block font-medium">{label}</span>
+        {children}
+      </label>
+      {hint ? <p className="text-muted-foreground mt-1 text-xs">{hint}</p> : null}
+    </div>
   );
 }
 

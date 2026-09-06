@@ -1,0 +1,285 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { APIError } from '@/lib/api/errors';
+import ArtifactDetailView from '../artifact-detail-view';
+import {
+  artifactRead,
+  freshness,
+  ids,
+  materializationRead,
+  requestRead,
+  versionRead,
+  versionedDetail,
+} from './artifact-test-fixtures';
+
+vi.mock('@/lib/api/endpoints/artifacts', () => ({
+  artifactsAPI: {
+    get: vi.fn(),
+    versions: vi.fn(),
+    requests: vi.fn(),
+    refresh: vi.fn(),
+    archive: vi.fn(),
+    addVersion: vi.fn(),
+    cancelRequest: vi.fn(),
+    preview: vi.fn(),
+    create: vi.fn(),
+    kinds: vi.fn(),
+    list: vi.fn(),
+  },
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { id: 'w', role: 'technician' } },
+    isSwitching: false,
+  }),
+}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('../components/artifact-chart-canvas', () => ({
+  default: ({ chart }: { chart: { metricName: string } }) => (
+    <div data-testid="chart">{chart.metricName}</div>
+  ),
+}));
+
+const read = vi.mocked(artifactsAPI.get);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  read.mockResolvedValue(versionedDetail());
+  vi.mocked(artifactsAPI.versions).mockResolvedValue({
+    schema_version: 1,
+    items: [versionRead(), versionRead({ id: ids.manifest, version_number: 1 })],
+    next_cursor: null,
+  });
+  vi.mocked(artifactsAPI.requests).mockResolvedValue({
+    schema_version: 1,
+    items: [],
+    next_cursor: null,
+  });
+});
+
+function render() {
+  return renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />);
+}
+
+describe('artifact evidence', () => {
+  it('draws the chart and repeats every retained point in its table', async () => {
+    render();
+    expect(await screen.findByTestId('chart')).toHaveTextContent('Synthetic artifact titer');
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByRole('row')).toHaveLength(7);
+    expect(within(table).getByText('Retained points: Synthetic artifact titer (g/L-artifact)'));
+    expect(screen.getByText(/6 retained of 6, 0 excluded/)).toBeInTheDocument();
+  });
+
+  it('holds a skeleton while the artifact is in flight', () => {
+    read.mockReturnValue(new Promise(() => undefined));
+    const { container } = render();
+    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Evidence' })).not.toBeInTheDocument();
+  });
+
+  it('shows the payload hash, the renderer identity and the dependency edges', async () => {
+    render();
+    expect(await screen.findAllByText('a'.repeat(64))).not.toHaveLength(0);
+    expect(screen.getByText('interactive-v1 / artifact-payload-1')).toBeInTheDocument();
+    expect(screen.getByText('run')).toBeInTheDocument();
+  });
+
+  it('reports a stale artifact and why', async () => {
+    read.mockResolvedValue(
+      versionedDetail({
+        artifact: artifactRead({
+          freshness: freshness({ data_state: 'stale', reasons: ['run_changed'] }),
+        }),
+      })
+    );
+    render();
+    expect(await screen.findByTitle('Stale: a consumed run changed')).toBeInTheDocument();
+  });
+
+  it('keeps an unavailable artifact readable while saying refresh is blocked', async () => {
+    read.mockResolvedValue(
+      versionedDetail({
+        artifact: artifactRead({
+          freshness: freshness({ data_state: 'unavailable', reasons: ['run_archived'] }),
+        }),
+      })
+    );
+    render();
+    expect(await screen.findByTitle('Unavailable: a consumed run was archived')).toBeInTheDocument();
+    expect(screen.getByTestId('chart')).toBeInTheDocument();
+  });
+
+  it('retains an unsupported payload with its hash instead of reinterpreting it', async () => {
+    read.mockResolvedValue(
+      versionedDetail({
+        head_materialization: materializationRead({
+          payload: { kind: 'timeseries:v1', schema_version: 2 },
+          freshness: freshness({ render_state: 'unsupported' }),
+        }),
+        artifact: artifactRead({ freshness: freshness({ render_state: 'unsupported' }) }),
+      })
+    );
+    render();
+    expect(
+      await screen.findByText(/does not match any schema this build renders/)
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
+  });
+
+  it('says an artifact has no evidence yet and points at its preparation requests', async () => {
+    read.mockResolvedValue(
+      versionedDetail({
+        artifact: artifactRead({ head_materialization_id: null, freshness: null }),
+        head_materialization: null,
+      })
+    );
+    render();
+    expect(await screen.findByText(/no saved evidence yet/)).toBeInTheDocument();
+  });
+
+  it('reports an artifact that is not visible in this workspace', async () => {
+    read.mockRejectedValue(new APIError(404, 'Not found'));
+    render();
+    expect(
+      await screen.findByText('This artifact is not visible in this workspace.')
+    ).toBeInTheDocument();
+  });
+});
+
+describe('artifact commands', () => {
+  it('sends the current revision and a fresh idempotency key with a refresh', async () => {
+    vi.mocked(artifactsAPI.refresh).mockResolvedValue({
+      receipt_id: ids.request,
+      operation: 'artifacts.refresh',
+      idempotency_key: 'k',
+      status_code: 200,
+      committed_at: '2026-09-02T00:00:00Z',
+      result: { kind: 'artifact', id: ids.artifact, record_revision: '4' },
+    });
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    await waitFor(() =>
+      expect(artifactsAPI.refresh).toHaveBeenCalledWith(
+        ids.artifact,
+        'inline',
+        expect.stringMatching(/^ui-/),
+        `"artifact:${ids.artifact}:3"`
+      )
+    );
+    expect(await screen.findByText(/Committed as receipt/)).toBeInTheDocument();
+  });
+
+  it('says a version conflict saved nothing and offers a reload', async () => {
+    vi.mocked(artifactsAPI.refresh).mockRejectedValue(
+      new APIError(412, 'Precondition failed', { detail: { code: 'precondition_failed' } })
+    );
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/Nothing was saved/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+  });
+
+  it('explains a changed input vector as a refusal, not a partial save', async () => {
+    vi.mocked(artifactsAPI.refresh).mockRejectedValue(
+      new APIError(409, 'Conflict', { detail: { code: 'inputs_changed' } })
+    );
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    expect(
+      await screen.findByText(/The inputs changed while this command was being prepared/)
+    ).toBeInTheDocument();
+  });
+
+  it('takes no command on an archived artifact', async () => {
+    read.mockResolvedValue(
+      versionedDetail({
+        artifact: artifactRead({ state: 'archived', archived_at: '2026-09-03T00:00:00Z' }),
+      })
+    );
+    render();
+    expect(await screen.findByRole('button', { name: 'Refresh' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'New version' })).toBeDisabled();
+  });
+});
+
+describe('artifact history and preparation', () => {
+  it('marks the head definition in the version history', async () => {
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('tab', { name: 'History' }));
+    const row = await screen.findByRole('row', { name: /^2/ });
+    expect(within(row).getByText('Head')).toBeInTheDocument();
+  });
+
+  it('rediscovers a running preparation and offers to cancel it', async () => {
+    vi.mocked(artifactsAPI.requests).mockResolvedValue({
+      schema_version: 1,
+      items: [requestRead()],
+      next_cursor: null,
+    });
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('tab', { name: 'Preparation' }));
+    expect(await screen.findByText('Running')).toBeInTheDocument();
+    expect(screen.getByText('no output yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('names the failure of a failed preparation', async () => {
+    vi.mocked(artifactsAPI.requests).mockResolvedValue({
+      schema_version: 1,
+      items: [
+        requestRead({
+          state: 'failed',
+          failure_code: 'inputs_changed',
+          attempt_count: 3,
+          finished_at: '2026-09-02T01:00:00Z',
+        }),
+      ],
+      next_cursor: null,
+    });
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('tab', { name: 'Preparation' }));
+    expect(await screen.findByText('Failed')).toBeInTheDocument();
+    expect(screen.getByText('Inputs changed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
+  it('says no preparation has been requested rather than showing an empty table', async () => {
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('tab', { name: 'Preparation' }));
+    expect(
+      await screen.findByText('No background preparation has been requested for this artifact.')
+    ).toBeInTheDocument();
+  });
+});
+
+describe('keyboard operability', () => {
+  it('reaches the tabs and the commands with the keyboard alone', async () => {
+    const user = userEvent.setup();
+    render();
+    await screen.findByTestId('chart');
+
+    const evidence = screen.getByRole('tab', { name: 'Evidence' });
+    evidence.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Preparation' })).toHaveFocus();
+
+    screen.getByRole('button', { name: 'Refresh' }).focus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Archive' })).toHaveFocus();
+  });
+});
