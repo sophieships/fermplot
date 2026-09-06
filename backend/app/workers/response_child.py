@@ -16,11 +16,10 @@ import os
 import signal
 import sys
 import threading
-from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
-from typing import Any, Callable
 
 from fastapi import HTTPException
 from sqlalchemy import Engine, select
@@ -31,12 +30,20 @@ from app.core.authorization import assert_live_workspace_authority
 from app.core.capabilities import require_capability_enabled
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import Experiment, ExperimentResponseSpecVersion, ResponseJob
-from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.command_receipts import is_bounded_wait_error
 from app.services.initiating_authority import restore_initiating_authority
-from app.services.pilot_catalogue_plans import active_plan
-from app.services.retained_storage import RetainedStorageError, retained_file_exclusion
+from app.services.pilot_catalogue_plans import active_plan, registered_plan
+from app.services.retained_execution import (
+    begin_retained_publication,
+    prepare_retained_scalar,
+    publish_retained_scalar,
+)
+from app.services.retained_storage import (
+    RetainedStorageError,
+    reserve_scientific_storage,
+    retained_file_exclusion,
+)
 from app.services.scientific_catalog import CatalogueEpochChanged
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 from app.workers.process_identity import process_start_ticks
@@ -66,35 +73,6 @@ _AUTHORITY_FIELDS = (
 )
 
 
-@dataclass(frozen=True)
-class RetainedEvaluation:
-    """The retained-execution service entry points this child drives."""
-
-    reserve: Callable[..., Any]
-    prepare: Callable[..., Any]
-    begin_publication: Callable[..., Any]
-    publish: Callable[..., Any]
-
-
-def load_retained_evaluation() -> RetainedEvaluation:
-    """Import the retained-execution service or refuse the attempt permanently.
-
-    Raises:
-        AttemptRefused: ``evaluation_unavailable`` when the service is not installed.
-    """
-    try:
-        from app.services import retained_execution
-        from app.services.retained_storage import reserve_scientific_storage
-    except ImportError as exc:
-        raise AttemptRefused("evaluation_unavailable") from exc
-    return RetainedEvaluation(
-        reserve=reserve_scientific_storage,
-        prepare=retained_execution.prepare_retained_scalar,
-        begin_publication=retained_execution.begin_retained_publication,
-        publish=retained_execution.publish_retained_scalar,
-    )
-
-
 def _failure(code: str) -> dict:
     return {"outcome": "failed", "code": code, "transient": code in TRANSIENT_FAILURES}
 
@@ -106,22 +84,26 @@ def run_attempt(
     storage_root: Path,
     max_retained_bytes: int,
     stop: threading.Event,
-    evaluation: RetainedEvaluation | None = None,
 ) -> dict:
     """Prepare and publish one attempt; return the JSON-safe outcome for the supervisor."""
-    remaining = (claimed.wall_deadline_at - datetime.now(timezone.utc)).total_seconds()
+    now = datetime.now(timezone.utc)
+    remaining = (claimed.wall_deadline_at - now).total_seconds()
     if remaining <= 0:
         return _failure("deadline_exceeded")
     control = control_engine(database_url, f"fermplot-response-control:{claimed.attempt_id}")
     science = control_engine(database_url, f"fermplot-response:{claimed.attempt_id}")
+    started = monotonic()
     guard = ResponseAttemptGuard(
-        control, claimed, stop=stop, wall_deadline_monotonic=monotonic() + remaining
+        control,
+        claimed,
+        stop=stop,
+        wall_deadline_monotonic=started + remaining,
+        sql_deadline_monotonic=started + (claimed.sql_deadline_at - now).total_seconds(),
     )
     try:
         actor, spec, plan = _resolve_attempt(control, claimed)
         guard.check_active()
-        service = evaluation or load_retained_evaluation()
-        reservation_id = service.reserve(
+        reservation_id = reserve_scientific_storage(
             science,
             actor,
             request_id=claimed.job_id,
@@ -129,7 +111,7 @@ def run_attempt(
             max_bytes=max_retained_bytes,
             storage_root=storage_root,
         )
-        prepared = service.prepare(
+        prepared = prepare_retained_scalar(
             science,
             actor,
             claimed.run_id,
@@ -148,7 +130,7 @@ def run_attempt(
                     timeout_ms=PUBLICATION_BUDGET_MS,
                     lock_timeout_ms=CONTROL_LOCK_TIMEOUT_MS,
                 ):
-                    publication = service.begin_publication(
+                    publication = begin_retained_publication(
                         db, actor, prepared, storage_root=storage_root
                     )
                     db.execute(
@@ -159,7 +141,7 @@ def run_attempt(
                         )
                         .with_for_update(read=True)
                     ).scalar_one()
-                    published = service.publish(db, publication, guard)
+                    published = publish_retained_scalar(db, publication, guard)
                     advanced = publish_job_outcome(
                         db,
                         guard,
@@ -228,8 +210,8 @@ def _resolve_attempt(control: Engine, claimed: ClaimedAttempt):
         ).scalar_one()
         if version is None or latest != version.id:
             raise AttemptRefused("spec_version_stale")
-        spec = ScientificSpecV1.model_validate(version.spec)
-        catalogue_plan = PilotCataloguePlan.model_validate(plan.registration.plan)
+        spec = ScientificSpecV1.model_validate_json(json.dumps(version.spec))
+        catalogue_plan = registered_plan(plan.registration)
         db.rollback()
     return actor, spec, catalogue_plan
 

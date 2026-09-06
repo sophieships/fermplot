@@ -3,16 +3,16 @@
 import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
+from app.models.domain import ResponseJobState, ResponseObjective
 from app.schemas.experiment_design import RetireDesignItem
 from app.schemas.experiments import Revision
-from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.scientific_specs import MethodName, ScientificSpecV1
 
-ResponseObjectiveInput = Literal["descriptive", "maximize", "minimize", "target", "within_range"]
 _DECIMAL = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
 
 
@@ -41,7 +41,7 @@ class ResponseUpsert(BaseModel):
     id: UUID | None = None
     label: str | None = Field(None, min_length=1, max_length=120)
     position: int | None = Field(None, ge=1, le=2147483647, strict=True)
-    objective: ResponseObjectiveInput | None = None
+    objective: ResponseObjective | None = None
     target_value: str | None = Field(None, min_length=1, max_length=80)
     range_low: str | None = Field(None, min_length=1, max_length=80)
     range_high: str | None = Field(None, min_length=1, max_length=80)
@@ -75,9 +75,9 @@ class SpecVersionRead(BaseModel):
 
     id: UUID
     version: int
-    spec: dict[str, Any]
+    spec: ScientificSpecV1
     spec_digest: str
-    method: str
+    method: MethodName
     metric_id: UUID
     output_unit_id: UUID | None
     output_dimensionless: bool
@@ -90,7 +90,7 @@ class ResponseDefinitionRead(BaseModel):
     id: UUID
     label: str
     position: int
-    objective: str
+    objective: ResponseObjective
     target_value: str | None
     range_low: str | None
     range_high: str | None
@@ -143,7 +143,7 @@ class ResponseJobRead(BaseModel):
     run_id: UUID
     response_id: UUID
     spec_version_id: UUID
-    state: str
+    state: ResponseJobState
     failure_code: str | None
     attempt_count: int
     control_revision: Revision

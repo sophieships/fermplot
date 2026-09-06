@@ -19,6 +19,7 @@ from pathlib import Path
 from time import monotonic
 
 from sqlalchemy import Engine, select as sql_select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJobAttempt
@@ -32,10 +33,10 @@ from app.workers.response_control import (
     ClaimedAttempt,
     bound_control_session,
     claim_next_attempt,
-    finish_attempt,
+    finalize_attempt,
     heartbeat_attempt,
     record_child_identity,
-    record_job_failure,
+    stop_registered_backend,
 )
 
 logger = logging.getLogger(__name__)
@@ -119,10 +120,16 @@ class ResponseSupervisor:
             else:
                 report, refusal = self._gate_and_monitor(process, handle, claimed)
         finally:
-            exited = self._ensure_exit(process, handle)
-            if handle is not None:
-                handle.close()
-        self._finalise(claimed, report, refusal, exited)
+            try:
+                self._stop_backend(claimed, terminate=False)
+            finally:
+                try:
+                    exited = self._ensure_exit(process, handle)
+                    backend_confirmed = self._stop_backend(claimed, terminate=True)
+                finally:
+                    if handle is not None:
+                        handle.close()
+        self._finalise(claimed, report, refusal, exited, backend_confirmed)
 
     def _gate_and_monitor(
         self, process: subprocess.Popen, handle: ChildHandle, claimed: ClaimedAttempt
@@ -162,37 +169,75 @@ class ResponseSupervisor:
     def _monitor(
         self, process: subprocess.Popen, handle: ChildHandle, claimed: ClaimedAttempt
     ) -> tuple[dict | None, str | None]:
-        remaining = (claimed.wall_deadline_at - datetime.now(timezone.utc)).total_seconds()
-        deadline = monotonic() + max(remaining, 0)
+        now = datetime.now(timezone.utc)
+        deadline = monotonic() + max((claimed.wall_deadline_at - now).total_seconds(), 0)
+        sql_deadline = monotonic() + (claimed.sql_deadline_at - now).total_seconds()
         next_heartbeat = monotonic() + self._heartbeat_seconds
+        published = False
+        backend_cancelled = backend_settled = False
         while True:
-            timeout = max(0.0, min(next_heartbeat, deadline) - monotonic())
+            checkpoints = [deadline]
+            if not published:
+                checkpoints.append(next_heartbeat)
+            if not backend_settled:
+                checkpoints.append(sql_deadline)
+            timeout = max(0.0, min(checkpoints) - monotonic())
             readable, _, _ = select.select([process.stdout, handle.fd], [], [], timeout)
             if process.stdout in readable:
                 line = process.stdout.readline()
                 return (json.loads(line) if line else None), None
             if handle.fd in readable:
                 return None, None
-            now = monotonic()
-            if now >= deadline:
+            moment = monotonic()
+            if moment >= deadline:
                 return None, "deadline_exceeded"
-            if now >= next_heartbeat:
+            if not backend_settled and moment >= sql_deadline:
+                # The original SQL deadline: cancel the registered science backend, then
+                # terminate it after the grace period if it is still there.
+                backend_settled = self._stop_backend(claimed, terminate=backend_cancelled)
+                backend_cancelled = True
+                sql_deadline = moment + TERMINATE_GRACE_SECONDS
+            if not published and moment >= next_heartbeat:
                 with Session(self._engine) as db:
                     renewed = heartbeat_attempt(db, claimed)
                 if not renewed:
-                    return None, self._refusal_reason(claimed)
-                next_heartbeat = now + self._heartbeat_seconds
+                    reason = self._refusal_reason(claimed)
+                    if reason is not None:
+                        return None, reason
+                    published = True
+                next_heartbeat = moment + self._heartbeat_seconds
 
-    def _refusal_reason(self, claimed: ClaimedAttempt) -> str:
+    def _attempt(self, claimed: ClaimedAttempt) -> ResponseJobAttempt:
         with Session(self._engine) as db:
+            bound_control_session(db)
             attempt = db.execute(
                 sql_select(ResponseJobAttempt).where(ResponseJobAttempt.id == claimed.attempt_id)
             ).scalar_one()
-            if attempt.cancel_requested_at is not None:
-                return "cancelled"
-            if attempt.wall_deadline_at <= datetime.now(timezone.utc):
-                return "deadline_exceeded"
-            return "lease_expired"
+            db.expunge(attempt)
+            return attempt
+
+    def _stop_backend(self, claimed: ClaimedAttempt, *, terminate: bool) -> bool:
+        try:
+            attempt = self._attempt(claimed)
+            with Session(self._engine) as db:
+                confirmed = stop_registered_backend(db, attempt, terminate=terminate)
+                db.commit()
+            return confirmed
+        except DBAPIError:
+            logger.exception(
+                "Backend stop unconfirmed for attempt %s; recovery retained", claimed.attempt_id
+            )
+            return False
+
+    def _refusal_reason(self, claimed: ClaimedAttempt) -> str | None:
+        attempt = self._attempt(claimed)
+        if attempt.finished_at is not None and attempt.terminal_reason == PUBLISHED:
+            return None
+        if attempt.cancel_requested_at is not None:
+            return "cancelled"
+        if attempt.wall_deadline_at <= datetime.now(timezone.utc):
+            return "deadline_exceeded"
+        return "lease_expired"
 
     def _ensure_exit(self, process: subprocess.Popen, handle: ChildHandle | None) -> bool:
         if process.poll() is None and handle is not None:
@@ -207,19 +252,37 @@ class ResponseSupervisor:
         return True
 
     def _finalise(
-        self, claimed: ClaimedAttempt, report: dict | None, refusal: str | None, exited: bool
+        self,
+        claimed: ClaimedAttempt,
+        report: dict | None,
+        refusal: str | None,
+        exited: bool,
+        backend_confirmed: bool,
     ) -> None:
-        if report is not None and report.get("outcome") == PUBLISHED and refusal is None:
-            return
-        code = refusal or (report["code"] if report else "internal_error")
+        if refusal is not None:
+            code = refusal
+        elif report is None:
+            code = "internal_error"
+        elif report.get("outcome") == PUBLISHED:
+            code = PUBLISHED
+        else:
+            code = report["code"]
         with Session(self._engine) as db:
-            bound_control_session(db)
-            if finish_attempt(db, claimed.attempt_id, reason=code, exit_confirmed=exited):
-                state = record_job_failure(
-                    db, claimed.job_id, code=code, actor_name=SUPERVISOR_ACTOR
-                )
-                logger.info("Attempt %s ended with %s; job now %s", claimed.attempt_id, code, state)
+            state = finalize_attempt(
+                db,
+                job_id=claimed.job_id,
+                attempt_id=claimed.attempt_id,
+                token=claimed.token,
+                code=code,
+                exit_confirmed=exited,
+                backend_confirmed=backend_confirmed,
+                actor_name=SUPERVISOR_ACTOR,
+            )
             db.commit()
+        if state is None:
+            logger.warning("Attempt %s was already finalised by another owner", claimed.attempt_id)
+        else:
+            logger.info("Attempt %s ended with %s; job now %s", claimed.attempt_id, code, state)
 
 
 def main() -> int:

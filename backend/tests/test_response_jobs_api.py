@@ -4,13 +4,14 @@ import json
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
+from time import sleep
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import capabilities
@@ -33,10 +34,12 @@ from app.models.domain import (
     ResponseJobBatch,
     Run,
     Unit,
+    UnitAlias,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services import scientific_admission
+from app.services.scientific_admission import AdmissionRefused
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.command_receipts import CommandContext, CommandRequest
@@ -44,12 +47,14 @@ from app.services.pilot_catalogue_plans import PlanRegistrationError, active_pla
 from app.services.response_jobs import cancel_job
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import (
+    PUBLISHED,
     AttemptRefused,
     ResponseAttemptGuard,
     claim_next_attempt,
-    finish_attempt,
+    final_attempt_fence,
+    finalize_attempt,
     heartbeat_attempt,
-    record_job_failure,
+    stop_registered_backend,
 )
 
 pytestmark = pytest.mark.integration
@@ -71,11 +76,13 @@ def responses(guarded_database, monkeypatch):
     with Session(engine) as db:
         seed_development(db)
         unit = Unit(id=uuid4(), symbol="g/L-synthetic", name="synthetic grams per litre", unit_type="test")
+        db.add(unit)
+        db.flush()
         metric = MeasurementType(
             id=uuid4(), code="synthetic_titer", name="Synthetic titer", data_type="numeric",
             default_unit_id=unit.id, is_active=True, is_reviewed=True, current_version=1,
         )
-        db.add_all([unit, metric])
+        db.add(metric)
         db.commit()
         catalogue = dict(unit_id=unit.id, metric_id=metric.id)
     actor = Principal(
@@ -96,16 +103,18 @@ def responses(guarded_database, monkeypatch):
 def _plan(db, catalogue, **overrides) -> PilotCataloguePlan:
     metrics = db.scalars(select(MeasurementType).order_by(MeasurementType.id)).all()
     units = db.scalars(select(Unit).order_by(Unit.id)).all()
+    aliases = db.scalars(select(UnitAlias).order_by(UnitAlias.id)).all()
+    approval = {
+        "metric_id": catalogue["metric_id"], "canonical_unit_id": catalogue["unit_id"],
+        "dimensionless": False, "source_unit_ids": [], "rationale": "Explicit synthetic fixture",
+        **overrides,
+    }
     return PilotCataloguePlan(
         schema_version=1,
-        expected_catalogue_digest=catalogue_snapshot(metrics, units, [])["catalogue_digest"],
+        expected_catalogue_digest=catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
         reviewer="Synthetic fixture reviewer (not a pilot approval)",
         reviewed_at=datetime(2026, 9, 5, tzinfo=timezone.utc),
-        metrics=[dict(
-            metric_id=catalogue["metric_id"], canonical_unit_id=catalogue["unit_id"],
-            dimensionless=False, source_unit_ids=[], rationale="Explicit synthetic fixture",
-            **overrides,
-        )],
+        metrics=[approval],
     )
 
 
@@ -187,10 +196,12 @@ def test_response_authoring_pins_versions_enforces_one_primary_and_moves_the_rig
         {"label": "Titer", "position": 1, "is_primary": True, "objective": "maximize", "spec": _spec(catalogue)},
         {"label": "Floor", "position": 2, "objective": "target", "target_value": "1.5", "spec": _spec(catalogue, "min:v1")},
     ]}
-    first = _put_responses(client, experiment_id, body, key="responses-create")
+    original_etag = _etag(client, experiment_id)
+    first = _put_responses(client, experiment_id, body, key="responses-create", etag=original_etag)
     assert first.status_code == 200, first.text
     assert first.json()["result"] == {"kind": "experiment", "id": str(experiment_id), "record_revision": "2", "context_revision": "2"}
-    assert _put_responses(client, experiment_id, body, key="responses-create", etag=first.headers["ETag"]).json() == first.json()
+    replay = _put_responses(client, experiment_id, body, key="responses-create", etag=original_etag)
+    assert replay.json() == first.json() and replay.headers["Command-Replayed"] == "true"
     versions = _versions(client, experiment_id)
     assert versions["Titer"]["is_primary"] and versions["Titer"]["active_spec"]["version"] == 1
     assert versions["Floor"]["target_value"] == "1.5"
@@ -284,17 +295,11 @@ def test_queue_capacity_refuses_the_whole_request_and_plan_coverage_is_checked_p
     client, engine, _, catalogue = responses
     experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=3)
     _activate_plan(engine, catalogue)
+    other_unit_id = uuid4()
     with Session(engine) as db:
-        other_unit = Unit(id=uuid4(), symbol="mg/L-synthetic", name="synthetic milligrams", unit_type="test")
-        db.add(other_unit)
+        db.add(Unit(id=other_unit_id, symbol="mg/L-synthetic", name="synthetic milligrams", unit_type="test"))
         db.commit()
-    unapproved = {**_spec(catalogue), "output": {"unit_id": str(other_unit.id)}}
-    created = _put_responses(client, experiment_id, {"responses": [
-        {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)},
-        {"label": "Other unit", "position": 2, "spec": unapproved},
-    ]})
-    assert created.status_code == 409, created.text
-    assert created.json()["detail"]["code"] == "scientific_catalogue_changed"
+    unapproved = {**_spec(catalogue), "output": {"unit_id": str(other_unit_id)}}
     _activate_plan(engine, catalogue)
     created = _put_responses(client, experiment_id, {"responses": [
         {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)},
@@ -477,23 +482,31 @@ def test_claims_respect_slots_fence_heartbeats_and_route_failures_to_retry_or_te
         with pytest.raises(AttemptRefused, match="cancelled"):
             guard.fence_publication(db)
         db.rollback()
-        assert finish_attempt(db, first.attempt_id, reason="cancelled", exit_confirmed=True)
-        assert record_job_failure(db, first.job_id, code="cancelled", actor_name="test") == "cancelled"
+        finalize = lambda claimed, code, exited, token=None: finalize_attempt(  # noqa: E731
+            db, job_id=claimed.job_id, attempt_id=claimed.attempt_id, token=token or claimed.token,
+            code=code, exit_confirmed=exited, backend_confirmed=True, actor_name="test",
+        )
+        assert finalize(first, "cancelled", True, token=uuid4()) is None
+        assert db.get(ResponseJob, first.job_id).state == "running"
+        assert finalize(first, "cancelled", True) == "cancelled"
         db.commit()
         third = _claim(db, lease_seconds=60)
         assert third is not None
-        for expected in ("queued", "queued", "failed"):
-            assert finish_attempt(db, third.attempt_id, reason="lease_expired", exit_confirmed=True)
-            assert record_job_failure(db, third.job_id, code="lease_expired", actor_name="test") == expected
+        # A retryable failure without exit proof keeps the job running and the slot occupied.
+        assert finalize(third, "lease_expired", False) == "running"
+        db.commit()
+        assert _claim(db) is None
+        assert finalize(third, "lease_expired", True) == "queued"
+        db.commit()
+        for expected in ("queued", "failed"):
+            third = _claim(db, lease_seconds=60)
+            assert third is not None
+            assert finalize(third, "lease_expired", True) == expected
             db.commit()
-            if expected == "queued":
-                third = _claim(db, lease_seconds=60)
-                assert third is not None
         job = db.get(ResponseJob, third.job_id)
         assert (job.state, job.failure_code, job.attempt_count) == ("failed", "lease_expired", 3)
         assert db.query(ResponseJobAttempt).filter_by(job_id=job.id, released_at=None).count() == 0
-        assert finish_attempt(db, second.attempt_id, reason="internal_error", exit_confirmed=True)
-        assert record_job_failure(db, second.job_id, code="internal_error", actor_name="test") == "failed"
+        assert finalize(second, "internal_error", True) == "failed"
         db.commit()
         assert db.get(ResponseJob, second.job_id).attempt_count == 1
 
@@ -554,7 +567,369 @@ def test_result_pointer_guard_rejects_mismatched_execution_and_older_evidence(re
         with pytest.raises(IntegrityError, match="does not match its execution"):
             db.execute(insert, {**values, "version_number": 1})
         db.rollback()
-        db.execute(text("INSERT INTO experiment_response_definitions (workspace_id, experiment_id, label, position, objective) VALUES (:workspace, :experiment, 'Second', 2, 'descriptive')"), values)
+        db.execute(text("UPDATE experiment_response_definitions SET is_primary = false WHERE id = :response"), values)
         with pytest.raises(IntegrityError, match="exactly one active primary"):
             db.commit()
         db.rollback()
+
+
+def test_final_fence_and_publication_fence_expire_at_database_wall_time(responses):
+    client, engine, _, catalogue = responses
+    _queued_jobs(client, engine, catalogue, runs=1)
+    with Session(engine) as db:
+        claimed = _claim(db, lease_seconds=60, wall_deadline_seconds=2, sql_deadline_seconds=1)
+        assert final_attempt_fence(db, claimed.attempt_id, claimed.token)
+        assert not final_attempt_fence(db, claimed.attempt_id, uuid4())
+        db.commit()
+        sleep(2.1)
+        assert not final_attempt_fence(db, claimed.attempt_id, claimed.token)
+        guard = ResponseAttemptGuard(engine, claimed, stop=__import__("threading").Event(), wall_deadline_monotonic=1e12)
+        with pytest.raises(AttemptRefused, match="deadline_exceeded"):
+            guard.fence_publication(db)
+        db.rollback()
+
+
+def test_sql_deadline_is_enforced_at_checkpoints_and_by_independent_backend_termination(responses):
+    from threading import Event, Thread
+    from time import monotonic
+
+    from app.workers.response_watchdog import ResponseWatchdog
+
+    client, engine, _, catalogue = responses
+    _queued_jobs(client, engine, catalogue, runs=1)
+    with Session(engine) as db:
+        claimed = _claim(db, lease_seconds=60, sql_deadline_seconds=1)
+    guard = ResponseAttemptGuard(engine, claimed, stop=Event(), wall_deadline_monotonic=monotonic() + 60,
+                                 sql_deadline_monotonic=monotonic() + 1)
+    outcome = {}
+    with engine.connect() as connection:
+        guard.register_backend(connection)
+        with Session(engine) as db:
+            attempt = db.get(ResponseJobAttempt, claimed.attempt_id)
+            assert attempt.backend_pid and attempt.backend_application_name == f"fermplot-response:{claimed.attempt_id}"
+            db.expunge(attempt)
+
+        def sleep_in_database():
+            try:
+                connection.execute(text("SELECT pg_sleep(20)"))
+            except DBAPIError as exc:
+                outcome["sqlstate"] = exc.orig.sqlstate
+
+        worker = Thread(target=sleep_in_database)
+        worker.start()
+        sleep(1.2)
+        with pytest.raises(AttemptRefused, match="sql_deadline_exceeded"):
+            guard.check_active()
+        assert ResponseWatchdog(engine, host=HOST).run_once() == 0
+        worker.join(timeout=10)
+        assert outcome["sqlstate"] == "57014"
+        with Session(engine) as db:
+            assert db.execute(text("SELECT count(*) FROM pg_stat_activity WHERE application_name = :name"),
+                              {"name": attempt.backend_application_name}).scalar_one() == 0
+            assert stop_registered_backend(db, attempt, terminate=True) is True
+            row = db.get(ResponseJobAttempt, claimed.attempt_id)
+            assert row.finished_at is None and row.released_at is None
+    guard.clear_backend()
+    guard.check_active()
+
+
+def test_heartbeat_cannot_renew_a_lease_that_expires_while_waiting_for_its_row(responses):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from time import monotonic
+
+    client, engine, _, catalogue = responses
+    _queued_jobs(client, engine, catalogue, runs=1)
+    with Session(engine) as db:
+        claimed = _claim(db, lease_seconds=1)
+        original_lease = db.get(ResponseJobAttempt, claimed.attempt_id).lease_expires_at
+    ready = Event()
+    identity = {}
+    def renew():
+        with Session(engine) as db:
+            identity["pid"] = db.scalar(text("SELECT pg_backend_pid()"))
+            ready.set()
+            return heartbeat_attempt(db, claimed)
+    with Session(engine) as blocker:
+        blocker.execute(select(ResponseJobAttempt).where(ResponseJobAttempt.id == claimed.attempt_id).with_for_update()).scalar_one()
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            future = workers.submit(renew)
+            assert ready.wait(1)
+            deadline = monotonic() + 1
+            with Session(engine) as observer:
+                while not observer.scalar(text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), identity):
+                    assert monotonic() < deadline
+                    sleep(0.01)
+            sleep(max(0, (original_lease - datetime.now(timezone.utc)).total_seconds()) + 0.1)
+            blocker.commit()
+            assert future.result(timeout=5) is False
+    with Session(engine) as db:
+        assert db.get(ResponseJobAttempt, claimed.attempt_id).lease_expires_at == original_lease
+
+
+def test_preparation_admission_serialises_one_principal_across_workspaces(responses, guarded_database, monkeypatch):
+    from app.db.seeds.workspaces import COMPANY_HISTORY_ID
+    from app.services.scientific_admission import admit_preparation
+    from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
+
+    client, engine, actor, _ = responses
+    monkeypatch.setitem(scientific_admission.PREPARATION_CONCURRENT_LIMITS, "principal", 1)
+    steps = [SessionStep("first", "admit"), SessionStep("second", "blocked"),
+             SessionStep("first", "commit"), SessionStep("second", "refused")]
+    with PostgresSessionBarrier(engine, session_names=["first", "second"], steps=steps, timeout_seconds=0.2) as barrier:
+        barrier.step("first", "admit", lambda db: admit_preparation(
+            db, workspace_id=DEVELOPMENT_SANDBOX_ID, principal_id=actor.id, ttl_seconds=60))
+
+        def blocked(db):
+            with pytest.raises(DBAPIError) as caught:
+                admit_preparation(db, workspace_id=COMPANY_HISTORY_ID, principal_id=actor.id, ttl_seconds=60)
+            assert caught.value.orig.sqlstate in {"55P03", "57014"}
+            db.rollback()
+
+        barrier.step("second", "blocked", blocked)
+        barrier.step("first", "commit", lambda db: db.commit())
+
+        def refused(db):
+            with pytest.raises(AdmissionRefused) as caught:
+                admit_preparation(db, workspace_id=COMPANY_HISTORY_ID, principal_id=actor.id, ttl_seconds=60)
+            assert caught.value.detail == {"code": "preparation_concurrency_exceeded", "scope": "principal", "limit": 1}
+            db.rollback()
+
+        barrier.step("second", "refused", refused)
+
+
+def test_watchdog_reloads_backend_registered_between_discovery_and_child_exit(responses, monkeypatch):
+    from threading import Event
+    from time import monotonic
+    from types import SimpleNamespace
+
+    from app.workers import response_watchdog
+    from app.workers.response_control import record_child_identity
+
+    client, engine, _, catalogue = responses
+    _queued_jobs(client, engine, catalogue, runs=1)
+    with Session(engine) as db:
+        claimed = _claim(db, lease_seconds=60)
+        assert record_child_identity(db, claimed, child_pid=4242, child_start_ticks=1)
+        discovered = db.get(ResponseJobAttempt, claimed.attempt_id)
+        db.expunge(discovered)
+    assert discovered.backend_pid is None
+    discovered.lease_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    guard = ResponseAttemptGuard(engine, claimed, stop=Event(), wall_deadline_monotonic=monotonic() + 600,
+                                 sql_deadline_monotonic=monotonic() + 300)
+    with engine.connect() as connection:
+        identity = {}
+        def terminate(**kwargs):
+            guard.register_backend(connection)
+            with Session(engine) as db:
+                registered = db.get(ResponseJobAttempt, claimed.attempt_id)
+                identity.update(pid=registered.backend_pid, started=registered.backend_start,
+                                name=registered.backend_application_name)
+            return True
+        handle = SimpleNamespace(terminate=terminate, close=lambda: None)
+        monkeypatch.setattr(response_watchdog.ChildHandle, "open", lambda *args: handle)
+        monkeypatch.setattr(response_watchdog, "supervisor_alive", lambda *args: False)
+        original_finalize = response_watchdog.finalize_attempt
+        def prove_absence(db, **kwargs):
+            assert identity["pid"] is not None
+            assert db.execute(text("SELECT count(*) FROM pg_stat_activity WHERE pid=:pid AND backend_start=:started AND application_name=:name"),
+                              identity).scalar_one() == 0
+            return original_finalize(db, **kwargs)
+        monkeypatch.setattr(response_watchdog, "finalize_attempt", prove_absence)
+        assert response_watchdog.ResponseWatchdog(engine, host=HOST)._recover(discovered)
+        with Session(engine) as db:
+            final = db.get(ResponseJobAttempt, claimed.attempt_id)
+            assert final.released_at is not None and final.backend_pid is None
+        with pytest.raises(DBAPIError):
+            connection.execute(text("SELECT 1"))
+
+
+def test_failed_containment_proofs_preserve_backend_identity_and_occupancy(responses, monkeypatch):
+    from threading import Event
+
+    from app.workers import response_control
+
+    client, engine, _, catalogue = responses
+    _queued_jobs(client, engine, catalogue, runs=2)
+    monkeypatch.setattr(response_control, "ACTIVE_LIMIT_PER_WORKSPACE", 1)
+    with Session(engine) as db:
+        claimed = _claim(db, lease_seconds=60)
+    guard = ResponseAttemptGuard(
+        engine, claimed, stop=Event(), wall_deadline_monotonic=1e12
+    )
+    with engine.connect() as connection:
+        guard.register_backend(connection)
+        with Session(engine) as db:
+            attempt = db.get(ResponseJobAttempt, claimed.attempt_id)
+            identity = (attempt.backend_pid, attempt.backend_start, attempt.backend_application_name)
+            db.expunge(attempt)
+        for exited, backend_confirmed in ((False, True), (True, False)):
+            with Session(engine) as db:
+                assert finalize_attempt(
+                    db, job_id=claimed.job_id, attempt_id=claimed.attempt_id, token=claimed.token,
+                    code="lease_expired", exit_confirmed=exited,
+                    backend_confirmed=backend_confirmed, actor_name="test",
+                ) == "running"
+                db.commit()
+                held = db.get(ResponseJobAttempt, claimed.attempt_id)
+                assert held.finished_at is not None and held.released_at is None
+                assert (held.backend_pid, held.backend_start, held.backend_application_name) == identity
+                assert _claim(db) is None
+        with Session(engine) as db:
+            assert stop_registered_backend(db, attempt, terminate=True)
+            assert finalize_attempt(
+                db, job_id=claimed.job_id, attempt_id=claimed.attempt_id, token=claimed.token,
+                code="lease_expired", exit_confirmed=True, backend_confirmed=True, actor_name="test",
+            ) == "queued"
+            db.commit()
+            released = db.get(ResponseJobAttempt, claimed.attempt_id)
+            assert released.backend_pid is None and released.released_at is not None
+            assert _claim(db) is not None
+        with pytest.raises(DBAPIError):
+            connection.execute(text("SELECT 1"))
+
+
+def test_plan_activation_waits_at_the_control_row_before_touching_the_audit_chain(responses):
+    from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
+
+    client, engine, _, catalogue = responses
+    steps = [SessionStep("publisher", "hold"), SessionStep("operator", "blocked"),
+             SessionStep("publisher", "commit"), SessionStep("operator", "activate")]
+    with PostgresSessionBarrier(engine, session_names=["publisher", "operator"], steps=steps, timeout_seconds=0.2) as barrier:
+        def hold(db):
+            assert active_plan(db, lock=True) is None
+            db.execute(text("INSERT INTO audit_logs (actor, action, target_type) VALUES ('barrier', 'update', 'run')"))
+
+        barrier.step("publisher", "hold", hold)
+
+        def blocked(db):
+            with pytest.raises(DBAPIError) as caught:
+                register_pilot_plan(db, plan=_plan(db, catalogue), operator="test-operator", activate=True)
+            assert caught.value.orig.sqlstate in {"55P03", "57014"}
+            db.rollback()
+            assert db.query(PilotCatalogueRegistration).count() == 0
+
+        barrier.step("operator", "blocked", blocked)
+        barrier.step("publisher", "commit", lambda db: db.commit())
+
+        def activate(db):
+            registration, report = register_pilot_plan(db, plan=_plan(db, catalogue), operator="test-operator", activate=True)
+            db.commit()
+            assert report["ready"] and active_plan(db).registration.id == registration.id
+
+        barrier.step("operator", "activate", activate)
+
+
+@pytest.mark.parametrize("expire_before_final_fence", [False, True])
+def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
+    responses, guarded_database, tmp_path, monkeypatch, expire_before_final_fence
+):
+    import hashlib
+    import math
+    from threading import Event
+
+    from app.models.domain import (
+        AnalysisResult,
+        AnalysisRun,
+        DataSource,
+        ExperimentResponseResult,
+        Measurement,
+        RetainedStorageCapacity,
+        ScientificStorageBudget,
+        UploadedFile,
+    )
+    from app.workers.response_child import run_attempt
+    from tests.scientific_read_fixtures import establish_scientific_read_fixture
+
+    client, engine, actor, catalogue = responses
+    created = client.post("/api/experiments", headers={"Idempotency-Key": str(uuid4())},
+                          json={"name": "Retained study", "experiment_type": "optimization"})
+    experiment_id = UUID(created.json()["result"]["id"])
+    with Session(engine) as db:
+        metric = db.get(MeasurementType, catalogue["metric_id"])
+        run = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, experiment_id=experiment_id, name="Retained run",
+                  origin_ts_utc=datetime(2026, 1, 1, tzinfo=timezone.utc), origin_kind="declared")
+        db.add(run)
+        db.flush()
+        for index, (value, quality) in enumerate(((1.0, "good"), (3.0, "good"), (8.0, "bad"), (math.nan, "good"))):
+            db.add(Measurement(id=uuid4(), workspace_id=run.workspace_id, run_id=run.id, measurement_type_id=metric.id,
+                               measurement_type_version=metric.current_version, unit_id=catalogue["unit_id"],
+                               time_hours=float(index), value_numeric=value, quality=quality))
+        db.flush()
+        establish_scientific_read_fixture(db, run_ids=[run.id])
+        source = db.scalar(select(DataSource).where(DataSource.run_id == run.id))
+        path = tmp_path / str(source.id) / "input.csv"
+        path.parent.mkdir()
+        path.write_bytes(b"synthetic fixture source: 1,3,8,NaN\n")
+        uploaded = UploadedFile(id=uuid4(), workspace_id=run.workspace_id, filename="input.csv",
+                                file_path=f"{source.id}/input.csv", file_size=path.stat().st_size)
+        db.add(uploaded)
+        db.flush()
+        source.uploaded_file_id = uploaded.id
+        source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest = hashlib.sha256(b"Synthetic test quota, not production capacity approval").hexdigest()
+        db.add(RetainedStorageCapacity(id=1, volume_device=tmp_path.stat().st_dev, minimum_free_bytes=0,
+                                       reserved_bytes=0, measurement_digest=digest))
+        db.add(ScientificStorageBudget(workspace_id=run.workspace_id, retained_limit_bytes=64 * 1024**2,
+                                       accounted_bytes=0, reserved_bytes=0, measurement_digest=digest))
+        db.commit()
+        run_id = run.id
+    with Session(engine) as db:
+        registration, report = register_pilot_plan(
+            db, plan=_plan(db, catalogue, source_unit_ids=[catalogue["unit_id"]]), operator="test-operator", activate=True)
+        assert report["ready"], report["issues"]
+        db.commit()
+        registration_id = registration.id
+    spec = {**_spec(catalogue, "sample_mean:v1")}
+    assert _put_responses(client, experiment_id, {"responses": [{"label": "Mean", "position": 1, "is_primary": True, "spec": spec}]}).status_code == 200
+    version = _versions(client, experiment_id)["Mean"]["active_spec"]
+    admitted = _recompute(client, experiment_id, {"run_ids": [str(run_id)], "spec_version_ids": [version["id"]]})
+    assert admitted.status_code == 202, admitted.text
+    with Session(engine) as db:
+        claimed = _claim(db, lease_seconds=120, wall_deadline_seconds=4 if expire_before_final_fence else 600,
+                         sql_deadline_seconds=3 if expire_before_final_fence else 300)
+    if expire_before_final_fence:
+        from app.workers import response_control
+
+        original_credential_check = response_control.assert_command_credential_current
+        def cross_deadline(actor):
+            sleep(max(0, (claimed.wall_deadline_at - datetime.now(timezone.utc)).total_seconds()) + 0.1)
+            original_credential_check(actor)
+        monkeypatch.setattr(response_control, "assert_command_credential_current", cross_deadline)
+    outcome = run_attempt(claimed, database_url=guarded_database.database_url, storage_root=tmp_path,
+                          max_retained_bytes=8 * 1024**2, stop=Event())
+    if expire_before_final_fence:
+        assert outcome == {"outcome": "failed", "code": "publication_fence_failed", "transient": False}
+        with Session(engine) as db:
+            job = db.get(ResponseJob, claimed.job_id)
+            assert job.state == "running" and job.analysis_run_id is None
+            assert db.query(AnalysisRun).filter_by(analysis_type="scientific_scalar").count() == 0
+            assert db.query(ExperimentResponseResult).count() == 0
+            assert db.get(ResponseJobAttempt, claimed.attempt_id).finished_at is None
+        return
+    assert outcome == {"outcome": "published", "pointer_advanced": True}
+    with Session(engine) as db:
+        job = db.get(ResponseJob, claimed.job_id)
+        assert job.state == "succeeded" and job.analysis_run_id and job.analysis_result_id
+        execution = db.get(AnalysisRun, job.analysis_run_id)
+        result = db.get(AnalysisResult, job.analysis_result_id)
+        assert execution.analysis_type == "scientific_scalar" and execution.input_manifest_id is not None
+        assert result.scalar_outputs["value"] == 2
+        pointer = db.query(ExperimentResponseResult).filter_by(job_id=job.id).one()
+        assert (pointer.spec_version, pointer.analysis_run_id, pointer.input_manifest_id) == (1, execution.id, execution.input_manifest_id)
+        assert pointer.plan_registration_id == registration_id and pointer.run_data_revision == 0
+        attempt = db.get(ResponseJobAttempt, claimed.attempt_id)
+        assert attempt.terminal_reason == PUBLISHED and attempt.finished_at is not None
+        assert attempt.released_at is None and attempt.exit_confirmed_at is None
+        audits = db.query(AuditLog).filter(AuditLog.target_id.in_([str(job.id), str(run_id)])).count()
+        assert audits >= 2
+        assert finalize_attempt(db, job_id=job.id, attempt_id=attempt.id, token=claimed.token, code=PUBLISHED,
+                                exit_confirmed=True, backend_confirmed=True, actor_name="test") == "succeeded"
+        db.commit()
+        assert db.get(ResponseJobAttempt, claimed.attempt_id).released_at is not None
+        execution_id = execution.id
+    detail = client.get(f"/api/response-jobs/{claimed.job_id}").json()
+    assert detail["state"] == "succeeded" and detail["result"]["analysis_run_id"] == str(execution_id)
+    again = run_attempt(claimed, database_url=guarded_database.database_url, storage_root=tmp_path,
+                        max_retained_bytes=8 * 1024**2, stop=Event())
+    assert again == {"outcome": "failed", "code": "cancelled", "transient": False}

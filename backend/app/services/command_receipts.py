@@ -197,7 +197,7 @@ def execute_command(
     actor: Principal,
     audit: AuditContext,
     minimum_role: str,
-    capability: CapabilityName | None,
+    capability: CapabilityName,
     request: CommandRequest,
     handler: Callable[[CommandContext], CommandResult],
     check_visibility: Callable[[], None],
@@ -206,14 +206,65 @@ def execute_command(
 
     ``handler`` stages every domain, history and audit row for the command and returns
     the result reference. Any failure, including an unstaged audit, aborts publication.
-    ``capability`` is ``None`` only for a control command that must stay available while
-    its feature is disabled, such as cancelling queued work; every other gate still runs.
+    The command is refused while ``capability`` is disabled.
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
         CommandBusyError: A lock or statement timeout ended the transaction.
         HTTPException: Live authority no longer covers the command (403/404).
     """
+    return _execute_scoped(
+        db,
+        actor=actor,
+        audit=audit,
+        minimum_role=minimum_role,
+        request=request,
+        handler=handler,
+        check_visibility=check_visibility,
+        gate=lambda: require_capability_enabled(capability),
+    )
+
+
+def execute_response_job_cancellation(
+    db: Session,
+    *,
+    actor: Principal,
+    audit: AuditContext,
+    request: CommandRequest,
+    handler: Callable[[CommandContext], CommandResult],
+    check_visibility: Callable[[], None],
+) -> CommandOutcome:
+    """Run the one control command that stays available while responses are disabled.
+
+    Cancelling queued or running scalar work keeps every other gate: scoped key, live
+    scientist authority, visibility, receipt replay, precondition, deadline and the
+    final credential check. No other command may use this entry point.
+    """
+    if request.operation != "response_job.cancel":
+        raise ValueError("only response_job.cancel may run without its capability gate")
+    return _execute_scoped(
+        db,
+        actor=actor,
+        audit=audit,
+        minimum_role="scientist",
+        request=request,
+        handler=handler,
+        check_visibility=check_visibility,
+        gate=lambda: None,
+    )
+
+
+def _execute_scoped(
+    db: Session,
+    *,
+    actor: Principal,
+    audit: AuditContext,
+    minimum_role: str,
+    request: CommandRequest,
+    handler: Callable[[CommandContext], CommandResult],
+    check_visibility: Callable[[], None],
+    gate: Callable[[], None],
+) -> CommandOutcome:
     workspace = active_workspace(actor)
     try:
         with transaction_budget(
@@ -231,8 +282,7 @@ def execute_command(
             )
             assert_live_workspace_authority(db, actor, minimum_role)
             check_visibility()
-            if capability is not None:
-                require_capability_enabled(capability)
+            gate()
             existing = (
                 db.query(CommandReceipt)
                 .filter(

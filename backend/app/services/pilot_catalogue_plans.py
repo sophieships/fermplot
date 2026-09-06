@@ -18,16 +18,17 @@ from sqlalchemy.orm import Session
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AuditAction,
-    MeasurementType,
     PilotCatalogueRegistration,
     TargetType,
-    Unit,
-    UnitAlias,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.catalogue_readiness import validate_pilot_catalogue
+from app.services.catalogue_readiness import (
+    CatalogueTooLarge,
+    load_bounded_catalogue,
+    validate_pilot_catalogue,
+)
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
 
 
@@ -65,10 +66,24 @@ def register_pilot_plan(
         PlanRegistrationError: Validation found concrete issues; nothing is written.
         CatalogueEpochChanged: The catalogue changed during validation.
     """
+    # The control row is taken before the catalogue fence and audit chain, the same
+    # order publication uses (active plan → catalogue → audit).
+    active = (
+        db.execute(
+            select(ActivePilotCataloguePlan)
+            .where(ActivePilotCataloguePlan.id == 1)
+            .with_for_update()
+        ).scalar_one()
+        if activate
+        else None
+    )
     epoch = read_catalog_epoch(db)
-    metrics = db.scalars(select(MeasurementType).order_by(MeasurementType.id)).all()
-    units = db.scalars(select(Unit).order_by(Unit.id)).all()
-    aliases = db.scalars(select(UnitAlias).order_by(UnitAlias.id)).all()
+    try:
+        metrics, units, aliases = load_bounded_catalogue(db)
+    except CatalogueTooLarge as exc:
+        raise PlanRegistrationError(
+            {"ready": False, "issues": [{"code": "catalogue_too_large", "detail": str(exc)}]}
+        ) from exc
     report = validate_pilot_catalogue(plan, metrics, units, aliases)
     if not report["ready"]:
         raise PlanRegistrationError(report)
@@ -109,20 +124,19 @@ def register_pilot_plan(
         )
         db.add(registration)
         db.flush()
-    if activate:
-        activate_registration(db, registration, operator=operator)
+    if active is not None:
+        activate_registration(db, registration, operator=operator, active=active)
     return registration, report
 
 
 def activate_registration(
-    db: Session, registration: PilotCatalogueRegistration, *, operator: str
+    db: Session,
+    registration: PilotCatalogueRegistration,
+    *,
+    operator: str,
+    active: ActivePilotCataloguePlan,
 ) -> ActivePilotCataloguePlan:
-    """Point the singleton control row at ``registration`` and audit the change."""
-    active = db.execute(
-        select(ActivePilotCataloguePlan)
-        .where(ActivePilotCataloguePlan.id == 1)
-        .with_for_update()
-    ).scalar_one()
+    """Point the already-locked singleton control row at ``registration`` and audit it."""
     if active.registration_id == registration.id:
         return active
     before = {
@@ -148,6 +162,11 @@ def activate_registration(
         },
     )
     return active
+
+
+def registered_plan(registration: PilotCatalogueRegistration) -> PilotCataloguePlan:
+    """Rebuild the strict plan model from its retained JSON through the JSON path."""
+    return PilotCataloguePlan.model_validate_json(json.dumps(registration.plan))
 
 
 def active_plan(db: Session, *, lock: bool = False) -> ActivePlan | None:

@@ -2947,7 +2947,7 @@ class ExperimentResponseSpecVersion(Base):
             "response_id",
             "experiment_id",
             "workspace_id",
-            name="uq_experiment_response_spec_versions_id_response_experiment_workspace",
+            name="uq_response_spec_versions_identity",
         ),
         CheckConstraint("version > 0", name="chk_experiment_response_spec_versions_version"),
         CheckConstraint(
@@ -3365,7 +3365,8 @@ class ResponseJobAttempt(Base):
         ),
         CheckConstraint(
             "(finished_at IS NULL) = (terminal_reason IS NULL) "
-            "AND (released_at IS NULL OR finished_at IS NOT NULL) "
+            "AND (released_at IS NULL OR (finished_at IS NOT NULL "
+            "AND exit_confirmed_at IS NOT NULL AND backend_pid IS NULL)) "
             "AND (exit_confirmed_at IS NULL OR finished_at IS NOT NULL)",
             name="chk_response_job_attempts_terminal",
         ),

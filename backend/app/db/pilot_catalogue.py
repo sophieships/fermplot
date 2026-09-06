@@ -5,13 +5,17 @@ import json
 import os
 from pathlib import Path
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db.transaction_budget import transaction_budget
-from app.models.domain import MeasurementType, Unit, UnitAlias
 from app.schemas.catalogue_readiness import PilotCataloguePlan
-from app.services.catalogue_readiness import catalogue_snapshot, validate_pilot_catalogue
+from app.services.catalogue_readiness import (
+    MAX_CATALOGUE_BYTES,
+    catalogue_snapshot,
+    load_bounded_catalogue,
+    validate_pilot_catalogue,
+)
 from app.services.pilot_catalogue_plans import PlanRegistrationError, register_pilot_plan
 
 
@@ -25,9 +29,7 @@ def _inspect(engine, plan: PilotCataloguePlan | None) -> dict:
                 db.connection(), timeout_ms=10_000,
                 statement_timeout_ms=5_000, lock_timeout_ms=250,
             ):
-                metrics = db.scalars(select(MeasurementType).order_by(MeasurementType.id)).all()
-                units = db.scalars(select(Unit).order_by(Unit.id)).all()
-                aliases = db.scalars(select(UnitAlias).order_by(UnitAlias.id)).all()
+                metrics, units, aliases = load_bounded_catalogue(db)
                 report = (
                     validate_pilot_catalogue(plan, metrics, units, aliases)
                     if plan is not None
@@ -58,6 +60,14 @@ def _register(engine, plan: PilotCataloguePlan, *, actor: str, activate: bool) -
             }
 
 
+def _read_plan(path: Path) -> PilotCataloguePlan:
+    with path.open("rb") as source:
+        content = source.read(MAX_CATALOGUE_BYTES + 1)
+    if len(content) > MAX_CATALOGUE_BYTES:
+        raise ValueError(f"pilot plan exceeds {MAX_CATALOGUE_BYTES} bytes")
+    return PilotCataloguePlan.model_validate_json(content)
+
+
 def main() -> int:
     """Print a catalogue snapshot, a validation report, or the outcome of a registration."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -78,7 +88,7 @@ def main() -> int:
     writing = args.register or args.activate
     if writing and (args.plan is None or not args.actor):
         parser.error("--register and --activate require --plan and --actor")
-    plan = PilotCataloguePlan.model_validate_json(args.plan.read_text()) if args.plan else None
+    plan = _read_plan(args.plan) if args.plan else None
     engine = create_engine(database_url)
     try:
         report = (

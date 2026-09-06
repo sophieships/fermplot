@@ -101,3 +101,29 @@ cancellation and deadline fence → commit. The pointer advances only for the la
 the current plan, a matching run/catalogue generation and current membership, and the
 database refuses moving it to an older version, run revision or epoch. A valid older
 computation stays history with a succeeded job.
+
+## Containment and publication amendment (2026-09-05)
+
+Publication finishes an attempt without claiming process exit. Release requires both
+verified child exit and confirmed absence of the matching registered backend. Until both
+are proven, its backend identity and physical occupancy remain available to recovery.
+Sending a cancellation or termination signal is not absence proof; termination waits for
+PostgreSQL to confirm exit. Finalisation locks Job before the exact Attempt (id and token),
+and a stale owner cannot alter a replacement. Retryable work requeues only after release.
+
+The existing current pointer is locked during the guard's pre-audit phase, after Job and
+Attempt and before active plan. Post-audit pointer publication touches only those locked
+rows or inserts with already-locked parents. Plan registration with activation locks its
+active-plan row before the catalogue fence and strict audit. Preparation admission locks
+the principal before the workspace control row because principal limits span workspaces.
+
+Final atomic lease and wall predicates, including heartbeats, use database wall time
+(`clock_timestamp()`), preserving the original deadlines across lock waits. While a science
+backend is registered, its original SQL deadline applies at checkpoints and through
+independent matching-backend cancellation and termination. Pure computation after the
+science connection closes remains governed by the original wall deadline.
+
+The public command executor requires a capability. The explicit response cancellation
+entry point accepts only `response_job.cancel` and preserves scientist authority,
+visibility, receipt replay, precondition, deadline and final credential checks while the
+responses capability is disabled.

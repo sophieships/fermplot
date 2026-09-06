@@ -207,6 +207,7 @@ def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -
         actor_name=context.audit.actor_name,
     )
     db.add(batch)
+    db.flush()
     authority = initiating_authority_fields(context.actor)
     db.add_all(
         ResponseJob(

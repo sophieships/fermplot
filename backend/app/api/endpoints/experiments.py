@@ -1,6 +1,7 @@
 """Workspace experiment discovery and guarded study authoring."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -367,29 +368,11 @@ def _patch_visibility(
     check_references(db, workspace_id, body.model_dump(mode="json", exclude_unset=True))
 
 
-def run_scoped_command(
-    request: Request,
-    db: Session,
-    actor: Principal,
-    command: CommandRequest,
-    *,
-    handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
-    minimum_role: str,
-    capability: CapabilityName | None,
-) -> CommandOutcome:
-    """Execute one guarded command and translate its typed outcomes to HTTP errors."""
+@contextmanager
+def command_http_errors() -> Iterator[None]:
+    """Translate typed command outcomes into their stable HTTP responses."""
     try:
-        return execute_command(
-            db,
-            capability=capability,
-            actor=actor,
-            audit=AuditContext.from_request(request, actor),
-            minimum_role=minimum_role,
-            request=command,
-            check_visibility=check_visibility,
-            handler=handler,
-        )
+        yield
     except CommandBusyError as exc:
         raise HTTPException(
             status_code=409, detail={"code": "command_busy"}, headers={"Retry-After": "1"}
@@ -412,6 +395,31 @@ def run_scoped_command(
                 "etag": exc.etag,
             },
         ) from exc
+
+
+def run_scoped_command(
+    request: Request,
+    db: Session,
+    actor: Principal,
+    command: CommandRequest,
+    *,
+    handler: Callable[[CommandContext], CommandResult],
+    check_visibility: Callable[[], None],
+    minimum_role: str,
+    capability: CapabilityName,
+) -> CommandOutcome:
+    """Execute one guarded command and translate its typed outcomes to HTTP errors."""
+    with command_http_errors():
+        return execute_command(
+            db,
+            capability=capability,
+            actor=actor,
+            audit=AuditContext.from_request(request, actor),
+            minimum_role=minimum_role,
+            request=command,
+            check_visibility=check_visibility,
+            handler=handler,
+        )
 
 
 def _command_response(

@@ -9,10 +9,51 @@ from collections import defaultdict
 from collections.abc import Sequence
 from uuid import UUID
 
+from sqlalchemy import String, cast, func, select
+from sqlalchemy.orm import Session
+
 from app.models.domain import MeasurementType, Unit, UnitAlias
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import symbol_lookup_key
+
+
+MAX_CATALOGUE_BYTES = 5 * 1024**2
+
+
+class CatalogueTooLarge(ValueError):
+    """The serialized catalogue exceeds the bound every reviewer and writer materializes."""
+
+
+def load_bounded_catalogue(
+    db: Session, *, limit_bytes: int = MAX_CATALOGUE_BYTES
+) -> tuple[list[MeasurementType], list[Unit], list[UnitAlias]]:
+    """Load the complete catalogue only after its serialized size passes the bound.
+
+    Raises:
+        CatalogueTooLarge: The database representation exceeds ``limit_bytes``.
+    """
+    models = (MeasurementType, Unit, UnitAlias)
+    total = 0
+    for model in models:
+        total += db.scalar(
+            select(
+                func.coalesce(
+                    func.sum(
+                        func.octet_length(
+                            cast(func.to_jsonb(model.__table__.table_valued()), String)
+                        )
+                    ),
+                    0,
+                )
+            )
+        )
+        if total > limit_bytes:
+            raise CatalogueTooLarge(f"catalogue exceeds {limit_bytes} serialized bytes")
+    metrics, units, aliases = [
+        list(db.scalars(select(model).order_by(model.id))) for model in models
+    ]
+    return metrics, units, aliases
 
 
 def _digest(value: object) -> str:

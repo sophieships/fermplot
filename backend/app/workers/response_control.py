@@ -1,7 +1,7 @@
 """Token-fenced claims, heartbeats, guard checks and terminal control of response attempts.
 
 Every write here names the attempt token so a stale attempt matches zero rows. Slot
-release happens only with a verified child exit or a committed publication.
+release requires verified child exit and absence of its registered scientific backend.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from sqlalchemy.pool import NullPool
 from app.core.authorization import assert_command_credential_current
 from app.core.capabilities import require_capability_enabled
 from app.models.domain import (
-    RESPONSE_JOB_TERMINAL_STATES,
     AuditAction,
     ExperimentReferenceRun,
     ExperimentResponseDefinition,
@@ -51,8 +50,10 @@ TRANSIENT_FAILURES = frozenset(
     {"supervisor_lost", "lease_expired", "busy_contention", "catalogue_changed"}
 )
 PUBLISHED = "published"
+SQL_DEADLINE_EXCEEDED = "sql_deadline_exceeded"
 CONTROL_LOCK_TIMEOUT_MS = 2_000
 CONTROL_STATEMENT_TIMEOUT_MS = 5_000
+BACKEND_TERMINATE_WAIT_MS = 1_000
 
 
 class AttemptRefused(Exception):
@@ -238,26 +239,54 @@ def _fenced_attempt_update(db: Session, attempt_id: UUID, token: UUID, values: d
     return result.rowcount == 1
 
 
+def _live_attempt_predicates(attempt_id: UUID, token: UUID) -> tuple:
+    # clock_timestamp(), not now(): the transaction may have waited on locks since it
+    # began, and the original deadlines are compared against the wall clock at this instant.
+    return (
+        ResponseJobAttempt.id == attempt_id,
+        ResponseJobAttempt.token == token,
+        ResponseJobAttempt.finished_at.is_(None),
+        ResponseJobAttempt.cancel_requested_at.is_(None),
+        ResponseJobAttempt.lease_expires_at > func.clock_timestamp(),
+        ResponseJobAttempt.wall_deadline_at > func.clock_timestamp(),
+    )
+
+
 def heartbeat_attempt(db: Session, claimed: ClaimedAttempt) -> bool:
-    """Renew the lease; false means cancellation, expiry or a superseded token."""
-    now = _now()
+    """Renew the lease from database wall time; false means the attempt may not continue."""
     bound_control_session(db)
-    result = db.execute(
-        update(ResponseJobAttempt)
+    # UPDATE can evaluate its clock predicate before waiting for an unchanged locked row.
+    # Acquire that lock first so the renewal predicate observes time after the wait.
+    db.execute(
+        select(ResponseJobAttempt.id)
         .where(
             ResponseJobAttempt.id == claimed.attempt_id,
             ResponseJobAttempt.token == claimed.token,
-            ResponseJobAttempt.finished_at.is_(None),
-            ResponseJobAttempt.cancel_requested_at.is_(None),
-            ResponseJobAttempt.lease_expires_at > now,
-            ResponseJobAttempt.wall_deadline_at > now,
         )
+        .with_for_update()
+    ).scalar_one_or_none()
+    result = db.execute(
+        update(ResponseJobAttempt)
+        .where(*_live_attempt_predicates(claimed.attempt_id, claimed.token))
         .values(
-            heartbeat_at=now, lease_expires_at=now + timedelta(seconds=claimed.lease_seconds)
+            heartbeat_at=func.clock_timestamp(),
+            lease_expires_at=func.clock_timestamp()
+            + text(f"interval '{int(claimed.lease_seconds)} seconds'"),
         )
         .execution_options(synchronize_session=False)
     )
     db.commit()
+    return result.rowcount == 1
+
+
+def final_attempt_fence(db: Session, attempt_id: UUID, token: UUID) -> bool:
+    """Match exactly one live, uncancelled, unexpired attempt at database wall time."""
+    result = db.execute(
+        update(ResponseJobAttempt)
+        .where(*_live_attempt_predicates(attempt_id, token))
+        .values(heartbeat_at=func.clock_timestamp())
+        .execution_options(synchronize_session=False)
+    )
     return result.rowcount == 1
 
 
@@ -277,35 +306,22 @@ def record_child_identity(
 
 
 def finish_attempt(
-    db: Session,
-    attempt_id: UUID,
-    *,
-    reason: str,
-    exit_confirmed: bool,
-    now: datetime | None = None,
+    db: Session, attempt_id: UUID, token: UUID, *, reason: str, now: datetime | None = None
 ) -> bool:
-    """Mark an attempt finished and, with a verified child exit, release its slot."""
-    moment = now or _now()
-    values = {
-        "finished_at": moment,
-        "terminal_reason": reason,
-        "backend_pid": None,
-        "backend_start": None,
-        "backend_application_name": None,
-    }
-    if exit_confirmed:
-        values.update(exit_confirmed_at=moment, released_at=moment)
-    result = db.execute(
-        update(ResponseJobAttempt)
-        .where(ResponseJobAttempt.id == attempt_id, ResponseJobAttempt.finished_at.is_(None))
-        .values(**values)
-        .execution_options(synchronize_session=False)
+    """Mark the exact attempt finished; its slot stays occupied until exit is proven."""
+    return _fenced_attempt_update(
+        db,
+        attempt_id,
+        token,
+        {
+            "finished_at": now or _now(),
+            "terminal_reason": reason,
+        },
     )
-    return result.rowcount == 1
 
 
 def release_attempt(db: Session, attempt_id: UUID, *, now: datetime | None = None) -> bool:
-    """Release a finished attempt's slot after its child exit was verified."""
+    """Release a finished attempt after verified child exit and cleared backend recovery."""
     moment = now or _now()
     result = db.execute(
         update(ResponseJobAttempt)
@@ -313,6 +329,7 @@ def release_attempt(db: Session, attempt_id: UUID, *, now: datetime | None = Non
             ResponseJobAttempt.id == attempt_id,
             ResponseJobAttempt.finished_at.is_not(None),
             ResponseJobAttempt.released_at.is_(None),
+            ResponseJobAttempt.backend_pid.is_(None),
         )
         .values(exit_confirmed_at=moment, released_at=moment)
         .execution_options(synchronize_session=False)
@@ -320,29 +337,52 @@ def release_attempt(db: Session, attempt_id: UUID, *, now: datetime | None = Non
     return result.rowcount == 1
 
 
-def record_job_failure(
-    db: Session, job_id: UUID, *, code: str, actor_name: str, now: datetime | None = None
-) -> str:
-    """Route a failed attempt to cancellation, a bounded retry or terminal failure.
+def stop_registered_backend(db: Session, attempt: ResponseJobAttempt, *, terminate: bool) -> bool:
+    """Request cancellation or bounded termination; return true only for confirmed absence."""
+    if attempt.backend_pid is None:
+        return True
+    bound_control_session(db)
+    # A cached activity snapshot cannot prove that the registered backend is now absent.
+    db.execute(text("SELECT pg_stat_clear_snapshot()"))
+    function = (
+        "pg_terminate_backend(pid, :wait_ms)" if terminate else "pg_cancel_backend(pid)"
+    )
+    result = db.execute(
+        text(
+            f"SELECT {function} FROM pg_stat_activity"
+            " WHERE pid = :pid AND backend_start = :started AND application_name = :name"
+        ),
+        {
+            "pid": attempt.backend_pid,
+            "started": attempt.backend_start,
+            "name": attempt.backend_application_name,
+            "wait_ms": BACKEND_TERMINATE_WAIT_MS,
+        },
+    ).scalar_one_or_none()
+    return result is None or (terminate and result is True)
 
-    Returns the resulting job state. A job that already left ``running`` is untouched.
-    """
-    moment = now or _now()
-    job = db.execute(
-        select(ResponseJob).where(ResponseJob.id == job_id).with_for_update()
-    ).scalar_one()
-    if job.state != "running":
-        return job.state
+
+def _transition_job(
+    db: Session,
+    job: ResponseJob,
+    *,
+    code: str,
+    released: bool,
+    actor_name: str,
+    now: datetime,
+) -> str:
     before = {"state": job.state, "attempt_count": job.attempt_count}
     if job.cancel_requested_at is not None:
         job.state = "cancelled"
-        job.finished_at = moment
+        job.finished_at = now
     elif code in TRANSIENT_FAILURES and job.attempt_count < MAX_ATTEMPTS:
+        if not released:
+            return job.state
         job.state = "queued"
     else:
         job.state = "failed"
         job.failure_code = code
-        job.finished_at = moment
+        job.finished_at = now
     job.control_revision += 1
     db.flush()
     stage_required_audit(
@@ -363,13 +403,69 @@ def record_job_failure(
     return job.state
 
 
+def finalize_attempt(
+    db: Session,
+    *,
+    job_id: UUID,
+    attempt_id: UUID,
+    token: UUID,
+    code: str,
+    exit_confirmed: bool,
+    backend_confirmed: bool,
+    actor_name: str,
+    now: datetime | None = None,
+) -> str | None:
+    """Finish and optionally release exactly one attempt, then route its job, in Job→Attempt order.
+
+    The job row is locked first, then the attempt is matched by id and token while
+    unreleased; a stale owner matches nothing and returns None without touching a
+    replacement attempt. Recovery identities and occupancy remain until child exit
+    and matching backend absence are both confirmed.
+    """
+    moment = now or _now()
+    bound_control_session(db)
+    job = db.execute(
+        select(ResponseJob).where(ResponseJob.id == job_id).with_for_update()
+    ).scalar_one()
+    attempt = db.execute(
+        select(ResponseJobAttempt)
+        .where(
+            ResponseJobAttempt.id == attempt_id,
+            ResponseJobAttempt.job_id == job_id,
+            ResponseJobAttempt.token == token,
+            ResponseJobAttempt.released_at.is_(None),
+        )
+        .with_for_update()
+    ).scalar_one_or_none()
+    if attempt is None:
+        return None
+    if attempt.finished_at is None:
+        attempt.finished_at = moment
+        attempt.terminal_reason = code
+    else:
+        code = attempt.terminal_reason
+    if exit_confirmed and attempt.exit_confirmed_at is None:
+        attempt.exit_confirmed_at = moment
+    released = exit_confirmed and backend_confirmed
+    if released:
+        attempt.backend_pid = attempt.backend_start = attempt.backend_application_name = None
+        attempt.released_at = moment
+    db.flush()
+    if code == PUBLISHED or job.state != "running" or attempt.attempt_number != job.attempt_count:
+        return job.state
+    return _transition_job(
+        db, job, code=code, released=released, actor_name=actor_name, now=moment
+    )
+
+
 class ResponseAttemptGuard:
     """The attempt fence the retained-execution service calls at every checkpoint.
 
     ``register_backend`` and ``clear_backend`` write the scientific backend identity
-    through the independent control engine; ``fence_publication`` locks response, job,
-    attempt and active plan after the caller's experiment and run locks and verifies
-    the token, lease, deadlines and cancellation state under those locks.
+    through the independent control engine; while a backend is registered the original
+    SQL deadline applies at every checkpoint. ``fence_publication`` locks response, job,
+    attempt, current pointer and active plan after the caller's experiment and run locks
+    and verifies token, lease, deadlines and cancellation state under those locks.
     """
 
     def __init__(
@@ -379,21 +475,34 @@ class ResponseAttemptGuard:
         *,
         stop: threading.Event,
         wall_deadline_monotonic: float,
+        sql_deadline_monotonic: float | None = None,
     ) -> None:
         self._control = control_engine
         self.claimed = claimed
         self._stop = stop
         self._deadline = wall_deadline_monotonic
+        self._sql_deadline = (
+            sql_deadline_monotonic
+            if sql_deadline_monotonic is not None
+            else wall_deadline_monotonic
+            - (claimed.wall_deadline_at - claimed.sql_deadline_at).total_seconds()
+        )
+        self._backend_registered = False
         self.job: ResponseJob | None = None
         self.attempt: ResponseJobAttempt | None = None
+        self.pointer: ExperimentResponseResult | None = None
+        self.member = False
         self.plan_registration_id: UUID | None = None
 
     def check_active(self) -> None:
-        """Raise when the supervisor requested a stop or the wall deadline passed."""
+        """Raise on a stop request, the wall deadline, or the SQL deadline while reading."""
         if self._stop.is_set():
             raise AttemptRefused("cancelled")
-        if monotonic() > self._deadline:
+        now = monotonic()
+        if now > self._deadline:
             raise AttemptRefused("deadline_exceeded")
+        if self._backend_registered and now > self._sql_deadline:
+            raise AttemptRefused(SQL_DEADLINE_EXCEEDED)
 
     def register_backend(self, connection: Connection) -> None:
         """Name the scientific connection and record its PID and start time."""
@@ -422,9 +531,12 @@ class ResponseAttemptGuard:
             db.commit()
         if not matched:
             raise AttemptRefused("lease_lost")
+        self._backend_registered = True
+        self.check_active()
 
     def clear_backend(self) -> None:
         """Forget the backend identity after its snapshot connection has closed."""
+        self._backend_registered = False
         with Session(self._control) as db:
             bound_control_session(db)
             _fenced_attempt_update(
@@ -436,7 +548,7 @@ class ResponseAttemptGuard:
             db.commit()
 
     def fence_publication(self, db: Session) -> None:
-        """Lock response, job, attempt and plan; refuse a stale, cancelled or expired attempt."""
+        """Lock response, job, attempt, pointer and plan; refuse a stale or refused attempt."""
         self.check_active()
         claimed = self.claimed
         definition = db.execute(
@@ -465,7 +577,7 @@ class ResponseAttemptGuard:
             .where(ResponseJobAttempt.id == claimed.attempt_id)
             .with_for_update()
         ).scalar_one()
-        now = _now()
+        now = db.execute(select(func.clock_timestamp())).scalar_one()
         if (
             attempt.token != claimed.token
             or attempt.finished_at is not None
@@ -478,6 +590,29 @@ class ResponseAttemptGuard:
             raise AttemptRefused("lease_expired")
         if attempt.wall_deadline_at <= now:
             raise AttemptRefused("deadline_exceeded")
+        self.pointer = db.execute(
+            select(ExperimentResponseResult)
+            .where(
+                ExperimentResponseResult.workspace_id == job.workspace_id,
+                ExperimentResponseResult.response_id == job.response_id,
+                ExperimentResponseResult.run_id == job.run_id,
+            )
+            .with_for_update()
+        ).scalar_one_or_none()
+        run = db.execute(select(Run).where(Run.id == job.run_id)).scalar_one()
+        referenced = (
+            db.execute(
+                select(ExperimentReferenceRun.id).where(
+                    ExperimentReferenceRun.experiment_id == job.experiment_id,
+                    ExperimentReferenceRun.run_id == job.run_id,
+                    ExperimentReferenceRun.removed_at.is_(None),
+                )
+            ).scalar_one_or_none()
+            is not None
+        )
+        self.member = run.status != "archived" and (
+            run.experiment_id == job.experiment_id or referenced
+        )
         plan = active_plan(db, lock=True)
         if plan is None or plan.registration.id != job.plan_registration_id:
             raise AttemptRefused("plan_changed")
@@ -504,39 +639,20 @@ def publish_job_outcome(
     *,
     now: datetime | None = None,
 ) -> bool:
-    """Advance the conditional current pointer and finish the job on already-locked rows.
+    """Advance the pre-locked pointer and finish the job on rows the fence already holds.
 
-    Returns whether the current pointer advanced. Must run after
-    ``guard.fence_publication`` in the same transaction; the caller commits.
+    Returns whether the current pointer advanced. Runs after ``guard.fence_publication``
+    in the same transaction; it takes no new row locks. The attempt is finished without
+    exit evidence; the supervisor or watchdog releases it after the child's exit is proven.
     """
     moment = now or _now()
     job, attempt = guard.job, guard.attempt
     if job is None or attempt is None:
         raise AttemptRefused("fence_missing")
     version = db.get(ExperimentResponseSpecVersion, job.spec_version_id)
-    run = db.execute(select(Run).where(Run.id == job.run_id)).scalar_one()
-    referenced = (
-        db.execute(
-            select(ExperimentReferenceRun.id).where(
-                ExperimentReferenceRun.experiment_id == job.experiment_id,
-                ExperimentReferenceRun.run_id == job.run_id,
-                ExperimentReferenceRun.removed_at.is_(None),
-            )
-        ).scalar_one_or_none()
-        is not None
-    )
-    member = run.status != "archived" and (run.experiment_id == job.experiment_id or referenced)
     advanced = False
-    if published.generation_matches and member:
-        pointer = db.execute(
-            select(ExperimentResponseResult)
-            .where(
-                ExperimentResponseResult.workspace_id == job.workspace_id,
-                ExperimentResponseResult.response_id == job.response_id,
-                ExperimentResponseResult.run_id == job.run_id,
-            )
-            .with_for_update()
-        ).scalar_one_or_none()
+    if published.generation_matches and guard.member:
+        pointer = guard.pointer
         newer = pointer is None or (
             version.version >= pointer.spec_version
             and published.run_revision >= pointer.run_data_revision
@@ -592,30 +708,11 @@ def publish_job_outcome(
     )
     require_capability_enabled("responses")
     assert_command_credential_current(actor)
-    fenced = db.execute(
-        update(ResponseJobAttempt)
-        .where(
-            ResponseJobAttempt.id == attempt.id,
-            ResponseJobAttempt.token == guard.claimed.token,
-            ResponseJobAttempt.finished_at.is_(None),
-            ResponseJobAttempt.cancel_requested_at.is_(None),
-            ResponseJobAttempt.lease_expires_at > moment,
-            ResponseJobAttempt.wall_deadline_at > moment,
-        )
-        .values(heartbeat_at=moment)
-        .execution_options(synchronize_session=False)
-    )
-    if fenced.rowcount != 1:
+    if not final_attempt_fence(db, attempt.id, guard.claimed.token):
         raise AttemptRefused("publication_fence_failed")
-    if not finish_attempt(db, attempt.id, reason=PUBLISHED, exit_confirmed=True, now=moment):
+    if not finish_attempt(db, attempt.id, guard.claimed.token, reason=PUBLISHED, now=moment):
         raise AttemptRefused("publication_fence_failed")
     return advanced
-
-
-def terminal_job_state(db: Session, job_id: UUID) -> str | None:
-    """Return the job state when it is terminal, else None."""
-    state = db.execute(select(ResponseJob.state).where(ResponseJob.id == job_id)).scalar_one()
-    return state if state in RESPONSE_JOB_TERMINAL_STATES else None
 
 
 def supervisor_alive(pid: int, start_ticks: int) -> bool:

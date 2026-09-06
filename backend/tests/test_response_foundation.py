@@ -1,5 +1,6 @@
 """Pure contracts of response authoring, admission, plan coverage and process identity."""
 
+import json
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
@@ -11,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.schemas.experiment_responses import RecomputeRequest, ResponseUpsert
+from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.experiment_responses import canonical_spec_digest
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 from app.services.response_jobs import job_request_hash
@@ -24,6 +26,7 @@ from app.workers.response_control import (
     AttemptRefused,
     ClaimedAttempt,
     ResponseAttemptGuard,
+    stop_registered_backend,
 )
 from app.workers.response_watchdog import ResponseWatchdog
 
@@ -34,6 +37,16 @@ SPEC = {
     "calculation": {"method": "max:v1"},
     "output": {"unit_id": str(UNIT)},
 }
+
+
+def test_operator_plan_file_is_bounded_before_json_validation(tmp_path, monkeypatch):
+    from app.db import pilot_catalogue
+
+    monkeypatch.setattr(pilot_catalogue, "MAX_CATALOGUE_BYTES", 8)
+    path = tmp_path / "plan.json"
+    path.write_bytes(b" " * 9)
+    with pytest.raises(ValueError, match="pilot plan exceeds 8 bytes"):
+        pilot_catalogue._read_plan(path)
 
 
 def test_new_responses_need_label_position_and_spec_and_cannot_null_required_fields():
@@ -172,7 +185,10 @@ def test_watchdog_reason_prefers_recorded_terminal_then_cancel_then_deadline():
     watchdog = ResponseWatchdog(None, host=None)
     reason = watchdog._reason
     attempt = SimpleNamespace(finished_at=None, terminal_reason=None, cancel_requested_at=None,
-                              wall_deadline_at=now + timedelta(seconds=5))
+                              wall_deadline_at=now + timedelta(seconds=5),
+                              lease_expires_at=now + timedelta(seconds=5))
+    assert reason(attempt, now) is None
+    attempt.lease_expires_at = now - timedelta(seconds=1)
     assert reason(attempt, now) == "lease_expired"
     attempt.wall_deadline_at = now - timedelta(seconds=1)
     assert reason(attempt, now) == "deadline_exceeded"
@@ -180,3 +196,45 @@ def test_watchdog_reason_prefers_recorded_terminal_then_cancel_then_deadline():
     assert reason(attempt, now) == "cancelled"
     attempt.finished_at, attempt.terminal_reason = now, "published"
     assert reason(attempt, now) == "published"
+
+
+def test_response_read_retains_the_actual_typed_spec_objective_and_job_state():
+    from app.api.endpoints.experiment_responses import _response_read
+    from app.main import app
+    from app.models.domain import ExperimentResponseDefinition, ExperimentResponseSpecVersion
+
+    spec = ScientificSpecV1.model_validate_json(json.dumps(SPEC))
+    stored = spec.model_dump(mode="json")
+    response = _response_read(
+        ExperimentResponseDefinition(
+            id=uuid4(), label="Titer", position=1, objective="maximize", is_primary=True
+        ),
+        ExperimentResponseSpecVersion(
+            id=uuid4(), version=1, spec=stored, spec_digest="a" * 64, method="max:v1",
+            metric_id=METRIC, output_unit_id=UNIT, output_dimensionless=False,
+            created_at=datetime.now(timezone.utc),
+        ),
+    )
+    assert response.active_spec.spec == spec
+    assert response.model_dump(mode="json")["active_spec"]["spec"] == stored
+    app.openapi_schema = None
+    schemas = app.openapi()["components"]["schemas"]
+    assert schemas["SpecVersionRead"]["properties"]["spec"]["$ref"] == (
+        "#/components/schemas/ScientificSpecV1-Output"
+    )
+    assert schemas["ResponseDefinitionRead"]["properties"]["objective"]["$ref"].endswith("ResponseObjective")
+    assert schemas["ResponseJobRead"]["properties"]["state"]["$ref"].endswith("ResponseJobState")
+
+
+@pytest.mark.parametrize(
+    "terminate,server_result,absent",
+    [(False, None, True), (False, True, False), (True, False, False), (True, True, True)],
+)
+def test_backend_signal_delivery_is_not_mistaken_for_absence(terminate, server_result, absent):
+    db = SimpleNamespace(
+        execute=lambda *args, **kwargs: SimpleNamespace(scalar_one_or_none=lambda: server_result)
+    )
+    attempt = SimpleNamespace(
+        backend_pid=12, backend_start=datetime.now(timezone.utc), backend_application_name="attempt"
+    )
+    assert stop_registered_backend(db, attempt, terminate=terminate) is absent

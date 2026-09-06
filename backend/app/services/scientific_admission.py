@@ -8,7 +8,7 @@ never a counter that a failed process would have to decrement.
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.models.domain import (
     ScientificPreparationAdmission,
     ScientificWorkspaceControl,
 )
+from app.services.command_receipts import _advisory_lock_key
 
 QUEUE_LIMIT_PER_WORKSPACE = 500
 ACTIVE_LIMIT_PER_WORKSPACE = 2
@@ -113,6 +114,12 @@ def admit_preparation(
     if ttl_seconds <= 0:
         raise ValueError("ttl_seconds must be positive")
     moment = _now(now)
+    # The per-principal limits span workspaces, so the principal is serialised before the
+    # workspace control row; the caller's live authority locks precede both.
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"),
+        {"key": _advisory_lock_key("scientific-preparation-principal", principal_id)},
+    )
     lock_workspace_control(db, workspace_id)
     model = ScientificPreparationAdmission
     scopes = {

@@ -1,6 +1,6 @@
 """Trusted pilot plan registration, response definitions, fenced response jobs and pointers.
 
-Revision ID: scientific_response_jobs_20260905_01
+Revision ID: response_jobs_20260905_01
 Revises: retained_inputs_20260905_01
 Create Date: 2026-09-05
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
-revision = "scientific_response_jobs_20260905_01"
+revision = "response_jobs_20260905_01"
 down_revision = "retained_inputs_20260905_01"
 branch_labels = None
 depends_on = None
@@ -203,7 +203,7 @@ def _response_definition_tables():
         ),
         sa.UniqueConstraint(
             "id", "response_id", "experiment_id", "workspace_id",
-            name="uq_experiment_response_spec_versions_id_response_experiment_workspace",
+            name="uq_response_spec_versions_identity",
         ),
         sa.CheckConstraint("version > 0", name="chk_experiment_response_spec_versions_version"),
         sa.CheckConstraint(
@@ -491,7 +491,8 @@ def _job_tables():
         ),
         sa.CheckConstraint(
             "(finished_at IS NULL) = (terminal_reason IS NULL) "
-            "AND (released_at IS NULL OR finished_at IS NOT NULL) "
+            "AND (released_at IS NULL OR (finished_at IS NOT NULL "
+            "AND exit_confirmed_at IS NOT NULL AND backend_pid IS NULL)) "
             "AND (exit_confirmed_at IS NULL OR finished_at IS NOT NULL)",
             name="chk_response_job_attempts_terminal",
         ),
@@ -517,13 +518,16 @@ def _job_tables():
     )
 
 
-def _result_pointers():
+def _analysis_targets():
     op.create_unique_constraint(
         "uq_analysis_runs_id_manifest", "analysis_runs", ["id", "input_manifest_id"]
     )
     op.create_unique_constraint(
         "uq_analysis_results_id_run", "analysis_results", ["id", "analysis_run_id"]
     )
+
+
+def _result_pointers():
     op.create_table(
         "experiment_response_results",
         _uuid_pk(),
@@ -749,7 +753,10 @@ def _guards():
                    IS DISTINCT FROM
                    ROW(OLD.finished_at, OLD.terminal_reason, OLD.lease_expires_at,
                        OLD.heartbeat_at, OLD.child_pid, OLD.child_start_ticks)
-                   OR NEW.backend_pid IS NOT NULL) THEN
+                   OR (ROW(NEW.backend_pid, NEW.backend_start, NEW.backend_application_name)
+                       IS DISTINCT FROM
+                       ROW(OLD.backend_pid, OLD.backend_start, OLD.backend_application_name)
+                       AND NEW.backend_pid IS NOT NULL)) THEN
                 RAISE EXCEPTION 'response job attempt % is finished', OLD.id
                     USING ERRCODE = '23514';
             END IF;
@@ -809,6 +816,7 @@ def upgrade() -> None:
     _pilot_plan_tables()
     _response_definition_tables()
     _control_tables()
+    _analysis_targets()
     _job_tables()
     _result_pointers()
     _guards()

@@ -17,13 +17,11 @@ from app.models.domain import (
     AssayResult,
     Measurement,
     MeasurementNormalized,
-    MeasurementType,
     ProcessPhase,
     Run,
     RunEvent,
     Sample,
     Unit,
-    UnitAlias,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.retained_inputs import (
@@ -34,7 +32,12 @@ from app.schemas.retained_inputs import (
 )
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import AcquisitionRead, ObservationOrigin
-from app.services.catalogue_readiness import _chain_identity, validate_pilot_catalogue
+from app.services.catalogue_readiness import (
+    CatalogueTooLarge,
+    _chain_identity,
+    load_bounded_catalogue,
+    validate_pilot_catalogue,
+)
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_catalog import scientific_catalog_fingerprint
 from app.services.scientific_eligibility import (
@@ -57,26 +60,10 @@ def bounded_json(expression):
 
 def catalogue(db: Session, plan: PilotCataloguePlan, metric_id: UUID):
     """Validate the complete approved catalogue after bounding its database representation."""
-    models = (MeasurementType, Unit, UnitAlias)
-    total = 0
-    for model in models:
-        total += db.scalar(
-            select(
-                func.coalesce(
-                    func.sum(
-                        func.octet_length(
-                            cast(func.to_jsonb(model.__table__.table_valued()), String)
-                        )
-                    ),
-                    0,
-                )
-            )
-        )
-        if total > MAX_CONTEXT_BYTES:
-            raise RetainedStorageError("retained_catalogue_limit")
-    metrics, units, aliases = [
-        list(db.scalars(select(model).order_by(model.id))) for model in models
-    ]
+    try:
+        metrics, units, aliases = load_bounded_catalogue(db, limit_bytes=MAX_CONTEXT_BYTES)
+    except CatalogueTooLarge as exc:
+        raise RetainedStorageError("retained_catalogue_limit") from exc
     report = validate_pilot_catalogue(plan, metrics, units, aliases)
     if not report["ready"]:
         raise RetainedStorageError("retained_catalogue_unapproved")

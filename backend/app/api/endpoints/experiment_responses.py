@@ -1,5 +1,6 @@
 """Response definition authoring, explicit recompute admission and durable job control."""
 
+import json
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -7,7 +8,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.endpoints.experiment_design import DesignRoute, _read_headers
-from app.api.endpoints.experiments import _command_response, run_scoped_command
+from app.api.endpoints.experiments import (
+    _command_response,
+    command_http_errors,
+    run_scoped_command,
+)
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -21,6 +26,7 @@ from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
     ResponseJob,
+    ResponseJobState,
 )
 from app.schemas.auth import Principal
 from app.schemas.experiment_responses import (
@@ -36,7 +42,13 @@ from app.schemas.experiment_responses import (
     SpecVersionRead,
 )
 from app.schemas.experiments import CommandReceiptRead
-from app.services.command_receipts import CommandOutcome, CommandRequest
+from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.audit_context import AuditContext
+from app.services.command_receipts import (
+    CommandOutcome,
+    CommandRequest,
+    execute_response_job_cancellation,
+)
 from app.services.experiment_responses import check_response_visibility, edit_responses
 from app.services.experiments import visible_experiment
 from app.services.response_jobs import (
@@ -56,7 +68,6 @@ class ResponseRoute(DesignRoute):
 
 
 router = APIRouter(route_class=ResponseRoute)
-JobState = str
 
 
 def _response_visibility(
@@ -92,7 +103,9 @@ def _job_visibility(
     visible_job(db, active_workspace(actor).id, job_id)
 
 
-def _latest_versions(db: Session, response_ids: list[UUID]) -> dict:
+def _latest_versions(
+    db: Session, response_ids: list[UUID]
+) -> dict[UUID, ExperimentResponseSpecVersion]:
     latest = (
         select(ExperimentResponseSpecVersion)
         .where(ExperimentResponseSpecVersion.response_id.in_(response_ids))
@@ -105,7 +118,9 @@ def _latest_versions(db: Session, response_ids: list[UUID]) -> dict:
     return {row.response_id: row for row in db.execute(latest).scalars()}
 
 
-def _response_read(row: ExperimentResponseDefinition, version) -> ResponseDefinitionRead:
+def _response_read(
+    row: ExperimentResponseDefinition, version: ExperimentResponseSpecVersion
+) -> ResponseDefinitionRead:
     decimal = lambda value: None if value is None else format(value, "f")  # noqa: E731
     return ResponseDefinitionRead(
         id=row.id,
@@ -120,7 +135,7 @@ def _response_read(row: ExperimentResponseDefinition, version) -> ResponseDefini
         active_spec=SpecVersionRead(
             id=version.id,
             version=version.version,
-            spec=version.spec,
+            spec=ScientificSpecV1.model_validate_json(json.dumps(version.spec)),
             spec_digest=version.spec_digest,
             method=version.method,
             metric_id=version.metric_id,
@@ -321,9 +336,7 @@ def get_response_jobs(
     response: Response,
     experiment_id: UUID,
     batch_id: UUID | None = None,
-    state: JobState | None = Query(
-        None, pattern="^(queued|running|succeeded|failed|cancelled)$"
-    ),
+    state: ResponseJobState | None = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     actor: Principal = Depends(require_workspace_viewer),
@@ -389,20 +402,19 @@ def post_cancel(
     db: Session = Depends(get_db),
 ):
     """Cancel a job at its expected control revision; a terminal job is a successful no-op."""
-    outcome = run_scoped_command(
-        request,
-        db,
-        actor,
-        CommandRequest(
-            operation="response_job.cancel",
-            idempotency_key=key,
-            path={"job_id": str(job_id)},
-            body={},
-            precondition=if_match,
-        ),
-        handler=lambda context: cancel_job(db, context, job_id),
-        check_visibility=lambda: visible_job(db, active_workspace(actor).id, job_id),
-        minimum_role="scientist",
-        capability=None,
-    )
+    with command_http_errors():
+        outcome = execute_response_job_cancellation(
+            db,
+            actor=actor,
+            audit=AuditContext.from_request(request, actor),
+            request=CommandRequest(
+                operation="response_job.cancel",
+                idempotency_key=key,
+                path={"job_id": str(job_id)},
+                body={},
+                precondition=if_match,
+            ),
+            handler=lambda context: cancel_job(db, context, job_id),
+            check_visibility=lambda: visible_job(db, active_workspace(actor).id, job_id),
+        )
     return _job_receipt(response, outcome)
