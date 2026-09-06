@@ -246,6 +246,43 @@ describe('APIClient', () => {
       ).resolves.toEqual({ notModified: true, etag: '"revision-7"' });
     });
 
+    it('reads the weak validator a compressing proxy sends as the strong tag it wraps', async () => {
+      const schema = z.object({ id: z.string() });
+      mockFetch
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ id: 'run-a' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', ETag: 'W/"revision-7"' },
+          })
+        )
+        .mockResolvedValueOnce(
+          new Response(null, { status: 304, headers: { ETag: 'W/"revision-7"' } })
+        );
+
+      await expect(client.getConditional('/runs/run-a', { schema })).resolves.toEqual({
+        notModified: false,
+        data: { id: 'run-a' },
+        etag: '"revision-7"',
+      });
+      await expect(client.getConditional('/runs/run-a', { schema })).resolves.toEqual({
+        notModified: true,
+        etag: '"revision-7"',
+      });
+    });
+
+    it('reports a header that is not an entity-tag as no ETag at all', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 'run-a' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ETag: 'revision-7' },
+        })
+      );
+
+      await expect(
+        client.getConditional('/runs/run-a', { schema: z.object({ id: z.string() }) })
+      ).resolves.toEqual({ notModified: false, data: { id: 'run-a' }, etag: null });
+    });
+
     it('should make GET request', async () => {
       mockFetch.mockResolvedValueOnce(
         new Response(JSON.stringify({ data: 'test' }), {

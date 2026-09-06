@@ -1,4 +1,5 @@
 import { redirectToLogin, refreshSession, shouldAttemptRefresh } from './auth-session';
+import { strongEntityTag } from './entity-tag';
 import { APIError, NetworkError, TimeoutError, ValidationError } from './errors';
 import { interceptors } from './interceptors';
 import type { RequestConfig } from './types';
@@ -398,7 +399,7 @@ class APIClient {
       endpoint,
       { ...rest, method: 'GET' },
       async (response) => {
-        const etag = response.headers.get('etag');
+        const etag = strongEntityTag(response.headers.get('etag'));
         if (response.status === 304) return { notModified: true, etag };
         const contentType = response.headers.get('content-type');
         const data: unknown = contentType?.includes('application/json')
