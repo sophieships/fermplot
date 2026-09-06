@@ -1,0 +1,793 @@
+"""Screening import preview, commit and publication against PostgreSQL."""
+
+import json
+from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.orm import Session
+
+from app.core import capabilities
+from app.core.auth import require_auth
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.main import app
+from app.models.domain import (
+    Acquisition,
+    AssayResult,
+    DataSource,
+    Experiment,
+    ExperimentDesignUnit,
+    ExperimentUnitBinding,
+    MeasurementType,
+    Run,
+    Role,
+    Sample,
+    ScreeningImportBatch,
+    ScreeningImportItem,
+    ServicePrincipal,
+    Unit,
+    WorkspaceMembership,
+)
+from app.schemas.auth import Principal, WorkspaceAccess
+from app.workers.screening import ScreeningImportWorker
+
+pytestmark = pytest.mark.integration
+
+WORKSPACE = DEVELOPMENT_SANDBOX_ID
+
+
+@pytest.fixture
+def screening(guarded_database, monkeypatch, tmp_path):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_SCREENING_ENABLED", "true")
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        capabilities, "IMPLEMENTED_CAPABILITIES", frozenset({"planning", "screening"})
+    )
+    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "500")
+    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "5000")
+    import app.services.upload_storage as upload_storage
+
+    monkeypatch.setattr(upload_storage, "DEFAULT_UPLOAD_STORAGE_DIR", tmp_path)
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        seed_development(db)
+        unit = Unit(
+            id=uuid4(), symbol="AU-screening", name="screening absorbance", unit_type="test"
+        )
+        db.add(unit)
+        db.flush()
+        metric = MeasurementType(
+            id=uuid4(),
+            code="screening_absorbance",
+            name="Screening absorbance",
+            data_type="numeric",
+            default_unit_id=unit.id,
+            is_active=True,
+            is_reviewed=True,
+            current_version=1,
+        )
+        db.add(metric)
+        db.commit()
+        catalogue = {"unit_id": unit.id, "metric_id": metric.id}
+    actor = Principal(
+        id=DEVELOPER_USER_ID,
+        display_name="Developer",
+        principal_type="user",
+        roles=["scientist"],
+        active_workspace=WorkspaceAccess(
+            id=WORKSPACE, slug="development-sandbox", name="Sandbox", role="scientist"
+        ),
+    )
+    app.dependency_overrides[require_auth] = lambda: actor
+    try:
+        with TestClient(app) as client:
+            yield client, engine, catalogue
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
+
+
+def _wells(count: int, columns: int) -> list[str]:
+    return [
+        f"{chr(ord('A') + index // columns)}{index % columns + 1:02d}" for index in range(count)
+    ]
+
+
+def _study(engine, *, placements=(), status="planned") -> UUID:
+    with Session(engine) as db:
+        experiment = Experiment(
+            id=uuid4(),
+            workspace_id=WORKSPACE,
+            name="Screen",
+            experiment_type="optimization",
+            status=status,
+            record_revision=1,
+            context_revision=1,
+        )
+        db.add(experiment)
+        db.flush()
+        db.add_all(
+            ExperimentDesignUnit(
+                id=uuid4(),
+                workspace_id=WORKSPACE,
+                experiment_id=experiment.id,
+                position=index + 1,
+                placement=placement,
+            )
+            for index, placement in enumerate(placements)
+        )
+        db.commit()
+        return experiment.id
+
+
+def _mapping(catalogue, *, mode="culture_endpoint:v1", plate_format="96", column="od", **extra):
+    return {
+        "mode": mode,
+        "plate_format": plate_format,
+        "columns": [
+            {
+                "column": column,
+                "measurement_type_id": str(catalogue["metric_id"]),
+                "unit_id": str(catalogue["unit_id"]),
+            }
+        ],
+        **extra,
+    }
+
+
+def _preview(client, experiment_id, csv_text, mapping, filename="plate.csv"):
+    return client.post(
+        f"/api/experiments/{experiment_id}/imports/preview",
+        files={"file": (filename, csv_text.encode("utf-8"), "text/csv")},
+        data={"mapping": json.dumps(mapping)},
+    )
+
+
+def _commit(client, preview_body, key="screening-commit-01"):
+    return client.post(
+        f"/api/imports/{preview_body['batch_id']}/commit",
+        headers={"Idempotency-Key": key},
+        json={
+            "mode": preview_body["mode"],
+            "manifest_digest": preview_body["manifest_digest"],
+            "expected_record_revision": preview_body["expected_record_revision"],
+            "expected_context_revision": preview_body["expected_context_revision"],
+        },
+    )
+
+
+def _publish(engine) -> object:
+    with Session(engine) as db:
+        return ScreeningImportWorker(db, worker_id="test-worker").run_once()
+
+
+def _culture_csv(wells, plate="P1", extra_columns="", extra_values=""):
+    header = f"plate_key,well,sample_code,od{extra_columns}\n"
+    rows = "".join(
+        f"{plate},{well},S-{index},{0.1 + index / 100:.2f}{extra_values}\n"
+        for index, well in enumerate(wells)
+    )
+    return header + rows
+
+
+def _counts(engine, experiment_id):
+    with Session(engine) as db:
+        return db.execute(
+            text(
+                """
+                SELECT
+                  (SELECT count(*) FROM runs WHERE experiment_id = :e) AS runs,
+                  (SELECT count(*) FROM samples s JOIN runs r ON r.id = s.run_id
+                     WHERE r.experiment_id = :e) AS samples,
+                  (SELECT count(*) FROM assay_results a JOIN runs r ON r.id = a.run_id
+                     WHERE r.experiment_id = :e) AS results,
+                  (SELECT count(*) FROM acquisitions a JOIN runs r ON r.id = a.run_id
+                     WHERE r.experiment_id = :e) AS acquisitions,
+                  (SELECT count(*) FROM data_sources d JOIN runs r ON r.id = d.run_id
+                     WHERE r.experiment_id = :e) AS sources,
+                  (SELECT count(*) FROM experiment_unit_bindings WHERE experiment_id = :e)
+                    AS bindings
+                """
+            ),
+            {"e": str(experiment_id)},
+        ).mappings().one()
+
+
+def test_a_96_well_culture_plate_publishes_one_run_per_well(screening):
+    client, engine, catalogue = screening
+    wells = _wells(96, 12)
+    experiment_id = _study(engine, placements=[f"P1/{well}" for well in wells])
+
+    preview = _preview(client, experiment_id, _culture_csv(wells), _mapping(catalogue))
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["problem_total"] == 0
+    assert body["row_count"] == 96
+    assert {cell["state"] for cell in body["plate"]} == {"planned_unexecuted"}
+
+    accepted = _commit(client, body)
+    assert accepted.status_code == 202, accepted.text
+    assert accepted.json()["state"] == "queued"
+
+    outcome = _publish(engine)
+    assert outcome.state == "published", outcome
+
+    counts = _counts(engine, experiment_id)
+    assert dict(counts) == {
+        "runs": 96,
+        "samples": 96,
+        "results": 96,
+        "acquisitions": 96,
+        "sources": 96,
+        "bindings": 96,
+    }
+    with Session(engine) as db:
+        kinds = set(
+            db.execute(
+                select(Run.execution_kind).where(Run.experiment_id == experiment_id)
+            ).scalars()
+        )
+        revisions = set(
+            db.execute(
+                select(Run.data_revision).where(Run.experiment_id == experiment_id)
+            ).scalars()
+        )
+        experiment = db.get(Experiment, experiment_id)
+        batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
+    assert kinds == {"culture_well"}
+    assert revisions == {1}
+    assert (experiment.record_revision, experiment.context_revision) == (2, 2)
+    assert experiment.status == "active"
+    assert batch.result_manifest["counts"] == {
+        "rows": 96,
+        "runs_created": 96,
+        "runs_affected": 96,
+        "samples": 96,
+        "acquisitions": 96,
+        "assay_results": 96,
+    }
+
+
+def test_a_384_well_culture_plate_publishes_every_well(screening):
+    client, engine, catalogue = screening
+    wells = _wells(384, 24)
+    experiment_id = _study(engine, placements=[f"P1/{well}" for well in wells])
+
+    body = _preview(
+        client, experiment_id, _culture_csv(wells), _mapping(catalogue, plate_format="384")
+    ).json()
+    assert body["problem_total"] == 0
+    assert _commit(client, body).status_code == 202
+    assert _publish(engine).state == "published"
+
+    assert _counts(engine, experiment_id)["runs"] == 384
+
+
+def test_a_row_without_a_planned_unit_blocks_the_whole_batch(screening):
+    client, engine, catalogue = screening
+    wells = _wells(192, 24)
+    experiment_id = _study(engine, placements=[f"P1/{well}" for well in wells[:191]])
+
+    body = _preview(
+        client, experiment_id, _culture_csv(wells), _mapping(catalogue, plate_format="384")
+    ).json()
+    assert body["problem_total"] == 1
+    assert body["problems"][0]["code"] == "target_unit_missing"
+    assert body["problems"][0]["row"] == 193
+
+    refused = _commit(client, body)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "screening_import_has_problems"
+    assert dict(_counts(engine, experiment_id)) == {
+        "runs": 0,
+        "samples": 0,
+        "results": 0,
+        "acquisitions": 0,
+        "sources": 0,
+        "bindings": 0,
+    }
+
+
+def test_the_same_well_twice_after_normalization_is_one_problem(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
+
+    body = _preview(
+        client,
+        experiment_id,
+        "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\nP1,a01,S-2,0.3\n",
+        _mapping(catalogue),
+    ).json()
+
+    assert [problem["code"] for problem in body["problems"]] == ["well_duplicate"]
+    assert body["row_count"] == 1
+
+
+def test_a_mixed_file_reports_every_bad_cell_and_admits_nothing(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01", "P1/A02", "P1/A03"])
+
+    body = _preview(
+        client,
+        experiment_id,
+        "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\nP1,A2,S-2,oops\nP1,A3,S-3,inf\n",
+        _mapping(catalogue),
+    ).json()
+
+    assert [problem["code"] for problem in body["problems"]] == [
+        "value_not_numeric",
+        "row_without_observation",
+        "value_nonfinite",
+        "row_without_observation",
+    ]
+    assert _commit(client, body).status_code == 409
+
+
+def test_an_unknown_mapped_unit_blocks_the_commit(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    mapping = _mapping(catalogue)
+    mapping["columns"][0]["unit_id"] = str(uuid4())
+
+    body = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", mapping
+    ).json()
+
+    assert [problem["code"] for problem in body["problems"]] == ["unit_unknown"]
+
+
+@pytest.mark.parametrize(
+    "columns,row,frame,hours,absolute,origin",
+    [
+        ("", "", "absent", None, False, False),
+        (",sample_time_hours", ",24.5", "relative", 24.5, False, False),
+        (",sample_ts_utc", ",2026-03-01T12:00:00Z", "absolute", None, True, False),
+        (
+            ",sample_time_hours,sample_ts_utc,run_origin_ts_utc",
+            ",24,2026-03-02T12:00:00Z,2026-03-01T12:00:00Z",
+            "anchored",
+            24.0,
+            True,
+            True,
+        ),
+    ],
+)
+def test_time_rules_reach_the_published_sample_and_run(
+    screening, columns, row, frame, hours, absolute, origin
+):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+
+    body = _preview(
+        client,
+        experiment_id,
+        f"plate_key,well,sample_code,od{columns}\nP1,A1,S-1,0.2{row}\n",
+        _mapping(catalogue),
+    ).json()
+    assert body["problem_total"] == 0
+    assert _commit(client, body).status_code == 202
+    assert _publish(engine).state == "published"
+
+    with Session(engine) as db:
+        run = db.execute(select(Run).where(Run.experiment_id == experiment_id)).scalar_one()
+        sample = db.execute(select(Sample).where(Sample.run_id == run.id)).scalar_one()
+        source = db.execute(
+            select(DataSource).where(DataSource.run_id == run.id)
+        ).scalar_one()
+        item = db.execute(
+            select(ScreeningImportItem).where(ScreeningImportItem.published_run_id == run.id)
+        ).scalar_one()
+    assert item.source_time["frame"] == frame
+    assert sample.sample_time_hours == hours
+    assert (sample.sample_ts_utc is not None) == absolute
+    assert (run.origin_ts_utc is not None) == origin
+    assert run.origin_kind == ("declared" if origin else None)
+    assert source.origin_provenance == ("relative_frame" if frame == "relative" else None)
+
+
+def _sample_assay_study(engine, *, wells, samples=("S-1",)):
+    experiment_id = _study(engine, placements=[])
+    with Session(engine) as db:
+        run = Run(
+            id=uuid4(),
+            workspace_id=WORKSPACE,
+            experiment_id=experiment_id,
+            name="Reference culture",
+            status="completed",
+            execution_kind="vessel",
+        )
+        db.add(run)
+        db.flush()
+        db.add_all(
+            Sample(id=uuid4(), run_id=run.id, sample_code=code, time_source="manual")
+            for code in samples
+        )
+        db.commit()
+        return experiment_id, run.id
+
+
+def _assay_csv(rows, plate="AP1"):
+    header = "sample_id,assay_plate_key,well,technical_replicate_id,od\n"
+    return header + "".join(
+        f"{sample},{plate},{well},{replicate},{value}\n" for sample, well, replicate, value in rows
+    )
+
+
+def test_several_technical_wells_of_one_sample_share_it_and_add_no_run(screening):
+    client, engine, catalogue = screening
+    experiment_id, run_id = _sample_assay_study(engine, wells=3)
+    mapping = _mapping(catalogue, mode="sample_assay:v1", plate_format="384")
+
+    body = _preview(
+        client,
+        experiment_id,
+        _assay_csv(
+            [("S-1", "A01", "r1", "0.2"), ("S-1", "A02", "r2", "0.21"), ("S-1", "A03", "r3", "0.19")]
+        ),
+        mapping,
+    ).json()
+    assert body["problem_total"] == 0
+    assert body["plate"] == []
+    assert _commit(client, body).status_code == 202
+    assert _publish(engine).state == "published"
+
+    counts = _counts(engine, experiment_id)
+    assert counts["runs"] == 1
+    assert counts["samples"] == 1
+    assert counts["results"] == 3
+    assert counts["acquisitions"] == 3
+    assert counts["sources"] == 1
+    assert counts["bindings"] == 0
+    with Session(engine) as db:
+        run = db.get(Run, run_id)
+        experiment = db.get(Experiment, experiment_id)
+        acquisitions = db.execute(
+            select(Acquisition).where(Acquisition.run_id == run_id).order_by(Acquisition.created_at)
+        ).scalars().all()
+        origins = set(
+            db.execute(
+                select(AssayResult.observation_origin["kind"].astext).where(
+                    AssayResult.run_id == run_id
+                )
+            ).scalars()
+        )
+    assert run.execution_kind == "vessel"
+    assert run.data_revision == 1
+    assert (experiment.record_revision, experiment.context_revision) == (1, 1)
+    assert sorted(row.technical_replicate_label for row in acquisitions) == ["r1", "r2", "r3"]
+    assert {row.placement["well"] for row in acquisitions} == {"A01", "A02", "A03"}
+    assert origins == {"assay_result"}
+
+
+def test_a_second_acquisition_of_the_same_sample_appends_and_never_overwrites(screening):
+    client, engine, catalogue = screening
+    experiment_id, run_id = _sample_assay_study(engine, wells=1)
+    mapping = _mapping(catalogue, mode="sample_assay:v1", plate_format="384")
+
+    for plate, replicate, key in (("AP1", "r1", "first"), ("AP2", "r2", "second")):
+        body = _preview(
+            client,
+            experiment_id,
+            _assay_csv([("S-1", "A01", replicate, "0.2")], plate=plate),
+            mapping,
+            filename=f"{plate}.csv",
+        ).json()
+        assert body["problem_total"] == 0, body["problems"]
+        assert _commit(client, body, key=f"screening-{key}").status_code == 202
+        assert _publish(engine).state == "published"
+
+    with Session(engine) as db:
+        sample_codes = db.execute(
+            select(Sample.sample_code).where(Sample.run_id == run_id)
+        ).scalars().all()
+        run = db.get(Run, run_id)
+    assert sample_codes == ["S-1"]
+    assert _counts(engine, experiment_id)["results"] == 2
+    assert run.data_revision == 2
+
+
+def test_repeating_a_replicate_identity_is_a_conflict_not_a_new_replicate(screening):
+    client, engine, catalogue = screening
+    experiment_id, _ = _sample_assay_study(engine, wells=1)
+    mapping = _mapping(catalogue, mode="sample_assay:v1", plate_format="384")
+
+    first = _preview(
+        client, experiment_id, _assay_csv([("S-1", "A01", "r1", "0.2")]), mapping
+    ).json()
+    assert _commit(client, first).status_code == 202
+    assert _publish(engine).state == "published"
+
+    repeat = _preview(
+        client,
+        experiment_id,
+        _assay_csv([("S-1", "A01", "r1", "0.9")]),
+        mapping,
+        filename="again.csv",
+    ).json()
+    assert [problem["code"] for problem in repeat["problems"]] == ["replicate_identity_replayed"]
+
+
+def test_an_unknown_sample_reference_names_itself(screening):
+    client, engine, catalogue = screening
+    experiment_id, _ = _sample_assay_study(engine, wells=1)
+
+    body = _preview(
+        client,
+        experiment_id,
+        _assay_csv([("S-missing", "A01", "r1", "0.2")]),
+        _mapping(catalogue, mode="sample_assay:v1", plate_format="384"),
+    ).json()
+
+    assert [problem["code"] for problem in body["problems"]] == ["target_sample_missing"]
+
+
+def test_a_target_bound_after_the_preview_fails_the_batch_and_writes_nothing(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
+    body = _preview(
+        client,
+        experiment_id,
+        "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\nP1,A2,S-2,0.3\n",
+        _mapping(catalogue),
+    ).json()
+    assert _commit(client, body).status_code == 202
+
+    with Session(engine) as db:
+        unit = db.execute(
+            select(ExperimentDesignUnit).where(
+                ExperimentDesignUnit.experiment_id == experiment_id,
+                ExperimentDesignUnit.placement == "P1/A02",
+            )
+        ).scalar_one()
+        intruder = Run(
+            id=uuid4(),
+            workspace_id=WORKSPACE,
+            experiment_id=experiment_id,
+            name="Manual run",
+            status="completed",
+        )
+        db.add(intruder)
+        db.flush()
+        unit.current_run_id = intruder.id
+        db.add(
+            ExperimentUnitBinding(
+                id=uuid4(),
+                workspace_id=WORKSPACE,
+                experiment_id=experiment_id,
+                unit_id=unit.id,
+                run_id=intruder.id,
+                bound_at=datetime.now(timezone.utc),
+            )
+        )
+        db.commit()
+
+    outcome = _publish(engine)
+    assert outcome.state == "failed"
+    assert outcome.failure_code == "targets_changed"
+    counts = _counts(engine, experiment_id)
+    assert (counts["samples"], counts["results"]) == (0, 0)
+    assert (counts["runs"], counts["bindings"]) == (1, 1)
+
+
+def test_a_completed_commit_repeats_into_the_original_manifest(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    body = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    ).json()
+    assert _commit(client, body).status_code == 202
+    assert _publish(engine).state == "published"
+
+    result = client.get(f"/api/imports/{body['batch_id']}/result")
+    assert result.status_code == 200
+    original = result.json()
+
+    again = _commit(client, body, key="screening-commit-repeat")
+    assert again.status_code in {200, 202}
+    assert again.json()["state"] == "published"
+    assert client.get(f"/api/imports/{body['batch_id']}/result").json() == original
+    assert _counts(engine, experiment_id)["runs"] == 1
+
+
+def test_a_second_preview_of_the_same_identity_retains_one_file(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    csv_text = "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n"
+
+    first = _preview(client, experiment_id, csv_text, _mapping(catalogue)).json()
+    second = _preview(client, experiment_id, csv_text, _mapping(catalogue)).json()
+
+    assert first["batch_id"] == second["batch_id"]
+    with Session(engine) as db:
+        files = db.execute(
+            text("SELECT count(*) FROM uploaded_files WHERE workspace_id = :w"),
+            {"w": str(WORKSPACE)},
+        ).scalar_one()
+        items = db.execute(
+            select(ScreeningImportItem).where(
+                ScreeningImportItem.batch_id == UUID(first["batch_id"])
+            )
+        ).scalars().all()
+    assert files == 1
+    assert len(items) == 1
+
+
+def test_tampering_with_the_retained_file_refuses_the_publication(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    body = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    ).json()
+    assert _commit(client, body).status_code == 202
+
+    with Session(engine) as db:
+        path = db.execute(
+            text("SELECT file_path FROM uploaded_files WHERE workspace_id = :w"),
+            {"w": str(WORKSPACE)},
+        ).scalar_one()
+    from app.services.upload_storage import resolve_upload_path
+
+    resolve_upload_path(path).write_text("plate_key,well,sample_code,od\nP1,A1,S-1,9.9\n")
+
+    outcome = _publish(engine)
+    assert outcome.failure_code == "retained_source_changed"
+    assert _counts(engine, experiment_id)["runs"] == 0
+
+
+def test_revoked_membership_at_publication_writes_no_scientific_row(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    body = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    ).json()
+    assert _commit(client, body).status_code == 202
+
+    with Session(engine) as db:
+        membership = db.execute(
+            select(WorkspaceMembership).where(
+                WorkspaceMembership.workspace_id == WORKSPACE,
+                WorkspaceMembership.user_id == DEVELOPER_USER_ID,
+            )
+        ).scalar_one()
+        membership.is_active = False
+        db.commit()
+
+    outcome = _publish(engine)
+    assert outcome.failure_code == "authority_revoked"
+    assert _counts(engine, experiment_id)["runs"] == 0
+    with Session(engine) as db:
+        batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
+    assert batch.state == "failed"
+    assert batch.result_manifest is None
+
+
+def test_an_expired_preview_cannot_be_committed(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    body = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    ).json()
+    with Session(engine) as db:
+        batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
+        batch.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+
+    refused = _commit(client, body)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "screening_preview_expired"
+
+
+def test_a_stale_experiment_revision_refuses_the_commit(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    body = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    ).json()
+    with Session(engine) as db:
+        experiment = db.get(Experiment, experiment_id)
+        experiment.record_revision += 1
+        db.commit()
+
+    assert _commit(client, body).status_code == 412
+
+
+def test_a_crash_before_publication_returns_the_batch_to_the_queue(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    body = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    ).json()
+    assert _commit(client, body).status_code == 202
+
+    with Session(engine) as db:
+        worker = ScreeningImportWorker(db, worker_id="crashed")
+        batch, attempt = worker.claim_next()
+        assert batch.state == "running"
+        db.execute(
+            text(
+                "UPDATE screening_import_attempts SET lease_expires_at = now() - interval '1 hour'"
+                " WHERE id = :a"
+            ),
+            {"a": str(attempt.id)},
+        )
+        db.commit()
+
+    with Session(engine) as db:
+        assert ScreeningImportWorker(db, worker_id="reaper").reap_expired_leases() == 1
+    assert _counts(engine, experiment_id)["runs"] == 0
+    assert _publish(engine).state == "published"
+    assert _counts(engine, experiment_id)["runs"] == 1
+
+
+def test_a_crash_after_publication_recovers_the_manifest_without_appending(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    body = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    ).json()
+    assert _commit(client, body).status_code == 202
+    assert _publish(engine).state == "published"
+
+    assert _publish(engine) is None
+    assert _counts(engine, experiment_id)["runs"] == 1
+    with Session(engine) as db:
+        batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
+    assert batch.result_manifest["counts"]["runs_created"] == 1
+
+
+def test_a_service_identity_cannot_preview_a_screening_file(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    service_id = uuid4()
+    with Session(engine) as db:
+        db.add(
+            ServicePrincipal(id=service_id, name="Robot", api_key_hash="x" * 64, is_active=True)
+        )
+        role_id = db.execute(select(Role.id).where(Role.name == "technician")).scalar_one()
+        db.add(
+            WorkspaceMembership(
+                id=uuid4(),
+                workspace_id=WORKSPACE,
+                role_id=role_id,
+                service_principal_id=service_id,
+                is_active=True,
+            )
+        )
+        db.commit()
+    service = Principal(
+        id=service_id,
+        display_name="Robot",
+        principal_type="service",
+        roles=["technician"],
+        credential_type="api_key",
+        api_key_hash="x" * 64,
+        active_workspace=WorkspaceAccess(
+            id=WORKSPACE, slug="development-sandbox", name="Sandbox", role="technician"
+        ),
+    )
+    app.dependency_overrides[require_auth] = lambda: service
+
+    refused = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    )
+    assert refused.status_code == 403
+    assert refused.json()["detail"]["code"] == "screening_human_session_required"
+
+
+def test_the_routes_are_absent_while_the_capability_is_off(screening, monkeypatch):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    monkeypatch.setenv("FEATURE_SCREENING_ENABLED", "false")
+
+    refused = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    )
+    assert refused.status_code == 404
+    assert refused.json()["detail"]["code"] == "capability_unavailable"

@@ -26,7 +26,6 @@ from app.core.capabilities import require_capability_enabled
 from app.core.commands import versioned_etag
 from app.core.source_interpretation import current_interpretation
 from app.models.domain import (
-    Acquisition,
     AcquisitionSourceSegment,
     AuditAction,
     DataSource,
@@ -44,7 +43,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.auth import Principal
-from app.services.acquisitions import ensure_source_segment, source_cell_origin
+from app.services.acquisitions import ensure_source_segment
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandRequest
@@ -327,19 +326,13 @@ def _data_source(
     return source
 
 
-def _place_acquisition(
-    db: Session, segment: AcquisitionSourceSegment, row: ScreeningRow, replicate: str
-) -> Acquisition:
-    acquisition = db.get(Acquisition, segment.acquisition_id)
-    acquisition.technical_replicate_label = replicate
-    acquisition.placement = {
+def _well_placement(row: ScreeningRow) -> dict:
+    return {
         "schema_version": 1,
         "kind": "assay_well",
         "plate_key": row.plate_key,
         "well": row.well,
     }
-    db.flush()
-    return acquisition
 
 
 def _write_observations(
@@ -379,7 +372,6 @@ def _write_observations(
             },
             data_source_id=source.id,
             acquisition_source_segment=segment,
-            observation_origin=source_cell_origin(source.id, row.row_number, observation.column),
             operation="screening_import_result",
         )
 
@@ -453,8 +445,9 @@ def _publish_culture(
             channel_key=f"{row.plate_key}/{row.well}",
             channel_kind="assay_results",
             coordinate_frame="sample_collection",
+            technical_replicate_label=row.well,
+            placement=_well_placement(row),
         )
-        acquisition = _place_acquisition(db, segment, row, row.well)
         time = row.source_time
         sample = create_sample(
             db,
@@ -488,7 +481,7 @@ def _publish_culture(
         published[row.row_number] = {
             "run_id": run.id,
             "sample_id": sample.id,
-            "acquisition_id": acquisition.id,
+            "acquisition_id": segment.acquisition_id,
             "data_source_id": source.id,
         }
     study = {
@@ -528,8 +521,9 @@ def _publish_sample_assay(
             channel_key=f"{row.plate_key}/{row.well}/{row.technical_replicate_id}",
             channel_kind="assay_results",
             coordinate_frame="sample_collection",
+            technical_replicate_label=row.technical_replicate_id,
+            placement=_well_placement(row),
         )
-        acquisition = _place_acquisition(db, segment, row, row.technical_replicate_id)
         sample = db.get(Sample, item.target_sample_id)
         _write_observations(
             db,
@@ -547,7 +541,7 @@ def _publish_sample_assay(
         published[row.row_number] = {
             "run_id": item.target_run_id,
             "sample_id": sample.id,
-            "acquisition_id": acquisition.id,
+            "acquisition_id": segment.acquisition_id,
             "data_source_id": source.id,
         }
     return published, set(sources), {}

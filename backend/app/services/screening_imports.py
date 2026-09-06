@@ -39,7 +39,11 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.services.audit import stage_required_audit
-from app.services.command_receipts import CommandContext, CommandResult
+from app.services.command_receipts import (
+    CommandContext,
+    CommandResult,
+    ExperimentResultReference,
+)
 from app.services.experiments import assert_experiment_editable, visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.screening_csv import (
@@ -601,8 +605,19 @@ def admit_commit(db: Session, context: CommandContext, batch_id: UUID) -> Comman
     body = context.request.body
     batch = visible_batch(db, context.workspace_id, batch_id, lock=True)
     if batch.state == ScreeningImportState.PUBLISHED:
+        experiment = visible_experiment(db, context.workspace_id, batch.experiment_id)
         return CommandResult(
-            200, BATCH_ETAG_KIND, batch.id, batch.control_revision, None, batch.experiment_id
+            200,
+            BATCH_ETAG_KIND,
+            batch.id,
+            experiment.record_revision,
+            experiment.context_revision,
+            experiment.id,
+            experiments=(
+                ExperimentResultReference(
+                    experiment.id, experiment.record_revision, experiment.context_revision
+                ),
+            ),
         )
     if batch.state in {ScreeningImportState.QUEUED, ScreeningImportState.RUNNING}:
         raise ScreeningImportError(409, "screening_import_running")
@@ -656,6 +671,11 @@ def admit_commit(db: Session, context: CommandContext, batch_id: UUID) -> Comman
         experiment.record_revision,
         experiment.context_revision,
         experiment.id,
+        experiments=(
+            ExperimentResultReference(
+                experiment.id, experiment.record_revision, experiment.context_revision
+            ),
+        ),
     )
 
 

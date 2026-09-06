@@ -118,7 +118,8 @@ def _read_bounded(upload: UploadFile) -> bytes:
 
 
 def _require_human_session(actor: Principal) -> None:
-    if actor.credential_type != "session":
+    """Refuse a service identity: a screening import is reviewed by a person, per import."""
+    if actor.principal_type != "user" or actor.credential_type == "api_key":
         raise HTTPException(403, detail={"code": "screening_human_session_required"})
 
 
