@@ -33,6 +33,7 @@ from app.schemas.response_preview import (
     PreviewDescriptor,
 )
 from app.workers.preview_control import (
+    bound_control_session,
     claim_next_preview,
     finalize_preview,
     preview_refused,
@@ -91,11 +92,14 @@ def read_framed_report(
         moment = monotonic()
         if moment >= deadline:
             return None, "preview_deadline_exceeded"
-        if poll is not None and moment >= next_poll:
-            reason = poll()
-            if reason is not None:
-                return None, reason
+        if moment >= next_poll:
+            # The interval advances whether or not anything polls, so a read with no poll
+            # callback keeps a positive select timeout instead of spinning on zero.
             next_poll = moment + REFUSAL_POLL_SECONDS
+            if poll is not None:
+                reason = poll()
+                if reason is not None:
+                    return None, reason
 
 
 class PreviewSupervisor:
@@ -252,6 +256,7 @@ class PreviewSupervisor:
     def _stop_backend(self, claim: PreviewClaim, *, terminate: bool) -> bool:
         try:
             with Session(self._engine) as db:
+                bound_control_session(db)
                 confirmed = stop_preview_backend(
                     db, claim.preview_id, claim.token, terminate=terminate
                 )
