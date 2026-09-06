@@ -27,7 +27,7 @@ services:
     volumes:
       - ./backend:/app
       - fermplot_data:/app/data
-      - fermplot_uploads:/app/storage/uploads
+      - fermplot_storage:/app/storage
     environment:
       - DEBUG=1
       - ENV=development
@@ -55,7 +55,7 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/app
-      - fermplot_uploads:/app/storage/uploads
+      - fermplot_storage:/app/storage
     environment:
       - ENV=development
       - WORKSPACE_ENFORCEMENT_ENABLED=true
@@ -71,7 +71,7 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/app
-      - fermplot_uploads:/app/storage/uploads
+      - fermplot_storage:/app/storage
     environment:
       - ENV=development
       - WORKSPACE_ENFORCEMENT_ENABLED=true

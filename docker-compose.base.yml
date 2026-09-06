@@ -40,6 +40,8 @@ services:
       - FEATURE_AGENT_ACCESS_ENABLED=${FEATURE_AGENT_ACCESS_ENABLED:-false}
       - FEATURE_SCREENING_ENABLED=${FEATURE_SCREENING_ENABLED:-false}
       - PERFORMANCE_TIMING_ENABLED=${PERFORMANCE_TIMING_ENABLED:-false}
+    volumes:
+      - fermplot_storage:/app/storage
     entrypoint: ["/app/docker-entrypoint.sh"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys;\nimport json;\n\ntry:\n    with urllib.request.urlopen('http://localhost:8000/health', timeout=5) as r:\n        sys.exit(0 if r.status==200 else 1)\nexcept Exception:\n    sys.exit(1)"]
@@ -74,14 +76,14 @@ services:
       - INGESTION_WORKER_POLL_SECONDS=${INGESTION_WORKER_POLL_SECONDS:-5}
       - INGESTION_WORKER_LEASE_SECONDS=${INGESTION_WORKER_LEASE_SECONDS:-60}
     volumes:
-      - fermplot_uploads:/app/storage/uploads
+      - fermplot_storage:/app/storage
     entrypoint: []
     command: ["python", "-m", "app.workers"]
 
   # Linux only: the supervisor and watchdog prove child identity through pidfd, /proc
-  # start ticks and the kernel boot id, and refuse to start anywhere else. The same
-  # uploads volume as the API and worker is required: retained capacity is keyed on the
-  # measured device identity of that mount.
+  # start ticks and the kernel boot id, and refuse to start anywhere else. It mounts the
+  # same /app/storage parent as the API and worker: capacity is keyed on that mount's
+  # device identity, and the retained-file exclusion locks are siblings of uploads.
   response-runtime:
     build:
       context: ./backend
@@ -107,7 +109,7 @@ services:
       - RESPONSE_HEARTBEAT_SECONDS=${RESPONSE_HEARTBEAT_SECONDS:-20}
       - RESPONSE_WATCHDOG_INTERVAL_SECONDS=${RESPONSE_WATCHDOG_INTERVAL_SECONDS:-5}
     volumes:
-      - fermplot_uploads:/app/storage/uploads
+      - fermplot_storage:/app/storage
     entrypoint: []
     command: ["python", "-m", "app.workers.response_runtime"]
 
@@ -135,7 +137,10 @@ services:
 volumes:
   fermplot_data:
     driver: local
-  fermplot_uploads:
+  # The storage parent, not `uploads`: the retained-file exclusion locks are created
+  # beside `uploads`, so a service mounting only `uploads` gets its own private locks
+  # and cannot exclude the others (docs/ops/retained-storage.md).
+  fermplot_storage:
     driver: local
   fermplot_pgdata:
     driver: local

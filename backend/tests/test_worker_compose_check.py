@@ -1,0 +1,101 @@
+"""Contract tests for the deployment check (scripts/check-worker-compose.py)."""
+
+import importlib.util
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "check-worker-compose.py"
+SPEC = importlib.util.spec_from_file_location("check_worker_compose", SCRIPT_PATH)
+assert SPEC is not None and SPEC.loader is not None
+check_worker_compose = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = check_worker_compose
+SPEC.loader.exec_module(check_worker_compose)
+
+STORAGE_PARENT = check_worker_compose.STORAGE_PARENT
+UPLOADS = f"{STORAGE_PARENT}/uploads"
+SHARED_SOURCE = "/srv/fermplot/storage"
+BACKEND_SERVICES = ("backend", "worker", "response-runtime")
+
+
+def _service(command: list[str]) -> dict[str, Any]:
+    return {
+        "image": "ghcr.io/example/fermplot-backend:pinned",
+        "command": command,
+        "restart": "unless-stopped",
+        "depends_on": {"backend": {"condition": "service_healthy"}},
+        "environment": {
+            "UPLOAD_STORAGE_DIR": UPLOADS,
+            "POOL_SIZE": "5",
+            "POOL_MAX_OVERFLOW": "5",
+        },
+        "volumes": [{"source": SHARED_SOURCE, "target": STORAGE_PARENT}],
+    }
+
+
+@pytest.fixture
+def rendered() -> dict[str, Any]:
+    worker = _service(["python", "-m", "app.workers"])
+    worker["environment"] |= {"POOL_SIZE": "2", "POOL_MAX_OVERFLOW": "1"}
+    return {
+        "services": {
+            "backend": _service(["python", "-m", "uvicorn", "app.main:app"]),
+            "worker": worker,
+            "response-runtime": _service(["python", "-m", "app.workers.response_runtime"]),
+        }
+    }
+
+
+def test_a_shared_storage_parent_passes_and_is_reported(rendered: dict[str, Any]):
+    assert check_worker_compose.verify_shared_storage(rendered) == SHARED_SOURCE
+    summary = check_worker_compose.verify(rendered)
+    assert f"storage parent={SHARED_SOURCE}" in summary
+    assert "API=10, worker=3, response-runtime=4, projected=17" in summary
+    assert "server headroom=83" in summary
+
+
+@pytest.mark.parametrize("service", ["worker", "response-runtime"])
+def test_a_service_on_another_storage_parent_is_refused(rendered: dict[str, Any], service: str):
+    rendered["services"][service]["volumes"] = [
+        {"source": "/srv/fermplot/other", "target": STORAGE_PARENT}
+    ]
+    with pytest.raises(AssertionError, match="cannot exclude each other"):
+        check_worker_compose.verify_shared_storage(rendered)
+
+
+@pytest.mark.parametrize("service", BACKEND_SERVICES)
+def test_mounting_only_uploads_is_refused(rendered: dict[str, Any], service: str):
+    rendered["services"][service]["volumes"] = [
+        {"source": "/srv/fermplot/uploads", "target": UPLOADS}
+    ]
+    with pytest.raises(AssertionError, match=f"does not mount {STORAGE_PARENT}"):
+        check_worker_compose.verify_shared_storage(rendered)
+
+
+@pytest.mark.parametrize("service", BACKEND_SERVICES)
+def test_uploads_outside_the_shared_parent_are_refused(rendered: dict[str, Any], service: str):
+    rendered["services"][service]["environment"]["UPLOAD_STORAGE_DIR"] = "/app/uploads"
+    with pytest.raises(AssertionError, match="outside the shared"):
+        check_worker_compose.verify_shared_storage(rendered)
+
+
+@pytest.mark.parametrize("service", BACKEND_SERVICES)
+def test_a_missing_backend_service_is_refused(rendered: dict[str, Any], service: str):
+    del rendered["services"][service]
+    with pytest.raises(KeyError, match=service):
+        check_worker_compose.verify_shared_storage(rendered)
+
+
+def test_the_connection_budget_is_enforced(rendered: dict[str, Any]):
+    rendered["services"]["backend"]["environment"]["POOL_SIZE"] = "80"
+    with pytest.raises(AssertionError, match="available after the operator reserve"):
+        check_worker_compose.verify(rendered)
+
+
+def test_the_runtime_command_must_be_the_response_runtime(rendered: dict[str, Any]):
+    rendered["services"]["response-runtime"]["command"] = ["python", "-m", "app.workers"]
+    with pytest.raises(AssertionError):
+        check_worker_compose.verify(rendered)

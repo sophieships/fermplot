@@ -97,8 +97,8 @@ The data directories are bind-mounted into containers that run as non-root, and 
 container cannot chown its own mount. Once, on the host:
 
 ```bash
-ssh fermPlot_11.29.23 'sudo mkdir -p /srv/fermplot/{pgdata,uploads,backend-data,deploy,corpus} \
-  && sudo chown 999:999 /srv/fermplot/uploads /srv/fermplot/backend-data \
+ssh fermPlot_11.29.23 'sudo mkdir -p /srv/fermplot/{pgdata,storage/uploads,backend-data,deploy,corpus} \
+  && sudo chown 999:999 /srv/fermplot/storage /srv/fermplot/storage/uploads /srv/fermplot/backend-data \
   && sudo chown 70:70   /srv/fermplot/pgdata \
   && sudo chmod 700     /srv/fermplot/pgdata \
   && sudo chown ubuntu:ubuntu /srv/fermplot/corpus \
@@ -108,8 +108,10 @@ ssh fermPlot_11.29.23 'sudo mkdir -p /srv/fermplot/{pgdata,uploads,backend-data,
 - `999:999` is `appuser:appgroup` in the backend image (`docker/backend/Dockerfile`
   creates them with `--system`). Confirm for a given image with
   `docker run --rm --entrypoint id ghcr.io/sophieships/fermplot-backend:latest`.
-  Wrong ownership on `uploads` or `backend-data` makes the first upload fail with
-  `EACCES`.
+  Wrong ownership on `storage`, `storage/uploads` or `backend-data` makes the first
+  upload fail with `EACCES`. `storage` is the mount, not `storage/uploads`: the
+  retained-file exclusion locks are created beside `uploads`
+  (`docs/ops/retained-storage.md`), so the parent must be writable too.
 - `70:70` is `postgres` in `postgres:16-alpine`. That image's entrypoint chowns
   `PGDATA` itself, so this line is a precaution only.
 - `corpus` is bind-mounted **read-only** at `/corpus`, so the container user does not
@@ -231,13 +233,13 @@ Re-run this after every merge that changes a compose file or the nginx template.
 
 The production stack runs one API process and one ingestion worker from the same
 backend image. The worker waits for the API health check, so the entrypoint has applied
-migrations and readiness checks before it claims jobs. Both services mount the same
-uploads directory. Default connection ceilings are 10 for the API and 3 for the
+migrations and readiness checks before it claims jobs. Both services bind the same
+`/srv/fermplot/storage` parent at `/app/storage`, with uploads under it. Default connection ceilings are 10 for the API and 3 for the
 worker, leaving 87 of PostgreSQL's 100 connections unused (67 after the 20-connection
 operator and maintenance reserve). `python3 scripts/check-worker-compose.py` renders
 the production overlays and enforces the shared image, storage mount, worker command,
 and connection budget. The `response-runtime` service (`docs/ops/response-runtime.md`)
-shares the same image and uploads mount and adds four unpooled connections.
+shares the same image and storage mount and adds four unpooled connections.
 
 ### 3. `.env.prod`
 

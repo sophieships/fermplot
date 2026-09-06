@@ -85,11 +85,12 @@ checks of [deployment](deploy-production.md) becomes six — `db`, `backend`, `w
 `response-runtime`, `frontend`, `nginx` — not the four that section still names.
 
 `scripts/check-worker-compose.py` enforces that `response-runtime` shares the backend's
-image, its `/app/storage/uploads` mount source, and the `unless-stopped` restart policy,
-and it counts the runtime's four unpooled connections into the budget.
+image, the `unless-stopped` restart policy and the same `/app/storage` mount source, and
+it counts the runtime's four unpooled connections into the budget. It checks the
+development overlay's storage mounts too, so a local stack cannot drift from the
+deployed shape.
 
-Two rules govern where storage is mounted, and the second is not yet satisfied by the
-production overlay.
+Two rules govern where storage is mounted.
 
 **Device identity.** Retained capacity is bound to the `st_dev` of the upload root as
 the process that applied the capacity plan saw it. `backend/app/services/retained_storage.py`
@@ -106,20 +107,38 @@ in `backend/app/services/retained_storage.py` puts its lock directory at
 `root.parent / ".fermplot-evidence-locks-<sha256 of root>"`, i.e. under `/app/storage`,
 not `/app/storage/uploads`. [Retained storage](retained-storage.md) states the
 consequence plainly: mounting only `uploads` gives different containers different
-locks. `docker-compose.prod.yml` currently binds
-`${FERMPLOT_DATA_ROOT:-/srv/fermplot}/uploads:/app/storage/uploads` for `backend`,
-`worker` and `response-runtime`, so `/app/storage` itself is each container's own
-writable layer and the three services would hold three unrelated lock sets.
-`scripts/check-worker-compose.py` compares the `uploads` mount source and does not
-look at the parent, so it does not catch this.
+locks. All three services therefore mount the storage **parent**:
+`${FERMPLOT_DATA_ROOT:-/srv/fermplot}/storage` at `/app/storage` in production, the
+`fermplot_storage` named volume elsewhere, with `UPLOAD_STORAGE_DIR` unchanged at
+`/app/storage/uploads`. `make retained-linux` already mounts the parent the same way
+(`backend/app/db/retained_linux.py`), so operator containers match without further
+change.
 
-The release needs the parent mounted, which means either a new host directory
-(`/srv/fermplot/storage/`, with the existing `uploads` moved into it and
-`UPLOAD_STORAGE_DIR` unchanged at `/app/storage/uploads`) or binding an existing parent
-that also contains `pgdata`, `backend-data` and `deploy` — the second avoids moving
-data but exposes the database directory to three application containers, so the first
-is the one to plan for. This is a compose and host-preparation change that has not been
-made; it is listed as an open item, and the window cannot proceed without it.
+### Host directory move
+
+Beta's existing `/srv/fermplot/uploads` becomes `/srv/fermplot/storage/uploads`. Do this
+in the drained window, after the drain and the final backup and before starting the new
+images, so nothing is writing to the directory while it moves. On the box:
+
+```bash
+sudo mkdir -p /srv/fermplot/storage
+sudo mv /srv/fermplot/uploads /srv/fermplot/storage/uploads
+sudo chown 999:999 /srv/fermplot/storage /srv/fermplot/storage/uploads
+ls -ln /srv/fermplot /srv/fermplot/storage
+```
+
+`999:999` is `appuser:appgroup` in the backend image; the parent needs it too, because
+the exclusion lock directory is created on demand inside `/app/storage` by whichever
+container writes retained evidence first, and a container cannot chown its own mount.
+`mv` within one filesystem is a rename, so it neither copies bytes nor changes inode
+identity, and the upload root keeps the same `st_dev` — an existing retained capacity
+row stays valid. Nothing recreates `/srv/fermplot/uploads`; a stale directory left
+behind means the move was a copy, and the two copies will diverge.
+
+Compose creates a missing bind source itself, so a box where the move was skipped
+starts with an empty `/srv/fermplot/storage` owned by root and every upload fails with
+`EACCES` while the old directory sits untouched beside it. Confirm the listing above
+before starting the stack.
 
 ## Operator sequence in a drained window
 
@@ -135,7 +154,11 @@ running during migration is not drained.
 
 Then, in order:
 
-1. **Migrate stage by stage.** Use one-off containers with the pinned backend image and
+1. **Move the storage directory.** Run the host move described above and confirm the
+   ownership listing. The one-off migration and operator containers below already mount
+   the new parent, so this comes first.
+
+2. **Migrate stage by stage.** Use one-off containers with the pinned backend image and
    the owner `MIGRATION_DATABASE_URL` from `.env.prod`, bypassing the ordinary
    entrypoint so the migration cannot also start the API, exactly as the canonical-unit
    procedure's "One-off production commands" section shows. Verify
@@ -147,7 +170,7 @@ Then, in order:
    stamp must read `job_failure_detail_20260906_01` — and `alembic check`. Never stamp
    or hand-edit migration history.
 
-2. **Configure retained storage.** Measure first, review, then apply, per
+3. **Configure retained storage.** Measure first, review, then apply, per
    [retained storage](retained-storage.md):
    `make retained-storage STORAGE_ARGS='--workspace WORKSPACE_UUID --output /private/retained-new'`
    publishes `measurement.json` and a `plan-template.json` whose
@@ -158,7 +181,7 @@ Then, in order:
    The database and its backups live on this filesystem, so their peak and growth belong
    in the chosen floor.
 
-3. **Register and activate the pilot catalogue.** `make pilot-catalogue` prints the
+4. **Register and activate the pilot catalogue.** `make pilot-catalogue` prints the
    snapshot and its `catalogue_digest`; the pilot scientist reviews metric meanings,
    bases and exact unit ratios and supplies a plan naming that digest. Validate with
    `--plan`, then `--register --actor` and `--activate --actor`
@@ -167,14 +190,14 @@ Then, in order:
    assertion; a synthetic one is not a scientist approval, and any catalogue change
    stales every registration and every result computed under it.
 
-4. **Inventory historical evidence.** Run `make scientific-readiness` in inventory mode
+5. **Inventory historical evidence.** Run `make scientific-readiness` in inventory mode
    against the workspace and the reviewed plan, review the manifest and digest, and
    apply only the batches that were reviewed ([scientific
    readiness](scientific-readiness.md)). Inventory is read-only and is the default; the
    apply step refuses pending or running source jobs, which is another reason it belongs
    in the drained window.
 
-5. **Start services and activate the capability.** Start `backend`, then `worker`,
+6. **Start services and activate the capability.** Start `backend`, then `worker`,
    `response-runtime` and `frontend`. The six workbench flags are read from the server
    and default to `false`; each accepts only `true` or `false`, compose passes the same
    values to all three backend services, and all of them restart after a change
@@ -187,8 +210,8 @@ Then, in order:
    currently is, see the open items.
 
    `responses` stays default-off until three things are recorded: the pilot scientist's
-   approval of the catalogue plan registered in step 3, the reviewed retained-storage
-   allowance applied in step 2, and the browser and pilot acceptance walkthrough. Until
+   approval of the catalogue plan registered in step 4, the reviewed retained-storage
+   allowance applied in step 3, and the browser and pilot acceptance walkthrough. Until
    then the deploy runs with the flag `false` and the release is a schema and topology
    deploy only.
 
@@ -309,22 +332,19 @@ release's head, so the rehearsal did not cover 0025 through 0028 either.
    and the tests that monkeypatch it are updated, no unmodified deployment can serve
    these routes, whatever the flag says.
 
-2. **The production compose does not mount the shared `/app/storage` parent.** See the
-   topology section. Without it the three services hold separate file exclusions.
-
-3. **Scientist review of methods and catalogue.** No reviewed production pilot plan
+2. **Scientist review of methods and catalogue.** No reviewed production pilot plan
    exists. The only registered plan on record is the acceptance stack's, whose reviewer
    string is literally `synthetic acceptance (not a scientist approval)`.
    `docs/contracts/scientific-specifications.md` also still records preliminary
    scientist review as pending.
 
-4. **Pilot walkthrough.** The acceptance stack verified every R2 route over HTTP and
+3. **Pilot walkthrough.** The acceptance stack verified every R2 route over HTTP and
    through the frontend proxy, but no in-browser click-through, screenshot or visual
    confirmation of the responses UI was captured, and no scientist has walked the flow.
 
-5. **P20b durable server restore.** Not started.
+4. **P20b durable server restore.** Not started.
 
-6. **Measured envelope.** There is no rehearsal of `0016` through `0028` against a
+5. **Measured envelope.** There is no rehearsal of `0016` through `0028` against a
    restored beta backup, so the window has no duration, lock, WAL or free-space
    evidence — and `0017` rewrites three 6.2 M-row tables. There is also no measured
    resident-set figure for the six-container topology on a 4 GiB t4g.medium. Both are

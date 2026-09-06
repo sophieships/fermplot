@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the rendered production API and ingestion-worker deployment."""
+"""Validate the rendered API, ingestion-worker and response-runtime deployment."""
 
 from __future__ import annotations
 
@@ -13,9 +13,14 @@ SERVER_CONNECTIONS = 100
 RESERVED_CONNECTIONS = 20
 # Unpooled: watchdog, supervisor, and the child's control plus science connections.
 RESPONSE_RUNTIME_CONNECTIONS = 4
+# The parent, not `uploads`: the retained-file exclusion locks are created beside
+# `uploads`, so a service mounting only `uploads` holds locks nothing else can see.
+STORAGE_PARENT = "/app/storage"
 
 
 def _render_compose(
+    overlay: str,
+    env_file: str | None = None,
     compose_command: tuple[str, ...] = ("docker", "compose"),
 ) -> dict[str, object]:
     # Compose 2.38 validates service env_file paths even when values are not resolved.
@@ -32,14 +37,14 @@ def _render_compose(
     with tempfile.TemporaryDirectory() as temporary_directory:
         override_path = Path(temporary_directory) / "compose-structural-check.yml"
         override_path.write_text(override, encoding="utf-8")
-        command = [
-            *compose_command,
-            "--env-file",
-            ".env.prod.example",
+        command = [*compose_command]
+        if env_file is not None:
+            command += ["--env-file", env_file]
+        command += [
             "-f",
             "docker-compose.base.yml",
             "-f",
-            "docker-compose.prod.yml",
+            overlay,
             "-f",
             str(override_path),
             "config",
@@ -74,16 +79,50 @@ def _mount_source(service: dict[str, object], target: str) -> str:
     raise AssertionError(f"service does not mount {target}")
 
 
-def main() -> int:
-    """Render compose and fail when the worker or connection budget drifts."""
-    config = _render_compose()
+def _backend_services(config: dict[str, object]) -> dict[str, dict[str, object]]:
     services = config.get("services")
     if not isinstance(services, dict):
         raise AssertionError("rendered compose has no services")
-    backend = services["backend"]
-    worker = services["worker"]
-    if not isinstance(backend, dict) or not isinstance(worker, dict):
-        raise AssertionError("backend and worker services must be objects")
+    selected = {name: services[name] for name in ("backend", "worker", "response-runtime")}
+    for name, service in selected.items():
+        if not isinstance(service, dict):
+            raise AssertionError(f"{name} service must be an object")
+    return selected
+
+
+def verify_shared_storage(config: dict[str, object]) -> str:
+    """Check that every backend service shares one storage parent and return its source.
+
+    Raises:
+        AssertionError: A service mounts a different parent or stores uploads outside it.
+    """
+    selected = _backend_services(config)
+    shared = _mount_source(selected["backend"], STORAGE_PARENT)
+    for name, service in selected.items():
+        source = _mount_source(service, STORAGE_PARENT)
+        assert source == shared, (
+            f"{name} mounts {source} at {STORAGE_PARENT} but the API mounts {shared}; "
+            "the retained-file exclusion locks are siblings of uploads, so services "
+            "on different parents cannot exclude each other"
+        )
+        upload_directory = _environment(service)["UPLOAD_STORAGE_DIR"]
+        assert upload_directory.startswith(f"{STORAGE_PARENT}/"), (
+            f"{name} stores uploads at {upload_directory}, outside the shared "
+            f"{STORAGE_PARENT} mount"
+        )
+    return shared
+
+
+def verify(config: dict[str, object]) -> str:
+    """Check a rendered production config and return the connection-budget summary.
+
+    Raises:
+        AssertionError: A service, its shared storage mount or the budget has drifted.
+    """
+    selected = _backend_services(config)
+    backend = selected["backend"]
+    worker = selected["worker"]
+    runtime = selected["response-runtime"]
 
     assert worker.get("image") == backend.get("image")
     assert worker.get("command") == ["python", "-m", "app.workers"]
@@ -91,17 +130,11 @@ def main() -> int:
     assert worker.get("depends_on", {}).get("backend", {}).get("condition") == (
         "service_healthy"
     )
-    uploads = "/app/storage/uploads"
-    assert _mount_source(worker, uploads) == _mount_source(backend, uploads)
-
-    runtime = services["response-runtime"]
-    if not isinstance(runtime, dict):
-        raise AssertionError("response-runtime service must be an object")
     assert runtime.get("image") == backend.get("image")
     assert runtime.get("command") == ["python", "-m", "app.workers.response_runtime"]
     assert runtime.get("restart") == "unless-stopped"
-    assert _mount_source(runtime, uploads) == _mount_source(backend, uploads)
 
+    shared = verify_shared_storage(config)
     api_env = _environment(backend)
     worker_env = _environment(worker)
     api_ceiling = int(api_env["POOL_SIZE"]) + int(api_env["POOL_MAX_OVERFLOW"])
@@ -114,12 +147,19 @@ def main() -> int:
         f"API + worker project {projected} connections but only {available} are "
         "available after the operator reserve"
     )
-    print(
+    return (
         "Production compose worker verified: "
-        f"API={api_ceiling}, worker={worker_ceiling}, "
+        f"storage parent={shared}, API={api_ceiling}, worker={worker_ceiling}, "
         f"response-runtime={RESPONSE_RUNTIME_CONNECTIONS}, projected={projected}, "
         f"server headroom={SERVER_CONNECTIONS - projected}."
     )
+
+
+def main() -> int:
+    """Render compose and fail when the worker, storage or connection budget drifts."""
+    print(verify(_render_compose("docker-compose.prod.yml", ".env.prod.example")))
+    development = verify_shared_storage(_render_compose("docker-compose.dev.yml"))
+    print(f"Development compose storage parent verified: {development}.")
     return 0
 
 
