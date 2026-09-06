@@ -1,3 +1,4 @@
+import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import {
   type ParsedRunComparisonRequest,
@@ -80,6 +81,7 @@ export interface RunsSummaryParams {
 }
 
 export interface RunDataParams {
+  series_representation?: typeof SERIES_REPRESENTATION;
   catalog?: string;
   rev?: DataRevision;
   max_points?: number;
@@ -118,8 +120,14 @@ export const runsAPI = {
       schema: RunSummaryResponseSchema,
     }),
 
-  compare: async (request: RunComparisonRequest, config: RequestConfig = {}) => {
-    const body: ParsedRunComparisonRequest = parseRequest(RunComparisonRequestSchema, request);
+  compare: async (
+    request: Omit<RunComparisonRequest, 'series_representation'>,
+    config: RequestConfig = {}
+  ) => {
+    const body: ParsedRunComparisonRequest = parseRequest(RunComparisonRequestSchema, {
+      ...request,
+      series_representation: SERIES_REPRESENTATION,
+    });
     return apiClient.post<RunComparisonResponse>('/runs/compare', body, {
       ...config,
       schema: RunComparisonResponseSchema,
@@ -145,7 +153,7 @@ export const runsAPI = {
   getData: (runId: string, params?: RunDataParams, config: RequestConfig = {}) =>
     apiClient.get<RunDataResponse>(`/runs/${encodeURIComponent(runId)}/data`, {
       ...config,
-      params: params ? { ...params } : undefined,
+      params: { ...params, series_representation: SERIES_REPRESENTATION },
       schema: RunDataResponseSchema,
     }),
 

@@ -38,16 +38,18 @@ function columnLabel(column: RunDataUnresolvedUnit): string {
 const EXCLUSION_SENTENCE: Record<AssayExclusionReason, string> = {
   unconvertible:
     'These assay results could not be converted to their analyte’s canonical unit, so they are not overlaid',
-  axis_unit_mismatch:
-    'These assay results are in a unit their metric’s axis does not state, and no conversion to it was available, so they are not overlaid',
-  no_reported_unit:
-    'These assay results report no unit, and their metric’s axis states one, so they are not overlaid',
+  identity_unresolved:
+    'These assay results have no resolved acquisition or observation identity and are not plotted',
+  no_numeric_value: 'These assay results have no eligible numeric value and are not plotted',
+  no_sample_time:
+    'These assay results have no sample time that can be placed on this axis and are not plotted',
 };
 
 const EXCLUSION_ORDER: readonly AssayExclusionReason[] = [
   'unconvertible',
-  'axis_unit_mismatch',
-  'no_reported_unit',
+  'identity_unresolved',
+  'no_numeric_value',
+  'no_sample_time',
 ];
 
 function exclusionLabel(exclusion: AssayOverlayExclusion): string {
@@ -59,7 +61,7 @@ function exclusionLabel(exclusion: AssayOverlayExclusion): string {
   return `${exclusion.metricCode}${suffix}: ${exclusion.count.toLocaleString()} results`;
 }
 
-/** What the plot is not showing for a unit reason; other omissions are not counted here. */
+/** Source-unit warnings and assay points that cannot be placed on a scientific axis. */
 export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutionNoticeProps) {
   const columns = unresolvedColumns(warnings);
   const mixed = warnings.filter((warning) => warning.code === 'unit_mismatch');
@@ -68,9 +70,19 @@ export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutio
   return (
     <Alert variant="warning" className="px-3 py-2" data-testid="unit-resolution-notice">
       <AlertDescription className="block">
-        {mixed.map((warning) => <span className="block" key={warning.code}>
-          Different stored units are plotted in separate series; values are not converted: {warning.detail.filter((entry) => 'units' in entry).map((entry) => `${entry.metric} (${entry.units.map((unit) => formatUnitSymbol(unit) ?? 'no unit').join(', ')})`).join('; ')}.
-        </span>)}
+        {mixed.map((warning) => (
+          <span className="block" key={warning.code}>
+            Different stored units are plotted in separate series; values are not converted:{' '}
+            {warning.detail
+              .filter((entry) => 'units' in entry)
+              .map(
+                (entry) =>
+                  `${entry.metric} (${entry.units.map((unit) => formatUnitSymbol(unit) ?? 'no unit').join(', ')})`
+              )
+              .join('; ')}
+            .
+          </span>
+        ))}
         {COLUMN_ORDER.map((reason) => {
           const group = columns.filter((column) => column.reason === reason);
           if (group.length === 0) return null;

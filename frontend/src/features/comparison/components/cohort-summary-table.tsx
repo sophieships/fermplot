@@ -65,6 +65,7 @@ interface CohortSummaryTableProps {
   onColumnsChange: (columns: readonly CompareColumn[]) => void;
   slotColor: (slot: number) => string;
   failedRunIds: ReadonlySet<string>;
+  seriesCounts: ReadonlyMap<string, number>;
 }
 
 export function CohortSummaryTable({
@@ -76,6 +77,7 @@ export function CohortSummaryTable({
   onColumnsChange,
   slotColor,
   failedRunIds,
+  seriesCounts,
 }: CohortSummaryTableProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
 
@@ -87,10 +89,18 @@ export function CohortSummaryTable({
         const cells: Record<string, SummaryCell> = {};
         for (const column of columns) {
           const panel = panelByCode.get(column.metricCode);
-          const series = panel?.series.find((entry) => entry.runId === run.id);
+          const matches = panels
+            .filter((entry) => entry.metricCode === column.metricCode)
+            .flatMap((entry) => entry.series.filter((series) => series.runId === run.id));
+          const count = seriesCounts.get(JSON.stringify([run.id, column.metricCode])) ?? 0;
+          const series = matches.length === 1 ? matches[0] : undefined;
           if (failedRunIds.has(run.id)) {
             cells[columnKey(column)] = { value: null, note: 'not loaded' };
-          } else if (!series) {
+          } else if (count > 1) {
+            cells[columnKey(column)] = { value: null, note: `${count} series · withheld` };
+          } else if (series?.downsampled) {
+            cells[columnKey(column)] = { value: null, note: 'reduced chart · withheld' };
+          } else if (!series || count !== 1) {
             const excluded = panel?.excluded.find((entry) => entry.runId === run.id);
             cells[columnKey(column)] = {
               value: null,
@@ -109,14 +119,17 @@ export function CohortSummaryTable({
           summary,
           durationHours: summary?.duration_hours ?? null,
           rawPoints: panels.reduce((total, panel) => {
-            const series = panel.series.find((entry) => entry.runId === run.id);
-            // `original_point_count`: what the run holds, not the decimated count (#563).
-            return total + (series?.originalPointCount ?? 0);
+            return (
+              total +
+              panel.series
+                .filter((entry) => entry.runId === run.id)
+                .reduce((sum, entry) => sum + entry.originalPointCount, 0)
+            );
           }, 0),
           cells,
         };
       }),
-    [cohort, runsById, columns, panelByCode, panels, failedRunIds]
+    [cohort, runsById, columns, panelByCode, panels, failedRunIds, seriesCounts]
   );
 
   const tableColumns = useMemo(
@@ -234,7 +247,8 @@ export function CohortSummaryTable({
         <h2 className="shrink-0 text-sm font-medium">Cohort summary</h2>
         <span className="truncate text-xs text-muted-foreground max-sm:hidden">
           · <span className="font-mono tabular-nums">{cohort.length}</span>{' '}
-          {cohort.length === 1 ? 'run' : 'runs'} · aggregations computed over each run’s own window
+          {cohort.length === 1 ? 'run' : 'runs'} · summaries require one full, eligible series per
+          run
         </span>
         <span className="flex-1" />
         <AddColumnPopover

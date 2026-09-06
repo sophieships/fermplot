@@ -1,3 +1,8 @@
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import { describe, expect, it } from 'vitest';
 import { panelSlotColor } from '@/components/charts/metric-panel-option';
@@ -17,6 +22,10 @@ function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
     [12, 2],
   ];
   return {
+    seriesId: 'a',
+    acquisitionId: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor('a'),
+    seriesName: 'run_a',
     runId: 'a',
     runName: 'run_a',
     slot: 0,
@@ -27,6 +36,8 @@ function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
     downsampled: false,
     toleranceHours: 6,
     samples: points.map(([hours, value]) => ({
+      observationOrigin: fixtureOrigin(),
+      timestampUtc: null,
       hours,
       value,
       quality: 'good' as const,
@@ -42,6 +53,10 @@ function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
 
 function panel(overrides: Partial<CohortPanel> = {}): CohortPanel {
   return {
+    metricCode: 'titer',
+    coordinateKey: 'run_relative',
+    coordinateLabel: 'Hours from the persisted run origin',
+    canUseRunAnnotations: true,
     code: 'titer',
     name: 'Titer',
     unit: 'g/L',
@@ -54,10 +69,7 @@ function panel(overrides: Partial<CohortPanel> = {}): CohortPanel {
   };
 }
 
-function optionFor(
-  panels: CohortPanel[],
-  theme = TEST_CHART_THEME
-) {
+function optionFor(panels: CohortPanel[], theme = TEST_CHART_THEME) {
   return buildCompareOverlayOption({
     panels,
     xDomain: [0, 48],
@@ -78,9 +90,7 @@ function runSeriesOf(option: ReturnType<typeof optionFor>) {
 }
 
 function flaggedSeriesOf(option: ReturnType<typeof optionFor>) {
-  return seriesOf(option).filter(
-    (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
-  );
+  return seriesOf(option).filter((entry): entry is ScatterSeriesOption => entry.type === 'scatter');
 }
 
 describe('overlayAxisGroup', () => {
@@ -124,7 +134,18 @@ describe('buildCompareOverlayOption', () => {
   it('colours by the run, never by the metric', () => {
     const option = optionFor([
       panel({
-        series: [runSeries(), runSeries({ runId: 'b', runName: 'run_b', slot: 1 })],
+        series: [
+          runSeries(),
+          runSeries({
+            seriesId: 'b',
+            acquisitionId: FIXTURE_ACQUISITION_ID,
+            descriptor: fixtureDescriptor('b'),
+            seriesName: 'run_b',
+            runId: 'b',
+            runName: 'run_b',
+            slot: 1,
+          }),
+        ],
       }),
     ]);
 
@@ -208,6 +229,10 @@ describe('buildCompareOverlayOption', () => {
         series: [
           runSeries({ slot: 1 }),
           runSeries({
+            seriesId: 'b',
+            acquisitionId: FIXTURE_ACQUISITION_ID,
+            descriptor: fixtureDescriptor('b'),
+            seriesName: 'run_b',
             runId: 'b',
             runName: 'run_b',
             slot: 3,
@@ -275,15 +300,29 @@ describe('buildCompareOverlayOption', () => {
   });
 });
 
-
 describe('offline overlay quality', () => {
   it('draws suspect offline observations with hollow markers on their axis', () => {
-    const option = optionFor([panel({ offline: true, series: [runSeries({
-      assayPoints: [{ hours: 0, value: 1, quality: 'suspect' }, { hours: 12, value: 2, quality: 'good' }],
-      flaggedPoints: [],
-    })] })]);
+    const option = optionFor([
+      panel({
+        offline: true,
+        series: [
+          runSeries({
+            assayPoints: [
+              { hours: 0, value: 1, quality: 'suspect' },
+              { hours: 12, value: 2, quality: 'good' },
+            ],
+            flaggedPoints: [],
+          }),
+        ],
+      }),
+    ]);
     const markers = flaggedSeriesOf(option);
     expect(markers).toHaveLength(1);
-    expect(markers[0]).toMatchObject({ data: [[0, 1]], yAxisIndex: 0, symbol: 'circle', itemStyle: { color: 'transparent' } });
+    expect(markers[0]).toMatchObject({
+      data: [[0, 1]],
+      yAxisIndex: 0,
+      symbol: 'circle',
+      itemStyle: { color: 'transparent' },
+    });
   });
 });

@@ -99,6 +99,8 @@ export function CompareOverlay({
   }, []);
 
   const plotted = axes.flat();
+  const runCount = new Set(plotted.flatMap((panel) => panel.series.map((entry) => entry.runId)))
+    .size;
   const rows: MetricHoverRow[] =
     cursorHours === null
       ? []
@@ -112,8 +114,8 @@ export function CompareOverlay({
             );
             const sample = match.observation;
             return {
-              code: `${panel.code}:${entry.runId}`,
-              name: `${entry.runName} · ${panel.name}`,
+              code: entry.seriesId,
+              name: `${entry.seriesName} · ${panel.name}`,
               unit: panel.unit,
               value: match.withinTolerance ? (sample?.value ?? null) : null,
               observationHours: match.observationHours,
@@ -139,7 +141,7 @@ export function CompareOverlay({
       <header className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
         <span className="text-sm font-medium">Overlay</span>
         <span className="text-xs text-muted-foreground">
-          · <span className="font-mono tabular-nums">{plotted[0]?.series.length ?? 0}</span> runs ·{' '}
+          · <span className="font-mono tabular-nums">{runCount}</span> runs ·{' '}
           <span className="font-mono tabular-nums">{plotted.length}</span> metrics
         </span>
         <span className="flex-1" />
@@ -170,7 +172,7 @@ export function CompareOverlay({
       <div
         className="mt-1"
         role="img"
-        aria-label={`${plotted.length} metrics for ${plotted[0]?.series.length ?? 0} runs on one axis group`}
+        aria-label={`${plotted.length} metrics for ${runCount} runs on one axis group`}
         style={{ height: OVERLAY_CHART_HEIGHT_PX }}
       >
         <ReactEChartsCore

@@ -1,3 +1,8 @@
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CohortMobileSheet } from '../components/cohort-mobile-sheet';
@@ -12,11 +17,19 @@ function widthClasses(element: HTMLElement): string[] {
 }
 
 const PANEL: CohortPanel = {
+  metricCode: 'titer',
+  coordinateKey: 'run_relative',
+  coordinateLabel: 'Hours from the persisted run origin',
+  canUseRunAnnotations: true,
   code: 'titer',
   name: 'Titer',
   unit: 'g/L',
   series: [
     {
+      seriesId: 'a',
+      acquisitionId: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor('a'),
+      seriesName: 'run_a',
       runId: 'a',
       runName: 'run_a',
       slot: 0,
@@ -30,7 +43,16 @@ const PANEL: CohortPanel = {
       gapSpans: [],
       assayPoints: [],
       flaggedPoints: [],
-      samples: [{ hours: 0, value: 1, quality: 'good', gapAfter: false }],
+      samples: [
+        {
+          observationOrigin: fixtureOrigin(),
+          timestampUtc: null,
+          hours: 0,
+          value: 1,
+          quality: 'good',
+          gapAfter: false,
+        },
+      ],
     },
   ],
   excluded: [],
@@ -61,7 +83,12 @@ describe('sheet widths survive tailwind-merge', () => {
 
   it('gives View as table the design’s 768, not the base 384', () => {
     render(
-      <CohortTableSheet panel={PANEL} xMode="relative" clockOriginMs={null} onOpenChange={vi.fn()} />
+      <CohortTableSheet
+        panel={PANEL}
+        xMode="relative"
+        clockOriginMs={null}
+        onOpenChange={vi.fn()}
+      />
     );
 
     const classes = widthClasses(screen.getByTestId('cohort-table-sheet'));

@@ -10,6 +10,7 @@ function buildComparison(
   maxPointsPerSeries = 1000
 ): RunComparisonResponse {
   return {
+    eligibility_exclusions: [],
     request: {
       run_ids: [runAId, runBId],
       compatibility_mode: 'warn',

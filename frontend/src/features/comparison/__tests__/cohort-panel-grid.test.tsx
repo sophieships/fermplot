@@ -1,3 +1,8 @@
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -25,18 +30,40 @@ vi.mock('@/components/charts/metric-panel', () => ({
 }));
 
 const PANEL: CohortPanel = {
+  metricCode: 'titer',
+  coordinateKey: 'run_relative',
+  coordinateLabel: 'Hours from the persisted run origin',
+  canUseRunAnnotations: true,
   code: 'titer',
   name: 'Titer',
   unit: 'g/L',
   series: [
     {
+      seriesId: 'run-a',
+      acquisitionId: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor('run-a'),
+      seriesName: 'run_a',
       runId: 'run-a',
       runName: 'run_a',
       slot: 0,
       dashed: false,
       samples: [
-        { hours: 48, value: 4.2, quality: 'suspect', gapAfter: false },
-        { hours: 54, value: 5.1, quality: 'good', gapAfter: false },
+        {
+          observationOrigin: fixtureOrigin(),
+          timestampUtc: null,
+          hours: 48,
+          value: 4.2,
+          quality: 'suspect',
+          gapAfter: false,
+        },
+        {
+          observationOrigin: fixtureOrigin(),
+          timestampUtc: null,
+          hours: 54,
+          value: 5.1,
+          quality: 'good',
+          gapAfter: false,
+        },
       ],
       points: [
         [48, 4.2],

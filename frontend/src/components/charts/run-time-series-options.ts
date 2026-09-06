@@ -1,7 +1,8 @@
+import { acquisitionLabel } from '@/lib/series-identity';
 import { baseSeries, gapAwareSeries, GAP_SPAN_ALPHA } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
-import { assayPointsByMetric } from '@/features/runs/lib/run-panel-data';
-import { formatMetricLabel, formatUnitSymbol } from '@/lib/units';
+import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
+import { formatMetricLabel } from '@/lib/units';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
@@ -14,6 +15,7 @@ import {
 import { markerSymbolFor, seriesColorFor, showMarkers } from './run-time-series-layout';
 
 export interface RunTimeSeriesSeries {
+  id: string;
   name: string;
   type: 'line';
   data: [number, number | null][];
@@ -31,6 +33,7 @@ export interface RunTimeSeriesSeries {
 }
 
 export interface RunAssayScatterSeries {
+  id: string;
   name: string;
   type: 'scatter';
   data: [number, number][];
@@ -40,10 +43,7 @@ export interface RunAssayScatterSeries {
   emphasis: { focus: 'series' };
 }
 
-export type RunChartSeries =
-  | RunTimeSeriesSeries
-  | RunAssayScatterSeries
-  | RunFlaggedScatterSeries;
+export type RunChartSeries = RunTimeSeriesSeries | RunAssayScatterSeries | RunFlaggedScatterSeries;
 
 /** The assay overlay: one filled series per variable, plus a hollow one per flagged quality. */
 export type RunAssayChartSeries = RunAssayScatterSeries | RunFlaggedScatterSeries;
@@ -61,9 +61,8 @@ export interface RunAssayOverlay {
   samples: SampleRead[];
 }
 
-export function runAssaySeriesName(data: RunDataResponse, variable: RunDataVariable): string {
-  const split = data.variables.filter((entry) => entry.variable_name === variable.variable_name).length > 1;
-  return `${split ? formatMetricLabel(variable.variable_display_name, variable.unit) : variable.variable_display_name} (assay)`;
+export function runVariableSeriesName(variable: RunDataVariable): string {
+  return `${formatMetricLabel(variable.variable_display_name, variable.unit)} · ${acquisitionLabel(variable.descriptor)}`;
 }
 
 interface SeriesPlacement {
@@ -79,13 +78,21 @@ function placementOf(layout: PlotLayout, variableName: string): SeriesPlacement 
   return { axisIndex, seriesIndex: layout.axes[axisIndex].variables.indexOf(variableName) };
 }
 
-export function hasRunTimeSeriesPoints(data: RunDataResponse): boolean {
-  return data.variables.some((variable) => variable.times.length > 0);
+export function hasRunTimeSeriesPoints(data: RunDataResponse, overlay?: RunAssayOverlay): boolean {
+  return (
+    data.variables.some((variable) => variable.times.length > 0) ||
+    Boolean(
+      overlay &&
+        assaySeriesForSnapshot(overlay.results, overlay.samples).series.some(
+          (entry) => entry.points.length
+        )
+    )
+  );
 }
 
 /**
- * Scatter series for assay results matching a plotted variable; other analytes stay in the
- * assay table. A non-good result gets the same hollow marker a flagged curve point does:
+ * Independent assay acquisitions explicitly assigned to the chart layout.
+ * A non-good result gets the same hollow marker a flagged curve point does:
  * drawn filled it is handed over as ordinary data (`docs/contracts/run-data.md`).
  */
 export function buildRunAssayScatterSeries(
@@ -94,33 +101,24 @@ export function buildRunAssayScatterSeries(
   layout: PlotLayout,
   overlay: RunAssayOverlay
 ): RunAssayChartSeries[] {
-  const originMs = data.origin_ts_utc ? Date.parse(data.origin_ts_utc) : null;
-  const { pointsByMetric } = assayPointsByMetric(
-    overlay.results,
-    overlay.samples,
-    data.variables.map((variable) => ({ code: variable.variable_name, unit: variable.unit ?? null })),
-    originMs
-  );
-
+  const groups = assaySeriesForSnapshot(overlay.results, overlay.samples).series;
   const hidden = new Set(layout.hidden);
   const series: RunAssayChartSeries[] = [];
-  data.variables.forEach((variable, i) => {
-    if (hidden.has(variable.series_id)) return;
+  groups.forEach((group, index) => {
+    if (hidden.has(group.key) || !layout.axes.some((axis) => axis.variables.includes(group.key)))
+      return;
     const good: [number, number][] = [];
     const flagged: FlaggedPoint[] = [];
-    for (const point of pointsByMetric.get(variable.variable_name) ?? []) {
-      if (formatUnitSymbol(point.unit) !== formatUnitSymbol(variable.unit)) continue;
+    for (const point of group.points) {
       if (point.quality === 'good') good.push([point.hours, point.value]);
       else flagged.push(point);
     }
-    const name = runAssaySeriesName(data, variable);
-    const color = seriesColorFor(i, theme);
-    const axisIndex = placementOf(layout, variable.series_id).axisIndex;
-    good.sort((a, b) => a[0] - b[0]);
-    flagged.sort((a, b) => a.hours - b.hours);
-    if (good.length > 0) {
+    const color = seriesColorFor(data.variables.length + index, theme);
+    const axisIndex = placementOf(layout, group.key).axisIndex;
+    if (good.length > 0)
       series.push({
-        name,
+        id: group.key,
+        name: group.name,
         type: 'scatter',
         data: good,
         symbolSize: 10,
@@ -128,16 +126,14 @@ export function buildRunAssayScatterSeries(
         itemStyle: { color },
         emphasis: { focus: 'series' },
       });
-    }
     series.push(
-      ...flaggedPointSeries(name, flagged, color).map((entry) => ({
+      ...flaggedPointSeries(group.name, flagged, color).map((entry) => ({
         ...entry,
         yAxisIndex: axisIndex,
         tooltip: { show: true },
       }))
     );
   });
-
   return series;
 }
 
@@ -159,7 +155,7 @@ export function buildRunFlaggedScatterSeries(
   return data.variables.flatMap((variable, index) => {
     if (hidden.has(variable.series_id)) return [];
     return flaggedPointSeries(
-      formatMetricLabel(variable.variable_display_name, variable.unit),
+      runVariableSeriesName(variable),
       flaggedPointsOf(variable),
       seriesColorFor(index, theme)
     ).map((series) => ({
@@ -176,7 +172,7 @@ export function buildRunTimeSeriesSeries(
   overlay?: RunAssayOverlay
 ): RunChartSeries[] {
   const hidden = new Set(layout.hidden);
-  const lineSeries: RunTimeSeriesSeries[] = [];
+  const lineSeries: RunChartSeries[] = [];
 
   data.variables.forEach((variable, i) => {
     if (hidden.has(variable.series_id)) return;
@@ -190,9 +186,28 @@ export function buildRunTimeSeriesSeries(
       variable.gap_after
     );
 
+    if (variable.descriptor.acquisition.source_kind === 'assay') {
+      lineSeries.push({
+        id: variable.series_id,
+        name: runVariableSeriesName(variable),
+        type: 'scatter',
+        data: variable.times.flatMap((hours, index) => {
+          const value = variable.values[index];
+          return value === null || variable.qualities[index] !== 'good'
+            ? []
+            : [[hours, value] as [number, number]];
+        }),
+        symbolSize: 10,
+        yAxisIndex: axisIndex,
+        itemStyle: { color: seriesColorFor(i, theme) },
+        emphasis: { focus: 'series' },
+      });
+      return;
+    }
     lineSeries.push({
       ...baseSeries(),
-      name: formatMetricLabel(variable.variable_display_name, variable.unit),
+      id: variable.series_id,
+      name: runVariableSeriesName(variable),
       type: 'line' as const,
       data: presentation.points,
       showSymbol: showMarkers(nonNullCount),

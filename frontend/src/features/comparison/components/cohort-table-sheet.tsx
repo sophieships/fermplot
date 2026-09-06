@@ -12,6 +12,9 @@ import {
 } from '@/components/ui/sheet';
 import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { observationOriginLabel } from '@/lib/series-identity';
+import type { ObservationOrigin } from '@/lib/validation/series.schema';
+import type { Quality } from '@/lib/validation/common.schema';
 import { formatUnitSymbol } from '@/lib/units';
 
 /** Row cap, stated in the sheet; the CSV export has the rest. */
@@ -21,7 +24,11 @@ const features = tableFeatures({});
 
 interface CohortTableRow {
   hours: number;
-  values: Record<string, number | null>;
+  seriesId: string;
+  seriesName: string;
+  value: number | null;
+  quality: Quality;
+  observationOrigin: ObservationOrigin;
 }
 
 const helper = createColumnHelper<typeof features, CohortTableRow>();
@@ -34,17 +41,18 @@ interface CohortTableSheetProps {
 }
 
 export function cohortTableRows(panel: CohortPanel): CohortTableRow[] {
-  const byHour = new Map<number, Record<string, number | null>>();
-  for (const entry of panel.series) {
-    for (const sample of entry.samples) {
-      const row = byHour.get(sample.hours) ?? {};
-      row[entry.runId] = sample.value;
-      byHour.set(sample.hours, row);
-    }
-  }
-  return [...byHour.entries()]
-    .sort(([left], [right]) => left - right)
-    .map(([hours, values]) => ({ hours, values }));
+  return panel.series
+    .flatMap((entry) =>
+      entry.samples.map((sample) => ({
+        hours: sample.hours,
+        seriesId: entry.seriesId,
+        seriesName: entry.seriesName,
+        value: sample.value,
+        quality: sample.quality,
+        observationOrigin: sample.observationOrigin,
+      }))
+    )
+    .sort((left, right) => left.hours - right.hours);
 }
 
 export function CohortTableSheet({
@@ -68,18 +76,23 @@ export function CohortTableSheet({
               ? clockLabel(getValue(), clockOriginMs)
               : getValue().toFixed(1),
         }),
-        ...(panel?.series ?? []).map((entry) =>
-          helper.accessor((row) => row.values[entry.runId] ?? null, {
-            id: entry.runId,
-            header: () => <span className="whitespace-nowrap">{entry.runName}</span>,
-            cell: ({ getValue }) => {
-              const value = getValue();
-              return value === null ? NO_VALUE : formatMeasurementValue(value);
-            },
-          })
-        ),
+        helper.accessor('seriesName', { id: 'series', header: 'Series' }),
+        helper.accessor('value', {
+          id: 'value',
+          header: 'Value',
+          cell: ({ getValue }) =>
+            getValue() === null ? NO_VALUE : formatMeasurementValue(getValue()),
+        }),
+        helper.accessor('quality', { id: 'quality', header: 'Quality' }),
+        helper.accessor('observationOrigin', {
+          id: 'origin',
+          header: 'Observation origin',
+          cell: ({ getValue }) => (
+            <span title={JSON.stringify(getValue())}>{observationOriginLabel(getValue())}</span>
+          ),
+        }),
       ]),
-    [panel, xMode, clockOriginMs]
+    [xMode, clockOriginMs]
   );
 
   const table = useTable({ features, columns, data: rows });
@@ -97,11 +110,25 @@ export function CohortTableSheet({
           </SheetTitle>
           <SheetDescription>
             {all.length > rows.length
-              ? `First ${rows.length.toLocaleString()} of ${all.length.toLocaleString()} times, across ${panel?.series.length ?? 0} runs. Export the panel as CSV for all of them.`
-              : `${all.length.toLocaleString()} times, across ${panel?.series.length ?? 0} runs, as plotted.`}
+              ? `First ${rows.length.toLocaleString()} of ${all.length.toLocaleString()} observations, across ${panel?.series.length ?? 0} independent series. Export the panel as CSV for all of them.`
+              : `${all.length.toLocaleString()} observations, across ${panel?.series.length ?? 0} independent series, as plotted.`}
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
+          <details className="mb-3 text-xs">
+            <summary className="cursor-pointer">Series identity and coordinate evidence</summary>
+            <pre className="mt-2 max-w-full overflow-x-auto rounded border p-2">
+              {JSON.stringify(
+                panel?.series.map((entry) => ({
+                  series_id: entry.seriesId,
+                  acquisition_id: entry.acquisitionId,
+                  descriptor: entry.descriptor,
+                })),
+                null,
+                2
+              )}
+            </pre>
+          </details>
           <table className="w-full border-collapse text-sm">
             <thead>
               {table.getHeaderGroups().map((headerGroup) => (

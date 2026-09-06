@@ -97,7 +97,7 @@ export function RunTimeSeriesChart({
       ? { results: assayResults, samples: samples ?? [] }
       : undefined;
 
-  const option = hasRunTimeSeriesPoints(data)
+  const option = hasRunTimeSeriesPoints(data, overlay)
     ? buildRunTimeSeriesOption(data, layout, {
         theme,
         width,

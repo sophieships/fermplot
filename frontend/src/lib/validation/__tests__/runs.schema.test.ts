@@ -1,3 +1,11 @@
+import {
+  fixtureRunReadFields,
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  FIXTURE_SOURCE_ID,
+  FIXTURE_SERIES_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import { comparisonWarningLabel } from '@/features/comparison/lib/comparison-empty-state';
 import {
@@ -10,9 +18,13 @@ import {
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const runBAcquisitionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc';
+const runBSourceId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbd';
 
 const baseRunData = {
-  run_id: 'run-1',
+  ...fixtureRunReadFields,
+  quality_exclusions: [],
+  run_id: runAId,
   run_name: 'Run 1',
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '4',
@@ -28,7 +40,10 @@ const baseRunData = {
   unified_time: [0, 1, 2],
   variables: [
     {
-      series_id: 'OD600',
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(runAId, { unit_symbol: 'AU' }),
+      observation_origins: [0, 1, 2].map((_, index) => fixtureOrigin(index)),
+      series_id: FIXTURE_SERIES_ID,
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
@@ -45,7 +60,11 @@ const baseRunData = {
 };
 
 const baseComparisonResponse = {
+  quality_exclusions: [],
+  eligibility_exclusions: [],
+  series_representation: 'acquisition-v1' as const,
   request: {
+    series_representation: 'acquisition-v1' as const,
     run_ids: [runAId, runBId],
     metrics: ['OD600', 'pH'],
     alignment: 'relative',
@@ -108,19 +127,23 @@ const baseComparisonResponse = {
   ],
   series: [
     {
-      series_id: 'OD600',
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(runAId, { unit_symbol: 'AU' }),
+      series_id: FIXTURE_SERIES_ID,
       run_id: runAId,
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
       points: [
         {
+          observation_origin: fixtureOrigin(),
           time_hours: 0,
           ts_utc: '2026-05-01T00:00:00Z',
           value: 0.5,
           quality: 'good',
         },
         {
+          observation_origin: fixtureOrigin(1),
           time_hours: 2,
           ts_utc: '2026-05-01T02:00:00Z',
           value: 1.1,
@@ -134,13 +157,19 @@ const baseComparisonResponse = {
       frame: 'run_relative',
     },
     {
-      series_id: 'OD600',
+      acquisition_id: runBAcquisitionId,
+      descriptor: fixtureDescriptor(runBId, {
+        unit_symbol: 'AU',
+        acquisition: { ...fixtureDescriptor(runBId).acquisition, id: runBAcquisitionId },
+      }),
+      series_id: `acquisition-v1:${'3'.repeat(64)}`,
       run_id: runBId,
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
       points: [
         {
+          observation_origin: { ...fixtureOrigin(), data_source_id: runBSourceId },
           time_hours: 1,
           ts_utc: '2026-05-02T01:00:00Z',
           value: 0.8,
@@ -156,6 +185,7 @@ const baseComparisonResponse = {
   ],
   missing_series: [
     {
+      descriptor: null,
       run_id: runBId,
       variable_name: 'pH',
       reason: 'no_numeric_measurements',
@@ -174,6 +204,74 @@ const baseComparisonResponse = {
 };
 
 describe('RunDataResponseSchema', () => {
+  it('requires run-relative assay snapshots before converting sample coordinates', () => {
+    const descriptor = fixtureDescriptor(runAId, { unit_symbol: 'g/L' });
+    descriptor.acquisition.source_kind = 'assay';
+    descriptor.acquisition.native_origin = { schema_version: 1, kind: 'sample_collection' };
+    const sampleId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const assay = {
+      id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      sample_id: sampleId,
+      run_id: runAId,
+      measurement_type_id: descriptor.metric_id,
+      metric_code: 'glucose',
+      metric_display_name: 'Glucose',
+      measurement_type_version: 1,
+      unit_id: descriptor.unit_id,
+      unit_symbol: 'g/L',
+      canonical_unit_id: descriptor.unit_id,
+      canonical_unit_symbol: 'g/L',
+      canonical_status: 'converted',
+      value_numeric: 2.5,
+      canonical_value_numeric: 2.5,
+      quality: 'good',
+      acquisition_id: descriptor.acquisition.id,
+      acquisition_source_segment_id: null,
+      observation_origin: {
+        kind: 'assay_result',
+        data_source_id: FIXTURE_SOURCE_ID,
+        sample_id: sampleId,
+        measurement_type_id: descriptor.metric_id,
+      },
+      descriptor,
+      created_at: '2026-05-01T00:00:00Z',
+      updated_at: '2026-05-01T00:00:00Z',
+    };
+    const response = {
+      ...baseRunData,
+      sample_total: 1,
+      samples: [
+        {
+          id: sampleId,
+          run_id: runAId,
+          data_source_id: FIXTURE_SOURCE_ID,
+          sample_code: 'S-1',
+          sample_time_hours: 1,
+          time_source: 'recorded',
+          created_at: '2026-05-01T00:00:00Z',
+          updated_at: '2026-05-01T00:00:00Z',
+        },
+      ],
+      assay_result_total: 1,
+      assay_results: [assay],
+    };
+    expect(() => RunDataResponseSchema.parse(response)).not.toThrow();
+    expect(() =>
+      RunDataResponseSchema.parse({
+        ...response,
+        assay_results: [
+          {
+            ...assay,
+            descriptor: {
+              ...descriptor,
+              view: { ...descriptor.view, frame: 'absolute' },
+            },
+          },
+        ],
+      })
+    ).toThrow(/Run assay snapshots require a run-relative view/);
+  });
+
   it('accepts sparse variable series on the unified run timeline', () => {
     expect(() =>
       RunDataResponseSchema.parse({
@@ -181,7 +279,13 @@ describe('RunDataResponseSchema', () => {
         variables: [
           baseRunData.variables[0],
           {
-            series_id: 'temperature',
+            acquisition_id: FIXTURE_ACQUISITION_ID,
+            descriptor: fixtureDescriptor(runAId, {
+              unit_symbol: 'C',
+              metric_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccd',
+            }),
+            observation_origins: [0, 2].map((_, index) => fixtureOrigin(index)),
+            series_id: `acquisition-v1:${'2'.repeat(64)}`,
             variable_name: 'temperature',
             variable_display_name: 'Temperature',
             unit: 'C',
@@ -202,7 +306,10 @@ describe('RunDataResponseSchema', () => {
         ...baseRunData,
         variables: [
           {
-            series_id: 'OD600',
+            acquisition_id: FIXTURE_ACQUISITION_ID,
+            descriptor: fixtureDescriptor(runAId, { unit_symbol: 'AU' }),
+            observation_origins: [0, 1].map((_, index) => fixtureOrigin(index)),
+            series_id: FIXTURE_SERIES_ID,
             variable_name: 'OD600',
             variable_display_name: 'OD600',
             unit: 'AU',
@@ -233,7 +340,10 @@ describe('RunDataResponseSchema', () => {
         ...baseRunData,
         variables: [
           {
-            series_id: 'OD600',
+            acquisition_id: FIXTURE_ACQUISITION_ID,
+            descriptor: fixtureDescriptor(runAId, { unit_symbol: 'AU' }),
+            observation_origins: [0, 3].map((_, index) => fixtureOrigin(index)),
+            series_id: FIXTURE_SERIES_ID,
             variable_name: 'OD600',
             variable_display_name: 'OD600',
             unit: 'AU',
@@ -254,7 +364,10 @@ describe('RunDataResponseSchema', () => {
         ...baseRunData,
         variables: [
           {
-            series_id: 'OD600',
+            acquisition_id: FIXTURE_ACQUISITION_ID,
+            descriptor: fixtureDescriptor(runAId, { unit_symbol: 'AU' }),
+            observation_origins: [1, 0].map((_, index) => fixtureOrigin(index)),
+            series_id: FIXTURE_SERIES_ID,
             variable_name: 'OD600',
             variable_display_name: 'OD600',
             unit: 'AU',
@@ -398,6 +511,7 @@ describe('RunComparisonRequestSchema', () => {
   it('accepts backend-supported comparison request fields', () => {
     expect(() =>
       RunComparisonRequestSchema.parse({
+        series_representation: 'acquisition-v1',
         run_ids: [runAId, runBId],
         metrics: ['OD600'],
         alignment: 'absolute',
@@ -414,6 +528,7 @@ describe('RunComparisonRequestSchema', () => {
   it('defaults compatibility mode to warn', () => {
     expect(
       RunComparisonRequestSchema.parse({
+        series_representation: 'acquisition-v1',
         run_ids: [runAId],
       }).compatibility_mode
     ).toBe('warn');
@@ -422,12 +537,14 @@ describe('RunComparisonRequestSchema', () => {
   it('rejects invalid run ids and unsupported quality values', () => {
     expect(() =>
       RunComparisonRequestSchema.parse({
+        series_representation: 'acquisition-v1',
         run_ids: ['run-a'],
       })
     ).toThrow(/Invalid uuid/);
 
     expect(() =>
       RunComparisonRequestSchema.parse({
+        series_representation: 'acquisition-v1',
         run_ids: [runAId],
         quality: ['questionable'],
       })
@@ -440,7 +557,9 @@ describe('RunComparisonRequestSchema', () => {
       (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
     );
 
-    expect(() => RunComparisonRequestSchema.parse({ run_ids: runIds })).toThrow(/at most 12/);
+    expect(() =>
+      RunComparisonRequestSchema.parse({ series_representation: 'acquisition-v1', run_ids: runIds })
+    ).toThrow(/at most 12/);
   });
 });
 
@@ -475,10 +594,16 @@ describe('RunComparisonResponseSchema', () => {
   });
 
   it('accepts null expected identities on an unpinned comparison', () => {
-    expect(() => RunComparisonResponseSchema.parse({
-      ...baseComparisonResponse,
-      request: { ...baseComparisonResponse.request, expected_revisions: null, expected_catalog_fingerprint: null },
-    })).not.toThrow();
+    expect(() =>
+      RunComparisonResponseSchema.parse({
+        ...baseComparisonResponse,
+        request: {
+          ...baseComparisonResponse.request,
+          expected_revisions: null,
+          expected_catalog_fingerprint: null,
+        },
+      })
+    ).not.toThrow();
   });
 
   it('requires input revisions to match request order and each run summary', () => {
@@ -643,11 +768,31 @@ describe('RunComparisonResponseSchema', () => {
           ...baseComparisonResponse.series[0],
           frame: 'anchor_relative',
           anchor_event_type: 'inoculation',
+          descriptor: fixtureDescriptor(runAId, {
+            unit_symbol: 'AU',
+            view: {
+              ...baseComparisonResponse.series[0].descriptor.view,
+              frame: 'anchor_relative',
+              anchor_event_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+              anchor_event_type: 'inoculation',
+              anchor_ts_utc: '2026-05-01T00:00:00Z',
+            },
+          }),
         },
       ],
       missing_series: [
-        { run_id: runBId, variable_name: 'OD600', reason: 'missing_anchor' },
-        { run_id: runBId, variable_name: 'pH', reason: 'missing_absolute_timestamps' },
+        {
+          descriptor: null,
+          run_id: runBId,
+          variable_name: 'OD600',
+          reason: 'missing_anchor',
+        },
+        {
+          descriptor: null,
+          run_id: runBId,
+          variable_name: 'pH',
+          reason: 'missing_absolute_timestamps',
+        },
       ],
     });
 

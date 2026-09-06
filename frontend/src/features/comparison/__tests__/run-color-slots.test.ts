@@ -1,3 +1,8 @@
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import { buildMetricPanelOption, PANEL_WIDTH } from '@/components/charts/metric-panel-option';
@@ -74,6 +79,8 @@ describe('runColor', () => {
 
 function series(runId: string, variableName: string) {
   return {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(runId, { unit_symbol: 'AU' }),
     series_id: variableName,
     run_id: runId,
     variable_name: variableName,
@@ -84,13 +91,24 @@ function series(runId: string, variableName: string) {
     median_interval_hours: 1,
     gap_after: [false, false],
     points: [
-      { time_hours: 0, value: 0.5, quality: 'good' },
-      { time_hours: 1, value: 0.7, quality: 'good' },
+      {
+        observation_origin: fixtureOrigin(),
+        time_hours: 0,
+        value: 0.5,
+        quality: 'good',
+      },
+      {
+        observation_origin: fixtureOrigin(),
+        time_hours: 1,
+        value: 0.7,
+        quality: 'good',
+      },
     ],
   };
 }
 
 const COMPARISON = {
+  eligibility_exclusions: [],
   request: { run_ids: [RUN_A, RUN_B], alignment: 'relative', max_points_per_series: 10 },
   runs: [
     { id: RUN_A, name: 'Run A' },

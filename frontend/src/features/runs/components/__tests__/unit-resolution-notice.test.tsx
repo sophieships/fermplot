@@ -104,16 +104,16 @@ describe('UnitResolutionNotice', () => {
         warnings={[]}
         excludedAssays={[
           { metricCode: 'glucose', reason: 'unconvertible', count: 2, unitSymbols: ['RPM'] },
-          { metricCode: 'lactate', reason: 'axis_unit_mismatch', count: 1, unitSymbols: ['mg/L'] },
-          { metricCode: 'acetate', reason: 'no_reported_unit', count: 3, unitSymbols: [] },
+          { metricCode: 'lactate', reason: 'identity_unresolved', count: 1, unitSymbols: ['mg/L'] },
+          { metricCode: 'acetate', reason: 'no_sample_time', count: 3, unitSymbols: [] },
         ]}
       />
     );
 
     const notice = screen.getByTestId('unit-resolution-notice');
     expect(notice).toHaveTextContent('could not be converted');
-    expect(notice).toHaveTextContent('axis does not state');
-    expect(notice).toHaveTextContent('report no unit');
+    expect(notice).toHaveTextContent('identity');
+    expect(notice).toHaveTextContent('no sample time');
     expect(notice).toHaveTextContent('lactate (mg/L)');
     expect(notice).toHaveTextContent('acetate: 3 results');
   });

@@ -1,3 +1,4 @@
+import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { MetricPanelSpec } from '../metric-panel-grid';
@@ -18,6 +19,8 @@ const converted: MetricHoverRow = {
 
 function panel(assayPoints: MetricPanelSpec['assayPoints']): MetricPanelSpec {
   return {
+    descriptor: fixtureDescriptor(),
+    observationOrigins: assayPoints.map((_, index) => fixtureOrigin(index)),
     code: 'glucose',
     name: 'Glucose',
     unit: 'g/L',

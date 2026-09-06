@@ -24,12 +24,24 @@ function entry(index: number, overrides: Partial<RunSummaryEntry> = {}): RunSumm
     run_id: `run-${index}`,
     quality: { good: 100, suspect: 2, bad: 0 },
     mappings_to_review: 0,
+    sparkline_series_count: 1,
+    sparkline_unavailable_reason: null,
     sparkline: {
       times: [0, 1, 2, 3],
       values: [1, 4, 2, 9],
       original_point_count: 400,
     },
-    metrics: [{ code: 'titer', aggregation: 'last', value: 14.82, unit: 'g/L' }],
+    metrics: [
+      {
+        series_count: 1,
+        unavailable_reason: null,
+        excluded_observation_count: 0,
+        code: 'titer',
+        aggregation: 'last',
+        value: 14.82,
+        unit: 'g/L',
+      },
+    ],
     ...overrides,
   };
 }
@@ -134,7 +146,20 @@ describe('summary columns', () => {
   it('leaves an em dash with a reason where a run has no value', () => {
     renderTable(
       [run(1)],
-      [entry(1, { metrics: [{ code: 'titer', aggregation: 'last', value: null }] })]
+      [
+        entry(1, {
+          metrics: [
+            {
+              series_count: 1,
+              unavailable_reason: null,
+              excluded_observation_count: 0,
+              code: 'titer',
+              aggregation: 'last',
+              value: null,
+            },
+          ],
+        }),
+      ]
     );
 
     const cell = metricCell(dataRows()[0]);
@@ -142,12 +167,63 @@ describe('summary columns', () => {
     expect(within(cell).getByTitle('No Titer recorded for this run.')).toBeInTheDocument();
   });
 
+  it('withholds a multi-acquisition summary and explains the full eligible count', () => {
+    renderTable(
+      [run(1)],
+      [
+        entry(1, {
+          metrics: [
+            {
+              code: 'titer',
+              aggregation: 'last',
+              value: null,
+              series_count: 2,
+              unavailable_reason: 'multiple_series',
+              excluded_observation_count: 4,
+            },
+          ],
+          sparkline: null,
+          sparkline_series_count: 2,
+          sparkline_unavailable_reason: 'multiple_series',
+        }),
+      ]
+    );
+    const cell = metricCell(dataRows()[0]);
+    expect(cell).toHaveTextContent('2 series');
+    expect(within(cell).getByTitle(/2 eligible scientific series/)).toHaveAttribute(
+      'aria-label',
+      expect.stringContaining('4 observations withheld by eligibility')
+    );
+  });
+
   it('lines up a column of figures at the precision the instruments recorded', () => {
     renderTable(
       [run(1), run(2)],
       [
-        entry(1, { metrics: [{ code: 'titer', aggregation: 'last', value: 14.82 }] }),
-        entry(2, { metrics: [{ code: 'titer', aggregation: 'last', value: 4.0 }] }),
+        entry(1, {
+          metrics: [
+            {
+              series_count: 1,
+              unavailable_reason: null,
+              excluded_observation_count: 0,
+              code: 'titer',
+              aggregation: 'last',
+              value: 14.82,
+            },
+          ],
+        }),
+        entry(2, {
+          metrics: [
+            {
+              series_count: 1,
+              unavailable_reason: null,
+              excluded_observation_count: 0,
+              code: 'titer',
+              aggregation: 'last',
+              value: 4.0,
+            },
+          ],
+        }),
       ]
     );
 
@@ -194,8 +270,13 @@ describe('a metric column the summary has not resolved yet', () => {
       metricColumns: [{ code: 'glucose_delivered', aggregation: 'mean' }],
     });
     renderWithProviders(
-      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" runColumns={columns.runColumns}
-      metricColumns={columns.metricTableColumns} />
+      <RunsTable
+        runs={[run(1)]}
+        onSelectionChange={vi.fn()}
+        groupBy="none"
+        runColumns={columns.runColumns}
+        metricColumns={columns.metricTableColumns}
+      />
     );
 
     expect(screen.getByRole('columnheader', { name: /Glucose delivered/ })).toBeInTheDocument();
@@ -212,8 +293,13 @@ describe('a page whose summary has not been asked for yet', () => {
       metricColumns: [{ code: 'titer', aggregation: 'last' }],
     });
     const { container } = renderWithProviders(
-      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" runColumns={columns.runColumns}
-      metricColumns={columns.metricTableColumns} />
+      <RunsTable
+        runs={[run(1)]}
+        onSelectionChange={vi.fn()}
+        groupBy="none"
+        runColumns={columns.runColumns}
+        metricColumns={columns.metricTableColumns}
+      />
     );
 
     expect(container.querySelectorAll('[title="The run summary could not be read."]')).toHaveLength(
@@ -230,13 +316,18 @@ describe('a page whose summary has not been asked for yet', () => {
       metricColumns: [{ code: 'titer', aggregation: 'last' }],
     });
     renderWithProviders(
-      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" runColumns={columns.runColumns}
-      metricColumns={columns.metricTableColumns} />
+      <RunsTable
+        runs={[run(1)]}
+        onSelectionChange={vi.fn()}
+        groupBy="none"
+        runColumns={columns.runColumns}
+        metricColumns={columns.metricTableColumns}
+      />
     );
 
-    expect(
-      within(dataRows()[0]).getAllByTitle('The run summary could not be read.')
-    ).toHaveLength(2);
+    expect(within(dataRows()[0]).getAllByTitle('The run summary could not be read.')).toHaveLength(
+      2
+    );
   });
 });
 
@@ -251,15 +342,31 @@ describe('a metric value outside the decimal band', () => {
       byRun: new Map([
         [
           'run-1',
-          entry(1, { metrics: [{ code: 'cells', aggregation: 'max', value: 1.2e7 }] }),
+          entry(1, {
+            metrics: [
+              {
+                series_count: 1,
+                unavailable_reason: null,
+                excluded_observation_count: 0,
+                code: 'cells',
+                aggregation: 'max',
+                value: 1.2e7,
+              },
+            ],
+          }),
         ],
       ]),
       loading: false,
       metricColumns: [{ code: 'cells', aggregation: 'max' }],
     });
     renderWithProviders(
-      <RunsTable runs={[run(1)]} onSelectionChange={vi.fn()} groupBy="none" runColumns={columns.runColumns}
-      metricColumns={columns.metricTableColumns} />
+      <RunsTable
+        runs={[run(1)]}
+        onSelectionChange={vi.fn()}
+        groupBy="none"
+        runColumns={columns.runColumns}
+        metricColumns={columns.metricTableColumns}
+      />
     );
 
     expect(metricCell(dataRows()[0], 'Cells')).toHaveTextContent('1.2e7');

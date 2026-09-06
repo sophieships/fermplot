@@ -16,9 +16,12 @@ import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components
 import { MetricPanelBoundary } from '@/features/runs/components/metric-panel-boundary';
 import type { ChartGapSpan } from '@/lib/chart-rules';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
+import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 
 export interface MetricPanelSpec {
+  descriptor: SeriesDescriptor;
+  observationOrigins: ObservationOrigin[];
   code: string;
   name: string;
   unit: string | null;
@@ -158,11 +161,11 @@ export function MetricPanelGrid({
           return {
             code: panel.code,
             name: panel.name,
-            unit: isAssay ? observation.unit ?? panel.unit : panel.unit,
+            unit: isAssay ? (observation.unit ?? panel.unit) : panel.unit,
             value: match.withinTolerance
               ? isAssay
                 ? observation.value
-                : observation?.[1] ?? null
+                : (observation?.[1] ?? null)
               : null,
             observationHours: match.observationHours,
             nearby: match.withinTolerance,

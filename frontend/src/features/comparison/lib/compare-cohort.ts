@@ -1,3 +1,10 @@
+import {
+  acquisitionLabel,
+  seriesCoordinateKey,
+  seriesCoordinateLabel,
+  seriesCanUseRunAnnotations,
+} from '@/lib/series-identity';
+import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
 import type {
   MetricPanelAssayPoint,
   MetricPanelFlaggedPoint,
@@ -15,6 +22,8 @@ import { runSlotIsDashed } from './run-color-slots';
 const MS_PER_HOUR = 3_600_000;
 
 export interface CohortSample {
+  observationOrigin: ObservationOrigin;
+  timestampUtc: string | null;
   hours: number;
   value: number | null;
   quality: Quality;
@@ -22,6 +31,10 @@ export interface CohortSample {
 }
 
 export interface CohortRunSeries {
+  seriesId: string;
+  acquisitionId: string;
+  descriptor: SeriesDescriptor;
+  seriesName: string;
   runId: string;
   runName: string;
   slot: number;
@@ -45,6 +58,10 @@ export interface CohortExclusion {
 }
 
 export interface CohortPanel {
+  metricCode: string;
+  coordinateKey: string;
+  coordinateLabel: string;
+  canUseRunAnnotations: boolean;
   code: string;
   name: string;
   unit: string | null;
@@ -74,6 +91,8 @@ function seriesSamples(series: RunComparisonSeries, mode: CohortAxisMode): Cohor
     // No timestamp: drop the point rather than plot it at hour zero; the alignment fallback counts the drops.
     if (hours === null || !Number.isFinite(hours)) continue;
     samples.push({
+      observationOrigin: point.observation_origin,
+      timestampUtc: point.ts_utc ?? null,
       hours,
       value: point.value,
       quality: point.quality,
@@ -149,91 +168,110 @@ export interface CohortPanelInput {
 
 export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
   const { comparison, metricCodes, runIds, runSlots, runNames, units, mode } = input;
-  const byMetric = new Map<string, RunComparisonSeries[]>();
-  for (const series of comparison.series) {
-    byMetric.set(series.variable_name, [...(byMetric.get(series.variable_name) ?? []), series]);
-  }
-  const displayNames = new Map(
-    comparison.metrics.map((metric) => [metric.variable_name, metric.variable_display_name])
-  );
-  const runOrder = new Map(runIds.map((runId, index) => [runId, index]));
-
+  const order = new Map(runIds.map((id, index) => [id, index]));
   return metricCodes.flatMap((code) => {
-    const entries = (byMetric.get(code) ?? [])
-      .filter((series) => runOrder.has(series.run_id))
-      .sort((left, right) => (runOrder.get(left.run_id) ?? 0) - (runOrder.get(right.run_id) ?? 0));
-    const majorityUnit = panelUnit(entries.map((series) => series.unit ?? null));
-    const targetUnits = units === 'strict' ? [majorityUnit] : [majorityUnit, ...entries.map((entry) => entry.unit ?? null).filter((unit, index, all) => !sameUnit(unit, majorityUnit) && all.findIndex((other) => sameUnit(other, unit)) === index)];
-    return targetUnits.map((unit, unitIndex) => {
-    const rawName = displayNames.get(code) ?? entries[0]?.variable_display_name ?? code;
-
-    const series: CohortRunSeries[] = [];
-    const excluded: CohortExclusion[] = [];
-    const converted: CohortExclusion[] = [];
-
+    const entries = comparison.series
+      .filter((entry) => entry.variable_name === code && order.has(entry.run_id))
+      .sort((left, right) => (order.get(left.run_id) ?? 0) - (order.get(right.run_id) ?? 0));
+    const majorityUnit = panelUnit(entries.map((entry) => entry.unit ?? null));
+    const groups = new Map<string, RunComparisonSeries[]>();
     for (const entry of entries) {
-      const runName = runNames.get(entry.run_id) ?? entry.run_id;
-      const matches = sameUnit(entry.unit ?? null, unit);
-      if (!matches) {
-        excluded.push({ runId: entry.run_id, runName, unit: entry.unit ?? null });
-        continue;
-      }
-      const slot = runSlots.get(entry.run_id) ?? 0;
-      const samples = seriesSamples(entry, mode);
-      const chartSeries = gapAwareSeries(
-        samples.map((sample) => [sample.hours, sample.value]),
-        samples.map((sample) => sample.gapAfter)
-      );
-      const offline = input.offlineCodes.has(code);
-      series.push({
-        runId: entry.run_id,
-        runName,
-        slot,
-        dashed: runSlotIsDashed(slot),
-        samples,
-        points: chartSeries.points,
-        gapSpans: chartSeries.gapSpans,
-        assayPoints: offline
-          ? samples.flatMap((sample) =>
-              sample.value === null || !Number.isFinite(sample.value)
-                ? []
-                : [{ hours: sample.hours, value: sample.value, quality: sample.quality }]
-            )
-          : [],
-        // Empty for an offline metric: its scatter already splits the same samples by quality.
-        flaggedPoints: offline ? [] : flaggedSamples(samples),
-        unit: entry.unit ?? null,
-        pointCount: samples.length,
-        originalPointCount: entry.original_point_count ?? entry.point_count,
-        downsampled: entry.downsampled,
-        toleranceHours: temporalToleranceHours({
-          medianIntervalHours: entry.median_interval_hours,
-          downsampled: entry.downsampled,
-          hours: samples.map((sample) => sample.hours),
-          maxPoints: comparison.request.max_points_per_series,
-        }),
-      });
+      if (units === 'strict' && !sameUnit(entry.unit ?? null, majorityUnit)) continue;
+      const descriptor = entry.descriptor;
+      const key = JSON.stringify([
+        descriptor.metric_id,
+        descriptor.metric_version,
+        descriptor.unit_id,
+        descriptor.unit_symbol,
+        descriptor.method,
+        descriptor.basis,
+        descriptor.acquisition.source_kind,
+        seriesCoordinateKey(descriptor),
+      ]);
+      groups.set(key, [...(groups.get(key) ?? []), entry]);
     }
-
-    const values = series.flatMap((entry) =>
-      entry.samples.flatMap((sample) =>
-        sample.value !== null && Number.isFinite(sample.value) ? [sample.value] : []
-      )
-    );
-
-    return {
-      code: unitIndex === 0 ? code : JSON.stringify([code, unit]),
-      name: metricNameWithoutUnit(rawName, unit),
-      unit,
-      series,
-      excluded,
-      converted,
-      // Extent over plotted runs only: an excluded run would scale the panel to a curve nobody sees.
-      yDomain: niceExtent(numericExtent(values)),
-      offline: input.offlineCodes.has(code),
-    };
+    return [...groups.entries()].map(([key, members], index) => {
+      const descriptor = members[0].descriptor;
+      const unit = descriptor.unit_symbol;
+      const offline = descriptor.acquisition.source_kind === 'assay';
+      const series: CohortRunSeries[] = members.map((entry) => {
+        const runName = runNames.get(entry.run_id) ?? entry.run_id;
+        const samples = seriesSamples(entry, mode);
+        const chart = gapAwareSeries(
+          samples.map((sample) => [sample.hours, sample.value]),
+          samples.map((sample) => sample.gapAfter)
+        );
+        const slot = runSlots.get(entry.run_id) ?? 0;
+        return {
+          seriesId: entry.series_id,
+          acquisitionId: entry.acquisition_id,
+          descriptor: entry.descriptor,
+          seriesName: `${runName} · ${acquisitionLabel(entry.descriptor)}`,
+          runId: entry.run_id,
+          runName,
+          slot,
+          dashed: runSlotIsDashed(slot),
+          samples,
+          points: offline ? [] : chart.points,
+          gapSpans: offline ? [] : chart.gapSpans,
+          assayPoints: offline
+            ? samples.flatMap((sample) =>
+                sample.value === null
+                  ? []
+                  : [{ hours: sample.hours, value: sample.value, quality: sample.quality }]
+              )
+            : [],
+          flaggedPoints: offline ? [] : flaggedSamples(samples),
+          unit,
+          pointCount: samples.length,
+          originalPointCount: entry.original_point_count ?? entry.point_count,
+          downsampled: entry.downsampled,
+          toleranceHours: temporalToleranceHours({
+            medianIntervalHours: entry.median_interval_hours,
+            downsampled: entry.downsampled,
+            hours: samples.map((sample) => sample.hours),
+            maxPoints: comparison.request.max_points_per_series,
+          }),
+        };
+      });
+      const excluded = entries
+        .filter((entry) => !sameUnit(entry.unit ?? null, unit))
+        .map((entry) => ({
+          runId: entry.run_id,
+          runName: runNames.get(entry.run_id) ?? entry.run_id,
+          unit: entry.unit ?? null,
+        }));
+      return {
+        code: index === 0 ? code : JSON.stringify([code, key]),
+        metricCode: code,
+        name: metricNameWithoutUnit(members[0].variable_display_name, unit),
+        unit,
+        coordinateKey: seriesCoordinateKey(descriptor),
+        coordinateLabel: seriesCoordinateLabel(descriptor),
+        canUseRunAnnotations: members.every((entry) =>
+          seriesCanUseRunAnnotations(entry.descriptor)
+        ),
+        series,
+        excluded,
+        converted: [],
+        offline,
+        yDomain: niceExtent(
+          numericExtent(
+            series.flatMap((entry) =>
+              entry.samples.flatMap((sample) => (sample.value === null ? [] : [sample.value]))
+            )
+          )
+        ),
+      };
     });
   });
+}
+
+export function cohortCoordinateDomain(
+  panels: readonly CohortPanel[],
+  coordinateKey: string
+): [number, number] | null {
+  return cohortXDomain(panels.filter((panel) => panel.coordinateKey === coordinateKey));
 }
 
 /** The x span every panel shares: the cohort's longest run. */
@@ -246,8 +284,14 @@ export function cohortXDomain(panels: readonly CohortPanel[]): [number, number] 
 
 /** The per-run point sentence when every run's counts agree, a cohort-wide total otherwise. */
 export function cohortPanelFootnote(panel: CohortPanel): string {
-  const runs = panel.series.length;
+  const runs = new Set(panel.series.map((entry) => entry.runId)).size;
+  const seriesCount = panel.series.length;
   if (runs === 0) return 'no runs plotted';
+  if (seriesCount !== runs) {
+    const points = panel.series.reduce((total, entry) => total + entry.pointCount, 0);
+    const original = panel.series.reduce((total, entry) => total + entry.originalPointCount, 0);
+    return `${points.toLocaleString()}${points !== original ? ` of ${original.toLocaleString()}` : ''} observations across ${seriesCount} independent series in ${runs} runs`;
+  }
   if (panel.offline) {
     const points = panel.series.reduce((total, entry) => total + entry.pointCount, 0);
     return `showing ${points.toLocaleString()} assay points across ${runs.toLocaleString()} runs · offline, no downsampling`;

@@ -1,5 +1,7 @@
 'use client';
 
+import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
+import { comparisonSeriesCounts } from './lib/compare-summary';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 
 import { comparisonShareUrl, comparisonSnapshot } from './lib/comparison-provenance';
@@ -50,8 +52,18 @@ const CompareOverlay = dynamic(
 
 export default function CompareView() {
   const params = useComparisonParams();
-  const { selectedRunIds, selectedMetrics, preset, showAll, showInvalidated, setShowInvalidated, alignment, viewMode, units, columns } =
-    params;
+  const {
+    selectedRunIds,
+    selectedMetrics,
+    preset,
+    showAll,
+    showInvalidated,
+    setShowInvalidated,
+    alignment,
+    viewMode,
+    units,
+    columns,
+  } = params;
 
   const theme = useChartTheme();
   const [addRunsOpen, setAddRunsOpen] = useState(false);
@@ -144,7 +156,10 @@ export default function CompareView() {
   }, [comparison, selectedRunIds, selectedMetrics, preset, alignment]);
 
   const [shareError, setShareError] = useState<string | null>(null);
-  const provenance = useMemo(() => comparison ? comparisonSnapshot(comparison) : undefined, [comparison]);
+  const provenance = useMemo(
+    () => (comparison ? comparisonSnapshot(comparison) : undefined),
+    [comparison]
+  );
   const share = useCallback(async () => {
     if (!comparison) return;
     try {
@@ -252,7 +267,11 @@ export default function CompareView() {
         )}
 
         {stale && (
-          <Alert><AlertDescription>This comparison is out of date. Refresh to read the current scientific inputs.</AlertDescription></Alert>
+          <Alert>
+            <AlertDescription>
+              This comparison is out of date. Refresh to read the current scientific inputs.
+            </AlertDescription>
+          </Alert>
         )}
         {fallbackNotice && (
           <Alert variant="info" className="mt-3 px-3 py-2" data-testid="alignment-fallback-notice">
@@ -286,7 +305,9 @@ export default function CompareView() {
           />
         </div>
 
-        {shareError && <output className="mt-2 block text-sm text-destructive">{shareError}</output>}
+        {shareError && (
+          <output className="mt-2 block text-sm text-destructive">{shareError}</output>
+        )}
         {exportError && (
           <output className="mt-2 block text-sm text-destructive">{exportError}</output>
         )}
@@ -350,11 +371,21 @@ export default function CompareView() {
 
         {showInvalidated && (
           <p role="status" className="my-2 text-xs text-amber-700 dark:text-amber-400">
-            Diagnostic mode includes invalidated data. Bad points are marked and included in exports.
+            Diagnostic mode includes invalidated data. Bad points are marked and included in
+            exports.
           </p>
         )}
         {comparison && (
-          <QualityExclusionNotice exclusions={comparison.quality_exclusions} runNames={runNames} />
+          <div className="space-y-2">
+            <EligibilityExclusionNotice
+              exclusions={comparison.eligibility_exclusions}
+              runNames={runNames}
+            />
+            <QualityExclusionNotice
+              exclusions={comparison.quality_exclusions}
+              runNames={runNames}
+            />
+          </div>
         )}
 
         {xDomain && panels.length > 0 && (
@@ -382,6 +413,7 @@ export default function CompareView() {
               onColumnsChange={params.setColumns}
               slotColor={slotColor}
               failedRunIds={failedRunIds}
+              seriesCounts={comparison ? comparisonSeriesCounts(comparison) : new Map()}
             />
           </div>
         )}

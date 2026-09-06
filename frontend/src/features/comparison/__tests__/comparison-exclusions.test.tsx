@@ -11,9 +11,7 @@ const RUN_NAMES = new Map([
   [RUN_B, 'FP-232'],
 ]);
 
-function comparison(
-  missingSeries: RunComparisonResponse['missing_series']
-): RunComparisonResponse {
+function comparison(missingSeries: RunComparisonResponse['missing_series']): RunComparisonResponse {
   return { missing_series: missingSeries } as unknown as RunComparisonResponse;
 }
 
@@ -21,9 +19,24 @@ describe('comparisonExclusions', () => {
   it('groups the excluded series by reason and keeps every run once', () => {
     const groups = comparisonExclusions(
       comparison([
-        { run_id: RUN_B, variable_name: 'titer', reason: 'missing_anchor' },
-        { run_id: RUN_B, variable_name: 'od600', reason: 'missing_anchor' },
-        { run_id: RUN_A, variable_name: 'pH', reason: 'missing_absolute_timestamps' },
+        {
+          descriptor: null,
+          run_id: RUN_B,
+          variable_name: 'titer',
+          reason: 'missing_anchor',
+        },
+        {
+          descriptor: null,
+          run_id: RUN_B,
+          variable_name: 'od600',
+          reason: 'missing_anchor',
+        },
+        {
+          descriptor: null,
+          run_id: RUN_A,
+          variable_name: 'pH',
+          reason: 'missing_absolute_timestamps',
+        },
       ])
     );
 
@@ -36,7 +49,14 @@ describe('comparisonExclusions', () => {
   it('ignores a pair that simply held no numeric measurements', () => {
     expect(
       comparisonExclusions(
-        comparison([{ run_id: RUN_A, variable_name: 'pH', reason: 'no_numeric_measurements' }])
+        comparison([
+          {
+            descriptor: null,
+            run_id: RUN_A,
+            variable_name: 'pH',
+            reason: 'no_numeric_measurements',
+          },
+        ])
       )
     ).toEqual([]);
   });

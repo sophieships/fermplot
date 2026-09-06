@@ -3,7 +3,11 @@
 import { useMemo } from 'react';
 import { useChartTheme } from '@/lib/chart-theme';
 import { numericExtent } from '@/lib/numeric-extent';
-import type { RunSummarySparkline } from '@/lib/validation/runs.schema';
+import { summaryUnavailableLabel } from '../lib/summary-availability';
+import type {
+  RunSummaryUnavailableReason,
+  RunSummarySparkline,
+} from '@/lib/validation/runs.schema';
 
 const WIDTH = 40;
 const HEIGHT = 16;
@@ -12,13 +16,22 @@ const STROKE = 1.5;
 interface RunSparklineProps {
   sparkline?: RunSummarySparkline | null;
   loading: boolean;
+  seriesCount: number;
+  unavailableReason: RunSummaryUnavailableReason | null;
   metricName?: string;
   unit?: string | null;
 }
 
 // Not a chart library: fifty rows would be fifty ECharts instances and canvases for a
 // 40px mark. A test asserts the canvas count.
-export function RunSparkline({ sparkline, loading, metricName, unit }: RunSparklineProps) {
+export function RunSparkline({
+  sparkline,
+  loading,
+  metricName,
+  unit,
+  seriesCount,
+  unavailableReason,
+}: RunSparklineProps) {
   const theme = useChartTheme();
 
   const points = useMemo(() => {
@@ -45,6 +58,14 @@ export function RunSparkline({ sparkline, loading, metricName, unit }: RunSparkl
 
   if (loading && !sparkline) {
     return <span className="bg-muted block h-4 w-10 rounded" aria-hidden="true" />;
+  }
+  if (unavailableReason) {
+    const label = summaryUnavailableLabel(unavailableReason, seriesCount);
+    return (
+      <span className="text-xs text-muted-foreground" title={label} aria-label={label}>
+        {unavailableReason === 'multiple_series' ? `${seriesCount} series` : 'Withheld'}
+      </span>
+    );
   }
   if (!points) {
     return (

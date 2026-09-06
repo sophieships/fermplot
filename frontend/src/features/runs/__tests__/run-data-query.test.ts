@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  DIAGNOSTIC_QUALITY_PARAM,
-  runDataQueryKey,
-} from '@/features/runs/lib/run-data-query';
+import { DIAGNOSTIC_QUALITY_PARAM, runDataQueryKey } from '@/features/runs/lib/run-data-query';
 
 describe('runDataQueryKey', () => {
   it('names workspace, revision, selectors, window, and budget', () => {
@@ -25,6 +22,7 @@ describe('runDataQueryKey', () => {
         catalog: 'a'.repeat(64),
         metrics: ['pH', 'do'],
         quality: 'good,suspect',
+        seriesRepresentation: 'acquisition-v1',
         startHours: 12,
         endHours: 24,
         maxPoints: 500,

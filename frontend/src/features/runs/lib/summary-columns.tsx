@@ -8,6 +8,7 @@ import { RunSparkline } from '../components/run-sparkline';
 import { AGGREGATION_LABEL, decimalsForColumn, type MetricColumn } from './metric-columns';
 import { metricColumnKey } from './metric-columns';
 import { metricColumnWidth } from './metric-column-width';
+import { summaryUnavailableLabel } from './summary-availability';
 import { RunStatus } from '../types';
 import type { GroupedRow } from './grouping';
 import type { runsTableFeatures } from '../components/runs-table';
@@ -64,6 +65,8 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
       return (
         <RunSparkline
           sparkline={byRun.get(run.id)?.sparkline}
+          seriesCount={byRun.get(run.id)?.sparkline_series_count ?? 0}
+          unavailableReason={byRun.get(run.id)?.sparkline_unavailable_reason ?? null}
           loading={loading}
           metricName={headline?.name}
           unit={formatUnitSymbol(headline?.unit ?? null)}
@@ -103,6 +106,19 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
         if (loading && !entry) {
           return <span className="bg-muted ml-auto block h-3 w-11 rounded" aria-hidden="true" />;
         }
+        const metric = entry?.metrics.find(
+          (item) => item.code === column.code && item.aggregation === column.aggregation
+        );
+        if (metric?.unavailable_reason) {
+          const label = `${summaryUnavailableLabel(metric.unavailable_reason, metric.series_count)}${metric.excluded_observation_count ? ` ${metric.excluded_observation_count} observations withheld by eligibility.` : ''}`;
+          return (
+            <span className="text-xs text-muted-foreground" title={label} aria-label={label}>
+              {metric.unavailable_reason === 'multiple_series'
+                ? `${metric.series_count} series`
+                : 'Withheld'}
+            </span>
+          );
+        }
         const value = entry ? valueFor(entry, column) : undefined;
         if (typeof value !== 'number') {
           return (
@@ -131,9 +147,10 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
 }
 
 function valueFor(entry: RunSummaryEntry, column: MetricColumn): number | null | undefined {
-  return entry.metrics.find(
-    (metric) => metric.code === column.code && metric.aggregation === column.aggregation
-  )?.value;
+  const metric = entry.metrics.find(
+    (item) => item.code === column.code && item.aggregation === column.aggregation
+  );
+  return metric?.unavailable_reason ? null : metric?.value;
 }
 
 function shortMetricName(name: string): string {

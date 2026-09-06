@@ -1,3 +1,9 @@
+import {
+  fixtureRunReadFields,
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 // Golden run inputs for the chart tests, one per axis shape.
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 
@@ -22,6 +28,7 @@ function hours(count: number): number[] {
 }
 
 export const fourUnitRun: RunDataResponse = {
+  ...fixtureRunReadFields,
   run_id: 'run-four-units',
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
@@ -37,6 +44,9 @@ export const fourUnitRun: RunDataResponse = {
   unified_time: [0, 1, 2, 3],
   variables: [
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: '%' }),
+      observation_origins: [0, 1, 2, 3].map((_, index) => fixtureOrigin(index)),
       series_id: 'DO',
       variable_name: 'DO',
       variable_display_name: 'Dissolved Oxygen',
@@ -45,6 +55,9 @@ export const fourUnitRun: RunDataResponse = {
       values: [98, 71, 42, 30],
     },
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: 'pH' }),
+      observation_origins: [0, 1, 2, 3].map((_, index) => fixtureOrigin(index)),
       series_id: 'pH',
       variable_name: 'pH',
       variable_display_name: 'pH',
@@ -53,6 +66,9 @@ export const fourUnitRun: RunDataResponse = {
       values: [7.0, 6.9, null, 6.8],
     },
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: 'AU' }),
+      observation_origins: [0, 1, 2, 3].map((_, index) => fixtureOrigin(index)),
       series_id: 'OD600',
       variable_name: 'OD600',
       variable_display_name: 'OD600',
@@ -61,6 +77,9 @@ export const fourUnitRun: RunDataResponse = {
       values: [0.1, 0.4, 1.2, 3.1],
     },
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: '°C' }),
+      observation_origins: [0, 1, 2, 3].map((_, index) => fixtureOrigin(index)),
       series_id: 'TEMP',
       variable_name: 'TEMP',
       variable_display_name: 'Temperature',
@@ -70,12 +89,13 @@ export const fourUnitRun: RunDataResponse = {
     },
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
-    quality_exclusions: [],
+  quality_exclusions: [],
   warnings: [],
 };
 
 /** One unit; the first series has more than 50 non-null points, the marker cutoff. */
 export const singleUnitRun: RunDataResponse = {
+  ...fixtureRunReadFields,
   run_id: 'run-single-unit',
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
@@ -91,6 +111,9 @@ export const singleUnitRun: RunDataResponse = {
   unified_time: hours(60),
   variables: [
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: '%' }),
+      observation_origins: hours(60).map((_, index) => fixtureOrigin(index)),
       series_id: 'DO',
       variable_name: 'DO',
       variable_display_name: 'Dissolved Oxygen',
@@ -99,6 +122,9 @@ export const singleUnitRun: RunDataResponse = {
       values: ramp(60, 100, -1),
     },
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: '%' }),
+      observation_origins: [0, 1, 2, 3].map((_, index) => fixtureOrigin(index)),
       series_id: 'CO2',
       variable_name: 'CO2',
       variable_display_name: 'Off-gas CO2',
@@ -108,12 +134,13 @@ export const singleUnitRun: RunDataResponse = {
     },
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
-    quality_exclusions: [],
+  quality_exclusions: [],
   warnings: [],
 };
 
 /** Six unit groups, one of them the no-unit key: the fifth and sixth fold into axis 4. */
 export const sixUnitRun: RunDataResponse = {
+  ...fixtureRunReadFields,
   run_id: 'run-six-units',
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
@@ -129,6 +156,9 @@ export const sixUnitRun: RunDataResponse = {
   unified_time: [0, 1, 2],
   variables: [
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: '%' }),
+      observation_origins: [0, 1, 2].map((_, index) => fixtureOrigin(index)),
       series_id: 'DO',
       variable_name: 'DO',
       variable_display_name: 'Dissolved Oxygen',
@@ -137,6 +167,9 @@ export const sixUnitRun: RunDataResponse = {
       values: [98, 71, 42],
     },
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: 'pH' }),
+      observation_origins: [0, 1, 2].map((_, index) => fixtureOrigin(index)),
       series_id: 'pH',
       variable_name: 'pH',
       variable_display_name: 'pH',
@@ -145,6 +178,9 @@ export const sixUnitRun: RunDataResponse = {
       values: [7.0, 6.9, 6.8],
     },
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: 'AU' }),
+      observation_origins: [0, 1, 2].map((_, index) => fixtureOrigin(index)),
       series_id: 'OD600',
       variable_name: 'OD600',
       variable_display_name: 'OD600',
@@ -153,6 +189,9 @@ export const sixUnitRun: RunDataResponse = {
       values: [0.1, 0.4, 1.2],
     },
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: '°C' }),
+      observation_origins: [0, 1, 2].map((_, index) => fixtureOrigin(index)),
       series_id: 'TEMP',
       variable_name: 'TEMP',
       variable_display_name: 'Temperature',
@@ -161,6 +200,9 @@ export const sixUnitRun: RunDataResponse = {
       values: [37, 37.1, 37],
     },
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: 'g/L' }),
+      observation_origins: [0, 1, 2].map((_, index) => fixtureOrigin(index)),
       series_id: 'GLC',
       variable_name: 'GLC',
       variable_display_name: 'Glucose',
@@ -169,6 +211,9 @@ export const sixUnitRun: RunDataResponse = {
       values: [20, 12, 4],
     },
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: null }),
+      observation_origins: [0, 1, 2].map((_, index) => fixtureOrigin(index)),
       series_id: 'AGITATION',
       variable_name: 'AGITATION',
       variable_display_name: 'Agitation',
@@ -178,11 +223,12 @@ export const sixUnitRun: RunDataResponse = {
     },
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
-    quality_exclusions: [],
+  quality_exclusions: [],
   warnings: [],
 };
 
 export const narrowBandRun: RunDataResponse = {
+  ...fixtureRunReadFields,
   run_id: 'run-narrow-band',
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
@@ -198,6 +244,9 @@ export const narrowBandRun: RunDataResponse = {
   unified_time: [0, 1, 2, 3],
   variables: [
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: 'AU' }),
+      observation_origins: [0, 1, 2, 3].map((_, index) => fixtureOrigin(index)),
       series_id: 'OD600',
       variable_name: 'OD600',
       variable_display_name: 'OD600',
@@ -207,7 +256,7 @@ export const narrowBandRun: RunDataResponse = {
     },
   ].map(continuous),
   quality_filter: ['good', 'suspect'],
-    quality_exclusions: [],
+  quality_exclusions: [],
   warnings: [],
 };
 

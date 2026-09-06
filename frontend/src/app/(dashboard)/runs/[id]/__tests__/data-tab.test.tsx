@@ -1,3 +1,9 @@
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -37,7 +43,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
   }) => (
     <section
       data-testid="metric-panel"
-      data-metric={chart.metricName}
+      data-metric={chart.metricName.split(' · Acquisition')[0]}
       data-slot-index={chart.slot}
       data-group={groupId}
       data-x-mode={chart.xMode}
@@ -50,10 +56,10 @@ vi.mock('@/components/charts/metric-panel', () => ({
     >
       {footnote}
       <button type="button" onClick={() => onZoomChange?.([2, 8])}>
-        Zoom {chart.metricName}
+        Zoom {chart.metricName.split(' · Acquisition')[0]}
       </button>
       <button type="button" onClick={() => onCursorChange?.(6)}>
-        Hover {chart.metricName}
+        Hover {chart.metricName.split(' · Acquisition')[0]}
       </button>
     </section>
   ),
@@ -83,6 +89,9 @@ const RUN_ID = 'run-1';
 
 const variables = [
   {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(undefined, { unit_symbol: null }),
+    observation_origins: [0, 6, 12].map((_, index) => fixtureOrigin(index)),
     series_id: 'ph',
     variable_name: 'ph',
     variable_display_name: 'Acidity (pH)',
@@ -91,6 +100,9 @@ const variables = [
     values: [7.1, 7, 6.9],
   },
   {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(undefined, { unit_symbol: '%' }),
+    observation_origins: [0, 6, 12].map((_, index) => fixtureOrigin(index)),
     series_id: 'do',
     variable_name: 'do',
     variable_display_name: 'Dissolved Oxygen',
@@ -99,6 +111,9 @@ const variables = [
     values: [95, 60, 41],
   },
   {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(undefined, { unit_symbol: 'C' }),
+    observation_origins: [0, 6, 12].map((_, index) => fixtureOrigin(index)),
     series_id: 'temperature',
     variable_name: 'temperature',
     variable_display_name: 'Temperature',
@@ -107,6 +122,9 @@ const variables = [
     values: [37, 37, 37],
   },
   {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(undefined, { unit_symbol: 'RPM' }),
+    observation_origins: [0, 6, 12].map((_, index) => fixtureOrigin(index)),
     series_id: 'agitation',
     variable_name: 'agitation',
     variable_display_name: 'Agitation Rate',
@@ -115,6 +133,9 @@ const variables = [
     values: [95, 95, 135],
   },
   {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(undefined, { unit_symbol: 'kg' }),
+    observation_origins: [0, 6, 12].map((_, index) => fixtureOrigin(index)),
     series_id: 'vessel_weight',
     variable_name: 'vessel_weight',
     variable_display_name: 'Vessel Weight',
@@ -123,6 +144,9 @@ const variables = [
     values: [1.7, 1.8, 1.9],
   },
   {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(undefined, { unit_symbol: null }),
+    observation_origins: [0, 12].map((_, index) => fixtureOrigin(index)),
     series_id: 'od_600',
     variable_name: 'od_600',
     variable_display_name: 'Optical Density (600nm)',
@@ -157,6 +181,10 @@ const catalog = [
 
 const sample = { id: 'sample-1', sample_code: 'S-1', sample_time_hours: 6 };
 const assayResult = {
+  acquisition_id: FIXTURE_ACQUISITION_ID,
+  acquisition_source_segment_id: null,
+  observation_origin: fixtureOrigin(),
+  descriptor: fixtureDescriptor(undefined, { unit_symbol: null }),
   id: 'result-1',
   sample_id: 'sample-1',
   metric_code: 'od_600',
@@ -170,7 +198,8 @@ const assayResult = {
 };
 
 function runData(overrides: Record<string, unknown> = {}) {
-  return {
+  const result = {
+    ...fixtureRunReadFields,
     run_id: RUN_ID,
     origin_ts_utc: null,
     origin_kind: null,
@@ -183,7 +212,13 @@ function runData(overrides: Record<string, unknown> = {}) {
     events: [],
     phases: [
       { id: 'p1', run_id: RUN_ID, phase_type: 'batch', start_time_hours: 0, end_time_hours: 4 },
-      { id: 'p2', run_id: RUN_ID, phase_type: 'production', start_time_hours: 4, end_time_hours: 12 },
+      {
+        id: 'p2',
+        run_id: RUN_ID,
+        phase_type: 'production',
+        start_time_hours: 4,
+        end_time_hours: 12,
+      },
     ],
     metric_definitions: catalog,
     unified_time: [0, 6, 12],
@@ -193,6 +228,38 @@ function runData(overrides: Record<string, unknown> = {}) {
     quality_exclusions: [],
     ...overrides,
   };
+  const current = result.variables as typeof variables;
+  const hasAssay = current.some((entry) => entry.variable_name === 'od_600');
+  result.variables = current.filter((entry) => entry.variable_name !== 'od_600');
+  if (!hasAssay && !('assay_results' in overrides)) result.assay_results = [];
+  result.variables = result.variables.map((entry) => ({
+    ...entry,
+    descriptor: {
+      ...entry.descriptor,
+      view: {
+        ...entry.descriptor.view,
+        run_origin_ts_utc: result.origin_ts_utc as string | null,
+        run_origin_kind: result.origin_kind as string | null,
+      },
+    },
+  }));
+  result.assay_results = result.assay_results.map((entry) => ({
+    ...entry,
+    descriptor: {
+      ...entry.descriptor,
+      acquisition: {
+        ...entry.descriptor.acquisition,
+        source_kind: 'assay' as const,
+        native_origin: { schema_version: 1 as const, kind: 'sample_collection' as const },
+      },
+      view: {
+        ...entry.descriptor.view,
+        run_origin_ts_utc: result.origin_ts_utc as string | null,
+        run_origin_kind: result.origin_kind as string | null,
+      },
+    },
+  }));
+  return result;
 }
 
 // Five more than `MAX_PLOTTED_METRICS`.
@@ -200,6 +267,9 @@ const WIDE_METRIC_COUNT = 17;
 const wideVariables = Array.from({ length: WIDE_METRIC_COUNT }, (_, index) => {
   const code = `m${String(index + 1).padStart(2, '0')}`;
   return {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(undefined, { unit_symbol: 'g/L' }),
+    observation_origins: [0, 6, 12].map((_, index) => fixtureOrigin(index)),
     series_id: code,
     variable_name: code,
     variable_display_name: `Metric ${index + 1}`,
@@ -213,7 +283,15 @@ const wideVariables = Array.from({ length: WIDE_METRIC_COUNT }, (_, index) => {
 });
 
 function useWideRun(): string[] {
-  vi.mocked(runsAPI.getData).mockResolvedValue(runData({ variables: wideVariables, metric_definitions: wideVariables.map((variable) => ({ code: variable.variable_name, measurement_category: 'process_variable' })) }) as never);
+  vi.mocked(runsAPI.getData).mockResolvedValue(
+    runData({
+      variables: wideVariables,
+      metric_definitions: wideVariables.map((variable) => ({
+        code: variable.variable_name,
+        measurement_category: 'process_variable',
+      })),
+    }) as never
+  );
   vi.mocked(metricsAPI.list).mockResolvedValue({
     metrics: wideVariables.map((variable) => ({
       code: variable.variable_name,
@@ -229,7 +307,13 @@ function renderTab(props: Partial<Parameters<typeof DataTab>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <DataTab runName="Test Run" catalogFingerprint={'a'.repeat(64)} runId={RUN_ID} dataRevision="0" {...props} />
+      <DataTab
+        runName="Test Run"
+        catalogFingerprint={'a'.repeat(64)}
+        runId={RUN_ID}
+        dataRevision="0"
+        {...props}
+      />
     </QueryClientProvider>
   );
 }
@@ -334,7 +418,7 @@ describe('DataTab panel footnotes', () => {
     renderTab();
 
     const panel = await screen.findByTestId('metric-panel');
-    expect(panel).toHaveTextContent('showing 1 assay points · offline, no downsampling');
+    expect(panel).toHaveTextContent('1 independent assay observations · no downsampling');
   });
 
   it('puts an offline result on the panel of the metric it measured', async () => {
@@ -346,35 +430,37 @@ describe('DataTab panel footnotes', () => {
   });
 
   it('keeps an unconvertible assay result off the panel and says so', async () => {
-    vi.mocked(runsAPI.getData).mockResolvedValue(runData({
-      assay_results: [
-        {
-          ...assayResult,
-          unit_symbol: 'RPM',
-          canonical_status: 'unconvertible',
-        },
-      ],
-    }) as never);
+    vi.mocked(runsAPI.getData).mockResolvedValue(
+      runData({
+        assay_results: [
+          {
+            ...assayResult,
+            unit_symbol: 'RPM',
+            canonical_status: 'unconvertible',
+          },
+        ],
+      }) as never
+    );
     renderTab();
 
-    const panel = await screen.findByTestId('metric-panel');
-    expect(panel).toHaveAttribute('data-assays', '0');
+    await screen.findByTestId('run-data-empty-state');
+    expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
     const notice = screen.getByTestId('unit-resolution-notice');
     expect(notice).toHaveTextContent('od_600 (RPM)');
     expect(notice).toHaveTextContent('1 results');
   });
 
-  it('keeps an unconverted result off a panel whose axis states another unit', async () => {
-    vi.mocked(runsAPI.getData).mockResolvedValue(runData({
-      assay_results: [{ ...assayResult, unit_symbol: 'mg/L' }],
-    }) as never);
+  it('plots an assay independently in its own reported unit', async () => {
+    vi.mocked(runsAPI.getData).mockResolvedValue(
+      runData({
+        assay_results: [{ ...assayResult, unit_symbol: 'mg/L' }],
+      }) as never
+    );
     renderTab();
 
     const panel = await screen.findByTestId('metric-panel');
-    expect(panel).toHaveAttribute('data-assays', '0');
-    const notice = screen.getByTestId('unit-resolution-notice');
-    expect(notice).toHaveTextContent('od_600 (mg/L)');
-    expect(notice).toHaveTextContent('axis does not state');
+    expect(panel).toHaveAttribute('data-assays', '1');
+    expect(screen.queryByTestId('unit-resolution-notice')).not.toBeInTheDocument();
   });
 
   it('reports a column whose unit symbol matched no unit', async () => {
@@ -400,9 +486,7 @@ describe('DataTab panel footnotes', () => {
     renderTab();
 
     await screen.findByTestId('metric-panel');
-    expect(screen.getByTestId('unit-resolution-notice')).toHaveTextContent(
-      'Glucose (grams/L)'
-    );
+    expect(screen.getByTestId('unit-resolution-notice')).toHaveTextContent('Glucose (grams/L)');
   });
 });
 
@@ -422,9 +506,7 @@ describe('DataTab diagnostic quality', () => {
     state.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>
-        Promise.resolve(
-          params?.quality === undefined ? runData() : diagnosticRunData()
-        ) as never
+        Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
     );
     renderTab();
     await screen.findAllByTestId('metric-panel');
@@ -452,9 +534,7 @@ describe('DataTab diagnostic quality', () => {
     state.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>
-        Promise.resolve(
-          params?.quality === undefined ? runData() : diagnosticRunData()
-        ) as never
+        Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
     );
     renderTab();
     await screen.findAllByTestId('metric-panel');
@@ -473,9 +553,7 @@ describe('DataTab diagnostic quality', () => {
     state.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>
-        Promise.resolve(
-          params?.quality === undefined ? runData() : diagnosticRunData()
-        ) as never
+        Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
     );
     renderTab();
     await screen.findAllByTestId('metric-panel');
@@ -494,9 +572,7 @@ describe('DataTab diagnostic quality', () => {
     state.search = 'preset=process';
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>
-        Promise.resolve(
-          params?.quality === undefined ? runData() : diagnosticRunData()
-        ) as never
+        Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
     );
     renderTab();
     await screen.findAllByTestId('metric-panel');
@@ -542,9 +618,7 @@ describe('DataTab diagnostic quality', () => {
     state.search = 'preset=process&layout=overlay';
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>
-        Promise.resolve(
-          params?.quality === undefined ? runData() : diagnosticRunData()
-        ) as never
+        Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
     );
     renderTab();
     await screen.findByTestId('run-overlay-chart');
@@ -567,9 +641,7 @@ describe('DataTab diagnostic quality', () => {
     state.search = 'preset=process&layout=overlay';
     vi.mocked(runsAPI.getData).mockImplementation(
       (_runId, params) =>
-        Promise.resolve(
-          params?.quality === undefined ? runData() : diagnosticRunData()
-        ) as never
+        Promise.resolve(params?.quality === undefined ? runData() : diagnosticRunData()) as never
     );
     renderTab();
     await screen.findByTestId('run-overlay-chart');
@@ -858,7 +930,9 @@ describe('DataTab empty states', () => {
 
 describe('DataTab assay overlay reads', () => {
   it('shows honest counts when the bounded overlay is incomplete', async () => {
-    vi.mocked(runsAPI.getData).mockResolvedValue(runData({ sample_total: 5200, assay_result_total: 5100 }) as never);
+    vi.mocked(runsAPI.getData).mockResolvedValue(
+      runData({ sample_total: 5200, assay_result_total: 5100 }) as never
+    );
     renderTab();
 
     expect(await screen.findByText(/The assay overlay is incomplete/)).toHaveTextContent(
@@ -889,7 +963,12 @@ describe('DataTab assay overlay reads', () => {
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <DataTab runName="Test Run" catalogFingerprint={'a'.repeat(64)} runId={RUN_ID} dataRevision="1" />
+        <DataTab
+          runName="Test Run"
+          catalogFingerprint={'a'.repeat(64)}
+          runId={RUN_ID}
+          dataRevision="1"
+        />
       </QueryClientProvider>
     );
 
@@ -906,13 +985,15 @@ describe('DataTab grid footnote', () => {
     renderTab();
 
     await screen.findAllByTestId('metric-panel');
-    const footnote = screen.getByText(/Shared x-axis/);
-    expect(within(footnote.parentElement as HTMLElement).getByText(/0–12 h/)).toBeInTheDocument();
+    expect(screen.getByText(/Each acquisition is plotted separately/)).toBeInTheDocument();
   });
 });
 
 describe('DataTab phase bands', () => {
   it('bands the production phase on every panel, and nothing else', async () => {
+    vi.mocked(runsAPI.getData).mockResolvedValue(
+      runData({ origin_ts_utc: '2026-01-01T00:00:00Z', origin_kind: 'declared' }) as never
+    );
     state.search = 'preset=process';
     renderTab();
 
@@ -923,6 +1004,9 @@ describe('DataTab phase bands', () => {
   });
 
   it('names the band in the grid footnote', async () => {
+    vi.mocked(runsAPI.getData).mockResolvedValue(
+      runData({ origin_ts_utc: '2026-01-01T00:00:00Z', origin_kind: 'declared' }) as never
+    );
     state.search = 'preset=process';
     renderTab();
 
@@ -931,11 +1015,19 @@ describe('DataTab phase bands', () => {
   });
 
   it('draws no band for a run that declares no production phase', async () => {
-    vi.mocked(runsAPI.getData).mockResolvedValue(runData({
-      phases: [
-        { id: 'p1', run_id: RUN_ID, phase_type: 'batch', start_time_hours: 0, end_time_hours: 12 },
-      ],
-    }) as never);
+    vi.mocked(runsAPI.getData).mockResolvedValue(
+      runData({
+        phases: [
+          {
+            id: 'p1',
+            run_id: RUN_ID,
+            phase_type: 'batch',
+            start_time_hours: 0,
+            end_time_hours: 12,
+          },
+        ],
+      }) as never
+    );
     state.search = 'preset=process';
     renderTab();
 
@@ -943,8 +1035,6 @@ describe('DataTab phase bands', () => {
     await waitFor(() => expect(panels[0]).toHaveAttribute('data-band', ''));
     expect(screen.queryByText(/Band: production/)).not.toBeInTheDocument();
   });
-
-
 });
 
 describe('DataTab loading state', () => {

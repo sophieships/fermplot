@@ -1,5 +1,12 @@
 'use client';
 
+import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
+import {
+  seriesCanUseRunAnnotations,
+  seriesClockOriginMs,
+  seriesCoordinateKey,
+} from '@/lib/series-identity';
+import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 
 import { IconChartLine, IconRefresh } from '@tabler/icons-react';
@@ -34,20 +41,15 @@ import {
   type RunDataSelection,
 } from '@/features/runs/lib/run-data-query';
 import {
-  assayPointsByMetric,
+  assaySeriesForSnapshot,
+  buildRunMetricPanels,
+  runPanelGroups,
   formatHourRange,
-  panelFootnote,
   plottableMetrics,
   productionBand,
-  sharedXDomain,
-  variableChartSeries,
-  variableFlaggedPoints,
-  variablePoints,
 } from '@/features/runs/lib/run-panel-data';
 import { useChartTheme } from '@/lib/chart-theme';
 import { isChunkLoadError, logError } from '@/lib/error-utils';
-import { formatUnitSymbol } from '@/lib/units';
-import { temporalToleranceHours } from '@/lib/temporal-nearest';
 import type { DataRevision } from '@/lib/validation/common.schema';
 
 interface DataTabProps {
@@ -79,12 +81,8 @@ export function DataTab({
     }),
     [selection, showInvalidated, catalogFingerprint]
   );
-  const { data, availableVariables, overlay, loading, refreshing, error, reload } = useRunData(
-    runId,
-    dataRevision,
-    read,
-    onDataRevisionObserved
-  );
+  const { data, availableVariables, availableAssays, overlay, loading, refreshing, error, reload } =
+    useRunData(runId, dataRevision, read, onDataRevisionObserved);
   const phases = data?.phases;
   const events = data?.events;
   const plot = useRunPlotParams(runId);
@@ -105,8 +103,11 @@ export function DataTab({
     for (const variable of data?.variables ?? []) {
       if (!seen.has(variable.series_id)) known.push(variable);
     }
-    return plottableMetrics(known, data?.metric_definitions);
-  }, [availableVariables, data]);
+    return plottableMetrics(known, data?.metric_definitions, [
+      ...availableAssays,
+      ...overlay.results,
+    ]);
+  }, [availableVariables, availableAssays, overlay.results, data]);
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
 
   const requestedCodes = useMemo(() => {
@@ -167,8 +168,8 @@ export function DataTab({
   }, [data?.origin_ts_utc]);
 
   const assayOverlay = useMemo(
-    () => assayPointsByMetric(overlay.results, overlay.samples, (data?.variables ?? []).map((variable) => ({ code: variable.variable_name, unit: variable.unit ?? null })), originMs),
-    [overlay.results, overlay.samples, data, originMs]
+    () => assaySeriesForSnapshot(overlay.results, overlay.samples),
+    [overlay.results, overlay.samples]
   );
 
   const slotColor = useCallback(
@@ -176,61 +177,40 @@ export function DataTab({
     [theme]
   );
 
-  const markers = useMemo(
-    () => (data ? runEventMarkers(data, events) : []),
-    [data, events]
-  );
+  const markers = useMemo(() => (data ? runEventMarkers(data, events) : []), [data, events]);
 
   const band = useMemo(() => productionBand(phases, originMs), [phases, originMs]);
 
-  // Memoised: a fresh tuple each render would rebuild every ECharts option under the cursor.
-  const domain = useMemo(
-    () => visibleWindow ?? (data ? sharedXDomain(data) : null),
-    [data, visibleWindow]
+  const panels: MetricPanelSpec[] = useMemo(
+    () =>
+      data
+        ? buildRunMetricPanels(
+            data,
+            selectedCodes,
+            assayOverlay,
+            selection.max_points ?? DEFAULT_RUN_DATA_MAX_POINTS
+          )
+        : [],
+    [data, selectedCodes, assayOverlay, selection.max_points]
   );
-
-  const panels: MetricPanelSpec[] = useMemo(() => {
-    if (!data) return [];
-    return selectedMetrics.flatMap((metric) => {
-      const matching = data.variables.filter((entry) => entry.variable_name === metric.code);
-      return (matching.length ? matching : [undefined]).map((variable) => {
-      const points = variable ? variablePoints(variable) : [];
-      const chartSeries = variable
-        ? variableChartSeries(variable)
-        : { points: [], gapSpans: [] };
-      const unit = variable?.unit ?? metric.unit;
-      const assays = (assayOverlay.pointsByMetric.get(metric.code) ?? []).filter(
-        (point) => formatUnitSymbol(point.unit) === formatUnitSymbol(unit)
-      );
-      const toleranceHours = variable
-        ? temporalToleranceHours({
-            medianIntervalHours: variable.median_interval_hours,
-            downsampled: variable.downsampled ?? false,
-            hours: variable.times,
-            maxPoints: selection.max_points ?? DEFAULT_RUN_DATA_MAX_POINTS,
-          })
-        : 0;
-      return {
-        code: variable?.series_id ?? metric.code,
-        name: metric.name,
-        unit,
-        points,
-        qualities: variable ? [...variable.qualities] : [],
-        chartPoints: chartSeries.points,
-        gapSpans: chartSeries.gapSpans,
-        assayPoints: assays,
-        flaggedPoints: variable ? variableFlaggedPoints(variable) : [],
-        toleranceHours,
-        footnote: panelFootnote(variable, assays.length),
-      };
-      });
-    });
-  }, [data, selectedMetrics, assayOverlay, selection.max_points]);
+  const groups = useMemo(() => runPanelGroups(panels), [panels]);
+  const domain = groups.find((group) => group.domain)?.domain ?? null;
+  const clockAvailable =
+    panels.length > 0 && panels.every((panel) => seriesClockOriginMs(panel.descriptor) !== null);
+  useEffect(() => {
+    if (groups.length > 1) setVisibleWindow(null);
+  }, [groups.length]);
 
   const exportPanel = useCallback(
     async (slot: number) => {
       const panel = panels[slot];
-      if (!panel || !domain) return;
+      const group = panel
+        ? groups.find((entry) => entry.key === seriesCoordinateKey(panel.descriptor))
+        : null;
+      const panelDomain = groups.length === 1 && visibleWindow ? visibleWindow : group?.domain;
+      if (!panel || !panelDomain) return;
+      const panelOrigin = seriesClockOriginMs(panel.descriptor);
+      const annotations = seriesCanUseRunAnnotations(panel.descriptor);
       try {
         setExportError(null);
         // Dynamic import: the export module pulls in ECharts, and a static import would put it
@@ -238,10 +218,14 @@ export function DataTab({
         const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
         exportMetricPanelChart({
           runName,
-          provenance: data ? {
-            input_revisions: [{ run_id: data.run_id, data_revision: data.data_revision }],
-            catalog_fingerprint: data.catalog_fingerprint,
-          } : undefined,
+          provenance: data
+            ? {
+                series_representation: SERIES_REPRESENTATION,
+                series_descriptors: [panel.descriptor],
+                input_revisions: [{ run_id: data.run_id, data_revision: data.data_revision }],
+                catalog_fingerprint: data.catalog_fingerprint,
+              }
+            : undefined,
           chart: {
             metricName: panel.name,
             unit: panel.unit,
@@ -249,11 +233,11 @@ export function DataTab({
             gapSpans: panel.gapSpans,
             assayPoints: panel.assayPoints,
             flaggedPoints: panel.flaggedPoints,
-            events: markers,
-            productionBand: band,
-            xDomain: domain,
-            xMode: plot.xMode,
-            clockOriginMs: originMs,
+            events: annotations ? markers : [],
+            productionBand: annotations ? band : null,
+            xDomain: panelDomain,
+            xMode: panelOrigin === null ? 'relative' : plot.xMode,
+            clockOriginMs: panelOrigin,
             slot,
           },
         });
@@ -267,7 +251,7 @@ export function DataTab({
         );
       }
     },
-    [panels, data, domain, runId, runName, markers, band, plot.xMode, originMs]
+    [panels, groups, visibleWindow, data, runId, runName, markers, band, plot.xMode]
   );
 
   if (loading) return <DataTabSkeleton />;
@@ -294,8 +278,7 @@ export function DataTab({
   });
   const flagged = panels.some(
     (panel) =>
-      panel.flaggedPoints.length > 0 ||
-      panel.assayPoints.some((point) => point.quality !== 'good')
+      panel.flaggedPoints.length > 0 || panel.assayPoints.some((point) => point.quality !== 'good')
   );
   const invalidatedDrawn = panels.some((panel) =>
     panel.flaggedPoints.some((point) => point.quality === 'bad')
@@ -342,10 +325,7 @@ export function DataTab({
           </Alert>
         )}
 
-        <UnitResolutionNotice
-          warnings={data.warnings}
-          excludedAssays={assayOverlay.excluded}
-        />
+        <UnitResolutionNotice warnings={data.warnings} excludedAssays={assayOverlay.excluded} />
 
         <MetricChipBar
           metrics={metrics}
@@ -364,7 +344,7 @@ export function DataTab({
           onShowInvalidatedChange={setShowInvalidated}
           xMode={plot.xMode}
           onXModeChange={plot.setXMode}
-          clockAvailable={originMs !== null}
+          clockAvailable={clockAvailable}
           layoutMode={plot.layoutMode}
           onLayoutModeChange={plot.setLayoutMode}
         />
@@ -386,13 +366,24 @@ export function DataTab({
           </div>
         )}
 
-        <QualityExclusionNotice exclusions={data.quality_exclusions} />
+        <EligibilityExclusionNotice exclusions={data.eligibility_exclusions} />
+        <EligibilityExclusionNotice
+          exclusions={data.assay_eligibility_exclusions}
+          noun="assay observations"
+        />
+        <QualityExclusionNotice
+          exclusions={[...data.quality_exclusions, ...data.assay_quality_exclusions]}
+        />
+        {data.assay_projection_count > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {data.assay_projection_count.toLocaleString()} assay projection aliases are already
+            represented in curated measurements and are not plotted again.
+          </p>
+        )}
 
         {exportError && <output className="block text-sm text-destructive">{exportError}</output>}
 
-        {domain === null ? (
-          <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />
-        ) : panels.length === 0 ? (
+        {selectedCodes.length === 0 && availableCodes.length > 0 ? (
           <EmptyState
             className="rounded-lg border border-dashed bg-card"
             icon={IconChartLine}
@@ -400,30 +391,49 @@ export function DataTab({
             description="Add a metric from the chip bar above to plot it."
             data-testid="no-metrics-empty-state"
           />
+        ) : domain === null ? (
+          <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />
         ) : plot.layoutMode === 'overlay' ? (
           <RunOverlayChart
             data={data}
             variables={overlayVariables}
-            assayResults={overlay.results}
+            assayResults={overlay.results.filter((result) =>
+              selectedCodes.includes(result.metric_code)
+            )}
             samples={overlay.samples}
             events={events}
             slotColor={slotColor}
             onZoomChange={setVisibleWindow}
           />
         ) : (
-          <MetricPanelGrid
-            panels={panels}
-            groupId={`run-panels-${runId}`}
-            xDomain={domain}
-            xMode={plot.xMode}
-            clockOriginMs={originMs}
-            events={markers}
-            productionBand={band}
-            slotColor={slotColor}
-            onExportPanel={(slot) => void exportPanel(slot)}
-            onViewAsTable={setTableSlot}
-            onZoomChange={setVisibleWindow}
-          />
+          <div className="space-y-4">
+            {groups.map(
+              (group) =>
+                group.domain && (
+                  <section key={group.key} aria-label={group.label} className="space-y-2">
+                    <p className="text-xs text-muted-foreground">
+                      {group.label}
+                      {groups.length > 1 ? ' · independent coordinate group' : ''}
+                    </p>
+                    <MetricPanelGrid
+                      panels={group.panels}
+                      groupId={`run-panels-${runId}-${group.key}`}
+                      xDomain={groups.length === 1 && visibleWindow ? visibleWindow : group.domain}
+                      xMode={
+                        seriesClockOriginMs(group.descriptor) === null ? 'relative' : plot.xMode
+                      }
+                      clockOriginMs={seriesClockOriginMs(group.descriptor)}
+                      events={seriesCanUseRunAnnotations(group.descriptor) ? markers : []}
+                      productionBand={seriesCanUseRunAnnotations(group.descriptor) ? band : null}
+                      slotColor={slotColor}
+                      onExportPanel={(slot) => void exportPanel(panels.indexOf(group.panels[slot]))}
+                      onViewAsTable={(slot) => setTableSlot(panels.indexOf(group.panels[slot]))}
+                      onZoomChange={groups.length === 1 ? setVisibleWindow : undefined}
+                    />
+                  </section>
+                )
+            )}
+          </div>
         )}
 
         {(gridNotes || flagNote || cappedOut > 0) && (
@@ -431,10 +441,9 @@ export function DataTab({
             {gridNotes && domain && (
               <>
                 <span>
-                  Shared x-axis: elapsed hours from inoculation{' '}
-                  <span className="font-mono tabular-nums">{formatHourRange(domain)}</span>.
+                  Each acquisition is plotted separately; its coordinate origin is named above.
                 </span>
-                {band && (
+                {band && groups.some((group) => seriesCanUseRunAnnotations(group.descriptor)) && (
                   <span>
                     Band: production{' '}
                     <span className="font-mono tabular-nums">
@@ -443,7 +452,10 @@ export function DataTab({
                     .
                   </span>
                 )}
-                {markers.length > 0 && <span>Orange rules mark run events.</span>}
+                {markers.length > 0 &&
+                  groups.some((group) => seriesCanUseRunAnnotations(group.descriptor)) && (
+                    <span>Orange rules mark run events.</span>
+                  )}
               </>
             )}
             {flagNote && (
@@ -466,7 +478,11 @@ export function DataTab({
         )}
         <MetricTableSheet
           panel={tableSlot === null ? null : (panels[tableSlot] ?? null)}
-          clockOriginMs={originMs}
+          clockOriginMs={
+            tableSlot === null || !panels[tableSlot]
+              ? null
+              : seriesClockOriginMs(panels[tableSlot].descriptor)
+          }
           onOpenChange={(open) => !open && setTableSlot(null)}
         />
       </div>

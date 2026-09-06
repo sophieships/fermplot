@@ -36,6 +36,7 @@ export interface RunOverlayState {
 export interface UseRunDataResult {
   data: RunDataResponse | null;
   availableVariables: readonly RunDataVariable[];
+  availableAssays: readonly AssayResultRead[];
   overlay: RunOverlayState;
   loading: boolean;
   refreshing: boolean;
@@ -53,10 +54,7 @@ const NO_OVERLAY: RunOverlayState = {
 };
 
 export function overlayIsIncomplete(overlay: RunOverlayState): boolean {
-  return (
-    overlay.resultsTruncated ||
-    overlay.samplesTruncated
-  );
+  return overlay.resultsTruncated || overlay.samplesTruncated;
 }
 
 export function useRunData(
@@ -80,7 +78,10 @@ export function useRunData(
         if (isAPIError(error) && error.status === 409) {
           const mismatch = RevisionMismatchSchema.safeParse(error.body);
           if (mismatch.success) {
-            onRevisionMismatch?.(mismatch.data.detail.current_data_revision as DataRevision, mismatch.data.detail.current_catalog_fingerprint);
+            onRevisionMismatch?.(
+              mismatch.data.detail.current_data_revision as DataRevision,
+              mismatch.data.detail.current_catalog_fingerprint
+            );
           }
         }
         if (!signal.aborted) logError(error, { runId, dataRevision, operation: 'fetchData' });
@@ -96,7 +97,8 @@ export function useRunData(
   const [availableState, setAvailableState] = useState<{
     runId: string;
     variables: readonly RunDataVariable[];
-  }>({ runId, variables: [] });
+    assays: readonly AssayResultRead[];
+  }>({ runId, variables: [], assays: [] });
 
   useEffect(() => {
     if (
@@ -105,24 +107,31 @@ export function useRunData(
       selection.start_hours === undefined &&
       selection.end_hours === undefined
     ) {
-      setAvailableState({ runId, variables: query.data.variables });
+      setAvailableState({
+        runId,
+        variables: query.data.variables,
+        assays: query.data.assay_results,
+      });
     }
   }, [query.data, runId, selection.end_hours, selection.metrics, selection.start_hours]);
 
   const dataset = query.data;
-  const overlay: RunOverlayState = dataset ? {
-    ...NO_OVERLAY,
-    results: dataset.assay_results,
-    samples: dataset.samples,
-    resultTotal: dataset.assay_result_total,
-    sampleTotal: dataset.sample_total,
-    resultsTruncated: dataset.assay_results.length < dataset.assay_result_total,
-    samplesTruncated: dataset.samples.length < dataset.sample_total,
-  } : NO_OVERLAY;
+  const overlay: RunOverlayState = dataset
+    ? {
+        ...NO_OVERLAY,
+        results: dataset.assay_results,
+        samples: dataset.samples,
+        resultTotal: dataset.assay_result_total,
+        sampleTotal: dataset.sample_total,
+        resultsTruncated: dataset.assay_results.length < dataset.assay_result_total,
+        samplesTruncated: dataset.samples.length < dataset.sample_total,
+      }
+    : NO_OVERLAY;
 
   return {
     data: query.data ?? null,
     availableVariables: availableState.runId === runId ? availableState.variables : [],
+    availableAssays: availableState.runId === runId ? availableState.assays : [],
     overlay,
     loading: query.isPending,
     refreshing: query.isFetching && !query.isPending,

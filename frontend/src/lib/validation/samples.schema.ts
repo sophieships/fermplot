@@ -1,3 +1,4 @@
+import { ObservationOriginSchema, SeriesDescriptorSchema } from './series.schema';
 import { z } from 'zod';
 import { DataRevisionSchema, QualitySchema, UuidSchema } from './common.schema';
 
@@ -69,6 +70,10 @@ export const AssayResultReadSchema = z.object({
   canonical_unit_symbol: z.string().nullable().optional(),
   canonical_status: z.enum(['converted', 'no_canonical_unit', 'unconvertible', 'no_value']),
   measurement_id: UuidSchema.nullable().optional(),
+  acquisition_id: UuidSchema.nullable(),
+  acquisition_source_segment_id: UuidSchema.nullable(),
+  observation_origin: ObservationOriginSchema.nullable(),
+  descriptor: SeriesDescriptorSchema.nullable(),
   value_numeric: z.number().nullable().optional(),
   canonical_value_numeric: z.number().nullable().optional(),
   value_text: z.string().nullable().optional(),

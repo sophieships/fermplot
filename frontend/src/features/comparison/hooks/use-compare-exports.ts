@@ -7,7 +7,11 @@ import type { MetricPanelEventBand } from '@/components/charts/metric-panel-opti
 import { logError } from '@/lib/error-utils';
 import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
-import { downloadCohortBundleCsv, downloadCohortPanelCsv, downloadCohortLongCsv } from '../lib/compare-export';
+import {
+  downloadCohortBundleCsv,
+  downloadCohortPanelCsv,
+  downloadCohortLongCsv,
+} from '../lib/compare-export';
 
 export interface CompareExportsInput {
   panels: readonly CohortPanel[];
@@ -49,13 +53,15 @@ export function useCompareExports({
           exportMetricPanelChart({
             // Just `cohort`: the builder appends the metric, and passing it here filed the PNG as `cohort-x-x`.
             runName: 'cohort',
-            provenance,
+            provenance: provenance
+              ? { ...provenance, series_descriptors: panel.series.map((entry) => entry.descriptor) }
+              : undefined,
             chart: {
               metricName: panel.name,
               unit: panel.unit,
               series: panel.series.map((entry) => ({
-                key: entry.runId,
-                name: entry.runName,
+                key: entry.seriesId,
+                name: entry.seriesName,
                 slot: entry.slot,
                 dashed: entry.dashed,
                 points: entry.points,
@@ -66,7 +72,7 @@ export function useCompareExports({
               // Ignored beside `series`, which carries each run's own.
               flaggedPoints: [],
               events: [],
-              eventBands,
+              eventBands: panel.canUseRunAnnotations ? eventBands : [],
               productionBand: null,
               xDomain,
               yDomain: panel.yDomain,

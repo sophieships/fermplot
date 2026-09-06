@@ -12,6 +12,7 @@ import type { UnitReconciliation } from '@/features/comparison/hooks/use-compari
 import {
   type CohortPanel,
   cohortPanelFootnote,
+  cohortCoordinateDomain,
   cohortUnitNote,
 } from '@/features/comparison/lib/compare-cohort';
 import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
@@ -96,8 +97,8 @@ export function CohortPanelGrid({
         metricName: panel.name,
         unit: panel.unit,
         series: panel.series.map((entry) => ({
-          key: entry.runId,
-          name: entry.runName,
+          key: entry.seriesId,
+          name: entry.seriesName,
           slot: entry.slot,
           dashed: entry.dashed,
           points: entry.points,
@@ -108,9 +109,9 @@ export function CohortPanelGrid({
         // Ignored beside `series`, which carries each run's own.
         flaggedPoints: [],
         events: [],
-        eventBands,
+        eventBands: panel.canUseRunAnnotations ? eventBands : [],
         productionBand: null,
-        xDomain,
+        xDomain: cohortCoordinateDomain(panels, panel.coordinateKey) ?? xDomain,
         yDomain: panel.yDomain,
         xMode,
         clockOriginMs,
@@ -147,8 +148,8 @@ export function CohortPanelGrid({
           );
           const sample = match.observation;
           return {
-            code: entry.runId,
-            name: entry.runName,
+            code: entry.seriesId,
+            name: entry.seriesName,
             unit: hovered.unit,
             value: match.withinTolerance ? (sample?.value ?? null) : null,
             observationHours: match.observationHours,
@@ -204,19 +205,22 @@ export function CohortPanelGrid({
                     the hovered panel; every control inside is focusable. */}
                 <div onMouseEnter={() => setHoveredCode(panel.code)}>
                   <MetricPanel
-                    groupId={groupId}
+                    groupId={`${groupId}-${panel.coordinateKey}`}
                     chart={charts[index]}
                     showSlotSwatch={false}
                     titleMeta={
                       <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
-                        · <span className="font-mono tabular-nums">{panel.series.length}</span>{' '}
+                        ·{' '}
+                        <span className="font-mono tabular-nums">
+                          {new Set(panel.series.map((entry) => entry.runId)).size}
+                        </span>{' '}
                         {panel.series.length === 1 ? 'run' : 'runs'}
                       </span>
                     }
                     plotLabel={`${panel.name} for ${panel.series.length} runs against the shared time axis`}
                     footnote={
                       <>
-                        {cohortPanelFootnote(panel)}
+                        {cohortPanelFootnote(panel)} · {panel.coordinateLabel}
                         {unitNote && <> · {unitNote}</>}
                       </>
                     }

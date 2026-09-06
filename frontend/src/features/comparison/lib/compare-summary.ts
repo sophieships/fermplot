@@ -1,3 +1,5 @@
+import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import { numericExtent } from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
 
@@ -136,4 +138,36 @@ export function defaultSummaryColumns(metricCodes: readonly string[]): CompareCo
     metricCode,
     aggregation: 'last' as const,
   }));
+}
+
+export function comparisonSeriesCounts(
+  comparison: RunComparisonResponse
+): ReadonlyMap<string, number> {
+  const identities = new Map<string, Set<string>>();
+  function add(runId: string, code: string, descriptor: SeriesDescriptor) {
+    const key = JSON.stringify([runId, code]);
+    const set = identities.get(key) ?? new Set<string>();
+    set.add(
+      JSON.stringify([
+        descriptor.acquisition.id,
+        descriptor.acquisition.source_kind,
+        descriptor.acquisition.native_origin,
+        descriptor.metric_id,
+        descriptor.metric_version,
+        descriptor.unit_id,
+        descriptor.unit_symbol,
+        descriptor.method,
+        descriptor.basis,
+        descriptor.catalog_fingerprint,
+      ])
+    );
+    identities.set(key, set);
+  }
+  for (const series of comparison.series)
+    add(series.run_id, series.variable_name, series.descriptor);
+  for (const excluded of comparison.quality_exclusions)
+    add(excluded.run_id, excluded.variable_name, excluded.descriptor);
+  for (const missing of comparison.missing_series)
+    if (missing.descriptor) add(missing.run_id, missing.variable_name, missing.descriptor);
+  return new Map([...identities].map(([key, values]) => [key, values.size]));
 }
