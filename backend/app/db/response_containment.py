@@ -136,7 +136,7 @@ def run_inside() -> int:
     return run_guarded(
         [
             sys.executable, "-m", "pytest", "-n", "1", "--durations=0",
-            "tests/test_response_containment.py", "-m", "integration and containment",
+            "tests", "-m", "integration and containment",
         ],
         config,
     )
