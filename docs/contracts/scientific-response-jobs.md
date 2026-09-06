@@ -1,0 +1,103 @@
+# Scientific response jobs
+
+Decision: 2026-09-05. This contract covers trusted pilot-plan registration, response
+definition authoring, explicit all-or-nothing recompute admission, contained execution
+attempts and the conditional current-result pointer. Prepared matrix/summary reads and
+completion scalar pins are the next increment. Nothing here activates a response UI or
+claims measured production capacity; the responses capability stays unregistered in the
+build until the retained-execution integration is proven.
+
+## Trusted pilot plan
+
+`make pilot-catalogue CATALOGUE_ARGS='--plan p.json --register --actor NAME'` validates a
+reviewed `PilotCataloguePlan` against one bounded catalogue snapshot, fences the shared
+epoch last, stages a strict global audit and stores the immutable registration with its
+plan digest, inspected catalogue digest and epoch. `--activate` additionally points the
+singleton control row at it and advances its control revision by exactly one. Identical
+plans reuse their registration. The reviewer field is a recorded assertion; no HTTP route
+accepts a plan and no seed installs one.
+
+Admission requires an active registration whose pinned epoch is current and whose
+approvals cover each selected version's metric and exact output identity. The registration
+is re-read under a shared lock and the epoch fenced immediately before admission commits.
+Each job pins the registration ID and plan digest; publication refuses a different active
+registration. A catalogue change stales every registration until a fresh review is
+registered and activated.
+
+## Response definitions
+
+`GET`/`PUT /api/experiments/{experiment_id}/responses` follow the design-batch protocol:
+scientist, editable parent, `Idempotency-Key`, exact experiment `If-Match`, whole-batch
+validation with `response_validation_failed` pointers, at most 12 active responses. A
+response keeps a stable identity; its numerical content is an immutable
+`experiment_response_spec_versions` row holding the effective `ScientificSpecV1`, its
+digest, method, metric and output identity. A changed spec creates the next version;
+label or position edits advance only `record_revision`; objective, target/range, primary
+flag, retirement, creation and spec changes advance `context_revision` once per batch.
+Among active responses exactly one is primary, enforced by a deferred database trigger
+as well as the batch check. Used definitions retire; the experiment cascade is the only
+deletion. `Run.data_revision` never changes.
+
+## Recompute admission
+
+`POST /api/experiments/{experiment_id}/responses/recompute` takes explicit unique ordered
+`run_ids` (1–512) and active `spec_version_ids` (1–12), at most 6,144 pairs. Unknown or
+foreign runs and versions are a generic 404 before permission and replay; archived runs,
+runs outside the study's current home/reference membership, retired responses, stale
+versions and unapproved output identities are 409 `selection_ineligible` with pointers.
+The transaction order is command key → live authority → workspace control row →
+Experiment → selected Runs (key share) → response definitions (share) → batch/jobs →
+active plan (share) → catalogue epoch fence → strict audit. Queue capacity (500 queued
+per workspace) is checked under the control lock for the whole request; a request that
+does not fit is refused with `queue_capacity_exceeded` and the queued/available/requested
+counts, and nothing is queued. Success is a reference-only 202 receipt naming the immutable
+batch; replay returns it before a now-stale `If-Match`. Every job stores the request hash,
+pinned method implementation digest, plan registration and the initiating credential
+identity from the shared authority helper; those fields are immutable in the database.
+
+## Jobs, attempts and cancellation
+
+`GET /api/experiments/{experiment_id}/response-jobs` and `GET /api/response-jobs/{job_id}`
+return state (`queued|running|succeeded|failed|cancelled`), closed failure code, attempt
+count, control revision, cancellation and result references only. Host, process, backend,
+token and credential identity never leave the database. The job ETag is
+`"response_job:<id>:<control_revision>"`; the control revision advances by exactly one per
+state change and heartbeats do not touch it.
+
+`POST /api/response-jobs/{job_id}/cancel` requires that ETag (428/412) and the shared key.
+It is the one control command that runs with the responses capability disabled. A queued
+job becomes cancelled at once; a running job records the request on its job and attempt so
+the next heartbeat and the publication fence refuse. A terminal or already-cancelling job
+returns a successful reference-only no-op without audit.
+
+Attempts are distinct rows: token, service instance, kernel boot id, PID namespace,
+supervisor PID and start ticks, child PID and start ticks, absolute SQL (300 s) and wall
+(600 s) deadlines from the claim, a renewable lease (120 s, heartbeat 20 s) and the
+registered scientific backend PID, start time and application name. At most three attempts;
+only `supervisor_lost`, `lease_expired`, `busy_contention` and `catalogue_changed` retry.
+Execution occupancy is the number of unreleased attempts (at most two per workspace, one
+per supervisor process); an attempt is released only after publication or a verified child
+exit. Clearing the backend registration is not exit evidence.
+
+## Contained execution
+
+The supervisor claims under the workspace control row, spawns the child, reads its
+identity, persists the verified PID and start ticks under the token fence and only then
+sends `GO`; EOF before `GO` ends the child without work. The child installs a non-renewable
+OS wall timer before reporting. The supervisor heartbeats on its own connection,
+terminates the child through its pidfd when the lease, deadline or a cancellation refuses
+work, and records the outcome. The independent watchdog, in the same PID namespace, acts
+only on attempts claimed on its host and namespace, verifies PID plus start ticks before
+any signal, cancels then terminates the registered backend by PID, start time and
+application name, and releases a slot only after the child's exit is proven. A different
+host or namespace is never a proof of death.
+
+Publication runs in the child: retained file exclusion → live authority, capacity, budget
+and reservation (retained-execution service) → Experiment (share) → sources, uploads and
+Run (service) → response (share), job and attempt (update), active plan (share) → catalogue
+fence, manifest graph, execution, result and RUN audit (service) → conditional pointer, job
+state and RESPONSE_JOB audit → capability and signed-expiry recheck → zero-row token, lease,
+cancellation and deadline fence → commit. The pointer advances only for the latest version,
+the current plan, a matching run/catalogue generation and current membership, and the
+database refuses moving it to an older version, run revision or epoch. A valid older
+computation stays history with a succeeded job.

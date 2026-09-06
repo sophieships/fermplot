@@ -424,3 +424,20 @@ successful ingestion and the final lease/capability/credential fence. Failed att
 retain the queue receipt and source but publish no partial binding or science. Existing
 uploads without a destination and replacement ingestion of a bound Run keep their
 existing behavior.
+
+## Scientific response jobs amendment (2026-09-05)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/experiment_responses.py` with `app/services/experiment_responses.py` | Response definitions, immutable spec versions, experiment revisions, change/audit/receipt | Parent experiment scoped before role and replay; same-experiment composite FKs; scientist floor |
+| `app/api/endpoints/experiment_responses.py` with `app/services/response_jobs.py` | Batches, jobs, workspace control row, strict `response_job` audit | Selected runs and versions scoped before permission; workspace from the resolved context; the initiating credential identity comes from the shared authority helper |
+| `app/services/response_jobs.py` (`cancel_job`) | Job cancellation state, attempt cancel marker, strict audit | Job scoped by workspace; runs with the responses capability disabled |
+| `app/workers/response_control.py`, `response_supervisor.py`, `response_watchdog.py`, `response_child.py` | Attempts, job state transitions, current result pointers, strict `response_job` audit | Every write is token-fenced; workspace inherits from the claimed job; the child restores and rechecks the initiating authority before science and again before commit |
+| `app/services/pilot_catalogue_plans.py` via `app/db/pilot_catalogue.py` | Global plan registrations, the active-plan control row, strict global audit | Operator-only host command; no workspace and no HTTP writer |
+
+Required writer rules stay in force. `scientific_workspace_control` and
+`scientific_preparation_admissions` are control rows created lazily under the workspace
+control lock; they hold no scientific evidence. The guarded workspace reset already deletes
+experiments first, which cascades batches, jobs, attempts, definitions, versions and pointers;
+retained execution evidence referenced by a pointer is refused earlier by the retained
+evidence inspection, so reset cannot orphan a published result.

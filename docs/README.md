@@ -30,6 +30,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 - `scientific-specifications.md` — pure scalar specs, methods and input-resolution boundary;
   preliminary scientist review remains pending.
 - `scientific-unit-evidence.md` — generation-pinned source units and shared exclusion decisions.
+- `scientific-response-jobs.md` — trusted pilot plans, response versions, recompute admission,
+  contained attempts and the conditional current-result pointer.
 - `ingestion-worker.md` — ingestion lease, retry, replay, asynchronous upload.
 - `workspace-ownership.md` — workspace ownership and authorisation boundary.
 - `workspace-writer-inventory.md` — per-writer workspace duties for every database writer.
@@ -42,6 +44,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 
 - `pilot-catalogue.md` — explicit catalogue snapshots and validation of reviewed pilot units.
 - `scientific-readiness.md` — historical inventory, reviewed containment/admission and queued repair.
+- `response-runtime.md` — the Linux response supervisor/watchdog service, recovery and the
+  containment lane.
 
 - `deploy-production.md` — `beta.fermplot.com`: topology, host prep, image publishing,
   first and routine deploys, TLS, rollback, backups, cost checklist, corpus load.
