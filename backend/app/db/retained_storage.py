@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from time import monotonic
 from uuid import UUID
 
 from sqlalchemy import create_engine
@@ -15,12 +16,14 @@ from app.schemas.retained_storage_configuration import RetainedStoragePlan
 from app.services.retained_storage import retained_file_exclusion
 from app.services.retained_storage_operations import (
     apply_plan,
+    checkpoint,
     document_digest,
     measure,
     plan_template,
 )
 
 DOCUMENT_BYTE_LIMIT = 1024 * 1024
+MEASUREMENT_SECONDS = 60
 
 
 def _read(path: Path) -> str:
@@ -36,12 +39,16 @@ def _write(path: Path, payload: str) -> None:
         handle.write(payload)
 
 
-def write_measurement(db: Session, *, workspace_id: UUID, storage_root: Path, output: Path) -> dict:
+def write_measurement(
+    db: Session, *, workspace_id: UUID, storage_root: Path, output: Path, deadline: float
+) -> dict:
     """Publish a private measurement directory only after the whole observation succeeds."""
     if output.exists():
         raise ValueError("Measurement output already exists; choose a new directory")
     output.parent.mkdir(parents=True, exist_ok=True)
-    measurement = measure(db, workspace_id=workspace_id, storage_root=storage_root)
+    measurement = measure(
+        db, workspace_id=workspace_id, storage_root=storage_root, deadline=deadline
+    )
     digest = document_digest(measurement)
     with tempfile.TemporaryDirectory(prefix=".retained-storage-", dir=output.parent) as staging:
         _write(Path(staging) / "measurement.json", measurement.model_dump_json(indent=2))
@@ -49,6 +56,7 @@ def write_measurement(db: Session, *, workspace_id: UUID, storage_root: Path, ou
             Path(staging) / "plan-template.json",
             json.dumps(plan_template(measurement), indent=2, sort_keys=True),
         )
+        checkpoint(deadline, "retained_measurement_deadline")
         os.rename(staging, output)
     return {
         "schema_version": 1,
@@ -104,7 +112,7 @@ def main() -> int:
                 with Session(bind=connection, autoflush=False) as db:
                     with transaction_budget(
                         db.connection(),
-                        timeout_ms=60_000,
+                        timeout_ms=MEASUREMENT_SECONDS * 1000,
                         statement_timeout_ms=5000,
                         lock_timeout_ms=250,
                     ):
@@ -113,6 +121,7 @@ def main() -> int:
                             workspace_id=args.workspace,
                             storage_root=root,
                             output=args.output,
+                            deadline=monotonic() + MEASUREMENT_SECONDS,
                         )
         else:
             with retained_file_exclusion(root, whole_volume=True):

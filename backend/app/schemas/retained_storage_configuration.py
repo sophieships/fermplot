@@ -75,8 +75,15 @@ class OtherBudget(_Document):
 
 
 class ReservationTotals(_Document):
-    """Reservation ledger sums; active remaining bytes are the outstanding charge."""
+    """Reservation ledger sums.
 
+    ``remaining_bytes`` sums every state, which is the sum the frozen accounting triggers
+    compare against; the active fields break that charge down by what is still in flight.
+    """
+
+    reservation_count: Bytes
+    remaining_bytes: Bytes
+    scalar_remaining_bytes: Bytes
     active_count: Bytes
     active_remaining_bytes: Bytes
     upload_active_remaining_bytes: Bytes
@@ -106,6 +113,7 @@ class RetainedStorageMeasurement(_Document):
     database: DatabaseIdentity
     capacity: CapacityRecord | None
     budget: BudgetRecord | None
+    budget_count: Bytes
     volume_reservations: ReservationTotals
     workspace_reservations: ReservationTotals
     volume_ledger: LedgerTotals
@@ -118,8 +126,8 @@ class RetainedStoragePlan(_Document):
     """The operator's reviewed floor and allowance, pinned to the state they reviewed.
 
     ``expected_*`` fields restate the accounting the operator saw; apply refuses when the
-    live state differs. A missing capacity or budget row is expected as ``None`` and the
-    corresponding sums must then prove zero.
+    live state differs. A missing capacity or budget row is expected as ``None``, and apply
+    then requires the corresponding ledger to hold no retained evidence at all.
     """
 
     schema_version: Literal[1]
@@ -158,3 +166,41 @@ class RetainedStorageApplyResult(_Document):
     capacity: CapacityRecord
     budget: BudgetRecord
     arithmetic: PlanArithmetic
+
+
+class DestinationMeasurement(_Document):
+    """What a fresh restore destination looked like before its first capacity binding."""
+
+    schema_version: Literal[1]
+    kind: Literal["restore_destination"]
+    backup_id: UUID
+    bundle_digest: Digest
+    source_capacity: CapacityRecord
+    source_address: str
+    source_root: str
+    destination_address: str
+    volume: VolumeMeasurement
+    required_reserve_bytes: Bytes
+
+
+class RestoreBindingPlan(_Document):
+    """The operator's reviewed floor for a restored volume, pinned to its own measurement.
+
+    Its digest becomes the destination capacity row's ``measurement_digest``, so the row
+    names the backup it came from, the original capacity it replaces and the measurement
+    of the volume it now binds, never the source hardware's approval.
+    """
+
+    schema_version: Literal[1]
+    kind: Literal["restore_binding"]
+    backup_id: UUID
+    bundle_digest: Digest
+    source_capacity: CapacityRecord
+    destination_address: str
+    destination_root: str
+    destination_device: int
+    measurement_digest: Digest
+    measured_available_bytes: Bytes
+    required_reserve_bytes: Bytes
+    minimum_free_bytes: Bytes
+    rationale: Rationale

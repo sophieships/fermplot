@@ -3,36 +3,54 @@
 import argparse
 import json
 import os
-import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from time import monotonic
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
+from app.db.retained_backup import (
+    MAX_WINDOW_SECONDS,
+    deadline_checkpoint,
+    docker_client,
+    run_bounded,
+)
 from app.db.test_database import (
     TestDatabaseConfig,
     create_test_database,
     validate_test_database_environment,
 )
 from app.db.transaction_budget import transaction_budget
-from app.services.retained_backup import DUMP_NAME, read_bundle_manifest
+from app.schemas.retained_storage_configuration import RestoreBindingPlan
+from app.services.retained_backup import (
+    DUMP_NAME,
+    fsync_directory,
+    fsync_tree,
+    read_bundle_manifest,
+)
 from app.services.retained_restore import (
     RetainedRestoreError,
     bind_destination_capacity,
+    binding_template,
+    check_binding_plan,
     derive_restore_list,
     list_command,
+    measure_destination,
     restore_command,
     restore_files,
+    source_capacity,
     verify_file_closure,
     verify_restored_database,
 )
 from app.services.retained_storage import retained_file_exclusion
+from app.services.retained_storage_operations import document_digest
 
 DOCKER_BUNDLE_MOUNT = "/bundle"
 DOCKER_LIST_MOUNT = "/restore-list"
+DOCUMENT_BYTE_LIMIT = 1024 * 1024
 
 
 def database_address(url: URL) -> str:
@@ -40,63 +58,66 @@ def database_address(url: URL) -> str:
     return f"{url.host}:{url.port}/{url.database}"
 
 
-def docker_restore_client(
-    *, image: str, network: str, bundle: Path, list_dir: Path, database_url: URL, container_url: URL
-) -> tuple[tuple[str, ...], URL, str, str]:
-    """Run ``pg_restore`` from the matching image against the same intended database.
+def _read(path: Path) -> str:
+    with path.open("rb") as handle:
+        payload = handle.read(DOCUMENT_BYTE_LIMIT + 1)
+    if len(payload) > DOCUMENT_BYTE_LIMIT:
+        raise ValueError("Binding plan exceeds 1 MiB")
+    return payload.decode("utf-8")
 
-    Raises:
-        ValueError: The translated address names another database or role.
+
+def _write(path: Path, payload: str) -> None:
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+        handle.write(payload)
+
+
+def fresh_destination_root(path: Path) -> Path:
+    """Require a new or empty destination root and create it.
+
+    The proposal mounts a different fresh volume at the same in-container path the source
+    used, so the path text is not compared with the bundle's; emptiness, the newly created
+    database and the recorded device provenance are the isolation safeguards.
     """
-    if (container_url.database, container_url.username) != (
-        database_url.database,
-        database_url.username,
-    ):
-        raise ValueError("the container database address must name the same database and role")
-    client = (
-        "docker",
-        "run",
-        "--rm",
-        "--network",
-        network,
-        "-e",
-        "PGPASSWORD",
-        "-v",
-        f"{bundle}:{DOCKER_BUNDLE_MOUNT}:ro",
-        "-v",
-        f"{list_dir}:{DOCKER_LIST_MOUNT}",
-        image,
-        "pg_restore",
-    )
-    return (
-        client,
-        container_url.set(password=database_url.password),
-        f"{DOCKER_BUNDLE_MOUNT}/{DUMP_NAME}",
-        f"{DOCKER_LIST_MOUNT}/restore.list",
-    )
-
-
-def _run(command: list[str], *, password: str, capture: bool = False) -> str:
-    completed = subprocess.run(
-        command,
-        env={**os.environ, "PGPASSWORD": password},
-        check=False,
-        capture_output=capture,
-        text=capture,
-    )
-    if completed.returncode != 0:
-        raise RetainedRestoreError(f"pg_restore exited with code {completed.returncode}")
-    return completed.stdout if capture else ""
-
-
-def _fresh_destination_root(path: Path, source_root: str) -> Path:
     root = path.absolute()
-    if str(root) == source_root:
-        raise RetainedRestoreError("destination root is the bundle's source root")
+    if root.is_symlink():
+        raise RetainedRestoreError("destination root must not be a symlink")
     if root.exists() and any(root.iterdir()):
         raise RetainedRestoreError("destination root must be a new or empty directory")
     root.mkdir(parents=True, exist_ok=True)
     return root
+
+
+def write_destination_measurement(
+    manifest: dict, *, destination_root: Path, destination_address: str, output: Path
+) -> dict:
+    """Publish the destination measurement and binding template the operator reviews."""
+    if output.exists():
+        raise ValueError("Measurement output already exists; choose a new directory")
+    measurement = measure_destination(
+        manifest, destination_root=destination_root, destination_address=destination_address
+    )
+    if measurement is None:
+        raise RetainedRestoreError("the bundle's source had no capacity row; nothing to bind")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".retained-restore-", dir=output.parent) as staging:
+        _write(
+            Path(staging) / "destination-measurement.json",
+            measurement.model_dump_json(indent=2),
+        )
+        _write(
+            Path(staging) / "binding-template.json",
+            json.dumps(binding_template(measurement), indent=2, sort_keys=True),
+        )
+        os.rename(staging, output)
+    return {
+        "schema_version": 1,
+        "measurement_digest": document_digest(measurement),
+        "destination_root": measurement.volume.root,
+        "destination_device": measurement.volume.device,
+        "available_bytes": measurement.volume.available_bytes,
+        "required_reserve_bytes": measurement.required_reserve_bytes,
+        "output": str(output),
+    }
 
 
 def restore_bundle(
@@ -104,65 +125,114 @@ def restore_bundle(
     *,
     bundle: Path,
     destination_root: Path,
+    binding: tuple[RestoreBindingPlan, str] | None,
     actor: str,
     reason: str,
     docker: tuple[str, str, str] | None,
+    window_seconds: int,
 ) -> dict:
-    """Create the guarded target, restore the reviewed TOC, copy files and bind the device."""
+    """Create the guarded target, restore the reviewed TOC, copy files and bind the device.
+
+    ``binding`` is the reviewed plan and its digest; it is required exactly when the source
+    had a capacity row. The plan is checked against the bundle, destination and device
+    before any database is created, and its headroom is measured again at the final binding.
+    One deadline covers bundle verification, the client tools, file copy and the database
+    work.
+    """
     started = datetime.now(timezone.utc)
-    manifest = read_bundle_manifest(bundle)
+    deadline = monotonic() + window_seconds
+    check = deadline_checkpoint(deadline, RetainedRestoreError, "retained_restore_deadline")
+    manifest = read_bundle_manifest(bundle, checkpoint=check)
     owner_url = make_url(config.migration_database_url)
     if owner_url.password is None:
         raise RetainedRestoreError("TEST_MIGRATION_DATABASE_URL must carry the role password")
     destination_address = database_address(owner_url)
     if destination_address == manifest["source_address"]:
         raise RetainedRestoreError("destination database is the bundle's source database")
-    root = _fresh_destination_root(destination_root, manifest["storage_root"])
+    root = fresh_destination_root(destination_root)
+    if (source_capacity(manifest) is None) != (binding is None):
+        raise RetainedRestoreError(
+            "a binding plan is required exactly when the bundle's source had a capacity row"
+        )
+    if binding is not None:
+        check_binding_plan(
+            binding[0],
+            expected_digest=binding[1],
+            manifest=manifest,
+            destination_root=root,
+            destination_address=destination_address,
+        )
     if not create_test_database(config):
         raise RetainedRestoreError(
             f"database {config.target.database} already exists; restore only into a new target"
         )
     with tempfile.TemporaryDirectory(prefix=".retained-restore-") as list_dir:
+        container_name = None
         if docker is None:
             client, restore_url = ("pg_restore",), owner_url
             dump_path, list_path = str(bundle / DUMP_NAME), str(Path(list_dir) / "restore.list")
         else:
             image, network, container_dbname = docker
-            client, restore_url, dump_path, list_path = docker_restore_client(
+            container_name = f"fermplot-retained-restore-{manifest['backup_id']}"
+            client, restore_url = docker_client(
+                "pg_restore",
                 image=image,
                 network=network,
-                bundle=bundle,
-                list_dir=Path(list_dir),
+                container_name=container_name,
+                mounts=((bundle, f"{DOCKER_BUNDLE_MOUNT}:ro"), (Path(list_dir), DOCKER_LIST_MOUNT)),
                 database_url=owner_url,
                 container_url=make_url(container_dbname),
             )
-        listing = _run(
-            list_command(dump_path, client=client), password=owner_url.password, capture=True
+            dump_path = f"{DOCKER_BUNDLE_MOUNT}/{DUMP_NAME}"
+            list_path = f"{DOCKER_LIST_MOUNT}/restore.list"
+        listing = run_bounded(
+            list_command(dump_path, client=client),
+            password=owner_url.password,
+            deadline=deadline,
+            error=RetainedRestoreError,
+            container_name=container_name,
+            capture=True,
         )
         Path(list_dir, "restore.list").write_text(derive_restore_list(listing), encoding="utf-8")
-        _run(
+        run_bounded(
             restore_command(restore_url, dump_path=dump_path, list_path=list_path, client=client),
             password=owner_url.password,
+            deadline=deadline,
+            error=RetainedRestoreError,
+            container_name=container_name,
         )
     engine = create_engine(config.migration_database_url)
     try:
         with retained_file_exclusion(root, whole_volume=True):
-            copied = restore_files(bundle, root)
+            count, total = restore_files(
+                bundle, root, expected_count=manifest["files"]["count"], checkpoint=check
+            )
+            fsync_tree(root, checkpoint=check)
+            fsync_directory(root.parent)
+            check()
             with engine.connect() as connection:
                 with Session(bind=connection, autoflush=False) as db:
                     with transaction_budget(
-                        db.connection(), timeout_ms=600_000, lock_timeout_ms=250
+                        db.connection(),
+                        timeout_ms=max(1, int((deadline - monotonic()) * 1000)),
+                        lock_timeout_ms=250,
                     ):
                         restored = verify_restored_database(db, manifest)
-                        verify_file_closure(db, root)
-                        provenance = bind_destination_capacity(
-                            db,
-                            manifest=manifest,
-                            destination_root=root,
-                            destination_address=destination_address,
-                            actor=actor,
-                            reason=reason,
-                        )
+                        verify_file_closure(db, root, checkpoint=check)
+                        provenance = None
+                        if binding is not None:
+                            plan, expected_digest = binding
+                            provenance = bind_destination_capacity(
+                                db,
+                                plan=plan,
+                                expected_digest=expected_digest,
+                                manifest=manifest,
+                                destination_root=root,
+                                destination_address=destination_address,
+                                actor=actor,
+                                reason=reason,
+                            )
+                        check()
                         db.commit()
     finally:
         engine.dispose()
@@ -170,13 +240,17 @@ def restore_bundle(
         "schema_version": 1,
         "started_at": started.isoformat(),
         "completed_at": datetime.now(timezone.utc).isoformat(),
+        "window_seconds": window_seconds,
         "bundle_digest": manifest["bundle_digest"],
         "backup_id": manifest["backup_id"],
         "source_address": manifest["source_address"],
         "destination_address": destination_address,
         "destination_root": str(root),
-        "restored": {key: restored[key] for key in ("schema_revision", "counts", "reservations")},
-        "files": {"count": len(copied), "bytes": sum(item.bytes for item in copied)},
+        "same_mount_path": str(root) == manifest["storage_root"],
+        "restored": {
+            key: restored[key] for key in ("schema_revision", "counts", "reservations")
+        },
+        "files": {"count": count, "bytes": total},
         "capacity_binding": provenance,
     }
 
@@ -186,13 +260,47 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--destination-root", type=Path, required=True)
-    parser.add_argument("--actor", required=True)
-    parser.add_argument("--reason", required=True)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--measure-destination",
+        action="store_true",
+        help="Only measure the empty destination and write a binding template",
+    )
+    mode.add_argument("--binding", type=Path, help="The reviewed destination binding plan")
+    parser.add_argument("--output", type=Path, help="New directory for the destination measurement")
+    parser.add_argument("--expected-digest")
+    parser.add_argument("--actor")
+    parser.add_argument("--reason")
+    parser.add_argument("--window-seconds", type=int)
     parser.add_argument("--report", type=Path, help="New file receiving the restore report")
     parser.add_argument("--docker-image")
     parser.add_argument("--docker-network")
     parser.add_argument("--docker-dbname")
     args = parser.parse_args()
+    config = validate_test_database_environment()
+    destination_address = database_address(make_url(config.migration_database_url))
+    bundle = args.bundle.absolute()
+    if args.measure_destination:
+        if args.output is None:
+            parser.error("--measure-destination requires --output with a new directory")
+        if any((args.binding, args.expected_digest, args.actor, args.reason, args.window_seconds)):
+            parser.error("Restore options cannot be used with --measure-destination")
+        manifest = read_bundle_manifest(bundle)
+        root = fresh_destination_root(args.destination_root)
+        report = write_destination_measurement(
+            manifest,
+            destination_root=root,
+            destination_address=destination_address,
+            output=args.output.absolute(),
+        )
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0
+    if not all((args.actor, args.reason, args.window_seconds)):
+        parser.error("Restore requires --actor, --reason and --window-seconds")
+    if not 0 < args.window_seconds <= MAX_WINDOW_SECONDS:
+        parser.error(f"--window-seconds must be in 1..{MAX_WINDOW_SECONDS}")
+    if (args.binding is None) != (args.expected_digest is None):
+        parser.error("--binding and --expected-digest go together")
     docker_options = (args.docker_image, args.docker_network, args.docker_dbname)
     if any(docker_options) and not all(docker_options):
         parser.error("--docker-image, --docker-network and --docker-dbname go together")
@@ -200,21 +308,23 @@ def main() -> int:
         parser.error("--actor and --reason must not be blank")
     if args.report is not None and args.report.exists():
         parser.error("--report must name a new file")
-    config = validate_test_database_environment()
+    binding = None
+    if args.binding is not None:
+        plan = RestoreBindingPlan.model_validate_json(_read(args.binding))
+        binding = (plan, args.expected_digest)
     report = restore_bundle(
         config,
-        bundle=args.bundle.absolute(),
+        bundle=bundle,
         destination_root=args.destination_root,
+        binding=binding,
         actor=args.actor,
         reason=args.reason,
         docker=docker_options if args.docker_image else None,
+        window_seconds=args.window_seconds,
     )
     payload = json.dumps(report, indent=2, sort_keys=True)
     if args.report is not None:
-        with os.fdopen(
-            os.open(args.report, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
-        ) as handle:
-            handle.write(payload)
+        _write(args.report, payload)
     print(payload)
     return 0
 

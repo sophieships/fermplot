@@ -2,8 +2,8 @@
 
 The measurement reports arithmetic over what the host and database actually hold; it
 invents no policy. Apply re-reads the same state under row locks, refuses when it differs
-from what the operator reviewed, never releases or relabels a reservation, and stages the
-strict audit last (docs/ops/retained-storage.md).
+from what the operator reviewed or from the ledger it must describe, never releases or
+relabels a reservation, and stages the strict audit last (docs/ops/retained-storage.md).
 """
 
 from __future__ import annotations
@@ -51,11 +51,20 @@ from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_readiness import readiness_digest
 
 CHUNK_TREE = ".scientific-inputs"
+MAX_OTHER_BUDGETS = 1000
+MAX_CHUNK_TREE_FILES = 200_000
+MEMBERSHIP_BATCH = 500
 
 
 def document_digest(document) -> str:
     """Content identity of one measurement, plan or result document."""
     return readiness_digest(document.model_dump(mode="json"))
+
+
+def checkpoint(deadline: float, code: str) -> None:
+    """Refuse to continue past the operation's one wall-clock deadline."""
+    if monotonic() > deadline:
+        raise RetainedStorageError(code)
 
 
 def measure_volume(storage_root: Path) -> VolumeMeasurement:
@@ -105,23 +114,30 @@ def _reservation_totals(db: Session, workspace_id: UUID | None) -> ReservationTo
     scope = [] if workspace_id is None else [reservation.workspace_id == workspace_id]
     remaining = func.coalesce(func.sum(reservation.remaining_bytes), 0)
     active = reservation.state == "active"
+    scalar = reservation.purpose == "scalar"
     row = db.execute(
         select(
+            func.count(),
+            remaining,
+            remaining.filter(scalar),
             func.count().filter(active),
             remaining.filter(active),
             remaining.filter(active, reservation.purpose == "upload"),
-            remaining.filter(active, reservation.purpose == "scalar"),
+            remaining.filter(active, scalar),
             func.count().filter(reservation.state == "published"),
             func.count().filter(reservation.state == "abandoned"),
         ).where(*scope)
     ).one()
     return ReservationTotals(
-        active_count=row[0],
-        active_remaining_bytes=int(row[1]),
-        upload_active_remaining_bytes=int(row[2]),
-        scalar_active_remaining_bytes=int(row[3]),
-        published_count=row[4],
-        abandoned_count=row[5],
+        reservation_count=row[0],
+        remaining_bytes=int(row[1]),
+        scalar_remaining_bytes=int(row[2]),
+        active_count=row[3],
+        active_remaining_bytes=int(row[4]),
+        upload_active_remaining_bytes=int(row[5]),
+        scalar_active_remaining_bytes=int(row[6]),
+        published_count=row[7],
+        abandoned_count=row[8],
     )
 
 
@@ -133,7 +149,7 @@ def _count_and_sum(db: Session, model, column, workspace_id: UUID | None) -> tup
     return row[0], int(row[1])
 
 
-def _count(db: Session, model, workspace_id: UUID | None) -> int:
+def _count(db: Session, model, workspace_id: UUID | None = None) -> int:
     scope = [] if workspace_id is None else [model.workspace_id == workspace_id]
     return db.execute(select(func.count()).select_from(model).where(*scope)).scalar_one()
 
@@ -169,24 +185,71 @@ def _database_identity(db: Session) -> DatabaseIdentity:
     )
 
 
-def unledgered_chunk_bytes(db: Session, storage_root: Path) -> int:
-    """Bytes under the chunk tree that no blob row claims: pending or orphaned, never garbage."""
-    ledgered = set(db.execute(select(ScientificBlob.storage_key)).scalars())
+def _ledgered_keys(db: Session, workspace_id: UUID, keys: list[str]) -> set[str]:
+    return set(
+        db.execute(
+            select(ScientificBlob.storage_key).where(
+                ScientificBlob.workspace_id == workspace_id, ScientificBlob.storage_key.in_(keys)
+            )
+        ).scalars()
+    )
+
+
+def unledgered_chunk_bytes(db: Session, storage_root: Path, *, deadline: float) -> int:
+    """Bytes under the chunk tree that no blob row claims: pending or orphaned, never garbage.
+
+    The tree is walked in bounded batches against the ledger; more files than
+    ``MAX_CHUNK_TREE_FILES`` or a passed deadline refuses the measurement rather than
+    reporting a partial number.
+    """
     tree = storage_root / CHUNK_TREE
     total = 0
-    for directory, _, names in os.walk(tree):
-        for name in names:
-            path = Path(directory) / name
-            if path.is_symlink() or not path.is_file():
-                continue
-            if str(path.relative_to(storage_root)) not in ledgered:
-                total += path.stat().st_size
+    seen = 0
+    for workspace_dir in sorted(tree.iterdir()) if tree.is_dir() else []:
+        if workspace_dir.is_symlink() or not workspace_dir.is_dir():
+            continue
+        try:
+            workspace_id = UUID(workspace_dir.name)
+        except ValueError:
+            raise RetainedStorageError("retained_chunk_tree_malformed") from None
+        batch: list[tuple[str, int]] = []
+        for directory, _, names in os.walk(workspace_dir):
+            checkpoint(deadline, "retained_measurement_deadline")
+            for name in names:
+                path = Path(directory) / name
+                if path.is_symlink() or not path.is_file():
+                    continue
+                seen += 1
+                if seen > MAX_CHUNK_TREE_FILES:
+                    raise RetainedStorageError("retained_chunk_tree_too_large")
+                batch.append((str(path.relative_to(storage_root)), path.stat().st_size))
+                if len(batch) == MEMBERSHIP_BATCH:
+                    total += _unledgered_batch(db, workspace_id, batch)
+                    batch = []
+        total += _unledgered_batch(db, workspace_id, batch)
     return total
 
 
-def measure(db: Session, *, workspace_id: UUID, storage_root: Path) -> RetainedStorageMeasurement:
-    """Observe volume, database and accounting state without writing anything."""
+def _unledgered_batch(db: Session, workspace_id: UUID, batch: list[tuple[str, int]]) -> int:
+    if not batch:
+        return 0
+    ledgered = _ledgered_keys(db, workspace_id, [key for key, _ in batch])
+    return sum(size for key, size in batch if key not in ledgered)
+
+
+def measure(
+    db: Session, *, workspace_id: UUID, storage_root: Path, deadline: float
+) -> RetainedStorageMeasurement:
+    """Observe volume, database and accounting state without writing anything.
+
+    Raises:
+        RetainedStorageError: More than ``MAX_OTHER_BUDGETS`` other workspaces are
+            configured, the chunk tree exceeds its bound, or the deadline passed.
+    """
     volume = measure_volume(storage_root)
+    budget_count = _count(db, ScientificStorageBudget)
+    if budget_count > MAX_OTHER_BUDGETS + 1:
+        raise RetainedStorageError("retained_budget_count_too_large")
     other_budgets = tuple(
         OtherBudget(
             workspace_id=row.workspace_id,
@@ -200,20 +263,23 @@ def measure(db: Session, *, workspace_id: UUID, storage_root: Path) -> RetainedS
             .order_by(ScientificStorageBudget.workspace_id)
         ).scalars()
     )
-    return RetainedStorageMeasurement(
+    measurement = RetainedStorageMeasurement(
         schema_version=1,
         workspace_id=workspace_id,
         volume=volume,
         database=_database_identity(db),
         capacity=_capacity_record(db.get(RetainedStorageCapacity, 1)),
         budget=_budget_record(db.get(ScientificStorageBudget, workspace_id)),
+        budget_count=budget_count,
         volume_reservations=_reservation_totals(db, None),
         workspace_reservations=_reservation_totals(db, workspace_id),
         volume_ledger=_ledger_totals(db, None),
         workspace_ledger=_ledger_totals(db, workspace_id),
         other_budgets=other_budgets,
-        unledgered_chunk_bytes=unledgered_chunk_bytes(db, storage_root),
+        unledgered_chunk_bytes=unledgered_chunk_bytes(db, storage_root, deadline=deadline),
     )
+    checkpoint(deadline, "retained_measurement_deadline")
+    return measurement
 
 
 def plan_template(measurement: RetainedStorageMeasurement) -> dict:
@@ -231,10 +297,10 @@ def plan_template(measurement: RetainedStorageMeasurement) -> dict:
         "expected_budget": (
             measurement.budget.model_dump(mode="json") if measurement.budget else None
         ),
-        "expected_volume_remaining_bytes": measurement.volume_reservations.active_remaining_bytes,
+        "expected_volume_remaining_bytes": measurement.volume_reservations.remaining_bytes,
         "expected_workspace_blob_bytes": measurement.workspace_ledger.blob_bytes,
         "expected_workspace_scalar_remaining_bytes": (
-            measurement.workspace_reservations.scalar_active_remaining_bytes
+            measurement.workspace_reservations.scalar_remaining_bytes
         ),
         "minimum_free_bytes": None,
         "retained_limit_bytes": None,
@@ -286,13 +352,20 @@ def evaluate_plan(
 
 @dataclass(frozen=True)
 class AccountingState:
-    """The locked accounting rows and ledger sums an apply compares against its plan."""
+    """The locked accounting rows and ledger sums an apply compares against its plan.
+
+    Remaining sums cover every reservation state, as the frozen triggers count them.
+    ``retained_evidence`` says whether any reservation, blob, manifest or budget exists
+    anywhere; ``workspace_evidence`` the same for the selected workspace.
+    """
 
     capacity: CapacityRecord | None
     budget: BudgetRecord | None
     volume_remaining_bytes: int
     workspace_blob_bytes: int
     workspace_scalar_remaining_bytes: int
+    retained_evidence: bool
+    workspace_evidence: bool
 
 
 Decision = Literal["apply", "already_applied"]
@@ -302,13 +375,38 @@ def decide(plan: RetainedStoragePlan, state: AccountingState, *, device: int) ->
     """Whether the live state is the reviewed before-state, the applied after-state, or neither.
 
     Raises:
-        ValueError: The device or accounting differs from what the plan reviewed.
+        ValueError: The root is on another device than the plan or than an existing
+            capacity row; a missing row would be created over existing retained evidence;
+            persisted counters disagree with the ledger; or the accounting differs from
+            what the plan reviewed.
     """
     if device != plan.device:
         raise ValueError(
             f"root is on device {device}, not the reviewed {plan.device}; a moved volume is "
             "bound only through the fresh-target restore path"
         )
+    if state.capacity is not None and state.capacity.volume_device != device:
+        raise ValueError(
+            f"capacity is bound to device {state.capacity.volume_device}, not the root's "
+            f"{device}; a moved volume is bound only through the fresh-target restore path"
+        )
+    if state.capacity is None and state.retained_evidence:
+        raise ValueError(
+            "retained evidence exists without a capacity row; ordinary first configuration "
+            "cannot adopt it, only the fresh-target restore path may bind this volume"
+        )
+    if state.budget is None and state.workspace_evidence:
+        raise ValueError(
+            "the workspace holds retained evidence without a budget row; refusing to "
+            "initialise an allowance over it"
+        )
+    if state.capacity is not None and state.capacity.reserved_bytes != state.volume_remaining_bytes:
+        raise ValueError("capacity reserved_bytes differs from the reservations' remaining sum")
+    if state.budget is not None and (state.budget.accounted_bytes, state.budget.reserved_bytes) != (
+        state.workspace_blob_bytes,
+        state.workspace_scalar_remaining_bytes,
+    ):
+        raise ValueError("budget counters differ from the workspace's blob and scalar sums")
     sums = (
         state.volume_remaining_bytes,
         state.workspace_blob_bytes,
@@ -349,14 +447,27 @@ def _locked_state(db: Session, workspace_id: UUID) -> AccountingState:
         .where(ScientificStorageBudget.workspace_id == workspace_id)
         .with_for_update()
     ).scalar_one_or_none()
+    volume = _reservation_totals(db, None)
+    workspace = _reservation_totals(db, workspace_id)
+    volume_ledger = _ledger_totals(db, None)
+    workspace_ledger = _ledger_totals(db, workspace_id)
     return AccountingState(
         capacity=_capacity_record(capacity),
         budget=_budget_record(budget),
-        volume_remaining_bytes=_reservation_totals(db, None).active_remaining_bytes,
-        workspace_blob_bytes=_ledger_totals(db, workspace_id).blob_bytes,
-        workspace_scalar_remaining_bytes=_reservation_totals(
-            db, workspace_id
-        ).scalar_active_remaining_bytes,
+        volume_remaining_bytes=volume.remaining_bytes,
+        workspace_blob_bytes=workspace_ledger.blob_bytes,
+        workspace_scalar_remaining_bytes=workspace.scalar_remaining_bytes,
+        retained_evidence=bool(
+            volume.reservation_count
+            or volume_ledger.blob_count
+            or volume_ledger.manifest_count
+            or _count(db, ScientificStorageBudget)
+        ),
+        workspace_evidence=bool(
+            workspace.reservation_count
+            or workspace_ledger.blob_count
+            or workspace_ledger.manifest_count
+        ),
     )
 
 

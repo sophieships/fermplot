@@ -5,6 +5,7 @@ import os
 import stat
 import sys
 from datetime import datetime, timezone
+from time import monotonic
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
@@ -36,10 +37,14 @@ from app.services.retained_storage_operations import (
 
 WORKSPACE = UUID("00000000-0000-4000-8000-00000000000a")
 DIGEST = "a" * 64
+FAR = monotonic() + 3600
 
 
 def _totals(**overrides):
     values = dict(
+        reservation_count=0,
+        remaining_bytes=0,
+        scalar_remaining_bytes=0,
         active_count=0,
         active_remaining_bytes=0,
         upload_active_remaining_bytes=0,
@@ -87,7 +92,8 @@ def _measurement(tmp_path, *, capacity=None, budget=None, available=1_000_000, r
         ),
         capacity=capacity,
         budget=budget,
-        volume_reservations=_totals(active_remaining_bytes=reserve),
+        budget_count=0 if budget is None else 1,
+        volume_reservations=_totals(reservation_count=1 if reserve else 0, remaining_bytes=reserve),
         workspace_reservations=_totals(),
         volume_ledger=_ledger(),
         workspace_ledger=_ledger(),
@@ -96,8 +102,8 @@ def _measurement(tmp_path, *, capacity=None, budget=None, available=1_000_000, r
     )
 
 
-def _plan(tmp_path, *, floor=100_000, limit=200_000, **overrides):
-    template = plan_template(_measurement(tmp_path))
+def _plan(tmp_path, *, floor=100_000, limit=200_000, measurement=None, **overrides):
+    template = plan_template(measurement or _measurement(tmp_path))
     template.update(
         minimum_free_bytes=floor,
         retained_limit_bytes=limit,
@@ -105,6 +111,20 @@ def _plan(tmp_path, *, floor=100_000, limit=200_000, **overrides):
     )
     template.update(overrides)
     return RetainedStoragePlan.model_validate_json(json.dumps(template))
+
+
+def _state(**overrides):
+    values = dict(
+        capacity=None,
+        budget=None,
+        volume_remaining_bytes=0,
+        workspace_blob_bytes=0,
+        workspace_scalar_remaining_bytes=0,
+        retained_evidence=False,
+        workspace_evidence=False,
+    )
+    values.update(overrides)
+    return AccountingState(**values)
 
 
 def test_plan_template_becomes_a_plan_only_when_the_operator_fills_every_choice(tmp_path):
@@ -186,18 +206,6 @@ def test_headroom_refusals_name_the_measured_limit(tmp_path, kwargs, message):
         evaluate_plan(_plan(tmp_path, floor=100_000, limit=200_000), **arguments)
 
 
-def _state(**overrides):
-    values = dict(
-        capacity=None,
-        budget=None,
-        volume_remaining_bytes=0,
-        workspace_blob_bytes=0,
-        workspace_scalar_remaining_bytes=0,
-    )
-    values.update(overrides)
-    return AccountingState(**values)
-
-
 def test_decide_distinguishes_reviewed_applied_and_foreign_states(tmp_path):
     plan = _plan(tmp_path)
     device = tmp_path.stat().st_dev
@@ -216,6 +224,7 @@ def test_decide_distinguishes_reviewed_applied_and_foreign_states(tmp_path):
             reserved_bytes=0,
             measurement_digest=plan.measurement_digest,
         ),
+        retained_evidence=True,
     )
     assert decide(plan, applied, device=device) == "already_applied"
     with pytest.raises(ValueError, match="fresh-target restore"):
@@ -225,9 +234,79 @@ def test_decide_distinguishes_reviewed_applied_and_foreign_states(tmp_path):
     other_floor = _state(
         capacity=applied.capacity.model_copy(update={"minimum_free_bytes": 1}),
         budget=applied.budget,
+        retained_evidence=True,
     )
     with pytest.raises(ValueError, match="differ from both"):
         decide(plan, other_floor, device=device)
+
+
+def test_existing_capacity_bound_to_another_device_refuses_even_from_its_own_template(tmp_path):
+    device = tmp_path.stat().st_dev
+    bound_elsewhere = CapacityRecord(
+        volume_device=device + 1, minimum_free_bytes=1, reserved_bytes=0, measurement_digest=DIGEST
+    )
+    plan = _plan(tmp_path, measurement=_measurement(tmp_path, capacity=bound_elsewhere))
+    state = _state(capacity=bound_elsewhere, retained_evidence=True)
+    assert (plan.device, plan.expected_capacity) == (device, bound_elsewhere)
+
+    with pytest.raises(ValueError, match="bound to device"):
+        decide(plan, state, device=device)
+
+
+@pytest.mark.parametrize(
+    ("state", "message"),
+    [
+        pytest.param(
+            _state(retained_evidence=True), "without a capacity row", id="volume-evidence"
+        ),
+        pytest.param(
+            _state(
+                capacity=CapacityRecord(
+                    volume_device=0,
+                    minimum_free_bytes=1,
+                    reserved_bytes=0,
+                    measurement_digest=DIGEST,
+                ),
+                retained_evidence=True,
+                workspace_evidence=True,
+            ),
+            "without a budget row",
+            id="workspace-evidence",
+        ),
+    ],
+)
+def test_ordinary_first_configuration_refuses_to_adopt_existing_evidence(tmp_path, state, message):
+    device = tmp_path.stat().st_dev
+    if state.capacity is not None:
+        state = _state(
+            capacity=state.capacity.model_copy(update={"volume_device": device}),
+            retained_evidence=True,
+            workspace_evidence=True,
+        )
+        plan = _plan(tmp_path, measurement=_measurement(tmp_path, capacity=state.capacity))
+    else:
+        plan = _plan(tmp_path)
+
+    with pytest.raises(ValueError, match=message):
+        decide(plan, state, device=device)
+
+
+def test_persisted_counters_must_equal_the_all_state_ledger_sums(tmp_path):
+    device = tmp_path.stat().st_dev
+    capacity = CapacityRecord(
+        volume_device=device, minimum_free_bytes=1, reserved_bytes=0, measurement_digest=DIGEST
+    )
+    plan = _plan(
+        tmp_path,
+        measurement=_measurement(tmp_path, capacity=capacity, reserve=700),
+    )
+
+    with pytest.raises(ValueError, match="reserved_bytes differs"):
+        decide(
+            plan,
+            _state(capacity=capacity, volume_remaining_bytes=700, retained_evidence=True),
+            device=device,
+        )
 
 
 def test_measure_volume_reports_the_canonical_root_and_its_device(tmp_path):
@@ -244,7 +323,7 @@ def test_measure_volume_reports_the_canonical_root_and_its_device(tmp_path):
         measure_volume(tmp_path / "link")
 
 
-def test_unledgered_chunk_bytes_counts_only_files_no_blob_claims(tmp_path):
+def _chunk_tree(tmp_path):
     tree = tmp_path / ".scientific-inputs" / str(WORKSPACE) / "ab"
     tree.mkdir(parents=True)
     (tree / ("ab" + "c" * 62)).write_bytes(b"ledgered")
@@ -254,17 +333,45 @@ def test_unledgered_chunk_bytes_counts_only_files_no_blob_claims(tmp_path):
     db.execute.return_value.scalars.return_value = [
         f".scientific-inputs/{WORKSPACE}/ab/ab{'c' * 62}"
     ]
+    return db
 
-    assert unledgered_chunk_bytes(db, tmp_path) == len(b"pending bytes")
+
+def test_unledgered_chunk_bytes_counts_only_files_no_blob_claims_in_bounded_batches(tmp_path):
+    db = _chunk_tree(tmp_path)
+
+    assert unledgered_chunk_bytes(db, tmp_path, deadline=FAR) == len(b"pending bytes")
+    statement = db.execute.call_args.args[0]
+    assert "IN (" in str(statement.compile(compile_kwargs={"literal_binds": True}))
+
+
+def test_chunk_tree_walk_refuses_a_passed_deadline_and_an_oversized_tree(tmp_path, monkeypatch):
+    db = _chunk_tree(tmp_path)
+
+    with pytest.raises(RetainedStorageError, match="measurement_deadline"):
+        unledgered_chunk_bytes(db, tmp_path, deadline=monotonic() - 1)
+    monkeypatch.setattr(operations, "MAX_CHUNK_TREE_FILES", 1)
+    with pytest.raises(RetainedStorageError, match="too_large"):
+        unledgered_chunk_bytes(db, tmp_path, deadline=FAR)
+
+
+def test_measurement_refuses_more_configured_budgets_than_it_can_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(operations, "MAX_OTHER_BUDGETS", 1)
+    db = MagicMock()
+    db.execute.return_value.scalar_one.return_value = 3
+
+    with pytest.raises(RetainedStorageError, match="budget_count_too_large"):
+        operations.measure(db, workspace_id=WORKSPACE, storage_root=tmp_path, deadline=FAR)
 
 
 def test_measurement_directory_is_private_and_never_overwritten(tmp_path, monkeypatch):
     measurement = _measurement(tmp_path)
-    monkeypatch.setattr(cli, "measure", lambda db, *, workspace_id, storage_root: measurement)
+    monkeypatch.setattr(
+        cli, "measure", lambda db, *, workspace_id, storage_root, deadline: measurement
+    )
     output = tmp_path / "evidence" / "measurement-1"
 
     report = cli.write_measurement(
-        MagicMock(), workspace_id=WORKSPACE, storage_root=tmp_path, output=output
+        MagicMock(), workspace_id=WORKSPACE, storage_root=tmp_path, output=output, deadline=FAR
     )
 
     assert report["measurement_digest"] == document_digest(measurement)
@@ -274,8 +381,17 @@ def test_measurement_directory_is_private_and_never_overwritten(tmp_path, monkey
     assert template["expected_capacity"] is None
     with pytest.raises(ValueError, match="already exists"):
         cli.write_measurement(
-            MagicMock(), workspace_id=WORKSPACE, storage_root=tmp_path, output=output
+            MagicMock(), workspace_id=WORKSPACE, storage_root=tmp_path, output=output, deadline=FAR
         )
+    with pytest.raises(RetainedStorageError, match="measurement_deadline"):
+        cli.write_measurement(
+            MagicMock(),
+            workspace_id=WORKSPACE,
+            storage_root=tmp_path,
+            output=tmp_path / "evidence" / "late",
+            deadline=monotonic() - 1,
+        )
+    assert not (tmp_path / "evidence" / "late").exists()
 
 
 @pytest.mark.parametrize(
