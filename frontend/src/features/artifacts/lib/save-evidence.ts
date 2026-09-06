@@ -34,8 +34,16 @@ export interface CompareSelection {
  */
 export function compareEvidenceDraft(selection: CompareSelection): EvidenceHandoff {
   const { comparison } = selection;
-  const metricIds = [...new Set(comparison.series.map((series) => series.descriptor.metric_id))];
-  const acquisitionIds = [...new Set(comparison.series.map((series) => series.acquisition_id))];
+  // A metric Compare resolved but got no points for is still part of the selection; taking
+  // identities from `series` alone would drop it from the saved definition without a word.
+  const resolved = [
+    ...comparison.series.map((series) => series.descriptor),
+    ...comparison.missing_series
+      .map((missing) => missing.descriptor)
+      .filter((descriptor) => descriptor !== null),
+  ];
+  const metricIds = [...new Set(resolved.map((descriptor) => descriptor.metric_id))];
+  const acquisitionIds = [...new Set(resolved.map((descriptor) => descriptor.acquisition.id))];
   const quality = selection.showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER;
 
   const refusals: string[] = [];

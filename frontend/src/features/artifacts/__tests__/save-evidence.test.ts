@@ -119,6 +119,41 @@ describe('save evidence from Compare', () => {
     expect(refusals[0]).toContain('no resolved metric identity');
   });
 
+  it('keeps a resolved metric that returned no series in this comparison', () => {
+    const source = payload.series[0].descriptor;
+    const descriptor = {
+      ...source,
+      metric_id: 'd0a6a4d1-5f4d-4a0e-9b62-1f5b02e02f21',
+      acquisition: { ...source.acquisition, id: 'e2c9f0b6-2f2a-4c31-9a44-8f2b9a1c77d3' },
+    };
+    const { draft, refusals } = compareEvidenceDraft({
+      runIds: payload.series.map((series) => series.run_id),
+      comparison: comparison({
+        missing_series: [
+          {
+            run_id: payload.series[0].run_id,
+            variable_name: 'ph',
+            descriptor,
+            reason: 'no_numeric_measurements',
+          },
+        ],
+      } as Partial<RunComparisonResponse>),
+      request: { alignment: 'relative' },
+      showInvalidated: false,
+      units: 'strict',
+      eventBands: [],
+      title: 'Compare',
+    });
+    expect(refusals).toEqual([]);
+    const built = buildArtifactSpec(draft);
+    if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
+    expect(built.spec.query.metric_ids).toEqual([
+      payload.series[0].descriptor.metric_id,
+      descriptor.metric_id,
+    ]);
+    expect(built.spec.query.acquisition_ids).toContain(descriptor.acquisition.id);
+  });
+
   it('carries the point budget and the event overlay the chart is drawn with', () => {
     const { draft, refusals } = compareEvidenceDraft({
       runIds: payload.series.map((series) => series.run_id),
