@@ -25,6 +25,7 @@ from app.schemas.series import (
     SeriesDescriptor,
     SeriesFrame,
     SeriesRepresentation,
+    SeriesView,
 )
 
 QueryKind = Literal["series", "responses", "table"]
@@ -280,6 +281,15 @@ class QueryRevision(_Closed):
     data_revision: str
 
 
+class QueryRunContext(_Closed):
+    """One consumed run and the exact coordinate view its series were read in."""
+
+    run_id: UUID
+    origin_ts_utc: datetime | None
+    origin_kind: str | None
+    view: SeriesView
+
+
 class SeriesQueryResult(_Closed):
     """Closed detached series payload with the exact inputs it consumed."""
 
@@ -291,6 +301,7 @@ class SeriesQueryResult(_Closed):
     catalog_fingerprint: str = Field(pattern="^[0-9a-f]{64}$")
     catalogue_epoch: str
     input_revisions: list[QueryRevision]
+    runs: list[QueryRunContext]
     reduction_algorithm: Literal["minmax"]
     reduction_version: int
     point_budget: int

@@ -410,8 +410,8 @@ The body is discriminated by `kind`.
 (catalogue UUIDs, at most 8), optional `acquisition_ids`, `alignment`, `event_anchor`,
 `phase_filter`, `start_hours`/`end_hours`, `quality`, `point_budget` (4–2,000, default
 1,000) and `include_events`/`include_phases`. It returns full series descriptors, the
-ordered consumed revisions, catalogue fingerprint and epoch, sparse equal-length
-times/timestamps/values/qualities/gap markers, per-series original, retained and excluded
+ordered consumed revisions, the per-run coordinate view, the catalogue fingerprint and
+epoch, sparse equal-length times/timestamps/values/qualities/gap markers, per-series original, retained and excluded
 counts, missing-series reasons, selection diagnostics and the reduction algorithm and
 version actually used. All discovered acquisitions count against the 48-series ceiling,
 including ones a quality filter or an eligibility reason excluded.

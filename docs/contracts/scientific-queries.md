@@ -86,3 +86,6 @@ The interactive preparation admission counters of `app/services/scientific_admis
 (60/user/min, 300/workspace/min, 2 active/user, 8 active/workspace) are **not** wired to
 these routes: they require a writable session and these are read-only. Both routes carry
 the shared `RATE_LIMIT_DATA` limiter. Wiring shared admission remains open work.
+
+The 64 KiB request ceiling reads the declared `Content-Length`; a request that declares no
+length is bounded by the server's own body limits instead.

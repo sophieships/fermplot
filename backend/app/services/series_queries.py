@@ -103,10 +103,9 @@ class SeriesScope:
 
 @dataclass(frozen=True)
 class PreparedRunContext:
-    """One consumed run, its revision and the exact coordinate view of its series."""
+    """One consumed run and the exact coordinate view its series were read in."""
 
     run_id: str
-    data_revision: int
     origin_ts_utc: datetime | None
     origin_kind: str | None
     view: SeriesView
@@ -117,7 +116,6 @@ class PreparedSeries:
     """Sparse ordered observations of one native series with equal-length coordinates."""
 
     descriptor: SeriesDescriptor
-    key: tuple
     run_id: str
     variable_name: str
     variable_display_name: str
@@ -316,7 +314,7 @@ def read_cohort_phases(db: Session, run_ids: Sequence[str]) -> dict[str, list[Pr
     return result
 
 
-def quality_exclusion_payload(
+def _quality_exclusion_payload(
     exclusion: dict, catalog_fingerprint: str, view: SeriesView
 ) -> dict:
     """Attach the consumed snapshot identity to one quality-excluded native series."""
@@ -721,7 +719,6 @@ def prepare_series(
         series.append(
             PreparedSeries(
                 descriptor=first_row.descriptor(scope.catalog_fingerprint, views[run_id]),
-                key=key,
                 run_id=run_id,
                 variable_name=variable_name,
                 variable_display_name=first_row.variable_display_name or variable_name,
@@ -815,7 +812,6 @@ def prepare_series(
         runs=tuple(
             PreparedRunContext(
                 run_id=run_id,
-                data_revision=runs_by_id[run_id].data_revision,
                 origin_ts_utc=runs_by_id[run_id].origin_ts_utc,
                 origin_kind=runs_by_id[run_id].origin_kind,
                 view=views[run_id],
@@ -841,7 +837,7 @@ def prepare_series(
         ),
         diagnostics=tuple(diagnostics),
         quality_exclusions=tuple(
-            quality_exclusion_payload(
+            _quality_exclusion_payload(
                 item, scope.catalog_fingerprint, views[str(item["run_id"])]
             )
             for item in result.quality_exclusions

@@ -39,6 +39,7 @@ from app.schemas.scientific_queries import (
     QueryDiagnostic,
     QueryMissingSeries,
     QueryRevision,
+    QueryRunContext,
     RecomputeCommand,
     ResponsesQuery,
     ResponsesQueryResult,
@@ -50,6 +51,7 @@ from app.schemas.scientific_queries import (
     TableQueryResult,
 )
 from app.schemas.series import SERIES_REPRESENTATION
+from app.services.experiments import visible_experiment
 from app.services.prepared_study import read_study_matrix
 from app.services.retained_measurements import (
     DiscoveredSeriesCounts,
@@ -339,6 +341,16 @@ def _prepared_selection(query: PreparedQuery) -> PreparedSelection:
     )
 
 
+def _assert_visible_experiment(db: Session, actor: Principal, experiment_id: UUID) -> None:
+    """Resolve study visibility before any count, hint or refusal diagnostic."""
+    try:
+        visible_experiment(db, active_workspace(actor).id, experiment_id)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise _not_found() from exc
+        raise
+
+
 def _read_prepared(db: Session, actor: Principal, query: PreparedQuery) -> PreparedStudy:
     try:
         return read_study_matrix(
@@ -378,6 +390,11 @@ def estimate_prepared(
 ) -> QueryEstimateResponse:
     """Report complete selected-cohort counts before any page is projected."""
     refusals = _shape_refusals(query)
+    _assert_visible_experiment(db, actor, query.experiment_id)
+    if refusals:
+        return QueryEstimateResponse(
+            kind=query.kind, admissible=False, limits=prepared_limits(), refusals=refusals
+        )
     prepared = _read_prepared(db, actor, query)
     refusals.extend(_cohort_refusals(prepared))
     return QueryEstimateResponse(
@@ -468,6 +485,15 @@ def run_series_query(db: Session, actor: Principal, query: SeriesQuery) -> Serie
             QueryRevision(run_id=item.run_id, data_revision=str(item.data_revision))
             for item in prepared.input_revisions
         ],
+        runs=[
+            QueryRunContext(
+                run_id=UUID(item.run_id),
+                origin_ts_utc=item.origin_ts_utc,
+                origin_kind=item.origin_kind,
+                view=item.view,
+            )
+            for item in prepared.runs
+        ],
         reduction_algorithm=prepared.reduction_algorithm,
         reduction_version=prepared.reduction_version,
         point_budget=selection.point_budget,
@@ -527,7 +553,9 @@ def run_responses_query(
     db: Session, actor: Principal, query: ResponsesQuery
 ) -> ResponsesQueryResult:
     """Read retained scalar cells only; a miss reports its state and its recompute command."""
-    _refuse(_shape_refusals(query))
+    refusals = _shape_refusals(query)
+    _assert_visible_experiment(db, actor, query.experiment_id)
+    _refuse(refusals)
     prepared = _read_prepared(db, actor, query)
     _refuse(_cohort_refusals(prepared))
     result = ResponsesQueryResult(
@@ -566,7 +594,9 @@ def run_responses_query(
 
 def run_table_query(db: Session, actor: Principal, query: TableQuery) -> TableQueryResult:
     """Read one approved matrix page with its planned context columns."""
-    _refuse(_shape_refusals(query))
+    refusals = _shape_refusals(query)
+    _assert_visible_experiment(db, actor, query.experiment_id)
+    _refuse(refusals)
     prepared = _read_prepared(db, actor, query)
     _refuse(_cohort_refusals(prepared))
     result = TableQueryResult(

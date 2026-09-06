@@ -202,6 +202,10 @@ def test_series_query_and_legacy_comparison_agree_on_one_fixture(queries):
 
     assert typed_body["catalog_fingerprint"] == legacy_body["catalog_fingerprint"]
     assert typed_body["input_revisions"] == legacy_body["input_revisions"]
+    assert [item["run_id"] for item in typed_body["runs"]] == [
+        str(run_id) for run_id in queries.run_ids
+    ]
+    assert all(item["view"]["frame"] == "run_relative" for item in typed_body["runs"])
     assert typed_body["point_budget"] == 1000
     assert typed_body["reduction_algorithm"] == "minmax"
     assert typed_body["discovered_series"] == len(legacy_body["series"]) == 4
@@ -301,11 +305,12 @@ def test_hidden_and_mixed_workspace_ids_return_a_generic_404(queries, path):
     assert unknown_metric.status_code == 404
     assert unknown_metric.json() == {"detail": {"code": "metric_not_found"}}
 
-    unknown_study = queries.client.post(
-        path, json={"kind": "table", "experiment_id": str(uuid4())}
-    )
-    assert unknown_study.status_code == 404
-    assert unknown_study.json() == {"detail": {"code": "not_found"}}
+    for kind in ("responses", "table"):
+        unknown_study = queries.client.post(
+            path, json={"kind": kind, "experiment_id": str(uuid4()), "limit": 500}
+        )
+        assert unknown_study.status_code == 404, unknown_study.text
+        assert unknown_study.json() == {"detail": {"code": "not_found"}}
 
 
 def test_discovered_series_boundary_refuses_the_whole_operation(queries):
@@ -450,7 +455,7 @@ def test_payload_byte_boundary_refuses_the_whole_operation(queries, monkeypatch)
     assert over_limit.headers["cache-control"] == "private, no-store"
 
 
-def test_request_byte_ceiling_refuses_before_the_body_is_parsed(queries):
+def test_oversized_request_body_is_refused_before_field_validation(queries):
     padded = _series_body(queries, event_anchor="a" * (64 * 1024))
     refused = queries.client.post("/api/scientific-queries", json=padded)
     assert refused.status_code == 413
