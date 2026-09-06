@@ -151,8 +151,12 @@ Every mutation is one scoped command with a receipt.
 5. Enter `execute_command`: command-key advisory lock, live workspace authority,
    visibility, capability gate, then receipt replay.
 6. Only on first execution: assert `If-Match` against the artifact's current revision,
-   re-read the frozen input vector under share locks taken in canonical identity order,
-   and refuse a changed vector with `409 inputs_changed`, publishing nothing.
+   re-read the frozen input vector under share locks taken in canonical identity order —
+   the pinned runs and studies, then each pinned response with its newest spec version,
+   and last the single-row catalogue epoch — and refuse a changed vector with
+   `409 inputs_changed`, publishing nothing. Every identity the comparison reads is
+   locked, so nothing it approved can be retired, re-specified or re-catalogued between
+   the fence and the commit.
 7. Insert or reuse the immutable manifest, edges and materialization, advance the heads,
    stage the strict audit row and commit with the receipt.
 

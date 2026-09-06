@@ -21,6 +21,20 @@ def read_catalog_epoch(db: Session) -> int:
         ).scalar_one()
 
 
+def locked_catalog_epoch(db: Session) -> int:
+    """Read the epoch under a share lock held until the caller commits or rolls back.
+
+    Take this after every domain lock and catalogue read, the way ``fence_catalog_epoch``
+    is taken: it is the final fence, and no catalogue-record lock may follow it.
+    """
+    with db.no_autoflush:
+        return db.execute(
+            select(ScientificCatalogEpoch.revision)
+            .where(ScientificCatalogEpoch.id == 1)
+            .with_for_update(read=True)
+        ).scalar_one()
+
+
 def fence_catalog_epoch(db: Session, expected: int) -> None:
     """Lock the epoch after all domain/catalogue reads and reject a changed catalogue.
 

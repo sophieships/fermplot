@@ -1,12 +1,13 @@
 """Artifact kinds, immutability across versioning, dedup, races and freshness."""
 
 from datetime import datetime, timezone
+from threading import Event, Thread
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete, event, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core import capabilities
@@ -747,3 +748,75 @@ def test_direct_sql_refuses_a_response_edge_naming_a_foreign_spec_version(study)
         refusal.value.orig.diag.constraint_name
         == "artifact_dependencies_spec_version_fkey"
     )
+
+
+def _blocked(engine, statement, parameters):
+    """Return the SQLSTATE a competing writer is refused with while the fence is held."""
+    with Session(engine) as db:
+        db.execute(text("SET lock_timeout = '500ms'"))
+        with pytest.raises(OperationalError) as timed_out:
+            db.execute(text(statement), parameters)
+        db.rollback()
+    return timed_out.value.orig.sqlstate
+
+
+def test_the_input_fence_holds_the_response_spec_and_the_catalogue_epoch(study, monkeypatch):
+    from app.services import artifacts as service
+
+    artifact_id = _created_artifact(study, _kpi_spec(study))
+    fenced, release = Event(), Event()
+    original = service.insert_materialization
+
+    def hold_the_fence(*args, **kwargs):
+        materialization = original(*args, **kwargs)
+        fenced.set()
+        release.wait(30)
+        return materialization
+
+    monkeypatch.setattr(service, "insert_materialization", hold_the_fence)
+    published: list = []
+    command = Thread(
+        target=lambda: published.append(
+            study.client.post(
+                f"/api/artifacts/{artifact_id}/refresh",
+                headers={
+                    "Idempotency-Key": str(uuid4()),
+                    "If-Match": study.etag(artifact_id),
+                },
+                json={"preparation": "inline"},
+            )
+        )
+    )
+    command.start()
+    try:
+        assert fenced.wait(30), "the command never reached its fence"
+        assert (
+            _blocked(
+                study.engine,
+                "UPDATE experiment_response_definitions"
+                " SET retired_at = now(), is_primary = false WHERE id = :id",
+                {"id": study.response_id},
+            )
+            == "55P03"
+        )
+        assert (
+            _blocked(
+                study.engine,
+                "UPDATE experiment_response_spec_versions SET change_id = :change"
+                " WHERE response_id = :id",
+                {"change": uuid4(), "id": study.response_id},
+            )
+            == "55P03"
+        )
+        assert (
+            _blocked(
+                study.engine,
+                "UPDATE scientific_catalog_epoch SET revision = revision + 1 WHERE id = 1",
+                {},
+            )
+            == "55P03"
+        )
+    finally:
+        release.set()
+        command.join(60)
+    assert published[0].status_code == 200, published[0].text

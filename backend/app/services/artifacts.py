@@ -57,7 +57,7 @@ from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
-from app.services.scientific_catalog import read_catalog_epoch
+from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 
 NO_STORE = {"Cache-Control": "private, no-store"}
 
@@ -143,9 +143,11 @@ def read_input_vector(
     """Read the current identity of every pinned input with bounded indexed lookups.
 
     Nothing here scans an observation table: runs, studies, response definitions and the
-    catalogue epoch each answer from their own key. ``lock`` takes a share lock on the
-    pinned runs and studies in canonical identity order, which the command transaction
-    needs and a read never does.
+    catalogue epoch each answer from their own key. ``lock`` share-locks every identity
+    the comparison then reads — the pinned runs and studies, each pinned response and its
+    newest spec version, and finally the catalogue epoch — so nothing the fence approved
+    can move between this read and the caller's commit. The epoch is taken last, which is
+    the order ``fence_catalog_epoch`` requires.
     """
     runs = _pinned(edges, "run_id")
     experiments = _pinned(edges, "experiment_id")
@@ -175,7 +177,7 @@ def read_input_vector(
             .group_by(ExperimentResponseSpecVersion.response_id)
             .subquery()
         )
-        rows = db.execute(
+        response_statement = (
             select(
                 ExperimentResponseSpecVersion.response_id,
                 ExperimentResponseSpecVersion.id,
@@ -192,7 +194,13 @@ def read_input_vector(
             )
             .where(ExperimentResponseDefinition.workspace_id == workspace_id)
             .order_by(ExperimentResponseSpecVersion.response_id)
-        ).all()
+        )
+        if lock:
+            response_statement = response_statement.with_for_update(
+                read=True,
+                of=[ExperimentResponseSpecVersion, ExperimentResponseDefinition],
+            )
+        rows = db.execute(response_statement).all()
         for response_id, spec_version_id, retired_at in rows:
             active[response_id] = spec_version_id
             if retired_at is not None:
@@ -204,7 +212,7 @@ def read_input_vector(
         archived_experiments=frozenset(row[0] for row in experiment_rows if row[2] == "archived"),
         active_spec_versions=active,
         retired_responses=frozenset(retired),
-        catalogue_epoch=read_catalog_epoch(db),
+        catalogue_epoch=locked_catalog_epoch(db) if lock else read_catalog_epoch(db),
     )
 
 
