@@ -31,32 +31,28 @@ echarts.use([
 export default function ArtifactChartCanvas({
   chart,
   width,
+  height = PANEL_CHART_HEIGHT_PX,
   locale,
   profile,
 }: {
   chart: RenderChart;
   width: number;
+  height?: number;
   locale: string;
   profile: string;
 }) {
   const theme = useChartTheme();
   const option = useMemo(
     () =>
-      artifactChartOption(chart, {
-        width,
-        height: PANEL_CHART_HEIGHT_PX,
-        theme,
-        locale,
-        profile,
-      }),
-    [chart, locale, profile, theme, width]
+      artifactChartOption(chart, { width, height, theme, locale, profile }),
+    [chart, height, locale, profile, theme, width]
   );
   return (
     <ReactEChartsCore
       echarts={echarts}
       option={option}
       notMerge
-      style={{ height: PANEL_CHART_HEIGHT_PX, width: '100%' }}
+      style={{ height, width: '100%' }}
       opts={{ renderer: 'canvas' }}
     />
   );

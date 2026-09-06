@@ -10,26 +10,20 @@ import { useCurrentUser } from '@/providers/auth-provider';
 
 const RefusalSchema = z.object({ detail: z.object({ code: z.string() }) });
 
-export const COMMAND_REFUSALS: Record<string, string> = {
+const COMMAND_REFUSALS: Record<string, string> = {
   inputs_changed:
     'The inputs changed while this command was being prepared. Nothing was saved. Read the current state and run it again.',
   command_busy: 'Another command on this artifact is still running. Try again in a moment.',
   idempotency_key_mismatch:
     'This idempotency key was already used for a different request. Start the command again.',
   artifact_archived: 'This artifact is archived. Its evidence stays readable, but it takes no commands.',
-  artifact_kind_mismatch: 'A new version must keep the artifact’s own kind.',
   artifact_has_no_definition: 'This artifact has no definition to refresh yet.',
-  precondition_required: 'This command needs the artifact’s current revision. Reload and retry.',
   not_found: 'This artifact is no longer visible in this workspace.',
 };
 
-/** A command that has been sent; `committed` marks the point after which a retry must not resend. */
-type PendingCommand = { key: string; committed: boolean };
-
-export type ArtifactCommandState = {
+type ArtifactCommandState = {
   busy: boolean;
   error: string | null;
-  conflict: boolean;
   receipt: ArtifactReceipt | null;
 };
 
@@ -41,11 +35,10 @@ export type ArtifactCommandState = {
 export function useArtifactCommand(artifactId: string | null) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
-  const pending = useRef<PendingCommand | null>(null);
+  const pending = useRef<string | null>(null);
   const [state, setState] = useState<ArtifactCommandState>({
     busy: false,
     error: null,
-    conflict: false,
     receipt: null,
   });
   const mounted = useRef(true);
@@ -63,21 +56,16 @@ export function useArtifactCommand(artifactId: string | null) {
     }
   }, [artifactId, client, scopeKey]);
 
-  const reset = useCallback(() => {
-    pending.current = null;
-    setState({ busy: false, error: null, conflict: false, receipt: null });
-  }, []);
-
   const run = useCallback(
     async (send: (key: string) => Promise<ArtifactReceipt>): Promise<ArtifactReceipt | null> => {
       if (state.busy) return null;
-      const command = pending.current ?? { key: `ui-${crypto.randomUUID()}`, committed: false };
-      pending.current = command;
-      setState({ busy: true, error: null, conflict: false, receipt: null });
+      const key = pending.current ?? `ui-${crypto.randomUUID()}`;
+      pending.current = key;
+      setState({ busy: true, error: null, receipt: null });
       try {
-        const receipt = await send(command.key);
+        const receipt = await send(key);
         pending.current = null;
-        if (mounted.current) setState({ busy: false, error: null, conflict: false, receipt });
+        if (mounted.current) setState({ busy: false, error: null, receipt });
         await invalidate();
         return receipt;
       } catch (failure) {
@@ -88,7 +76,6 @@ export function useArtifactCommand(artifactId: string | null) {
           pending.current = null;
           setState({
             busy: false,
-            conflict: true,
             receipt: null,
             error:
               'This artifact changed since it was loaded. Nothing was saved. Review the current state before running the command again.',
@@ -100,7 +87,6 @@ export function useArtifactCommand(artifactId: string | null) {
           pending.current = null;
           setState({
             busy: false,
-            conflict: false,
             receipt: null,
             error:
               (code && COMMAND_REFUSALS[code]) ??
@@ -109,11 +95,10 @@ export function useArtifactCommand(artifactId: string | null) {
           await invalidate();
           return null;
         }
-        // The request may have committed; the same key must be replayed rather than reissued.
-        pending.current = { ...command, committed: true };
+        // The request may have committed, so the same key is replayed rather than reissued.
+        pending.current = key;
         setState({
           busy: false,
-          conflict: false,
           receipt: null,
           error:
             'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.',
@@ -126,7 +111,6 @@ export function useArtifactCommand(artifactId: string | null) {
 
   return {
     ...state,
-    reset,
     create: (
       spec: Parameters<typeof artifactsAPI.create>[0],
       preparation: Parameters<typeof artifactsAPI.create>[1]

@@ -23,11 +23,9 @@ import {
  * side accepts and the other refuses is a contract break rather than a display bug.
  */
 export const RENDERER_PROFILE = 'interactive-v1';
-export const PAYLOAD_SCHEMA_BUILD = 'artifact-payload-1';
-export const NARRATIVE_BYTES = 16 * 1024;
+const NARRATIVE_BYTES = 16 * 1024;
 export const ARTIFACT_PAGE_DEFAULT = 25;
-export const ARTIFACT_PAGE_MAX = 100;
-export const TITLE_MAX = 200;
+const TITLE_MAX = 200;
 
 export const ArtifactKindNameSchema = z.enum([
   'timeseries:v1',
@@ -35,11 +33,10 @@ export const ArtifactKindNameSchema = z.enum([
   'kpi:v1',
   'markdown:v1',
 ]);
-export const ArtifactStateSchema = z.enum(['active', 'archived']);
-export const DataStateSchema = z.enum(['fresh', 'stale', 'unavailable']);
-export const DefinitionStateSchema = z.enum(['current', 'older_version']);
-export const RenderStateSchema = z.enum(['supported', 'unsupported']);
-export const PreparationModeSchema = z.enum(['inline', 'async']);
+const ArtifactStateSchema = z.enum(['active', 'archived']);
+const DataStateSchema = z.enum(['fresh', 'stale', 'unavailable']);
+const DefinitionStateSchema = z.enum(['current', 'older_version']);
+const RenderStateSchema = z.enum(['supported', 'unsupported']);
 export const KpiStatisticSchema = z.enum([
   'run_count',
   'minimum',
@@ -52,7 +49,7 @@ export const KpiStatisticSchema = z.enum([
   'within_range_count',
   'above_range_count',
 ]);
-export const DataStateReasonSchema = z.enum([
+const DataStateReasonSchema = z.enum([
   'run_changed',
   'catalogue_changed',
   'context_changed',
@@ -65,20 +62,20 @@ export const DataStateReasonSchema = z.enum([
 
 const TEXT_MAX = 2000;
 
-export const TextNodeSchema = z
+const TextNodeSchema = z
   .object({ type: z.literal('text'), value: z.string().min(1).max(TEXT_MAX) })
   .strict();
-export const EmphasisNodeSchema = z
+const EmphasisNodeSchema = z
   .object({
     type: z.literal('emphasis'),
     strong: z.boolean().default(false),
     value: z.string().min(1).max(TEXT_MAX),
   })
   .strict();
-export const CodeNodeSchema = z
+const CodeNodeSchema = z
   .object({ type: z.literal('code'), value: z.string().min(1).max(TEXT_MAX) })
   .strict();
-export const CitationNodeSchema = z
+const CitationNodeSchema = z
   .object({
     type: z.literal('citation'),
     materialization_id: UuidSchema,
@@ -86,27 +83,27 @@ export const CitationNodeSchema = z
   })
   .strict();
 
-export const NarrativeInlineSchema = z.discriminatedUnion('type', [
+const NarrativeInlineSchema = z.discriminatedUnion('type', [
   TextNodeSchema,
   EmphasisNodeSchema,
   CodeNodeSchema,
   CitationNodeSchema,
 ]);
 
-export const HeadingNodeSchema = z
+const HeadingNodeSchema = z
   .object({
     type: z.literal('heading'),
     level: z.number().int().min(1).max(4),
     content: z.array(NarrativeInlineSchema).min(1).max(64),
   })
   .strict();
-export const ParagraphNodeSchema = z
+const ParagraphNodeSchema = z
   .object({
     type: z.literal('paragraph'),
     content: z.array(NarrativeInlineSchema).min(1).max(256),
   })
   .strict();
-export const ListNodeSchema = z
+const ListNodeSchema = z
   .object({
     type: z.literal('list'),
     ordered: z.boolean().default(false),
@@ -114,7 +111,7 @@ export const ListNodeSchema = z
   })
   .strict();
 
-export const NarrativeBlockSchema = z.discriminatedUnion('type', [
+const NarrativeBlockSchema = z.discriminatedUnion('type', [
   HeadingNodeSchema,
   ParagraphNodeSchema,
   ListNodeSchema,
@@ -122,7 +119,7 @@ export const NarrativeBlockSchema = z.discriminatedUnion('type', [
 
 const TitleSchema = z.string().min(1).max(TITLE_MAX);
 
-export const TimeseriesSpecSchema = z
+const TimeseriesSpecSchema = z
   .object({
     kind: z.literal('timeseries:v1'),
     schema_version: z.literal(1).default(1),
@@ -131,7 +128,7 @@ export const TimeseriesSpecSchema = z
   })
   .strict();
 
-export const ResponseTableSpecSchema = z
+const ResponseTableSpecSchema = z
   .object({
     kind: z.literal('response_table:v1'),
     schema_version: z.literal(1).default(1),
@@ -181,9 +178,7 @@ function refineKpiScope(
   }
 }
 
-export const KpiSpecSchema = KpiSpecObjectSchema.superRefine(refineKpiScope);
-
-export const MarkdownSpecSchema = z
+const MarkdownSpecSchema = z
   .object({
     kind: z.literal('markdown:v1'),
     schema_version: z.literal(1).default(1),
@@ -205,7 +200,7 @@ export const ArtifactSpecSchema = z
 
 const Count = z.number().int().nonnegative();
 
-export const SeriesEvidenceSchema = z
+const SeriesEvidenceSchema = z
   .object({
     series_id: SeriesIdSchema,
     descriptor: SeriesDescriptorSchema,
@@ -260,7 +255,7 @@ export const SeriesEvidenceSchema = z
     }
   });
 
-export const QueryRunContextSchema = z
+const QueryRunContextSchema = z
   .object({
     run_id: UuidSchema,
     origin_ts_utc: DatetimeSchema.nullable(),
@@ -301,7 +296,7 @@ export const ResponseTablePayloadSchema = z
   })
   .strict();
 
-export const KpiContributorSchema = z
+const KpiContributorSchema = z
   .object({
     run_id: UuidSchema,
     value: z.number().finite(),
@@ -330,7 +325,7 @@ export const KpiPayloadSchema = z
   })
   .strict();
 
-export const ResolvedCitationSchema = z
+const ResolvedCitationSchema = z
   .object({
     materialization_id: UuidSchema,
     artifact_id: UuidSchema,
@@ -340,7 +335,7 @@ export const ResolvedCitationSchema = z
   })
   .strict();
 
-export const MarkdownPayloadSchema = z
+const MarkdownPayloadSchema = z
   .object({
     kind: z.literal('markdown:v1'),
     schema_version: z.literal(1),
@@ -357,7 +352,7 @@ export const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
   MarkdownPayloadSchema,
 ]);
 
-export const ArtifactFreshnessSchema = z
+const ArtifactFreshnessSchema = z
   .object({
     data_state: DataStateSchema,
     definition_state: DefinitionStateSchema,
@@ -366,7 +361,7 @@ export const ArtifactFreshnessSchema = z
   })
   .strict();
 
-export const ArtifactKindReadSchema = z
+const ArtifactKindReadSchema = z
   .object({
     kind: ArtifactKindNameSchema,
     title: z.string().min(1),
@@ -384,7 +379,7 @@ export const ArtifactKindsReadSchema = z
   .object({ schema_version: z.literal(1), kinds: z.array(ArtifactKindReadSchema) })
   .strict();
 
-export const ArtifactAttributionSchema = z
+const ArtifactAttributionSchema = z
   .object({
     principal_id: UuidSchema,
     principal_type: z.enum(['user', 'service']),
@@ -435,7 +430,7 @@ export const ArtifactDependencyReadSchema = z
   })
   .strict();
 
-export const ArtifactManifestReadSchema = z
+const ArtifactManifestReadSchema = z
   .object({
     id: UuidSchema,
     manifest_kind: z.enum(['series_selection:v1', 'prepared_study:v1', 'citations:v1']),
@@ -520,8 +515,6 @@ export const ArtifactDetailSchema = z
   })
   .strict();
 
-export const ArtifactPreviewRequestSchema = z.object({ spec: ArtifactSpecSchema }).strict();
-
 export const ArtifactPreviewReadSchema = z
   .object({
     schema_version: z.literal(1),
@@ -537,14 +530,7 @@ export const ArtifactPreviewReadSchema = z
   })
   .strict();
 
-export const ArtifactCreateSchema = z
-  .object({ spec: ArtifactSpecSchema, preparation: PreparationModeSchema.default('inline') })
-  .strict();
-export const ArtifactRefreshSchema = z
-  .object({ preparation: PreparationModeSchema.default('inline') })
-  .strict();
-
-export const ArtifactRequestStateSchema = z.enum([
+const ArtifactRequestStateSchema = z.enum([
   'queued',
   'running',
   'succeeded',
@@ -600,13 +586,13 @@ export type DataState = z.infer<typeof DataStateSchema>;
 export type DefinitionState = z.infer<typeof DefinitionStateSchema>;
 export type RenderState = z.infer<typeof RenderStateSchema>;
 export type DataStateReason = z.infer<typeof DataStateReasonSchema>;
-export type PreparationMode = z.infer<typeof PreparationModeSchema>;
+export type PreparationMode = 'inline' | 'async';
 export type KpiStatistic = z.infer<typeof KpiStatisticSchema>;
 export type NarrativeInline = z.infer<typeof NarrativeInlineSchema>;
 export type NarrativeBlock = z.infer<typeof NarrativeBlockSchema>;
 export type TimeseriesSpec = z.infer<typeof TimeseriesSpecSchema>;
 export type ResponseTableSpec = z.infer<typeof ResponseTableSpecSchema>;
-export type KpiSpec = z.infer<typeof KpiSpecSchema>;
+export type KpiSpec = z.infer<typeof KpiSpecObjectSchema>;
 export type MarkdownSpec = z.infer<typeof MarkdownSpecSchema>;
 export type ArtifactSpec = z.infer<typeof ArtifactSpecSchema>;
 export type SeriesEvidence = z.infer<typeof SeriesEvidenceSchema>;
@@ -630,7 +616,6 @@ export type ArtifactPage = z.infer<typeof ArtifactPageSchema>;
 export type ArtifactVersionPage = z.infer<typeof ArtifactVersionPageSchema>;
 export type ArtifactDetail = z.infer<typeof ArtifactDetailSchema>;
 export type ArtifactPreviewRead = z.infer<typeof ArtifactPreviewReadSchema>;
-export type ArtifactCreate = z.infer<typeof ArtifactCreateSchema>;
 export type ArtifactRequestState = z.infer<typeof ArtifactRequestStateSchema>;
 export type ArtifactRequestRead = z.infer<typeof ArtifactRequestReadSchema>;
 export type ArtifactRequestPage = z.infer<typeof ArtifactRequestPageSchema>;
