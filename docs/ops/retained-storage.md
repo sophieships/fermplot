@@ -255,5 +255,15 @@ restriction state. The destination tmpfs ends with its container and is not reta
 that file before any manual cleanup; never run a blanket database prune or reset the base
 as recovery for this lane. The source may deliberately still have `ALLOW_CONNECTIONS false`.
 
-At initial delivery, only source/unit/static checks have run. Do not label this lane PASS
-until its real Linux database restore and scalar replay have executed successfully.
+The lane first ran end to end on 2026-09-06 at commit `261532d6`, against
+`postgres:16-alpine` (server 160014) and a development image built from that commit.
+`linux-rehearsal.json` records `result: PASS` with
+`source_connections_disabled_before_restore: true` and identical source and restore app and
+PostgreSQL image IDs; `restore-proof.json` records `live_scientific_queries: 0`,
+`devices_differ: true`, `same_mount_path: true`, `first_binding_of_restored_copy: true`,
+`device_update_rejected: true`, nonmember and revoked-membership `404`, revoked-session
+`401`, restored schema revision `storage_ops_20260905_01`, and 3 restored files over 6212
+bytes. Every owned container reported `absence_confirmed`, and the run dropped its own
+source and restore siblings and its source volume. That is synthetic local Linux/tmpfs
+evidence: it does not stand in for a deployed-server disaster recovery drill, which remains
+P20b.
