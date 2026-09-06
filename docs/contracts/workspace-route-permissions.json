@@ -126,6 +126,7 @@
   "GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/phases": "workspace_viewer",
   "GET /api/metric-types/selected": "authenticated",
   "GET /api/experiments/{experiment_id}/matrix": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/summary": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses": "workspace_viewer",
   "PUT /api/experiments/{experiment_id}/responses": "workspace_scientist",
   "POST /api/experiments/{experiment_id}/responses/recompute": "workspace_scientist",

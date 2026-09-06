@@ -442,3 +442,176 @@ def test_discovery_selected_metric_namespace_preserves_the_selected_metric_code(
 
     assert route_for("/api/metric-types/selected").operation_id == "get_selected_metric_types"
     assert route_for("/api/metrics/selected").path == "/api/metrics/{code}"
+
+
+def _summary_fixture():
+    from app.schemas.prepared_study import (
+        PreparedRun, PreparedSelection, PreparedStudy, PreparedTotals, PreparedUnit,
+    )
+    from app.services.prepared_study import prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    cell = prepared_cell(response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                         stored.pointer.plan_digest, stored, None)
+
+    def row(value, role="treatment", block="A", **changes):
+        run_id = uuid4()
+        unit = PreparedUnit(
+            id=uuid4(), label=None, position=1, sample_role=role, design_role="factorial",
+            block_label=block, replicate_group="declared group", replicate_kind="technical",
+            placement=None,
+        )
+        run_cell = cell.model_copy(update={
+            "analysis_run_id": uuid4(), "analysis_result_id": uuid4(), "input_manifest_id": uuid4(),
+            "scalar": cell.scalar.model_copy(update={"run_id": run_id, "value": value}),
+        })
+        return PreparedRun(
+            id=run_id, name=f"Run {value}", data_revision="7", archived=False, membership="home",
+            reference_label=None, reference_removed_at=None, unit=unit, cells=[run_cell],
+        ).model_copy(update=changes)
+
+    rows = [row(2.0, "control"), row(4.0), row(6.0),
+            row(100.0, "control", "B"), row(200.0, "treatment", "B"), row(10.0, block=None)]
+
+    def study(selected=rows, definition=response, **changes):
+        return PreparedStudy(
+            experiment_id=uuid4(), experiment_name="Block trial", record_revision="9",
+            context_revision="8", catalogue_epoch="3", active_plan_id=stored.pointer.plan_registration_id,
+            active_plan_digest=stored.pointer.plan_digest, selection=PreparedSelection(),
+            resolved_run_ids=[item.id for item in selected], cohort_complete=True, over_capacity=False,
+            totals=PreparedTotals(
+                home_runs=sum(item.membership == "home" for item in selected),
+                references=sum(item.membership == "reference" for item in selected), runs=len(selected),
+                active_responses=1, unexecuted_units=3, groups=[],
+            ), responses=[definition], specs=[spec], rows=selected,
+        ).model_copy(update=changes)
+
+    return study, row, response, rows
+
+
+def test_summary_preserves_blocks_roles_and_complete_dense_ranks_before_paging():
+    from app.schemas.prepared_study import PreparedSelection
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, row, _, rows = _summary_fixture()
+    rows.append(row(6.0))
+    prepared = study()
+    full = summarize_study(prepared, SummaryOptions())
+    summary = full.responses[0]
+    a, b, unblocked = summary.blocks
+    assert (a.block_label, a.statistics.run_count, a.statistics.mean) == ("A", 4, 4.5)
+    assert (a.roles[0].statistics.mean, a.roles[1].statistics.mean) == (16 / 3, 2.0)
+    assert (b.block_label, b.statistics.mean, unblocked.block_label, unblocked.statistics.mean) == (
+        "B", 150.0, None, 10.0,
+    )
+    assert [item.value for item in summary.members] == [200, 100, 10, 6, 6, 4, 2]
+    assert [item.rank for item in summary.members] == [1, 2, 3, 4, 4, 5, 6]
+    assert [item.run_id for item in summary.members[3:5]] == sorted([rows[2].id, rows[-1].id])
+    page = summarize_study(prepared.model_copy(update={
+        "selection": PreparedSelection(offset=3, limit=2),
+    }), SummaryOptions()).responses[0]
+    assert page.blocks == summary.blocks and page.eligible_count == 7
+    assert page.members == summary.members[3:5]
+    assert full.totals.unexecuted_units == 3
+    assert {run.replicate_kind for run in full.runs} == {"technical"}
+
+
+def test_summary_exclusion_accounting_is_disjoint_and_keeps_empty_blocks_visible():
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+    from app.services.scientific_methods import Outcome, ReasonCode
+
+    study, row, _, rows = _summary_fixture()
+    excluded = [row(1.0, membership="reference", archived=True, reference_label="Comparator"),
+                row(1.0, archived=True), row(1.0, unit=None), row(1.0, role="blank"),
+                row(1.0, role="unclassified")]
+    for freshness in ("stale", "uncomputed", "unavailable"):
+        run = row(1.0, block="No current values")
+        excluded.append(run.model_copy(update={"cells": [run.cells[0].model_copy(update={
+            "freshness": freshness,
+        })]}))
+    for outcome, reason in ((Outcome.MISSING, ReasonCode.NO_ELIGIBLE_OBSERVATIONS),
+                            (Outcome.INCOMPATIBLE, ReasonCode.OUTPUT_UNIT_INCOMPATIBLE),
+                            (Outcome.AMBIGUOUS, ReasonCode.ACQUISITION_AMBIGUOUS)):
+        run = row(1.0)
+        scalar = run.cells[0].scalar.model_copy(update={"outcome": outcome, "reason": reason, "value": None})
+        excluded.append(run.model_copy(update={"cells": [run.cells[0].model_copy(update={"scalar": scalar})]}))
+    result = summarize_study(study(rows + excluded), SummaryOptions()).responses[0]
+    assert result.candidate_count == 17 and result.eligible_count == 6
+    assert result.exclusions == {reason: 1 for reason in (
+        "reference", "archived", "unplanned", "blank", "unclassified", "stale", "uncomputed",
+        "unavailable", "missing", "incompatible", "ambiguous",
+    )}
+    assert result.eligible_count + sum(result.exclusions.values()) == result.candidate_count
+    empty = next(block for block in result.blocks if block.block_label == "No current values")
+    assert empty.candidate_count == 3 and empty.statistics.run_count == 0
+    assert empty.statistics.mean is None and sum(empty.exclusions.values()) == 3
+
+
+def test_summary_target_ties_exact_range_boundaries_and_descriptive_have_explicit_meaning():
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, row, definition, _ = _summary_fixture()
+    rows = [row(1.0), row(2.0), row(3.0)]
+    target = definition.model_copy(update={"objective": "target", "target_value": "2.000000000000000001"})
+    result = summarize_study(study(rows, target), SummaryOptions()).responses[0]
+    assert [member.value for member in result.members] == [2, 3, 1]
+    assert [member.rank for member in result.members] == [1, 2, 3]
+    exact = target.model_copy(update={"target_value": "2"})
+    tied = summarize_study(study(rows, exact), SummaryOptions()).responses[0]
+    assert [member.rank for member in tied.members] == [1, 2, 2]
+    minimize = definition.model_copy(update={"objective": "minimize"})
+    minimum = summarize_study(study(rows, minimize), SummaryOptions()).responses[0]
+    assert [member.value for member in minimum.members] == [1, 2, 3]
+    ranged = definition.model_copy(update={"objective": "within_range", "range_low": "1", "range_high": "2"})
+    result = summarize_study(study(rows, ranged), SummaryOptions()).responses[0]
+    assert result.blocks[0].range_counts.model_dump() == {"below": 0, "within": 2, "above": 1}
+    assert all(member.rank is None and member.score is None for member in result.members)
+    descriptive = definition.model_copy(update={"objective": "descriptive"})
+    result = summarize_study(study(rows, descriptive), SummaryOptions()).responses[0]
+    assert result.blocks[0].range_counts is None
+    assert all(member.rank is None for member in result.members)
+
+
+def test_summary_factor_source_has_no_recorded_to_planned_fallback():
+    from app.schemas.prepared_study import PreparedCondition
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, _, _, rows = _summary_fixture()
+    factor, version = uuid4(), uuid4()
+    base = dict(factor_id=factor, factor_version_id=version, factor_name="Feed", unit_id=None,
+                dimensionless=True, value_categorical=None, reason=None)
+    for index, run in enumerate(rows[:2]):
+        conditions = [PreparedCondition(id=uuid4(), kind="planned", value_numeric="1.00", provenance=None, **base)]
+        if index == 0:
+            conditions.append(PreparedCondition(id=uuid4(), kind="recorded", value_numeric="2.00", provenance="Log", **base))
+        rows[index] = run.model_copy(update={"unit": run.unit.model_copy(update={"conditions": conditions})})
+    prepared = study(rows[:2])
+    planned = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="planned")).responses[0]
+    recorded = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="recorded")).responses[0]
+    assert planned.factor.groups[0].statistics.run_count == 2
+    assert planned.factor.groups[0].statistics.mean == 3
+    assert recorded.factor.missing_condition_count == 1
+    assert recorded.factor.groups[0].value_numeric == "2.00"
+    assert recorded.factor.groups[0].statistics.mean == 2
+    assert [member.analysis_run_id for member in planned.members] == [member.analysis_run_id for member in recorded.members]
+    with pytest.raises(ValidationError, match="supplied together"):
+        SummaryOptions(factor_id=factor)
+
+
+def test_summary_refuses_incomplete_pages_and_keeps_large_finite_statistics_finite():
+    from fastapi import HTTPException
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, row, _, _ = _summary_fixture()
+    prepared = study([row(1.7e308), row(1.7e308)])
+    summary = summarize_study(prepared, SummaryOptions()).responses[0]
+    assert summary.blocks[0].statistics.mean == 1.7e308
+    assert summary.blocks[0].statistics.median == 1.7e308
+    with pytest.raises(HTTPException) as caught:
+        summarize_study(prepared.model_copy(update={"rows": prepared.rows[:1]}), SummaryOptions())
+    assert caught.value.detail == {"code": "prepared_cohort_incomplete"}

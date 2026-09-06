@@ -199,3 +199,33 @@ an authenticated caller. It returns all selected compact labels, actual active/r
 flags and catalogue epoch, or a `404 metric_not_found`. Activity/review browse filters
 never erase a saved selected identity, and `is_reviewed` grants no pilot-plan approval.
 The existing `/metrics/{code}` route still accepts the literal metric code `selected`.
+
+
+
+## Descriptive prepared summaries (2026-09-05)
+
+The viewer summary route consumes the same complete bounded prepared-study snapshot
+as the matrix. It never evaluates or reads observations. Member paging happens after
+all exclusions, block statistics and objective ranks. Incomplete matrix pages cannot
+be passed as complete summary cohorts; over-capacity complete requests refuse.
+
+Every selected run contributes once to a response's candidate denominator. Exclusion
+precedence is reference, archived, unplanned, blank/unclassified role, non-current
+freshness, then non-value scientific outcome. The response and each declared block
+report these disjoint counts. Empty eligible blocks remain visible. Unexecuted units
+remain a separate count. Eligible runs are current value outcomes for treatment or
+control home executions. Replicate declarations are shown without implying independence.
+
+Each declared block, with unblocked separate, reports run count, min/median/max and
+arithmetic run mean, plus its treatment/control statistics. No across-block control
+normalization is performed. Maximize/minimize rank current values; target ranks exact
+absolute distance from the authored decimal target. Equal scores have equal dense rank;
+UUID breaks display ties only. Ranking spans the complete selected eligible cohort and
+keeps each run's block context. Within-range uses inclusive counts and no rank; descriptive
+has no rank. These describe recorded runs, not causal effects or statistical significance.
+
+Factor summaries require both a factor ID and an explicit planned or recorded source.
+They group exact authored values by consumed immutable factor version inside each block.
+Absent recorded values count as missing and never fall back to planned conditions.
+The endpoint retains scope/context/catalogue/plan and execution identities, uses the
+same 5 MiB payload ceiling, and keeps all response operations default-off for release.

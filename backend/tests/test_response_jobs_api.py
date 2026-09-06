@@ -1250,3 +1250,33 @@ def test_selected_metric_uuid_discovery_keeps_inactive_unreviewed_labels_and_old
     assert client.get("/api/metric-types/selected", params={"ids": str(uuid4())}).status_code == 404
     for params in ([("ids", str(selected_id))] * 2, [("ids", str(selected_id))] * 13):
         assert client.get("/api/metric-types/selected", params=params).status_code == 422
+
+
+def test_summary_reports_uncomputed_denominators_and_requires_explicit_visible_factor_source(responses):
+    client, engine, _, catalogue = responses
+    experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=2)
+    from app.models.domain import ExperimentDesignUnit
+    with Session(engine) as db:
+        db.add(ExperimentDesignUnit(
+            id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, experiment_id=experiment_id,
+            current_run_id=run_ids[0], position=1, sample_role="control", block_label="A",
+        ))
+        db.commit()
+    defined = _put_responses(client, experiment_id, {"responses": [{
+        "label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue),
+    }]})
+    assert defined.status_code == 200, defined.text
+    response = client.get(f"/api/experiments/{experiment_id}/summary", params={"limit": 1})
+    assert response.status_code == 200, response.text
+    assert response.headers["Cache-Control"] == "private, no-store"
+    summary = response.json()["responses"][0]
+    assert summary["candidate_count"] == 2 and summary["eligible_count"] == 0
+    assert summary["exclusions"] == {"uncomputed": 1, "unplanned": 1}
+    assert summary["members"] == []
+    assert {block["block_label"] for block in summary["blocks"]} == {"A", None}
+    missing_source = client.get(f"/api/experiments/{experiment_id}/summary", params={"factor_id": str(uuid4())})
+    assert missing_source.status_code == 422
+    hidden = client.get(f"/api/experiments/{experiment_id}/summary", params={
+        "factor_id": str(uuid4()), "condition_kind": "recorded",
+    })
+    assert hidden.status_code == 404 and hidden.json()["detail"] == {"code": "not_found"}

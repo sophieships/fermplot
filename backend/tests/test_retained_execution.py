@@ -673,7 +673,9 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     from app.core.auth import require_auth
     from app.db.database import scientific_read_session
     from app.main import app
-    from app.models.domain import Experiment, ExperimentResponseResult, ResponseJob
+    from app.models.domain import Experiment, ExperimentDesignUnit, ExperimentResponseResult, ResponseJob
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import read_study_summary
     from app.schemas.prepared_study import PreparedSelection
     from app.services import prepared_study
     from app.services.pilot_catalogue_plans import register_pilot_plan
@@ -744,10 +746,13 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     monkeypatch.setattr(execution, "evaluate", no_evaluation)
     monkeypatch.setattr(execution, "assert_retained_file_unchanged", no_evaluation)
 
-    def read():
+    def read(summary=False):
         event.listen(fixture.engine, "before_cursor_execute", reject_observations)
         try:
             with scientific_read_session(fixture.engine) as db:
+                if summary:
+                    return read_study_summary(db, DEVELOPMENT_SANDBOX_ID, experiment_id,
+                                              PreparedSelection(), SummaryOptions())
                 return prepared_study.read_study_matrix(
                     db, DEVELOPMENT_SANDBOX_ID, experiment_id, PreparedSelection()
                 )
@@ -761,6 +766,9 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     assert cell.latest_job.state == "queued"
     assert cell.analysis_run_id == published.execution_id
     frozen_symbol = cell.evidence.output_unit.symbol
+    summary = read(summary=True).responses[0]
+    assert summary.eligible_count == 1 and summary.blocks[0].statistics.mean == 2.0
+    assert summary.members[0].analysis_run_id == published.execution_id
     with Session(fixture.engine) as db:
         study = db.get(Experiment, experiment_id)
         study.name = "Renamed context"
@@ -771,6 +779,19 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     assert renamed.rows[0].cells[0] == cell
     assert renamed.record_revision != first.record_revision
     assert renamed.context_revision != first.context_revision
+    with Session(fixture.engine) as db:
+        unit = db.scalar(select(ExperimentDesignUnit).where(
+            ExperimentDesignUnit.current_run_id == fixture.run_id,
+            ExperimentDesignUnit.experiment_id == experiment_id,
+        ))
+        unit.sample_role = "blank"
+        study = db.get(Experiment, experiment_id)
+        study.record_revision += 1
+        study.context_revision += 1
+        db.commit()
+    after_role = read(summary=True).responses[0]
+    assert after_role.eligible_count == 0 and after_role.exclusions == {"blank": 1}
+    assert read().rows[0].cells[0] == cell
     with Session(fixture.engine) as db:
         for index in range(100):
             db.add(Measurement(

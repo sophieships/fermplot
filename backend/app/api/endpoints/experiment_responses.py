@@ -52,9 +52,14 @@ from app.services.command_receipts import (
     CommandRequest,
     execute_response_job_cancellation,
 )
+
+
+from app.schemas.study_summary import PreparedSummary, SummaryOptions
+from app.schemas.experiment_design import ConditionKindInput
 from app.services.experiment_responses import check_response_visibility, edit_responses
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import read_study_matrix
+from app.services.study_summary import read_study_summary
 from app.services.response_jobs import (
     admit_recompute,
     cancel_job,
@@ -465,6 +470,49 @@ def get_experiment_matrix(
         ) from exc
     try:
         return read_study_matrix(db, active_workspace(actor).id, experiment_id, selection)
+    except HTTPException as exc:
+        exc.headers = {**(exc.headers or {}), "Cache-Control": COMMAND_CACHE_CONTROL}
+        if exc.status_code == 404:
+            exc.detail = {"code": "not_found"}
+        raise
+
+
+@router.get(
+    "/experiments/{experiment_id}/summary",
+    response_model=PreparedSummary,
+    operation_id="get_experiment_summary",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_experiment_summary(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    run_ids: list[UUID] | None = Query(None, min_length=1, max_length=512),
+    reference_run_ids: list[UUID] | None = Query(None, max_length=12),
+    response_ids: list[UUID] | None = Query(None, min_length=1, max_length=12),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    factor_id: UUID | None = None,
+    condition_kind: ConditionKindInput | None = None,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Describe complete retained cohorts by block, with explicit objective and factor semantics."""
+    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    try:
+        selection = PreparedSelection(
+            run_ids=run_ids, reference_run_ids=reference_run_ids or [],
+            response_ids=response_ids, limit=limit, offset=offset,
+        )
+        options = SummaryOptions(factor_id=factor_id, condition_kind=condition_kind)
+    except ValidationError as exc:
+        raise HTTPException(
+            422, detail={"code": "invalid_summary_selection"},
+            headers={"Cache-Control": COMMAND_CACHE_CONTROL},
+        ) from exc
+    try:
+        return read_study_summary(db, active_workspace(actor).id, experiment_id, selection, options)
     except HTTPException as exc:
         exc.headers = {**(exc.headers or {}), "Cache-Control": COMMAND_CACHE_CONTROL}
         if exc.status_code == 404:

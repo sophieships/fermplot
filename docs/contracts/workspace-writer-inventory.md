@@ -460,3 +460,12 @@ phase ancestry. The selected metric UUID resolver reads global catalogue metadat
 Every new route is classified in the route and read-scope inventories. These reads
 never calculate run durations, query observations, load metadata blobs, enqueue work,
 write receipts/audits, or activate the responses capability.
+
+
+
+### Prepared descriptive summary (2026-09-05)
+
+`GET /experiments/{experiment_id}/summary` has no writer. It resolves an explicitly
+workspace-scoped study/factor/cohort in one read-only scientific snapshot and derives
+bounded descriptive summaries from retained scalar projections. It creates no jobs,
+receipts, scalar results or retained files.

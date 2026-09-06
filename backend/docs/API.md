@@ -341,3 +341,21 @@ hydration against a 256 KiB ceiling; excessive payloads return
 including inactive or unreviewed labels, and returns catalogue epoch. Unknown IDs
 return `404 metric_not_found`; duplicates or excessive IDs return 422. This does not
 claim pilot approval and preserves the existing `/api/metrics/{code}` route.
+
+
+
+### Descriptive study summary
+
+`GET /api/experiments/{experiment_id}/summary` uses the matrix's bounded `run_ids`,
+`reference_run_ids` and `response_ids` selection. `limit` (50, maximum 200) and `offset`
+page eligible members only; all denominators, block statistics and ranks use the
+complete selected cohort. Current finite treatment/control home results are eligible;
+references, archive state, unplanned/blank/unclassified roles, freshness and non-value
+outcomes have disjoint exclusion counts. Declared blocks and unblocked are separate.
+
+`factor_id` and `condition_kind=planned|recorded` must be supplied together for exact
+factor-value groups; missing recorded values remain missing. The closed response
+includes context identities, run/replicate declarations, retained execution identities,
+block/role statistics, optional dense objective ranks and inclusive range counts.
+This viewer read is private/no-store, takes one bounded scientific snapshot and does
+not read observations, publish evidence or queue computation.
