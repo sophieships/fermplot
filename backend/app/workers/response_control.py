@@ -11,6 +11,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from time import monotonic
+from typing import Protocol
 from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, create_engine, func, select, text, update
@@ -54,6 +55,14 @@ SQL_DEADLINE_EXCEEDED = "sql_deadline_exceeded"
 CONTROL_LOCK_TIMEOUT_MS = 2_000
 CONTROL_STATEMENT_TIMEOUT_MS = 5_000
 BACKEND_TERMINATE_WAIT_MS = 1_000
+
+
+class RegisteredBackend(Protocol):
+    """A control row that may name exactly one live scientific database backend."""
+
+    backend_pid: int | None
+    backend_start: datetime | None
+    backend_application_name: str | None
 
 
 class AttemptRefused(Exception):
@@ -337,7 +346,7 @@ def release_attempt(db: Session, attempt_id: UUID, *, now: datetime | None = Non
     return result.rowcount == 1
 
 
-def stop_registered_backend(db: Session, attempt: ResponseJobAttempt, *, terminate: bool) -> bool:
+def stop_registered_backend(db: Session, attempt: RegisteredBackend, *, terminate: bool) -> bool:
     """Request cancellation or bounded termination; return true only for confirmed absence."""
     if attempt.backend_pid is None:
         return True
