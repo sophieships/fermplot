@@ -50,6 +50,26 @@ class ManifestWarning(_Closed):
     code: str = Field(min_length=1, max_length=64)
     message: str = Field(min_length=1, max_length=500)
     item_key: str | None = Field(default=None, pattern=ITEM_KEY_PATTERN)
+    detail: dict = Field(default_factory=dict)
+
+
+class ManifestCitation(_Closed):
+    """One narrative citation resolved to the exact evidence the same edition pinned."""
+
+    evidence_item_key: str = Field(pattern=ITEM_KEY_PATTERN)
+    artifact_id: UUID
+    version_id: UUID
+    materialization_id: UUID
+    payload_hash: Digest
+    label: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class ManifestCoverage(_Closed):
+    """How many response-table cells carry a retained result and how many are missing."""
+
+    cells: int = Field(ge=0)
+    cells_with_result: int = Field(ge=0)
+    cells_missing: int = Field(ge=0)
 
 
 class PublicationLayout(_Closed):
@@ -80,6 +100,11 @@ class PublicationItem(_Closed):
     captured_renderer_profile: str = Field(min_length=1, max_length=32)
     captured_renderer_build: str = Field(min_length=1, max_length=64)
     captured_at: datetime
+    input_manifest_id: UUID | None = None
+    author: ArtifactAttribution | None = None
+    authorship: Literal["human", "agent"] | None = None
+    citations: list[ManifestCitation] = Field(default_factory=list, max_length=256)
+    coverage: ManifestCoverage | None = None
 
     @model_validator(mode="after")
     def _payload_is_the_pinned_one(self) -> "PublicationItem":
@@ -199,6 +224,7 @@ class PublicationManifest(_Closed):
     board_revision: int = Field(ge=1)
     edition: int = Field(ge=1)
     title: str = Field(min_length=1, max_length=TITLE_MAX)
+    mode: Literal["document"] = "document"
     items: list[PublicationItem] = Field(min_length=1, max_length=PUBLICATION_ITEM_MAX)
     evidence: PublicationEvidence
     counts: PublicationCounts
