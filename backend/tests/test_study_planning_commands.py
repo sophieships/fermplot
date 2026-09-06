@@ -1830,3 +1830,41 @@ def test_current_export_keeps_one_snapshot_during_catalogue_and_design_changes(p
     refreshed = client.get(f"/api/experiments/{source}/export", params={"unit_ids": units[0]["id"]})
     assert refreshed.json()["context"]["catalogue_units"][0]["symbol"] == "concurrent-symbol"
     assert refreshed.json()["context"]["design_units"][0]["label"] == "Concurrent label"
+
+
+def test_export_catalogue_chain_enforces_one_cumulative_context_budget(planning, monkeypatch):
+    from app.models.domain import Unit
+    from app.services import experiment_export
+
+    client, engine, _ = planning
+    source, factors, _ = _design_seed(client)
+    identifiers = [uuid4() for _ in range(20)]
+    with Session(engine) as db:
+        for index, identifier in enumerate(identifiers):
+            db.add(Unit(id=identifier, symbol=f"chain-{index}", name="Catalogue chain " + "x" * 80,
+                        unit_type="budget-test", conversion_factor_numerator=1,
+                        conversion_factor_denominator=1,
+                        base_unit_id=identifiers[index - 1] if 0 < index < 19 else None))
+            db.flush()
+        db.commit()
+    edited = _design_edit(client, source, "factors", {"factors": [{
+        "id": factors[0]["id"], "unit_id": str(identifiers[-1]), "dimensionless": False,
+    }]})
+    assert edited.status_code == 200, edited.text
+    with Session(engine) as db:
+        db.get(Unit, identifiers[-1]).base_unit_id = identifiers[-2]
+        db.commit()
+    original = experiment_export._rows
+    catalogue_reads = []
+
+    def count_catalogue_reads(db, statement):
+        if statement.get_final_froms()[0].name == "units":
+            catalogue_reads.append(True)
+        return original(db, statement)
+
+    monkeypatch.setattr(experiment_export, "_rows", count_catalogue_reads)
+    monkeypatch.setattr(experiment_export, "CONTEXT_BYTES", 5000)
+    response = client.get(f"/api/experiments/{source}/export")
+    assert response.status_code == 413, response.text
+    assert response.json()["detail"]["code"] == "context_snapshot_too_large"
+    assert 1 <= len(catalogue_reads) < len(identifiers)

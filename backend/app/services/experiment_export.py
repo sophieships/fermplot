@@ -145,20 +145,25 @@ def _current_context(db, experiment, units):
     )
     remaining = {row["unit_id"] for row in context["factor_versions"] if row["unit_id"] is not None}
     catalogue_units, seen = [], set()
+    context["catalogue_units"] = catalogue_units
+    byte_count = len(encoded_context(context))
     while remaining:
         selected = sorted(remaining - seen)
         if not selected:
             break
         seen.update(selected)
         for start in range(0, len(selected), 200):
-            catalogue_units.extend(
-                _rows(
-                    db,
-                    select(Unit.__table__)
-                    .where(Unit.id.in_(selected[start : start + 200]))
-                    .order_by(Unit.id),
-                )
+            page = _rows(
+                db,
+                select(Unit.__table__)
+                .where(Unit.id.in_(selected[start : start + 200]))
+                .order_by(Unit.id),
             )
+            for row in page:
+                byte_count += len(json.dumps(row).encode()) + 2
+                if byte_count > CONTEXT_BYTES:
+                    raise HTTPException(413, detail={"code": "context_snapshot_too_large"})
+                catalogue_units.append(row)
         remaining = {
             row["base_unit_id"] for row in catalogue_units if row["base_unit_id"] is not None
         } - seen
