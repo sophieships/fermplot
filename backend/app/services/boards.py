@@ -9,7 +9,7 @@ citation where its author put it until an explicit rebind moves it.
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
@@ -310,8 +310,10 @@ def _shown_materialization(
     return db.get(ArtifactMaterialization, artifact.head_materialization_id)
 
 
-def _narrative_citation_ids(materialization: ArtifactMaterialization) -> set[UUID]:
-    """Return the materializations one narrative's saved payload was written against.
+def _narrative_pins(
+    materialization: ArtifactMaterialization,
+) -> tuple[tuple[str | None, UUID], ...]:
+    """Return the label and the evidence each of one narrative's saved citations froze.
 
     Raises:
         BoardRefused: The saved narrative payload is not readable under this build, so
@@ -321,7 +323,9 @@ def _narrative_citation_ids(materialization: ArtifactMaterialization) -> set[UUI
         payload = _MARKDOWN.validate_json(canonical_bytes(materialization.payload))
     except (ValidationError, ValueError) as exc:
         raise BoardRefused("board_narrative_unsupported") from exc
-    return {citation.materialization_id for citation in payload.citations}
+    return tuple(
+        (citation.label, citation.materialization_id) for citation in payload.citations
+    )
 
 
 def _resolve_citations(
@@ -331,28 +335,37 @@ def _resolve_citations(
     narrative: ArtifactMaterialization,
     kinds: dict[str, str],
     artifact_by_key: dict[str, UUID],
+    ambiguous: frozenset[str],
 ) -> tuple[tuple[str, ArtifactMaterialization], ...]:
     """Bind each citation to a same-board evidence item and its exact pinned evidence.
 
     Every narrative item is resolved, including one submitted with no citations, so a
-    placed narrative always carries exactly the pins its own saved payload froze.
+    placed narrative always carries exactly the pins its own saved payload froze. The
+    materialization alone identifies the cited item only while one item shows that
+    artifact; where two do, the narrative's own label is what says which of them the
+    author meant, and a citation that disagrees with it is refused.
 
     Raises:
         BoardRefused: The cited key is absent, names a narrative rather than evidence,
-            names evidence of another item's artifact, or the set of pins disagrees with
-            the ones frozen into the narrative's own saved payload.
+            names evidence of another item's artifact, contradicts the label its
+            narrative froze for two items showing one artifact, or the set of pins
+            disagrees with the ones frozen into the narrative's own saved payload.
     """
+    pins = _narrative_pins(narrative)
     resolved = []
     for citation in item.citations:
-        if citation.evidence_item_key not in kinds:
+        key = citation.evidence_item_key
+        if key not in kinds:
             raise BoardRefused("board_citation_evidence_unknown")
-        if kinds[citation.evidence_item_key] == _NARRATIVE_KIND:
+        if kinds[key] == _NARRATIVE_KIND:
             raise BoardRefused("board_citation_not_evidence")
         row = _visible_materialization(db, workspace_id, citation.materialization_id)
-        if row.artifact_id != artifact_by_key[citation.evidence_item_key]:
+        if row.artifact_id != artifact_by_key[key]:
             raise BoardRefused("board_citation_evidence_mismatch")
-        resolved.append((citation.evidence_item_key, row))
-    if {row.id for _, row in resolved} != _narrative_citation_ids(narrative):
+        if key in ambiguous and (key, row.id) not in pins:
+            raise BoardRefused("board_citation_label_mismatch")
+        resolved.append((key, row))
+    if {row.id for _, row in resolved} != {pin for _, pin in pins}:
         raise BoardRefused("board_citation_mismatch")
     return tuple(resolved)
 
@@ -384,6 +397,10 @@ def resolve_document(
         shown[item.item_key] = _shown_materialization(db, workspace_id, item, artifact)
     kinds = {key: artifact.kind for key, artifact in artifacts.items()}
     identities = {key: artifact.id for key, artifact in artifacts.items()}
+    placements = Counter(identities.values())
+    ambiguous = frozenset(
+        key for key, artifact_id in identities.items() if placements[artifact_id] > 1
+    )
     resolved = []
     for position, item in enumerate(document.items, start=1):
         narrative = kinds[item.item_key] == _NARRATIVE_KIND
@@ -397,7 +414,13 @@ def resolve_document(
                 materialization=shown[item.item_key],
                 citations=(
                     _resolve_citations(
-                        db, workspace_id, item, shown[item.item_key], kinds, identities
+                        db,
+                        workspace_id,
+                        item,
+                        shown[item.item_key],
+                        kinds,
+                        identities,
+                        ambiguous,
                     )
                     if narrative
                     else ()

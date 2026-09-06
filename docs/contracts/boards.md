@@ -66,7 +66,11 @@ a board revision whose citation pins name it. The set of pins a board records fo
 narrative item must equal the set frozen into that item's own saved payload; a submission
 that disagrees is refused `422 board_citation_mismatch` and nothing is written. A
 narrative placed with no citations at all is refused the same way when its payload froze
-some, so an unresolved key can never silently bind to another item.
+some, so an unresolved key can never silently bind to another item. While one item shows
+a cited artifact the materialization alone names the item; where two items show it, the
+label the narrative froze for that citation is what says which of them the author meant,
+and an `evidence_item_key` that disagrees with it is refused
+`422 board_citation_label_mismatch`.
 
 Uncited prose stays authored text. Attribution is server-derived on every board and item:
 `principal_type` decides whether a read reports `human` or `agent` authorship, and a

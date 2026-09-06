@@ -495,3 +495,61 @@ def test_a_concurrent_edit_under_another_key_fails_its_precondition(study):
     detail = _board_detail(study, board_id)
     assert detail["board"]["title"] == "Winner"
     assert [item["item_key"] for item in detail["items"]] == ["chart", "narrative"]
+
+
+def _labelled_narrative_spec(materialization_id, label):
+    return {
+        "kind": "markdown:v1",
+        "title": "Interpretation",
+        "blocks": [
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "value": "The two panels disagree."},
+                    {
+                        "type": "citation",
+                        "materialization_id": str(materialization_id),
+                        "label": label,
+                    },
+                ],
+            }
+        ],
+    }
+
+
+def test_two_items_sharing_one_artifact_are_told_apart_by_the_citation_label(study):
+    chart_id = _created_artifact(study, _timeseries_spec(study))
+    evidence = _detail(study, chart_id)["head_materialization"]["id"]
+    narrative_id = _created_artifact(
+        study, _labelled_narrative_spec(evidence, "left")
+    )
+    document = {
+        "title": "Two panels",
+        "mode": "document",
+        "items": [
+            _item("left", chart_id),
+            _item("right", chart_id),
+            _item(
+                "narrative",
+                narrative_id,
+                citations=[
+                    {"evidence_item_key": "right", "materialization_id": evidence}
+                ],
+            ),
+        ],
+    }
+
+    mislabelled = _create_board(study, **document)
+    assert mislabelled.status_code == 422, mislabelled.text
+    assert mislabelled.json()["detail"]["code"] == "board_citation_label_mismatch"
+    with Session(study.engine) as db:
+        assert db.query(Board).count() == 0
+
+    document["items"][2]["citations"][0]["evidence_item_key"] = "left"
+    created = _create_board(study, **document)
+    assert created.status_code == 201, created.text
+    detail = _board_detail(study, UUID(created.json()["result"]["id"]))
+    assert [item["item_key"] for item in detail["items"]] == ["left", "right", "narrative"]
+    assert [
+        citation["evidence_item_key"] for citation in detail["items"][2]["citations"]
+    ] == ["left"]
