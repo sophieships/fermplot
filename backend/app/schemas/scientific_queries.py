@@ -173,15 +173,21 @@ class QueryLimits(_Closed):
 
 
 class SeriesEstimate(_Closed):
-    """Bounded discovery counts taken without extracting a single observation."""
+    """Bounded discovery counts taken without extracting a single observation.
+
+    ``metrics`` is the number of requested metric UUIDs, or ``None`` when the query did
+    not restrict them. ``projected_retained_points`` sums each discovered series' own
+    eligible count capped at the point budget, and is ``None`` once the series ceiling
+    itself is exceeded.
+    """
 
     runs: int
-    metrics: int
+    metrics: int | None
     discovered_series: int
     eligible_observations: int
     eligible_observations_over_ceiling: bool
     point_budget: int
-    projected_retained_points: int
+    projected_retained_points: int | None
 
 
 class PreparedEstimate(_Closed):

@@ -237,17 +237,39 @@ class SeriesAdmission:
     selection: SeriesSelection
     metric_codes: list[str] | None
     counts: DiscoveredSeriesCounts | None
-    refusals: list[QueryRefusal]
+    refusals: tuple[QueryRefusal, ...]
 
-    @property
-    def projected_retained_points(self) -> int:
-        """Bound the retained points by the eligible rows and the per-series budget."""
-        if self.counts is None:
-            return 0
-        return min(
-            self.counts.eligible_observations,
-            self.counts.discovered_series * self.selection.point_budget,
+
+def _discovery_refusals(counts: DiscoveredSeriesCounts) -> list[QueryRefusal]:
+    refusals = []
+    if counts.series_over_ceiling:
+        refusals.append(
+            QueryRefusal(
+                limit="series_discovered",
+                requested=counts.discovered_series,
+                allowed=counts.series_ceiling,
+            )
         )
+    if counts.observations_over_ceiling:
+        refusals.append(
+            QueryRefusal(
+                limit="eligible_observations",
+                requested=counts.eligible_observations,
+                allowed=counts.observation_ceiling,
+            )
+        )
+    if (
+        counts.retained_point_bound is not None
+        and counts.retained_point_bound > SERIES_RETAINED_POINT_LIMIT
+    ):
+        refusals.append(
+            QueryRefusal(
+                limit="series_retained_points",
+                requested=counts.retained_point_bound,
+                allowed=SERIES_RETAINED_POINT_LIMIT,
+            )
+        )
+    return refusals
 
 
 def admit_series(db: Session, actor: Principal, query: SeriesQuery) -> SeriesAdmission:
@@ -263,13 +285,15 @@ def admit_series(db: Session, actor: Principal, query: SeriesQuery) -> SeriesAdm
     )
     selection = _series_selection(query, metric_codes)
     if refusals:
-        return SeriesAdmission(scope, selection, metric_codes, None, refusals)
+        return SeriesAdmission(scope, selection, metric_codes, None, tuple(refusals))
     counts = count_discovered_series(
         db,
         actor,
         run_ids=list(selection.run_ids),
         catalog_fingerprint=scope.catalog_fingerprint,
         observation_ceiling=ELIGIBLE_OBSERVATION_CEILING,
+        series_ceiling=SERIES_DISCOVERED_LIMIT,
+        point_budget=selection.point_budget,
         metric_codes=metric_codes,
         acquisition_ids=list(selection.acquisition_ids)
         if selection.acquisition_ids is not None
@@ -278,32 +302,9 @@ def admit_series(db: Session, actor: Principal, query: SeriesQuery) -> SeriesAdm
         end_hours=selection.end_hours,
         phase_type=selection.phase_filter,
     )
-    admission = SeriesAdmission(scope, selection, metric_codes, counts, refusals)
-    if counts.discovered_series > SERIES_DISCOVERED_LIMIT:
-        refusals.append(
-            QueryRefusal(
-                limit="series_discovered",
-                requested=counts.discovered_series,
-                allowed=SERIES_DISCOVERED_LIMIT,
-            )
-        )
-    if counts.observations_over_ceiling:
-        refusals.append(
-            QueryRefusal(
-                limit="eligible_observations",
-                requested=counts.eligible_observations,
-                allowed=ELIGIBLE_OBSERVATION_CEILING,
-            )
-        )
-    if admission.projected_retained_points > SERIES_RETAINED_POINT_LIMIT:
-        refusals.append(
-            QueryRefusal(
-                limit="series_retained_points",
-                requested=admission.projected_retained_points,
-                allowed=SERIES_RETAINED_POINT_LIMIT,
-            )
-        )
-    return admission
+    return SeriesAdmission(
+        scope, selection, metric_codes, counts, tuple(_discovery_refusals(counts))
+    )
 
 
 def estimate_series(db: Session, actor: Principal, query: SeriesQuery) -> QueryEstimateResponse:
@@ -318,14 +319,14 @@ def estimate_series(db: Session, actor: Principal, query: SeriesQuery) -> QueryE
         if counts is None
         else SeriesEstimate(
             runs=len(query.run_ids),
-            metrics=len(admission.metric_codes) if admission.metric_codes is not None else 0,
+            metrics=None if admission.metric_codes is None else len(admission.metric_codes),
             discovered_series=counts.discovered_series,
             eligible_observations=min(counts.eligible_observations, ELIGIBLE_OBSERVATION_CEILING),
             eligible_observations_over_ceiling=counts.observations_over_ceiling,
             point_budget=query.point_budget,
-            projected_retained_points=admission.projected_retained_points,
+            projected_retained_points=counts.retained_point_bound,
         ),
-        refusals=admission.refusals,
+        refusals=list(admission.refusals),
     )
 
 
@@ -460,7 +461,7 @@ def _query_series(prepared: PreparedSeriesRead) -> list[QuerySeries]:
 def run_series_query(db: Session, actor: Principal, query: SeriesQuery) -> SeriesQueryResult:
     """Extract a bounded series payload, or refuse the whole selection before extraction."""
     admission = admit_series(db, actor, query)
-    _refuse(admission.refusals)
+    _refuse(list(admission.refusals))
     selection = admission.selection
     prepared = prepare_series(db, actor, admission.scope, selection)
     if prepared.retained_point_count > SERIES_RETAINED_POINT_LIMIT:

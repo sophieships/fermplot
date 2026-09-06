@@ -30,6 +30,7 @@ from app.schemas.auth import Principal, WorkspaceAccess
 from app.api.endpoints import scientific_queries as query_endpoint
 from app.services import scientific_queries as query_service
 from app.services import series_queries
+from app.schemas.scientific_queries import SERIES_MAX_POINT_BUDGET
 from app.services.scientific_admission import (
     PREPARATION_CONCURRENT_LIMITS,
     admit_preparation,
@@ -344,6 +345,7 @@ def test_discovered_series_boundary_refuses_the_whole_operation(queries):
     )
     assert estimate.status_code == 200, estimate.text
     assert estimate.json()["series"]["discovered_series"] == 48
+    assert estimate.json()["series"]["projected_retained_points"] == 96
     assert estimate.json()["admissible"] is True
     assert estimate.json()["limits"]["discovered_series"] == 48
 
@@ -386,6 +388,7 @@ def test_discovered_series_boundary_refuses_the_whole_operation(queries):
         },
     )
     assert over_estimate.status_code == 200, over_estimate.text
+    assert over_estimate.json()["series"]["projected_retained_points"] is None
     assert over_estimate.json()["admissible"] is False
     assert over_estimate.json()["refusals"] == [
         {"limit": "series_discovered", "requested": 49, "allowed": 48}
@@ -601,6 +604,7 @@ def test_estimate_reports_counts_without_extracting_observations(queries, monkey
     assert body["series"]["discovered_series"] == 4
     assert body["series"]["eligible_observations"] == 24
     assert body["series"]["projected_retained_points"] == 24
+    assert body["series"]["metrics"] == 2
     assert body["limits"] == {
         "request_bytes": 64 * 1024,
         "payload_bytes": 5 * 1024**2,
@@ -904,3 +908,66 @@ def test_query_leaves_no_open_scientific_transaction(queries):
             text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"),
             {"pid": observed["pid"]},
         ).scalar_one()
+
+
+def test_sparse_series_at_the_maximum_point_budget_are_admitted(queries):
+    with Session(queries.engine) as db:
+        metrics = _seed_metrics(db, 6)
+        runs = _seed_runs(db, queries.experiment_id, metrics, count=5, points=2)
+        run_ids = [str(run.id) for run in runs]
+        metric_ids = [str(metric.id) for metric in metrics]
+        db.commit()
+
+    body = {
+        "kind": "series",
+        "series_representation": "acquisition-v1",
+        "run_ids": run_ids,
+        "metric_ids": metric_ids,
+        "point_budget": SERIES_MAX_POINT_BUDGET,
+    }
+    estimate = queries.client.post("/api/scientific-queries/estimate", json=body)
+    assert estimate.status_code == 200, estimate.text
+    assert estimate.json()["series"]["discovered_series"] == 30
+    assert estimate.json()["series"]["projected_retained_points"] == 60
+    assert estimate.json()["admissible"] is True
+
+    answered = queries.client.post("/api/scientific-queries", json=body)
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["retained_point_count"] == 60
+
+
+def test_retained_point_bound_follows_each_series_own_density(queries, monkeypatch):
+    with Session(queries.engine) as db:
+        metrics = _seed_metrics(db, 3)
+        sparse = _seed_runs(db, queries.experiment_id, metrics[:2], count=1, points=2)
+        dense = _seed_runs(db, queries.experiment_id, metrics[2:], count=1, points=100)
+        run_ids = [str(run.id) for run in (*sparse, *dense)]
+        metric_ids = [str(metric.id) for metric in metrics]
+        db.commit()
+
+    body = {
+        "kind": "series",
+        "series_representation": "acquisition-v1",
+        "run_ids": run_ids,
+        "metric_ids": metric_ids,
+        "point_budget": 10,
+    }
+    estimate = queries.client.post("/api/scientific-queries/estimate", json=body)
+    assert estimate.status_code == 200, estimate.text
+    counts = estimate.json()["series"]
+    assert counts["discovered_series"] == 3
+    assert counts["eligible_observations"] == 104
+    # One dense series capped at the budget plus two sparse ones, not 3 x 10 and not 104.
+    assert counts["projected_retained_points"] == 14
+
+    monkeypatch.setattr(query_service, "SERIES_RETAINED_POINT_LIMIT", 20)
+    admitted = queries.client.post("/api/scientific-queries", json=body)
+    assert admitted.status_code == 200, admitted.text
+    assert admitted.json()["retained_point_count"] == 14
+
+    monkeypatch.setattr(query_service, "SERIES_RETAINED_POINT_LIMIT", 13)
+    refused = queries.client.post("/api/scientific-queries", json=body)
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["refusals"] == [
+        {"limit": "series_retained_points", "requested": 14, "allowed": 13}
+    ]
