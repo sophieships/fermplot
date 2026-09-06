@@ -260,6 +260,21 @@ def test_a_delegated_credential_can_never_mint_or_manage_a_credential(delegated)
     assert "set-cookie" not in login.headers
 
 
+def test_a_denied_route_refuses_a_malformed_body_without_reading_it(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client)
+
+    refused = client.post(
+        "/api/experiments",
+        headers={**_bearer(secret), "Content-Type": "application/json"},
+        content='{"name": "probe-body-marker"',
+    )
+
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["detail"] == {"code": "delegated_route_denied"}
+    assert "probe-body-marker" not in refused.text
+
+
 def test_a_missing_scope_is_refused_apart_from_a_denied_route(delegated):
     client, _ = delegated
     secret, _ = _mint(client, scopes=["data:read"])

@@ -256,6 +256,27 @@ def _refuse(status_code: int, detail: dict) -> HTTPException:
     return HTTPException(status_code=status_code, detail=detail, headers=NO_STORE)
 
 
+class AmbiguousCredentials(Exception):
+    """The two credential headers disagree and at least one selects delegated access."""
+
+
+def presented_delegated_secret(headers) -> str | None:
+    """Return the delegated secret these request headers select.
+
+    Raises:
+        AmbiguousCredentials: The two credential headers disagree.
+    """
+    authorization = headers.get("Authorization")
+    bearer = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
+    api_key = headers.get("X-API-Key")
+    candidates = [value for value in (bearer, api_key) if value is not None]
+    if not any(looks_delegated(value) for value in candidates):
+        return None
+    if len(candidates) == 2 and candidates[0] != candidates[1]:
+        raise AmbiguousCredentials()
+    return candidates[0]
+
+
 def _presented_secret(request: Request) -> str | None:
     """Return the delegated secret this request selects, refusing conflicting credentials.
 
@@ -263,15 +284,10 @@ def _presented_secret(request: Request) -> str | None:
         HTTPException: 400 ``ambiguous_credentials`` when the two credential headers
             disagree and at least one of them selects delegated authentication.
     """
-    authorization = request.headers.get("Authorization")
-    bearer = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
-    api_key = request.headers.get("X-API-Key")
-    candidates = [value for value in (bearer, api_key) if value is not None]
-    if not any(looks_delegated(value) for value in candidates):
-        return None
-    if len(candidates) == 2 and candidates[0] != candidates[1]:
-        raise _refuse(status.HTTP_400_BAD_REQUEST, AMBIGUOUS_CREDENTIALS_DETAIL)
-    return candidates[0]
+    try:
+        return presented_delegated_secret(request.headers)
+    except AmbiguousCredentials:
+        raise _refuse(status.HTTP_400_BAD_REQUEST, AMBIGUOUS_CREDENTIALS_DETAIL) from None
 
 
 def _assert_live_workspace(db: Session, request: Request, principal: Principal) -> None:
