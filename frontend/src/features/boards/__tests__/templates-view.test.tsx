@@ -196,6 +196,35 @@ describe('binding, preview and instantiation', () => {
     expect(push).toHaveBeenCalledWith(`/boards/${boardIds.board}`);
   });
 
+  it('repairs a refused binding, previews it, then instantiates the board it drew', async () => {
+    preview.mockResolvedValue(templatePreview());
+    vi.mocked(templatesAPI.instantiate).mockResolvedValue(
+      boardReceipt({ operation: 'templates.instantiate', status_code: 201 })
+    );
+    await bind();
+
+    await userEvent.type(screen.getAllByRole('textbox')[0], RUNS.split('\n')[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(screen.getByText('Runs: at least 2 are needed; 1 given.')).toBeInTheDocument();
+    expect(preview).not.toHaveBeenCalled();
+
+    await userEvent.type(screen.getAllByRole('textbox')[0], `\n${RUNS.split('\n')[1]}`);
+    await userEvent.type(screen.getByRole('textbox', { name: /^Metric/ }), METRIC);
+    await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Aeration study');
+    await userEvent.type(screen.getByRole('textbox', { name: /^Narrative/ }), 'The treated runs ran higher.');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+
+    const drawn = await screen.findByRole('region', {
+      name: 'Prepared item: Aeration study: comparison',
+    });
+    expect(within(drawn).getByRole('table')).toBeInTheDocument();
+    expect(screen.queryByText(/at least 2 are needed/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/boards/${boardIds.board}`));
+    expect(templatesAPI.instantiate).toHaveBeenCalledTimes(1);
+  });
+
   it('reports an undeclared slot the server refused and creates no board', async () => {
     vi.mocked(templatesAPI.instantiate).mockRejectedValue(
       new APIError(422, 'Unprocessable', {

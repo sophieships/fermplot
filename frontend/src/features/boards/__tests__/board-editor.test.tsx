@@ -233,6 +233,23 @@ describe('board arrangement', () => {
     expect(submitted().items[0].detached).toBe(true);
   });
 
+  it('keeps the template provenance of an item that was already detached', async () => {
+    get.mockResolvedValue(
+      versionedBoard(
+        boardDetail([
+          chartItem({
+            origin: 'detached',
+            template: { key: 'run-comparison:v1', version: 1, hash: 'c'.repeat(64), slot: 'comparison' },
+          }),
+        ])
+      )
+    );
+    await open();
+
+    expect(screen.getByText('Detached from its template')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Detach from template' })).not.toBeInTheDocument();
+  });
+
   it('has no detach control on an item placed by hand', async () => {
     get.mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
     await open();
