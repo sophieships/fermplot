@@ -156,7 +156,7 @@ function ExportSession({
             <DialogDescription>
               {snapshot
                 ? `Export the design recorded at completion revision ${snapshot.record_revision}.`
-                : 'Choose a bounded page or an explicit set of planned units. Each file records the selection and source revisions.'}
+                : 'Choose a page of planned units or select individual units. Each file records your selection and the study revision.'}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -190,7 +190,7 @@ function ExportSession({
                     checked={selection === 'page'}
                     onChange={() => setSelection('page')}
                   />
-                  A bounded page
+                  A page of units
                 </label>
                 <label className="flex items-center gap-2 text-sm">
                   <input
