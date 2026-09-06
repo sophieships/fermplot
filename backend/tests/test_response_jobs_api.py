@@ -937,22 +937,29 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
 
 def test_matrix_reports_complete_scope_empty_units_and_explicit_reference_state(responses, monkeypatch):
     from sqlalchemy import event
-    from app.models.domain import ExperimentDesignUnit
     from app.services import scientific_methods
 
     client, engine, _, catalogue = responses
     experiment_id, run_ids, reference_id = _experiment_with_runs(client, engine, runs=3)
-    with Session(engine) as db:
-        db.add_all([
-            ExperimentDesignUnit(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID,
-                                 experiment_id=experiment_id, current_run_id=run_id,
-                                 position=index + 1, sample_role=role, block_label=block)
+    bound = client.post(
+        f"/api/experiments/{experiment_id}/runs",
+        json={"bindings": [
+            {"run_id": str(run_id), "unit": {"position": index + 1, "sample_role": role,
+                                             "block_label": block}}
             for index, (run_id, role, block) in enumerate(zip(
                 run_ids, ("treatment", "control", "blank"), ("A", "A", None), strict=True
             ))
-        ])
-        db.add(ExperimentDesignUnit(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID,
-                                   experiment_id=experiment_id, position=4, sample_role="treatment"))
+        ]},
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)},
+    )
+    assert bound.status_code == 200, bound.text
+    planned = client.put(
+        f"/api/experiments/{experiment_id}/design-units",
+        json={"units": [{"position": 4, "sample_role": "treatment"}]},
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)},
+    )
+    assert planned.status_code == 200, planned.text
+    with Session(engine) as db:
         db.get(Run, reference_id).status = "archived"
         db.commit()
     added = client.post(f"/api/experiments/{experiment_id}/reference-runs",
@@ -1255,13 +1262,13 @@ def test_selected_metric_uuid_discovery_keeps_inactive_unreviewed_labels_and_old
 def test_summary_reports_uncomputed_denominators_and_requires_explicit_visible_factor_source(responses):
     client, engine, _, catalogue = responses
     experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=2)
-    from app.models.domain import ExperimentDesignUnit
-    with Session(engine) as db:
-        db.add(ExperimentDesignUnit(
-            id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, experiment_id=experiment_id,
-            current_run_id=run_ids[0], position=1, sample_role="control", block_label="A",
-        ))
-        db.commit()
+    bound = client.post(
+        f"/api/experiments/{experiment_id}/runs",
+        json={"bindings": [{"run_id": str(run_ids[0]),
+                            "unit": {"position": 1, "sample_role": "control", "block_label": "A"}}]},
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)},
+    )
+    assert bound.status_code == 200, bound.text
     defined = _put_responses(client, experiment_id, {"responses": [{
         "label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue),
     }]})

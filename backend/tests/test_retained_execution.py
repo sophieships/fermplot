@@ -692,7 +692,8 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     app.dependency_overrides[require_auth] = lambda: fixture.actor
     try:
         with TestClient(app) as client:
-            created = client.post("/api/experiments", json={"name": "Retained study"},
+            created = client.post("/api/experiments",
+                                  json={"name": "Retained study", "experiment_type": "optimization"},
                                   headers={"Idempotency-Key": str(uuid4())})
             assert created.status_code == 201, created.text
             experiment_id = UUID(created.json()["result"]["id"])
@@ -866,7 +867,7 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
                 time_hours=10.0 + index, quality="good",
             ))
         db.get(Run, fixture.run_id).data_revision += 1
-        db.get(Unit, fixture.spec.output.unit_id).symbol = "Changed catalogue label"
+        db.get(Unit, fixture.spec.output.unit_id).symbol = "Changed label"
         db.commit()
     queries.clear()
     stale = read().rows[0].cells[0]
