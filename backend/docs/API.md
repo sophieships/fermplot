@@ -433,6 +433,13 @@ the whole operation with `422` — `413` for the 64 KiB request and 5 MiB payloa
 and `{"code": "scientific_query_refused", "refusals": [{"limit", "requested", "allowed"}]}`.
 Snapshot budget exhaustion is `503 scientific_read_unavailable`.
 
+`POST /api/scientific-queries` holds one slot from the shared interactive preparation
+counters (60/principal/minute, 300/workspace/minute, 2 concurrent per principal, 8 per
+workspace) that every interactive preparation shares; exhausting one is `429` with the
+admission's `preparation_rate_exceeded` or `preparation_concurrency_exceeded` detail. The
+slot is taken before the read snapshot opens and released after the query ends, however it
+ended. `/estimate` takes no slot.
+
 ### Prepared study exports
 
 The existing `GET /api/experiments/{experiment_id}/export` defaults to

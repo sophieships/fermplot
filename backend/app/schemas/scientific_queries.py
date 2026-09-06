@@ -33,6 +33,9 @@ QueryKind = Literal["series", "responses", "table"]
 REQUEST_BYTES = 64 * 1024
 PAYLOAD_BYTES = 5 * 1024**2
 ELIGIBLE_OBSERVATION_CEILING = 1_000_000
+# The 10 s scientific transaction budget plus serialization headroom; a caller that
+# never releases its slot frees it at this expiry rather than holding it forever.
+ADMISSION_TTL_SECONDS = 30
 SERIES_RUN_LIMIT = 12
 SERIES_METRIC_LIMIT = 8
 SERIES_DISCOVERED_LIMIT = 48

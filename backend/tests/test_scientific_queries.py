@@ -20,12 +20,19 @@ from app.models.domain import (
     ProcessPhase,
     Run,
     RunEvent,
+    ScientificPreparationAdmission,
     Unit,
     Workspace,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.api.endpoints import scientific_queries as query_endpoint
 from app.services import scientific_queries as query_service
 from app.services import series_queries
+from app.services.scientific_admission import (
+    PREPARATION_CONCURRENT_LIMITS,
+    admit_preparation,
+    finish_preparation,
+)
 from app.services.run_data_revisions import bump_run_data_revisions
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
@@ -740,3 +747,91 @@ def test_prepared_queries_report_uncomputed_state_and_a_recompute_command(querie
     assert table.status_code == 200, table.text
     assert "unit" in table.json()["matrix"]["rows"][0]
     assert table.json()["recompute"]["run_ids"] == body["recompute"]["run_ids"]
+
+
+def _admissions(engine):
+    with Session(engine) as db:
+        return db.scalars(
+            select(ScientificPreparationAdmission).order_by(
+                ScientificPreparationAdmission.admitted_at
+            )
+        ).all()
+
+
+def _hold_preparation_slots(engine, count):
+    """Take slots through the shared helper any interactive preparation uses."""
+    tokens = []
+    with Session(engine) as db:
+        for _ in range(count):
+            tokens.append(
+                admit_preparation(
+                    db,
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    principal_id=DEVELOPER_USER_ID,
+                    ttl_seconds=60,
+                ).token
+            )
+        db.commit()
+    return tokens
+
+
+def test_query_admission_refuses_at_the_shared_principal_limit(queries, monkeypatch):
+    tokens = _hold_preparation_slots(queries.engine, PREPARATION_CONCURRENT_LIMITS["principal"])
+    monkeypatch.setattr(
+        database_module,
+        "scientific_read_session",
+        lambda bind: pytest.fail("A refused admission must not open a scientific snapshot"),
+    )
+    refused = queries.client.post("/api/scientific-queries", json=_series_body(queries))
+    assert refused.status_code == 429
+    assert refused.json() == {
+        "detail": {
+            "code": "preparation_concurrency_exceeded",
+            "scope": "principal",
+            "limit": PREPARATION_CONCURRENT_LIMITS["principal"],
+        }
+    }
+    assert refused.headers["cache-control"] == "private, no-store"
+    assert [row.finished_at for row in _admissions(queries.engine)] == [None] * len(tokens)
+
+    monkeypatch.undo()
+    with Session(queries.engine) as db:
+        assert finish_preparation(db, tokens[0]) is True
+        db.commit()
+    admitted = queries.client.post("/api/scientific-queries", json=_series_body(queries))
+    assert admitted.status_code == 200, admitted.text
+
+
+def test_estimate_never_takes_a_preparation_slot(queries):
+    _hold_preparation_slots(queries.engine, PREPARATION_CONCURRENT_LIMITS["principal"])
+    estimate = queries.client.post(
+        "/api/scientific-queries/estimate", json=_series_body(queries)
+    )
+    assert estimate.status_code == 200, estimate.text
+    assert len(_admissions(queries.engine)) == PREPARATION_CONCURRENT_LIMITS["principal"]
+
+
+def test_query_admission_slot_is_released_after_success_refusal_and_failure(queries, monkeypatch):
+    admitted = queries.client.post("/api/scientific-queries", json=_series_body(queries))
+    assert admitted.status_code == 200, admitted.text
+    refused = queries.client.post(
+        "/api/scientific-queries", json=_series_body(queries, point_budget=3)
+    )
+    assert refused.status_code == 422
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("synthetic query failure")
+
+    monkeypatch.setattr(query_endpoint, "run_query", fail)
+    with pytest.raises(RuntimeError):
+        queries.client.post("/api/scientific-queries", json=_series_body(queries))
+    monkeypatch.undo()
+
+    rows = _admissions(queries.engine)
+    assert len(rows) == 3
+    assert all(row.finished_at is not None for row in rows)
+    assert all(row.principal_id == DEVELOPER_USER_ID for row in rows)
+    assert all(row.workspace_id == DEVELOPMENT_SANDBOX_ID for row in rows)
+
+    again = queries.client.post("/api/scientific-queries", json=_series_body(queries))
+    assert again.status_code == 200, again.text

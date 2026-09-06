@@ -536,3 +536,11 @@ These routes take one read-only scientific snapshot, never evaluate a method, ne
 scan observations for prepared results, and never create jobs, receipts, audit rows or
 retained files. `services.assay_reads` moves the existing sample and assay projections
 out of the samples endpoint without changing what they read.
+
+`POST /api/scientific-queries` writes one ephemeral `scientific_preparation_admissions`
+row and touches the workspace control row through the shared `admit_preparation`, in a
+short control transaction that commits before the scientific snapshot opens; a second
+short transaction releases the slot whether the query succeeded, refused or raised. That
+row is interactive control state, not domain evidence: it carries no scientific value,
+and both operations remain classified as workspace reads in the route and read-scope
+inventories. `POST /api/scientific-queries/estimate` writes nothing at all.

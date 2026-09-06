@@ -82,10 +82,30 @@ When the request shape alone is inadmissible it skips discovery entirely. Its
 series × point budget)`; the retained-point ceiling is applied to that bound before
 extraction and to the actual retained count afterwards.
 
-The interactive preparation admission counters of `app/services/scientific_admission.py`
-(60/user/min, 300/workspace/min, 2 active/user, 8 active/workspace) are **not** wired to
-these routes: they require a writable session and these are read-only. Both routes carry
-the shared `RATE_LIMIT_DATA` limiter. Wiring shared admission remains open work.
+## Shared interactive preparation admission (2026-09-06)
+
+`POST /api/scientific-queries` holds one slot from the shared database-backed counters in
+`app/services/scientific_admission.py`: 60 admissions per principal per minute, 300 per
+workspace per minute, at most 2 concurrent per principal and 8 per workspace. The same
+`scientific_preparation_admissions` rows count every interactive preparation, so a query,
+a held response preview and a template aggregate preparation compete for one allowance.
+Exhausting a limit is `429` carrying the admission's own structured detail
+(`preparation_rate_exceeded` or `preparation_concurrency_exceeded`, with `scope` and
+`limit`).
+
+The slot is taken in a short writable control transaction that commits before the
+scientific snapshot opens, so no admission or workspace control lock is held while the
+query reads, and a refused admission never opens a snapshot at all. The slot is released
+in a second short transaction whether the query succeeded, refused or raised. Its
+30-second expiry — the 10 s transaction budget plus serialization headroom — bounds a slot
+whose request died before release. An admission row is ephemeral control state: this path
+writes no domain row, receipt or audit entry, and the operation stays classified as a
+workspace read.
+
+`POST /api/scientific-queries/estimate` takes no slot. It runs bounded discovery counts
+and never extracts, so admitting it would spend the caller's concurrency allowance on the
+call whose purpose is to avoid spending it. Both routes carry the shared `RATE_LIMIT_DATA`
+limiter.
 
 The 64 KiB request ceiling reads the declared `Content-Length`; a request that declares no
 length is bounded by the server's own body limits instead.
