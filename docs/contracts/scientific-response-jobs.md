@@ -256,3 +256,17 @@ never historical identities. Existing version 1 rows remain readable without rew
 Snapshots retain the 8 MiB context and 16 MiB response-manifest limits; the complete
 prepared matrix also obeys its 5 MiB ceiling. Snapshot lists hydrate metadata only;
 details expose the typed manifest and a bounded scalar-pin page.
+
+## Prepared and frozen scalar exports (2026-09-05)
+
+The existing study export supports explicit `representation=matrix` in addition to
+its default design representation. Current JSON is the same selected prepared matrix;
+CSV carries one shared selection/definition/specification row and deterministic
+run/response cells with context, consumed evidence, outcomes, freshness and independent
+job state. Complete selected-cohort identities and disjoint totals precede display
+paging. The existing CSV safety and 16 MiB byte limit apply.
+
+Completion matrix exports select only the frozen prepared manifest, including its
+original labels, units, objectives, memberships and evidence identities. They never
+resolve current pointers or current catalogue labels. Original version-1 unavailable
+milestones retain design export and explicitly refuse numerical matrix export.

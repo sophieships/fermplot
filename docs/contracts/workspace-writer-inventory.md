@@ -481,3 +481,9 @@ the frozen response manifest. No mutable current-pointer identity is pinned. Sna
 pins, lifecycle change, audit and command receipt share the existing atomic transaction.
 The snapshot detail reader filters both snapshot and pin rows by workspace and experiment;
 its `pin_limit` (50, maximum 200) and `pin_offset` page only relational evidence discovery.
+
+### Prepared study export (2026-09-05)
+
+The existing study export's matrix representation is a viewer read in one scientific
+snapshot. It consumes prepared current data or the explicitly scoped completion's
+frozen response manifest. It adds no writer, job, evaluator or observation read.

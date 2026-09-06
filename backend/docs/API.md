@@ -379,3 +379,24 @@ retained context and a closed versioned `response_manifest`: version 1 remains
 Its `scalar_pins` page includes the exact response, run, spec-version, execution, result
 and input-manifest IDs, with `pin_limit` default 50/maximum 200 and `pin_offset` default
 zero. Lists remain metadata-only; all reads remain viewer-scoped and private/no-store.
+
+### Prepared study exports
+
+The existing `GET /api/experiments/{experiment_id}/export` defaults to
+`representation=design`. `representation=matrix` uses the matrix route's exact
+`run_ids`, `reference_run_ids`, `response_ids`, paging and value-sort selection,
+with `format=json|csv`. Design-unit selectors cannot be mixed with matrix selectors.
+JSON contains the prepared matrix and its current or immutable completion source.
+CSV starts with one selection row containing complete selected-cohort identities,
+totals, response definitions and immutable specifications, then one row per selected
+run/response cell. Empty response sets retain actual run rows. Numeric cells remain
+numeric; authored text uses the shared formula-safe writer. Both formats are bounded
+by the existing 16 MiB study-export ceiling.
+
+With `completion_snapshot_id`, matrix exports select only the stored complete
+prepared projection. Later study moves, labels, specifications, catalogue changes
+and recomputations cannot relabel its context, outcomes, units or evidence identities.
+Historical selections opt into frozen references explicitly and preserve complete
+selection totals before paging. Original unavailable milestones return
+`409 completion_responses_unavailable` for matrix export; their design exports remain
+available. These reads do not evaluate observations or create scientific jobs.
