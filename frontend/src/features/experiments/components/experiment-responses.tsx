@@ -189,6 +189,11 @@ function ResponsesPanel({
       ),
     onDenied,
   });
+  const reload = useCallback(() => {
+    void query.refetch();
+    void catalog.refetch();
+    void metrics.refetch();
+  }, [catalog, metrics, query]);
   const denied = isExperimentAccessError(query.error) || isExperimentAccessError(activeQuery.error);
   const reset = command.reset;
   useEffect(() => {
@@ -260,14 +265,7 @@ function ResponsesPanel({
       </div>
       {readOnlyReason && <p className="text-muted-foreground text-sm">{readOnlyReason}</p>}
       {Boolean(query.error || catalog.error || metrics.error) && (
-        <DesignLoadError
-          subject="responses"
-          retry={() => {
-            void query.refetch();
-            void catalog.refetch();
-            void metrics.refetch();
-          }}
-        />
+        <DesignLoadError subject="responses" retry={reload} />
       )}
       {!snapshot ? (
         !query.error && (
@@ -366,6 +364,8 @@ function ResponsesPanel({
                 units={catalog.data ?? []}
                 disabled={command.busy || Boolean(command.pending) || Boolean(readOnlyReason)}
                 onChange={setDrafts}
+                onDenied={onDenied}
+                onReload={reload}
               />
               <DesignCommandFeedback command={command} subject="responses">
                 {command.latest && (

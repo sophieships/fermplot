@@ -12,6 +12,8 @@ import {
   OBJECTIVE_LABELS,
   type ResponseDraft,
 } from '../lib/response-drafts';
+import { useResponsePreview } from '../hooks/use-response-preview';
+import { ResponsePreviewControl } from './response-preview';
 import { ResponseSpecFields } from './response-spec-fields';
 
 export function ResponseEditor({
@@ -21,6 +23,8 @@ export function ResponseEditor({
   units,
   disabled,
   onChange,
+  onDenied,
+  onReload,
 }: {
   experimentId: string;
   drafts: ResponseDraft[];
@@ -28,9 +32,15 @@ export function ResponseEditor({
   units: readonly DesignCatalogUnit[];
   disabled: boolean;
   onChange: (drafts: ResponseDraft[]) => void;
+  onDenied: () => void;
+  onReload: () => void;
 }) {
   const update = (key: string, patch: Partial<ResponseDraft>) =>
     onChange(drafts.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  // One preview for the whole editor: a second draft cannot take a preparation slot while
+  // another draft's preview is still in flight. `disabled` carries the caller's
+  // `responses.write` check, so a preview needs the same authority as authoring.
+  const preview = useResponsePreview({ experimentId, onDenied });
   return (
     <div className="space-y-4">
       {drafts.map((draft, index) => {
@@ -186,6 +196,15 @@ export function ResponseEditor({
                   units={units}
                   disabled={disabled}
                   onChange={(spec) => update(draft.key, { spec })}
+                />
+                <ResponsePreviewControl
+                  experimentId={experimentId}
+                  id={id}
+                  draftKey={draft.key}
+                  spec={draft.spec}
+                  disabled={disabled || (preview.busy && preview.request?.key !== draft.key)}
+                  preview={preview}
+                  onReload={onReload}
                 />
               </div>
             )}

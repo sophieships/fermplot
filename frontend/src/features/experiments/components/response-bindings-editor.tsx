@@ -15,7 +15,7 @@ import {
 import { designSelectClass } from '../lib/design-utils';
 import type { BindingDraft } from '../lib/response-drafts';
 
-function Pages({
+export function InputPages({
   offset,
   total,
   size = INPUT_PAGE_SIZE,
@@ -287,7 +287,7 @@ function BindingChooser({
               </Button>
             </p>
           )}
-          <Pages
+          <InputPages
             label="runs"
             offset={offset}
             total={page?.total ?? 0}
@@ -362,7 +362,7 @@ function BindingChooser({
               </Button>
             </p>
           )}
-          <Pages
+          <InputPages
             label={`${kind}s`}
             offset={instanceOffset}
             total={current?.total ?? 0}
@@ -431,7 +431,7 @@ export function ResponseSavedBindings(
               />
             ))}
           </ul>
-          <Pages
+          <InputPages
             label="saved bindings"
             offset={savedOffset}
             total={props.bindings.length}
