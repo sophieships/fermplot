@@ -372,6 +372,14 @@ delegated response carries `Cache-Control: private, no-store`, as does every ref
 credential-management request. Rate budgets key on the human, so extra credentials add no
 capacity.
 
+### Local MCP adapter
+
+`make mcp-serve` (`python -m app.mcp`) is a local stdio MCP server that wraps eight of
+the routes above for an agent runtime on the scientist's machine, under one delegated
+`fp_` credential from the environment. It adds no route and no calculation; the routes
+it may issue, the tool schemas and the refusal shape are locked in
+`docs/contracts/local-mcp.md`, with the generated guide and schemas in `docs/contracts/mcp/`.
+
 ## Example session
 
 ```bash

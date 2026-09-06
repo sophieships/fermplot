@@ -44,6 +44,9 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 - `workspace-writer-inventory.md` — per-writer workspace duties for every database writer.
 - `workspace-route-permissions.json`, `workspace-read-scopes.json` — the route
   classification a contract test checks against the OpenAPI schema.
+- `local-mcp.md` — the local stdio MCP adapter: pinned SDK and protocol, the eight
+  tools, refusal shape and lost-response recovery; `mcp/` holds its generated
+  `tools.json` and `agent-guide.md` (`make mcp-guide`).
 
 ## `ops/`
 
