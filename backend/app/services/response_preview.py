@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, null, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.authorization import (
@@ -166,13 +166,18 @@ def admit_preview(
 
 
 def cancel_preview(db: Session, preview_id: UUID, token: UUID, *, now: datetime | None = None):
-    """Mark an unfinished preview cancelled so its child stops and publishes nothing."""
+    """Mark an unreleased preview cancelled so its child stops and publishes nothing.
+
+    A released preview is left alone: its identity is closed and only its ephemeral
+    payload may still be cleared.
+    """
     db.execute(
         update(ScientificPreviewAttempt)
         .where(
             ScientificPreviewAttempt.id == preview_id,
             ScientificPreviewAttempt.token == token,
             ScientificPreviewAttempt.cancel_requested_at.is_(None),
+            ScientificPreviewAttempt.released_at.is_(None),
         )
         .values(cancel_requested_at=_now(now))
         .execution_options(synchronize_session=False)
@@ -196,6 +201,8 @@ def release_preview_payload(
 
     The payload is cleared whether or not it is released, so a revoked, expired or
     replanned request can never receive private scientific output on a later read.
+    Output computed by a child whose exit and backend absence are not both proven is
+    withheld: an unproven preview may still be reading, and its result is not evidence.
 
     Raises:
         HTTPException: The responses capability or the caller's live authority is gone.
@@ -211,12 +218,17 @@ def release_preview_payload(
     if preview is None:
         return None, "preview_internal_error"
     payload = preview.payload
-    preview.payload = preview.payload_bytes = None
+    # null(), not None: psycopg encodes a Python None bound to JSONB as the JSON value
+    # null, which is not SQL NULL and breaks the payload/payload_bytes pairing check.
+    preview.payload = null()
+    preview.payload_bytes = None
     db.flush()
     if preview.cancel_requested_at is not None:
         return None, "preview_cancelled"
     if preview.finished_at is None or payload is None:
         return None, "preview_internal_error"
+    if preview.exit_confirmed_at is None or preview.backend_pid is not None:
+        return None, "preview_containment_unproven"
     moment = db.execute(select(func.clock_timestamp())).scalar_one()
     if preview.deadline_at <= moment:
         return None, "preview_deadline_exceeded"
@@ -243,6 +255,7 @@ def preview_refusal(code: str) -> HTTPException:
         "preview_capability_disabled": 409,
         "preview_plan_changed": 409,
         "preview_context_changed": 409,
+        "preview_containment_unproven": 503,
     }.get(code, 500)
     return HTTPException(
         status, detail={"code": code}, headers={"Cache-Control": "private, no-store"}

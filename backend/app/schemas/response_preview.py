@@ -25,6 +25,7 @@ PreviewFailureCode = Literal[
     "preview_capability_disabled",
     "preview_plan_changed",
     "preview_context_changed",
+    "preview_containment_unproven",
     "preview_internal_error",
 ]
 
