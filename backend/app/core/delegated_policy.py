@@ -6,7 +6,7 @@ import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from fastapi import HTTPException, Request, Response, status
+from fastapi import HTTPException, Request, status
 
 from app.core.auth import (
     _resolve_user_principal,
@@ -280,7 +280,7 @@ def _authorize(request: Request, principal: Principal) -> None:
         raise _refuse(status.HTTP_403_FORBIDDEN, RESOURCE_DENIED_DETAIL)
 
 
-def enforce_delegated_policy(request: Request, response: Response) -> Iterator[None]:
+def enforce_delegated_policy(request: Request) -> Iterator[None]:
     """Authenticate a delegated credential and refuse every operation not opened to it.
 
     Authority is held in this guard's own session, not the request session an endpoint
@@ -312,7 +312,6 @@ def enforce_delegated_policy(request: Request, response: Response) -> Iterator[N
         principal.credential_expires_at = grant.expires_at
         request.state.delegated_principal = principal
         charge_to_principal(request, principal)
-        response.headers.update(NO_STORE)
         _authorize(request, principal)
         if last_use_due(authority, grant.credential_id):
             record_last_use(engine, grant.credential_id)

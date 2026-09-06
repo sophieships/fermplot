@@ -63,6 +63,7 @@ from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.middleware import (
     AuditContextMiddleware,
+    DelegatedNoStoreMiddleware,
     TrustedOriginMiddleware,
 )
 from app.services.curation_errors import (
@@ -214,6 +215,8 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
 app.add_exception_handler(RequestValidationError, _validation_error_handler)
 app.add_exception_handler(CurationError, _curation_error_handler)
+# Innermost, so it sees the response an endpoint actually returned.
+app.add_middleware(DelegatedNoStoreMiddleware)
 if performance_timing_enabled():
     app.add_middleware(PerformanceTimingMiddleware)
 app.add_middleware(AuditContextMiddleware)

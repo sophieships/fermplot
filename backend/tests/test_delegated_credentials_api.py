@@ -9,7 +9,7 @@ from time import sleep
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import Request, Response
+from fastapi import Request
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
@@ -23,7 +23,7 @@ from app.core.delegated_credentials import (
     load_live_credential,
     secret_digest,
 )
-from app.core.delegated_policy import enforce_delegated_policy
+from app.core.delegated_policy import ALLOWED_OPERATIONS, enforce_delegated_policy
 from app.core.rate_limit import _request_budget_key, budget_identity
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import (
@@ -40,7 +40,10 @@ from app.models.domain import (
     DelegatedCredentialScope,
     DelegatedCredentialUsage,
     CommandReceipt,
+    Experiment,
+    MeasurementType,
     Run,
+    Unit,
 )
 from app.services.audit_context import AuditContext
 from app.services.delegated_credentials import revoke_credential
@@ -52,6 +55,9 @@ SANDBOX = str(DEVELOPMENT_SANDBOX_ID)
 HUMAN = {"X-Dev-Persona": "developer", "X-Workspace-ID": SANDBOX}
 FIRST_RUN = UUID("00000000-0000-0000-0000-0000000005a1")
 SECOND_RUN = UUID("00000000-0000-0000-0000-0000000005a2")
+STUDY = UUID("00000000-0000-0000-0000-0000000005e1")
+METRIC = UUID("00000000-0000-0000-0000-0000000005c1")
+METRIC_CODE = "delegated_probe_metric"
 
 
 @pytest.fixture
@@ -66,6 +72,22 @@ def delegated(guarded_database, monkeypatch):
         db.add_all(
             Run(id=run_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name=name, status="completed")
             for run_id, name in ((FIRST_RUN, "granted run"), (SECOND_RUN, "withheld run"))
+        )
+        db.add(Experiment(id=STUDY, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Probe study"))
+        unit = Unit(id=uuid4(), symbol="dpm", name="Delegated probe unit", unit_type="concentration")
+        db.add(unit)
+        db.flush()
+        db.add(
+            MeasurementType(
+                id=METRIC,
+                code=METRIC_CODE,
+                name="Delegated probe metric",
+                data_type="numeric",
+                default_unit_id=unit.id,
+                is_active=True,
+                is_reviewed=True,
+                current_version=1,
+            )
         )
         db.commit()
     with TestClient(app) as client:
@@ -452,6 +474,75 @@ def test_a_malformed_or_expired_credential_shares_one_refusal(delegated):
     assert payload["credential"]["status"] == "active"
 
 
+def _series_query() -> dict:
+    return {
+        "kind": "series",
+        "series_representation": "acquisition-v1",
+        "run_ids": [str(FIRST_RUN)],
+        "metric_ids": [str(METRIC)],
+    }
+
+
+ALLOWED_REQUESTS = {
+    "GET /api/capabilities": ("get", "/api/capabilities", None),
+    "GET /api/metrics": ("get", "/api/metrics", None),
+    "GET /api/metrics/{code}": ("get", f"/api/metrics/{METRIC_CODE}", None),
+    "GET /api/runs": ("get", "/api/runs", None),
+    "GET /api/runs/{run_id}": ("get", f"/api/runs/{FIRST_RUN}", None),
+    "POST /api/scientific-queries": ("post", "/api/scientific-queries", _series_query),
+    "POST /api/scientific-queries/estimate": (
+        "post",
+        "/api/scientific-queries/estimate",
+        _series_query,
+    ),
+    "GET /api/experiments": ("get", "/api/experiments", None),
+    "GET /api/experiments/{experiment_id}": ("get", f"/api/experiments/{STUDY}", None),
+    "GET /api/experiments/{experiment_id}/matrix": (
+        "get",
+        f"/api/experiments/{STUDY}/matrix",
+        None,
+    ),
+    "GET /api/experiments/{experiment_id}/summary": (
+        "get",
+        f"/api/experiments/{STUDY}/summary",
+        None,
+    ),
+}
+
+
+def test_every_allowed_operation_has_a_probe():
+    assert set(ALLOWED_REQUESTS) == set(ALLOWED_OPERATIONS)
+
+
+@pytest.mark.parametrize("operation", sorted(ALLOWED_REQUESTS))
+def test_every_allowed_operation_answers_no_store(delegated, operation):
+    client, _ = delegated
+    secret, _ = _mint(client, scopes=["data:read", "experiments:read"])
+    method, path, body = ALLOWED_REQUESTS[operation]
+
+    answered = getattr(client, method)(
+        path, headers=_bearer(secret), **({"json": body()} if body else {})
+    )
+
+    assert answered.status_code == 200, answered.text
+    assert answered.headers["Cache-Control"] == "private, no-store"
+
+
+def test_a_conditional_run_read_stays_no_store_on_its_304(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client)
+    first = client.get(f"/api/runs/{FIRST_RUN}", headers=_bearer(secret))
+    assert first.status_code == 200
+
+    repeated = client.get(
+        f"/api/runs/{FIRST_RUN}",
+        headers={**_bearer(secret), "If-None-Match": first.headers["ETag"]},
+    )
+
+    assert repeated.status_code == 304
+    assert repeated.headers["Cache-Control"] == "private, no-store"
+
+
 def test_a_delegated_response_is_never_shared_cache_eligible(delegated):
     client, _ = delegated
     secret, _ = _mint(client)
@@ -645,9 +736,8 @@ def test_a_human_and_the_credentials_it_issued_share_one_budget(delegated):
                 "state": {},
             }
         )
-        response = Response()
         if "Authorization" in headers:
-            guard = enforce_delegated_policy(request, response)
+            guard = enforce_delegated_policy(request)
             next(guard)
             guard.close()
         else:
