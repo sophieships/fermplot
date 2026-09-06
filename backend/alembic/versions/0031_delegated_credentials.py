@@ -66,12 +66,13 @@ SCOPES = (
 )
 
 
-def _replace_audit_target_types(values: tuple[str, ...]) -> None:
+def _replace_audit_target_types(values: tuple[str, ...], *, validate: bool = True) -> None:
     members = ", ".join(f"('{value}'::character varying)::text" for value in values)
     op.execute("ALTER TABLE audit_logs DROP CONSTRAINT audit_logs_target_type_check")
     op.execute(
         "ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check"
         f" CHECK ((target_type)::text = ANY (ARRAY[{members}]))"
+        f"{'' if validate else ' NOT VALID'}"
     )
 
 
@@ -189,7 +190,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Drop the delegated credential tables; no pre-existing row references them."""
+    """Drop the delegated credential tables and narrow the audit vocabulary again.
+
+    Any database that minted a credential holds audit rows naming
+    ``delegated_credential``, and this revision is the only thing that ever admitted
+    that word. The narrowed constraint is therefore restored ``NOT VALID``: it governs
+    every later write while leaving the recorded history intact. Re-upgrading replaces
+    it with the validated wider constraint.
+    """
     op.drop_table("delegated_credential_usage")
     op.drop_index("idx_delegated_credential_runs_run", table_name="delegated_credential_runs")
     op.drop_table("delegated_credential_runs")
@@ -198,4 +206,4 @@ def downgrade() -> None:
         "idx_delegated_credentials_user_workspace_live", table_name="delegated_credentials"
     )
     op.drop_table("delegated_credentials")
-    _replace_audit_target_types(PREVIOUS_TARGET_TYPES)
+    _replace_audit_target_types(PREVIOUS_TARGET_TYPES, validate=False)
