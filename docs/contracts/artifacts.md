@@ -67,7 +67,10 @@ There is no expression engine. `kpi:v1` names a statistic the prepared study sum
 already computes (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
 `candidate_count`, `below_range_count`, `within_range_count`, `above_range_count`) and
 pins the scalars that produced it; it never evaluates a formula and never recomputes a
-scalar. Table and KPI evidence is read through the prepared study reader only. Neither
+scalar. `block_label` names exactly one block the summary reports, and leaving it unset
+names the unblocked cohort rather than every block; `candidate_count`, `eligible_count`
+and the exclusion counts describe that same declared scope, so a KPI's denominators
+always count the runs its contributors and its edges name. Table and KPI evidence is read through the prepared study reader only. Neither
 kind touches `measurements`, `measurements_raw`, `measurements_normalized` or
 `assay_results`, which a SQL trap with a positive control asserts.
 

@@ -675,3 +675,26 @@ def test_a_run_whose_cell_was_missing_is_still_pinned_for_freshness(study):
     freshness = _detail(study, table_id)["artifact"]["freshness"]
     assert freshness["data_state"] == "stale"
     assert freshness["reasons"] == ["run_changed"]
+
+
+def test_a_role_scoped_kpi_reports_the_denominators_of_the_scope_it_pins(study):
+    kpi_id = _created_artifact(study, _kpi_spec(study, sample_role="treatment"))
+    detail = _detail(study, kpi_id)
+    payload = detail["head_materialization"]["payload"]
+    assert payload["sample_role"] == "treatment"
+    assert len(payload["contributors"]) == 1
+    assert payload["eligible_count"] == 1
+    assert payload["candidate_count"] == 1
+    assert payload["exclusions"] == {}
+    assert payload["value"] == pytest.approx(payload["contributors"][0]["value"])
+
+    whole = _detail(study, _created_artifact(study, _kpi_spec(study)))["head_materialization"]
+    assert whole["payload"]["candidate_count"] == 2
+    assert whole["payload"]["eligible_count"] == 2
+    assert whole["payload"]["value"] != payload["value"]
+
+
+def test_a_kpi_naming_a_block_this_study_never_declared_is_refused(study):
+    refused = _create(study, _kpi_spec(study, block_label="Block B"))
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["code"] == "artifact_kpi_block_not_present"

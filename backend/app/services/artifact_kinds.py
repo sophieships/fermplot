@@ -8,6 +8,7 @@ reaches an observation table, and neither recomputes a scalar.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -43,7 +44,12 @@ from app.schemas.artifacts import (
     TimeseriesSpec,
 )
 from app.schemas.auth import Principal
-from app.schemas.prepared_study import PreparedResponse, PreparedStudy
+from app.schemas.prepared_study import (
+    PreparedCell,
+    PreparedResponse,
+    PreparedRun,
+    PreparedStudy,
+)
 from app.schemas.scientific_queries import PAYLOAD_BYTES
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
 from app.services.artifact_canonical import (
@@ -333,19 +339,41 @@ def _summary_for(
     raise ArtifactPreparationError("artifact_response_not_selected")
 
 
-def _kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec):
-    """Return the eligible (run, cell, value) entries the reported statistic covers."""
-    entries = []
+@dataclass(frozen=True)
+class _KpiScope:
+    """The candidates, eligible entries and exclusions one declared KPI scope covers."""
+
+    candidate_count: int
+    entries: tuple[tuple[PreparedRun, PreparedCell], ...]
+    exclusions: dict[str, int]
+
+
+def _kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> _KpiScope:
+    """Return the candidates, eligible entries and exclusions the declared scope covers.
+
+    ``block_label`` names exactly one block summary, and an unset one names the unblocked
+    cohort the summary reports under a null label rather than every block. Scoping the
+    denominators here is what keeps them describing the same runs the contributors,
+    the edges and the reported statistic do.
+    """
+    candidates, entries, excluded = 0, [], Counter()
     for row in study.rows:
-        cell = next(cell for cell in row.cells if cell.response_id == response_id)
-        if summary_exclusion(row, cell) is not None:
-            continue
-        if spec.block_label is not None and row.unit.block_label != spec.block_label:
-            continue
-        if spec.sample_role is not None and row.unit.sample_role != spec.sample_role:
-            continue
-        entries.append((row, cell))
-    return entries
+        for cell in row.cells:
+            if cell.response_id != response_id:
+                continue
+            block = row.unit.block_label if row.unit is not None else None
+            role = row.unit.sample_role if row.unit is not None else None
+            if block != spec.block_label:
+                continue
+            if spec.sample_role is not None and role != spec.sample_role:
+                continue
+            candidates += 1
+            reason = summary_exclusion(row, cell)
+            if reason is None:
+                entries.append((row, cell))
+            else:
+                excluded[reason] += 1
+    return _KpiScope(candidates, tuple(entries), dict(sorted(excluded.items())))
 
 
 _RANGE_FIELDS = {
@@ -355,12 +383,17 @@ _RANGE_FIELDS = {
 }
 
 
-def _kpi_value(summary: ResponseSummary, spec: KpiSpec) -> float | None:
-    """Read the named statistic out of the summary the prepared study already computed."""
+def _kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: _KpiScope) -> float | None:
+    """Read the named statistic out of the summary, or count the scope it is declared over.
+
+    Raises:
+        ArtifactPreparationError: The declared block is not one this study reports, or
+            the named range accounting is unavailable for it.
+    """
     if spec.statistic == "candidate_count":
-        return float(summary.candidate_count)
+        return float(scope.candidate_count)
     if spec.statistic == "eligible_count":
-        return float(summary.eligible_count)
+        return float(len(scope.entries))
     block = next(
         (item for item in summary.blocks if item.block_label == spec.block_label), None
     )
@@ -385,8 +418,8 @@ def _prepare_kpi(
 ) -> tuple[dict, list[dict], dict, dict]:
     study = build_prepared_study(db, actor, spec.query)
     summary, response = _summary_for(study, spec.response_id)
-    entries = _kpi_scope(study, spec.response_id, spec)
-    value = _kpi_value(summary, spec)
+    scope = _kpi_scope(study, spec.response_id, spec)
+    value = _kpi_value(summary, spec, scope)
     unit = summary.output_unit.symbol if summary.output_unit is not None else None
     payload = KpiPayload(
         kind="kpi:v1",
@@ -398,9 +431,9 @@ def _prepare_kpi(
         sample_role=spec.sample_role,
         value=value,
         unit_symbol=unit,
-        candidate_count=summary.candidate_count,
-        eligible_count=summary.eligible_count,
-        exclusions={key: count for key, count in sorted(summary.exclusions.items())},
+        candidate_count=scope.candidate_count,
+        eligible_count=len(scope.entries),
+        exclusions=scope.exclusions,
         contributors=[
             KpiContributor(
                 run_id=row.id,
@@ -409,7 +442,7 @@ def _prepare_kpi(
                 analysis_result_id=cell.analysis_result_id,
                 input_manifest_id=cell.input_manifest_id,
             )
-            for row, cell in entries
+            for row, cell in scope.entries
         ],
     )
     manifest = _prepared_manifest(study)
