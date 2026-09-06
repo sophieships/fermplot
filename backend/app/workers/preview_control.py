@@ -32,14 +32,19 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _fenced_preview_update(db: Session, preview_id: UUID, token: UUID, values: dict) -> bool:
+def _fenced_preview_update(
+    db: Session, preview_id: UUID, token: UUID, values: dict, *, uncancelled: bool = False
+) -> bool:
+    fence = [
+        ScientificPreviewAttempt.id == preview_id,
+        ScientificPreviewAttempt.token == token,
+        ScientificPreviewAttempt.finished_at.is_(None),
+    ]
+    if uncancelled:
+        fence.append(ScientificPreviewAttempt.cancel_requested_at.is_(None))
     result = db.execute(
         update(ScientificPreviewAttempt)
-        .where(
-            ScientificPreviewAttempt.id == preview_id,
-            ScientificPreviewAttempt.token == token,
-            ScientificPreviewAttempt.finished_at.is_(None),
-        )
+        .where(*fence)
         .values(**values)
         .execution_options(synchronize_session=False)
     )
@@ -92,13 +97,18 @@ def claim_next_preview(
 def record_preview_child(
     db: Session, claim: PreviewClaim, *, child_pid: int, child_start_ticks: int
 ) -> bool:
-    """Persist the verified child identity before the child is allowed to start."""
+    """Persist the verified child identity, or refuse when the preview is already refused.
+
+    A cancelled preview matches nothing here, so the supervisor never sends GO to a child
+    whose caller has already disconnected or whose deadline has passed.
+    """
     bound_control_session(db)
     matched = _fenced_preview_update(
         db,
         claim.preview_id,
         claim.token,
         {"child_pid": child_pid, "child_start_ticks": child_start_ticks},
+        uncancelled=True,
     )
     db.commit()
     return matched
@@ -129,7 +139,8 @@ def preview_refused(db: Session, claim: PreviewClaim) -> str | None:
 def finalize_preview(
     db: Session,
     *,
-    claim: PreviewClaim,
+    preview_id: UUID,
+    token: UUID,
     code: str,
     payload: ResponsePreview | None,
     exit_confirmed: bool,
@@ -146,8 +157,8 @@ def finalize_preview(
     preview = db.execute(
         select(ScientificPreviewAttempt)
         .where(
-            ScientificPreviewAttempt.id == claim.preview_id,
-            ScientificPreviewAttempt.token == claim.token,
+            ScientificPreviewAttempt.id == preview_id,
+            ScientificPreviewAttempt.token == token,
             ScientificPreviewAttempt.released_at.is_(None),
         )
         .with_for_update()
@@ -172,14 +183,20 @@ def finalize_preview(
     return code
 
 
-def stop_preview_backend(db: Session, claim: PreviewClaim, *, terminate: bool) -> bool:
-    """Cancel or terminate this preview's registered science backend; true means proven absent."""
+def stop_preview_backend(db: Session, preview_id: UUID, token: UUID, *, terminate: bool) -> bool:
+    """Cancel or terminate this preview's registered science backend; true means proven absent.
+
+    The row is reread here so the decision uses the backend triple as it stands now, not
+    one an earlier pass cached.
+    """
     preview = db.execute(
         select(ScientificPreviewAttempt).where(
-            ScientificPreviewAttempt.id == claim.preview_id,
-            ScientificPreviewAttempt.token == claim.token,
+            ScientificPreviewAttempt.id == preview_id,
+            ScientificPreviewAttempt.token == token,
         )
-    ).scalar_one()
+    ).scalar_one_or_none()
+    if preview is None:
+        return True
     return stop_registered_backend(db, preview, terminate=terminate)
 
 
@@ -232,6 +249,7 @@ class PreviewGuard:
                     "backend_start": backend_start,
                     "backend_application_name": application_name,
                 },
+                uncancelled=True,
             )
             db.commit()
         if not matched:

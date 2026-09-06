@@ -1,9 +1,10 @@
-"""Independent watchdog that recovers attempts whose supervisor stopped or refused them.
+"""Independent watchdog that recovers work whose supervisor stopped or refused it.
 
-It acts only on attempts claimed on this host and PID namespace, signals a child only
-through a pidfd verified against the recorded start ticks, cancels then terminates the
-registered scientific backend by PID, start time and application name, and releases a
-slot only after the child's exit is proven. An attempt from another host is left alone.
+It acts only on durable attempts and contained previews claimed on this host and PID
+namespace, signals a child only through a pidfd verified against the recorded start
+ticks, cancels then terminates the registered scientific backend by PID, start time and
+application name, and releases a slot only after the child's exit is proven. Work claimed
+on another host is left alone.
 """
 
 from __future__ import annotations
@@ -17,7 +18,8 @@ from sqlalchemy import Engine, and_, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.models.domain import ResponseJobAttempt
+from app.models.domain import ResponseJobAttempt, ScientificPreviewAttempt
+from app.workers.preview_control import finalize_preview, stop_preview_backend
 from app.workers.process_identity import ChildHandle, HostIdentity
 from app.workers.response_control import (
     bound_control_session,
@@ -40,7 +42,10 @@ class ResponseWatchdog:
         self._host = host
 
     def run_once(self) -> int:
-        """Recover local refused, expired or unreleased attempts and end overdue backends."""
+        """Recover local refused, expired or unreleased work and end overdue backends."""
+        return self._recover_attempts() + self._recover_previews()
+
+    def _recover_attempts(self) -> int:
         now = datetime.now(timezone.utc)
         with Session(self._engine) as db:
             attempts = db.execute(
@@ -68,6 +73,95 @@ class ResponseWatchdog:
             if self._recover(attempt):
                 recovered += 1
         return recovered
+
+    def _recover_previews(self) -> int:
+        """End and release contained previews their own supervisor can no longer finish."""
+        now = datetime.now(timezone.utc)
+        with Session(self._engine) as db:
+            previews = db.execute(
+                select(ScientificPreviewAttempt)
+                .where(
+                    ScientificPreviewAttempt.released_at.is_(None),
+                    ScientificPreviewAttempt.claimed_at.is_not(None),
+                    ScientificPreviewAttempt.host_boot_id == self._host.boot_id,
+                    ScientificPreviewAttempt.pid_namespace_inode
+                    == self._host.pid_namespace_inode,
+                    or_(
+                        ScientificPreviewAttempt.finished_at.is_not(None),
+                        ScientificPreviewAttempt.cancel_requested_at.is_not(None),
+                        ScientificPreviewAttempt.deadline_at <= now,
+                    ),
+                )
+                .order_by(ScientificPreviewAttempt.created_at)
+            ).scalars().all()
+            db.expunge_all()
+        return sum(1 for preview in previews if self._recover_preview(preview))
+
+    def _preview_reason(self, preview: ScientificPreviewAttempt) -> str:
+        if preview.finished_at is not None:
+            return preview.terminal_reason
+        if preview.cancel_requested_at is not None:
+            return "preview_cancelled"
+        return "preview_deadline_exceeded"
+
+    def _recover_preview(self, preview: ScientificPreviewAttempt) -> bool:
+        supervisor_gone = not supervisor_alive(
+            preview.supervisor_pid, preview.supervisor_start_ticks
+        )
+        exited = True
+        if preview.child_pid is not None:
+            handle = ChildHandle.open(preview.child_pid, preview.child_start_ticks)
+            if handle is not None:
+                if not supervisor_gone:
+                    # The owning supervisor is still driving this child; it terminates and
+                    # finalises its own preview, and two owners must not race that.
+                    return False
+                self._stop_preview(preview, terminate=False)
+                exited = handle.terminate(
+                    grace_seconds=TERMINATE_GRACE_SECONDS, kill_wait_seconds=KILL_WAIT_SECONDS
+                )
+                handle.close()
+                if not exited:
+                    logger.error(
+                        "Preview child %s survived termination; slot retained", preview.child_pid
+                    )
+        elif not supervisor_gone:
+            return False
+        backend_confirmed = self._stop_preview(preview, terminate=True)
+        with Session(self._engine) as db:
+            reason = finalize_preview(
+                db,
+                preview_id=preview.id,
+                token=preview.token,
+                code=self._preview_reason(preview),
+                payload=None,
+                exit_confirmed=exited,
+                backend_confirmed=backend_confirmed,
+            )
+            db.commit()
+        if reason is None:
+            logger.info("Preview %s was finalised by its owner before the watchdog", preview.id)
+            return False
+        if not exited or not backend_confirmed:
+            logger.warning("Preview %s remains occupied pending containment proof", preview.id)
+            return False
+        logger.warning("Watchdog released preview %s (%s)", preview.id, reason)
+        return True
+
+    def _stop_preview(self, preview: ScientificPreviewAttempt, *, terminate: bool) -> bool:
+        try:
+            with Session(self._engine) as db:
+                bound_control_session(db)
+                confirmed = stop_preview_backend(
+                    db, preview.id, preview.token, terminate=terminate
+                )
+                db.commit()
+            return confirmed
+        except DBAPIError:
+            logger.exception(
+                "Backend stop unconfirmed for preview %s; recovery retained", preview.id
+            )
+            return False
 
     def _reason(self, attempt: ResponseJobAttempt, now: datetime) -> str | None:
         if attempt.finished_at is not None:
