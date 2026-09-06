@@ -205,6 +205,8 @@ def get_normalized_data(
                 variable_name=measurement_type.code,
                 variable_display_name=raw.column_name,
                 unit=unit.symbol if unit is not None else None,
+                unit_resolution=normalized.unit_resolution,
+                normalization_metadata=normalized.norm_metadata,
                 time_hours=normalized.time_hours,
                 ts_utc=normalized.ts_utc,
                 value_numeric=normalized.value_numeric,

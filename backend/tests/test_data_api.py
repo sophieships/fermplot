@@ -89,7 +89,16 @@ def test_get_file_data_filters_by_quality():
     assert result.variables[0].values == [1.0]
 
 
-def test_get_normalized_data_exposes_validation_flags_and_filters_quality():
+@pytest.mark.parametrize("unit_resolution,metadata", [
+    ("resolved", None),
+    ("absent", None),
+    ("absent_default", {"unit_assumption": "metric_default"}),
+    ("explicit_unresolved", {"source_unit_symbol": "mystery", "unit_normalized": False}),
+    ("incompatible", {"code": "unit_incompatible", "unit_normalized": False}),
+])
+def test_get_normalized_data_exposes_validation_flags_and_filters_quality(
+    unit_resolution, metadata
+):
     run = SimpleNamespace(id="run-1")
     normalized_rows = [
         (
@@ -99,6 +108,8 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality():
                 raw_measurement_id=uuid4(),
                 measurement_type_id=uuid4(),
                 measurement_type_version=3,
+                unit_resolution=unit_resolution,
+                norm_metadata=metadata,
                 time_hours=0.0,
                 ts_utc=None,
                 value_numeric=7.5,
@@ -125,6 +136,8 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality():
                 raw_measurement_id=uuid4(),
                 measurement_type_id=uuid4(),
                 measurement_type_version=3,
+                unit_resolution=unit_resolution,
+                norm_metadata=metadata,
                 time_hours=1.0,
                 ts_utc=None,
                 value_numeric=3.0,
@@ -160,6 +173,8 @@ def test_get_normalized_data_exposes_validation_flags_and_filters_quality():
     assert result.total == 1
     assert result.measurements[0].quality == "suspect"
     assert result.measurements[0].measurement_type_version == 3
+    assert result.measurements[0].unit_resolution == unit_resolution
+    assert result.measurements[0].normalization_metadata == metadata
     assert len(result.measurements[0].validation_flags) == 1
     flag = result.measurements[0].validation_flags[0]
     assert flag.rule == "above_range"

@@ -5,6 +5,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from app.models.domain import UnitResolutionState
 from app.services.run_data_revisions import DataRevision
 
 
@@ -99,6 +100,8 @@ class NormalizedMeasurementPoint(BaseModel):
     variable_name: str
     variable_display_name: str
     unit: Optional[str] = None
+    unit_resolution: UnitResolutionState
+    normalization_metadata: Optional[dict[str, Any]] = None
     time_hours: float
     ts_utc: Optional[datetime] = None
     value_numeric: Optional[float] = None
