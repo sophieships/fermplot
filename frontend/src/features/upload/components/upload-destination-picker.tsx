@@ -28,6 +28,7 @@ export interface DestinationSelection {
   unitId: string | null;
 }
 
+const LIST_CLASS = 'max-h-72 divide-y overflow-y-auto rounded-md border';
 const ROW_CLASS =
   'flex items-start gap-2 p-3 text-sm has-[input:disabled]:text-muted-foreground has-[input:checked]:bg-accent/55';
 
@@ -96,7 +97,7 @@ function ExperimentChoices({
           {debouncedSearch ? 'No studies match this search.' : 'This workspace has no studies.'}
         </p>
       ) : (
-        <ul className="divide-y rounded-md border" aria-label="Studies">
+        <ul className={LIST_CLASS} aria-label="Studies">
           {page.experiments.map((experiment) => {
             const open = experimentAcceptsUploads(experiment.status);
             return (
@@ -188,7 +189,7 @@ function UnitChoices({
       ) : page.units.length === 0 ? (
         <p className="text-muted-foreground text-sm">This study has no active planned units.</p>
       ) : (
-        <ul className="divide-y rounded-md border" aria-label="Planned units">
+        <ul className={LIST_CLASS} aria-label="Planned units">
           {page.units.map((unit) => {
             const eligibility = unitEligibility(unit);
             return (

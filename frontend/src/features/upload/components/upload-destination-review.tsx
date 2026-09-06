@@ -113,8 +113,8 @@ export function UploadDestinationReview({
         </Alert>
       ) : (
         <p className="text-muted-foreground text-xs">
-          The upload creates a new run and binds it to this unit only when ingestion succeeds
-          against this exact study revision. Nothing else in the study changes.
+          The file becomes a new run in this unit only when ingestion succeeds against this study
+          revision. The study revision then moves on.
         </p>
       )}
     </section>
