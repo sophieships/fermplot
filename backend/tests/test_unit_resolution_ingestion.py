@@ -94,7 +94,7 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
     assert any("unit symbol matched no unit" in w for w in detail["result"]["warnings"])
 
     data = client.get(
-        f"/api/runs/{run_id}/data",
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
         headers={"X-Api-Key": ingest_env},
     ).json()
     warning = next(w for w in data["warnings"] if w["code"] == "unit_unresolved")
@@ -232,7 +232,7 @@ def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client
     assert any("not on the metric's dimension" in w for w in detail["result"]["warnings"])
 
     data = client.get(
-        f"/api/runs/{run_id}/data",
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
         headers={"X-Api-Key": ingest_env},
     ).json()
     warning = next(w for w in data["warnings"] if w["code"] == "unit_unresolved")

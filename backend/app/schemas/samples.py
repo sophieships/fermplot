@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.services.run_data_revisions import DataRevision
+from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
 QualityValue = Literal["good", "suspect", "bad"]
 # The database refuses non-finite measurement numbers; rejecting them here turns
@@ -105,6 +106,10 @@ class AssayResultRead(BaseModel):
     canonical_unit_symbol: Optional[str] = None
     canonical_status: CanonicalStatus
     measurement_id: Optional[UUID] = None
+    acquisition_id: UUID | None = None
+    acquisition_source_segment_id: UUID | None = None
+    observation_origin: ObservationOrigin | None = None
+    descriptor: SeriesDescriptor | None = None
     value_numeric: Optional[float] = None
     canonical_value_numeric: Optional[float] = None
     value_text: Optional[str] = None

@@ -43,12 +43,7 @@ def test_metric_filter_with_no_resolved_ids_only_matches_legacy_rows():
 def _seed_metric_filter_rows(db: Session) -> tuple[dict[str, UUID], UUID]:
     """Seed typed, legacy, and conflicting-metadata metric identities on one run."""
     seed_development(db)
-    db.execute(
-        text(
-            "ALTER TABLE measurements "
-            "ALTER COLUMN measurement_type_id DROP NOT NULL"
-        )
-    )
+    db.execute(text("ALTER TABLE measurements ALTER COLUMN measurement_type_id DROP NOT NULL"))
     metric_a = MeasurementType(id=uuid4(), code="mf_a", name="MF A", current_version=1)
     metric_b = MeasurementType(id=uuid4(), code="mf_b", name="MF B", current_version=1)
     run = Run(
@@ -138,6 +133,8 @@ def test_compare_runs_prunes_by_the_requested_metrics(
     requested_code = "mf_compare_a"
     excluded_code = "mf_compare_b"
     requested_count = 3
+    from tests.scientific_read_fixtures import establish_scientific_read_fixture
+
     try:
         with Session(engine) as db:
             seed_development(db)
@@ -172,6 +169,8 @@ def test_compare_runs_prunes_by_the_requested_metrics(
                 )
                 for index, value in enumerate(values)
             )
+            db.flush()
+            establish_scientific_read_fixture(db, run_ids=[run.id])
             db.commit()
             run_id = str(run.id)
     finally:
@@ -180,7 +179,11 @@ def test_compare_runs_prunes_by_the_requested_metrics(
     with TestClient(app) as client:
         response = client.post(
             "/api/runs/compare",
-            json={"run_ids": [run_id], "metrics": [requested_code]},
+            json={
+                "series_representation": "acquisition-v1",
+                "run_ids": [run_id],
+                "metrics": [requested_code],
+            },
         )
 
     assert response.status_code == 200, response.text

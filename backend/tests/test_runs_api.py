@@ -8,7 +8,7 @@ import pytest
 from types import SimpleNamespace
 from typing import get_args
 from unittest.mock import MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid5, NAMESPACE_URL, uuid4
 from datetime import datetime, timezone
 from fastapi import HTTPException, Response
 from fastapi.routing import APIRoute
@@ -57,6 +57,33 @@ from app.services.retained_measurements import (
 )
 
 
+from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
+
+
+def _test_acquisition(run_id):
+    return AcquisitionRead(
+        id=uuid5(NAMESPACE_URL, str(run_id)),
+        run_id=uuid5(NAMESPACE_URL, "run:" + str(run_id)),
+        source_kind="timeseries",
+        identity_status="recorded",
+        native_origin={"schema_version": 1, "kind": "absolute_utc"},
+    )
+
+
+def _test_descriptor(run_id="run-1", variable="OD600", frame="run_relative", unit="AU"):
+    return SeriesDescriptor(
+        acquisition=_test_acquisition(run_id),
+        metric_id=uuid5(NAMESPACE_URL, variable),
+        metric_version=1,
+        unit_id=None,
+        unit_symbol=unit,
+        method=None,
+        basis=None,
+        catalog_fingerprint="a" * 64,
+        view=SeriesView(frame=frame),
+    )
+
+
 RUN_A_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 RUN_B_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 RUN_MISSING_ID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
@@ -70,6 +97,13 @@ def make_mock_request():
 def _run_data_variable(**fields) -> RunDataVariable:
     times = fields.get("times", [])
     return RunDataVariable(
+        descriptor=_test_descriptor(
+            variable=fields.get("variable_name", "OD600"), unit=fields.get("unit")
+        ),
+        observation_origins=[
+            {"kind": "manual_entry", "entry_id": uuid5(NAMESPACE_URL, str(index))}
+            for index in range(len(times))
+        ],
         median_interval_hours=None,
         gap_after=[False] * len(times),
         qualities=fields.pop("qualities", ["good"] * len(times)),
@@ -79,10 +113,15 @@ def _run_data_variable(**fields) -> RunDataVariable:
 
 def _run_data_response(**fields) -> RunDataResponse:
     return RunDataResponse(
+        series_representation="acquisition-v1",
         catalog_fingerprint="a" * 64,
         metric_definitions=[],
-        samples=[], assay_results=[], events=[], phases=[],
-        sample_total=0, assay_result_total=0,
+        samples=[],
+        assay_results=[],
+        events=[],
+        phases=[],
+        sample_total=0,
+        assay_result_total=0,
         quality_filter=fields.pop("quality_filter", list(DEFAULT_QUALITY_FILTER)),
         **fields,
     )
@@ -90,7 +129,18 @@ def _run_data_response(**fields) -> RunDataResponse:
 
 def _run_comparison_series(**fields) -> RunComparisonSeries:
     points = fields.get("points", [])
+    for index, point in enumerate(points):
+        point.setdefault(
+            "observation_origin",
+            {"kind": "manual_entry", "entry_id": uuid5(NAMESPACE_URL, str(index))},
+        )
     return RunComparisonSeries(
+        descriptor=_test_descriptor(
+            run_id=fields.get("run_id", "run-1"),
+            variable=fields.get("variable_name", "OD600"),
+            frame=fields.get("frame", "run_relative"),
+            unit=fields.get("unit"),
+        ),
         median_interval_hours=None,
         gap_after=[False] * len(points),
         frame=fields.pop("frame", "run_relative"),
@@ -461,6 +511,7 @@ class TestRunSchemas:
 
     def test_run_comparison_request_normalizes_ids_metrics_and_quality(self):
         request = RunComparisonRequest(
+            series_representation="acquisition-v1",
             run_ids=[f" {RUN_A_ID.upper()} ", RUN_B_ID],
             metrics=["OD600", " pH ", "OD600"],
             quality=["good", "suspect", "good"],
@@ -478,7 +529,9 @@ class TestRunSchemas:
 
     def test_run_comparison_request_rejects_an_empty_quality_list(self):
         with pytest.raises(ValidationError, match="quality must include at least one value"):
-            RunComparisonRequest(run_ids=[RUN_A_ID], quality=[])
+            RunComparisonRequest(
+                series_representation="acquisition-v1", run_ids=[RUN_A_ID], quality=[]
+            )
 
     def test_run_data_variable_rejects_qualities_not_paired_with_times(self):
         with pytest.raises(ValidationError, match="times and qualities"):
@@ -526,7 +579,9 @@ class TestRunSchemas:
         monkeypatch: pytest.MonkeyPatch,
     ):
         monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
-        request = RunComparisonRequest(run_ids=[RUN_A_ID, RUN_A_ID])
+        request = RunComparisonRequest(
+            series_representation="acquisition-v1", run_ids=[RUN_A_ID, RUN_A_ID]
+        )
 
         assert request.run_ids == [RUN_A_ID]
 
@@ -537,18 +592,20 @@ class TestRunSchemas:
         monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
 
         with pytest.raises(ValueError, match="must not contain duplicates"):
-            RunComparisonRequest(run_ids=[RUN_A_ID, RUN_A_ID])
+            RunComparisonRequest(
+                series_representation="acquisition-v1", run_ids=[RUN_A_ID, RUN_A_ID]
+            )
 
     def test_run_comparison_request_rejects_invalid_run_id(self):
         with pytest.raises(ValidationError, match="invalid UUID"):
-            RunComparisonRequest(run_ids=["run-a"])
+            RunComparisonRequest(series_representation="acquisition-v1", run_ids=["run-a"])
 
     @pytest.mark.acceptance
     def test_run_comparison_request_rejects_thirteenth_run(self):
         run_ids = [f"00000000-0000-4000-8000-{index:012d}" for index in range(13)]
 
         with pytest.raises(ValidationError, match="at most 12"):
-            RunComparisonRequest(run_ids=run_ids)
+            RunComparisonRequest(series_representation="acquisition-v1", run_ids=run_ids)
 
     @pytest.mark.parametrize("seed", [-(2**63) - 1, 2**63])
     def test_run_summary_rejects_seed_outside_signed_bigint(self, seed):
@@ -584,11 +641,15 @@ class TestRunSchemas:
 
     def test_run_comparison_request_rejects_empty_metric_filter(self):
         with pytest.raises(ValidationError, match="metrics must include"):
-            RunComparisonRequest(run_ids=[RUN_A_ID], metrics=[" ", ""])
+            RunComparisonRequest(
+                series_representation="acquisition-v1", run_ids=[RUN_A_ID], metrics=[" ", ""]
+            )
 
     def test_run_comparison_request_rejects_empty_context_fields(self):
         with pytest.raises(ValidationError, match="comparison context fields"):
-            RunComparisonRequest(run_ids=[RUN_A_ID], event_anchor=" ")
+            RunComparisonRequest(
+                series_representation="acquisition-v1", run_ids=[RUN_A_ID], event_anchor=" "
+            )
 
     def test_run_comparison_alignment_rejects_inconsistent_x_field(self):
         with pytest.raises(ValidationError, match="x_field"):
@@ -724,11 +785,20 @@ class TestRunEndpointsWithMocks:
         """Make endpoint unit tests consume bounded seam results, not SQLAlchemy internals."""
         self._retained_source_rows = []
         monkeypatch.setattr("app.api.endpoints.runs._comparison_events", lambda db, run_ids: {})
-        monkeypatch.setattr("app.api.endpoints.runs.scientific_catalog_fingerprint", lambda db: "a" * 64)
-        monkeypatch.setattr("app.api.endpoints.runs._scientific_companions", lambda db, run_id: {
-            "samples": [], "assay_results": [], "events": [], "phases": [],
-            "sample_total": 0, "assay_result_total": 0,
-        })
+        monkeypatch.setattr(
+            "app.api.endpoints.runs.scientific_catalog_fingerprint", lambda db: "a" * 64
+        )
+        monkeypatch.setattr(
+            "app.api.endpoints.runs._scientific_companions",
+            lambda db, run_id, **kwargs: {
+                "samples": [],
+                "assay_results": [],
+                "events": [],
+                "phases": [],
+                "sample_total": 0,
+                "assay_result_total": 0,
+            },
+        )
 
         def select_for_test(db, _actor, *, run_ids, max_points, **_kwargs):
             # Existing query side effects put the old measurement query next in line.
@@ -738,9 +808,7 @@ class TestRunEndpointsWithMocks:
             metadata: dict[tuple[str, str], dict] = {}
             metadata_incomplete: dict[str, int] = {}
             for measurement, metric in self._retained_source_rows:
-                run_id = (
-                    str(run_ids[0]) if len(run_ids) == 1 else str(measurement.run_id)
-                )
+                run_id = str(run_ids[0]) if len(run_ids) == 1 else str(measurement.run_id)
                 row_metadata = measurement.measurement_metadata or {}
                 metric_code = getattr(metric, "code", None) if metric is not None else None
                 variable_name = metric_code or row_metadata.get("variable_name")
@@ -791,20 +859,32 @@ class TestRunEndpointsWithMocks:
                 )
                 positions = [float(index) for index in range(len(rows))]
                 values = [row[0].value_numeric for row in rows]
-                kept_positions, _, original_count = downsample_series(
-                    positions, values, max_points
-                )
+                kept_positions, _, original_count = downsample_series(positions, values, max_points)
                 for position in kept_positions:
                     measurement, metric = rows[int(position)]
                     identity = measurement_metric_identity((measurement, metric))
                     retained_rows.append(
                         RetainedMeasurementRow(
+                            acquisition=_test_acquisition(key[0]),
+                            measurement_type_id=uuid5(NAMESPACE_URL, key[1]),
+                            measurement_type_version=1,
+                            unit_id=None,
+                            method=None,
+                            basis=None,
+                            ineligibility_reason=None,
+                            observation_origin={
+                                "kind": "manual_entry",
+                                "entry_id": getattr(
+                                    measurement,
+                                    "id",
+                                    uuid5(NAMESPACE_URL, str(measurement.time_hours)),
+                                ),
+                            },
+                            missing_absolute_count=sum(item.ts_utc is None for item, _ in rows),
                             measurement_id=getattr(measurement, "id", None),
                             run_id=key[0],
                             variable_name=key[1],
-                            variable_display_name=(
-                                identity.variable_display_name or key[1]
-                            ),
+                            variable_display_name=(identity.variable_display_name or key[1]),
                             unit=identity.unit,
                             time_hours=measurement.time_hours,
                             ts_utc=getattr(measurement, "ts_utc", None),
@@ -818,9 +898,15 @@ class TestRunEndpointsWithMocks:
                 RetainedSeriesMetadata(
                     run_id=run_id,
                     variable_name=variable_name,
-                    units=tuple(sorted(facts["units"])),
-                    methods=tuple(sorted(facts["methods"])),
-                    bases=tuple(sorted(facts["bases"])),
+                    acquisition=_test_acquisition(run_id),
+                    measurement_type_id=uuid5(NAMESPACE_URL, variable_name),
+                    measurement_type_version=1,
+                    unit_id=None,
+                    ineligibility_reason=None,
+                    unit=next(iter(facts["units"]), None),
+                    method=next(iter(facts["methods"]), None),
+                    basis=next(iter(facts["bases"]), None),
+                    missing_absolute_count=0,
                     legacy_identity_count=facts["legacy"],
                     missing_time_count=facts["missing_time"],
                     non_numeric_count=facts["non_numeric"],
@@ -1279,6 +1365,7 @@ class TestRunEndpointsWithMocks:
 
         wire_response = Response()
         result = get_run_data(
+            series_representation="acquisition-v1",
             request=make_mock_request(),
             run_id=str(mock_run.id),
             response=wire_response,
@@ -1334,6 +1421,7 @@ class TestRunEndpointsWithMocks:
 
         wire_response = Response()
         result = get_run_data(
+            series_representation="acquisition-v1",
             request=make_mock_request(),
             run_id=str(mock_run.id),
             response=wire_response,
@@ -1386,6 +1474,7 @@ class TestRunEndpointsWithMocks:
 
         wire_response = Response()
         result = get_run_data(
+            series_representation="acquisition-v1",
             request=make_mock_request(),
             run_id=str(mock_run.id),
             response=wire_response,
@@ -1447,6 +1536,7 @@ class TestRunEndpointsWithMocks:
 
         wire_response = Response()
         result = get_run_data(
+            series_representation="acquisition-v1",
             request=make_mock_request(),
             run_id=str(mock_run.id),
             response=wire_response,
@@ -1477,6 +1567,7 @@ class TestRunEndpointsWithMocks:
 
         with pytest.raises(HTTPException) as exc:
             get_run_data(
+                series_representation="acquisition-v1",
                 request=make_mock_request(),
                 run_id=str(mock_run.id),
                 response=Response(),
@@ -1491,7 +1582,7 @@ class TestRunEndpointsWithMocks:
         assert exc.value.detail == {
             "code": "run_data_revision_mismatch",
             "current_data_revision": "8",
-                "current_catalog_fingerprint": "a" * 64,
+            "current_catalog_fingerprint": "a" * 64,
         }
         assert exc.value.headers == {
             "Cache-Control": "private, no-store",
@@ -1539,6 +1630,7 @@ class TestRunEndpointsWithMocks:
         with pytest.raises(RuntimeError, match="retained selector failed"):
             if endpoint == "detail":
                 get_run_data(
+                    series_representation="acquisition-v1",
                     request=make_mock_request(),
                     run_id=RUN_A_ID,
                     response=Response(),
@@ -1550,18 +1642,41 @@ class TestRunEndpointsWithMocks:
             else:
                 compare_runs(
                     request=make_mock_request(),
-                    comparison=RunComparisonRequest(run_ids=[RUN_A_ID]),
+                    comparison=RunComparisonRequest(
+                        series_representation="acquisition-v1", run_ids=[RUN_A_ID]
+                    ),
                     actor="test",
                     db=mock_db,
                 )
 
         assert all(Measurement not in call.args for call in mock_db.query.call_args_list)
 
+    @pytest.mark.parametrize("component", [None, "acquisition-v0"])
+    def test_scientific_reads_reject_unaddressed_series_representation(self, component):
+        mock_db = MagicMock()
+        params = {} if component is None else {"series_representation": component}
+        payload = {"run_ids": [RUN_A_ID], **params}
+        try:
+            with self._client_with_db(mock_db) as client:
+                detail = client.get(f"/api/runs/{RUN_A_ID}/data", params=params)
+                comparison = client.post("/api/runs/compare", json=payload)
+        finally:
+            self._clear_overrides()
+
+        assert detail.status_code == comparison.status_code == 422
+        assert any(error["loc"][-1] == "series_representation" for error in detail.json()["detail"])
+        assert any(
+            error["loc"][-1] == "series_representation" for error in comparison.json()["detail"]
+        )
+        mock_db.query.assert_not_called()
+
     def test_get_run_data_rejects_max_points_below_boundary(self):
         mock_db = MagicMock()
         try:
             with self._client_with_db(mock_db) as client:
-                response = client.get("/api/runs/run-1/data?max_points=9")
+                response = client.get(
+                    "/api/runs/run-1/data?series_representation=acquisition-v1&max_points=9"
+                )
         finally:
             self._clear_overrides()
 
@@ -1571,7 +1686,9 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         try:
             with self._client_with_db(mock_db) as client:
-                response = client.get("/api/runs/run-1/data?max_points=10001")
+                response = client.get(
+                    "/api/runs/run-1/data?series_representation=acquisition-v1&max_points=10001"
+                )
         finally:
             self._clear_overrides()
 
@@ -1586,7 +1703,9 @@ class TestRunEndpointsWithMocks:
 
         try:
             with self._client_with_db(mock_db) as client:
-                response = client.get(f"/api/runs/{run_id}/data?quality=questionable")
+                response = client.get(
+                    f"/api/runs/{run_id}/data?series_representation=acquisition-v1&quality=questionable"
+                )
         finally:
             self._clear_overrides()
 
@@ -1668,6 +1787,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
+                series_representation="acquisition-v1",
                 run_ids=[RUN_A_ID, RUN_B_ID],
                 metrics=["OD600", "pH"],
             ),
@@ -1694,7 +1814,7 @@ class TestRunEndpointsWithMocks:
         assert run_a_od.frame == "run_relative"
         assert [point.time_hours for point in run_a_od.points] == [0.0, 2.0]
         assert [point.value for point in run_a_od.points] == [0.5, 1.1]
-        assert [item.model_dump() for item in result.missing_series] == [
+        assert [item.model_dump(exclude={"descriptor"}) for item in result.missing_series] == [
             {
                 "run_id": RUN_B_ID,
                 "variable_name": "pH",
@@ -1731,6 +1851,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
+                series_representation="acquisition-v1",
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 alignment="absolute",
@@ -1740,9 +1861,9 @@ class TestRunEndpointsWithMocks:
         )
 
         assert result.alignment.x_field == "ts_utc"
-        assert result.series[0].frame == "absolute"
-        assert result.series[0].anchor_event_type is None
-        assert result.series[0].points[0].ts_utc is None
+        assert result.series == []
+        assert result.missing_series[0].reason == "missing_absolute_timestamps"
+        assert result.missing_series[0].descriptor.view.frame == "absolute"
         assert [
             (warning.code, warning.run_id, warning.variable_name) for warning in result.warnings
         ] == [("missing_absolute_timestamps", RUN_A_ID, "OD600")]
@@ -1775,6 +1896,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
+                series_representation="acquisition-v1",
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 max_points_per_series=10,
@@ -1802,7 +1924,7 @@ class TestRunEndpointsWithMocks:
             ("series_downsampled", "OD600")
         ]
 
-    def test_compare_runs_absolute_warning_uses_sampled_rows(self):
+    def test_compare_runs_absolute_warning_uses_full_series(self):
         from app.api.endpoints.runs import compare_runs
 
         mock_db = MagicMock()
@@ -1832,6 +1954,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
+                series_representation="acquisition-v1",
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 alignment="absolute",
@@ -1841,7 +1964,7 @@ class TestRunEndpointsWithMocks:
             db=mock_db,
         )
 
-        assert "missing_absolute_timestamps" not in {warning.code for warning in result.warnings}
+        assert "missing_absolute_timestamps" in {warning.code for warning in result.warnings}
 
     def test_compare_runs_warns_for_unit_mismatch_and_skipped_rows(self):
         from app.api.endpoints.runs import compare_runs
@@ -1896,7 +2019,9 @@ class TestRunEndpointsWithMocks:
 
         result = compare_runs(
             request=make_mock_request(),
-            comparison=RunComparisonRequest(run_ids=[RUN_A_ID, RUN_B_ID]),
+            comparison=RunComparisonRequest(
+                series_representation="acquisition-v1", run_ids=[RUN_A_ID, RUN_B_ID]
+            ),
             actor="test",
             db=mock_db,
         )
@@ -1949,6 +2074,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
+                series_representation="acquisition-v1",
                 run_ids=[RUN_A_ID, RUN_B_ID],
                 requested_unit="g/L",
             ),
@@ -1990,6 +2116,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
+                series_representation="acquisition-v1",
                 run_ids=[RUN_A_ID],
                 requested_unit="g/L",
             ),
@@ -2017,7 +2144,9 @@ class TestRunEndpointsWithMocks:
 
         result = compare_runs(
             request=make_mock_request(),
-            comparison=RunComparisonRequest(run_ids=[RUN_A_ID], metrics=["OD600"]),
+            comparison=RunComparisonRequest(
+                series_representation="acquisition-v1", run_ids=[RUN_A_ID], metrics=["OD600"]
+            ),
             actor="test",
             db=mock_db,
         )
@@ -2025,7 +2154,7 @@ class TestRunEndpointsWithMocks:
         assert result.metrics == []
         assert result.series == []
         assert result.warnings == []
-        assert [item.model_dump() for item in result.missing_series] == [
+        assert [item.model_dump(exclude={"descriptor"}) for item in result.missing_series] == [
             {
                 "run_id": RUN_A_ID,
                 "variable_name": "OD600",
@@ -2053,7 +2182,9 @@ class TestRunEndpointsWithMocks:
         try:
             result = compare_runs(
                 request=make_mock_request(),
-                comparison=RunComparisonRequest(run_ids=[RUN_A_ID]),
+                comparison=RunComparisonRequest(
+                    series_representation="acquisition-v1", run_ids=[RUN_A_ID]
+                ),
                 actor="test",
                 db=mock_db,
             )
@@ -2092,7 +2223,9 @@ class TestRunEndpointsWithMocks:
 
         result = compare_runs(
             request=make_mock_request(),
-            comparison=RunComparisonRequest(run_ids=[RUN_A_ID]),
+            comparison=RunComparisonRequest(
+                series_representation="acquisition-v1", run_ids=[RUN_A_ID]
+            ),
             actor="test",
             db=mock_db,
         )
@@ -2135,6 +2268,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
+                series_representation="acquisition-v1",
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 event_anchor="inoculation",
@@ -2186,6 +2320,7 @@ class TestRunEndpointsWithMocks:
         return compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
+                series_representation="acquisition-v1",
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 alignment=alignment,
@@ -2202,7 +2337,7 @@ class TestRunEndpointsWithMocks:
         )
 
         assert result.series == []
-        assert [item.model_dump() for item in result.missing_series] == [
+        assert [item.model_dump(exclude={"descriptor"}) for item in result.missing_series] == [
             {
                 "run_id": RUN_A_ID,
                 "variable_name": "OD600",
@@ -2265,11 +2400,9 @@ class TestRunEndpointsWithMocks:
         )
 
         assert result.alignment.x_field == "ts_utc"
-        assert result.series[0].frame == "absolute"
-        assert result.series[0].anchor_event_type is None
-        # The persisted run-relative hours: the anchor rewrites nothing on a ts_utc axis.
-        assert [point.time_hours for point in result.series[0].points] == [2.0, 3.0]
-        assert result.missing_series == []
+        assert result.series == []
+        assert result.missing_series[0].reason == "missing_absolute_timestamps"
+        assert result.missing_series[0].descriptor.view.frame == "absolute"
         assert [warning.code for warning in result.warnings] == ["missing_absolute_timestamps"]
 
     def test_compare_runs_strict_mode_fails_for_an_absolute_series_without_timestamps(self):
@@ -2319,6 +2452,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
+                series_representation="acquisition-v1",
                 run_ids=[RUN_A_ID, RUN_B_ID],
                 metrics=["OD600"],
                 event_anchor="inoculation",
@@ -2330,7 +2464,7 @@ class TestRunEndpointsWithMocks:
         assert [(item.run_id, item.frame) for item in result.series] == [
             (RUN_A_ID, "anchor_relative")
         ]
-        assert [item.model_dump() for item in result.missing_series] == [
+        assert [item.model_dump(exclude={"descriptor"}) for item in result.missing_series] == [
             {
                 "run_id": RUN_B_ID,
                 "variable_name": "OD600",
@@ -2365,6 +2499,7 @@ class TestRunEndpointsWithMocks:
             compare_runs(
                 request=make_mock_request(),
                 comparison=RunComparisonRequest(
+                    series_representation="acquisition-v1",
                     run_ids=[RUN_A_ID],
                     metrics=["OD600"],
                     phase_filter="production",
@@ -2406,6 +2541,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
+                series_representation="acquisition-v1",
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 phase_filter="production",
@@ -2432,7 +2568,9 @@ class TestRunEndpointsWithMocks:
         with pytest.raises(HTTPException) as exc:
             compare_runs(
                 request=make_mock_request(),
-                comparison=RunComparisonRequest(run_ids=[RUN_A_ID, RUN_MISSING_ID]),
+                comparison=RunComparisonRequest(
+                    series_representation="acquisition-v1", run_ids=[RUN_A_ID, RUN_MISSING_ID]
+                ),
                 actor="test",
                 db=mock_db,
             )
@@ -2449,7 +2587,11 @@ class TestRunEndpointsWithMocks:
             with self._client_with_db(mock_db) as client:
                 response = client.post(
                     "/api/runs/compare",
-                    json={"run_ids": [RUN_A_ID], "max_points_per_series": 9},
+                    json={
+                        "series_representation": "acquisition-v1",
+                        "run_ids": [RUN_A_ID],
+                        "max_points_per_series": 9,
+                    },
                 )
         finally:
             self._clear_overrides()
@@ -3061,11 +3203,77 @@ def test_immutable_dataset_fields_have_declared_freshness_owners():
 
 def test_comparison_expectations_reject_numeric_revisions_and_wrong_order():
     with pytest.raises(ValidationError, match="canonical decimal string"):
-        RunComparisonRequest(run_ids=[RUN_A_ID], expected_revisions=[
-            {"run_id": RUN_A_ID, "expected_data_revision": 0}
-        ])
+        RunComparisonRequest(
+            series_representation="acquisition-v1",
+            run_ids=[RUN_A_ID],
+            expected_revisions=[{"run_id": RUN_A_ID, "expected_data_revision": 0}],
+        )
     with pytest.raises(ValidationError, match="must match run_ids in order"):
-        RunComparisonRequest(run_ids=[RUN_A_ID, RUN_B_ID], expected_revisions=[
-            {"run_id": RUN_B_ID, "expected_data_revision": "0"},
-            {"run_id": RUN_A_ID, "expected_data_revision": "0"},
-        ])
+        RunComparisonRequest(
+            series_representation="acquisition-v1",
+            run_ids=[RUN_A_ID, RUN_B_ID],
+            expected_revisions=[
+                {"run_id": RUN_B_ID, "expected_data_revision": "0"},
+                {"run_id": RUN_A_ID, "expected_data_revision": "0"},
+            ],
+        )
+
+
+def test_series_identity_tracks_scientific_meaning_and_ignores_descriptive_labels():
+    from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
+
+    acquisition = AcquisitionRead(
+        id=uuid4(),
+        run_id=uuid4(),
+        source_kind="timeseries",
+        identity_status="recorded",
+        native_origin={"schema_version": 1, "kind": "absolute_utc"},
+    )
+    descriptor = SeriesDescriptor(
+        acquisition=acquisition,
+        metric_id=uuid4(),
+        metric_version=1,
+        unit_id=uuid4(),
+        unit_symbol="g/L",
+        method="HPLC",
+        basis="whole broth",
+        catalog_fingerprint="a" * 64,
+        view=SeriesView(frame="run_relative"),
+    )
+    renamed = descriptor.model_copy(
+        update={
+            "acquisition": acquisition.model_copy(
+                update={
+                    "instrument_label": "Probe 2",
+                    "channel_label": "channel A",
+                    "technical_replicate_label": "2",
+                }
+            )
+        }
+    )
+    assert renamed.series_id() == descriptor.series_id()
+    assert (
+        SeriesDescriptor.model_validate_json(descriptor.model_dump_json()).series_id()
+        == descriptor.series_id()
+    )
+    variants = [
+        {"acquisition": acquisition.model_copy(update={"id": uuid4()})},
+        {"metric_id": uuid4()},
+        {"metric_version": 2},
+        {"unit_id": uuid4()},
+        {"method": "enzymatic"},
+        {"basis": "dry mass"},
+        {"catalog_fingerprint": "b" * 64},
+        {"view": SeriesView(frame="absolute")},
+        {
+            "view": SeriesView(
+                frame="anchor_relative",
+                anchor_event_id=uuid4(),
+                anchor_event_type="inoculation",
+                anchor_ts_utc=datetime.now(timezone.utc),
+            )
+        },
+    ]
+    identities = {descriptor.model_copy(update=update).series_id() for update in variants}
+    assert len(identities) == len(variants)
+    assert descriptor.series_id() not in identities

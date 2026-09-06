@@ -717,3 +717,66 @@ An exhausted budget or database lock timeout closes the snapshot and returns
 No partial dataset is returned. Transaction-local settings and listeners are
 removed before connection reuse. Existing revision/catalog assertions and the
 `scientific-dataset-v2` representation remain unchanged.
+
+
+## Acquisition series and prepared bundles amendment (2026-09-05)
+
+Run-data requests require `series_representation=acquisition-v1`; missing or
+unsupported values return `422`. The response echoes that component. It is part
+of the immutable URL and client query identity alongside the existing
+`scientific-dataset-v2` protocol, revision, catalog digest, and selection. The
+client and server transition together, so no changed body is served at an older
+immutable address.
+
+A variable is one acquisition, stable metric ID and recorded metric version,
+effective unit, method, basis, native acquisition origin, and selected coordinate
+view. Its `descriptor` carries those values and the catalog fingerprint.
+`series_id` hashes that descriptor with canonical JSON, excluding descriptive
+instrument, channel, and technical-replicate labels. The persisted acquisition ID
+and observation origins remain visible: a generated measurement UUID is never the
+sole observation identity. `observation_origins` parallels the variable's point
+vectors. Equal timestamps in different acquisitions remain separate series; all
+retention, cadence, gaps, and quality exclusion counts use the full series key.
+
+Unknown acquisition or metric identity is withheld with explicit
+`eligibility_exclusions`, before quality selection or reduction. Source-unit
+eligibility uses the generation-pinned evidence contract in
+`scientific-unit-evidence.md`; current catalog defaults cannot repair historical
+proof. Missing numeric values and quality remain separate decisions. Summary
+headlines and sparklines reduce one eligible full series only. Zero or multiple
+eligible series withhold the value and expose the series count and reason; they
+never silently average independent instruments or technical replicates.
+
+Scientific assay overlays include eligible independent observations under the
+same metric, time, and quality selection, with acquisition descriptors and stable
+observation origins. An assay linked to a measurement, or carrying a source-cell
+origin in a timeseries acquisition, is a projection of that observation and is
+excluded from the independent overlay. `assay_projection_count` reports those
+aliases. Eligibility exclusions precede quality exclusions, and each has its own
+counted response field. `assay_result_total` counts eligible selected independent
+assays before the existing 5,000-result limit. Standalone assay reads retain
+projection provenance so callers can identify it.
+
+Run bundle format 2 records `scientific-dataset-v2`, `acquisition-v1`, the run
+revision, catalog fingerprint, and explicit selection in its manifest. Timeseries
+and independent-assay CSV rows carry the full series descriptor, acquisition ID,
+observation origin, and any ineligibility reason. Ineligible scientific values are
+blank; assays additionally preserve their reported value and unit as provenance.
+The bundle selects full-resolution data with all three qualities and a
+run-relative view. Assay aliases are counted in the manifest and never duplicated
+in the independent-assay CSV.
+
+The complete ZIP is prepared in a fresh repeatable-read scientific snapshot into
+a private mode-0600 temporary file. Preparation permits at most 64 MiB cumulative
+uncompressed member bytes, 64 MiB final ZIP bytes, and ten seconds of work, with
+the existing five-second SQL and 250-millisecond lock limits. Database rows are
+fetched in keyset batches of 1,000, and retained source bytes are copied in
+64-KiB chunks with deadline checks. Size overflow returns
+`413 run_export_too_large`; deadline exhaustion returns
+`503 scientific_read_unavailable`. No success body begins before preparation and
+snapshot completion. Delivery uses `private, no-store`, holds no scientific
+transaction, and removes the artifact on completion, failure, or disconnect.
+Retained sources with a stored SHA-256 checksum must match their copied bytes;
+a mismatch returns `503 source_checksum_mismatch`. Sources without a checksum are
+explicitly marked `unverified_source`, because a stored path alone proves no
+content identity.

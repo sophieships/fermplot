@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import io
+import hashlib
+import tempfile
+from time import monotonic
 import json
 import logging
 import re
@@ -13,16 +16,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy import or_, and_, case, func, false
+from sqlalchemy.orm import Session, aliased
 
 from app.core.authorization import WORKSPACE_ROLE_LEVEL, scope_workspace_query
 from app.core.measurement_identity import (
     measurement_metric_identity,
-    metric_code_expression,
-    split_measurement_type_row,
 )
+from app.db.database import ScientificReadUnavailable
 from app.models.domain import (
+    Acquisition,
     AssayResult,
     AuditLog,
     CurationAction,
@@ -37,6 +40,9 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.auth import Principal
+from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
+from app.services.retained_measurements import measurement_series_statement
+from app.services.scientific_eligibility import assay_ineligibility_reason
 from app.schemas.runs import RunDetail
 from app.services.scientific_catalog import scientific_catalog_fingerprint
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
@@ -48,7 +54,9 @@ from app.services.csv_safety import (
 
 logger = logging.getLogger(__name__)
 
-BUNDLE_FORMAT_VERSION = 1
+BUNDLE_FORMAT_VERSION = 2
+BUNDLE_MAX_BYTES = 64 * 1024 * 1024
+BUNDLE_PREPARATION_SECONDS = 10
 
 # Dict order is the manifest key order; archive write order is `iter_run_bundle`'s.
 COMPONENT_MEMBERS: dict[str, tuple[str, ...]] = {
@@ -86,6 +94,11 @@ TIMESERIES_HEADER = (
     "unit",
     "value",
     "quality",
+    "acquisition_id",
+    "series_id",
+    "series_descriptor",
+    "observation_origin",
+    "ineligibility_reason",
 )
 ASSAYS_HEADER = (
     "sample_code",
@@ -98,6 +111,13 @@ ASSAYS_HEADER = (
     "quality",
     "method",
     "dilution_factor",
+    "acquisition_id",
+    "series_id",
+    "series_descriptor",
+    "observation_origin",
+    "ineligibility_reason",
+    "reported_unit",
+    "reported_value",
 )
 EVENTS_HEADER = (
     "id",
@@ -152,6 +172,19 @@ class _ChunkedBuffer(io.RawIOBase):
 
     def __init__(self) -> None:
         self._buffer = bytearray()
+        self.deadline = monotonic() + BUNDLE_PREPARATION_SECONDS
+        self.compressed_bytes = 0
+        self.member_bytes = 0
+
+    def check(self) -> None:
+        if monotonic() >= self.deadline:
+            raise ScientificReadUnavailable()
+
+    def consume_member(self, size: int) -> None:
+        self.check()
+        self.member_bytes += size
+        if self.member_bytes > BUNDLE_MAX_BYTES:
+            raise BundleTooLarge()
 
     def writable(self) -> bool:
         """Declare the truth for anything that introspects the sink."""
@@ -159,6 +192,10 @@ class _ChunkedBuffer(io.RawIOBase):
 
     def write(self, data: Any) -> int:
         """Buffer archive bytes until the caller drains them."""
+        self.check()
+        self.compressed_bytes += len(data)
+        if self.compressed_bytes > BUNDLE_MAX_BYTES:
+            raise BundleTooLarge()
         self._buffer += data
         return len(data)
 
@@ -174,6 +211,55 @@ class _ChunkedBuffer(io.RawIOBase):
         return chunk
 
 
+class BundleTooLarge(Exception):
+    """Prepared scientific export exceeds its bounded artifact allowance."""
+
+
+class SourceChecksumMismatch(Exception):
+    """Retained source bytes disagree with their persisted content identity."""
+
+
+class _BudgetedMember(io.RawIOBase):
+    def __init__(self, member, budget: _ChunkedBuffer) -> None:
+        self.member = member
+        self.budget = budget
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data) -> int:
+        self.budget.consume_member(len(data))
+        return self.member.write(data)
+
+    def close(self) -> None:
+        self.member.close()
+        super().close()
+
+
+class _BudgetedArchive(zipfile.ZipFile):
+    def __init__(self, budget, *args, **kwargs):
+        self.budget = budget
+        super().__init__(budget, *args, **kwargs)
+
+    def open(self, name, mode="r", pwd=None, *, force_zip64=False):
+        member = super().open(name, mode, pwd, force_zip64=force_zip64)
+        return _BudgetedMember(member, self.budget) if mode == "w" else member
+
+
+def prepare_run_bundle(db: Session, actor: Principal, run: Run, include: frozenset[str]) -> Path:
+    """Finish a private bounded artifact before the snapshot transaction is released."""
+    stored = tempfile.NamedTemporaryFile(prefix="fermplot-run-", suffix=".zip", delete=False)
+    path = Path(stored.name)
+    try:
+        with stored:
+            for chunk in iter_run_bundle(db, actor, run, include):
+                stored.write(chunk)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return path
+
+
 @dataclass(frozen=True)
 class _Source:
     """One durable upload selected for the ``sources/`` bundle directory."""
@@ -181,6 +267,7 @@ class _Source:
     member: str
     filename: str
     path: Path
+    checksum: str | None
 
 
 @dataclass(frozen=True)
@@ -219,18 +306,15 @@ def iter_run_bundle(
     run: Run,
     include: frozenset[str],
 ) -> Iterator[bytes]:
-    """Yield a ZIP bundle of one run without buffering the whole archive.
-
-    Every query runs while the response streams, so ``db`` must stay open for
-    the whole iteration; ``get_db`` closes after the body is sent.
-    """
+    """Prepare archive chunks inside the caller's scientific read snapshot."""
+    buffer = _ChunkedBuffer()
     audit_included = "audit" in include and _is_workspace_admin(actor)
     sources = (
         _resolve_sources(db, run)
         if "sources" in include
         else _SourceSelection(included=[], omitted=[])
     )
-    buffer = _ChunkedBuffer()
+    buffer.check()
 
     try:
         yield from _iter_members(
@@ -243,9 +327,8 @@ def iter_run_bundle(
             audit_included=audit_included,
         )
     except Exception:
-        # The status line already went out; the client sees only a truncated archive.
         logger.exception(
-            "Run export bundle failed mid-stream",
+            "Run export bundle preparation failed",
             extra={"run_id": str(run.id), "actor": actor.display_name},
         )
         raise
@@ -262,7 +345,7 @@ def _iter_members(
     audit_included: bool,
 ) -> Iterator[bytes]:
     """Write every requested member into one streamed archive."""
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+    with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         _write_json(
             archive,
             MANIFEST_MEMBER,
@@ -388,13 +471,17 @@ def _write_source(
     source: _Source,
 ) -> Iterator[bytes]:
     """Copy one durable upload into the archive without reading it whole."""
+    digest = hashlib.sha256()
     with (
         archive.open(source.member, "w", force_zip64=True) as member,
         source.path.open("rb") as stored,
     ):
         while chunk := stored.read(CHUNK_SIZE):
+            digest.update(chunk)
             member.write(chunk)
             yield from _drain(buffer)
+    if source.checksum is not None and digest.hexdigest() != source.checksum:
+        raise SourceChecksumMismatch()
     yield from _drain(buffer)
 
 
@@ -417,7 +504,12 @@ def _manifest(
             components[component] = {
                 "included": True,
                 "members": [
-                    {"member": source.member, "filename": source.filename}
+                    {
+                        "member": source.member,
+                        "filename": source.filename,
+                        "checksum_sha256": source.checksum,
+                        "integrity": "verified_sha256" if source.checksum else "unverified_source",
+                    }
                     for source in sources.included
                 ],
                 "omitted": sources.omitted,
@@ -433,6 +525,17 @@ def _manifest(
 
     manifest: dict[str, Any] = {
         "bundle_format_version": BUNDLE_FORMAT_VERSION,
+        "dataset_protocol": "scientific-dataset-v2",
+        "series_representation": SERIES_REPRESENTATION,
+        "data_revision": str(run.data_revision),
+        "catalog_fingerprint": scientific_catalog_fingerprint(db),
+        "selection": {
+            "components": sorted(include),
+            "qualities": ["good", "suspect", "bad"],
+            "resolution": "full",
+            "frame": "run_relative",
+            "ineligible_values": "withheld",
+        },
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "run": {"id": str(run.id), "name": run.name},
         "csv_formula_escaping": {
@@ -443,6 +546,13 @@ def _manifest(
         },
         "components": components,
     }
+    if "assays" in include:
+        manifest["assay_projection_count"] = (
+            db.query(AssayResult)
+            .outerjoin(Acquisition, Acquisition.id == AssayResult.acquisition_id)
+            .filter(AssayResult.run_id == run.id, _assay_projection())
+            .count()
+        )
     if "timeseries" in include:
         manifest["metric_versions"] = _metric_versions(db, run)
     return manifest
@@ -484,72 +594,157 @@ def _metric_versions(db: Session, run: Run) -> list[dict[str, Any]]:
 
 
 def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[tuple[Any, ...]]:
-    """Stream every curated measurement of the run at full resolution."""
+    """Export full native series with origin identity and explicit eligibility."""
+    catalog = scientific_catalog_fingerprint(db)
+    domain = measurement_series_statement(
+        [Measurement.run_id == run.id], catalog_fingerprint=catalog
+    ).subquery()
     query = (
         scope_workspace_query(
-            db.query(Measurement, MeasurementType),
+            db.query(
+                Measurement,
+                MeasurementType,
+                Acquisition,
+                domain.c.ineligibility_reason,
+                domain.c.unit,
+            ),
             Measurement.workspace_id,
             actor,
         )
         .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-        .filter(Measurement.run_id == run.id)
-        .order_by(metric_code_expression(), Measurement.time_hours)
-        .yield_per(ROW_BATCH)
-    )
-    warned = False
-    for row in query:
-        measurement, _ = split_measurement_type_row(row)
-        identity = measurement_metric_identity(row)
-        if identity.used_metadata_fallback and not warned:
-            # Once per bundle: a million legacy rows must not become a million lines.
-            warned = True
-            logger.warning(
-                "Run export used legacy metadata metric identity",
-                extra={
-                    "run_id": str(run.id),
-                    "measurement_id": str(getattr(measurement, "id", "")),
-                    "variable_name": identity.variable_name,
-                },
-            )
-        value = (
-            measurement.value_numeric
-            if measurement.value_numeric is not None
-            else measurement.value_text
+        .outerjoin(
+            Acquisition,
+            Acquisition.id == Measurement.acquisition_id,
         )
+        .join(domain, domain.c.measurement_id == Measurement.id)
+        .filter(Measurement.run_id == run.id)
+    )
+    view = SeriesView(
+        frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
+    )
+    for measurement, metric, acquisition, reason, effective_unit in _keyset_rows(
+        query, Measurement.id
+    ):
+        identity = measurement_metric_identity((measurement, metric))
+        descriptor = None
+        if acquisition is not None and metric is not None:
+            descriptor = SeriesDescriptor(
+                acquisition=AcquisitionRead.model_validate(acquisition),
+                metric_id=metric.id,
+                metric_version=measurement.measurement_type_version,
+                unit_id=measurement.unit_id,
+                unit_symbol=effective_unit,
+                method=metric.method,
+                basis=metric.basis,
+                catalog_fingerprint=catalog,
+                view=view,
+            )
+        value = measurement.value_numeric if reason is None else None
         yield (
             measurement.time_hours,
             identity.variable_name,
             identity.variable_display_name,
-            identity.unit,
+            effective_unit,
             value,
             measurement.quality,
+            measurement.acquisition_id,
+            descriptor.series_id() if descriptor else None,
+            descriptor.model_dump_json() if descriptor else None,
+            json.dumps(measurement.observation_origin, sort_keys=True),
+            reason,
         )
 
 
+def _keyset_rows(query, identity):
+    last_id = None
+    while True:
+        page = query.order_by(None).order_by(identity).limit(ROW_BATCH)
+        if last_id is not None:
+            page = page.filter(identity > last_id)
+        rows = page.all()
+        if not rows:
+            return
+        for row in rows:
+            yield row
+        if len(rows) < ROW_BATCH:
+            return
+        first = rows[-1][0] if hasattr(rows[-1], "_mapping") else rows[-1]
+        last_id = first.id
+
+
+def _assay_projection():
+    return or_(
+        AssayResult.measurement_id.isnot(None),
+        and_(
+            Acquisition.source_kind == "timeseries",
+            AssayResult.observation_origin["kind"].astext == "source_cell",
+        ),
+    )
+
+
 def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
-    """Stream the run's offline assay results with sample and metric identity."""
+    """Export each standalone assay once, retaining reported values beside admitted science."""
+    catalog = scientific_catalog_fingerprint(db)
+    reason = case(
+        (AssayResult.acquisition_id.is_(None), "acquisition_unresolved"),
+        else_=assay_ineligibility_reason(AssayResult, catalogue_fingerprint=catalog),
+    )
+    canonical = aliased(Unit)
+    target_unit = func.coalesce(AssayResult.canonical_unit_id, MeasurementType.default_unit_id)
     query = (
-        db.query(AssayResult, Sample, MeasurementType, Unit)
+        db.query(
+            AssayResult,
+            Sample,
+            MeasurementType,
+            Unit,
+            canonical,
+            Acquisition,
+            reason.label("ineligibility_reason"),
+        )
         .join(Sample, AssayResult.sample_id == Sample.id)
         .join(MeasurementType, AssayResult.measurement_type_id == MeasurementType.id)
         .outerjoin(Unit, AssayResult.unit_id == Unit.id)
-        .filter(AssayResult.run_id == run.id)
-        .order_by(Sample.sample_code, MeasurementType.code, AssayResult.id)
-        .yield_per(ROW_BATCH)
+        .outerjoin(canonical, target_unit == canonical.id)
+        .outerjoin(Acquisition, AssayResult.acquisition_id == Acquisition.id)
+        .filter(AssayResult.run_id == run.id, ~func.coalesce(_assay_projection(), false()))
     )
-    for result, sample, metric, unit in query:
-        value = result.value_numeric if result.value_numeric is not None else result.value_text
+    view = SeriesView(
+        frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
+    )
+    for result, sample, metric, reported_unit, canonical_unit, acquisition, reason in _keyset_rows(
+        query, AssayResult.id
+    ):
+        descriptor = None
+        if acquisition is not None:
+            descriptor = SeriesDescriptor(
+                acquisition=AcquisitionRead.model_validate(acquisition),
+                metric_id=metric.id,
+                metric_version=result.measurement_type_version,
+                unit_id=canonical_unit.id if canonical_unit else None,
+                unit_symbol=canonical_unit.symbol if canonical_unit else None,
+                method=result.method or metric.method,
+                basis=metric.basis,
+                catalog_fingerprint=catalog,
+                view=view,
+            )
         yield (
             sample.sample_code,
             sample.sample_time_hours,
             sample.sample_ts_utc,
             metric.code,
             metric.name,
-            unit.symbol if unit is not None else None,
-            value,
+            canonical_unit.symbol if canonical_unit else None,
+            result.canonical_value_numeric if reason is None else None,
             result.quality,
             result.method,
             result.dilution_factor,
+            result.acquisition_id,
+            descriptor.series_id() if descriptor else None,
+            descriptor.model_dump_json() if descriptor else None,
+            json.dumps(result.observation_origin, sort_keys=True),
+            reason,
+            reported_unit.symbol if reported_unit else None,
+            result.value_numeric if result.value_numeric is not None else result.value_text,
         )
 
 
@@ -559,9 +754,8 @@ def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
         db.query(RunEvent)
         .filter(RunEvent.run_id == run.id)
         .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at.asc())
-        .yield_per(ROW_BATCH)
     )
-    for event in query:
+    for event in _keyset_rows(query, RunEvent.id):
         yield (
             event.id,
             event.event_type,
@@ -585,9 +779,8 @@ def _phase_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
             ProcessPhase.start_ts_utc.asc().nullsfirst(),
             ProcessPhase.created_at.asc(),
         )
-        .yield_per(ROW_BATCH)
     )
-    for phase in query:
+    for phase in _keyset_rows(query, ProcessPhase.id):
         yield (
             phase.id,
             phase.phase_type,
@@ -610,9 +803,8 @@ def _curation_actions(db: Session, run: Run) -> Iterator[dict[str, Any]]:
             CurationAction.audit_target_metadata.contains({"run_ids": [str(run.id)]}),
         )
         .order_by(CurationAction.created_at, CurationAction.id)
-        .yield_per(ROW_BATCH)
     )
-    for action in query:
+    for action in _keyset_rows(query, CurationAction.id):
         yield {field: getattr(action, field) for field in CURATION_ACTION_FIELDS}
 
 
@@ -630,9 +822,8 @@ def _audit_rows(db: Session, run: Run) -> Iterator[dict[str, Any]]:
             ),
         )
         .order_by(AuditLog.event_time, AuditLog.id)
-        .yield_per(ROW_BATCH)
     )
-    for log in query:
+    for log in _keyset_rows(query, AuditLog.id):
         payload = audit_log_export_payload(log)
         yield {field: payload[field] for field in AUDIT_EXPORT_FIELDS}
 
@@ -681,6 +872,7 @@ def _resolve_sources(db: Session, run: Run) -> _SourceSelection:
                 member=f"{SOURCES_PREFIX}{_unique_member(used, uploaded.filename)}",
                 filename=uploaded.filename,
                 path=path,
+                checksum=data_source.checksum,
             )
         )
     return _SourceSelection(included=included, omitted=omitted)

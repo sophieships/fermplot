@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.api.endpoints import runs
 from app.core import auth
-from app.db.database import get_db
+from app.db.database import get_db, get_scientific_db
 from app.main import app
 
 
@@ -72,6 +72,7 @@ def test_slow_summary_route_does_not_block_health(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setattr(runs, "_parse_summary_columns", slow_parse_summary_columns)
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_scientific_db] = override_get_db
 
     try:
         with TestClient(app) as client:
@@ -91,6 +92,7 @@ def test_slow_summary_route_does_not_block_health(monkeypatch: pytest.MonkeyPatc
             summary_thread.join(timeout=2.0)
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_scientific_db, None)
 
     assert not summary_thread.is_alive()
     assert health_response.status_code in {200, 503}
@@ -114,6 +116,7 @@ def test_slow_auth_dependency_does_not_block_health(monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
     monkeypatch.setattr(auth, "_resolve_disabled_principal", slow_resolve_disabled_principal)
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_scientific_db] = override_get_db
 
     try:
         with TestClient(app) as client:
@@ -133,6 +136,7 @@ def test_slow_auth_dependency_does_not_block_health(monkeypatch: pytest.MonkeyPa
             summary_thread.join(timeout=2.0)
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_scientific_db, None)
 
     assert not summary_thread.is_alive()
     assert health_response.status_code in {200, 503}

@@ -52,6 +52,7 @@ def test_assay_csv_stores_the_canonical_value_exactly(ingest_env, client):
         )
         assert db.scalar(select(reason).where(AssayResult.id == stored.id)) is None
 
+
 @pytest.mark.integration
 def test_assay_csv_with_a_wrong_dimension_unit_writes_nothing(ingest_env, client):
     run_id = create_run("assay-incompatible-run")
@@ -87,6 +88,7 @@ def test_assay_csv_with_a_wrong_dimension_unit_writes_nothing(ingest_env, client
         assert job.error_detail["unit"] == "RPM"
         assert job.error_detail["canonical_unit"] == "g/L"
         assert job.error_detail["row"] == 3
+
 
 @pytest.mark.integration
 def test_manual_assay_result_refuses_a_wrong_dimension_unit(ingest_env, client):
@@ -213,3 +215,95 @@ def test_catalogue_change_during_unit_evidence_rolls_back_the_generation(
     with SessionLocal() as db:
         assert db.query(Measurement).filter(Measurement.run_id == run_id).count() == 0
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 0
+
+
+@pytest.mark.integration
+def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env, client):
+    import csv
+    import io
+    import json
+    import zipfile
+    from uuid import uuid4
+    from app.models.domain import MeasurementType, Unit
+
+    run_id = create_run("distinct-assay-observations")
+    headers = {"X-Api-Key": ingest_env}
+    ingestion = ingest(
+        client, ingest_env, "glucose-probe.csv", "Time (h),Glucose (g/L)\n0,1\n1,2\n", run_id
+    )
+    assert ingestion["status"] == "completed", ingestion
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 0},
+        headers=headers,
+    )
+    assert sample.status_code == 201, sample.text
+    sample_id = sample.json()["id"]
+    for value in (
+        {"value_numeric": 1.0},
+        {"value_numeric": 100.0, "quality": "bad"},
+        {"value_text": "below detection"},
+    ):
+        written = client.post(
+            f"/api/samples/{sample_id}/assay-results",
+            json={"measurement_type_code": "glucose", "unit_symbol": "g/L", **value},
+            headers=headers,
+        )
+        assert written.status_code == 201, written.text
+    with SessionLocal() as db:
+        measurement = db.scalars(
+            select(Measurement).where(Measurement.run_id == run_id).order_by(Measurement.time_hours)
+        ).first()
+        metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
+        unit = db.scalar(select(Unit).where(Unit.symbol == "g/L"))
+        db.add(
+            AssayResult(
+                id=uuid4(),
+                sample_id=sample_id,
+                run_id=run_id,
+                measurement_type_id=metric.id,
+                measurement_type_version=1,
+                unit_id=unit.id,
+                value_numeric=1,
+                quality="good",
+                measurement_id=measurement.id,
+                acquisition_id=measurement.acquisition_id,
+                acquisition_source_segment_id=measurement.acquisition_source_segment_id,
+                observation_origin=measurement.observation_origin,
+                data_source_id=measurement.observation_origin["data_source_id"],
+            )
+        )
+        db.add(
+            AssayResult(
+                id=uuid4(),
+                sample_id=sample_id,
+                run_id=run_id,
+                measurement_type_id=metric.id,
+                unit_id=unit.id,
+                value_numeric=9,
+                quality="good",
+            )
+        )
+        db.commit()
+    response = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    science = response.json()
+    assert len(science["variables"]) == 1
+    assert science["variables"][0]["values"] == [1, 2]
+    assert science["assay_result_total"] == len(science["assay_results"]) == 2
+    assert science["assay_projection_count"] == 1
+    assert science["assay_quality_exclusions"][0]["count"] == 1
+    assert science["assay_eligibility_exclusions"][0]["count"] == 1
+    assert {row["descriptor"]["unit_symbol"] for row in science["assay_results"]} == {"g/L"}
+    assert len({row["acquisition_id"] for row in science["assay_results"]}) == 2
+    exported = client.get(f"/api/runs/{run_id}/export?include=timeseries,assays", headers=headers)
+    assert exported.status_code == 200, exported.text
+    archive = zipfile.ZipFile(io.BytesIO(exported.content))
+    assays = list(csv.DictReader(io.StringIO(archive.read("assays.csv").decode())))
+    assert len(assays) == 4
+    assert sum(bool(row["ineligibility_reason"]) for row in assays) == 1
+    assert json.loads(archive.read("manifest.json"))["assay_projection_count"] == 1

@@ -167,7 +167,7 @@ def test_run_data_origin_matches_measurement_elapsed_hours(
     _run_next_job()
 
     response = client.get(
-        f"/api/runs/{run_id}/data?max_points=10000",
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v1&max_points=10000",
         headers={"X-Api-Key": API_KEY},
     )
     assert response.status_code == 200, response.text
@@ -177,7 +177,9 @@ def test_run_data_origin_matches_measurement_elapsed_hours(
         rows = db.query(Measurement).filter(Measurement.run_id == run_id).all()
         assert body["origin_kind"] == "derived"
         assert all(row.time_hours == (row.ts_utc - origin).total_seconds() / 3600 for row in rows)
-        assert sorted(body["unified_time"]) == sorted(row.time_hours for row in rows)
+        assert body["unified_time"] == []
+        assert body["eligibility_exclusions"][0]["ineligibility_reason"] == "reported_unit_missing"
+        assert body["eligibility_exclusions"][0]["count"] == len(rows)
 
 
 @pytest.mark.integration
@@ -395,8 +397,7 @@ def _run_time_frame(db, run_id: UUID) -> tuple:
         run.run_end_ts_utc,
         run.data_revision,
         sorted(
-            row.time_hours
-            for row in db.query(Measurement).filter(Measurement.run_id == run_id)
+            row.time_hours for row in db.query(Measurement).filter(Measurement.run_id == run_id)
         ),
     )
 

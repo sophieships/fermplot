@@ -45,9 +45,7 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
     try:
         with Session(engine) as db:
             seed_development(db)
-            quarantine = db.scalar(
-                select(Workspace).where(Workspace.status == "quarantined")
-            )
+            quarantine = db.scalar(select(Workspace).where(Workspace.status == "quarantined"))
             assert quarantine is not None
 
             sandbox_run = Run(
@@ -352,23 +350,25 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
 
         mixed_comparison = client.post(
             "/api/runs/compare",
-            json={"run_ids": [ids["sandbox_run"], ids["company_run"]]},
+            json={
+                "series_representation": "acquisition-v1",
+                "run_ids": [ids["sandbox_run"], ids["company_run"]],
+            },
         )
         assert mixed_comparison.status_code == 404
-        assert mixed_comparison.json()["detail"] == {
-            "code": "comparison_runs_not_found"
-        }
+        assert mixed_comparison.json()["detail"] == {"code": "comparison_runs_not_found"}
         assert ids["company_run"] not in mixed_comparison.text
 
         duplicate_comparison = client.post(
             "/api/runs/compare",
-            json={"run_ids": [ids["sandbox_run"], ids["sandbox_run"]]},
+            json={
+                "series_representation": "acquisition-v1",
+                "run_ids": [ids["sandbox_run"], ids["sandbox_run"]],
+            },
         )
         assert duplicate_comparison.status_code == 422
 
-        visible_export = client.get(
-            f"/api/runs/{ids['sandbox_run']}/export?include=timeseries"
-        )
+        visible_export = client.get(f"/api/runs/{ids['sandbox_run']}/export?include=timeseries")
         assert visible_export.status_code == 200
         exported = zipfile.ZipFile(io.BytesIO(visible_export.content))
         assert exported.testzip() is None
@@ -378,7 +378,10 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert len(exported_rows) > 1
 
         visible_requests = {
-            f"/api/runs/{ids['sandbox_run']}/data": ("variables", 1),
+            f"/api/runs/{ids['sandbox_run']}/data?series_representation=acquisition-v1": (
+                "eligibility_exclusions",
+                1,
+            ),
             f"/api/runs/{ids['sandbox_run']}/events": ("total", 1),
             f"/api/runs/{ids['sandbox_run']}/phases": ("total", 1),
             f"/api/data/{ids['sandbox_file']}": ("variables", 1),
@@ -400,18 +403,16 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             response = client.get(path)
             assert response.status_code == 200, (path, response.text)
             value = response.json()[field]
-            assert (
-                len(value) if isinstance(value, (dict, list)) else value
-            ) == expected_size, (path, response.text)
+            assert (len(value) if isinstance(value, (dict, list)) else value) == expected_size, (
+                path,
+                response.text,
+            )
 
         workspace_jobs = client.get("/api/ingestions").json()["jobs"]
-        assert [
-            (job["run_id"], job["run_name"], job["filename"])
-            for job in workspace_jobs
-        ] == [(ids["sandbox_run"], "Sandbox Visible Run", "sandbox.csv")]
-        filtered_jobs = client.get(
-            "/api/ingestions?status=completed&since=2000-01-01T00:00:00Z"
-        )
+        assert [(job["run_id"], job["run_name"], job["filename"]) for job in workspace_jobs] == [
+            (ids["sandbox_run"], "Sandbox Visible Run", "sandbox.csv")
+        ]
+        filtered_jobs = client.get("/api/ingestions?status=completed&since=2000-01-01T00:00:00Z")
         unmatched_status = client.get("/api/ingestions?status=failed")
         assert filtered_jobs.status_code == 200, filtered_jobs.text
         assert len(filtered_jobs.json()["jobs"]) == 1
@@ -429,26 +430,27 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert sum(day["runs"] for day in activity.json()["days"]) == 1
         assert sum(day["ingestions"] for day in activity.json()["days"]) == 1
 
-        scoped_run_data = client.get(f"/api/runs/{ids['sandbox_run']}/data").json()
+        scoped_run_data = client.get(
+            f"/api/runs/{ids['sandbox_run']}/data?series_representation=acquisition-v1"
+        ).json()
         scoped_file_data = client.get(f"/api/data/{ids['sandbox_file']}").json()
         scoped_comparison = client.post(
             "/api/runs/compare",
-            json={"run_ids": [ids["sandbox_run"]]},
+            json={"series_representation": "acquisition-v1", "run_ids": [ids["sandbox_run"]]},
         )
-        scoped_derived = client.get(
-            f"/api/runs/{ids['sandbox_run']}/derived-metrics"
-        ).json()
-        assert scoped_run_data["variables"][0]["values"] == [1.5]
+        scoped_derived = client.get(f"/api/runs/{ids['sandbox_run']}/derived-metrics").json()
+        assert scoped_run_data["variables"] == []
+        assert scoped_run_data["eligibility_exclusions"][0]["run_id"] == ids["sandbox_run"]
+        assert scoped_run_data["eligibility_exclusions"][0]["count"] == 1
         assert scoped_file_data["variables"][0]["values"] == [1.5]
         assert scoped_comparison.status_code == 200
-        assert scoped_comparison.json()["series"][0]["point_count"] == 1
+        assert scoped_comparison.json()["series"] == []
+        assert scoped_comparison.json()["eligibility_exclusions"][0]["count"] == 1
         assert scoped_derived["metrics"][0]["stale"] is False
 
         visible_job = client.get(f"/api/ingestions/{ids['sandbox_job']}")
         visible_sample = client.get(f"/api/samples/{ids['sandbox_sample']}")
-        visible_analysis = client.get(
-            f"/api/analysis-runs/{ids['sandbox_analysis']}"
-        )
+        visible_analysis = client.get(f"/api/analysis-runs/{ids['sandbox_analysis']}")
         assert visible_job.status_code == 200
         assert visible_sample.status_code == 200
         assert visible_analysis.status_code == 200
@@ -467,7 +469,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/analysis-runs/{ids['company_analysis']}",
             f"/api/runs/{ids['company_run']}/derived-metrics",
             f"/api/runs/{ids['company_run']}/curation-actions",
-            f"/api/runs/{ids['company_run']}/data",
+            f"/api/runs/{ids['company_run']}/data?series_representation=acquisition-v1",
             f"/api/runs/{ids['company_run']}/events",
             f"/api/runs/{ids['company_run']}/phases",
             f"/api/runs/{ids['company_run']}/export",
@@ -507,16 +509,18 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             hidden_response = client.get(hidden_path)
             unknown_response = client.get(unknown_path)
             assert hidden_response.status_code == unknown_response.status_code == 404
-            assert hidden_response.json() == unknown_response.json() == {
-                "detail": {"code": "not_found"}
-            }
+            assert (
+                hidden_response.json()
+                == unknown_response.json()
+                == {"detail": {"code": "not_found"}}
+            )
 
         analyses = client.get("/api/analysis-runs")
         assert analyses.status_code == 200
         assert analyses.json()["total"] == 1
-        assert [
-            analysis["id"] for analysis in analyses.json()["analysis_runs"]
-        ] == [ids["sandbox_analysis"]]
+        assert [analysis["id"] for analysis in analyses.json()["analysis_runs"]] == [
+            ids["sandbox_analysis"]
+        ]
 
         platform_surface = client.get("/api/audit-logs")
         assert platform_surface.status_code == 403
@@ -528,12 +532,13 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             headers=company_headers,
         )
         assert company_runs.status_code == 200
-        assert [run["id"] for run in company_runs.json()["runs"]] == [
-            ids["company_run"]
-        ]
+        assert [run["id"] for run in company_runs.json()["runs"]] == [ids["company_run"]]
         assert sandbox_from_company.status_code == 404
         company_visible_requests = {
-            f"/api/runs/{ids['company_run']}/data": ("variables", 1),
+            f"/api/runs/{ids['company_run']}/data?series_representation=acquisition-v1": (
+                "eligibility_exclusions",
+                1,
+            ),
             f"/api/runs/{ids['company_run']}/events": ("total", 1),
             f"/api/runs/{ids['company_run']}/phases": ("total", 1),
             f"/api/data/{ids['company_file']}": ("variables", 1),
@@ -555,9 +560,10 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             response = client.get(path, headers=company_headers)
             assert response.status_code == 200, (path, response.text)
             value = response.json()[field]
-            assert (
-                len(value) if isinstance(value, (dict, list)) else value
-            ) == expected_size, (path, response.text)
+            assert (len(value) if isinstance(value, (dict, list)) else value) == expected_size, (
+                path,
+                response.text,
+            )
         for path in (
             f"/api/ingestions/{ids['company_job']}",
             f"/api/samples/{ids['company_sample']}",
@@ -584,9 +590,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         )
         assert admin_global_audit.status_code == 200
         assert ambiguous_admin.status_code == 409
-        assert ambiguous_admin.json()["detail"] == {
-            "code": "workspace_context_required"
-        }
+        assert ambiguous_admin.json()["detail"] == {"code": "workspace_context_required"}
         assert quarantine_run.status_code == 404
 
         quarantine_requests = {
@@ -603,7 +607,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/analysis-runs/{ids['quarantine_analysis']}",
             f"/api/runs/{ids['quarantine_run']}/derived-metrics",
             f"/api/runs/{ids['quarantine_run']}/curation-actions",
-            f"/api/runs/{ids['quarantine_run']}/data",
+            f"/api/runs/{ids['quarantine_run']}/data?series_representation=acquisition-v1",
             f"/api/runs/{ids['quarantine_run']}/events",
             f"/api/runs/{ids['quarantine_run']}/phases",
         }
@@ -618,16 +622,22 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
         legacy_duplicate_comparison = client.post(
             "/api/runs/compare",
-            json={"run_ids": [ids["sandbox_run"], ids["sandbox_run"]]},
+            json={
+                "series_representation": "acquisition-v1",
+                "run_ids": [ids["sandbox_run"], ids["sandbox_run"]],
+            },
         )
         assert legacy_duplicate_comparison.status_code == 200
-        assert [
-            run["id"] for run in legacy_duplicate_comparison.json()["runs"]
-        ] == [ids["sandbox_run"]]
+        assert [run["id"] for run in legacy_duplicate_comparison.json()["runs"]] == [
+            ids["sandbox_run"]
+        ]
         legacy_missing_id = str(uuid4())
         legacy_missing_comparison = client.post(
             "/api/runs/compare",
-            json={"run_ids": [ids["sandbox_run"], legacy_missing_id]},
+            json={
+                "series_representation": "acquisition-v1",
+                "run_ids": [ids["sandbox_run"], legacy_missing_id],
+            },
         )
         assert legacy_missing_comparison.status_code == 404
         assert legacy_missing_comparison.json()["detail"] == {

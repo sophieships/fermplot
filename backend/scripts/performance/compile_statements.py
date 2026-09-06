@@ -155,7 +155,9 @@ def _run_data_shape(shape: str, request: str, *, run_count: int, max_points: int
             end_hours=None,
             phase_type=None,
         )
-        sql, parameters = _compile(_run_data_statement(filters, max_points))
+        sql, parameters = _compile(
+            _run_data_statement(filters, max_points, catalog_fingerprint="a" * 64)
+        )
     return CompiledStatement(
         shape=shape,
         request=request,

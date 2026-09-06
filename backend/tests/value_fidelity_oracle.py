@@ -16,11 +16,7 @@ from typing import Any
 from uuid import UUID
 
 FIXTURE_DIR = (
-    Path(__file__).resolve().parents[2]
-    / "docs"
-    / "contracts"
-    / "fixtures"
-    / "value-fidelity"
+    Path(__file__).resolve().parents[2] / "docs" / "contracts" / "fixtures" / "value-fidelity"
 )
 API_KEY = "value-fidelity-oracle"
 CREATED_AT = datetime(2026, 9, 2, tzinfo=UTC)
@@ -95,10 +91,11 @@ def _configure_catalog() -> None:
         fahrenheit.set_conversion_factor(FAHRENHEIT_FACTOR)
         fahrenheit.set_conversion_offset(FAHRENHEIT_OFFSET)
         fahrenheit.base_unit_id = celsius.id
-        temperature = (
-            db.query(MeasurementType).filter(MeasurementType.code == "temperature").one()
-        )
+        temperature = db.query(MeasurementType).filter(MeasurementType.code == "temperature").one()
         temperature.default_unit_id = celsius.id
+        for code, symbol in (("glucose", "g/L"), ("product", "kg")):
+            metric = db.query(MeasurementType).filter(MeasurementType.code == code).one()
+            metric.default_unit_id = db.query(Unit).filter(Unit.symbol == symbol).one().id
         db.commit()
 
 
@@ -252,7 +249,7 @@ def observe_file(
     spec = FILE_SPECS[filename]
 
     run_data_response = client.get(
-        f"/api/runs/{spec['run_id']}/data?max_points=10000",
+        f"/api/runs/{spec['run_id']}/data?series_representation=acquisition-v1&max_points=10000",
         headers={"X-Api-Key": API_KEY},
     )
     if run_data_response.status_code != 200:
@@ -260,6 +257,7 @@ def observe_file(
     comparison_response = client.post(
         "/api/runs/compare",
         json={
+            "series_representation": "acquisition-v1",
             "run_ids": [str(spec["run_id"])],
             "alignment": "relative",
             "max_points_per_series": 10000,
@@ -270,16 +268,40 @@ def observe_file(
         raise RuntimeError(f"Comparison read failed for {filename}: {comparison_response.text}")
 
     # The numeric oracle excludes dynamic identities and separately tested companions.
-    run_data = {key: value for key, value in run_data_response.json().items() if key not in {
-        "catalog_fingerprint", "metric_definitions", "samples", "assay_results",
-        "sample_total", "assay_result_total", "events", "phases",
-    }}
-    comparison = {key: value for key, value in comparison_response.json().items() if key not in {
-        "fingerprint", "catalog_fingerprint", "events",
-    }}
-    comparison["request"] = {key: value for key, value in comparison["request"].items() if key not in {
-        "expected_revisions", "expected_catalog_fingerprint",
-    }}
+    run_data = {
+        key: value
+        for key, value in run_data_response.json().items()
+        if key
+        not in {
+            "catalog_fingerprint",
+            "metric_definitions",
+            "samples",
+            "assay_results",
+            "sample_total",
+            "assay_result_total",
+            "events",
+            "phases",
+        }
+    }
+    comparison = {
+        key: value
+        for key, value in comparison_response.json().items()
+        if key
+        not in {
+            "fingerprint",
+            "catalog_fingerprint",
+            "events",
+        }
+    }
+    comparison["request"] = {
+        key: value
+        for key, value in comparison["request"].items()
+        if key
+        not in {
+            "expected_revisions",
+            "expected_catalog_fingerprint",
+        }
+    }
     comparison["metrics"] = [
         {key: value for key, value in metric.items() if key != "measurement_category"}
         for metric in comparison["metrics"]

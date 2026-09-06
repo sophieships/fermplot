@@ -5,9 +5,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from app.services.scientific_catalog import scientific_catalog_fingerprint
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
@@ -118,6 +121,9 @@ def _seed_cohort(database_url: str, shift: timedelta, file_hours_offset: float =
                     _measurement(projected, metric_id, 6.0, 1.7, origin + timedelta(hours=6)),
                 ]
             )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
             return Cohort(
                 anchored=str(anchored.id),
@@ -132,6 +138,7 @@ def _seed_cohort(database_url: str, shift: timedelta, file_hours_offset: float =
 
 def _compare(client: TestClient, run_ids: list[str], **overrides):
     body = {
+        "series_representation": "acquisition-v1",
         "run_ids": run_ids,
         "metrics": [METRIC_CODE],
         "event_anchor": ANCHOR,
@@ -144,9 +151,17 @@ def _curves(payload: dict) -> str:
     """Series JSON with `run_id` and each point's `ts_utc` dropped."""
     curves = []
     for series in payload["series"]:
-        curve = {key: value for key, value in series.items() if key not in {"run_id", "series_id"}}
+        curve = {
+            key: value
+            for key, value in series.items()
+            if key not in {"run_id", "series_id", "acquisition_id", "descriptor"}
+        }
         curve["points"] = [
-            {key: value for key, value in point.items() if key != "ts_utc"}
+            {
+                key: value
+                for key, value in point.items()
+                if key not in {"ts_utc", "observation_origin"}
+            }
             for point in series["points"]
         ]
         curves.append(curve)

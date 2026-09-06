@@ -110,9 +110,7 @@ def _resolve_measurement_type(db: Session, code: str) -> MeasurementType:
     return metric
 
 
-def _resolve_unit(
-    db: Session, payload: AssayResultCreateRequest, resolver: UnitResolver
-) -> Unit:
+def _resolve_unit(db: Session, payload: AssayResultCreateRequest, resolver: UnitResolver) -> Unit:
     if payload.unit_id is not None:
         unit = db.get(Unit, payload.unit_id)
     else:
@@ -189,6 +187,9 @@ def _assay_result_read(
         canonical_unit_symbol=canonical_unit.symbol if canonical_unit else None,
         canonical_status=_canonical_status(result, metric),
         measurement_id=result.measurement_id,
+        acquisition_id=result.acquisition_id,
+        acquisition_source_segment_id=result.acquisition_source_segment_id,
+        observation_origin=result.observation_origin,
         value_numeric=result.value_numeric,
         canonical_value_numeric=result.canonical_value_numeric,
         value_text=result.value_text,
@@ -492,14 +493,10 @@ def create_assay_result(
             run_ids=[run.id],
         )
         canonical_unit = (
-            db.get(Unit, result.canonical_unit_id)
-            if result.canonical_unit_id is not None
-            else None
+            db.get(Unit, result.canonical_unit_id) if result.canonical_unit_id is not None else None
         )
         response = AssayResultMutationResponse(
-            **_assay_result_read(result, metric, unit, canonical_unit).model_dump(
-                by_alias=True
-            ),
+            **_assay_result_read(result, metric, unit, canonical_unit).model_dump(by_alias=True),
             data_revision=revision.data_revision,
         )
         db.commit()

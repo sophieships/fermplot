@@ -8,6 +8,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID, uuid4
 
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from app.services.scientific_catalog import scientific_catalog_fingerprint
+
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -226,6 +229,9 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
                         value_numeric=2.5,
                     )
                 )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
             return {
                 "visible": str(visible.id),
@@ -303,6 +309,9 @@ def _seed_sparkline_rows(
                 )
                 for index in range(nan_rows)
             )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
             return str(run.id), code
     finally:
@@ -348,6 +357,9 @@ def _seed_nan_headline_rows(database_url: str) -> tuple[str, str, str]:
                     )
                     for index, value in enumerate(values)
                 )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
             return str(run.id), nan_code, real_code
     finally:
@@ -533,10 +545,7 @@ def test_run_summary_counts_a_legacy_row_without_a_type(
             # This disposable clone recreates a legacy row without weakening the
             # current production schema's type-id requirement.
             db.execute(
-                text(
-                    "ALTER TABLE measurements "
-                    "ALTER COLUMN measurement_type_id DROP NOT NULL"
-                )
+                text("ALTER TABLE measurements ALTER COLUMN measurement_type_id DROP NOT NULL")
             )
             db.add(
                 Measurement(
@@ -549,6 +558,9 @@ def test_run_summary_counts_a_legacy_row_without_a_type(
                     quality="good",
                     value_numeric=legacy_last,
                 )
+            )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
             )
             db.commit()
     finally:
@@ -566,8 +578,9 @@ def test_run_summary_counts_a_legacy_row_without_a_type(
 
     assert response.status_code == 200, response.text
     run = response.json()["runs"][0]
-    assert run["metrics"][0]["value"] == pytest.approx(legacy_last)
-    assert run["sparkline"]["original_point_count"] == SERIES_POINTS
+    assert run["metrics"][0]["value"] == pytest.approx(239.0)
+    assert run["metrics"][0]["excluded_observation_count"] == 1
+    assert run["sparkline"]["original_point_count"] == SERIES_POINTS - 1
 
 
 @pytest.mark.integration
@@ -1086,7 +1099,7 @@ def test_run_summary_cost_does_not_scale_with_the_page(
             )
         two_run_selects = _read_statements(two_runs)
 
-    assert len(one_run_selects) == 9
+    assert len(one_run_selects) == 11
     assert len(two_run_selects) == len(one_run_selects)
 
 
@@ -1118,16 +1131,31 @@ def test_run_list_default_science_excludes_bad_extrema(guarded_database, monkeyp
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:
         metric = db.scalar(select(MeasurementType).where(MeasurementType.code == code))
-        db.add(Measurement(
-            id=uuid4(), run_id=UUID(run_id), workspace_id=DEVELOPMENT_SANDBOX_ID,
-            measurement_type_id=metric.id, measurement_type_version=1,
-            time_hours=1000.0, quality="bad", value_numeric=1_000_000.0,
-        ))
+        db.add(
+            Measurement(
+                id=uuid4(),
+                run_id=UUID(run_id),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                measurement_type_id=metric.id,
+                measurement_type_version=1,
+                time_hours=1000.0,
+                quality="bad",
+                value_numeric=1_000_000.0,
+            )
+        )
+        establish_scientific_read_fixture(
+            db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+        )
         db.commit()
     with TestClient(app) as client:
-        summary = client.get("/api/runs/summary", params=[
-            ("ids", run_id), ("sparkline", code), ("columns", f"metric:{code}:max"),
-        ])
+        summary = client.get(
+            "/api/runs/summary",
+            params=[
+                ("ids", run_id),
+                ("sparkline", code),
+                ("columns", f"metric:{code}:max"),
+            ],
+        )
         runs = client.get("/api/runs")
     engine.dispose()
     assert summary.status_code == runs.status_code == 200

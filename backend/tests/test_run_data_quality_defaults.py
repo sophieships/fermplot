@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
 from app.main import app
 from app.models.domain import Measurement, MeasurementType, Run
 
@@ -70,6 +71,8 @@ def _seed_quality_rows(database_url: str) -> str:
                 )
                 for index, (metric_id, time_hours, value, quality) in enumerate(rows, start=1)
             )
+            db.flush()
+            establish_scientific_read_fixture(db, run_ids=[run.id])
             db.commit()
             return str(run.id)
     finally:
@@ -89,22 +92,32 @@ def test_default_run_data_read_excludes_bad_before_reduction(
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     run_id = _seed_quality_rows(guarded_database.database_url)
-    path = f"/api/runs/{run_id}/data"
+    path = f"/api/runs/{run_id}/data?series_representation=acquisition-v1"
 
     with TestClient(app) as client:
-        default = client.get(path, params={"max_points": MAX_POINTS})
+        default = client.get(
+            path, params={"series_representation": "acquisition-v1", "max_points": MAX_POINTS}
+        )
         diagnostic = client.get(
             path,
-            params={"max_points": MAX_POINTS, "quality": "good,suspect,bad"},
+            params={
+                "series_representation": "acquisition-v1",
+                "max_points": MAX_POINTS,
+                "quality": "good,suspect,bad",
+            },
         )
 
     assert default.status_code == 200, default.text
     default_body = default.json()
     assert default_body["quality_filter"] == ["good", "suspect"]
-    exclusions = default_body["quality_exclusions"]
+    exclusions = sorted(default_body["quality_exclusions"], key=lambda row: row["variable_name"])
     assert exclusions[0] == {
-        "run_id": run_id, "variable_name": METRIC_CODE, "unit": None,
-        "quality": "bad", "count": 1,
+        "descriptor": exclusions[0]["descriptor"],
+        "run_id": run_id,
+        "variable_name": METRIC_CODE,
+        "unit": None,
+        "quality": "bad",
+        "count": 1,
     }
     default_variable = _variables(default_body)[METRIC_CODE]
     assert default_variable["times"] == DEFAULT_TIMES
@@ -131,8 +144,12 @@ def test_default_run_data_read_excludes_bad_before_reduction(
     # diagnostic read is the only place its name and its points appear.
     assert INVALIDATED_METRIC_CODE not in _variables(default_body)
     assert exclusions[1] == {
-        "run_id": run_id, "variable_name": INVALIDATED_METRIC_CODE, "unit": None,
-        "quality": "bad", "count": 2,
+        "descriptor": exclusions[1]["descriptor"],
+        "run_id": run_id,
+        "variable_name": INVALIDATED_METRIC_CODE,
+        "unit": None,
+        "quality": "bad",
+        "count": 2,
     }
     invalidated_variable = _variables(diagnostic_body)[INVALIDATED_METRIC_CODE]
     assert invalidated_variable["times"] == [0.0, 1.0]
@@ -149,6 +166,7 @@ def test_default_comparison_read_excludes_bad(
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     run_id = _seed_quality_rows(guarded_database.database_url)
     body = {
+        "series_representation": "acquisition-v1",
         "run_ids": [run_id],
         "metrics": [METRIC_CODE],
         "max_points_per_series": MAX_POINTS,
@@ -172,10 +190,14 @@ def test_default_comparison_read_excludes_bad(
     # The applied set, not the echoed request: `request.quality` is null on a default read.
     assert default_body["request"]["quality"] is None
     assert default_body["quality_filter"] == ["good", "suspect"]
-    exclusions = default_body["quality_exclusions"]
+    exclusions = sorted(default_body["quality_exclusions"], key=lambda row: row["variable_name"])
     assert exclusions[0] == {
-        "run_id": run_id, "variable_name": METRIC_CODE, "unit": None,
-        "quality": "bad", "count": 1,
+        "descriptor": exclusions[0]["descriptor"],
+        "run_id": run_id,
+        "variable_name": METRIC_CODE,
+        "unit": None,
+        "quality": "bad",
+        "count": 1,
     }
     default_series = default_body["series"][0]
     assert [point["time_hours"] for point in default_series["points"]] == DEFAULT_TIMES
