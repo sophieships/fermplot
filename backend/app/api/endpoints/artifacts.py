@@ -15,7 +15,7 @@ from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
 )
-from app.api.admission import admitted_preparation
+from app.api.admission import PreparationSlot, admitted_preparation
 from app.core.commands import (
     COMMAND_CACHE_CONTROL,
     require_idempotency_key,
@@ -211,10 +211,11 @@ def post_artifact_preview(
     request: Request,
     body: ArtifactPreviewRequest = Body(),
     actor: Principal = Depends(require_workspace_viewer),
-    admission: UUID = Depends(admitted_preparation),
+    slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Prepare bounded ephemeral evidence for an unsaved definition, writing no domain row."""
     prepared = service.prepare(actor, body.spec)
+    slot.release()
     return ArtifactPreviewRead(
         kind=prepared.kind,
         definition_hash=prepared.definition_hash,
@@ -262,7 +263,7 @@ def post_artifact(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-    admission: UUID = Depends(admitted_preparation),
+    slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Create a draft artifact, its first definition and its first saved evidence."""
     command = CommandRequest(
@@ -272,6 +273,7 @@ def post_artifact(
         body=body.model_dump(mode="json"),
     )
     if body.preparation == "async":
+        slot.release()
         outcome = _run_command(
             request,
             db,
@@ -282,6 +284,7 @@ def post_artifact(
         )
         return _receipt(response, outcome)
     prepared = service.prepare(actor, body.spec)
+    slot.release()
     outcome = _run_command(
         request,
         db,
@@ -339,6 +342,10 @@ def get_artifact_versions(
 def _editable(db: Session, actor: Principal, artifact_id: UUID):
     """Resolve a visible, unarchived artifact; the revision is asserted inside the command.
 
+    This read opens the request session's transaction, so a caller that goes on to
+    prepare must close it with ``db.rollback()`` first: the preparation snapshot and the
+    command transaction never overlap.
+
     The precondition is deliberately not checked here: a replay of a committed command
     arrives with the ``If-Match`` the caller originally sent, which is stale by then, and
     the receipt must still be returned.
@@ -373,7 +380,7 @@ def post_artifact_version(
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
-    admission: UUID = Depends(admitted_preparation),
+    slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Publish a new definition; every earlier payload, hash and pin stays exactly as it was."""
     artifact = _editable(db, actor, artifact_id)
@@ -391,6 +398,7 @@ def post_artifact_version(
         _editable(db, actor, artifact_id)
 
     if body.preparation == "async":
+        slot.release()
         outcome = _run_command(
             request,
             db,
@@ -405,7 +413,9 @@ def post_artifact_version(
             check_visibility=check_visibility,
         )
         return _receipt(response, outcome)
+    db.rollback()
     prepared = service.prepare(actor, body.spec)
+    slot.release()
     outcome = _run_command(
         request,
         db,
@@ -435,7 +445,7 @@ def post_artifact_refresh(
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
-    admission: UUID = Depends(admitted_preparation),
+    slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Re-materialize the head definition against current inputs, or refuse the whole command."""
     artifact = _editable(db, actor, artifact_id)
@@ -455,6 +465,7 @@ def post_artifact_refresh(
         _editable(db, actor, artifact_id)
 
     if body.preparation == "async":
+        slot.release()
         outcome = _run_command(
             request,
             db,
@@ -470,7 +481,9 @@ def post_artifact_refresh(
             check_visibility=check_visibility,
         )
         return _receipt(response, outcome)
+    db.rollback()
     prepared = service.prepare(actor, spec)
+    slot.release()
     outcome = _run_command(
         request,
         db,

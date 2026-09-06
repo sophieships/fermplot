@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
-from app.api.admission import admitted_preparation
+from app.api.admission import PreparationSlot, admitted_preparation
 from app.core.authorization import require_workspace_viewer
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
@@ -102,7 +102,7 @@ def post_query(
     request: Request,
     query: ScientificQuery = Body(),
     actor: Principal = Depends(require_workspace_viewer),
-    admission: UUID = Depends(admitted_preparation),
+    slot: PreparationSlot = Depends(admitted_preparation),
     db: Session = Depends(get_scientific_db, scope="function"),
 ):
     """Run one typed query, or refuse the whole selection with structured diagnostics."""

@@ -23,6 +23,7 @@ from app.models.domain import (
     ExperimentResponseResult,
     MeasurementType,
     Run,
+    ScientificPreparationAdmission,
     Unit,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -820,3 +821,41 @@ def test_the_input_fence_holds_the_response_spec_and_the_catalogue_epoch(study, 
         release.set()
         command.join(60)
     assert published[0].status_code == 200, published[0].text
+
+
+def test_preparation_holds_no_request_transaction_and_frees_its_slot_early(study, monkeypatch):
+    from app.services import artifacts as service
+
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    prepare, refresh = service.prepare, service.refresh_artifact
+    observed = {}
+
+    def watch_preparation(*args, **kwargs):
+        with Session(study.engine) as db:
+            db.execute(text("SELECT pg_stat_clear_snapshot()"))
+            observed["open_request_transactions"] = db.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                    " AND state = 'idle in transaction' AND pid <> pg_backend_pid()"
+                )
+            ).scalar_one()
+        return prepare(*args, **kwargs)
+
+    def watch_command(*args, **kwargs):
+        with Session(study.engine) as db:
+            observed["held_slots"] = (
+                db.query(ScientificPreparationAdmission)
+                .filter(ScientificPreparationAdmission.finished_at.is_(None))
+                .count()
+            )
+        return refresh(*args, **kwargs)
+
+    monkeypatch.setattr(service, "prepare", watch_preparation)
+    monkeypatch.setattr(service, "refresh_artifact", watch_command)
+    refreshed = study.client.post(
+        f"/api/artifacts/{artifact_id}/refresh",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
+        json={"preparation": "inline"},
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    assert observed == {"open_request_transactions": 0, "held_slots": 0}

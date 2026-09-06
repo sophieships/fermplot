@@ -147,7 +147,9 @@ Every mutation is one scoped command with a receipt.
    allowance the typed queries and the response preview contend for.
 3. Prepare in its own short read-only scientific snapshot, holding no publication lock,
    through the same bounded services and the same budgets an interactive query uses.
-4. Close the snapshot and release the slot.
+4. Close the snapshot and release the slot, both before the command transaction opens.
+   The request session's own read is rolled back before preparation starts, so the
+   snapshot and the command transaction never overlap.
 5. Enter `execute_command`: command-key advisory lock, live workspace authority,
    visibility, capability gate, then receipt replay.
 6. Only on first execution: assert `If-Match` against the artifact's current revision,
