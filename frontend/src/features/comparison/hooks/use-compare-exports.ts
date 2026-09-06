@@ -5,7 +5,7 @@ import type { MetricPanelEventBand } from '@/components/charts/metric-panel-opti
 import { logError } from '@/lib/error-utils';
 import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
-import { downloadCohortBundleCsv, downloadCohortPanelCsv } from '../lib/compare-export';
+import { downloadCohortBundleCsv, downloadCohortPanelCsv, downloadCohortLongCsv } from '../lib/compare-export';
 
 export interface CompareExportsInput {
   panels: readonly CohortPanel[];
@@ -19,6 +19,7 @@ export interface CompareExports {
   exportPanel: (code: string) => void;
   exportCsv: (code: string) => void;
   exportBundle: () => void;
+  exportLongCsv: () => void;
   exportError: string | null;
 }
 
@@ -106,5 +107,16 @@ export function useCompareExports({
     }
   }, [panels, alignment, cohortName]);
 
-  return { exportPanel, exportCsv, exportBundle, exportError };
+  const exportLongCsv = useCallback(() => {
+    if (panels.length === 0) return;
+    try {
+      setExportError(null);
+      downloadCohortLongCsv(panels, alignment, cohortName);
+    } catch (err) {
+      logError(err, { operation: 'exportCohortLongCsv' });
+      setExportError('The CSV could not be written. Try again.');
+    }
+  }, [panels, alignment, cohortName]);
+
+  return { exportPanel, exportCsv, exportBundle, exportLongCsv, exportError };
 }

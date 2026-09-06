@@ -14,6 +14,7 @@ interface CompareHeaderProps {
   alignment: CompareAlignment;
   onAddRuns: () => void;
   onExportBundle: () => void;
+  onExportLongCsv: () => void;
   exportDisabled: boolean;
 }
 
@@ -25,6 +26,7 @@ export function CompareHeader({
   alignment,
   onAddRuns,
   onExportBundle,
+  onExportLongCsv,
   exportDisabled,
 }: CompareHeaderProps) {
   return (
@@ -41,6 +43,11 @@ export function CompareHeader({
           <Button variant="secondary" disabled={exportDisabled} onClick={onExportBundle}>
             <IconDownload aria-hidden="true" />
             Export bundle
+          </Button>
+          <Button variant="secondary" disabled={exportDisabled} onClick={onExportLongCsv}
+            title="One row per retained reading, with run, metric, unit and quality">
+            <IconDownload aria-hidden="true" />
+            CSV (long)
           </Button>
         </div>
       }

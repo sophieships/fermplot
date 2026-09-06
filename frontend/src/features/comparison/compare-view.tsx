@@ -140,7 +140,7 @@ export default function CompareView() {
     );
   }, [comparison, selectedRunIds, selectedMetrics, preset, alignment]);
 
-  const { exportPanel, exportCsv, exportBundle, exportError } = useCompareExports({
+  const { exportPanel, exportCsv, exportBundle, exportLongCsv, exportError } = useCompareExports({
     panels,
     xDomain,
     eventBands,
@@ -169,6 +169,7 @@ export default function CompareView() {
       alignment={alignment}
       onAddRuns={() => setAddRunsOpen(true)}
       onExportBundle={exportBundle}
+      onExportLongCsv={exportLongCsv}
       exportDisabled={panels.length === 0}
     />
   );

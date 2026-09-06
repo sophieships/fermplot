@@ -100,6 +100,26 @@ export function cohortBundleCsv(
   );
 }
 
+/** One retained reading per row, preserving repeated times and each stored-unit panel. */
+export function cohortBundleLongCsv(
+  panels: readonly CohortPanel[],
+  alignment: CompareAlignment
+): string {
+  const time = csvTimeColumn(alignment);
+  const header = [
+    'run_id', 'run_name', 'panel_id', 'metric', 'unit', time.header, 'value', 'quality',
+    'gap_after', 'downsampled', 'original_point_count',
+  ];
+  const rows = panels.flatMap((panel) => panel.series.flatMap((series) =>
+    series.samples.map((sample) => [
+      series.runId, series.runName, panel.code, panel.name, series.unit ?? '',
+      time.format(sample.hours), sample.value === null ? '' : String(sample.value), sample.quality,
+      String(sample.gapAfter), String(series.downsampled), String(series.originalPointCount),
+    ])
+  ));
+  return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
+}
+
 /** Lowercase ASCII and dashes so the filename is portable; falls back to `cohort`. */
 function slug(name: string): string {
   return (
@@ -146,4 +166,11 @@ export function downloadCohortBundleCsv(
   label: string
 ): void {
   downloadCsv(cohortBundleCsv(panels, alignment), csvFilename(label));
+}
+
+
+export function downloadCohortLongCsv(
+  panels: readonly CohortPanel[], alignment: CompareAlignment, label: string
+): void {
+  downloadCsv(cohortBundleLongCsv(panels, alignment), csvFilename(`${label}-long`));
 }
