@@ -318,6 +318,8 @@ describe('APIClient', () => {
           body: JSON.stringify(body),
         })
       );
+      const sentHeaders = new Headers(mockFetch.mock.calls[0][1].headers);
+      expect(sentHeaders.get('Content-Type')).toBe('application/json');
       expect(result).toEqual({ id: 1, ...body });
     });
   });
@@ -518,7 +520,9 @@ describe('APIClient', () => {
         })
       );
 
-      const result = await client.upload('/upload', formData);
+      const result = await client.upload('/upload', formData, {
+        headers: { 'Idempotency-Key': 'ui-key' },
+      });
 
       expect(mockFetch).toHaveBeenCalledWith(
         'https://api.example.com/upload',
@@ -527,6 +531,10 @@ describe('APIClient', () => {
           body: formData,
         })
       );
+      // fetch sets multipart/form-data with the boundary itself; a preset type breaks the body.
+      const sentHeaders = new Headers(mockFetch.mock.calls[0][1].headers);
+      expect(sentHeaders.has('Content-Type')).toBe(false);
+      expect(sentHeaders.get('Idempotency-Key')).toBe('ui-key');
       expect(result).toEqual({ fileId: '123' });
     });
   });
