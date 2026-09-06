@@ -106,8 +106,7 @@ def _require_acknowledgment(body: dict, reasons: list[str]) -> None:
     if reasons and (body.get("acknowledge_incomplete") is not True or not body.get("reason")):
         raise HTTPException(
             409,
-            detail={"code": "completion_acknowledgment_required", "reasons": reasons,
-                    "reason": reasons[0]},
+            detail={"code": "completion_acknowledgment_required", "reasons": reasons},
         )
 
 
