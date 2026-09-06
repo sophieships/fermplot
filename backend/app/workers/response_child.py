@@ -13,6 +13,7 @@ import json
 import logging
 import math
 import os
+import resource
 import signal
 import sys
 import threading
@@ -221,7 +222,8 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
 
     ``run`` receives the claimed attempt and keyword arguments ``database_url``,
     ``storage_root``, ``max_retained_bytes`` and ``stop``; the containment suite
-    substitutes scripted work while keeping this exact handshake and timer.
+    substitutes scripted work while keeping this exact handshake, address-space cap
+    and timer.
     """
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -232,6 +234,10 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
     remaining = (claimed.wall_deadline_at - datetime.now(timezone.utc)).total_seconds()
     if remaining <= 0:
         return EXIT_BEFORE_GO
+    # The cap is applied here, not inside the work, so scripted work cannot run without
+    # it, and it precedes the imports the work will pull in.
+    address_space = int(descriptor["address_space_bytes"])
+    resource.setrlimit(resource.RLIMIT_AS, (address_space, address_space))
     # SIGALRM keeps its default disposition, so this timer ends the process even when
     # both control processes are gone; nothing here ever calls alarm() again.
     signal.alarm(max(1, math.ceil(remaining)))

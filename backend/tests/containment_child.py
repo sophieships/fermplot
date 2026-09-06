@@ -6,6 +6,7 @@ are exercised exactly as production would drive them.
 """
 
 import os
+import resource
 import sys
 import time
 from time import monotonic
@@ -39,6 +40,18 @@ def scripted(claimed, *, database_url, storage_root, max_retained_bytes, stop):
             guard.register_backend(connection)
             connection.execute(text("SELECT 1"))
         guard.clear_backend()
+        if mode == "allocate_beyond_cap":
+            limit = resource.getrlimit(resource.RLIMIT_AS)[0]
+            if limit == resource.RLIM_INFINITY:
+                return {"outcome": "failed", "code": "cap_not_applied", "transient": False}
+            # Bounded so an unapplied cap reports itself instead of exhausting the host;
+            # an applied one raises MemoryError, which ends the child exactly as an
+            # uncaught failure in production work would.
+            blocks, allocated, block = [], 0, 64 * 1024**2
+            while allocated < limit * 2:
+                blocks.append(bytearray(block))
+                allocated += block
+            return {"outcome": "failed", "code": "cap_not_applied", "transient": False}
         if mode == "spin_cooperative":
             while True:
                 guard.check_active()

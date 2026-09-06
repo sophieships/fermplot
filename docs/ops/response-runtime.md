@@ -18,11 +18,22 @@ image. It never starts on macOS.
   admission refuses with `pilot_plan_inactive`.
 - Connection budget: four unpooled connections (watchdog, supervisor, and the child's
   control plus science connection). `scripts/check-worker-compose.py` counts them.
+- Memory budget: each contained child caps its own address space with `RLIMIT_AS` before
+  it reports its identity, so the cap covers scripted work as well as production work.
+  A job child defaults to 512 MiB, the coordinator memory of the background scalar row,
+  which is ample for evidence that streams through a 4 MiB chunk buffer; a preview child
+  defaults to 1 GiB. A child that exceeds its cap fails closed: the allocation raises,
+  the attempt ends with a closed failure code, and the slot is released once its exit is
+  proven. Raise `RESPONSE_ADDRESS_SPACE_BYTES` or `RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES`
+  only with evidence of what needed the memory; a child wanting more is usually
+  accumulating something it should be streaming.
 
 Settings (`.env.example`): `RESPONSE_SUPERVISOR_POLL_SECONDS`,
 `RESPONSE_ATTEMPT_LEASE_SECONDS`, `RESPONSE_HEARTBEAT_SECONDS`,
 `RESPONSE_WATCHDOG_INTERVAL_SECONDS`, `RESPONSE_SQL_DEADLINE_SECONDS`,
-`RESPONSE_WALL_DEADLINE_SECONDS`, `RESPONSE_MAX_RETAINED_BYTES`. The deadlines are absolute
+`RESPONSE_WALL_DEADLINE_SECONDS`, `RESPONSE_MAX_RETAINED_BYTES`,
+`RESPONSE_ADDRESS_SPACE_BYTES`, `RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES`,
+`RESPONSE_PREVIEW_POLL_SECONDS`. The deadlines are absolute
 from the claim and are never renewed; the lease only detects a lost supervisor.
 
 ## Recovery

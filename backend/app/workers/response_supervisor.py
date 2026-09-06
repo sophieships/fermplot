@@ -45,6 +45,10 @@ HANDSHAKE_TIMEOUT_SECONDS = 30.0
 TERMINATE_GRACE_SECONDS = 5.0
 KILL_WAIT_SECONDS = 10.0
 SUPERVISOR_ACTOR = "response-supervisor"
+# The 512 MiB coordinator memory of the background scalar row in the launch packet, as an
+# address-space ceiling the child applies to itself. Its evidence streams through a 4 MiB
+# chunk buffer, so a child needing more than this is accumulating something it should not.
+CHILD_ADDRESS_SPACE_BYTES = 512 * 1024**2
 
 
 class ResponseSupervisor:
@@ -63,6 +67,7 @@ class ResponseSupervisor:
         child_module: str = CHILD_MODULE,
         sql_deadline_seconds: int = SQL_DEADLINE_SECONDS,
         wall_deadline_seconds: int = WALL_DEADLINE_SECONDS,
+        address_space_bytes: int = CHILD_ADDRESS_SPACE_BYTES,
     ) -> None:
         self._engine = engine
         self._host = host
@@ -74,6 +79,7 @@ class ResponseSupervisor:
         self._child_module = child_module
         self._sql_deadline_seconds = sql_deadline_seconds
         self._wall_deadline_seconds = wall_deadline_seconds
+        self._address_space_bytes = address_space_bytes
         self._start_ticks = process_start_ticks(os.getpid())
         if self._start_ticks is None:
             raise RuntimeError("supervisor process identity is unavailable")
@@ -138,6 +144,7 @@ class ResponseSupervisor:
             "attempt": claimed.as_dict(),
             "storage_root": str(self._storage_root),
             "max_retained_bytes": self._max_retained_bytes,
+            "address_space_bytes": self._address_space_bytes,
         }
         process.stdin.write(json.dumps(descriptor) + "\n")
         process.stdin.flush()

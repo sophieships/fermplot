@@ -28,7 +28,7 @@ from app.workers.response_control import (
     WALL_DEADLINE_SECONDS,
     control_engine,
 )
-from app.workers.response_supervisor import ResponseSupervisor
+from app.workers.response_supervisor import CHILD_ADDRESS_SPACE_BYTES, ResponseSupervisor
 from app.workers.response_watchdog import ResponseWatchdog, run_until_stopped
 
 logger = logging.getLogger(__name__)
@@ -104,6 +104,11 @@ def build_supervisor() -> tuple[ResponseSupervisor, float, object]:
         wall_deadline_seconds=int(
             _positive_number(
                 "RESPONSE_WALL_DEADLINE_SECONDS", WALL_DEADLINE_SECONDS, integer=True
+            )
+        ),
+        address_space_bytes=int(
+            _positive_number(
+                "RESPONSE_ADDRESS_SPACE_BYTES", CHILD_ADDRESS_SPACE_BYTES, integer=True
             )
         ),
     )

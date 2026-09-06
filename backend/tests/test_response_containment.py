@@ -31,6 +31,7 @@ from app.workers.process_identity import (
     require_linux_pidfd,
 )
 from app.workers.response_control import claim_next_attempt, finish_attempt, release_attempt
+from app.workers.response_supervisor import CHILD_ADDRESS_SPACE_BYTES
 from app.workers.response_watchdog import ResponseWatchdog
 from tests.test_response_jobs_api import _queued_jobs, responses  # noqa: F401
 
@@ -62,6 +63,7 @@ supervisor = ResponseSupervisor(
     host=HostIdentity.local(UUID(os.environ["RESPONSE_SERVICE_INSTANCE_ID"])),
     storage_root=Path(os.environ["UPLOAD_STORAGE_DIR"]),
     max_retained_bytes=1024,
+    address_space_bytes=int(os.environ["RESPONSE_ADDRESS_SPACE_BYTES"]),
     lease_seconds=int(os.environ["RESPONSE_ATTEMPT_LEASE_SECONDS"]),
     heartbeat_seconds=float(os.environ["RESPONSE_HEARTBEAT_SECONDS"]),
     child_module="tests.containment_child",
@@ -91,6 +93,7 @@ def contained(responses, guarded_database, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setenv("RESPONSE_HEARTBEAT_SECONDS", "0.5")
     monkeypatch.setenv("RESPONSE_WALL_DEADLINE_SECONDS", "600")
     monkeypatch.setenv("RESPONSE_SQL_DEADLINE_SECONDS", "300")
+    monkeypatch.setenv("RESPONSE_ADDRESS_SPACE_BYTES", str(CHILD_ADDRESS_SPACE_BYTES))
     return client, engine, actor, experiment_id, host
 
 
@@ -341,3 +344,21 @@ def test_same_volume_device_admits_and_a_different_device_is_refused(contained, 
             for child in sorted(path.rglob("*"), reverse=True):
                 child.unlink() if child.is_file() else child.rmdir()
             path.rmdir()
+
+
+def test_a_child_beyond_its_address_space_cap_fails_closed_and_frees_its_slot(contained):
+    """The cap is applied before the work runs, so scripted work cannot escape it."""
+    client, engine, actor, experiment_id, host = contained
+    supervisor = _supervisor("allocate_beyond_cap", RESPONSE_ADDRESS_SPACE_BYTES="536870912")
+    try:
+        assert supervisor.stdout.readline().strip() == "ready"
+        assert supervisor.stdout.readline().strip() == "done"
+    finally:
+        _kill(supervisor)
+    attempt = _attempt(engine, experiment_id)
+    # cap_not_applied is what the scripted child reports if it can allocate past the
+    # limit, so this equality is what distinguishes an enforced cap from an absent one.
+    assert attempt.terminal_reason == "internal_error"
+    assert attempt.exit_confirmed_at is not None
+    assert attempt.released_at is not None and attempt.backend_pid is None
+    assert _job(engine, experiment_id).state == "failed"
