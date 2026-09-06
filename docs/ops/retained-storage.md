@@ -98,11 +98,12 @@ atomic rename every directory in the staging tree is fsynced, the dump is fsynce
 the source address and root, admitted counts, schema and catalogue identity, full capacity
 record, budgets and reservation sums, and the dump and inventory digests.
 
-The backend image has no PostgreSQL client. Where the operator runs in Docker, pass
-`--docker-image postgres:16-alpine --docker-network <compose network> --docker-dbname
-<the same database as the container reaches it>`; the tool refuses a translated address
-that names a different database or role, names its container so it can be stopped, and
-passes the password only through `PGPASSWORD`.
+The backend image has no PostgreSQL client or Docker socket. Use `make retained-linux`
+for Linux operators: the application coordinator keeps its volume exclusion and exported
+snapshot open while a fixed host launcher runs the matching PostgreSQL 16 client in a
+separate container. See the Linux commands below. The native `retained-backup` command
+requires matching client binaries on the same host as its retained volume; a Mac-native
+run does not prove Linux device admission.
 
 ## Fresh-target restore
 
@@ -149,6 +150,110 @@ exact restored sum and whose measurement digest is the reviewed binding plan's o
 never the source measurement's; the destination's current headroom under the reviewed
 floor must preserve that reserve. One strict `retained_storage` audit event records the
 first-binding fact, backup and plan digests, source and destination addresses, roots and
-devices, and whether the devices differ. Workspace allowances, graph rows and published
+devices, the SHA-256 of the exact derived restore TOC, and whether the devices differ.
+The same TOC digest appears in the restore report; the complete source archive is unchanged.
+Workspace allowances, graph rows and published
 transaction identities are unchanged. A restore whose devices match is recorded as such
 and does not prove the distinct-device branch.
+
+
+## Linux launcher and release rehearsal
+
+`make retained-linux` is a fixed host launcher for the existing storage, backup and restore
+commands. It requires already-built application and PostgreSQL 16 images and records their
+actual image IDs. No Docker CLI, socket or PostgreSQL server package enters the application
+container. Credentials travel through named environment variables, never command arguments.
+Only the hostname is translated for Docker; database, role, password, port and URL options
+are preserved. The default translation is `host.docker.internal`, including the host gateway
+entry, so the existing PostgreSQL 16 service on port 5532 can stay in place.
+
+Mount the **shared parent** volume at `/app/storage`, with uploads under
+`/app/storage/uploads`. The exclusion locks are siblings of `uploads`; mounting only
+`uploads` would give different containers different locks. All API, ingestion, response
+and operator processes must share this mount and have access to its directories. The
+launcher uses the host caller's numeric UID/GID for both application and client containers
+so private evidence files stay readable to that operator. A durable shared volume must
+already grant that identity access. The disposable rehearsal initializes only its newly
+created empty volume for this identity; it never changes ownership on an existing volume.
+
+Prepare a private evidence directory outside Git and select the existing shared storage
+volume. With `DATABASE_URL` and `MIGRATION_DATABASE_URL` already set privately:
+
+```sh
+make retained-linux RETAINED_LINUX_ARGS='backup --app-image BACKEND_IMAGE --pg-image postgres:16-alpine --storage-volume RETAINED_VOLUME --evidence /private/retained-evidence --window-seconds 600 -- --output /evidence/bundle'
+```
+
+The separator `--` introduces the existing operator's arguments. Paths under `/evidence`
+are inside the private host evidence mount. Use the same launcher with operation `storage`
+for measurement/apply. For restore, set both explicit test DSNs to the intended **new**
+disposable destination and use a fresh writable volume:
+
+```sh
+make retained-linux RETAINED_LINUX_ARGS='restore --app-image BACKEND_IMAGE --storage-volume FRESH_VOLUME --evidence /private/retained-evidence --window-seconds 600 -- --bundle /evidence/bundle --destination-root /app/storage/uploads --measure-destination --output /evidence/destination-measurement'
+make retained-linux RETAINED_LINUX_ARGS='restore --app-image BACKEND_IMAGE --storage-volume FRESH_VOLUME --evidence /private/retained-evidence --window-seconds 600 -- --bundle /evidence/bundle --destination-root /app/storage/uploads --binding /evidence/reviewed-binding.json --expected-digest PLAN_DIGEST --actor "Operator name" --reason "Reviewed fresh restore" --report /evidence/restore-report.json'
+```
+
+The protocol accepts only dump, list and restore requests with confined evidence paths.
+The parent acknowledges a client only after exit success and confirmed container absence.
+EOF, rejected acknowledgements, coordinator exit and deadlines fail the operation. Cleanup
+checks **every** UUID-owned coordinator/client name through a responding Docker daemon and
+its exact ownership label, even when the CLI process already exited. It verifies absence
+after removal; an already-absent container is success, a daemon/inspection failure is
+unresolved. Per-invocation `*.cleanup.json` records those results. A failed backup has no
+completed bundle marker, and failed invocation logs remain private for diagnosis.
+
+`make ci-retained-restore` is an explicitly scheduled P20 release lane, separate from the
+ordinary CI lanes. It does real database restore and retained scalar replay, not a copied-file
+simulation. It requires the final response schema followed by the reserved retained-storage
+audit migration, **both caller-supplied test DSNs**, Docker, and a current **development**
+backend image. The rehearsal imports pytest and a neighboring P12 fixture guard; the
+production `runner` image intentionally lacks those test dependencies. Build a uniquely
+named development image from the accepted source only when the database/container slot is
+available:
+
+```sh
+docker build --file docker/backend/Dockerfile --target development --tag fermplot-retained-rehearsal:ACCEPTED_COMMIT ./backend
+make ci-retained-restore RETAINED_RESTORE_ARGS='--app-image fermplot-retained-rehearsal:ACCEPTED_COMMIT --pg-image postgres:16-alpine --evidence /private/retained-rehearsal-new --window-seconds 600'
+```
+
+The test DSNs name the guarded base (for the current rehearsal, `fermplot_test_fs`). The
+runner derives unique `<base>_<nonce>_source` and `<base>_<nonce>_restore` siblings through
+`TestDatabaseConfig.for_sibling_database`; it neither resets nor alters the base. It:
+
+1. Creates its own source database and volume, migrates the source, writes and ingests an
+   authored two-row CSV through the real worker, and creates a real user session. It measures
+   and applies an explicitly synthetic capacity plan through the operator CLI, testing absent
+   capacity and exhausted allowance refusal before retained writes.
+2. Prepares and publishes a P12 scalar, then reprocesses the original source through the
+   worker and verifies the original canonical measurement identities have been replaced.
+   It retains an active unknown upload charge, a published scalar reservation and an
+   abandoned upload reservation. The subsequent bundle contains the later canonical
+   generation and the immutable earlier scalar inputs.
+3. Closes the source engine and disables `ALLOW_CONNECTIONS` on **only its owned source
+   sibling** before restore. The restore container never mounts the source volume and
+   explicitly proves source connection refusal. It restores to a fresh sibling and a
+   bounded 128 MiB Linux tmpfs at the same mount path, asserting a genuinely different
+   `st_dev`. This tmpfs proves portable binding logic; it is **not durable server evidence**.
+4. Compares the restored graph/catalogue/accounting context, every reservation identity and
+   state, retained root hash, exact typed scalar result, and TOC digest. It records root,
+   device and exclusion-lock inode information, traps any live scientific-table read during
+   replay, tests real session and membership revocation plus nonmember denial, and proves
+   that direct mutation of the established device is still rejected. Damaged required files
+   or archive bytes refuse; an interrupted real snapshot backup cannot publish a marker.
+
+The source process enables the P12 capability only inside this synthetic test process, as
+neighboring P12 tests do; no product default or deployment capability changes. Normal
+operators keep responses disabled. Human catalogue/capacity approval, a real Linux API
+upload and response-worker admission, and P20b/deployed durable disaster recovery remain
+separate evidence.
+
+A successful rehearsal writes `linux-rehearsal.json`, `restore-proof.json`, the verified
+bundle, reviewed synthetic plans, image identities and private process logs, then removes
+only its own sibling databases and volume. A failure retains its source volume, database
+siblings and evidence and writes `failed-resources.json`, including the source connection
+restriction state. The destination tmpfs ends with its container and is not retained. Review
+that file before any manual cleanup; never run a blanket database prune or reset the base
+as recovery for this lane. The source may deliberately still have `ALLOW_CONNECTIONS false`.
+
+At initial delivery, only source/unit/static checks have run. Do not label this lane PASS
+until its real Linux database restore and scalar replay have executed successfully.

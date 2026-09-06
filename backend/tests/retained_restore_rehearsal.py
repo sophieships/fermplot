@@ -1,0 +1,755 @@
+"""Linux-only P20a rehearsal phases, invoked by the guarded retained restore Make target."""
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from time import monotonic
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from fastapi import HTTPException
+from psycopg import sql
+from sqlalchemy import create_engine, event, select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+from starlette.requests import Request
+
+from app.core import capabilities
+from app.core.auth import get_current_actor, resolve_workspace_context
+from app.core.tokens import issue_access_token
+from app.db import retained_backup, retained_storage
+from app.db.retained_linux import ROOT, run_linux, translated_url
+from app.db.retained_restore import database_address, restore_bundle, write_destination_measurement
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.db.test_database import (
+    create_test_database,
+    drop_disposable_databases,
+    validate_test_database_environment,
+)
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    Measurement,
+    MeasurementType,
+    Run,
+    ScientificInputManifest,
+    ScientificStorageReservation,
+    Unit,
+    UnitAlias,
+    UploadedFile,
+    User,
+    UserSession,
+    Workspace,
+    WorkspaceMembership,
+)
+from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.schemas.retained_storage_configuration import RestoreBindingPlan, RetainedStoragePlan
+from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.retained_backup import (
+    MANIFEST_NAME,
+    RetainedBackupError,
+    iterate_inventory,
+    read_bundle_manifest,
+)
+from app.services.retained_execution import replay_retained_scalar
+from app.services.retained_restore import restore_files
+from app.services.retained_storage import (
+    RetainedStorageError,
+    abandon_retained_upload,
+    reserve_retained_upload,
+    reserve_scientific_storage,
+    retained_file_exclusion,
+)
+from app.services.retained_storage_operations import document_digest
+from app.services.sessions import start_session
+from app.workers.ingestion import IngestionWorker, enqueue_ingestion_job, enqueue_reprocess_job
+from tests.test_retained_execution import prepare, publish
+
+EVIDENCE = Path("/evidence")
+WORKSPACE = DEVELOPMENT_SANDBOX_ID
+
+
+def write_json(path: Path, value) -> None:
+    with path.open("x", encoding="utf-8") as output:
+        json.dump(value, output, indent=2, sort_keys=True)
+    path.chmod(0o600)
+
+
+def call_cli(module, arguments) -> None:
+    previous = sys.argv
+    try:
+        sys.argv = [module.__name__, *arguments]
+        assert module.main() == 0
+    finally:
+        sys.argv = previous
+
+
+def authenticated_actor(engine, token, workspace=WORKSPACE):
+    request = Request({"type": "http", "headers": [], "client": ("127.0.0.1", 1)})
+    with Session(engine) as db:
+        actor = get_current_actor(request, x_api_key=None, authorization=f"Bearer {token}", db=db)
+        assert actor.credential_type == "session" and actor.session_id is not None
+        return resolve_workspace_context(db, actor, str(workspace))
+
+
+def lock_identity(root: Path) -> dict:
+    with retained_file_exclusion(root, whole_volume=True):
+        directory = root.parent / (
+            ".fermplot-evidence-locks-" + hashlib.sha256(str(root).encode()).hexdigest()
+        )
+        locks = [
+            {"path": str(path), "device": path.stat().st_dev, "inode": path.stat().st_ino}
+            for path in directory.iterdir()
+            if path.is_file()
+        ]
+        assert locks and all(item["device"] == root.stat().st_dev for item in locks)
+        return {"root": str(root), "device": root.stat().st_dev, "locks": locks}
+
+
+def source_phase(window: int) -> None:
+    config = validate_test_database_environment()
+    assert platform.system() == "Linux"
+    root = Path(ROOT)
+    root.mkdir(parents=True, exist_ok=True)
+    assert not any(root.iterdir())
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True, timeout=120)
+    engine = create_engine(config.migration_database_url)
+    try:
+        with Session(engine) as db:
+            server_version = int(db.execute(text("SHOW server_version_num")).scalar_one())
+            assert 160000 <= server_version < 170000
+            seed_development(db)
+            metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
+            metric.is_reviewed = True
+            metric.default_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "g/L"))
+            user = db.get(User, DEVELOPER_USER_ID)
+            session, _ = start_session(db, user, request=None)
+            token = issue_access_token(user.id, session_id=session.id, ttl=timedelta(hours=1))
+            metric_id, unit_id = metric.id, metric.default_unit_id
+            run = Run(
+                id=uuid4(),
+                workspace_id=WORKSPACE,
+                name="Linux restore synthetic CSV",
+                origin_ts_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                origin_kind="declared",
+            )
+            db.add(run)
+            db.flush()
+            run_id, source_id = run.id, uuid4()
+            path = root / str(source_id) / "input.csv"
+            path.parent.mkdir()
+            path.write_text("Time (h),Glucose (g/L)\n0,1\n1,3\n", encoding="utf-8")
+            upload = UploadedFile(
+                id=uuid4(),
+                workspace_id=WORKSPACE,
+                filename=path.name,
+                file_path=str(path),
+                file_size=path.stat().st_size,
+                status="processing",
+            )
+            db.add(upload)
+            db.flush()
+            db.add(
+                DataSource(
+                    id=source_id,
+                    workspace_id=WORKSPACE,
+                    run_id=run.id,
+                    uploaded_file_id=upload.id,
+                    source_type="csv_upload",
+                    source_kind="timeseries",
+                    source_name=path.name,
+                    checksum=hashlib.sha256(path.read_bytes()).hexdigest(),
+                )
+            )
+            db.flush()
+            job = enqueue_ingestion_job(
+                db,
+                file_path=str(path),
+                data_source_id=str(source_id),
+                run_id=str(run.id),
+                timezone_name="UTC",
+                actor="Synthetic restore rehearsal",
+                workspace_id=WORKSPACE,
+            )
+            job_id = job.id
+            db.commit()
+        with Session(engine) as db:
+            completed = IngestionWorker(db, worker_id="retained-restore-source").run_once()
+            assert isinstance(completed, IngestionJob) and completed.id == job_id
+            assert completed.status == "completed", completed.error_message
+        actor = authenticated_actor(engine, token)
+        os.environ["FEATURE_RESPONSES_ENABLED"] = "true"
+        capabilities.IMPLEMENTED_CAPABILITIES |= frozenset({"responses"})
+        with pytest.raises(RetainedStorageError, match="unconfigured"):
+            reserve_scientific_storage(
+                engine,
+                actor,
+                request_id=uuid4(),
+                attempt_id=uuid4(),
+                max_bytes=1024,
+                storage_root=root,
+            )
+        call_cli(
+            retained_storage,
+            ["--workspace", str(WORKSPACE), "--output", str(EVIDENCE / "measurement")],
+        )
+        template = json.loads((EVIDENCE / "measurement" / "plan-template.json").read_text())
+        fixture_allowance = 4 * max(8 * 1024**2, path.stat().st_size)
+        template.update(
+            minimum_free_bytes=1024**2,
+            retained_limit_bytes=fixture_allowance,
+            rationale="Synthetic two-row restore fixture; 32 MiB includes full P12 metadata",
+        )
+        storage_plan = RetainedStoragePlan.model_validate(template)
+        plan_path = EVIDENCE / "approved-synthetic-capacity.json"
+        write_json(plan_path, storage_plan.model_dump(mode="json"))
+        call_cli(
+            retained_storage,
+            [
+                "--workspace",
+                str(WORKSPACE),
+                "--apply",
+                str(plan_path),
+                "--expected-digest",
+                document_digest(storage_plan),
+                "--actor",
+                "Synthetic rehearsal",
+                "--reason",
+                storage_plan.rationale,
+            ],
+        )
+        with pytest.raises(RetainedStorageError, match="exhausted"):
+            reserve_scientific_storage(
+                engine,
+                actor,
+                request_id=uuid4(),
+                attempt_id=uuid4(),
+                max_bytes=fixture_allowance + 1,
+                storage_root=root,
+            )
+        with Session(engine) as db:
+            snapshot = catalogue_snapshot(
+                list(db.scalars(select(MeasurementType))),
+                list(db.scalars(select(Unit))),
+                list(db.scalars(select(UnitAlias))),
+            )
+            plan = PilotCataloguePlan.model_validate(
+                {
+                    "schema_version": 1,
+                    "expected_catalogue_digest": snapshot["catalogue_digest"],
+                    "reviewer": "Synthetic restore fixture",
+                    "reviewed_at": datetime.now(timezone.utc),
+                    "metrics": [
+                        {
+                            "metric_id": metric_id,
+                            "canonical_unit_id": unit_id,
+                            "dimensionless": False,
+                            "source_unit_ids": [unit_id],
+                            "rationale": "Explicit authored CSV g/L identity",
+                            "conversions": [],
+                        }
+                    ],
+                }
+            )
+            original_ids = set(
+                db.scalars(select(Measurement.id).where(Measurement.run_id == run_id))
+            )
+            original_revision = db.get(Run, run_id).data_revision
+        fixture = SimpleNamespace(
+            engine=engine,
+            actor=actor,
+            root=root,
+            run_id=run_id,
+            plan=plan,
+            spec=ScientificSpecV1.model_validate(
+                {
+                    "input": {"metric_id": metric_id, "source_kind": "measurements"},
+                    "calculation": {"method": "sample_mean:v1"},
+                    "output": {"unit_id": unit_id},
+                }
+            ),
+        )
+        prepared, guard = prepare(fixture)
+        assert prepared.context.result.value == 2
+        published = publish(fixture, prepared, guard)
+        assert published.generation_matches and guard.fenced
+        with Session(engine) as db:
+            reprocess = enqueue_reprocess_job(
+                db,
+                data_source_id=str(source_id),
+                actor="Synthetic restore rehearsal",
+                workspace_id=WORKSPACE,
+            )
+            reprocess_id = reprocess.id
+            db.commit()
+        with Session(engine) as db:
+            completed = IngestionWorker(db, worker_id="retained-restore-reprocess").run_once()
+            assert isinstance(completed, IngestionJob) and completed.id == reprocess_id
+            assert completed.status == "completed", completed.error_message
+            assert db.get(Run, run_id).data_revision > original_revision
+            current_ids = set(
+                db.scalars(select(Measurement.id).where(Measurement.run_id == run_id))
+            )
+            assert current_ids and original_ids.isdisjoint(current_ids)
+            db.get(
+                MeasurementType, metric_id
+            ).name = "Current catalogue changed after retained publication"
+            db.commit()
+        unknown = reserve_retained_upload(
+            engine, workspace_id=WORKSPACE, request_id=uuid4(), max_bytes=4096, storage_root=root
+        )
+        abandoned = reserve_retained_upload(
+            engine, workspace_id=WORKSPACE, request_id=uuid4(), max_bytes=4096, storage_root=root
+        )
+        abandon_retained_upload(engine, abandoned, cleaned_paths=(), storage_root=root)
+        with Session(engine) as db:
+            reservations = {
+                str(row.id): {"state": row.state, "remaining_bytes": row.remaining_bytes}
+                for row in db.scalars(select(ScientificStorageReservation))
+            }
+            assert reservations[str(unknown)] == {"state": "active", "remaining_bytes": 4096}
+        write_json(
+            EVIDENCE / "expected.json",
+            {
+                "execution_id": str(published.execution_id),
+                "run_id": str(run_id),
+                "result_id": str(published.result_id),
+                "manifest_id": str(published.manifest_id),
+                "result": prepared.context.result.model_dump(mode="json"),
+                "root_sha256": prepared.root_sha256,
+                "original_revision": original_revision,
+                "reservations": reservations,
+                "source_volume": lock_identity(root),
+                "postgres_server_version_num": server_version,
+                "python": platform.python_version(),
+                "implementation": platform.python_implementation(),
+                "original_measurement_ids": sorted(map(str, original_ids)),
+            },
+        )
+        (EVIDENCE / "session-token").write_text(token, encoding="utf-8")
+        (EVIDENCE / "session-token").chmod(0o600)
+        failed = EVIDENCE / "interrupted-bundle"
+        with (EVIDENCE / "interrupted-backup.log").open("xb") as log:
+            interrupted = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "app.db.retained_backup",
+                    "--output",
+                    str(failed),
+                    "--window-seconds",
+                    "10",
+                    "--external-client",
+                ],
+                input=b"",
+                stdout=log,
+                stderr=log,
+                timeout=20,
+            )
+        assert interrupted.returncode != 0 and not (failed / MANIFEST_NAME).exists()
+        call_cli(
+            retained_backup,
+            [
+                "--output",
+                str(EVIDENCE / "bundle"),
+                "--window-seconds",
+                str(window),
+                "--external-client",
+            ],
+        )
+    finally:
+        engine.dispose()
+
+
+def restore_phase(window: int) -> None:
+    assert platform.system() == "Linux"
+    config = validate_test_database_environment()
+    blocked = make_url(config.migration_database_url).set(
+        drivername="postgresql", database=os.environ["RETAINED_BLOCKED_SOURCE_DATABASE"]
+    )
+    with pytest.raises(psycopg.OperationalError) as unavailable:
+        psycopg.connect(blocked.render_as_string(hide_password=False), connect_timeout=5)
+    assert unavailable.value.sqlstate == "55000"
+    expected = json.loads((EVIDENCE / "expected.json").read_text())
+    bundle, root = EVIDENCE / "bundle", Path(ROOT)
+    root.mkdir(parents=True, exist_ok=True)
+    manifest = read_bundle_manifest(bundle)
+    assert expected["source_volume"]["device"] != root.stat().st_dev
+    assert manifest["storage_root"] == str(root)
+    destination_address = database_address(make_url(config.migration_database_url))
+    write_destination_measurement(
+        manifest,
+        destination_root=root,
+        destination_address=destination_address,
+        output=EVIDENCE / "destination-measurement",
+    )
+    template = json.loads(
+        (EVIDENCE / "destination-measurement" / "binding-template.json").read_text()
+    )
+    template.update(
+        minimum_free_bytes=1024**2, rationale="Bounded nondurable Linux tmpfs restore proof"
+    )
+    plan = RestoreBindingPlan.model_validate(template)
+    write_json(EVIDENCE / "approved-synthetic-restore.json", plan.model_dump(mode="json"))
+    report = restore_bundle(
+        config,
+        bundle=bundle,
+        destination_root=root,
+        binding=(plan, document_digest(plan)),
+        actor="Synthetic rehearsal",
+        reason=plan.rationale,
+        docker=None,
+        window_seconds=window,
+        external_client=True,
+        client_directory=EVIDENCE / "restore-client",
+    )
+    assert report["capacity_binding"]["devices_differ"]
+    assert (
+        report["restore_toc_digest"]
+        == hashlib.sha256((EVIDENCE / "restore-client" / "restore.list").read_bytes()).hexdigest()
+    )
+    engine = create_engine(config.migration_database_url)
+    try:
+        token = (EVIDENCE / "session-token").read_text()
+        actor = authenticated_actor(engine, token)
+        execution_id = UUID(expected["execution_id"])
+        with Session(engine) as db:
+            assert (
+                db.get(Run, UUID(expected["run_id"])).data_revision > expected["original_revision"]
+            )
+            assert not set(map(str, db.scalars(select(Measurement.id)))).intersection(
+                expected["original_measurement_ids"]
+            )
+            reservations = {
+                str(row.id): {"state": row.state, "remaining_bytes": row.remaining_bytes}
+                for row in db.scalars(select(ScientificStorageReservation))
+            }
+            assert reservations == expected["reservations"]
+            retained = db.get(ScientificInputManifest, UUID(expected["manifest_id"]))
+            assert retained.root_sha256 == expected["root_sha256"]
+        statements = []
+
+        def forbid_live(_connection, _cursor, statement, *_arguments):
+            lowered = statement.lower()
+            forbidden = (
+                "measurements",
+                "measurements_normalized",
+                "measurements_raw",
+                "units",
+                "unit_aliases",
+                "measurement_types",
+                "run_events",
+                "process_phases",
+                "assay_results",
+                "samples",
+            )
+            assert not any(
+                re.search(r"\b(?:from|join)\s+(?:public\.)?" + table + r"\b", lowered)
+                for table in forbidden
+            ), "retained replay read a live scientific table"
+            statements.append(lowered)
+
+        event.listen(engine, "before_cursor_execute", forbid_live)
+        try:
+            result = replay_retained_scalar(
+                engine, actor, execution_id, storage_root=root, checkpoint=lambda: None
+            )
+            assert result.model_dump(mode="json") == expected["result"]
+        finally:
+            event.remove(engine, "before_cursor_execute", forbid_live)
+        with Session(engine) as db:
+            other = Workspace(
+                id=uuid4(),
+                slug=f"restore-nonmember-{uuid4().hex[:8]}",
+                name="Restore nonmember fixture",
+                status="active",
+            )
+            db.add(other)
+            db.commit()
+            other_id = other.id
+        with pytest.raises(HTTPException) as nonmember:
+            authenticated_actor(engine, token, other_id)
+        assert nonmember.value.status_code == 404
+        with Session(engine) as db:
+            member = db.scalar(
+                select(WorkspaceMembership).where(
+                    WorkspaceMembership.workspace_id == WORKSPACE,
+                    WorkspaceMembership.user_id == actor.id,
+                )
+            )
+            member.is_active = False
+            db.commit()
+        with pytest.raises(HTTPException) as revoked_member:
+            replay_retained_scalar(
+                engine, actor, execution_id, storage_root=root, checkpoint=lambda: None
+            )
+        assert revoked_member.value.status_code == 404
+        with Session(engine) as db:
+            member = db.scalar(
+                select(WorkspaceMembership).where(
+                    WorkspaceMembership.workspace_id == WORKSPACE,
+                    WorkspaceMembership.user_id == actor.id,
+                )
+            )
+            member.is_active = True
+            db.get(UserSession, actor.session_id).revoked_at = datetime.now(timezone.utc)
+            db.commit()
+        with pytest.raises(HTTPException) as revoked_session:
+            replay_retained_scalar(
+                engine, actor, execution_id, storage_root=root, checkpoint=lambda: None
+            )
+        assert revoked_session.value.status_code == 401
+        with Session(engine) as db, pytest.raises(DBAPIError):
+            db.execute(
+                text(
+                    "UPDATE retained_storage_capacity "
+                    "SET volume_device = volume_device + 1 WHERE id = 1"
+                )
+            )
+            db.commit()
+        report.update(
+            {
+                "replay": "exact typed outcome",
+                "live_scientific_queries": 0,
+                "authority_queries": len(statements),
+                "reservations_exact": True,
+                "revoked_session_status": 401,
+                "revoked_membership_status": 404,
+                "nonmember_status": 404,
+                "device_update_rejected": True,
+                "destination_volume": lock_identity(root),
+                "filesystem": "tmpfs (nondurable fixture)",
+            }
+        )
+        negative_bundle_checks(bundle, manifest)
+        write_json(EVIDENCE / "restore-proof.json", report)
+    finally:
+        engine.dispose()
+
+
+def negative_bundle_checks(bundle, manifest) -> None:
+    selected = next(iterate_inventory(bundle))
+    for damage in ("missing", "corrupt", "dump"):
+        with tempfile.TemporaryDirectory(dir=EVIDENCE) as scratch:
+            copy = Path(scratch) / "bundle"
+            shutil.copytree(bundle, copy)
+            if damage == "dump":
+                (copy / "database.dump").write_bytes(b"damaged archive")
+                with pytest.raises(RetainedBackupError):
+                    read_bundle_manifest(copy)
+            else:
+                source = copy / "files" / selected.key
+                if damage == "missing":
+                    source.unlink()
+                else:
+                    source.write_bytes(b"corrupt retained input")
+                destination = Path(scratch) / "root"
+                destination.mkdir()
+                with pytest.raises((RetainedBackupError, RetainedStorageError, FileNotFoundError)):
+                    restore_files(
+                        copy,
+                        destination,
+                        expected_count=manifest["files"]["count"],
+                        checkpoint=lambda: None,
+                    )
+
+
+def launch(args) -> None:
+    config = validate_test_database_environment()
+    run_id = uuid4().hex[:12]
+    source = config.for_sibling_database(f"{config.target.database}_{run_id}_source")
+    destination = config.for_sibling_database(f"{config.target.database}_{run_id}_restore")
+    evidence = args.evidence.resolve()
+    evidence.mkdir(mode=0o700, parents=True, exist_ok=False)
+    source_volume = f"fermplot-retained-source-{run_id}"
+    created_source = created_volume = False
+    completed = False
+    source_connections_disabled = False
+    secret = secrets.token_hex(32)
+    began = monotonic()
+    try:
+        created_source = create_test_database(source)
+        if not created_source:
+            raise RuntimeError("owned source database already exists")
+        existing_volume = subprocess.run(
+            [
+                "docker",
+                "volume",
+                "ls",
+                "--filter",
+                f"name=^{source_volume}$",
+                "--format",
+                "{{.Name}}",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout.strip()
+        if existing_volume:
+            raise RuntimeError("invocation volume name already exists")
+        subprocess.run(
+            [
+                "docker",
+                "volume",
+                "create",
+                "--label",
+                f"fermplot.retained.owner={run_id}",
+                source_volume,
+            ],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        created_volume = True
+        common = dict(
+            evidence=evidence,
+            app_image=args.app_image,
+            pg_image=args.pg_image,
+            network=args.network,
+            window_seconds=args.window_seconds,
+            source_tree=Path(__file__).resolve().parents[1],
+        )
+
+        def environment(target):
+            values = {
+                key: translated_url(value, args.database_host)
+                for key, value in target.child_environment({}).items()
+            }
+            return {
+                **values,
+                "AUTH_MODE": "jwt",
+                "JWT_SECRET": secret,
+                "WORKSPACE_ENFORCEMENT_ENABLED": "true",
+                "ENV": "development",
+            }
+
+        run_linux(
+            module="tests.retained_restore_rehearsal",
+            arguments=["initialize"],
+            environment={"RETAINED_UID": str(os.getuid()), "RETAINED_GID": str(os.getgid())},
+            storage_volume=source_volume,
+            tmpfs=False,
+            **common,
+        )
+        source_report = run_linux(
+            module="tests.retained_restore_rehearsal",
+            arguments=["source", "--window-seconds", str(args.window_seconds)],
+            environment=environment(source),
+            storage_volume=source_volume,
+            tmpfs=False,
+            **common,
+        )
+        admin = make_url(source.migration_database_url).set(
+            drivername="postgresql", database="postgres"
+        )
+        with psycopg.connect(
+            admin.render_as_string(hide_password=False), autocommit=True
+        ) as connection:
+            connection.execute(
+                sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS false").format(
+                    sql.Identifier(source.target.database)
+                )
+            )
+            source_connections_disabled = True
+            connection.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=%s",
+                (source.target.database,),
+            )
+        restore_report = run_linux(
+            module="tests.retained_restore_rehearsal",
+            arguments=["restore", "--window-seconds", str(args.window_seconds)],
+            environment={
+                **environment(destination),
+                "RETAINED_BLOCKED_SOURCE_DATABASE": source.target.database,
+            },
+            storage_volume=None,
+            tmpfs=True,
+            **common,
+        )
+        assert source_report["app_image_id"] == restore_report["app_image_id"]
+        assert source_report["pg_image_id"] == restore_report["pg_image_id"]
+        result = {
+            "source_database": source.target.database,
+            "destination_database": destination.target.database,
+            "source_connections_disabled_before_restore": True,
+            "source": source_report,
+            "restore": restore_report,
+            "elapsed_seconds": round(monotonic() - began, 3),
+            "result": "PASS",
+            "filesystem_evidence": "Linux tmpfs; not durable server rehearsal",
+        }
+        completed = True
+    finally:
+        if completed:
+            drop_disposable_databases(config, [source.target.database, destination.target.database])
+            if created_volume:
+                subprocess.run(
+                    ["docker", "volume", "rm", source_volume],
+                    check=True,
+                    capture_output=True,
+                    timeout=30,
+                )
+        else:
+            write_json(
+                evidence / "failed-resources.json",
+                {
+                    "source_database_created": source.target.database if created_source else None,
+                    "possible_restore_database": destination.target.database,
+                    "source_volume_created": source_volume if created_volume else None,
+                    "source_allow_connections": not source_connections_disabled,
+                    "source_connections_disabled_for_restore": source_connections_disabled,
+                    "status": "failed; evidence and owned resources preserved",
+                },
+            )
+
+    write_json(evidence / "linux-rehearsal.json", result)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("phase", choices=["launch", "initialize", "source", "restore"])
+    parser.add_argument("--window-seconds", type=int, default=600)
+    parser.add_argument("--app-image")
+    parser.add_argument("--pg-image", default="postgres:16-alpine")
+    parser.add_argument("--network", default="bridge")
+    parser.add_argument("--database-host", default="host.docker.internal")
+    parser.add_argument("--evidence", type=Path)
+    args = parser.parse_args()
+    if args.phase == "launch":
+        if args.app_image is None or args.evidence is None:
+            parser.error("launch requires --app-image and a new --evidence directory")
+        launch(args)
+    elif args.phase == "initialize":
+        assert platform.system() == "Linux"
+        parent = Path(ROOT).parent
+        assert not any(parent.iterdir()), "only initialize this invocation's empty volume"
+        root = Path(ROOT)
+        root.mkdir()
+        uid, gid = int(os.environ["RETAINED_UID"]), int(os.environ["RETAINED_GID"])
+        os.chown(root, uid, gid)
+        os.chown(parent, uid, gid)
+    elif args.phase == "source":
+        source_phase(args.window_seconds)
+    else:
+        restore_phase(args.window_seconds)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

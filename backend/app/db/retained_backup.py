@@ -3,7 +3,6 @@
 import argparse
 import json
 import os
-import shlex
 import shutil
 import subprocess
 from datetime import datetime, timezone
@@ -15,6 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
+from app.db.retained_client import request_client
 from app.db.transaction_budget import transaction_budget
 from app.services.retained_backup import (
     DUMP_NAME,
@@ -147,6 +147,7 @@ def main() -> int:
         required=True,
         help="One wall-clock bound for the whole backup, including the dump",
     )
+    parser.add_argument("--external-client", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--docker-image", help="PostgreSQL client image, e.g. postgres:16-alpine")
     parser.add_argument("--docker-network", help="Docker network that reaches the database")
     parser.add_argument(
@@ -165,6 +166,8 @@ def main() -> int:
     docker_options = (args.docker_image, args.docker_network, args.docker_dbname)
     if any(docker_options) and not all(docker_options):
         parser.error("--docker-image, --docker-network and --docker-dbname go together")
+    if args.external_client and any(docker_options):
+        parser.error("external client cannot be combined with Docker options")
     output = args.output.absolute()
     if output.exists():
         parser.error("Bundle output already exists; choose a new directory")
@@ -227,32 +230,40 @@ def _bundle(engine, args, *, parsed, root, staging, output, backup_id, started_a
                         staging / FILES_NAME,
                         checkpoint=check,
                     )
-                    container_name = None
-                    if args.docker_image:
-                        container_name = f"fermplot-retained-dump-{backup_id}"
-                        client, dump_url = docker_client(
-                            "pg_dump",
-                            image=args.docker_image,
-                            network=args.docker_network,
-                            container_name=container_name,
-                            mounts=((staging, DOCKER_BUNDLE_MOUNT),),
-                            database_url=parsed,
-                            container_url=make_url(args.docker_dbname),
+                    if getattr(args, "external_client", False):
+                        request_client(
+                            "dump", directory=staging, deadline=deadline, snapshot=snapshot
                         )
-                        dump_path = f"{DOCKER_BUNDLE_MOUNT}/{DUMP_NAME}"
                     else:
-                        client, dump_url, dump_path = ("pg_dump",), parsed, str(staging / DUMP_NAME)
-                    command = dump_command(
-                        dump_url, snapshot=snapshot, output=dump_path, client=client
-                    )
-                    print(shlex.join(command))
-                    run_bounded(
-                        command,
-                        password=parsed.password,
-                        deadline=deadline,
-                        error=RetainedBackupError,
-                        container_name=container_name,
-                    )
+                        container_name = None
+                        if args.docker_image:
+                            container_name = f"fermplot-retained-dump-{backup_id}"
+                            client, dump_url = docker_client(
+                                "pg_dump",
+                                image=args.docker_image,
+                                network=args.docker_network,
+                                container_name=container_name,
+                                mounts=((staging, DOCKER_BUNDLE_MOUNT),),
+                                database_url=parsed,
+                                container_url=make_url(args.docker_dbname),
+                            )
+                            dump_path = f"{DOCKER_BUNDLE_MOUNT}/{DUMP_NAME}"
+                        else:
+                            client, dump_url, dump_path = (
+                                ("pg_dump",),
+                                parsed,
+                                str(staging / DUMP_NAME),
+                            )
+                        command = dump_command(
+                            dump_url, snapshot=snapshot, output=dump_path, client=client
+                        )
+                        run_bounded(
+                            command,
+                            password=parsed.password,
+                            deadline=deadline,
+                            error=RetainedBackupError,
+                            container_name=container_name,
+                        )
                     return publish_bundle(
                         staging,
                         output,

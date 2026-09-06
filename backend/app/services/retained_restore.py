@@ -179,9 +179,10 @@ def verify_file_closure(db: Session, destination_root: Path, *, checkpoint: Chec
     for expected in enumerate_required_files(
         db, storage_root=destination_root, checkpoint=checkpoint
     ).values():
-        if expected.required and not _safe_path(
-            destination_root / expected.key, destination_root
-        ).is_file():
+        if (
+            expected.required
+            and not _safe_path(destination_root / expected.key, destination_root).is_file()
+        ):
             missing += 1
     if missing:
         raise RetainedRestoreError(f"{missing} required files are absent after restore")
@@ -290,6 +291,7 @@ def bind_destination_capacity(
     destination_address: str,
     actor: str,
     reason: str,
+    restore_toc_digest: str,
 ) -> dict:
     """First-insert the capacity row for the reviewed destination; the caller commits.
 
@@ -333,6 +335,7 @@ def bind_destination_capacity(
         "first_binding_of_restored_copy": True,
         "restored_from_backup_id": manifest["backup_id"],
         "bundle_digest": manifest["bundle_digest"],
+        "restore_toc_digest": restore_toc_digest,
         "binding_plan_digest": plan_digest,
         "source_address": manifest["source_address"],
         "source_root": manifest["storage_root"],

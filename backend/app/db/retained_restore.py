@@ -1,6 +1,7 @@
 """Restore one retained bundle into a newly created guarded test database and fresh root."""
 
 import argparse
+import hashlib
 import json
 import os
 import tempfile
@@ -12,6 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
+from app.db.retained_client import request_client
 from app.db.retained_backup import (
     MAX_WINDOW_SECONDS,
     deadline_checkpoint,
@@ -130,6 +132,8 @@ def restore_bundle(
     reason: str,
     docker: tuple[str, str, str] | None,
     window_seconds: int,
+    external_client: bool = False,
+    client_directory: Path | None = None,
 ) -> dict:
     """Create the guarded target, restore the reviewed TOC, copy files and bind the device.
 
@@ -166,41 +170,58 @@ def restore_bundle(
         raise RetainedRestoreError(
             f"database {config.target.database} already exists; restore only into a new target"
         )
-    with tempfile.TemporaryDirectory(prefix=".retained-restore-") as list_dir:
-        container_name = None
-        if docker is None:
-            client, restore_url = ("pg_restore",), owner_url
-            dump_path, list_path = str(bundle / DUMP_NAME), str(Path(list_dir) / "restore.list")
-        else:
-            image, network, container_dbname = docker
-            container_name = f"fermplot-retained-restore-{manifest['backup_id']}"
-            client, restore_url = docker_client(
-                "pg_restore",
-                image=image,
-                network=network,
+    if external_client:
+        if docker is not None or client_directory is None:
+            raise RetainedRestoreError("external restore requires its private client directory")
+        client_directory.mkdir(mode=0o700)
+        (client_directory / "bundle-key").write_text(str(bundle), encoding="utf-8")
+        request_client("list", directory=client_directory, deadline=deadline)
+        listing = (client_directory / "archive.list").read_text(encoding="utf-8")
+        derived = derive_restore_list(listing).encode("utf-8")
+        (client_directory / "restore.list").write_bytes(derived)
+        request_client("restore", directory=client_directory, deadline=deadline)
+    else:
+        with tempfile.TemporaryDirectory(prefix=".retained-restore-") as list_dir:
+            container_name = None
+            if docker is None:
+                client, restore_url = ("pg_restore",), owner_url
+                dump_path, list_path = str(bundle / DUMP_NAME), str(Path(list_dir) / "restore.list")
+            else:
+                image, network, container_dbname = docker
+                container_name = f"fermplot-retained-restore-{manifest['backup_id']}"
+                client, restore_url = docker_client(
+                    "pg_restore",
+                    image=image,
+                    network=network,
+                    container_name=container_name,
+                    mounts=(
+                        (bundle, f"{DOCKER_BUNDLE_MOUNT}:ro"),
+                        (Path(list_dir), DOCKER_LIST_MOUNT),
+                    ),
+                    database_url=owner_url,
+                    container_url=make_url(container_dbname),
+                )
+                dump_path = f"{DOCKER_BUNDLE_MOUNT}/{DUMP_NAME}"
+                list_path = f"{DOCKER_LIST_MOUNT}/restore.list"
+            listing = run_bounded(
+                list_command(dump_path, client=client),
+                password=owner_url.password,
+                deadline=deadline,
+                error=RetainedRestoreError,
                 container_name=container_name,
-                mounts=((bundle, f"{DOCKER_BUNDLE_MOUNT}:ro"), (Path(list_dir), DOCKER_LIST_MOUNT)),
-                database_url=owner_url,
-                container_url=make_url(container_dbname),
+                capture=True,
             )
-            dump_path = f"{DOCKER_BUNDLE_MOUNT}/{DUMP_NAME}"
-            list_path = f"{DOCKER_LIST_MOUNT}/restore.list"
-        listing = run_bounded(
-            list_command(dump_path, client=client),
-            password=owner_url.password,
-            deadline=deadline,
-            error=RetainedRestoreError,
-            container_name=container_name,
-            capture=True,
-        )
-        Path(list_dir, "restore.list").write_text(derive_restore_list(listing), encoding="utf-8")
-        run_bounded(
-            restore_command(restore_url, dump_path=dump_path, list_path=list_path, client=client),
-            password=owner_url.password,
-            deadline=deadline,
-            error=RetainedRestoreError,
-            container_name=container_name,
-        )
+            derived = derive_restore_list(listing).encode("utf-8")
+            Path(list_dir, "restore.list").write_bytes(derived)
+            run_bounded(
+                restore_command(
+                    restore_url, dump_path=dump_path, list_path=list_path, client=client
+                ),
+                password=owner_url.password,
+                deadline=deadline,
+                error=RetainedRestoreError,
+                container_name=container_name,
+            )
     engine = create_engine(config.migration_database_url)
     try:
         with retained_file_exclusion(root, whole_volume=True):
@@ -231,6 +252,7 @@ def restore_bundle(
                                 destination_address=destination_address,
                                 actor=actor,
                                 reason=reason,
+                                restore_toc_digest=hashlib.sha256(derived).hexdigest(),
                             )
                         check()
                         db.commit()
@@ -243,13 +265,12 @@ def restore_bundle(
         "window_seconds": window_seconds,
         "bundle_digest": manifest["bundle_digest"],
         "backup_id": manifest["backup_id"],
+        "restore_toc_digest": hashlib.sha256(derived).hexdigest(),
         "source_address": manifest["source_address"],
         "destination_address": destination_address,
         "destination_root": str(root),
         "same_mount_path": str(root) == manifest["storage_root"],
-        "restored": {
-            key: restored[key] for key in ("schema_revision", "counts", "reservations")
-        },
+        "restored": {key: restored[key] for key in ("schema_revision", "counts", "reservations")},
         "files": {"count": count, "bytes": total},
         "capacity_binding": provenance,
     }
@@ -273,6 +294,8 @@ def main() -> int:
     parser.add_argument("--reason")
     parser.add_argument("--window-seconds", type=int)
     parser.add_argument("--report", type=Path, help="New file receiving the restore report")
+    parser.add_argument("--external-client", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--client-directory", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--docker-image")
     parser.add_argument("--docker-network")
     parser.add_argument("--docker-dbname")
@@ -321,6 +344,8 @@ def main() -> int:
         reason=args.reason,
         docker=docker_options if args.docker_image else None,
         window_seconds=args.window_seconds,
+        external_client=args.external_client,
+        client_directory=args.client_directory,
     )
     payload = json.dumps(report, indent=2, sort_keys=True)
     if args.report is not None:
