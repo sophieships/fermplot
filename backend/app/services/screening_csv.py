@@ -28,6 +28,11 @@ MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 500
 MAX_MAPPED_METRIC_COLUMNS = 12
 REPORTED_PROBLEM_LIMIT = 100
+# A design unit's placement is ``plate_key/well`` in a 120-character column.
+MAX_PLATE_KEY = 116
+MAX_SAMPLE_CODE = 100
+MAX_REPLICATE_ID = 120
+MAX_RUN_NAME = 255
 
 CULTURE_REQUIRED_COLUMNS = ("plate_key", "well", "sample_code")
 CULTURE_TIME_COLUMNS = ("sample_time_hours", "sample_ts_utc", "run_origin_ts_utc")
@@ -529,7 +534,12 @@ def _assay_time(
 
 
 def _required_text(
-    cells: Mapping[str, str], name: str, *, row_number: int, problems: _Collector
+    cells: Mapping[str, str],
+    name: str,
+    *,
+    row_number: int,
+    problems: _Collector,
+    limit: int,
 ) -> str | None:
     value = cells.get(name, "").strip()
     if not value:
@@ -538,6 +548,15 @@ def _required_text(
             f"Row {row_number}: {name} is required",
             row=row_number,
             column=name,
+        )
+        return None
+    if len(value) > limit:
+        problems.add(
+            "cell_too_long",
+            f"Row {row_number}: {name} is {len(value)} characters; the limit is {limit}",
+            row=row_number,
+            column=name,
+            value=value[:limit],
         )
         return None
     return value
@@ -602,19 +621,35 @@ def _culture_identity(
     record: Mapping[str, str], *, row_number: int, problems: _Collector
 ) -> dict[str, str | None] | None:
     sample_code = _required_text(
-        record, "sample_code", row_number=row_number, problems=problems
+        record, "sample_code", row_number=row_number, problems=problems, limit=MAX_SAMPLE_CODE
     )
     if sample_code is None:
         return None
-    return {"sample_code": sample_code, "run_name": record.get("run_name", "").strip() or None}
+    run_name = record.get("run_name", "").strip() or None
+    if run_name is not None and len(run_name) > MAX_RUN_NAME:
+        problems.add(
+            "cell_too_long",
+            f"Row {row_number}: run_name is {len(run_name)} characters; the limit is "
+            f"{MAX_RUN_NAME}",
+            row=row_number,
+            column="run_name",
+        )
+        return None
+    return {"sample_code": sample_code, "run_name": run_name}
 
 
 def _assay_identity(
     record: Mapping[str, str], *, row_number: int, problems: _Collector
 ) -> dict[str, str | None] | None:
-    reference = _required_text(record, "sample_id", row_number=row_number, problems=problems)
+    reference = _required_text(
+        record, "sample_id", row_number=row_number, problems=problems, limit=MAX_SAMPLE_CODE
+    )
     replicate = _required_text(
-        record, "technical_replicate_id", row_number=row_number, problems=problems
+        record,
+        "technical_replicate_id",
+        row_number=row_number,
+        problems=problems,
+        limit=MAX_REPLICATE_ID,
     )
     if reference is None or replicate is None:
         return None
@@ -699,9 +734,11 @@ def parse_screening_csv(
         padded = [*cells, *([""] * (len(columns) - len(cells)))]
         record = dict(zip(columns, padded, strict=True))
         plate_key = _required_text(
-            record, plate_column, row_number=row_number, problems=problems
+            record, plate_column, row_number=row_number, problems=problems, limit=MAX_PLATE_KEY
         )
-        well_text = _required_text(record, "well", row_number=row_number, problems=problems)
+        well_text = _required_text(
+            record, "well", row_number=row_number, problems=problems, limit=MAX_PLATE_KEY
+        )
         well = None
         if well_text is not None:
             well = canonical_well(well_text, mapping.plate_format)

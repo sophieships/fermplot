@@ -79,6 +79,20 @@ AGENT_ACCESS_OPERATIONS = {
 }
 
 
+SCREENING_LIMITS = {
+    "file_bytes": 16 * 1024 * 1024,
+    "rows": 500,
+    "mapped_metrics": 12,
+    "reported_problems": 100,
+    "preview_ttl_hours": 24,
+    "culture_positions": 500,
+}
+SCREENING_OPERATIONS = {
+    "screening.imports.preview": "technician",
+    "screening.imports.commit": "technician",
+}
+
+
 def configured_capabilities() -> dict[CapabilityName, bool]:
     """Read closed feature flags and reject unsupported or unscoped enablement."""
     configured = {}
@@ -167,6 +181,12 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
                 operation for operation, floor in AGENT_ACCESS_OPERATIONS.items()
                 if level >= WORKSPACE_ROLE_LEVEL[floor]
             )
+        if name == "screening" and enabled and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+            operations.append("screening.imports.read")
+            operations.extend(
+                operation for operation, floor in SCREENING_OPERATIONS.items()
+                if level >= WORKSPACE_ROLE_LEVEL[floor]
+            )
         states[name] = CapabilityState(enabled=enabled and ready, operations=sorted(operations))
     contract = {
         "schema": SessionCapabilities.model_json_schema(),
@@ -175,11 +195,13 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
             **RESPONSE_OPERATIONS,
             **ARTIFACT_OPERATIONS,
             **AGENT_ACCESS_OPERATIONS,
+            **SCREENING_OPERATIONS,
         },
         "limits": {
             "planning": PLANNING_LIMITS,
             "responses": RESPONSE_LIMITS,
             "artifacts": ARTIFACT_LIMITS,
+            "screening": SCREENING_LIMITS,
         },
     }
     digest = hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()
@@ -193,6 +215,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
                 **{f"planning.{key}": value for key, value in PLANNING_LIMITS.items()},
                 **{f"responses.{key}": value for key, value in RESPONSE_LIMITS.items()},
                 **{f"artifacts.{key}": value for key, value in ARTIFACT_LIMITS.items()},
+                **{f"screening.{key}": value for key, value in SCREENING_LIMITS.items()},
             }
             if ready
             else {}

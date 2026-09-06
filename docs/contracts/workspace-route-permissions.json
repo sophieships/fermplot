@@ -160,5 +160,9 @@
   "GET /api/templates": "authenticated",
   "GET /api/templates/{key}": "authenticated",
   "POST /api/templates/{key}/preview": "workspace_viewer",
-  "POST /api/templates/{key}/instantiate": "workspace_technician"
+  "POST /api/templates/{key}/instantiate": "workspace_technician",
+  "POST /api/experiments/{experiment_id}/imports/preview": "workspace_technician",
+  "POST /api/imports/{batch_id}/commit": "workspace_technician",
+  "GET /api/imports/{batch_id}": "workspace_viewer",
+  "GET /api/imports/{batch_id}/result": "workspace_viewer"
 }

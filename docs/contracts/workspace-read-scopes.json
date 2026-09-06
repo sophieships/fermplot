@@ -98,5 +98,7 @@
   "GET /api/boards/{board_id}": {"scope": "workspace", "owner": "Board.workspace_id -> BoardItem/BoardCitation.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
   "GET /api/templates": {"scope": "global", "owner": "code-owned starter template registry", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/templates/{key}": {"scope": "global", "owner": "code-owned starter template registry", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
-  "POST /api/templates/{key}/preview": {"scope": "workspace", "owner": "Run.workspace_id and Experiment.workspace_id -> selected scientific records", "access_path": "workspace_batch_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}}
+  "POST /api/templates/{key}/preview": {"scope": "workspace", "owner": "Run.workspace_id and Experiment.workspace_id -> selected scientific records", "access_path": "workspace_batch_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
+  "GET /api/imports/{batch_id}": {"scope": "workspace", "owner": "ScreeningImportBatch.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
+  "GET /api/imports/{batch_id}/result": {"scope": "workspace", "owner": "ScreeningImportBatch.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}}
 }

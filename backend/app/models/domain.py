@@ -6926,6 +6926,7 @@ class ScreeningImportBatch(Base):
         failure_detail: Bounded originating refusal and its figures, for an operator.
         control_revision: Public counter advanced once per state change.
         expires_at: Instant after which an unpublished preview may no longer be committed.
+        available_at: Earliest instant a worker may claim the batch.
         created_at: Preview time.
         committed_at: Admission time.
         published_at: Publication time.
@@ -7028,6 +7029,7 @@ class ScreeningImportBatch(Base):
         ),
         Index("idx_screening_batches_experiment_created", "experiment_id", "created_at"),
         Index("idx_screening_batches_workspace_state", "workspace_id", "state", "created_at"),
+        Index("idx_screening_batches_claim", "state", "available_at"),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -7064,6 +7066,9 @@ class ScreeningImportBatch(Base):
     failure_detail = Column(JSONB, nullable=True)
     control_revision = Column(BigInteger, nullable=False, server_default=text("0"))
     expires_at = Column(TIMESTAMP(timezone=True), nullable=False)
+    available_at = Column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
     created_at = Column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
