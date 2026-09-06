@@ -2,9 +2,11 @@
 
 import io
 import json
+from collections import Counter
 from uuid import UUID
 
 from fastapi import HTTPException
+from pydantic import TypeAdapter
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -23,7 +25,14 @@ from app.schemas.experiment_export import (
     ExperimentExportManifest,
     ExperimentExportSelection,
     ExperimentExportSource,
+    ExperimentMatrixExport,
+    MatrixCompletionSource,
 )
+from app.schemas.experiment_lifecycle import (
+    CompletionResponseManifest,
+    CompletionUnavailableManifest,
+)
+from app.schemas.prepared_study import PreparedGroupCount, PreparedSelection, PreparedStudy
 from app.services.csv_safety import SafeCsvWriter
 from app.services.experiment_context import (
     CONTEXT_BYTES,
@@ -33,6 +42,7 @@ from app.services.experiment_context import (
     encoded_context,
 )
 from app.services.experiments import visible_experiment
+from app.services.prepared_study import order_runs, read_study_matrix
 from app.services.scientific_catalog import read_catalog_epoch
 
 
@@ -430,6 +440,230 @@ def design_csv(manifest: ExperimentExportManifest) -> bytes:
                 raise HTTPException(413, detail={"code": "export_too_large"})
     if not rows_written:
         writer.writerow([{**base, "row_kind": "selection"}.get(key) for key in headers])
+    encoded = stream.getvalue().encode("utf-8")
+    if len(encoded) > MANIFEST_BYTES:
+        raise HTTPException(413, detail={"code": "export_too_large"})
+    return encoded
+
+
+def export_response_matrix(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    selection: PreparedSelection,
+    completion_snapshot_id: UUID | None,
+) -> ExperimentMatrixExport:
+    """Export current prepared data or an immutable milestone's selected scalar evidence."""
+    completion = None
+    if completion_snapshot_id is None:
+        matrix = read_study_matrix(db, workspace_id, experiment_id, selection)
+    else:
+        visible_experiment(db, workspace_id, experiment_id)
+        snapshot = (
+            db.query(ExperimentCompletionSnapshot)
+            .filter(
+                ExperimentCompletionSnapshot.workspace_id == workspace_id,
+                ExperimentCompletionSnapshot.experiment_id == experiment_id,
+                ExperimentCompletionSnapshot.id == completion_snapshot_id,
+            )
+            .first()
+        )
+        if snapshot is None:
+            raise workspace_not_found("Completion snapshot not found")
+        frozen = TypeAdapter(CompletionResponseManifest).validate_json(
+            json.dumps(snapshot.response_manifest)
+        )
+        if isinstance(frozen, CompletionUnavailableManifest):
+            raise HTTPException(409, detail={"code": "completion_responses_unavailable"})
+        matrix = select_frozen_matrix(frozen.matrix, selection)
+        completion = MatrixCompletionSource(
+            id=snapshot.id, conclusion=snapshot.conclusion, digest=snapshot.digest,
+            created_at=snapshot.created_at, change_id=snapshot.change_id,
+            receipt_id=snapshot.receipt_id,
+            acknowledge_incomplete=frozen.acknowledge_incomplete,
+            incomplete_reasons=frozen.incomplete_reasons,
+        )
+    manifest = ExperimentMatrixExport(
+        source=ExperimentExportSource(
+            kind="completion_snapshot" if completion is not None else "current",
+            experiment_id=matrix.experiment_id,
+            record_revision=matrix.record_revision, context_revision=matrix.context_revision,
+            completion_snapshot_id=completion_snapshot_id,
+        ),
+        matrix=matrix,
+        completion=completion,
+    )
+    encoded_context(manifest.model_dump(mode="json"), maximum=MANIFEST_BYTES)
+    return manifest
+
+
+def select_frozen_matrix(matrix: PreparedStudy, selection: PreparedSelection) -> PreparedStudy:
+    """Select and page frozen evidence without consulting current study or catalogue rows."""
+    definitions = {response.id: response for response in matrix.responses}
+    response_ids = (
+        selection.response_ids if selection.response_ids is not None
+        else [response.id for response in matrix.responses[:4]]
+    )
+    if not set(response_ids) <= definitions.keys():
+        raise workspace_not_found("Response not found")
+    if selection.sort_response_id is not None and selection.sort_response_id not in response_ids:
+        raise HTTPException(422, detail={"code": "matrix_sort_response_not_selected"})
+    references = {run.id for run in matrix.rows if run.membership == "reference"}
+    if not set(selection.reference_run_ids) <= references:
+        raise workspace_not_found("Reference not found")
+    cohort = {
+        run.id: run for run in matrix.rows
+        if run.membership == "home" or run.id in selection.reference_run_ids
+    }
+    if selection.run_ids is not None:
+        if not set(selection.run_ids) <= cohort.keys():
+            raise workspace_not_found("Run not found")
+        cohort = {identity: cohort[identity] for identity in selection.run_ids}
+    selected = []
+    for run in cohort.values():
+        cells = {cell.response_id: cell for cell in run.cells}
+        selected.append(run.model_copy(update={
+            "cells": [cells[identity] for identity in response_ids],
+        }))
+    selected = order_runs(selected, selection)
+    counts = Counter(
+        (run.membership, run.archived, run.unit.sample_role if run.unit else None,
+         run.unit.block_label if run.unit else None)
+        for run in selected
+    )
+    groups = [
+        PreparedGroupCount(
+            membership=key[0], archived=key[1], sample_role=key[2], block_label=key[3], count=count,
+        )
+        for key, count in sorted(counts.items(), key=lambda item: (
+            item[0][0], item[0][1], item[0][2] is None, item[0][2] or "",
+            item[0][3] is None, item[0][3] or "",
+        ))
+    ]
+    home = sum(group.count for group in groups if group.membership == "home")
+    responses = [definitions[identity] for identity in response_ids]
+    spec_ids = {response.spec_version_id for response in responses} | {
+        cell.spec_version_id for run in selected for cell in run.cells if cell.spec_version_id
+    }
+    return matrix.model_copy(update={
+        "selection": selection,
+        "resolved_run_ids": [run.id for run in selected],
+        "rows": selected[selection.offset:selection.offset + selection.limit],
+        "responses": responses,
+        "specs": [spec for spec in matrix.specs if spec.id in spec_ids],
+        "totals": matrix.totals.model_copy(update={
+            "home_runs": home, "references": len(selected) - home,
+            "runs": len(selected), "groups": groups,
+        }),
+    })
+
+
+def matrix_csv(manifest: ExperimentMatrixExport) -> bytes:
+    """Serialize the selected prepared cells with frozen context and consumed evidence."""
+    stream = io.StringIO(newline="")
+    writer = SafeCsvWriter(stream)
+    matrix, source = manifest.matrix, manifest.source
+    headers = [
+        "row_kind", "source_kind", "experiment_id", "experiment_name",
+        "record_revision", "context_revision", "completion_snapshot_id",
+        "completion_digest", "catalogue_epoch", "active_plan_id", "active_plan_digest",
+        "selection", "resolved_run_ids", "cohort_complete", "over_capacity", "totals",
+        "response_definitions", "specifications",
+        "run_id", "run_name", "run_data_revision", "archived", "membership",
+        "reference_label", "reference_removed_at", "unit_id", "unit_label",
+        "sample_role", "design_role", "block_label", "replicate_group",
+        "replicate_kind", "placement", "conditions",
+        "response_id", "response_label", "response_position", "objective",
+        "target_value", "range_low", "range_high", "is_primary",
+        "active_spec_version_id", "active_spec_digest",
+        "consumed_spec_version_id", "consumed_spec_digest",
+        "method", "implementation_digest", "analysis_run_id", "analysis_result_id",
+        "input_manifest_id", "consumed_run_data_revision", "consumed_catalogue_epoch",
+        "consumed_plan_registration_id", "consumed_plan_digest", "freshness",
+        "freshness_reasons", "unavailable_reason", "outcome", "value", "reason",
+        "scalar_accounting", "metric_id", "metric_name", "output", "output_unit",
+        "acquisition", "window", "selected_count", "resolver_exclusions", "latest_job",
+    ]
+    writer.writerow(headers)
+    base = {
+        "source_kind": source.kind,
+        "experiment_id": matrix.experiment_id,
+        "experiment_name": matrix.experiment_name,
+        "record_revision": source.record_revision,
+        "context_revision": source.context_revision,
+        "completion_snapshot_id": source.completion_snapshot_id,
+        "completion_digest": manifest.completion.digest if manifest.completion else None,
+    }
+    selection_row = {
+        **base,
+        "row_kind": "selection",
+        "response_definitions": [item.model_dump(mode="json") for item in matrix.responses],
+        "specifications": [item.model_dump(mode="json") for item in matrix.specs],
+        **matrix.model_dump(
+            mode="json",
+            include={
+                "catalogue_epoch", "active_plan_id", "active_plan_digest", "selection",
+                "resolved_run_ids", "cohort_complete", "over_capacity", "totals",
+            },
+        ),
+    }
+    writer.writerow([selection_row.get(key) for key in headers])
+    specs = {spec.id: spec for spec in matrix.specs}
+    definitions = {definition.id: definition for definition in matrix.responses}
+    for run in matrix.rows:
+        run_fields = {
+            **base,
+            "run_id": run.id,
+            "run_name": run.name,
+            "run_data_revision": run.data_revision,
+            "archived": run.archived,
+            "membership": run.membership,
+            "reference_label": run.reference_label,
+            "reference_removed_at": run.reference_removed_at,
+        }
+        if run.unit is not None:
+            unit = run.unit.model_dump(mode="json")
+            run_fields.update({"unit_id": unit.pop("id"), "unit_label": unit.pop("label")})
+            run_fields.update(unit)
+        for cell in run.cells or [None]:
+            row = {**run_fields, "row_kind": "cell" if cell else "run"}
+            if cell is not None:
+                definition = definitions[cell.response_id]
+                active_spec = specs[definition.spec_version_id]
+                consumed_spec = specs[cell.spec_version_id] if cell.spec_version_id else None
+                row.update({
+                    "response_id": definition.id,
+                    "response_label": definition.label,
+                    "response_position": definition.position,
+                    "objective": definition.objective,
+                    "target_value": definition.target_value,
+                    "range_low": definition.range_low,
+                    "range_high": definition.range_high,
+                    "is_primary": definition.is_primary,
+                    "active_spec_version_id": active_spec.id,
+                    "active_spec_digest": active_spec.spec_digest,
+                    "consumed_spec_version_id": cell.spec_version_id,
+                    "consumed_spec_digest": consumed_spec.spec_digest if consumed_spec else None,
+                    "consumed_run_data_revision": cell.run_data_revision,
+                    "consumed_catalogue_epoch": cell.catalogue_epoch,
+                    "consumed_plan_registration_id": cell.plan_registration_id,
+                    "consumed_plan_digest": cell.plan_digest,
+                })
+                payload = cell.model_dump(mode="json")
+                row.update({key: payload[key] for key in (
+                    "method", "implementation_digest", "analysis_run_id", "analysis_result_id",
+                    "input_manifest_id", "freshness", "freshness_reasons", "unavailable_reason",
+                    "latest_job",
+                )})
+                if cell.scalar is not None:
+                    scalar = cell.scalar.model_dump(mode="json")
+                    row.update({key: scalar.pop(key) for key in ("outcome", "value", "reason")})
+                    row["scalar_accounting"] = scalar
+                if cell.evidence is not None:
+                    row.update(cell.evidence.model_dump(mode="json"))
+            writer.writerow([row.get(key) for key in headers])
+            if stream.tell() > MANIFEST_BYTES:
+                raise HTTPException(413, detail={"code": "export_too_large"})
     encoded = stream.getvalue().encode("utf-8")
     if len(encoded) > MANIFEST_BYTES:
         raise HTTPException(413, detail={"code": "export_too_large"})
