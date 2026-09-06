@@ -332,3 +332,25 @@ unchanged. Binding an execution activates a planned study. Unassign preserves un
 roles, conditions, placement and scientific execution data; it never changes
 Run.data_revision. Correspondence between current pointers and open intervals is
 enforced by deferred database triggers in addition to existing run/home guards.
+
+## Lifecycle and reference writers (2026-09-05)
+
+`app/api/endpoints/experiment_lifecycle.py` derives the study from the selected workspace
+and delegates archive, restore and legacy classification to current admin authority;
+start, complete and reopen require scientist authority. The service locks the experiment,
+checks its revision, and publishes lifecycle state, change, audit, receipt and completion
+snapshot together. Lifecycle changes leave context_revision and Run.data_revision unchanged.
+Completion freezes bounded authored context, Run revisions and native unit definitions
+with the final shared catalogue epoch fence. Unavailable responses require acknowledgment
+and reason. Historical classification never fabricates a completion milestone.
+
+`app/api/endpoints/experiment_references.py` and `app/services/experiment_references.py`
+check both visible parents before permission and replay, lock experiment then Run, and
+retain labeled reference intervals. Add/remove changes both experiment revisions without
+changing Run home or data_revision. Database guards reject active home/reference overlap
+from either writer side and retain immutable added evidence after removal.
+
+`app/services/command_receipts.py` retains per-experiment result associations for single
+and multi-parent commands. Original multi-parent identities remain on the immutable receipt
+after parent deletion so receipt access cannot become a partial replay. The confirmed
+workspace reset removes remaining group receipts after deleting workspace experiments.

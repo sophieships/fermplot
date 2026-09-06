@@ -1,0 +1,98 @@
+"""Explicit lifecycle commands and retained completion milestone representations."""
+
+from datetime import datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool
+
+from app.schemas.experiments import Revision, _trim
+
+Reason = Annotated[str, Field(min_length=1, max_length=2000), BeforeValidator(_trim)]
+Conclusion = Annotated[str, Field(min_length=1, max_length=20000), BeforeValidator(_trim)]
+
+
+class StartExperiment(BaseModel):
+    """Explicitly start a planned study without requiring measured executions."""
+
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["start"]
+
+
+class CompleteExperiment(BaseModel):
+    """Record a conclusion and explicit acknowledgment of unavailable response results."""
+
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["complete"]
+    conclusion: Conclusion
+    acknowledge_incomplete: StrictBool = False
+    reason: Reason | None = None
+
+
+class ReasonedTransition(BaseModel):
+    """Reopen or archive a retained study with an authored reason."""
+
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["reopen", "archive"]
+    reason: Reason
+
+
+class RestoreExperiment(BaseModel):
+    """Restore a study, explicitly classifying an unknown historical archive state."""
+
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["restore"]
+    reason: Reason
+    restore_as: Literal["planned", "active"] | None = None
+
+
+class ClassifyLegacyExperiment(BaseModel):
+    """Classify an imported lifecycle explicitly without inventing a milestone time."""
+
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["classify_legacy"]
+    reason: Reason
+    target_status: Literal["planned", "active", "completed", "archived"]
+
+
+ExperimentTransition = Annotated[
+    StartExperiment
+    | CompleteExperiment
+    | ReasonedTransition
+    | RestoreExperiment
+    | ClassifyLegacyExperiment,
+    Field(discriminator="action"),
+]
+
+
+class CompletionSnapshotRead(BaseModel):
+    """Immutable milestone metadata with stable evidence references."""
+
+    id: UUID
+    experiment_id: UUID
+    record_revision: Revision
+    context_revision: Revision
+    conclusion: str
+    change_id: UUID
+    receipt_id: UUID
+    actor: str
+    actor_principal_id: UUID
+    reason: str | None
+    digest: str
+    created_at: datetime
+
+
+class CompletionSnapshotDetail(CompletionSnapshotRead):
+    """The exact retained scientific context and explicit response availability manifest."""
+
+    context: dict[str, Any]
+    response_manifest: dict[str, Any]
+
+
+class CompletionSnapshotList(BaseModel):
+    """Bounded milestone page ordered by resulting record revision descending."""
+
+    snapshots: list[CompletionSnapshotRead]
+    total: int
+    limit: int
+    offset: int

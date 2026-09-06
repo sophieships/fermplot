@@ -98,6 +98,16 @@ class ExperimentRead(BaseModel):
     context_revision: Revision
     planned_unit_count: int = Field(ge=0)
     bound_unit_count: int = Field(ge=0)
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    archived_at: datetime | None = None
+    archived_from_status: str | None = None
+
+
+class ExperimentCapabilities(BaseModel):
+    """Explicit availability of optional scientific response authoring and results."""
+
+    responses: Literal[False] = False
 
 
 class ExperimentDetail(ExperimentRead):
@@ -105,6 +115,7 @@ class ExperimentDetail(ExperimentRead):
 
     owner: ExperimentOwner | None
     predecessor: ExperimentPredecessor | None
+    capabilities: ExperimentCapabilities = Field(default_factory=ExperimentCapabilities)
 
 
 class ExperimentListResponse(BaseModel):

@@ -16,6 +16,7 @@ from app.models.domain import (
     AnalysisRun,
     AssayResult,
     AuditLog,
+    CommandReceipt,
     CorpusLoad,
     CorpusLoadItem,
     CurationAction,
@@ -167,6 +168,12 @@ def reset_workspace(
         db.execute(delete(AssayResult).where(AssayResult.run_id.in_(run_ids)))
         db.execute(delete(Measurement).where(Measurement.workspace_id == workspace.id))
         db.execute(delete(Experiment).where(Experiment.workspace_id == workspace.id))
+        db.execute(
+            delete(CommandReceipt).where(
+                CommandReceipt.workspace_id == workspace.id,
+                CommandReceipt.result_kind == "experiment_move",
+            )
+        )
         db.execute(delete(Run).where(Run.workspace_id == workspace.id))
         db.execute(delete(UploadedFile).where(UploadedFile.workspace_id == workspace.id))
         db.commit()

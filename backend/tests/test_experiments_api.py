@@ -65,6 +65,10 @@ def _experiment(**overrides) -> SimpleNamespace:
         "legacy_status": None,
         "owner_membership_id": None,
         "predecessor_id": None,
+        "started_at": None,
+        "completed_at": None,
+        "archived_at": None,
+        "archived_from_status": None,
         "record_revision": 0,
         "context_revision": 0,
     }
@@ -159,6 +163,10 @@ def test_list_experiments_returns_identity_status_and_run_count():
             "context_revision",
             "planned_unit_count",
             "bound_unit_count",
+            "started_at",
+            "completed_at",
+            "archived_at",
+            "archived_from_status",
         ):
             item.pop(field)
     assert body == {

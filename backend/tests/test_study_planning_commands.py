@@ -626,13 +626,16 @@ def test_access_expiring_during_command_cannot_publish(planning):
 
 
 def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(planning, tmp_path):
-    from app.models.domain import ExperimentDesignUnit, ExperimentUnitBinding, Run
+    from app.models.domain import CommandReceiptExperiment, ExperimentDesignUnit, ExperimentUnitBinding, Run
+    from sqlalchemy.exc import IntegrityError
     from scripts.synth_data.demo_reset import reset_workspace
 
     client, engine, _ = planning
     first = _create(client)
     assert first.status_code == 201, first.text
     experiment_id = first.json()["result"]["id"]
+    other_id = _create(client, key="reset-other-study").json()["result"]["id"]
+    group_id = uuid4()
     with Session(engine) as db:
         run = Run(
             id=uuid4(),
@@ -659,7 +662,30 @@ def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(plann
                 run_id=run.id,
             )
         )
+        parents = db.query(Experiment).filter(Experiment.id.in_([experiment_id, other_id])).order_by(Experiment.id).all()
+        db.add(CommandReceipt(
+            id=group_id, workspace_id=DEVELOPMENT_SANDBOX_ID, principal_id=DEVELOPER_USER_ID,
+            principal_type="user", operation="experiment.runs.move", idempotency_key="reset-multi-parent",
+            request_hash="0" * 64, status_code=200, result_kind="experiment_move", result_id=group_id,
+            result_experiment_ids=[parent.id for parent in parents],
+        ))
+        db.add_all(CommandReceiptExperiment(
+            receipt_id=group_id, workspace_id=DEVELOPMENT_SANDBOX_ID, experiment_id=parent.id,
+            record_revision=parent.record_revision, context_revision=parent.context_revision,
+        ) for parent in parents)
         db.commit()
+        with pytest.raises(IntegrityError):
+            db.execute(text("UPDATE command_receipt_experiments SET record_revision=record_revision+1 WHERE receipt_id=:id"), {"id": group_id})
+        db.rollback()
+        db.execute(text("DELETE FROM experiments WHERE id=:id"), {"id": experiment_id})
+        db.commit()
+        retained = db.get(CommandReceipt, group_id)
+        assert len(retained.result_experiment_ids) == 2
+        assert db.query(CommandReceiptExperiment).filter(CommandReceiptExperiment.receipt_id == group_id).count() == 1
+        with pytest.raises(IntegrityError):
+            db.execute(text("DELETE FROM experiments WHERE id=:id"), {"id": other_id})
+            db.commit()
+        db.rollback()
         workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
         reset_workspace(
             db, workspace=workspace, confirmation=f"RESET {workspace.slug}", storage_root=tmp_path
@@ -667,7 +693,8 @@ def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(plann
         assert db.query(Run).count() == 0
         assert db.query(ExperimentDesignUnit).count() == 0
         assert db.query(ExperimentUnitBinding).count() == 0
-    assert _counts(engine) == (0, 0, 0, 1)
+        assert db.query(CommandReceiptExperiment).count() == 0
+    assert _counts(engine) == (0, 0, 0, 2)
 
 
 def test_owner_discovery_is_bounded_workspace_local_and_active_human_only(planning):
@@ -1086,6 +1113,179 @@ def _unassign_command(client, experiment_id, run_id, *, reason="Wrong execution"
         json={"reason": reason},
         headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
     )
+
+
+def _transition(client, experiment_id, body, *, key=None, etag=None):
+    if etag is None:
+        etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    return client.post(
+        f"/api/experiments/{experiment_id}/transitions", json=body,
+        headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag},
+    )
+
+
+def _planning_role(engine, actor, role):
+    actor.active_workspace.role = role
+    with Session(engine) as db:
+        db.query(WorkspaceMembership).filter(
+            WorkspaceMembership.id == membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
+        ).update({"role_id": db.query(Role.id).filter(Role.name == role).scalar()})
+        db.commit()
+
+
+def test_lifecycle_completion_freezes_pinned_definitions_and_reopen_retains_evidence(planning):
+    from app.models.domain import Unit, Run
+    from sqlalchemy.exc import IntegrityError
+
+    client, engine, _ = planning
+    experiment_id, factors, units = _design_seed(client)
+    with Session(engine) as db:
+        catalog = db.query(Unit).filter(Unit.base_unit_id.is_(None)).order_by(Unit.id).limit(2).all()
+        catalog_ids = [str(row.id) for row in catalog]
+        catalog_names = {str(row.id): row.name for row in catalog}
+    for index, catalog_id in enumerate(catalog_ids):
+        edited = _design_edit(client, experiment_id, "factors", {"factors": [{
+            "id": factors[0]["id"], "unit_id": catalog_id, "dimensionless": False,
+        }]})
+        assert edited.status_code == 200, edited.text
+        if index == 0:
+            assigned = _design_edit(client, experiment_id, "conditions", {"assignments": [{
+                "unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "planned",
+                "value_numeric": "12345678901234567890.123456789012345678",
+            }]})
+            assert assigned.status_code == 200, assigned.text
+    run_id = _execution_rows(engine)[0]
+    bound = _binding_command(client, experiment_id, {"bindings": [{"run_id": run_id, "unit_id": units[0]["id"]}]})
+    assert bound.status_code == 200, bound.text
+    before = client.get(f"/api/experiments/{experiment_id}")
+    assert before.json()["started_at"] is not None
+    assert before.json()["capabilities"] == {"responses": False}
+    body = {"action": "complete", "conclusion": "Observed a stable process.", "acknowledge_incomplete": True, "reason": "Response calculations are unavailable."}
+    completed = _transition(client, experiment_id, body, key="lifecycle-complete-01", etag=before.headers["ETag"])
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["result"]["record_revision"] == str(int(before.json()["record_revision"]) + 1)
+    assert completed.json()["result"]["context_revision"] == before.json()["context_revision"]
+    replay = _transition(client, experiment_id, body, key="lifecycle-complete-01", etag=before.headers["ETag"])
+    assert replay.json() == completed.json() and replay.headers["Command-Replayed"] == "true"
+    listed = client.get(f"/api/experiments/{experiment_id}/completion-snapshots")
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["total"] == 1
+    snapshot_id = listed.json()["snapshots"][0]["id"]
+    path = f"/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}"
+    snapshot = client.get(path).json()
+    other_id = _create(client, key="snapshot-other-parent").json()["result"]["id"]
+    assert client.get(f"/api/experiments/{other_id}/completion-snapshots/{snapshot_id}").status_code == 404
+    assert snapshot["response_manifest"] == {"schema_version": 1, "availability": "responses_unavailable", "responses": []}
+    assert {row["unit_id"] for row in snapshot["context"]["factor_versions"] if row["kind"] == "numeric"} == set(catalog_ids)
+    assert {row["id"]: row["name"] for row in snapshot["context"]["catalogue_units"]} == catalog_names
+    assert snapshot["context"]["conditions"][0]["value_numeric"] == "12345678901234567890.123456789012345678"
+    assert snapshot["context"]["runs"][0]["data_revision"] == "7"
+    with Session(engine) as db:
+        for statement in (
+            "UPDATE experiment_completion_snapshots SET conclusion='Rewritten' WHERE id=:id",
+            "DELETE FROM experiment_completion_snapshots WHERE id=:id",
+            "INSERT INTO experiment_completion_snapshots (workspace_id,experiment_id,record_revision,context_revision,conclusion,change_id,receipt_id,actor_name,actor_principal_id,reason,context_snapshot,response_manifest,digest) SELECT workspace_id,experiment_id,record_revision+1,context_revision,conclusion,change_id,receipt_id,actor_name,actor_principal_id,reason,context_snapshot,response_manifest,repeat('g',64) FROM experiment_completion_snapshots WHERE id=:id",
+        ):
+            with pytest.raises(IntegrityError) as caught:
+                db.execute(text(statement), {"id": snapshot_id})
+                db.commit()
+            assert caught.value.orig.sqlstate == "23514"
+            db.rollback()
+    assert _design_edit(client, experiment_id, "design-units", {"units": [{"id": units[0]["id"], "label": "Blocked"}]}).status_code == 409
+    reopened = _transition(client, experiment_id, {"action": "reopen", "reason": "Follow-up review"})
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["result"]["context_revision"] == before.json()["context_revision"]
+    with Session(engine) as db:
+        db.query(Unit).filter(Unit.id.in_(catalog_ids)).update({"name": "Edited after completion"}, synchronize_session=False)
+        db.query(Run).filter(Run.id == run_id).update({"name": "Renamed after completion"})
+        db.commit()
+    assert client.get(path).json() == snapshot
+
+
+def test_lifecycle_requires_measurement_acknowledgment_and_rolls_back_fence_failure(planning, monkeypatch):
+    from app.services.scientific_catalog import CatalogueEpochChanged
+    from app.services import experiment_context
+
+    client, engine, _ = planning
+    experiment_id = _create(client).json()["result"]["id"]
+    assert _transition(client, experiment_id, {"action": "start"}).status_code == 200
+    body = {"action": "complete", "conclusion": "Conclusion", "acknowledge_incomplete": True, "reason": "Unavailable responses"}
+    empty = _transition(client, experiment_id, body)
+    assert empty.status_code == 409 and empty.json()["detail"]["code"] == "completion_requires_home_execution"
+    run_id = _execution_rows(engine)[0]
+    assert _binding_command(client, experiment_id, {"bindings": [{"run_id": run_id, "unit": {"sample_role": "control"}}]}).status_code == 200
+    missing = _transition(client, experiment_id, {"action": "complete", "conclusion": "Conclusion"})
+    assert missing.status_code == 409 and missing.json()["detail"]["code"] == "completion_acknowledgment_required"
+    before = _counts(engine)
+
+    def changed(db, epoch):
+        raise CatalogueEpochChanged()
+
+    monkeypatch.setattr(experiment_context, "fence_catalog_epoch", changed)
+    conflict = _transition(client, experiment_id, body)
+    assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "scientific_catalogue_changed"
+    assert _counts(engine) == before
+    assert client.get(f"/api/experiments/{experiment_id}").json()["status"] == "active"
+    assert client.get(f"/api/experiments/{experiment_id}/completion-snapshots").json()["total"] == 0
+
+
+def test_lifecycle_admin_archive_restore_and_legacy_classification_do_not_invent_science(planning):
+    client, engine, actor = planning
+    experiment_id = _create(client).json()["result"]["id"]
+    body = {"action": "archive", "reason": "Study cancelled before execution"}
+    assert _transition(client, experiment_id, body).status_code == 403
+    _planning_role(engine, actor, "admin")
+    assert _transition(client, experiment_id, body).status_code == 200
+    archived = client.get(f"/api/experiments/{experiment_id}").json()
+    assert archived["archived_from_status"] == "planned"
+    assert archived["archived_at"] is not None and archived["started_at"] is None
+    assert _transition(client, experiment_id, {"action": "restore", "reason": "Resume planning"}).status_code == 200
+    assert client.get(f"/api/experiments/{experiment_id}").json()["status"] == "planned"
+    legacy_id, unknown_archive_id = uuid4(), uuid4()
+    with Session(engine) as db:
+        db.add_all([
+            Experiment(id=legacy_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Imported", status="legacy", legacy_status="prototype"),
+            Experiment(id=unknown_archive_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Old archive", status="archived"),
+        ])
+        db.commit()
+    classified = _transition(client, legacy_id, {"action": "classify_legacy", "target_status": "completed", "reason": "Historical record reviewed"})
+    assert classified.status_code == 200, classified.text
+    historic = client.get(f"/api/experiments/{legacy_id}").json()
+    assert historic["status"] == "completed" and historic["legacy_status"] is None
+    assert historic["started_at"] is None and historic["completed_at"] is None
+    assert client.get(f"/api/experiments/{legacy_id}/completion-snapshots").json()["total"] == 0
+    assert _transition(client, unknown_archive_id, {"action": "restore", "reason": "Historical restore"}).status_code == 422
+    restored = _transition(client, unknown_archive_id, {"action": "restore", "reason": "Explicit active classification", "restore_as": "active"})
+    assert restored.status_code == 200, restored.text
+    assert client.get(f"/api/experiments/{unknown_archive_id}").json()["started_at"] is None
+
+
+def test_reference_intervals_preserve_homes_and_archived_evidence(planning):
+    from app.models.domain import Run
+
+    client, engine, _ = planning
+    experiment_id = _create(client).json()["result"]["id"]
+    run_id = _execution_rows(engine, statuses=("archived",))[0]
+    path = f"/api/experiments/{experiment_id}/reference-runs"
+    body = {"run_id": run_id, "label": "Historical benchmark", "position": 1}
+
+    def add():
+        return client.post(path, json=body, headers={"Idempotency-Key": str(uuid4()), "If-Match": client.get(f"/api/experiments/{experiment_id}").headers["ETag"]})
+
+    assert add().status_code == 200
+    first = client.get(path).json()["references"][0]
+    assert first["historical"] is True
+    assert client.get(f"/api/experiments/{experiment_id}").json()["status"] == "planned"
+    assert add().json()["result"]["record_revision"] == "2"
+    removed = client.post(f"{path}/{run_id}/remove", headers={"Idempotency-Key": str(uuid4()), "If-Match": client.get(f"/api/experiments/{experiment_id}").headers["ETag"]})
+    assert removed.status_code == 200, removed.text
+    assert client.get(path).json()["total"] == 0
+    assert add().status_code == 200
+    assert client.get(path).json()["references"][0]["id"] != first["id"]
+    assert client.get(path, params={"include_removed": True}).json()["total"] == 2
+    with Session(engine) as db:
+        run = db.query(Run).filter(Run.id == run_id).one()
+        assert run.experiment_id is None and run.data_revision == 7
 
 
 def test_binding_activation_replay_unassign_and_rebind_preserve_execution_and_plan(planning):

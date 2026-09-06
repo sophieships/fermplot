@@ -20,7 +20,7 @@ from app.core.authorization import (
     assert_live_workspace_authority,
 )
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
-from app.models.domain import CommandReceipt
+from app.models.domain import CommandReceipt, CommandReceiptExperiment
 from app.schemas.auth import Principal
 from app.services.audit_context import AuditContext
 
@@ -136,15 +136,25 @@ class CommandContext:
 
 
 @dataclass(frozen=True)
+class ExperimentResultReference:
+    """One parent's original result revisions within a multi-experiment command."""
+
+    experiment_id: UUID
+    record_revision: int
+    context_revision: int
+
+
+@dataclass(frozen=True)
 class CommandResult:
     """Reference to the committed result, as the receipt will retain it."""
 
     status_code: int
     result_kind: str
     result_id: UUID
-    record_revision: int
-    context_revision: int
+    record_revision: int | None
+    context_revision: int | None
     experiment_id: UUID | None = None
+    experiments: tuple[ExperimentResultReference, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -153,6 +163,26 @@ class CommandOutcome:
 
     receipt: CommandReceipt
     replayed: bool
+    experiments: tuple[ExperimentResultReference, ...] = ()
+
+
+def receipt_experiment_references(
+    db: Session, receipt: CommandReceipt
+) -> tuple[ExperimentResultReference, ...]:
+    """Freeze multi-parent result references before the transaction is released."""
+    if receipt.result_kind != "experiment_move":
+        return ()
+    return tuple(
+        ExperimentResultReference(row.experiment_id, row.record_revision, row.context_revision)
+        for row in db.query(CommandReceiptExperiment)
+        .filter(
+            CommandReceiptExperiment.receipt_id == receipt.id,
+            CommandReceiptExperiment.workspace_id == receipt.workspace_id,
+        )
+        .order_by(CommandReceiptExperiment.experiment_id)
+        .limit(1000)
+        .all()
+    )
 
 
 def execute_command(
@@ -206,9 +236,10 @@ def execute_command(
                 if existing.request_hash != request.request_hash:
                     raise IdempotencyKeyMismatchError(request.idempotency_key)
                 assert_command_credential_current(actor)
+                references = receipt_experiment_references(db, existing)
                 db.expunge(existing)
                 db.rollback()
-                return CommandOutcome(receipt=existing, replayed=True)
+                return CommandOutcome(receipt=existing, replayed=True, experiments=references)
 
             context = CommandContext(
                 receipt_id=uuid4(),
@@ -232,8 +263,30 @@ def execute_command(
                 result_record_revision=result.record_revision,
                 result_context_revision=result.context_revision,
                 experiment_id=result.experiment_id,
+                result_experiment_ids=(
+                    [row.experiment_id for row in result.experiments]
+                    if result.result_kind == "experiment_move"
+                    else None
+                ),
             )
             db.add(receipt)
+            references = result.experiments
+            if result.result_kind == "experiment":
+                references = (
+                    ExperimentResultReference(
+                        result.experiment_id, result.record_revision, result.context_revision
+                    ),
+                )
+            db.add_all(
+                CommandReceiptExperiment(
+                    receipt_id=receipt.id,
+                    experiment_id=row.experiment_id,
+                    workspace_id=workspace.id,
+                    record_revision=row.record_revision,
+                    context_revision=row.context_revision,
+                )
+                for row in references
+            )
             db.flush()
             assert_command_credential_current(actor)
             db.expunge(receipt)
@@ -249,4 +302,4 @@ def execute_command(
     except BaseException:
         db.rollback()
         raise
-    return CommandOutcome(receipt=receipt, replayed=False)
+    return CommandOutcome(receipt=receipt, replayed=False, experiments=result.experiments)

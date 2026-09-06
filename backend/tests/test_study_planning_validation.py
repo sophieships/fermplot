@@ -139,3 +139,18 @@ def test_binding_unit_append_and_reasoned_unassignment_contracts():
     with pytest.raises(ValidationError):
         ExecutionUnassign(reason="  ")
     assert ExecutionUnassign(reason=" Source correction ").reason == "Source correction"
+
+
+@pytest.mark.parametrize("body", [
+    {"action": "complete", "conclusion": " "},
+    {"action": "complete", "conclusion": "Recorded", "acknowledge_incomplete": "true"},
+    {"action": "reopen", "reason": " "},
+    {"action": "restore", "reason": "Reviewed", "restore_as": "completed"},
+    {"action": "start", "status": "completed"},
+])
+def test_lifecycle_rejects_implicit_acknowledgment_and_invalid_authored_fields(body):
+    from pydantic import TypeAdapter
+    from app.schemas.experiment_lifecycle import ExperimentTransition
+
+    with pytest.raises(ValidationError):
+        TypeAdapter(ExperimentTransition).validate_python(body)

@@ -21,7 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import relationship, validates
 from sqlalchemy.sql import text
 
@@ -1477,6 +1477,10 @@ class Experiment(Base):
         predecessor_id: Optional same-workspace experiment this study follows.
         record_revision: Authored-edit counter; 0 for records that predate planning.
         context_revision: Scientific-context counter; 0 for records that predate planning.
+        started_at: First authored start or first binding time, never inferred for legacy rows.
+        completed_at: Most recent authored completion time, retained after reopening.
+        archived_at: Most recent authored archive time, retained after restoring.
+        archived_from_status: Exact prior state of a new archive, null when unknown or restored.
         experiment_metadata: JSONB for flexible metadata.
         created_at: Timestamp of creation.
         updated_at: Timestamp of last modification.
@@ -1515,6 +1519,11 @@ class Experiment(Base):
             "context_revision >= 0", name="chk_experiments_context_revision_nonnegative"
         ),
         CheckConstraint(
+            "archived_from_status IS NULL OR (status = 'archived' "
+            "AND archived_from_status IN ('planned','active','completed'))",
+            name="chk_experiments_archived_from_status",
+        ),
+        CheckConstraint(
             "predecessor_id IS NULL OR predecessor_id <> id",
             name="chk_experiments_predecessor_not_self",
         ),
@@ -1551,6 +1560,10 @@ class Experiment(Base):
     predecessor_id = Column(UUID(as_uuid=True), nullable=True)
     record_revision = Column(BigInteger, nullable=False, server_default=text("0"))
     context_revision = Column(BigInteger, nullable=False, server_default=text("0"))
+    started_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    archived_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    archived_from_status = Column(String(20), nullable=True)
     experiment_metadata = Column("metadata", JSONB, nullable=True)
     created_at = Column(
         "created_at",
@@ -1749,11 +1762,12 @@ class CommandReceipt(Base):
         idempotency_key: Client-supplied key, unique within the scope above.
         request_hash: SHA-256 of the canonical request.
         status_code: HTTP status the original response carried.
-        result_kind: Kind of the referenced result; ``experiment`` for now.
+        result_kind: Kind of the referenced result, including a multi-experiment move.
         result_id: Identifier of the result.
         result_record_revision: Result record revision at commit.
         result_context_revision: Result context revision at commit.
         experiment_id: Same-workspace experiment result, so the receipt lives as long as it.
+        result_experiment_ids: Immutable original parent IDs of a multi-experiment result.
         committed_at: Database commit time of the original command.
     """
 
@@ -1770,6 +1784,7 @@ class CommandReceipt(Base):
             "id", "experiment_id", "workspace_id",
             name="uq_command_receipts_id_experiment_workspace",
         ),
+        UniqueConstraint("id", "workspace_id", name="uq_command_receipts_id_workspace"),
         CheckConstraint(
             "principal_type IN ('user', 'service')", name="chk_command_receipts_principal_type"
         ),
@@ -1780,6 +1795,13 @@ class CommandReceipt(Base):
             "result_kind <> 'experiment' "
             "OR (experiment_id IS NOT NULL AND result_id = experiment_id)",
             name="chk_command_receipts_experiment_result",
+        ),
+        CheckConstraint(
+            "result_kind <> 'experiment_move' OR (result_id = id AND experiment_id IS NULL "
+            "AND result_record_revision IS NULL AND result_context_revision IS NULL "
+            "AND result_experiment_ids IS NOT NULL "
+            "AND cardinality(result_experiment_ids) BETWEEN 1 AND 1000)",
+            name="chk_command_receipts_move_result",
         ),
         ForeignKeyConstraint(
             ["experiment_id", "workspace_id"],
@@ -1806,10 +1828,231 @@ class CommandReceipt(Base):
     result_record_revision = Column(BigInteger, nullable=True)
     result_context_revision = Column(BigInteger, nullable=True)
     experiment_id = Column(UUID(as_uuid=True), nullable=True)
+    result_experiment_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=True)
     committed_at = Column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
+    )
+
+
+class CommandReceiptExperiment(Base):
+    """Immutable result revisions retained independently with each command parent.
+
+    Attributes:
+        receipt_id: Shared command receipt whose result includes this parent.
+        experiment_id: Same-workspace parent whose deletion removes this association.
+        workspace_id: Workspace shared by the receipt and experiment.
+        record_revision: Parent record revision at the original command commit.
+        context_revision: Parent scientific context revision at the original command commit.
+    """
+
+    __tablename__ = "command_receipt_experiments"
+    __table_args__ = (
+        CheckConstraint("record_revision >= 0", name="chk_receipt_experiments_record_revision"),
+        CheckConstraint("context_revision >= 0", name="chk_receipt_experiments_context_revision"),
+        ForeignKeyConstraint(
+            ["experiment_id", "workspace_id"],
+            ["experiments.id", "experiments.workspace_id"],
+            name="command_receipt_experiments_experiment_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["receipt_id", "workspace_id"],
+            ["command_receipts.id", "command_receipts.workspace_id"],
+            name="command_receipt_experiments_receipt_id_fkey",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("idx_receipt_experiments_parent", "experiment_id", "workspace_id"),
+    )
+
+    receipt_id = Column(UUID(as_uuid=True), primary_key=True)
+    experiment_id = Column(UUID(as_uuid=True), primary_key=True)
+    workspace_id = Column(UUID(as_uuid=True), primary_key=True)
+    record_revision = Column(BigInteger, nullable=False)
+    context_revision = Column(BigInteger, nullable=False)
+
+
+class ExperimentReferenceRun(Base):
+    """Labeled historical comparison evidence that never changes a run's home.
+
+    Attributes:
+        id: Stable UUID for this add/remove interval.
+        workspace_id: Workspace shared by the experiment and run.
+        experiment_id: Study displaying the reference.
+        run_id: Referenced run, disjoint from this study's current home runs.
+        label: Explicit reference label frozen when added.
+        position: Explicit display order frozen when added.
+        added_at: Authored addition time.
+        added_change_id: Immutable addition evidence.
+        removed_at: Authored removal time, null while active.
+        removed_change_id: Immutable removal evidence, null while active.
+    """
+
+    __tablename__ = "experiment_reference_runs"
+    __table_args__ = (
+        CheckConstraint("char_length(btrim(label)) > 0", name="chk_reference_runs_label"),
+        CheckConstraint("position > 0", name="chk_reference_runs_position"),
+        CheckConstraint(
+            "(removed_at IS NULL) = (removed_change_id IS NULL)",
+            name="chk_reference_runs_removed_pair",
+        ),
+        ForeignKeyConstraint(
+            ["experiment_id", "workspace_id"],
+            ["experiments.id", "experiments.workspace_id"],
+            name="experiment_reference_runs_experiment_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["run_id", "workspace_id"],
+            ["runs.id", "runs.workspace_id"],
+            name="experiment_reference_runs_run_id_fkey",
+            ondelete="NO ACTION",
+        ),
+        ForeignKeyConstraint(
+            ["added_change_id", "experiment_id", "workspace_id"],
+            [
+                "experiment_changes.id",
+                "experiment_changes.experiment_id",
+                "experiment_changes.workspace_id",
+            ],
+            name="experiment_reference_runs_added_change_id_fkey",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["removed_change_id", "experiment_id", "workspace_id"],
+            [
+                "experiment_changes.id",
+                "experiment_changes.experiment_id",
+                "experiment_changes.workspace_id",
+            ],
+            name="experiment_reference_runs_removed_change_id_fkey",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "uq_reference_runs_current",
+            "experiment_id",
+            "run_id",
+            unique=True,
+            postgresql_where=text("removed_at IS NULL"),
+        ),
+        Index("idx_reference_runs_parent_order", "experiment_id", "position", "id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    experiment_id = Column(UUID(as_uuid=True), nullable=False)
+    run_id = Column(UUID(as_uuid=True), nullable=False)
+    label = Column(String(120), nullable=False)
+    position = Column(Integer, nullable=False)
+    added_at = Column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    added_change_id = Column(UUID(as_uuid=True), nullable=False)
+    removed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    removed_change_id = Column(UUID(as_uuid=True), nullable=True)
+
+
+class ExperimentCompletionSnapshot(Base):
+    """Immutable conclusion and exact scientific context of an authored completion.
+
+    Attributes:
+        id: Stable milestone identity.
+        workspace_id: Required owner inherited from the experiment.
+        experiment_id: Study whose completion was authored.
+        record_revision: Resulting lifecycle record revision.
+        context_revision: Scientific context revision frozen at completion.
+        conclusion: Explicit authored conclusion.
+        change_id: Immutable lifecycle change evidence.
+        receipt_id: Command committed with the transition and snapshot.
+        actor_name: Author display name frozen at completion.
+        actor_principal_id: Author principal identity.
+        reason: Acknowledgment reason when results are incomplete or unavailable.
+        context_snapshot: Complete bounded authored context and native unit definitions.
+        response_manifest: Exact prepared result pins or explicit unavailable states.
+        digest: SHA-256 of the retained conclusion, context and response manifest.
+        created_at: Database milestone creation time.
+    """
+
+    __tablename__ = "experiment_completion_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "experiment_id", "record_revision", name="uq_completion_snapshots_revision"
+        ),
+        CheckConstraint(
+            "record_revision > 0 AND context_revision >= 0",
+            name="chk_completion_snapshots_revisions",
+        ),
+        CheckConstraint(
+            "char_length(btrim(conclusion)) BETWEEN 1 AND 20000",
+            name="chk_completion_snapshots_conclusion",
+        ),
+        CheckConstraint(
+            "reason IS NULL OR char_length(btrim(reason)) BETWEEN 1 AND 2000",
+            name="chk_completion_snapshots_reason",
+        ),
+        CheckConstraint(
+            "octet_length(context_snapshot::text) <= 8388608",
+            name="chk_completion_snapshots_context_size",
+        ),
+        CheckConstraint(
+            "octet_length(response_manifest::text) <= 16777216",
+            name="chk_completion_snapshots_manifest_size",
+        ),
+        CheckConstraint("digest ~ '^[0-9a-f]{64}$'", name="chk_completion_snapshots_digest"),
+        ForeignKeyConstraint(
+            ["experiment_id", "workspace_id"],
+            ["experiments.id", "experiments.workspace_id"],
+            name="experiment_completion_snapshots_experiment_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["change_id", "experiment_id", "workspace_id"],
+            [
+                "experiment_changes.id",
+                "experiment_changes.experiment_id",
+                "experiment_changes.workspace_id",
+            ],
+            name="experiment_completion_snapshots_change_id_fkey",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["receipt_id", "experiment_id", "workspace_id"],
+            [
+                "command_receipt_experiments.receipt_id",
+                "command_receipt_experiments.experiment_id",
+                "command_receipt_experiments.workspace_id",
+            ],
+            name="experiment_completion_snapshots_receipt_id_fkey",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    experiment_id = Column(UUID(as_uuid=True), nullable=False)
+    record_revision = Column(BigInteger, nullable=False)
+    context_revision = Column(BigInteger, nullable=False)
+    conclusion = Column(Text, nullable=False)
+    change_id = Column(UUID(as_uuid=True), nullable=False)
+    receipt_id = Column(UUID(as_uuid=True), nullable=False)
+    actor_name = Column(String(255), nullable=False)
+    actor_principal_id = Column(UUID(as_uuid=True), nullable=False)
+    reason = Column(Text, nullable=True)
+    context_snapshot = Column(JSONB, nullable=False)
+    response_manifest = Column(JSONB, nullable=False)
+    digest = Column(String(64), nullable=False)
+    created_at = Column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
 
@@ -1865,8 +2108,9 @@ class ExperimentChange(Base):
         ForeignKeyConstraint(
             ["receipt_id", "experiment_id", "workspace_id"],
             [
-                "command_receipts.id", "command_receipts.experiment_id",
-                "command_receipts.workspace_id",
+                "command_receipt_experiments.receipt_id",
+                "command_receipt_experiments.experiment_id",
+                "command_receipt_experiments.workspace_id",
             ],
             name="experiment_changes_receipt_id_fkey",
             ondelete="NO ACTION",

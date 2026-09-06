@@ -63,6 +63,7 @@ from app.services.experiments import (
     update_experiment,
     visible_experiment,
 )
+from app.services.scientific_catalog import CatalogueEpochChanged
 
 router = APIRouter()
 
@@ -119,6 +120,10 @@ def _experiment_read(
         context_revision=str(experiment.context_revision),
         planned_unit_count=planned_unit_count,
         bound_unit_count=bound_unit_count,
+        started_at=experiment.started_at,
+        completed_at=experiment.completed_at,
+        archived_at=experiment.archived_at,
+        archived_from_status=experiment.archived_from_status,
     )
 
 
@@ -370,6 +375,7 @@ def _command_response(
     *,
     handler: Callable[[CommandContext], CommandResult] | None = None,
     design_visibility: Callable[[], None] | None = None,
+    minimum_role: str = "scientist",
 ) -> CommandReceiptRead:
     def check_visibility():
         workspace_id = active_workspace(actor).id
@@ -384,7 +390,7 @@ def _command_response(
             db,
             actor=actor,
             audit=AuditContext.from_request(request, actor),
-            minimum_role="scientist",
+            minimum_role=minimum_role,
             request=command,
             check_visibility=check_visibility,
             handler=handler
@@ -399,6 +405,11 @@ def _command_response(
     except CommandBusyError as exc:
         raise HTTPException(
             status_code=409, detail={"code": "command_busy"}, headers={"Retry-After": "1"}
+        ) from exc
+    except CatalogueEpochChanged as exc:
+        raise HTTPException(
+            status_code=409, detail={"code": "scientific_catalogue_changed"},
+            headers={"Retry-After": "1"},
         ) from exc
     except IdempotencyKeyMismatchError as exc:
         raise HTTPException(status_code=409, detail={"code": "idempotency_key_mismatch"}) from exc

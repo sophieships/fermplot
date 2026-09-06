@@ -8,7 +8,13 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
-from app.models.domain import Experiment, ExperimentDesignUnit, ExperimentUnitBinding, Run
+from app.models.domain import (
+    Experiment,
+    ExperimentDesignUnit,
+    ExperimentReferenceRun,
+    ExperimentUnitBinding,
+    Run,
+)
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _capacity, _json_value
 from app.services.experiments import (
@@ -96,6 +102,18 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
     for index, item in enumerate(items):
         if runs[item["run_id"]].experiment_id not in {None, experiment_id}:
             _binding_conflict(f"/bindings/{index}/run_id", "run_home_conflict")
+    if (
+        db.query(ExperimentReferenceRun.id)
+        .filter(
+            ExperimentReferenceRun.workspace_id == context.workspace_id,
+            ExperimentReferenceRun.experiment_id == experiment_id,
+            ExperimentReferenceRun.run_id.in_(run_ids),
+            ExperimentReferenceRun.removed_at.is_(None),
+        )
+        .first()
+        is not None
+    ):
+        raise HTTPException(409, detail={"code": "reference_home_overlap"})
     units = (
         db.query(ExperimentDesignUnit)
         .filter(
@@ -228,6 +246,10 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
         before_snapshot["status"] = "planned"
         experiment.status = "active"
         after_snapshot["status"] = "active"
+        if experiment.started_at is None:
+            before_snapshot["started_at"] = None
+            experiment.started_at = now
+            after_snapshot["started_at"] = now.isoformat()
     return _publish_binding_change(
         db, context, experiment, before_snapshot, after_snapshot, change_id
     )

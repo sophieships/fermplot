@@ -109,5 +109,11 @@
   "PUT /api/experiments/{experiment_id}/design-units": "workspace_scientist",
   "PUT /api/experiments/{experiment_id}/conditions": "workspace_scientist",
   "POST /api/experiments/{experiment_id}/runs": "workspace_scientist",
-  "POST /api/experiments/{experiment_id}/runs/{run_id}/unassign": "workspace_scientist"
+  "POST /api/experiments/{experiment_id}/runs/{run_id}/unassign": "workspace_scientist",
+  "POST /api/experiments/{experiment_id}/transitions": "workspace_scientist",
+  "POST /api/experiments/{experiment_id}/reference-runs": "workspace_scientist",
+  "POST /api/experiments/{experiment_id}/reference-runs/{run_id}/remove": "workspace_scientist",
+  "GET /api/experiments/{experiment_id}/reference-runs": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/completion-snapshots": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}": "workspace_viewer"
 }

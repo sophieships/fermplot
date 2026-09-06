@@ -250,13 +250,18 @@ def update_experiment(db: Session, context: CommandContext, experiment_id: UUID)
     )
 
 
-def assert_experiment_editable(experiment: Experiment, precondition: str | None) -> None:
-    """Require the current authored revision and an editable lifecycle state."""
+def assert_experiment_revision(experiment: Experiment, precondition: str | None) -> None:
+    """Require the exact current authored revision before applying a new command."""
     etag = versioned_etag("experiment", experiment.id, experiment.record_revision)
     if precondition is None:
         raise PreconditionRequiredError()
     if precondition != etag:
         raise PreconditionFailedError(current_record_revision=experiment.record_revision, etag=etag)
+
+
+def assert_experiment_editable(experiment: Experiment, precondition: str | None) -> None:
+    """Require the current authored revision and an editable lifecycle state."""
+    assert_experiment_revision(experiment, precondition)
     if experiment.status == "legacy":
         raise HTTPException(status_code=409, detail={"code": "experiment_legacy_unclassified"})
     if experiment.status in {"completed", "archived"}:

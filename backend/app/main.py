@@ -28,6 +28,8 @@ from app.api.endpoints import (
     experiments,
     experiment_design,
     experiment_membership,
+    experiment_lifecycle,
+    experiment_references,
     ingestion,
     metric_mappings,
     metrics,
@@ -238,6 +240,8 @@ app.include_router(data.router, prefix="/api", tags=["data"])
 app.include_router(experiments.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_design.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_membership.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_lifecycle.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_references.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(samples.router, prefix="/api", tags=["samples"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
