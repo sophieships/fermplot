@@ -65,9 +65,17 @@ def call(server, name: str, arguments: dict):
 
 
 def refusal(result) -> dict:
-    """Return the structured refusal an error result carries."""
+    """Return the structured refusal an error result carries.
+
+    A crash inside a tool carries no JSON, only the SDK's generic sentence; it is returned
+    under ``code: "unexpected"`` so the assertion that follows names what went wrong.
+    """
     assert result.is_error, result
-    return json.loads(result.content[0].text.split(": ", 1)[1])
+    text = result.content[0].text
+    _, separator, payload = text.partition(": ")
+    if not separator:
+        return {"code": "unexpected", "text": text}
+    return json.loads(payload)
 
 
 def body(result) -> dict:
