@@ -78,7 +78,15 @@ export type ArtifactOperation =
   | 'templates.read'
   | 'templates.preview'
   | 'templates.instantiate';
-export type SessionOperation = PlanningOperation | ResponseOperation | ArtifactOperation;
+export type ScreeningOperation =
+  | 'screening.imports.read'
+  | 'screening.imports.preview'
+  | 'screening.imports.commit';
+export type SessionOperation =
+  | PlanningOperation
+  | ResponseOperation
+  | ArtifactOperation
+  | ScreeningOperation;
 export type PlanningOperation =
   | 'experiments.read'
   | 'experiments.upload_destination'

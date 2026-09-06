@@ -23,6 +23,7 @@ function familyOf(operation: SessionOperation): CapabilityName {
   if (operation.startsWith('experiments.')) return 'planning';
   if (operation.startsWith('responses.') || operation.startsWith('response_jobs.'))
     return 'responses';
+  if (operation.startsWith('screening.')) return 'screening';
   return 'artifacts';
 }
 
