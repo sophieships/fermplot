@@ -315,6 +315,15 @@ def test_hidden_and_mixed_workspace_ids_return_a_generic_404(queries, path):
     assert unknown_metric.status_code == 404
     assert unknown_metric.json() == {"detail": {"code": "metric_not_found"}}
 
+    hidden_run_and_unknown_metric = queries.client.post(
+        path,
+        json=_series_body(
+            queries, run_ids=[str(foreign_run_id)], metric_ids=[str(uuid4())]
+        ),
+    )
+    assert hidden_run_and_unknown_metric.status_code == 404
+    assert hidden_run_and_unknown_metric.json() == {"detail": {"code": "not_found"}}
+
     for kind in ("responses", "table"):
         unknown_study = queries.client.post(
             path, json={"kind": kind, "experiment_id": str(uuid4()), "limit": 500}

@@ -275,14 +275,15 @@ def _discovery_refusals(counts: DiscoveredSeriesCounts) -> list[QueryRefusal]:
 def admit_series(db: Session, actor: Principal, query: SeriesQuery) -> SeriesAdmission:
     """Resolve visibility, then count discovery, before any observation is transferred.
 
-    Visibility is decided first so an oversized selection never becomes an existence
-    hint. Discovery is skipped once the request shape alone is inadmissible.
+    Run visibility is decided first so neither an oversized selection nor a metric
+    identity becomes an existence hint for a caller who can see no runs. Discovery is
+    skipped once the request shape alone is inadmissible.
     """
     refusals = _shape_refusals(query)
-    metric_codes = resolve_metric_codes(db, query.metric_ids)
     scope = resolve_series_scope(
         db, actor, [str(run_id) for run_id in query.run_ids], missing_code="not_found"
     )
+    metric_codes = resolve_metric_codes(db, query.metric_ids)
     selection = _series_selection(query, metric_codes)
     if refusals:
         return SeriesAdmission(scope, selection, metric_codes, None, tuple(refusals))
