@@ -1,0 +1,122 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { studyResultsAPI } from '../study-results';
+import { experimentResponsesAPI } from '../experiment-responses';
+
+const id = 'aaaaaaaa-1111-4222-8333-444444444444';
+const other = 'bbbbbbbb-1111-4222-8333-444444444444';
+const jobId = 'cccccccc-1111-4222-8333-444444444444';
+const mockFetch = vi.fn();
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', mockFetch);
+  mockFetch.mockReset();
+});
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+describe('prepared study reads', () => {
+  it('reads the matrix with a repeated selection and no-store', async () => {
+    mockFetch.mockResolvedValue(json({}));
+    await studyResultsAPI
+      .matrix(id, {
+        response_ids: [id, other],
+        reference_run_ids: [other],
+        limit: 200,
+        offset: 50,
+        sort_response_id: id,
+        direction: 'desc',
+      })
+      .catch(() => undefined);
+    const [url, config] = mockFetch.mock.calls[0];
+    expect(String(url)).toContain(
+      `/experiments/${id}/matrix?response_ids=${id}&response_ids=${other}&reference_run_ids=${other}&limit=200&offset=50&sort_response_id=${id}&direction=desc`
+    );
+    expect(config).toMatchObject({ cache: 'no-store', method: 'GET' });
+  });
+
+  it('rejects a matrix payload the server could not have produced', async () => {
+    mockFetch.mockResolvedValue(json({ schema_version: 1, experiment_id: id }));
+    await expect(studyResultsAPI.matrix(id, { limit: 50, offset: 0 })).rejects.toThrow();
+  });
+
+  it('sends the factor and its condition source together on the summary', async () => {
+    mockFetch.mockResolvedValue(json({}));
+    await studyResultsAPI
+      .summary(id, { limit: 50, offset: 0, factor_id: other, condition_kind: 'recorded' })
+      .catch(() => undefined);
+    expect(String(mockFetch.mock.calls[0][0])).toContain(
+      `/experiments/${id}/summary?limit=50&offset=0&factor_id=${other}&condition_kind=recorded`
+    );
+  });
+
+  it('exports the matrix representation with the current matrix selection', async () => {
+    mockFetch.mockResolvedValue(new Response('run,value\n', { status: 200 }));
+    await studyResultsAPI.exportMatrix(id, {
+      response_ids: [id],
+      reference_run_ids: [other],
+      limit: 50,
+      offset: 0,
+      sort_response_id: id,
+      direction: 'asc',
+      format: 'csv',
+    });
+    const [url] = mockFetch.mock.calls[0];
+    expect(String(url)).toContain(
+      `/experiments/${id}/export?response_ids=${id}&reference_run_ids=${other}&limit=50&offset=0&sort_response_id=${id}&direction=asc&format=csv&representation=matrix`
+    );
+  });
+});
+
+describe('response job commands', () => {
+  it('cancels at the job control ETag with an idempotency key', async () => {
+    mockFetch.mockResolvedValue(json({}));
+    await experimentResponsesAPI
+      .cancelJob(jobId, 'ui-key', `"response_job:${jobId}:4"`)
+      .catch(() => undefined);
+    const [url, config] = mockFetch.mock.calls[0];
+    expect(String(url)).toContain(`/response-jobs/${jobId}/cancel`);
+    expect(config.method).toBe('POST');
+    expect(new Headers(config.headers).get('If-Match')).toBe(`"response_job:${jobId}:4"`);
+    expect(new Headers(config.headers).get('Idempotency-Key')).toBe('ui-key');
+  });
+
+  it('refuses a job ETag that is not a job control revision', async () => {
+    mockFetch.mockResolvedValue(
+      json({
+        id: jobId,
+        experiment_id: id,
+        batch_id: other,
+        run_id: other,
+        response_id: other,
+        spec_version_id: other,
+        state: 'queued',
+        failure_code: null,
+        attempt_count: 0,
+        control_revision: '4',
+        etag: `"experiment:${id}:4"`,
+        cancel_requested_at: null,
+        created_at: '2026-09-05T00:00:00Z',
+        finished_at: null,
+        result: null,
+      })
+    );
+    await expect(experimentResponsesAPI.job(jobId)).rejects.toThrow();
+  });
+
+  it('filters the job list by state and pages it', async () => {
+    mockFetch.mockResolvedValue(json({}));
+    await experimentResponsesAPI
+      .jobs(id, { offset: 50, limit: 50, state: 'running' })
+      .catch(() => undefined);
+    const [url, config] = mockFetch.mock.calls[0];
+    expect(String(url)).toContain(
+      `/experiments/${id}/response-jobs?offset=50&limit=50&state=running`
+    );
+    expect(config).toMatchObject({ cache: 'no-store' });
+  });
+});

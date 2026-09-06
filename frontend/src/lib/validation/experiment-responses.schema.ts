@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { UuidSchema } from './common.schema';
+import { DatetimeSchema, UuidSchema } from './common.schema';
 import { ConditionDecimalSchema } from './experiment-design.schema';
+import { RevisionSchema } from './experiments.schema';
 
 /**
  * Mirrors `backend/app/schemas/scientific_specs.py` field for field. Every object is strict
@@ -245,3 +246,104 @@ export type ResponseDefinition = z.infer<typeof ResponseDefinitionSchema>;
 export type ResponsePage = z.infer<typeof ResponsePageSchema>;
 export type ResponseUpsert = z.infer<typeof ResponseUpsertSchema>;
 export type ResponseBatch = z.infer<typeof ResponseBatchSchema>;
+
+export const ResponseJobStateSchema = z.enum([
+  'queued',
+  'running',
+  'succeeded',
+  'failed',
+  'cancelled',
+]);
+export const TERMINAL_JOB_STATES: readonly ResponseJobState[] = [
+  'succeeded',
+  'failed',
+  'cancelled',
+];
+export const RECOMPUTE_MAX_RUNS = 512;
+export const RECOMPUTE_MAX_VERSIONS = 12;
+export const RECOMPUTE_MAX_PAIRS = 6144;
+export const JOB_PAGE_SIZE = 50;
+
+// `job_etag` in `backend/app/services/response_jobs.py`; cancellation sends it back as
+// If-Match, so a value that is not a job control ETag must never reach that header.
+export const JobEtagSchema = z.string().regex(/^"response_job:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/);
+
+export const ResponseJobSchema = z
+  .object({
+    id: UuidSchema,
+    experiment_id: UuidSchema,
+    batch_id: UuidSchema,
+    run_id: UuidSchema,
+    response_id: UuidSchema,
+    spec_version_id: UuidSchema,
+    state: ResponseJobStateSchema,
+    failure_code: z.string().nullable(),
+    attempt_count: z.number().int().nonnegative(),
+    control_revision: RevisionSchema,
+    etag: JobEtagSchema,
+    cancel_requested_at: DatetimeSchema.nullable(),
+    created_at: DatetimeSchema,
+    finished_at: DatetimeSchema.nullable(),
+    result: z
+      .object({ analysis_run_id: UuidSchema, analysis_result_id: UuidSchema })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+
+export const ResponseJobPageSchema = z
+  .object({
+    jobs: z.array(ResponseJobSchema),
+    total: z.number().int().nonnegative(),
+    limit: z.number().int().min(1).max(200),
+    offset: z.number().int().nonnegative(),
+  })
+  .strict();
+
+/** Distinct from `ExperimentReceiptSchema`: a job command references a batch or job, not a study. */
+export const JobCommandReceiptSchema = z
+  .object({
+    receipt_id: UuidSchema,
+    operation: z.enum(['experiment.responses.recompute', 'response_job.cancel']),
+    idempotency_key: z.string(),
+    status_code: z.number().int(),
+    committed_at: DatetimeSchema,
+    result: z
+      .object({
+        kind: z.enum(['response_job_batch', 'response_job']),
+        id: UuidSchema,
+        record_revision: RevisionSchema.nullable(),
+        context_revision: RevisionSchema.nullable(),
+        control_revision: RevisionSchema.nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const RecomputeRequestSchema = z
+  .object({
+    run_ids: z.array(UuidSchema).min(1).max(RECOMPUTE_MAX_RUNS),
+    spec_version_ids: z.array(UuidSchema).min(1).max(RECOMPUTE_MAX_VERSIONS),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (new Set(value.run_ids).size !== value.run_ids.length)
+      context.addIssue({ code: 'custom', path: ['run_ids'], message: 'Choose each run once.' });
+    if (new Set(value.spec_version_ids).size !== value.spec_version_ids.length)
+      context.addIssue({
+        code: 'custom',
+        path: ['spec_version_ids'],
+        message: 'Choose each response version once.',
+      });
+    if (value.run_ids.length * value.spec_version_ids.length > RECOMPUTE_MAX_PAIRS)
+      context.addIssue({
+        code: 'custom',
+        message: `At most ${RECOMPUTE_MAX_PAIRS} run and response pairs can be requested together.`,
+      });
+  });
+
+export type ResponseJobState = z.infer<typeof ResponseJobStateSchema>;
+export type ResponseJob = z.infer<typeof ResponseJobSchema>;
+export type ResponseJobPage = z.infer<typeof ResponseJobPageSchema>;
+export type JobCommandReceipt = z.infer<typeof JobCommandReceiptSchema>;
+export type RecomputeRequest = z.infer<typeof RecomputeRequestSchema>;
