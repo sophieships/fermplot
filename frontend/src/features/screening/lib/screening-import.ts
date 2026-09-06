@@ -167,7 +167,7 @@ export function classifyScreeningFailure(error: unknown): ScreeningFailure {
   };
 }
 
-export const TERMINAL_BATCH_STATES: readonly ScreeningBatch['state'][] = ['published', 'failed'];
+const TERMINAL_BATCH_STATES: readonly ScreeningBatch['state'][] = ['published', 'failed'];
 
 export function isTerminal(batch: ScreeningBatch): boolean {
   return TERMINAL_BATCH_STATES.includes(batch.state);
