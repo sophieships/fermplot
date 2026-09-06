@@ -6,7 +6,6 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
@@ -37,29 +36,13 @@ from app.schemas.metrics import (
     SubMetricInput,
     SubMetricResponse,
 )
-from app.services.audit import log_event, resolve_audit_actor_name
+from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.metric_resolver import MetricResolver
+from app.services.metric_revisions import metric_snapshot, stage_metric_revision
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-SNAPSHOT_FIELDS = (
-    "code",
-    "name",
-    "description",
-    "default_unit_id",
-    "data_type",
-    "valid_range_min",
-    "valid_range_max",
-    "quality_rules",
-    "molar_mass",
-    "is_timeseries",
-    "alternative_names",
-    "measurement_category",
-    "is_active",
-    "is_reviewed",
-    "analysis_role",
-)
 
 
 def _slugify_code_part(value: str) -> str:
@@ -124,41 +107,6 @@ def _get_metric_by_id_or_404(metric_id: UUID, db: Session) -> MeasurementType:
     return metric
 
 
-def _build_metric_snapshot(metric: MeasurementType) -> dict[str, object]:
-    """Serialize the mutable metric fields captured for revision history."""
-    return jsonable_encoder({field: getattr(metric, field) for field in SNAPSHOT_FIELDS})
-
-
-def _create_revision_snapshot(
-    db: Session,
-    metric: MeasurementType,
-    actor: object,
-    change_note: str | None = None,
-) -> MetricRevision:
-    """Stage a pre-change metric snapshot and bump the version counter.
-
-    Flushes so a unique-constraint violation surfaces before the caller mutates.
-    """
-    revision = MetricRevision(
-        measurement_type_id=metric.id,
-        version=metric.current_version,
-        changed_by=resolve_audit_actor_name(actor, context="metric revision", strict=True),
-        snapshot=_build_metric_snapshot(metric),
-        change_note=change_note,
-    )
-    db.add(revision)
-    metric.current_version += 1
-    try:
-        db.flush()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Concurrent metric update detected; please retry",
-        )
-    return revision
-
-
 def _create_revision_from_snapshot(
     db: Session,
     metric: MeasurementType,
@@ -167,17 +115,8 @@ def _create_revision_from_snapshot(
     change_note: str | None = None,
 ) -> MetricRevision:
     """Persist a pre-captured snapshot as a revision and bump the version counter."""
-    revision = MetricRevision(
-        measurement_type_id=metric.id,
-        version=metric.current_version,
-        changed_by=resolve_audit_actor_name(actor, context="metric revision", strict=True),
-        snapshot=snapshot,
-        change_note=change_note,
-    )
-    db.add(revision)
-    metric.current_version += 1
     try:
-        db.flush()
+        revision = stage_metric_revision(db, metric, actor, snapshot, change_note=change_note)
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -412,7 +351,7 @@ def update_metric_quality_rules(
 ):
     """Replace quality-rule configuration for a metric type."""
     metric = _get_metric_by_id_or_404(metric_id, db)
-    before = _build_metric_snapshot(metric)
+    before = metric_snapshot(metric)
     metric.quality_rules = [rule.model_dump() for rule in payload.quality_rules]
     if db.is_modified(metric):
         _create_revision_from_snapshot(db, metric, actor, before)
@@ -504,7 +443,7 @@ def create_metric(
         action=AuditAction.CREATE,
         target_type=TargetType.METRIC,
         target_id=str(metric.id),
-        after=_build_metric_snapshot(metric),
+        after=metric_snapshot(metric),
     )
     db.commit()
     db.refresh(metric)
@@ -528,7 +467,7 @@ def update_metric(
 ):
     """Update an existing metric."""
     metric = _get_metric_or_404(code, db)
-    pre_change_snapshot = _build_metric_snapshot(metric)
+    pre_change_snapshot = metric_snapshot(metric)
 
     update_data = metric_data.model_dump(exclude_unset=True)
     sub_metrics = update_data.pop("sub_metrics", None)
@@ -578,7 +517,7 @@ def update_metric(
             target_type=TargetType.METRIC,
             target_id=str(metric.id),
             before=pre_change_snapshot,
-            after=_build_metric_snapshot(metric),
+            after=metric_snapshot(metric),
         )
 
     db.commit()
@@ -601,8 +540,10 @@ def delete_metric(
 ):
     """Soft delete a metric by setting is_active=False."""
     metric = _get_metric_or_404(code, db)
-    pre_change_snapshot = _build_metric_snapshot(metric)
-    _create_revision_snapshot(db, metric, actor, change_note="Soft-deleted (is_active=False)")
+    pre_change_snapshot = metric_snapshot(metric)
+    _create_revision_from_snapshot(
+        db, metric, actor, pre_change_snapshot, change_note="Soft-deleted (is_active=False)"
+    )
     metric.is_active = False
     ctx = AuditContext.from_request(request, actor)
     log_event(
@@ -612,7 +553,7 @@ def delete_metric(
         target_type=TargetType.METRIC,
         target_id=str(metric.id),
         before=pre_change_snapshot,
-        after=_build_metric_snapshot(metric),
+        after=metric_snapshot(metric),
     )
     db.commit()
     return None
@@ -633,8 +574,10 @@ def review_metric(
 ):
     """Mark an auto-created metric as reviewed."""
     metric = _get_metric_or_404(code, db)
-    pre_change_snapshot = _build_metric_snapshot(metric)
-    _create_revision_snapshot(db, metric, actor, change_note="Marked as reviewed")
+    pre_change_snapshot = metric_snapshot(metric)
+    _create_revision_from_snapshot(
+        db, metric, actor, pre_change_snapshot, change_note="Marked as reviewed"
+    )
     metric.is_reviewed = True
     ctx = AuditContext.from_request(request, actor)
     log_event(
@@ -644,7 +587,7 @@ def review_metric(
         target_type=TargetType.METRIC,
         target_id=str(metric.id),
         before=pre_change_snapshot,
-        after=_build_metric_snapshot(metric),
+        after=metric_snapshot(metric),
     )
     db.commit()
     db.refresh(metric)

@@ -39,6 +39,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 - `audit-partitions.md` — audit-log partition maintenance.
 - `ingestion-worker-liveness.md` — read-only worker diagnostics, bounded cancellation design,
   and the reproducible audit-contention experiment.
+- `scientific-data-rollout-20260905.md` — full-chain rehearsal, reviewed canonical-unit
+  plan, historical assay repair, maintenance and recovery.
 
 ## `performance/`
 

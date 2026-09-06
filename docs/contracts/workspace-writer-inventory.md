@@ -264,3 +264,17 @@ a database constraint trigger requires the source to share that run and the job
 to share that source. Generation reset and replacement remove only associations
 and results belonging to the selected generation/source. They never delete a
 physical sample. The worker remains the sole revision owner for this mutation.
+
+
+## Canonical catalog rollout writer (2026-09-05)
+
+`app/db/adopt_canonical_units.py` is an operator-only, global catalog transaction.
+Its reviewed plan explicitly requires `workspace_scope: "all"`, because the catalog
+is global and adopting a unit must repair historical assays in every workspace at
+once. It accepts no run, sample, source, or workspace IDs from a request. It derives
+each assay's workspace through its database-enforced run relationship, preserves all
+owner and lineage fields, recovers a missing reported-unit ID only from the known
+legacy corpus writer's explicit stored header, bumps each changed run once, and writes that run's audit
+under the same workspace. Catalog history and catalog audit remain global. Dry-run
+changes nothing, and a failure rolls back the catalog, assays, revisions and audits.
+Cross-workspace positive and failure coverage is in `test_canonical_unit_rollout.py`.

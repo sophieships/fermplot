@@ -553,6 +553,10 @@ and `ALTER SYSTEM` refuses to run inside one.
 
 ### Schema changes on beta
 
+For the scientific-data release from the frozen baseline, use the explicit
+[2026-09-05 rehearsal and maintenance procedure](scientific-data-rollout-20260905.md)
+before the ordinary restart flow below.
+
 Migration history is append-only from the frozen baseline `pre_user_20260827_01`
 (`docs/pre-v0-1-migration-policy.md`). A merge that carries a new Alembic revision
 deploys with the same commands: the backend entrypoint runs `alembic upgrade head`
