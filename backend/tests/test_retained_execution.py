@@ -1,0 +1,664 @@
+"""Exact retained encoding, bounded extraction and atomic scalar publication contracts."""
+
+import hashlib
+import json
+import math
+import shutil
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
+from pydantic import ValidationError
+from sqlalchemy import create_engine, delete, event, select, text
+from sqlalchemy.orm import Session
+
+from app.core import capabilities
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.models.domain import (
+    AnalysisRun,
+    AssayResult,
+    MeasurementNormalized,
+    ProcessPhase,
+    RunEvent,
+    Sample,
+    AuditLog,
+    DataSource,
+    Measurement,
+    MeasurementType,
+    RetainedStorageCapacity,
+    Run,
+    ScientificStorageBudget,
+    ScientificStorageReservation,
+    Unit,
+    UnitAlias,
+    UploadedFile,
+    User,
+)
+from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.schemas.retained_inputs import RetainedNumber, RetainedProvenance, canonical_retained_bytes
+from app.schemas.scientific_specs import ScientificSpecV1
+from app.services import retained_execution as execution
+from app.services.acquisitions import create_manual_acquisition
+from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.scientific_eligibility import record_assay_unit_evidence
+from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.retained_storage import (
+    RetainedStorageError,
+    reserve_scientific_storage,
+    retained_file_exclusion,
+)
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
+
+
+@pytest.mark.parametrize(
+    "value", [None, -0.0, 0.0, 1.2345678901234567, math.nan, math.inf, -math.inf]
+)
+def test_retained_binary64_round_trip_is_exact(value):
+    encoded = RetainedNumber.encode(value)
+    restored = RetainedNumber.model_validate_json(canonical_retained_bytes(encoded)).decode()
+    if value is None:
+        assert restored is None
+    elif math.isnan(value):
+        assert math.isnan(restored)
+    else:
+        assert restored.hex() == value.hex()
+    assert b"NaN" not in canonical_retained_bytes(encoded)
+    assert b"Infinity" not in canonical_retained_bytes(encoded)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"kind": "finite", "hexadecimal": "0x1.0p+0"},
+        {"kind": "null", "hexadecimal": "0x0.0p+0"},
+        {"kind": "finite", "hexadecimal": "inf"},
+        {"kind": "null", "extra": 1},
+    ],
+)
+def test_retained_encoding_rejects_noncanonical_or_unclosed_values(payload):
+    with pytest.raises(ValidationError):
+        RetainedNumber.model_validate(payload)
+
+
+def test_retained_version_refuses_boolean():
+    with pytest.raises(ValidationError):
+        RetainedProvenance(schema_version=True, category="source", identity=uuid4(), facts={})
+
+
+class SyntheticAttemptGuard:
+    def __init__(self):
+        self.connection = None
+        self.closed = False
+        self.cancelled = False
+        self.checks = 0
+        self.fenced = False
+
+    def register_backend(self, connection):
+        self.connection = connection
+        assert connection.execute(text("SHOW transaction_read_only")).scalar_one() == "on"
+        assert (
+            connection.execute(text("SHOW transaction_isolation")).scalar_one() == "repeatable read"
+        )
+        self.pid = connection.execute(text("SELECT pg_backend_pid()")).scalar_one()
+
+    def clear_backend(self):
+        assert self.connection is None or self.connection.closed
+        self.closed = True
+
+    def check_active(self):
+        self.checks += 1
+        if self.cancelled:
+            raise RuntimeError("synthetic attempt cancelled")
+
+    def fence_publication(self, db):
+        self.check_active()
+        assert self.closed
+        self.fenced = True
+
+
+@pytest.fixture
+def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
+    monkeypatch.setattr(
+        capabilities, "IMPLEMENTED_CAPABILITIES", frozenset({"planning", "responses"})
+    )
+    engine = create_engine(guarded_database.database_url)
+    actor = Principal(
+        id=DEVELOPER_USER_ID,
+        display_name="Synthetic retained computation tester",
+        principal_type="user",
+        roles=["scientist"],
+        active_workspace=WorkspaceAccess(
+            id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
+        ),
+    )
+    with Session(engine) as db:
+        seed_development(db)
+        metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
+        metric.is_reviewed = True
+        metric.default_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "g/L"))
+        run = Run(
+            id=uuid4(),
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            name="Synthetic retained fixture",
+            origin_ts_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            origin_kind="declared",
+        )
+        db.add(run)
+        db.flush()
+        for index, (value, quality) in enumerate(
+            ((1.0, "good"), (3.0, "good"), (8.0, "bad"), (math.nan, "good"))
+        ):
+            db.add(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=run.workspace_id,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=metric.current_version,
+                    unit_id=metric.default_unit_id,
+                    time_hours=float(index),
+                    ts_utc=(run.origin_ts_utc + timedelta(hours=index + request.param))
+                    if hasattr(request, "param")
+                    else None,
+                    value_numeric=value,
+                    quality=quality,
+                )
+            )
+        db.flush()
+        establish_scientific_read_fixture(db, run_ids=[run.id])
+        source = db.scalar(select(DataSource).where(DataSource.run_id == run.id))
+        path = tmp_path / str(source.id) / "input.csv"
+        path.parent.mkdir()
+        path.write_bytes(b"synthetic fixture source: 1,3,8,NaN\n")
+        uploaded = UploadedFile(
+            id=uuid4(),
+            workspace_id=run.workspace_id,
+            filename="input.csv",
+            file_path=f"{source.id}/input.csv",
+            file_size=path.stat().st_size,
+        )
+        db.add(uploaded)
+        db.flush()
+        source.uploaded_file_id = uploaded.id
+        source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+        measurement = hashlib.sha256(
+            b"Synthetic test quota, not production capacity approval"
+        ).hexdigest()
+        db.add(
+            RetainedStorageCapacity(
+                id=1,
+                volume_device=tmp_path.stat().st_dev,
+                minimum_free_bytes=0,
+                reserved_bytes=0,
+                measurement_digest=measurement,
+            )
+        )
+        db.add(
+            ScientificStorageBudget(
+                workspace_id=run.workspace_id,
+                retained_limit_bytes=64 * 1024**2,
+                accounted_bytes=0,
+                reserved_bytes=0,
+                measurement_digest=measurement,
+            )
+        )
+        db.commit()
+        metrics = list(db.scalars(select(MeasurementType)))
+        units = list(db.scalars(select(Unit)))
+        aliases = list(db.scalars(select(UnitAlias)))
+        plan = PilotCataloguePlan.model_validate_json(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "expected_catalogue_digest": catalogue_snapshot(metrics, units, aliases)[
+                        "catalogue_digest"
+                    ],
+                    "reviewer": "Synthetic fixture author",
+                    "reviewed_at": datetime.now(timezone.utc).isoformat(),
+                    "metrics": [
+                        {
+                            "metric_id": str(metric.id),
+                            "canonical_unit_id": str(metric.default_unit_id),
+                            "dimensionless": False,
+                            "source_unit_ids": [str(metric.default_unit_id)],
+                            "rationale": "Explicit synthetic fixture identity",
+                            "conversions": [],
+                        }
+                    ],
+                }
+            )
+        )
+        spec = ScientificSpecV1.model_validate(
+            {
+                "input": {"metric_id": metric.id, "source_kind": "measurements"},
+                "calculation": {"method": "sample_mean:v1"},
+                "output": {"unit_id": metric.default_unit_id},
+            }
+        )
+        fixture = SimpleNamespace(
+            engine=engine,
+            actor=actor,
+            run_id=run.id,
+            spec=spec,
+            plan=plan,
+            root=tmp_path,
+            source_path=path,
+        )
+    try:
+        yield fixture
+    finally:
+        engine.dispose()
+
+
+def prepare(fixture, guard=None):
+    reservation_id = reserve_scientific_storage(
+        fixture.engine,
+        fixture.actor,
+        request_id=uuid4(),
+        attempt_id=uuid4(),
+        max_bytes=8 * 1024**2,
+        storage_root=fixture.root,
+    )
+    guard = guard or SyntheticAttemptGuard()
+    prepared = execution.prepare_retained_scalar(
+        fixture.engine,
+        fixture.actor,
+        fixture.run_id,
+        fixture.spec,
+        reservation_id,
+        guard,
+        catalogue_plan=fixture.plan,
+        storage_root=fixture.root,
+    )
+    return prepared, guard
+
+
+def publish(fixture, prepared, guard):
+    with retained_file_exclusion(
+        fixture.root, tuple(fixture.root / item.storage_key for item in prepared.file_proofs)
+    ):
+        with Session(fixture.engine) as db, db.begin():
+            publication = execution.begin_retained_publication(
+                db, fixture.actor, prepared, storage_root=fixture.root
+            )
+            return execution.publish_retained_scalar(db, publication, guard)
+
+
+@pytest.mark.integration
+def test_complete_snapshot_replays_after_canonical_generation_and_catalogue_change(scalar_fixture):
+    fixture = scalar_fixture
+    prepared, guard = prepare(fixture)
+    assert guard.closed and guard.checks >= 4
+    assert prepared.context.selected_count == 4
+    assert prepared.context.result.value == 2
+    assert prepared.context.result.accounting.included == 2
+    assert prepared.context.result.accounting.quality_excluded == 1
+    assert prepared.context.result.accounting.missing_value == 1
+    published = publish(fixture, prepared, guard)
+    assert published.generation_matches and guard.fenced
+    restored_root = fixture.root.parent / (fixture.root.name + "-restored")
+    shutil.copytree(fixture.root, restored_root)
+    with Session(fixture.engine) as db:
+        db.execute(delete(Measurement).where(Measurement.run_id == fixture.run_id))
+        db.get(Run, fixture.run_id).data_revision += 1
+        db.get(MeasurementType, fixture.spec.input.metric_id).name = "Changed current catalogue"
+        db.commit()
+        assert db.query(AnalysisRun).count() == 1
+        assert db.query(AuditLog).filter(AuditLog.target_id == str(fixture.run_id)).count() == 1
+        reservation = db.get(ScientificStorageReservation, prepared.context.reservation_id)
+        assert reservation.state == "published" and reservation.remaining_bytes == 0
+    statements = []
+
+    def record(_conn, _cursor, statement, *_args):
+        statements.append(statement.lower())
+
+    event.listen(fixture.engine, "before_cursor_execute", record)
+    try:
+        replayed = execution.replay_retained_scalar(
+            fixture.engine,
+            fixture.actor,
+            published.execution_id,
+            storage_root=restored_root,
+            checkpoint=lambda: None,
+        )
+    finally:
+        event.remove(fixture.engine, "before_cursor_execute", record)
+    assert replayed == prepared.context.result
+    assert not any(
+        "from measurements" in sql
+        or "from units" in sql
+        or "from measurement_types" in sql
+        or "from run_events" in sql
+        or "from process_phases" in sql
+        for sql in statements
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("failure", ["cancel", "source", "audit", "authority", "catalogue"])
+def test_publication_failure_never_leaves_partial_history(scalar_fixture, monkeypatch, failure):
+    fixture = scalar_fixture
+    prepared, guard = prepare(fixture)
+    if failure == "cancel":
+        guard.cancelled = True
+    elif failure == "source":
+        fixture.source_path.write_bytes(b"changed bytes")
+    elif failure == "audit":
+
+        def reject_audit(*args, **kwargs):
+            raise RuntimeError("synthetic audit failure")
+
+        monkeypatch.setattr(execution, "log_event", reject_audit)
+    elif failure == "authority":
+        with Session(fixture.engine) as db:
+            db.get(User, fixture.actor.id).is_active = False
+            db.commit()
+    elif failure == "catalogue":
+        with Session(fixture.engine) as db:
+            db.get(MeasurementType, fixture.spec.input.metric_id).name = "changed"
+            db.commit()
+    with pytest.raises((RuntimeError, HTTPException, RetainedStorageError)):
+        publish(fixture, prepared, guard)
+    with Session(fixture.engine) as db:
+        assert db.query(AnalysisRun).count() == 0
+        reservation = db.get(ScientificStorageReservation, prepared.context.reservation_id)
+        assert reservation.state == "active"
+        assert (
+            db.get(ScientificStorageBudget, fixture.actor.active_workspace.id).accounted_bytes > 0
+        )
+
+
+@pytest.mark.integration
+def test_publication_context_cannot_cross_sessions_or_transactions(scalar_fixture):
+    fixture = scalar_fixture
+    prepared, guard = prepare(fixture)
+    with retained_file_exclusion(
+        fixture.root, tuple(fixture.root / item.storage_key for item in prepared.file_proofs)
+    ):
+        with Session(fixture.engine) as first, first.begin():
+            publication = execution.begin_retained_publication(
+                first, fixture.actor, prepared, storage_root=fixture.root
+            )
+            with Session(fixture.engine) as other, other.begin():
+                with pytest.raises(ValueError, match="another or inactive"):
+                    execution.publish_retained_scalar(other, publication, guard)
+            first.rollback()
+            with pytest.raises(ValueError, match="another or inactive"):
+                execution.publish_retained_scalar(first, publication, guard)
+
+
+@pytest.mark.integration
+def test_cancelled_snapshot_closes_its_actual_backend_and_keeps_unknown_charge(scalar_fixture):
+    fixture = scalar_fixture
+    guard = SyntheticAttemptGuard()
+    guard.cancelled = True
+    with pytest.raises(RuntimeError, match="cancelled"):
+        prepare(fixture, guard)
+    assert guard.closed and guard.connection.closed
+    with Session(fixture.engine) as db:
+        reservation = db.query(ScientificStorageReservation).filter_by(purpose="scalar").one()
+        assert reservation.state == "active"
+        assert reservation.remaining_bytes == reservation.byte_ceiling
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("damage", ["chunk", "source"])
+def test_replay_authenticates_all_files_even_for_an_unresolved_result(scalar_fixture, damage):
+    fixture = scalar_fixture
+    payload = fixture.spec.model_dump(mode="json")
+    payload["input"]["acquisition_selection"] = {
+        "policy": "explicit_per_run:v1",
+        "bindings": [{"run_id": str(uuid4()), "acquisition_id": str(uuid4())}],
+    }
+    fixture.spec = ScientificSpecV1.model_validate(payload)
+    prepared, guard = prepare(fixture)
+    published = publish(fixture, prepared, guard)
+    path = (
+        fixture.root / prepared.chunks[0].storage_key if damage == "chunk" else fixture.source_path
+    )
+    path.write_bytes(b"tampered retained evidence")
+    with pytest.raises(RetainedStorageError, match="digest_mismatch"):
+        execution.replay_retained_scalar(
+            fixture.engine,
+            fixture.actor,
+            published.execution_id,
+            storage_root=fixture.root,
+            checkpoint=lambda: None,
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("scalar_fixture", [10.0], indirect=True)
+def test_physical_windows_keep_original_native_and_evaluator_coordinates(scalar_fixture):
+    fixture = scalar_fixture
+    with Session(fixture.engine) as db:
+        origin = db.get(Run, fixture.run_id).origin_ts_utc
+        phase = ProcessPhase(
+            id=uuid4(),
+            run_id=fixture.run_id,
+            phase_type="capture",
+            start_time_hours=10,
+            end_time_hours=11,
+        )
+        event_row = RunEvent(
+            id=uuid4(),
+            run_id=fixture.run_id,
+            event_type="capture",
+            event_ts_utc=origin + timedelta(hours=11),
+        )
+        db.add_all([phase, event_row])
+        db.commit()
+    for window in (
+        {"kind": "all"},
+        {"kind": "interval", "start_hours": 0.0, "end_hours": 1.0},
+        {"kind": "phase", "phase": {"policy": "unique_phase_type:v1", "phase_type": "capture"}},
+        {"kind": "event", "event": {"policy": "unique_event_type:v1", "event_type": "capture"}},
+    ):
+        payload = fixture.spec.model_dump(mode="json")
+        payload["selection"]["window"] = window
+        payload["calculation"] = (
+            {"method": "event_value:v1", "parameters": {"selection": "exact"}}
+            if window["kind"] == "event"
+            else {"method": "sample_mean:v1"}
+        )
+        fixture.spec = ScientificSpecV1.model_validate(payload)
+        prepared, _ = prepare(fixture)
+        assert prepared.context.result.value == (3 if window["kind"] == "event" else 2)
+        records = [
+            record
+            for chunk in prepared.chunks
+            if chunk.kind == "observations"
+            for record in execution._chunk_records(fixture.root, chunk, lambda: None)
+        ]
+        second = next(record for record in records if record.native_time_hours.decode() == 1)
+        assert second.evaluation_time_hours.decode() == (
+            11 if window["kind"] in {"phase", "event"} else 1
+        )
+
+
+@pytest.mark.integration
+def test_manual_assay_zero_text_and_projection_alias_keep_distinct_meaning(scalar_fixture):
+    fixture = scalar_fixture
+    with Session(fixture.engine) as db:
+        run = db.get(Run, fixture.run_id)
+        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
+        unit = db.get(Unit, metric.default_unit_id)
+        fingerprint = scientific_catalog_fingerprint(db)
+        sample = Sample(
+            id=uuid4(), run_id=run.id, sample_code="synthetic-manual", sample_time_hours=0
+        )
+        db.add(sample)
+        db.flush()
+        for method in ("zero", "censored"):
+            identity = uuid4()
+            acquisition = create_manual_acquisition(db, run=run, entry_id=identity)
+            result = AssayResult(
+                id=identity,
+                run_id=run.id,
+                sample_id=sample.id,
+                acquisition_id=acquisition.id,
+                observation_origin={"kind": "manual_entry", "entry_id": str(identity)},
+                measurement_type_id=metric.id,
+                measurement_type_version=metric.current_version,
+                unit_id=unit.id,
+                canonical_unit_id=unit.id if method == "zero" else None,
+                value_numeric=0 if method == "zero" else None,
+                canonical_value_numeric=0 if method == "zero" else None,
+                value_text="<LOD" if method == "censored" else None,
+                method=method,
+                quality="good",
+            )
+            record_assay_unit_evidence(
+                result, metric, unit, unit, catalogue_fingerprint=fingerprint
+            )
+            db.add(result)
+        measurement = db.scalar(
+            select(Measurement).where(Measurement.run_id == run.id).order_by(Measurement.time_hours)
+        )
+        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        alias = AssayResult(
+            id=uuid4(),
+            run_id=run.id,
+            sample_id=sample.id,
+            data_source_id=normalized.data_source_id,
+            acquisition_id=measurement.acquisition_id,
+            acquisition_source_segment_id=measurement.acquisition_source_segment_id,
+            observation_origin=measurement.observation_origin,
+            measurement_id=measurement.id,
+            measurement_type_id=metric.id,
+            measurement_type_version=metric.current_version,
+            unit_id=unit.id,
+            canonical_unit_id=unit.id,
+            value_numeric=1,
+            canonical_value_numeric=1,
+            method="projection",
+            quality="good",
+        )
+        record_assay_unit_evidence(alias, metric, unit, unit, catalogue_fingerprint=fingerprint)
+        db.add(alias)
+        db.commit()
+    for method in ("zero", "censored", "projection"):
+        payload = fixture.spec.model_dump(mode="json")
+        payload["input"] = {
+            "metric_id": str(fixture.spec.input.metric_id),
+            "source_kind": "assay_results",
+            "assay_method": method,
+        }
+        fixture.spec = ScientificSpecV1.model_validate(payload)
+        prepared, _ = prepare(fixture)
+        assert prepared.context.selected_count == 1
+        if method == "zero":
+            assert prepared.context.result.value == 0
+            assert prepared.context.result.accounting.included == 1
+            assert not prepared.sources
+        elif method == "censored":
+            assert prepared.context.result.value is None
+            assert prepared.context.result.accounting.missing_value == 1
+            assert not prepared.sources
+        else:
+            assert prepared.context.result.value is None
+            assert prepared.context.resolver_exclusions == {"projection_alias": 1}
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("oversized", ["record", "catalogue"])
+def test_retained_limits_reject_complete_inputs_without_truncation(scalar_fixture, oversized):
+    fixture = scalar_fixture
+    with Session(fixture.engine) as db:
+        if oversized == "record":
+            measurement = db.scalar(select(Measurement).where(Measurement.run_id == fixture.run_id))
+            metadata = dict(measurement.measurement_metadata)
+            metadata["scientific_unit_review"] = {
+                **metadata["scientific_unit_review"],
+                "oversized_evidence": "x" * (5 * 1024**2),
+            }
+            measurement.measurement_metadata = metadata
+        else:
+            db.get(MeasurementType, fixture.spec.input.metric_id).description = "x" * (6 * 1024**2)
+        db.commit()
+    with pytest.raises(RetainedStorageError, match=f"retained_{oversized}_limit"):
+        prepare(fixture)
+    with Session(fixture.engine) as db:
+        assert db.query(AnalysisRun).count() == 0
+
+
+@pytest.mark.integration
+def test_storage_accounting_commit_remains_inside_wall_clock_budget(scalar_fixture, monkeypatch):
+    from app.db import transaction_budget as budget_module
+    from app.services.retained_storage import storage_transaction
+
+    clock = [0.0]
+    monkeypatch.setattr(budget_module, "monotonic", lambda: clock[0])
+    with pytest.raises(budget_module.TransactionBudgetExceeded):
+        with storage_transaction(scalar_fixture.engine) as db:
+            assert db.scalar(text("SELECT 1")) == 1
+            clock[0] = 6.0
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("overflow", [False, True])
+def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overflow):
+    from fractions import Fraction
+
+    fixture = scalar_fixture
+    with Session(fixture.engine) as db:
+        unit = Unit(
+            id=uuid4(),
+            symbol="synthetic_affine",
+            name="Synthetic affine output",
+            unit_type="concentration",
+            base_unit_id=fixture.spec.output.unit_id,
+        )
+        unit.set_conversion_factor(Fraction(-1, 10**18) if overflow else Fraction(1, 2))
+        unit.set_conversion_offset(Fraction(0) if overflow else Fraction(10))
+        db.add(unit)
+        db.flush()
+        fingerprint = scientific_catalog_fingerprint(db)
+        for row in db.scalars(select(Measurement).where(Measurement.run_id == fixture.run_id)):
+            metadata = dict(row.measurement_metadata)
+            metadata["scientific_unit_review"] = {
+                **metadata["scientific_unit_review"],
+                "catalogue_fingerprint": fingerprint,
+            }
+            row.measurement_metadata = metadata
+            if overflow and row.value_numeric == 1:
+                row.value_numeric = 1e308
+        db.commit()
+        definitions = catalogue_snapshot(
+            list(db.scalars(select(MeasurementType))),
+            list(db.scalars(select(Unit))),
+            list(db.scalars(select(UnitAlias))),
+        )
+        fixture.plan = fixture.plan.model_copy(
+            update={"expected_catalogue_digest": definitions["catalogue_digest"]}
+        )
+        payload = fixture.spec.model_dump(mode="json")
+        payload["output"]["unit_id"] = str(unit.id)
+        fixture.spec = ScientificSpecV1.model_validate(payload)
+    prepared, _ = prepare(fixture)
+    records = [
+        record
+        for chunk in prepared.chunks
+        if chunk.kind == "observations"
+        for record in execution._chunk_records(fixture.root, chunk, lambda: None)
+    ]
+    if overflow:
+        assert prepared.context.result.reason == "non_finite_value"
+        assert prepared.context.result.accounting.non_finite == 1
+        assert any(
+            record.output_value and record.output_value.kind == "overflow" for record in records
+        )
+    else:
+        assert prepared.context.result.value == -16
+        first = next(record for record in records if record.canonical_value.decode() == 1)
+        assert first.output_value.decode() == -18
+        assert first.reported_value.kind == "null"
+        assert first.normalized_value.decode() == 1

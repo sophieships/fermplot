@@ -7,23 +7,31 @@ import fcntl
 import hashlib
 import os
 import stat
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic, sleep
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.capabilities import configured_capabilities
+from app.core.authorization import active_workspace, assert_live_workspace_authority
+from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.db.transaction_budget import transaction_budget
 from app.models.domain import (
     RetainedStorageCapacity,
+    ScientificBlob,
+    ScientificStorageBudget,
     ScientificStorageReservation,
     UploadedFile,
 )
+from app.schemas.auth import Principal
+
+if TYPE_CHECKING:
+    from app.services.retained_input_files import RetainedFile
 
 MAX_RETAINED_BYTES = 2 * 1024**3
 LOCK_WAIT_SECONDS = 0.250
@@ -51,9 +59,10 @@ def storage_transaction(bind: Engine | Connection) -> Iterator[Session]:
     """Open a short independent accounting transaction before domain locks."""
     if isinstance(bind, Connection) and bind.in_transaction():
         raise ValueError("retained accounting requires an independent transaction")
-    with Session(bind) as db, db.begin():
+    with Session(bind) as db, db.begin() as transaction:
         with transaction_budget(db.connection(), timeout_ms=5000, lock_timeout_ms=250):
             yield db
+            transaction.commit()
 
 
 def _safe_path(path: Path, root: Path) -> Path:
@@ -182,6 +191,148 @@ def reserve_retained_upload(
         )
         capacity.reserved_bytes += max_bytes
         return reservation_id
+
+
+def reserve_scientific_storage(
+    bind: Engine,
+    actor: Principal,
+    *,
+    request_id: UUID,
+    attempt_id: UUID,
+    max_bytes: int,
+    storage_root: Path,
+) -> UUID:
+    """Admit one authorized scalar attempt against both measured storage allowances."""
+    if type(max_bytes) is not int or not 0 < max_bytes <= MAX_RETAINED_BYTES:
+        raise ValueError("scientific reservation must be in 1..2GiB")
+    require_capability_enabled("responses")
+    workspace_id = active_workspace(actor).id
+    with retained_file_exclusion(storage_root), storage_transaction(bind) as db:
+        assert_live_workspace_authority(db, actor, "scientist")
+        capacity = _capacity(db, storage_root)
+        budget = db.scalar(
+            select(ScientificStorageBudget)
+            .where(ScientificStorageBudget.workspace_id == workspace_id)
+            .with_for_update()
+        )
+        if capacity is None or budget is None:
+            raise RetainedStorageError("retained_capacity_unconfigured")
+        previous = db.scalar(
+            select(ScientificStorageReservation.id).where(
+                ScientificStorageReservation.workspace_id == workspace_id,
+                ScientificStorageReservation.request_id == request_id,
+                ScientificStorageReservation.attempt_id == attempt_id,
+            )
+        )
+        if previous is not None:
+            raise RetainedStorageError("retained_reservation_already_used")
+        volume = os.statvfs(storage_root)
+        available = volume.f_bavail * volume.f_frsize
+        if (
+            available - capacity.minimum_free_bytes - capacity.reserved_bytes < max_bytes
+            or budget.retained_limit_bytes - budget.accounted_bytes - budget.reserved_bytes
+            < max_bytes
+        ):
+            raise RetainedStorageError("retained_capacity_exhausted")
+        reservation_id = uuid4()
+        db.add(
+            ScientificStorageReservation(
+                id=reservation_id,
+                workspace_id=workspace_id,
+                request_id=request_id,
+                attempt_id=attempt_id,
+                purpose="scalar",
+                byte_ceiling=max_bytes,
+                remaining_bytes=max_bytes,
+                state="active",
+            )
+        )
+        capacity.reserved_bytes += max_bytes
+        budget.reserved_bytes += max_bytes
+        return reservation_id
+
+
+def lock_scientific_reservation(
+    db: Session, workspace_id: UUID, reservation_id: UUID, *, storage_root: Path
+) -> tuple[RetainedStorageCapacity, ScientificStorageBudget, ScientificStorageReservation]:
+    """Lock accounting in publication order after the caller's file and authority fences."""
+    capacity = _capacity(db, storage_root)
+    budget = db.scalar(
+        select(ScientificStorageBudget)
+        .where(ScientificStorageBudget.workspace_id == workspace_id)
+        .with_for_update()
+    )
+    reservation = db.scalar(
+        select(ScientificStorageReservation)
+        .where(
+            ScientificStorageReservation.id == reservation_id,
+            ScientificStorageReservation.workspace_id == workspace_id,
+        )
+        .with_for_update()
+    )
+    if capacity is None or budget is None or reservation is None:
+        raise RetainedStorageError("retained_reservation_missing")
+    if reservation.purpose != "scalar" or reservation.state != "active":
+        raise RetainedStorageError("retained_reservation_inactive")
+    return capacity, budget, reservation
+
+
+def store_scientific_chunk(
+    bind: Engine,
+    actor: Principal,
+    reservation_id: UUID,
+    payload: bytes,
+    *,
+    storage_root: Path,
+    checkpoint: Callable[[], None],
+) -> tuple[UUID, RetainedFile]:
+    """Durably install and charge one chunk while its outstanding reservation protects it."""
+    from app.services.retained_input_files import MAX_CHUNK_BYTES, install_retained_chunk
+
+    if not 0 < len(payload) <= MAX_CHUNK_BYTES:
+        raise RetainedStorageError("retained_record_limit")
+    workspace_id = active_workspace(actor).id
+    namespace = storage_root / ".scientific-inputs"
+    with retained_file_exclusion(storage_root, (namespace,)), storage_transaction(bind) as db:
+        checkpoint()
+        assert_live_workspace_authority(db, actor, "scientist")
+        capacity, budget, reservation = lock_scientific_reservation(
+            db, workspace_id, reservation_id, storage_root=storage_root
+        )
+        digest = hashlib.sha256(payload).hexdigest()
+        existing = db.scalar(
+            select(ScientificBlob).where(
+                ScientificBlob.workspace_id == workspace_id,
+                ScientificBlob.sha256 == digest,
+            )
+        )
+        if existing is None and reservation.remaining_bytes < len(payload):
+            raise RetainedStorageError("retained_reservation_exhausted")
+        proof = install_retained_chunk(storage_root, workspace_id, payload, checkpoint=checkpoint)
+        if existing is not None:
+            if (
+                existing.byte_length != proof.byte_length
+                or existing.storage_key != proof.storage_key
+            ):
+                raise RetainedStorageError("retained_blob_identity_mismatch")
+            return existing.id, proof
+        blob_id = uuid4()
+        db.add(
+            ScientificBlob(
+                id=blob_id,
+                workspace_id=workspace_id,
+                sha256=digest,
+                byte_length=len(payload),
+                storage_key=proof.storage_key,
+                format_version=1,
+                creating_reservation_id=reservation_id,
+            )
+        )
+        reservation.remaining_bytes -= len(payload)
+        capacity.reserved_bytes -= len(payload)
+        budget.reserved_bytes -= len(payload)
+        budget.accounted_bytes += len(payload)
+        return blob_id, proof
 
 
 def _upload_reservation(

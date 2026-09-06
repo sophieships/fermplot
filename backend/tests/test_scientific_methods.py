@@ -757,3 +757,25 @@ def test_registry_parameters_fixtures_and_identity_are_usable(method):
     result = evaluate(spec, run_input)
     assert result.implementation_digest == definition.implementation_digest
     assert len(bytes.fromhex(result.implementation_digest)) == 32
+
+
+@pytest.mark.parametrize("spec", [_spec(window=PHASE_WINDOW), _event_spec("exact")])
+def test_unmapped_physical_window_is_incompatible_before_observations(spec):
+    def independent_clock():
+        pytest.fail("an unrelated source clock must not enter a physical window")
+        yield
+
+    result = evaluate(
+        spec,
+        RunEvaluationInput(
+            run_id=RUN,
+            acquisition=ResolvedAcquisition(ACQUISITION),
+            values_unit_id=UNIT,
+            observations=independent_clock(),
+            window_instance=Unresolved(ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE),
+        ),
+    )
+    assert result.outcome == Outcome.INCOMPATIBLE
+    assert result.reason == ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE
+    assert result.accounting.total == 0
+    assert result.value is None

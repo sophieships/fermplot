@@ -108,3 +108,13 @@ database assay/measurement eligibility or establish catalogue approval.
 The independent dimensionless fixture uses values 1.25, 2.5 and 3.75 at native times
 0, 1 and 2. The five methods produce min 1.25, max 3.75, sample mean 2.5, last 3.75
 and exact event value 2.5 at time 1, with recorded origins and complete accounting.
+
+## Physical window frame amendment (2026-09-05)
+
+A phase or event that cannot be mapped into the selected acquisition's native frame
+returns the incompatible reason `native_time_frame_incompatible`. This is distinct
+from an absent/untimed event or an open phase. A source-relative clock is not aligned
+to an absolute event merely because they belong to the same Run. Interval windows
+continue to use native coordinates. The resolver must retain the actual alignment
+proof it consumes; upload time never supplies an anchor. This extends only the closed
+unresolved-window reason set and changes no calculation arithmetic.

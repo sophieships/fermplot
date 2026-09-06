@@ -86,6 +86,41 @@ def verify_retained_file(
         os.close(descriptor)
 
 
+def read_retained_chunk(
+    storage_root: Path,
+    storage_key: str,
+    expected_sha256: str,
+    *,
+    checkpoint: Callable[[], None],
+) -> bytes:
+    """Read and authenticate one bounded chunk without following a substituted path."""
+    if Path(storage_key).is_absolute():
+        raise RetainedStorageError("retained_path_invalid")
+    path = _safe_path(storage_root / storage_key, storage_root)
+    descriptor = _open_descriptor(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= MAX_CHUNK_BYTES:
+            raise RetainedStorageError("retained_chunk_size")
+        payload = bytearray()
+        while True:
+            checkpoint()
+            chunk = os.read(descriptor, COPY_BYTES)
+            if not chunk:
+                break
+            payload.extend(chunk)
+            if len(payload) > MAX_CHUNK_BYTES:
+                raise RetainedStorageError("retained_chunk_size")
+        after = os.fstat(descriptor)
+        if _identity(before) != _identity(after) or _identity(after) != _identity(path.stat()):
+            raise RetainedStorageError("retained_file_changed")
+        if hashlib.sha256(payload).hexdigest() != expected_sha256:
+            raise RetainedStorageError("retained_digest_mismatch")
+        return bytes(payload)
+    finally:
+        os.close(descriptor)
+
+
 def assert_retained_file_unchanged(storage_root: Path, evidence: RetainedFile) -> None:
     """Fence a previously hashed source while holding its common file exclusion."""
     path = _safe_path(storage_root / evidence.storage_key, storage_root)
