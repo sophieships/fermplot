@@ -359,3 +359,26 @@ representation in which exact ratios could not be expressed at all.
 - The value-fidelity fixture (`docs/contracts/fixtures/value-fidelity/`) seeds
   Fahrenheit as 5/9 and -160/9 and asserts converted values with binary64
   identity, no tolerance.
+
+
+## Unit-series delivery amendment (2026-09-05)
+
+Retained selection partitions every count, rank, bucket, cadence and gap window
+by run, metric and stored unit, including a distinct no-unit population. A read
+never converts or merges these populations. Normalized values already converted
+during ingestion share their stored canonical unit and therefore one population.
+
+Run-data variables expose a stable `series_id` encoding metric, unit and run-relative
+frame within their parent run. Comparison IDs additionally encode the run and the
+alignment frame/anchor. A metric can return multiple series. Run data reports
+`unit_mismatch` with the affected metrics, unit populations and undecimated point
+count. Both layouts draw those populations on their own unit axes. Comparison Warn
+uses separate unit panels; Strict excludes populations outside the selected axis
+and names them. Summary cells remain scoped to the majority-unit panel. No client
+converts numeric values.
+
+The current Measurement schema records no instrument/channel/replicate identity.
+Adding those distinctions requires explicit persisted fields and an extension of
+the series key; this delivery neither infers them from filenames nor silently
+merges future recorded distinctions. The value-fidelity fixture gains only the
+new series identity fields; its numeric and timing oracle is unchanged.

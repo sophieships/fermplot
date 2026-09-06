@@ -140,8 +140,7 @@ export function CompareControls({
           <TooltipContent className="max-w-[300px] text-pretty">
             <b className="font-medium">Strict</b> plots only runs whose stored unit matches the
             panel; excluded runs are named in that panel’s footnote and in the summary table.{' '}
-            <b className="font-medium">Warn</b> plots every run as stored and marks the ones that
-            disagree. Stored values are never converted or rewritten.
+            <b className="font-medium">Warn</b> uses separate panels for different stored units. Stored values are never converted or rewritten.
           </TooltipContent>
         </Tooltip>
       </span>

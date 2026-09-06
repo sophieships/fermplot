@@ -74,6 +74,7 @@ describe('runColor', () => {
 
 function series(runId: string, variableName: string) {
   return {
+    series_id: variableName,
     run_id: runId,
     variable_name: variableName,
     variable_display_name: variableName,

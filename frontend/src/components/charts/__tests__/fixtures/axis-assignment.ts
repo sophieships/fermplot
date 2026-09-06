@@ -27,7 +27,7 @@ export function defaultAxisAssignment(variables: readonly RunDataVariable[]): Pl
   const axes: PlotLayoutAxis[] = [];
 
   for (const [key, group] of groupVariablesByUnit(variables)) {
-    const names = group.map((variable) => variable.variable_name);
+    const names = group.map((variable) => variable.series_id);
 
     if (axes.length < MAX_AXES) {
       axes.push({

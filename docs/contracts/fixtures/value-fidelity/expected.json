@@ -137,6 +137,7 @@
               }
             ],
             "run_id": "68600000-0000-4000-8000-000000000002",
+            "series_id": "[\"68600000-0000-4000-8000-000000000002\",\"glucose\",\"g/L\",\"run_relative\",null]",
             "unit": "g/L",
             "variable_display_name": "Glucose (g/L)",
             "variable_name": "glucose"
@@ -188,6 +189,7 @@
               }
             ],
             "run_id": "68600000-0000-4000-8000-000000000002",
+            "series_id": "[\"68600000-0000-4000-8000-000000000002\",\"od_600\",null,\"run_relative\",null]",
             "unit": null,
             "variable_display_name": "OD 600",
             "variable_name": "od_600"
@@ -239,6 +241,7 @@
               }
             ],
             "run_id": "68600000-0000-4000-8000-000000000002",
+            "series_id": "[\"68600000-0000-4000-8000-000000000002\",\"temperature\",\"C\",\"run_relative\",null]",
             "unit": "C",
             "variable_display_name": "Temperature (°F)",
             "variable_name": "temperature"
@@ -695,6 +698,7 @@
               "good",
               "good"
             ],
+            "series_id": "[\"glucose\",\"g/L\",\"run_relative\"]",
             "times": [
               0.0,
               0.5,
@@ -731,6 +735,7 @@
               "good",
               "good"
             ],
+            "series_id": "[\"od_600\",null,\"run_relative\"]",
             "times": [
               0.0,
               0.5,
@@ -767,6 +772,7 @@
               "good",
               "good"
             ],
+            "series_id": "[\"temperature\",\"C\",\"run_relative\"]",
             "times": [
               0.0,
               0.5,
@@ -948,6 +954,7 @@
               }
             ],
             "run_id": "68600000-0000-4000-8000-000000000001",
+            "series_id": "[\"68600000-0000-4000-8000-000000000001\",\"glucose\",\"g/L\",\"run_relative\",null]",
             "unit": "g/L",
             "variable_display_name": "Glucose (g/L)",
             "variable_name": "glucose"
@@ -992,6 +999,7 @@
               }
             ],
             "run_id": "68600000-0000-4000-8000-000000000001",
+            "series_id": "[\"68600000-0000-4000-8000-000000000001\",\"od_600\",null,\"run_relative\",null]",
             "unit": null,
             "variable_display_name": "OD 600",
             "variable_name": "od_600"
@@ -1036,6 +1044,7 @@
               }
             ],
             "run_id": "68600000-0000-4000-8000-000000000001",
+            "series_id": "[\"68600000-0000-4000-8000-000000000001\",\"product\",\"kg\",\"run_relative\",null]",
             "unit": "kg",
             "variable_display_name": "Product (kg)",
             "variable_name": "product"
@@ -1080,6 +1089,7 @@
               }
             ],
             "run_id": "68600000-0000-4000-8000-000000000001",
+            "series_id": "[\"68600000-0000-4000-8000-000000000001\",\"temperature\",\"C\",\"run_relative\",null]",
             "unit": "C",
             "variable_display_name": "Temperature (°F)",
             "variable_name": "temperature"
@@ -1451,6 +1461,7 @@
               "good",
               "good"
             ],
+            "series_id": "[\"glucose\",\"g/L\",\"run_relative\"]",
             "times": [
               0.5,
               2.25
@@ -1479,6 +1490,7 @@
               "good",
               "good"
             ],
+            "series_id": "[\"od_600\",null,\"run_relative\"]",
             "times": [
               0.25,
               0.5,
@@ -1511,6 +1523,7 @@
               "good",
               "good"
             ],
+            "series_id": "[\"product\",\"kg\",\"run_relative\"]",
             "times": [
               0.0,
               3.0,
@@ -1543,6 +1556,7 @@
               "good",
               "good"
             ],
+            "series_id": "[\"temperature\",\"C\",\"run_relative\"]",
             "times": [
               0.25,
               0.5,

@@ -53,6 +53,7 @@ function runSummary(id: string, name: string) {
 
 function series(runId: string, overrides: Record<string, unknown> = {}) {
   return {
+    series_id: 'product_concentration',
     run_id: runId,
     variable_name: 'product_concentration',
     variable_display_name: 'Product Concentration (g/L)',
@@ -408,6 +409,6 @@ describe('CompareView', () => {
 
     const panel = await screen.findByTestId('metric-panel');
     await waitFor(() => expect(panel).toHaveTextContent('1 run'));
-    expect(panel).toHaveTextContent('1 run excluded: run_b reports mg/L');
+    expect(panel).toHaveTextContent('1 series excluded from this axis: run_b reports mg/L');
   });
 });

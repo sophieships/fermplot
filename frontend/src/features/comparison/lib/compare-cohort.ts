@@ -158,11 +158,13 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
   );
   const runOrder = new Map(runIds.map((runId, index) => [runId, index]));
 
-  return metricCodes.map((code) => {
+  return metricCodes.flatMap((code) => {
     const entries = (byMetric.get(code) ?? [])
       .filter((series) => runOrder.has(series.run_id))
       .sort((left, right) => (runOrder.get(left.run_id) ?? 0) - (runOrder.get(right.run_id) ?? 0));
-    const unit = panelUnit(entries.map((series) => series.unit ?? null));
+    const majorityUnit = panelUnit(entries.map((series) => series.unit ?? null));
+    const targetUnits = units === 'strict' ? [majorityUnit] : [majorityUnit, ...entries.map((entry) => entry.unit ?? null).filter((unit, index, all) => !sameUnit(unit, majorityUnit) && all.findIndex((other) => sameUnit(other, unit)) === index)];
+    return targetUnits.map((unit, unitIndex) => {
     const rawName = displayNames.get(code) ?? entries[0]?.variable_display_name ?? code;
 
     const series: CohortRunSeries[] = [];
@@ -172,11 +174,10 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
     for (const entry of entries) {
       const runName = runNames.get(entry.run_id) ?? entry.run_id;
       const matches = sameUnit(entry.unit ?? null, unit);
-      if (!matches && units === 'strict') {
+      if (!matches) {
         excluded.push({ runId: entry.run_id, runName, unit: entry.unit ?? null });
         continue;
       }
-      if (!matches) converted.push({ runId: entry.run_id, runName, unit: entry.unit ?? null });
       const slot = runSlots.get(entry.run_id) ?? 0;
       const samples = seriesSamples(entry, mode);
       const chartSeries = gapAwareSeries(
@@ -221,7 +222,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
     );
 
     return {
-      code,
+      code: unitIndex === 0 ? code : JSON.stringify([code, unit]),
       name: metricNameWithoutUnit(rawName, unit),
       unit,
       series,
@@ -231,6 +232,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
       yDomain: niceExtent(numericExtent(values)),
       offline: input.offlineCodes.has(code),
     };
+    });
   });
 }
 
@@ -267,13 +269,12 @@ export function cohortPanelFootnote(panel: CohortPanel): string {
 }
 
 export function cohortUnitNote(panel: CohortPanel, units: UnitReconciliation): string | null {
-  const affected = units === 'strict' ? panel.excluded : panel.converted;
+  const affected = panel.excluded;
   if (affected.length === 0) return null;
   const named = affected
     .map((entry) => `${entry.runName} reports ${formatUnitSymbol(entry.unit) ?? 'no unit'}`)
     .join(', ');
-  return units === 'strict'
-    ? `${affected.length} run${affected.length === 1 ? '' : 's'} excluded: ${named}`
-    : // Nothing is converted: the endpoint refuses (`unsafe_conversion`), so warn plots values as stored.
-      `plotted as stored, not converted: ${named}`;
+  return units === 'warn'
+    ? `${affected.length} series in separate unit panels: ${named}`
+    : `${affected.length} series excluded from this axis: ${named}`;
 }

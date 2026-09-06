@@ -60,6 +60,7 @@ const comparisonResponse = {
   ],
   series: [
     {
+      series_id: 'OD600',
       run_id: runAId,
       variable_name: 'OD600',
       variable_display_name: 'OD600',

@@ -20,6 +20,7 @@ const baseRunData = {
   unified_time: [0, 1, 2],
   variables: [
     {
+      series_id: 'OD600',
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
@@ -94,6 +95,7 @@ const baseComparisonResponse = {
   ],
   series: [
     {
+      series_id: 'OD600',
       run_id: runAId,
       variable_name: 'OD600',
       variable_display_name: 'OD600',
@@ -119,6 +121,7 @@ const baseComparisonResponse = {
       frame: 'run_relative',
     },
     {
+      series_id: 'OD600',
       run_id: runBId,
       variable_name: 'OD600',
       variable_display_name: 'OD600',
@@ -165,6 +168,7 @@ describe('RunDataResponseSchema', () => {
         variables: [
           baseRunData.variables[0],
           {
+            series_id: 'temperature',
             variable_name: 'temperature',
             variable_display_name: 'Temperature',
             unit: 'C',
@@ -185,6 +189,7 @@ describe('RunDataResponseSchema', () => {
         ...baseRunData,
         variables: [
           {
+            series_id: 'OD600',
             variable_name: 'OD600',
             variable_display_name: 'OD600',
             unit: 'AU',
@@ -215,6 +220,7 @@ describe('RunDataResponseSchema', () => {
         ...baseRunData,
         variables: [
           {
+            series_id: 'OD600',
             variable_name: 'OD600',
             variable_display_name: 'OD600',
             unit: 'AU',
@@ -235,6 +241,7 @@ describe('RunDataResponseSchema', () => {
         ...baseRunData,
         variables: [
           {
+            series_id: 'OD600',
             variable_name: 'OD600',
             variable_display_name: 'OD600',
             unit: 'AU',

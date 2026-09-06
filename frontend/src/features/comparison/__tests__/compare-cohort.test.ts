@@ -36,6 +36,7 @@ function series(
     { time_hours: 12, value: 5 },
   ];
   return {
+    series_id: overrides.variable ?? 'titer',
     run_id: runId,
     variable_name: overrides.variable ?? 'titer',
     variable_display_name: 'Titer (g/L)',
@@ -115,15 +116,16 @@ describe('cohortPanels — unit reconciliation', () => {
     expect(cohortUnitNote(panel, 'strict')).toContain('run_c reports cells/mL');
   });
 
-  it('plots it under warn, and says the value was not converted', () => {
-    const [panel] = panelsOf(
+  it('separates incompatible units into their own axes under warn', () => {
+    const [panel, other] = panelsOf(
       [series(RUN_A), series(RUN_B), series(RUN_C, { unit: 'cells/mL' })],
       'warn'
     );
 
-    expect(panel.series).toHaveLength(3);
-    expect(panel.excluded).toEqual([]);
-    expect(cohortUnitNote(panel, 'warn')).toMatch(/plotted as stored, not converted/);
+    expect(panel.series).toHaveLength(2);
+    expect(other.unit).toBe('cells/mL');
+    expect(other.series.map((entry) => entry.runId)).toEqual([RUN_C]);
+    expect(cohortUnitNote(panel, 'warn')).toMatch(/separate unit panels/);
   });
 
   it('says nothing when the cohort agrees', () => {

@@ -1,10 +1,13 @@
 """Pydantic schemas for run-centric API endpoints."""
 
+import json
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    BaseModel, Field, ValidationInfo, computed_field, field_validator, model_validator,
+)
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.timezone import validate_iana_timezone
@@ -357,6 +360,12 @@ class RunDataVariable(BaseModel):
     original_point_count: int
     downsampled: bool = False
 
+    @computed_field
+    @property
+    def series_id(self) -> str:
+        """Identify one metric and unit sequence within the response's run frame."""
+        return json.dumps([self.variable_name, self.unit, "run_relative"], separators=(",", ":"))
+
     @model_validator(mode="after")
     def _validate_series_lengths(self) -> "RunDataVariable":
         if len(self.times) != len(self.values):
@@ -395,13 +404,22 @@ class RunDataUnresolvedUnit(BaseModel):
     reason: Literal["unresolved", "incompatible"] = "unresolved"
 
 
+class RunDataMixedUnits(BaseModel):
+    """Stored unit populations kept in separate series for one metric."""
+
+    metric: str
+    units: list[str | None]
+
+
 class RunDataWarning(BaseModel):
     """Run-level quality warning about the curated rows behind the response."""
 
-    code: Literal["duplicate_timestamp", "unit_unresolved"]
+    code: Literal["duplicate_timestamp", "unit_unresolved", "unit_mismatch"]
     message: str
     count: int = Field(gt=0)
-    detail: list[RunDataDuplicateTime | RunDataUnresolvedUnit] = Field(default_factory=list)
+    detail: list[RunDataDuplicateTime | RunDataUnresolvedUnit | RunDataMixedUnits] = Field(
+        default_factory=list
+    )
 
 
 class RunDataResponse(BaseModel):
@@ -491,6 +509,15 @@ class RunComparisonSeries(BaseModel):
     downsampled: bool = False
     frame: RunComparisonSeriesFrame
     anchor_event_type: Optional[str] = None
+
+    @computed_field
+    @property
+    def series_id(self) -> str:
+        """Identify one run, metric, unit and coordinate-frame sequence."""
+        return json.dumps(
+            [self.run_id, self.variable_name, self.unit, self.frame, self.anchor_event_type],
+            separators=(",", ":"),
+        )
 
     @model_validator(mode="after")
     def _validate_frame(self) -> "RunComparisonSeries":

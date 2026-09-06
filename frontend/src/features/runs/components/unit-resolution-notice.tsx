@@ -62,11 +62,15 @@ function exclusionLabel(exclusion: AssayOverlayExclusion): string {
 /** What the plot is not showing for a unit reason; other omissions are not counted here. */
 export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutionNoticeProps) {
   const columns = unresolvedColumns(warnings);
-  if (columns.length === 0 && excludedAssays.length === 0) return null;
+  const mixed = warnings.filter((warning) => warning.code === 'unit_mismatch');
+  if (columns.length === 0 && excludedAssays.length === 0 && mixed.length === 0) return null;
 
   return (
     <Alert variant="warning" className="px-3 py-2" data-testid="unit-resolution-notice">
       <AlertDescription className="block">
+        {mixed.map((warning) => <span className="block" key={warning.code}>
+          Different stored units are plotted in separate series; values are not converted: {warning.detail.filter((entry) => 'units' in entry).map((entry) => `${entry.metric} (${entry.units.map((unit) => formatUnitSymbol(unit) ?? 'no unit').join(', ')})`).join('; ')}.
+        </span>)}
         {COLUMN_ORDER.map((reason) => {
           const group = columns.filter((column) => column.reason === reason);
           if (group.length === 0) return null;
