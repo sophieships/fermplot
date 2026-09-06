@@ -33,6 +33,7 @@ test = [
     "pytest-asyncio>=0.24",
     "pytest-xdist>=3.8,<4",
     "httpx2>=2.0.0,<3",
+    { include-group = "mcp" },
 ]
 docs = [
     "sphinx==8.2.3",
@@ -47,6 +48,9 @@ dev = [
 ]
 lint = [
     "ruff>=0.12",
+]
+mcp = [
+    "mcp==2.1.1",
 ]
 
 [tool.pytest.ini_options]
