@@ -202,6 +202,17 @@ whole-request refusal), `GET /api/experiments/{id}/response-jobs`, `GET /api/res
 and `POST /api/response-jobs/{id}/cancel` (`If-Match: "response_job:<id>:<control_revision>"`).
 New authoring and recompute require `FEATURE_RESPONSES_ENABLED`; cancellation does not.
 
+Screening imports (`docs/contracts/screening-import.md`): `POST
+/api/experiments/{id}/imports/preview` (technician, multipart `file` plus a `mapping` JSON
+form field, refused for a service identity) retains the file once, reports the first 100
+problems with their full total and the culture plate map, and writes no scientific row.
+`POST /api/imports/{batch_id}/commit` (technician, `Idempotency-Key`, body naming the
+mode, manifest digest and both expected experiment revisions) admits one all-or-nothing
+publication and returns a 202 reference-only receipt. `GET /api/imports/{batch_id}` reads
+durable batch state and its control ETag; `GET /api/imports/{batch_id}/result` returns the
+immutable result manifest a published batch produced. All four require
+`FEATURE_SCREENING_ENABLED`, which this build cannot enable.
+
 `POST /api/experiments/{id}/responses/preview` (scientist, `FEATURE_RESPONSES_ENABLED`)
 evaluates one unsaved `ScientificSpecV1` against one explicitly selected run and saves
 nothing. The body is `{run_id, spec}` within 64 KiB; there is no `Idempotency-Key` and no

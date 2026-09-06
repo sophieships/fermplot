@@ -25,6 +25,7 @@ Paths in the tables are relative to `backend/`.
 | `app/api/endpoints/settings.py` | Global system settings | Platform-admin gate |
 | `app/api/endpoints/docs.py` | Generated schema documentation artifacts | No workspace owner; platform-admin gate for build |
 | `app/api/endpoints/api_tokens.py` | Delegated credentials, their scope rows and fixed-run grants | Bind every credential to the active workspace and the calling human; a fixed-run grant carries the same workspace through composite foreign keys |
+| `app/api/endpoints/screening_imports.py` | Retained screening file, import batch and its normalized items | Resolve the request workspace once and stamp it on the uploaded file, the batch and every item |
 
 ## Service and Worker Writers
 
@@ -33,6 +34,9 @@ Paths in the tables are relative to `backend/`.
 | `app/services/ingestion_pipeline.py` | Jobs, mappings, raw/normalized/curated rows | Accept one immutable workspace ID; never infer from names |
 | `app/workers/ingestion.py` | Job claim/retry state and pipeline execution | Claim the source workspace snapshot and preserve it across retry |
 | `app/services/sample_writes.py` | Sample/assay persistence | Require a run-derived workspace |
+| `app/services/screening_imports.py` | Import batch, items and admission state | Take the workspace from the resolved request context; every target composite key repeats it |
+| `app/services/screening_publish.py` | Screening runs, bindings, sources, acquisitions, samples, assay results and the result manifest | Take the workspace from the batch and revalidate live membership before the publishing transaction commits |
+| `app/workers/screening.py` | Import claim, attempt and failure state | Claim the batch's workspace snapshot and never write science outside `screening_publish` |
 | `app/services/correction_service.py` | Measurements and curation actions | Require workspace-scoped selections and reversal lineage |
 | `app/services/curation/remap_handler.py` | Mapping updates and reprocessed measurements | Require the source workspace |
 | `app/services/analysis_results.py` | Analysis run and results | Require workspace context and validate selected inputs |

@@ -39,6 +39,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
   fixtures in `fixtures/artifact-payloads/`.
 - `boards.md` — the editable board graph, `current`/`pinned` item bindings and the
   narrative citation pins that only an explicit rebind moves.
+- `screening-import.md` — the two declared screening modes, the plate CSV, preview retention,
+  all-or-nothing commit and the fenced publication.
 - `ingestion-worker.md` — ingestion lease, retry, replay, asynchronous upload.
 - `workspace-ownership.md` — workspace ownership and authorisation boundary.
 - `workspace-writer-inventory.md` — per-writer workspace duties for every database writer.
