@@ -1183,6 +1183,7 @@ class AnalysisRun(Base):
     __table_args__ = (
         UniqueConstraint("input_manifest_id", name="uq_analysis_run_input_manifest"),
         UniqueConstraint("id", "input_manifest_id", name="uq_analysis_runs_id_manifest"),
+        UniqueConstraint("id", "run_id", "workspace_id", name="uq_analysis_runs_id_run_workspace"),
         ForeignKeyConstraint(
             ["input_manifest_id", "workspace_id"],
             ["scientific_input_manifests.id", "scientific_input_manifests.workspace_id"],
@@ -1995,11 +1996,15 @@ class ExperimentCompletionSnapshot(Base):
         context_snapshot: Complete bounded authored context and native unit definitions.
         response_manifest: Exact prepared result pins or explicit unavailable states.
         digest: SHA-256 of the retained conclusion, context and response manifest.
+        publishing_transaction_id: Server-owned transaction that admits its scalar pins.
         created_at: Database milestone creation time.
     """
 
     __tablename__ = "experiment_completion_snapshots"
     __table_args__ = (
+        UniqueConstraint(
+            "id", "experiment_id", "workspace_id", name="uq_completion_snapshot_parent"
+        ),
         UniqueConstraint(
             "experiment_id", "record_revision", name="uq_completion_snapshots_revision"
         ),
@@ -2067,12 +2072,74 @@ class ExperimentCompletionSnapshot(Base):
     actor_name = Column(String(255), nullable=False)
     actor_principal_id = Column(UUID(as_uuid=True), nullable=False)
     reason = Column(Text, nullable=True)
+    publishing_transaction_id = Column(BigInteger, nullable=True)
     context_snapshot = Column(JSONB, nullable=False)
     response_manifest = Column(JSONB, nullable=False)
     digest = Column(String(64), nullable=False)
     created_at = Column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
+
+
+class ExperimentCompletionScalarPin(Base):
+    """Immutable retained scalar lineage selected by an authored completion milestone.
+
+    Attributes:
+        snapshot_id: Completion milestone containing the exact response cell.
+        workspace_id: Required owner shared by the milestone and scientific evidence.
+        experiment_id: Study owning the milestone and response version.
+        response_id: Stable response identity frozen in the milestone.
+        run_id: Home or explicitly referenced run frozen in the milestone.
+        spec_version_id: Immutable response specification consumed by the execution.
+        analysis_run_id: Immutable scientific execution selected at completion.
+        analysis_result_id: Exact scalar result of the selected execution.
+        input_manifest_id: Immutable retained input graph belonging to the execution.
+    """
+
+    __tablename__ = "experiment_completion_scalar_pins"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["snapshot_id", "experiment_id", "workspace_id"],
+            ["experiment_completion_snapshots.id", "experiment_completion_snapshots.experiment_id",
+             "experiment_completion_snapshots.workspace_id"],
+            name="completion_scalar_pin_snapshot_fkey", ondelete="CASCADE",
+            deferrable=True, initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["spec_version_id", "response_id", "experiment_id", "workspace_id"],
+            ["experiment_response_spec_versions.id",
+             "experiment_response_spec_versions.response_id",
+             "experiment_response_spec_versions.experiment_id",
+             "experiment_response_spec_versions.workspace_id"],
+            name="completion_scalar_pin_spec_fkey", ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["analysis_run_id", "run_id", "workspace_id"],
+            ["analysis_runs.id", "analysis_runs.run_id", "analysis_runs.workspace_id"],
+            name="completion_scalar_pin_execution_fkey", ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["analysis_result_id", "analysis_run_id"],
+            ["analysis_results.id", "analysis_results.analysis_run_id"],
+            name="completion_scalar_pin_result_fkey", ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["analysis_run_id", "input_manifest_id"],
+            ["analysis_runs.id", "analysis_runs.input_manifest_id"],
+            name="completion_scalar_pin_manifest_fkey", ondelete="RESTRICT",
+        ),
+    )
+    snapshot_id = Column(UUID(as_uuid=True), primary_key=True)
+    run_id = Column(UUID(as_uuid=True), primary_key=True)
+    response_id = Column(UUID(as_uuid=True), primary_key=True)
+    workspace_id = Column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    experiment_id = Column(UUID(as_uuid=True), nullable=False)
+    spec_version_id = Column(UUID(as_uuid=True), nullable=False)
+    analysis_run_id = Column(UUID(as_uuid=True), nullable=False)
+    analysis_result_id = Column(UUID(as_uuid=True), nullable=False)
+    input_manifest_id = Column(UUID(as_uuid=True), nullable=False)
 
 
 class ExperimentChange(Base):

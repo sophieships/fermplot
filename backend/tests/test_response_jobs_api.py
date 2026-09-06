@@ -1280,3 +1280,69 @@ def test_summary_reports_uncomputed_denominators_and_requires_explicit_visible_f
         "factor_id": str(uuid4()), "condition_kind": "recorded",
     })
     assert hidden.status_code == 404 and hidden.json()["detail"] == {"code": "not_found"}
+
+
+def test_prepared_completion_freezes_all_columns_and_home_reference_coverage(responses, monkeypatch):
+    from app.models.domain import ExperimentCompletionSnapshot, ExperimentCompletionScalarPin
+    from app.services import completion_responses
+    from tests.test_study_planning_commands import _transition
+
+    client, engine, _, catalogue = responses
+    experiment_id, run_ids, reference_id = _experiment_with_runs(client, engine, runs=3)
+    assert _transition(client, experiment_id, {"action": "start"}).status_code == 200
+    body = {"action": "complete", "conclusion": "Reviewed all executions."}
+    empty = _transition(client, experiment_id, body)
+    assert empty.status_code == 409 and empty.json()["detail"]["reasons"] == ["no_response_definitions"]
+    defined = _put_responses(client, experiment_id, {"responses": [
+        {"label": f"Response {index}", "position": index + 1, "is_primary": index == 0,
+         "spec": _spec(catalogue)} for index in range(5)
+    ]})
+    assert defined.status_code == 200, defined.text
+    added = client.post(f"/api/experiments/{experiment_id}/reference-runs",
+                        json={"run_id": str(reference_id), "label": "Prior batch", "position": 1},
+                        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)})
+    assert added.status_code == 200, added.text
+    with Session(engine) as db:
+        db.get(Run, run_ids[-1]).status = "archived"
+        db.commit()
+    incomplete = _transition(client, experiment_id, body)
+    assert incomplete.status_code == 409 and incomplete.json()["detail"]["reasons"] == ["uncomputed_response"]
+    for request in ({**body, "acknowledge_incomplete": True}, {**body, "reason": "Pending"}):
+        assert _transition(client, experiment_id, request).status_code == 409
+    original = completion_responses.prepare_study
+    locked = []
+
+    def check_concurrent_locks(db, *args, **kwargs):
+        with engine.connect() as other:
+            for statement, values in (
+                ("SELECT id FROM experiments WHERE id=:id FOR UPDATE NOWAIT", {"id": experiment_id}),
+                ("SELECT id FROM runs WHERE id=:id FOR UPDATE NOWAIT", {"id": reference_id}),
+                ("SELECT id FROM experiment_response_definitions WHERE experiment_id=:id FOR UPDATE NOWAIT", {"id": experiment_id}),
+                ("SELECT id FROM active_pilot_catalogue_plan WHERE id=1 FOR UPDATE NOWAIT", {}),
+            ):
+                with pytest.raises(DBAPIError) as caught:
+                    other.execute(text(statement), values)
+                assert caught.value.orig.sqlstate == "55P03"
+                other.rollback()
+                locked.append(statement)
+        return original(db, *args, **kwargs)
+
+    monkeypatch.setattr(completion_responses, "prepare_study", check_concurrent_locks)
+    completed = _transition(client, experiment_id, {**body, "acknowledge_incomplete": True,
+                                                   "reason": "Documented missing preparation."})
+    assert completed.status_code == 200, completed.text
+    assert len(locked) == 4
+    listed = client.get(f"/api/experiments/{experiment_id}/completion-snapshots").json()
+    assert listed["total"] == 1 and "response_manifest" not in listed["snapshots"][0]
+    snapshot_id = listed["snapshots"][0]["id"]
+    detail = client.get(f"/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}").json()
+    manifest = detail["response_manifest"]
+    assert manifest["incomplete_reasons"] == ["uncomputed_response"]
+    assert len(manifest["matrix"]["responses"]) == 5
+    assert len(manifest["matrix"]["rows"]) == 4
+    assert {row["id"] for row in manifest["matrix"]["rows"]} == set(map(str, [*run_ids, reference_id]))
+    assert detail["scalar_pins"]["total"] == 0
+    with Session(engine) as db:
+        assert db.query(ExperimentCompletionSnapshot).count() == 1
+        assert db.query(ExperimentCompletionScalarPin).count() == 0
+        assert db.query(ResponseJob).count() == 0

@@ -359,3 +359,23 @@ includes context identities, run/replicate declarations, retained execution iden
 block/role statistics, optional dense objective ranks and inclusive range counts.
 This viewer read is private/no-store, takes one bounded scientific snapshot and does
 not read observations, publish evidence or queue computation.
+
+### Prepared completion evidence
+
+`POST /api/experiments/{experiment_id}/transitions` with `action=complete` retains the
+whole supported home/current-reference cohort and all active responses, independently
+of a displayed matrix page or the default four columns. It requires an active study,
+a nonblank conclusion and a nonarchived home execution. Any incomplete selected cell,
+no definitions, or unexecuted planned units requires `acknowledge_incomplete=true` and
+`reason`; complete current values do not. No scientific evaluation or implicit job
+submission occurs.
+
+`GET /api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}` returns the
+retained context and a closed versioned `response_manifest`: version 1 remains
+`responses_unavailable` with an empty response list; version 2 is `prepared`, containing
+`matrix`, `acknowledge_incomplete` and `incomplete_reasons`. Codes are
+`no_response_definitions`, `unexecuted_units`, `uncomputed_response`,
+`unavailable_response`, `stale_response` and `non_value_response`.
+Its `scalar_pins` page includes the exact response, run, spec-version, execution, result
+and input-manifest IDs, with `pin_limit` default 50/maximum 200 and `pin_offset` default
+zero. Lists remain metadata-only; all reads remain viewer-scoped and private/no-store.

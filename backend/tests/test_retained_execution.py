@@ -792,6 +792,71 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     after_role = read(summary=True).responses[0]
     assert after_role.eligible_count == 0 and after_role.exclusions == {"blank": 1}
     assert read().rows[0].cells[0] == cell
+    from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
+    from sqlalchemy.exc import IntegrityError
+    from tests.test_study_planning_commands import _transition
+
+    app.dependency_overrides[require_auth] = lambda: fixture.actor
+    try:
+        with TestClient(app) as client:
+            body = {"action": "complete", "conclusion": "All retained values are current."}
+            etag = _etag(client, experiment_id)
+            event.listen(fixture.engine, "before_cursor_execute", reject_observations)
+            try:
+                completed = _transition(client, experiment_id, body, key="scalar-complete", etag=etag)
+            finally:
+                event.remove(fixture.engine, "before_cursor_execute", reject_observations)
+            assert completed.status_code == 200, completed.text
+            replay = _transition(client, experiment_id, body, key="scalar-complete", etag=etag)
+            assert replay.json() == completed.json() and replay.headers["Command-Replayed"] == "true"
+            snapshot_id = client.get(f"/api/experiments/{experiment_id}/completion-snapshots").json()["snapshots"][0]["id"]
+            snapshot_path = f"/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}"
+            frozen = client.get(snapshot_path).json()
+            assert frozen["response_manifest"]["schema_version"] == 2
+            assert frozen["response_manifest"]["incomplete_reasons"] == []
+            assert frozen["response_manifest"]["matrix"]["rows"][0]["cells"][0]["analysis_run_id"] == str(published.execution_id)
+            assert frozen["scalar_pins"]["total"] == 1
+            assert frozen["scalar_pins"]["pins"][0]["input_manifest_id"] == str(published.manifest_id)
+            page = client.get(snapshot_path, params={"pin_offset": 1, "pin_limit": 1}).json()
+            assert page["scalar_pins"] == {"pins": [], "total": 1, "limit": 1, "offset": 1}
+            with Session(fixture.engine) as db:
+                pin = db.query(ExperimentCompletionScalarPin).one()
+                pin_values = {column.name: getattr(pin, column.name)
+                              for column in ExperimentCompletionScalarPin.__table__.columns}
+                for statement in (
+                    "UPDATE experiment_completion_scalar_pins SET analysis_run_id=:id",
+                    "DELETE FROM experiment_completion_scalar_pins",
+                ):
+                    with pytest.raises(IntegrityError):
+                        db.execute(text(statement), {"id": uuid4()})
+                        db.commit()
+                    db.rollback()
+                with pytest.raises(IntegrityError, match="publication transaction"):
+                    db.add(ExperimentCompletionScalarPin(**pin_values))
+                    db.commit()
+                db.rollback()
+                saved = db.get(ExperimentCompletionSnapshot, UUID(snapshot_id))
+                snapshot_values = {column.name: getattr(saved, column.name)
+                                   for column in ExperimentCompletionSnapshot.__table__.columns}
+                for field in ("workspace_id", "response_id", "spec_version_id", "analysis_run_id",
+                              "analysis_result_id", "input_manifest_id"):
+                    new_snapshot = {**snapshot_values, "id": uuid4(),
+                                    "record_revision": saved.record_revision + 100}
+                    new_snapshot["response_manifest"] = json.loads(json.dumps(saved.response_manifest))
+                    new_snapshot["response_manifest"]["matrix"]["record_revision"] = str(new_snapshot["record_revision"])
+                    db.add(ExperimentCompletionSnapshot(**new_snapshot))
+                    db.flush()
+                    with pytest.raises(IntegrityError):
+                        db.add(ExperimentCompletionScalarPin(**{**pin_values,
+                            "snapshot_id": new_snapshot["id"], field: uuid4()}))
+                        db.commit()
+                    db.rollback()
+                assert db.query(ExperimentCompletionSnapshot).count() == 1
+                assert db.query(ExperimentCompletionScalarPin).count() == 1
+            reopened = _transition(client, experiment_id, {"action": "reopen", "reason": "Continue"})
+            assert reopened.status_code == 200, reopened.text
+    finally:
+        app.dependency_overrides.clear()
     with Session(fixture.engine) as db:
         for index in range(100):
             db.add(Measurement(
@@ -810,3 +875,15 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     assert "catalogue_changed" in stale.freshness_reasons
     assert stale.scalar == cell.scalar and stale.analysis_run_id == cell.analysis_run_id
     assert stale.evidence.output_unit.symbol == frozen_symbol
+    app.dependency_overrides[require_auth] = lambda: fixture.actor
+    try:
+        with TestClient(app) as client:
+            assert client.get(snapshot_path).json() == frozen
+            refused = _transition(client, experiment_id, body)
+            assert refused.status_code == 409 and refused.json()["detail"]["reasons"] == ["stale_response"]
+            acknowledged = _transition(client, experiment_id, {**body, "acknowledge_incomplete": True,
+                                                              "reason": "Retain prior measurement generation."})
+            assert acknowledged.status_code == 200, acknowledged.text
+            assert client.get(snapshot_path).json() == frozen
+    finally:
+        app.dependency_overrides.clear()

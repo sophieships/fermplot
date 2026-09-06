@@ -242,7 +242,7 @@ def test_backend_signal_delivery_is_not_mistaken_for_absence(terminate, server_r
 
 
 def _prepared_fixture():
-    from app.models.domain import ExperimentResponseResult
+    from app.models.domain import ExperimentResponseResult, ResponseObjective
     from app.schemas.prepared_study import PreparedResponse, PreparedSpec
     from app.schemas.scientific_specs import ScientificSpecV1
     from app.services.prepared_study import RetainedProjection
@@ -551,6 +551,7 @@ def test_summary_exclusion_accounting_is_disjoint_and_keeps_empty_blocks_visible
 
 
 def test_summary_target_ties_exact_range_boundaries_and_descriptive_have_explicit_meaning():
+    from app.models.domain import ResponseObjective
     from app.schemas.study_summary import SummaryOptions
     from app.services.study_summary import summarize_study
 
@@ -616,3 +617,36 @@ def test_summary_refuses_incomplete_pages_and_keeps_large_finite_statistics_fini
     with pytest.raises(HTTPException) as caught:
         summarize_study(prepared.model_copy(update={"rows": prepared.rows[:1]}), SummaryOptions())
     assert caught.value.detail == {"code": "prepared_cohort_incomplete"}
+
+
+def test_completion_freezes_closed_full_matrix_and_requires_each_incomplete_selected_state():
+    from pydantic import TypeAdapter, ValidationError
+    from app.schemas.experiment_lifecycle import CompletionPreparedManifest, CompletionResponseManifest
+    from app.services.completion_responses import completion_incomplete_reasons, completion_scalar_pins
+
+    study, row, _, rows = _summary_fixture()
+    matrix = study()
+    matrix = matrix.model_copy(update={"totals": matrix.totals.model_copy(update={"unexecuted_units": 0})})
+    assert completion_incomplete_reasons(matrix) == []
+    manifest = CompletionPreparedManifest(matrix=matrix, acknowledge_incomplete=False,
+                                          incomplete_reasons=[])
+    assert TypeAdapter(CompletionResponseManifest).validate_json(manifest.model_dump_json()) == manifest
+    pins = completion_scalar_pins(manifest, uuid4(), matrix.experiment_id, uuid4())
+    assert len(pins) == len(rows)
+    assert {(pin.run_id, pin.analysis_run_id) for pin in pins} == {
+        (run.id, run.cells[0].analysis_run_id) for run in rows
+    }
+    for freshness, reason in (("stale", "stale_response"), ("uncomputed", "uncomputed_response"),
+                              ("unavailable", "unavailable_response")):
+        reference = row(1.0, membership="reference", reference_label="Comparator", archived=True)
+        reference = reference.model_copy(update={"cells": [reference.cells[0].model_copy(update={
+            "freshness": freshness,
+        })]})
+        assert completion_incomplete_reasons(matrix.model_copy(update={"rows": [reference]})) == [reason]
+    missing = matrix.model_copy(update={"responses": [], "rows": [], "totals":
+        matrix.totals.model_copy(update={"unexecuted_units": 1})})
+    assert completion_incomplete_reasons(missing) == ["no_response_definitions", "unexecuted_units"]
+    legacy = {"schema_version": 1, "availability": "responses_unavailable", "responses": []}
+    assert TypeAdapter(CompletionResponseManifest).validate_python(legacy).model_dump() == legacy
+    with pytest.raises(ValidationError):
+        TypeAdapter(CompletionResponseManifest).validate_python({**legacy, "unrecognized": True})

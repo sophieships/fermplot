@@ -20,7 +20,7 @@ from app.models.domain import (
     Run,
     Unit,
 )
-from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
+from app.services.scientific_catalog import read_catalog_epoch
 
 CONTEXT_BYTES = 8 * 1024 * 1024
 MANIFEST_BYTES = 16 * 1024 * 1024
@@ -66,8 +66,8 @@ def capture_experiment_context(db: Session, experiment: Experiment) -> dict:
     """Freeze context and native unit definitions under the caller's experiment lock.
 
     Runs are locked in UUID order before reading their status and revision. Every SQL
-    page participates in the caller's transaction budget. The catalogue's shared epoch
-    fence is acquired last and retained through completion publication.
+    page participates in the caller's transaction budget. The caller must fence the
+    captured catalogue epoch after acquiring every remaining publication lock.
     """
     epoch = read_catalog_epoch(db)
     scope = {"experiment_id": experiment.id, "workspace_id": experiment.workspace_id}
@@ -173,5 +173,4 @@ def capture_experiment_context(db: Session, experiment: Experiment) -> dict:
     context.pop("catalogue_units_page", None)
     context["catalogue_units"] = sorted(units, key=lambda row: row["id"])
     encoded_context(context)
-    fence_catalog_epoch(db, epoch)
     return context

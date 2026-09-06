@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ExperimentCompletionSnapshot
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.completion_responses import completion_scalar_pins, freeze_completion_responses
 from app.services.experiment_context import (
     MANIFEST_BYTES,
     capture_experiment_context,
@@ -46,14 +47,6 @@ def transition_experiment(
     now = datetime.now(timezone.utc)
     change_id = uuid4()
     if action == "complete":
-        if body.get("acknowledge_incomplete") is not True or not body.get("reason"):
-            raise HTTPException(
-                409,
-                detail={
-                    "code": "completion_acknowledgment_required",
-                    "reason": "responses_unavailable",
-                },
-            )
         experiment.status = "completed"
         before["completed_at"] = (
             experiment.completed_at.isoformat() if experiment.completed_at else None
@@ -99,8 +92,10 @@ def transition_experiment(
     experiment.record_revision += 1
     after["status"] = experiment.status
     if action == "complete":
+        db.flush()
         frozen_context = capture_experiment_context(db, experiment)
-        manifest = {"schema_version": 1, "availability": "responses_unavailable", "responses": []}
+        prepared_manifest = freeze_completion_responses(db, experiment, frozen_context, body)
+        manifest = prepared_manifest.model_dump(mode="json")
         encoded_context(manifest, maximum=MANIFEST_BYTES)
         snapshot_id = uuid4()
         digest = hashlib.sha256(
@@ -132,6 +127,10 @@ def transition_experiment(
                 digest=digest,
             )
         )
+        db.flush()
+        db.add_all(completion_scalar_pins(
+            prepared_manifest, snapshot_id, experiment.id, context.workspace_id
+        ))
         after.update(completion_snapshot_id=str(snapshot_id), completion_digest=digest)
     record_experiment_change(
         db, context, experiment, before, after, change_id=change_id, reason=body.get("reason")

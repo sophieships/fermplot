@@ -229,3 +229,30 @@ They group exact authored values by consumed immutable factor version inside eac
 Absent recorded values count as missing and never fall back to planned conditions.
 The endpoint retains scope/context/catalogue/plan and execution identities, uses the
 same 5 MiB payload ceiling, and keeps all response operations default-off for release.
+
+## Prepared completion amendment (2026-09-05)
+
+The existing `complete` transition freezes every actual home run and current authored
+reference, and every active response (up to twelve), through `prepare_study`. Its version
+2 response manifest retains the complete detached matrix, response labels/objectives,
+active and consumed specifications, exact outcomes, freshness reasons and evidence
+identities. Archived and reference context remains explicit; summary eligibility does
+not alter completion coverage. Any uncomputed, unavailable, stale or non-value cell,
+zero response definitions, or unexecuted planned units requires explicit acknowledgment
+and an authored reason. Current complete values need no acknowledgment. Responses-disabled
+completion preserves the original version 1 unavailable manifest and acknowledgment rule.
+
+Completion locks the Experiment, Runs in UUID order, active response definitions in UUID
+order, and current scalar pointers in run/response UUID order, then the active plan and
+finally the catalogue epoch. Context and prepared evidence must consume the same epoch.
+It never evaluates science, scans observations or writes jobs or scalar executions.
+Snapshot, scalar pins, change, audit and receipt commit or roll back together.
+
+`experiment_completion_scalar_pins` retains immutable snapshot/run/response/specification/
+execution/result/input-manifest correspondence through composite foreign keys and a
+complete deferred manifest check. The server-owned snapshot publication transaction
+admits pins only while that snapshot is being published. Mutable result-pointer IDs are
+never historical identities. Existing version 1 rows remain readable without rewriting.
+Snapshots retain the 8 MiB context and 16 MiB response-manifest limits; the complete
+prepared matrix also obeys its 5 MiB ceiling. Snapshot lists hydrate metadata only;
+details expose the typed manifest and a bounded scalar-pin page.

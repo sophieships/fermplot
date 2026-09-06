@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool
 
 from app.schemas.experiments import Revision, _trim
+from app.schemas.prepared_study import PreparedStudy
 
 Reason = Annotated[str, Field(min_length=1, max_length=2000), BeforeValidator(_trim)]
 Conclusion = Annotated[str, Field(min_length=1, max_length=20000), BeforeValidator(_trim)]
@@ -20,7 +21,7 @@ class StartExperiment(BaseModel):
 
 
 class CompleteExperiment(BaseModel):
-    """Record a conclusion and explicit acknowledgment of unavailable response results."""
+    """Record a conclusion, acknowledging any incomplete prepared response evidence."""
 
     model_config = ConfigDict(extra="forbid")
     action: Literal["complete"]
@@ -82,11 +83,67 @@ class CompletionSnapshotRead(BaseModel):
     created_at: datetime
 
 
+class CompletionUnavailableManifest(BaseModel):
+    """The original unavailable response manifest retained by R1 milestones."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    schema_version: Literal[1] = 1
+    availability: Literal["responses_unavailable"] = "responses_unavailable"
+    responses: list[None] = Field(default_factory=list, max_length=0)
+
+
+CompletionIncompleteReason = Literal[
+    "no_response_definitions", "unexecuted_units", "uncomputed_response",
+    "unavailable_response", "stale_response", "non_value_response",
+]
+
+
+class CompletionPreparedManifest(BaseModel):
+    """Complete frozen study context and exact retained outcomes at completion."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    schema_version: Literal[2] = 2
+    availability: Literal["prepared"] = "prepared"
+    acknowledge_incomplete: bool
+    incomplete_reasons: list[CompletionIncompleteReason]
+    matrix: PreparedStudy
+
+
+CompletionResponseManifest = Annotated[
+    CompletionUnavailableManifest | CompletionPreparedManifest,
+    Field(discriminator="schema_version"),
+]
+
+
+class CompletionScalarPinRead(BaseModel):
+    """Immutable scalar lineage belonging to this completion and response/run pair."""
+
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+    snapshot_id: UUID
+    response_id: UUID
+    run_id: UUID
+    spec_version_id: UUID
+    analysis_run_id: UUID
+    analysis_result_id: UUID
+    input_manifest_id: UUID
+
+
+class CompletionScalarPinPage(BaseModel):
+    """Bounded evidence discovery in stable run and response identity order."""
+
+    model_config = ConfigDict(extra="forbid")
+    pins: list[CompletionScalarPinRead]
+    total: int
+    limit: int
+    offset: int
+
+
 class CompletionSnapshotDetail(CompletionSnapshotRead):
     """The exact retained scientific context and explicit response availability manifest."""
 
     context: dict[str, Any]
-    response_manifest: dict[str, Any]
+    response_manifest: CompletionResponseManifest
+    scalar_pins: CompletionScalarPinPage
 
 
 class CompletionSnapshotList(BaseModel):

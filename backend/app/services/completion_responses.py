@@ -1,0 +1,133 @@
+"""Freeze complete prepared response evidence under ordered publication locks."""
+
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.capabilities import configured_capabilities
+from app.models.domain import (
+    Experiment,
+    ExperimentCompletionScalarPin,
+    ExperimentResponseDefinition,
+    ExperimentResponseResult,
+)
+from app.schemas.experiment_lifecycle import (
+    CompletionPreparedManifest,
+    CompletionUnavailableManifest,
+)
+from app.schemas.prepared_study import PreparedSelection, PreparedStudy
+from app.services.pilot_catalogue_plans import active_plan
+from app.services.prepared_study import current_value, prepare_study
+from app.services.scientific_catalog import CatalogueEpochChanged, fence_catalog_epoch
+
+
+def completion_incomplete_reasons(matrix: PreparedStudy) -> list[str]:
+    """Classify incomplete frozen evidence independently of live summary eligibility."""
+    reasons = set()
+    if not matrix.responses:
+        reasons.add("no_response_definitions")
+    if matrix.totals.unexecuted_units:
+        reasons.add("unexecuted_units")
+    for run in matrix.rows:
+        for cell in run.cells:
+            if cell.freshness == "uncomputed":
+                reasons.add("uncomputed_response")
+            elif cell.freshness == "unavailable":
+                reasons.add("unavailable_response")
+            elif cell.freshness == "stale":
+                reasons.add("stale_response")
+            elif current_value(cell) is None:
+                reasons.add("non_value_response")
+    return sorted(reasons)
+
+
+def freeze_completion_responses(
+    db: Session, experiment: Experiment, frozen_context: dict, body: dict
+) -> CompletionPreparedManifest | CompletionUnavailableManifest:
+    """Capture every active response and retained cell before the final catalogue fence."""
+    epoch = int(frozen_context["catalogue_epoch"])
+    if not configured_capabilities()["responses"]:
+        _require_acknowledgment(body, ["responses_unavailable"])
+        fence_catalog_epoch(db, epoch)
+        return CompletionUnavailableManifest()
+    definitions = db.scalars(
+        select(ExperimentResponseDefinition)
+        .where(
+            ExperimentResponseDefinition.workspace_id == experiment.workspace_id,
+            ExperimentResponseDefinition.experiment_id == experiment.id,
+            ExperimentResponseDefinition.retired_at.is_(None),
+        )
+        .order_by(ExperimentResponseDefinition.id)
+        .with_for_update(read=True)
+    ).all()
+    if len(definitions) > 12:
+        raise HTTPException(409, detail={"code": "prepared_responses_over_capacity"})
+    response_ids = [row.id for row in sorted(definitions, key=lambda row: (row.position, row.id))]
+    run_ids = [UUID(run["id"]) for run in frozen_context["runs"]]
+    db.scalars(
+        select(ExperimentResponseResult)
+        .where(
+            ExperimentResponseResult.workspace_id == experiment.workspace_id,
+            ExperimentResponseResult.experiment_id == experiment.id,
+            ExperimentResponseResult.response_id.in_(response_ids),
+            ExperimentResponseResult.run_id.in_(run_ids),
+        )
+        .order_by(ExperimentResponseResult.run_id, ExperimentResponseResult.response_id)
+        .with_for_update()
+    ).all()
+    plan = active_plan(db, lock=True)
+    matrix = prepare_study(
+        db, experiment.workspace_id, experiment.id,
+        PreparedSelection(
+            response_ids=response_ids or None,
+            reference_run_ids=[UUID(row["run_id"]) for row in frozen_context["references"]],
+        ),
+    )
+    plan_id = plan.registration.id if plan is not None else None
+    plan_digest = plan.registration.plan_digest if plan is not None else None
+    if matrix.catalogue_epoch != str(epoch):
+        raise CatalogueEpochChanged("Scientific catalogue changed; retry the command.")
+    if matrix.active_plan_id != plan_id or matrix.active_plan_digest != plan_digest:
+        raise HTTPException(409, detail={"code": "completion_plan_changed"})
+    reasons = completion_incomplete_reasons(matrix)
+    _require_acknowledgment(body, reasons)
+    manifest = CompletionPreparedManifest(
+        matrix=matrix,
+        acknowledge_incomplete=body["acknowledge_incomplete"],
+        incomplete_reasons=reasons,
+    )
+    fence_catalog_epoch(db, epoch)
+    return manifest
+
+
+def _require_acknowledgment(body: dict, reasons: list[str]) -> None:
+    if reasons and (body.get("acknowledge_incomplete") is not True or not body.get("reason")):
+        raise HTTPException(
+            409,
+            detail={"code": "completion_acknowledgment_required", "reasons": reasons,
+                    "reason": reasons[0]},
+        )
+
+
+def completion_scalar_pins(
+    manifest: CompletionPreparedManifest | CompletionUnavailableManifest,
+    snapshot_id: UUID,
+    experiment_id: UUID,
+    workspace_id: UUID,
+) -> list[ExperimentCompletionScalarPin]:
+    """Retain every selected execution identity without depending on a mutable pointer."""
+    if isinstance(manifest, CompletionUnavailableManifest):
+        return []
+    return [
+        ExperimentCompletionScalarPin(
+            snapshot_id=snapshot_id, experiment_id=experiment_id, workspace_id=workspace_id,
+            run_id=run.id, response_id=cell.response_id, spec_version_id=cell.spec_version_id,
+            analysis_run_id=cell.analysis_run_id, analysis_result_id=cell.analysis_result_id,
+            input_manifest_id=cell.input_manifest_id,
+        )
+        for run in manifest.matrix.rows
+        for cell in run.cells
+        if cell.analysis_run_id is not None
+    ]

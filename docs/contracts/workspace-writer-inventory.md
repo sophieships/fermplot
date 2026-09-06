@@ -469,3 +469,15 @@ write receipts/audits, or activate the responses capability.
 workspace-scoped study/factor/cohort in one read-only scientific snapshot and derives
 bounded descriptive summaries from retained scalar projections. It creates no jobs,
 receipts, scalar results or retained files.
+
+## Completion scalar lineage amendment (2026-09-05)
+
+`services.completion_responses` extends the existing scientist complete transition with
+same-workspace immutable `ExperimentCompletionScalarPin` children. The locked parent
+Experiment owns every response/specification; the execution/run/workspace, result and
+manifest relationships are database-enforced. Pins are accepted only in the server-owned
+snapshot publication transaction and must exactly match every retained scalar cell in
+the frozen response manifest. No mutable current-pointer identity is pinned. Snapshot,
+pins, lifecycle change, audit and command receipt share the existing atomic transaction.
+The snapshot detail reader filters both snapshot and pin rows by workspace and experiment;
+its `pin_limit` (50, maximum 200) and `pin_offset` page only relational evidence discovery.

@@ -1,9 +1,11 @@
 """Scoped lifecycle commands and immutable completion milestone discovery."""
 
+import json
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session, load_only
+from pydantic import TypeAdapter
 
 from app.api.endpoints.experiment_design import DesignRoute, _read_headers
 from app.api.endpoints.experiments import _command_response
@@ -18,9 +20,12 @@ from app.core.authorization import (
 from app.core.commands import require_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
-from app.models.domain import ExperimentCompletionSnapshot
+from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
 from app.schemas.auth import Principal
 from app.schemas.experiment_lifecycle import (
+    CompletionResponseManifest,
+    CompletionScalarPinPage,
+    CompletionScalarPinRead,
     CompletionSnapshotDetail,
     CompletionSnapshotList,
     CompletionSnapshotRead,
@@ -167,6 +172,8 @@ def get_completion_snapshot(
     response: Response,
     experiment_id: UUID,
     snapshot_id: UUID,
+    pin_limit: int = Query(50, ge=1, le=200),
+    pin_offset: int = Query(0, ge=0),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
 ):
@@ -183,8 +190,21 @@ def get_completion_snapshot(
     )
     if row is None:
         raise workspace_not_found("Completion snapshot not found")
+    pins = db.query(ExperimentCompletionScalarPin).filter_by(
+        snapshot_id=snapshot_id, experiment_id=experiment_id, workspace_id=workspace_id
+    )
+    pin_total = pins.count()
+    pin_rows = pins.order_by(
+        ExperimentCompletionScalarPin.run_id, ExperimentCompletionScalarPin.response_id
+    ).offset(pin_offset).limit(pin_limit).all()
     return CompletionSnapshotDetail(
         **_snapshot_read(row).model_dump(),
         context=row.context_snapshot,
-        response_manifest=row.response_manifest,
+        response_manifest=TypeAdapter(CompletionResponseManifest).validate_json(
+            json.dumps(row.response_manifest)
+        ),
+        scalar_pins=CompletionScalarPinPage(
+            pins=[CompletionScalarPinRead.model_validate(pin) for pin in pin_rows],
+            total=pin_total, limit=pin_limit, offset=pin_offset,
+        ),
     )

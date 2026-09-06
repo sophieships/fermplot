@@ -1208,7 +1208,7 @@ def test_lifecycle_completion_freezes_pinned_definitions_and_reopen_retains_evid
 
 def test_lifecycle_requires_measurement_acknowledgment_and_rolls_back_fence_failure(planning, monkeypatch):
     from app.services.scientific_catalog import CatalogueEpochChanged
-    from app.services import experiment_context
+    from app.services import completion_responses
 
     client, engine, _ = planning
     experiment_id = _create(client).json()["result"]["id"]
@@ -1225,7 +1225,7 @@ def test_lifecycle_requires_measurement_acknowledgment_and_rolls_back_fence_fail
     def changed(db, epoch):
         raise CatalogueEpochChanged()
 
-    monkeypatch.setattr(experiment_context, "fence_catalog_epoch", changed)
+    monkeypatch.setattr(completion_responses, "fence_catalog_epoch", changed)
     conflict = _transition(client, experiment_id, body)
     assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "scientific_catalogue_changed"
     assert _counts(engine) == before
@@ -2241,3 +2241,43 @@ def test_destination_upload_source_lock_precedes_run(planning, monkeypatch, tmp_
             assert future.result(timeout=10) is not None
         finally:
             event.remove(engine, "before_cursor_execute", detect_source_lock)
+
+
+def test_completion_pin_upgrade_preserves_populated_unavailable_snapshot(planning, guarded_database):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    client, engine, _ = planning
+    experiment_id = _create(client).json()["result"]["id"]
+    run_id = _execution_rows(engine)[0]
+    assert _binding_command(client, experiment_id, {"bindings": [{"run_id": run_id,
+        "unit": {"sample_role": "control"}}]}).status_code == 200
+    completed = _transition(client, experiment_id, {"action": "complete", "conclusion": "Retained R1",
+        "acknowledge_incomplete": True, "reason": "Responses unavailable"})
+    assert completed.status_code == 200, completed.text
+    with engine.connect() as connection:
+        before = connection.execute(text("""
+            SELECT id, workspace_id, experiment_id, record_revision, context_revision,
+                   context_snapshot, response_manifest, digest
+            FROM experiment_completion_snapshots
+        """)).one()
+
+    def alembic(*arguments):
+        result = subprocess.run([sys.executable, "-m", "alembic", *arguments],
+            cwd=Path(__file__).resolve().parents[1], env=guarded_database.child_environment(),
+            capture_output=True, text=True, check=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    alembic("downgrade", "storage_ops_20260905_01")
+    alembic("upgrade", "head")
+    alembic("check")
+    with engine.connect() as connection:
+        after = connection.execute(text("""
+            SELECT id, workspace_id, experiment_id, record_revision, context_revision,
+                   context_snapshot, response_manifest, digest
+            FROM experiment_completion_snapshots
+        """)).one()
+        assert after == before
+        assert connection.execute(text("SELECT publishing_transaction_id FROM experiment_completion_snapshots")).scalar_one() is None
+        assert connection.execute(text("SELECT count(*) FROM experiment_completion_scalar_pins")).scalar_one() == 0
