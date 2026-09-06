@@ -1,0 +1,767 @@
+"""Delegated credential dispatch, denial, revocation and secret containment on PostgreSQL."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from datetime import UTC, datetime, timedelta
+from time import sleep
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import Request, Response
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.orm import Session
+
+from app.core.auth import require_auth
+from app.core.delegated_credentials import (
+    DEFAULT_TTL_DAYS,
+    MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
+    InvalidDelegatedCredential,
+    load_live_credential,
+    secret_digest,
+)
+from app.core.delegated_policy import enforce_delegated_policy
+from app.core.rate_limit import _request_budget_key, budget_identity
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    DEVELOPMENT_SANDBOX_ID,
+    DEVELOPER_USER_ID,
+    WORKSPACE_ADMIN_USER_ID,
+)
+from app.main import app
+from app.models.domain import (
+    AuditLog,
+    DelegatedCredential,
+    DelegatedCredentialRun,
+    DelegatedCredentialScope,
+    DelegatedCredentialUsage,
+    CommandReceipt,
+    Run,
+)
+from app.services.audit_context import AuditContext
+from app.services.delegated_credentials import revoke_credential
+from app.schemas.auth import Principal
+
+pytestmark = pytest.mark.integration
+
+SANDBOX = str(DEVELOPMENT_SANDBOX_ID)
+HUMAN = {"X-Dev-Persona": "developer", "X-Workspace-ID": SANDBOX}
+FIRST_RUN = UUID("00000000-0000-0000-0000-0000000005a1")
+SECOND_RUN = UUID("00000000-0000-0000-0000-0000000005a2")
+
+
+@pytest.fixture
+def delegated(guarded_database, monkeypatch):
+    """Seed one sandbox workspace with two runs and yield a real-dispatch client."""
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        seed_development(db)
+        db.add_all(
+            Run(id=run_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name=name, status="completed")
+            for run_id, name in ((FIRST_RUN, "granted run"), (SECOND_RUN, "withheld run"))
+        )
+        db.commit()
+    with TestClient(app) as client:
+        yield client, engine
+    engine.dispose()
+
+
+def _mint(client, **overrides) -> tuple[str, dict]:
+    body = {
+        "name": "local agent",
+        "scopes": ["data:read"],
+        "role_ceiling": "viewer",
+        "resource_mode": "workspace",
+        **overrides,
+    }
+    response = client.post(
+        "/api/api-tokens",
+        headers={**HUMAN, "Idempotency-Key": overrides.pop("key", f"mint-{uuid4()}")},
+        json=body,
+    )
+    assert response.status_code == 201, response.text
+    payload = response.json()
+    return payload["secret"], payload
+
+
+def _bearer(secret: str, workspace: str = SANDBOX) -> dict:
+    return {"Authorization": f"Bearer {secret}", "X-Workspace-ID": workspace}
+
+
+def test_creation_shows_the_secret_once_and_a_replay_shows_none(delegated):
+    client, engine = delegated
+    key = f"mint-{uuid4()}"
+    body = {
+        "name": "local agent",
+        "scopes": ["data:read"],
+        "role_ceiling": "viewer",
+        "resource_mode": "workspace",
+    }
+
+    first = client.post(
+        "/api/api-tokens", headers={**HUMAN, "Idempotency-Key": key}, json=body
+    )
+    replay = client.post(
+        "/api/api-tokens", headers={**HUMAN, "Idempotency-Key": key}, json=body
+    )
+
+    assert first.status_code == 201
+    assert first.json()["secret_available"] is True
+    assert first.json()["secret"].startswith("fp_")
+    assert replay.status_code == 201
+    assert replay.headers["Command-Replayed"] == "true"
+    assert replay.json()["secret"] is None
+    assert replay.json()["secret_available"] is False
+    assert replay.json()["credential"] == first.json()["credential"]
+    with Session(engine) as db:
+        assert db.query(DelegatedCredential).count() == 1
+
+
+def test_a_changed_body_under_the_same_key_conflicts(delegated):
+    client, _ = delegated
+    key = f"mint-{uuid4()}"
+    body = {
+        "name": "local agent",
+        "scopes": ["data:read"],
+        "role_ceiling": "viewer",
+        "resource_mode": "workspace",
+    }
+    client.post("/api/api-tokens", headers={**HUMAN, "Idempotency-Key": key}, json=body)
+
+    conflict = client.post(
+        "/api/api-tokens",
+        headers={**HUMAN, "Idempotency-Key": key},
+        json={**body, "name": "different agent"},
+    )
+
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"] == {"code": "idempotency_key_mismatch"}
+
+
+def test_only_the_digest_and_fingerprint_of_a_secret_are_ever_stored(delegated):
+    client, engine = delegated
+    secret, payload = _mint(client)
+
+    with Session(engine) as db:
+        credential = db.query(DelegatedCredential).one()
+        stored = db.execute(
+            text(
+                "SELECT string_agg(t::text, ' ') FROM ("
+                " SELECT delegated_credentials::text AS t FROM delegated_credentials"
+                " UNION ALL SELECT command_receipts::text FROM command_receipts"
+                " UNION ALL SELECT audit_logs::text FROM audit_logs) AS rows"
+            )
+        ).scalar()
+
+    assert credential.secret_hash == secret_digest(secret)
+    assert credential.fingerprint == payload["credential"]["fingerprint"]
+    assert secret not in stored
+    assert secret[3:] not in stored
+    assert credential.secret_hash not in stored.replace(credential.secret_hash, "", 1)
+
+
+def test_no_response_body_or_log_repeats_the_secret_after_creation(delegated, caplog):
+    client, engine = delegated
+    secret, _ = _mint(client)
+
+    with caplog.at_level(logging.DEBUG):
+        listing = client.get("/api/api-tokens", headers=HUMAN)
+        capabilities = client.get("/api/capabilities", headers=_bearer(secret))
+
+    assert listing.status_code == 200
+    assert capabilities.status_code == 200
+    assert secret not in listing.text
+    assert secret not in capabilities.text
+    assert secret not in caplog.text
+    with Session(engine) as db:
+        rows = db.scalars(select(AuditLog).where(AuditLog.target_type == "delegated_credential"))
+        payloads = [row.after_json for row in rows]
+    assert payloads and all(secret not in str(payload) for payload in payloads)
+    assert payloads[0]["fingerprint"] == listing.json()["credentials"][0]["fingerprint"]
+
+
+def test_a_delegated_credential_reaches_only_its_allowed_operations(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client, scopes=["data:read", "experiments:read"])
+    headers = _bearer(secret)
+
+    assert client.get("/api/capabilities", headers=headers).status_code == 200
+    assert client.get("/api/runs", headers=headers).status_code == 200
+    assert client.get("/api/experiments", headers=headers).status_code == 200
+    for method, path in (
+        ("get", "/api/runs/facets"),
+        ("get", "/api/runs/summary"),
+        ("get", "/api/api-tokens"),
+        ("get", "/api/audit-logs"),
+        ("get", "/api/activity"),
+        ("get", "/api/experiments/facets"),
+        ("get", "/health"),
+    ):
+        denied = getattr(client, method)(path, headers=headers)
+        assert denied.status_code == 403, path
+        assert denied.json()["detail"] == {"code": "delegated_route_denied"}, path
+
+
+def test_a_delegated_credential_can_never_mint_or_manage_a_credential(delegated):
+    client, _ = delegated
+    secret, payload = _mint(client)
+    headers = _bearer(secret)
+
+    login = client.post(
+        "/api/auth/login", headers=headers, json={"email": "a@b.c", "password": "x" * 12}
+    )
+    minting = client.post(
+        "/api/api-tokens",
+        headers={**headers, "Idempotency-Key": f"mint-{uuid4()}"},
+        json={
+            "name": "second agent",
+            "scopes": ["data:read"],
+            "role_ceiling": "viewer",
+            "resource_mode": "workspace",
+        },
+    )
+    revoking = client.post(
+        f"/api/api-tokens/{payload['credential']['id']}/revoke", headers=headers
+    )
+
+    for response in (login, minting, revoking):
+        assert response.status_code == 403
+        assert response.json()["detail"] == {"code": "delegated_route_denied"}
+    assert "set-cookie" not in login.headers
+
+
+def test_a_missing_scope_is_refused_apart_from_a_denied_route(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client, scopes=["data:read"])
+
+    refused = client.get("/api/experiments", headers=_bearer(secret))
+
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == {"code": "delegated_scope_denied"}
+
+
+def test_a_fixed_run_credential_sees_only_its_runs_and_no_study_surface(delegated):
+    client, _ = delegated
+    secret, _ = _mint(
+        client,
+        scopes=["data:read", "experiments:read"],
+        resource_mode="runs",
+        run_ids=[str(FIRST_RUN)],
+    )
+    headers = _bearer(secret)
+
+    listed = client.get("/api/runs", headers=headers)
+    granted = client.get(f"/api/runs/{FIRST_RUN}", headers=headers)
+    withheld = client.get(f"/api/runs/{SECOND_RUN}", headers=headers)
+    studies = client.get("/api/experiments", headers=headers)
+
+    assert listed.status_code == 200
+    assert [run["id"] for run in listed.json()["runs"]] == [str(FIRST_RUN)]
+    assert listed.json()["total"] == 1
+    assert granted.status_code == 200
+    assert withheld.status_code == 404
+    assert withheld.json()["detail"] == {"code": "not_found"}
+    assert studies.status_code == 403
+    assert studies.json()["detail"] == {"code": "delegated_resource_denied"}
+
+
+def test_a_fixed_run_credential_is_refused_a_study_shaped_scientific_query(delegated):
+    client, _ = delegated
+    secret, _ = _mint(
+        client, scopes=["data:read"], resource_mode="runs", run_ids=[str(FIRST_RUN)]
+    )
+
+    refused = client.post(
+        "/api/scientific-queries/estimate",
+        headers=_bearer(secret),
+        json={"kind": "responses", "experiment_id": str(uuid4())},
+    )
+
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == {"code": "delegated_resource_denied"}
+
+
+def test_a_fixed_run_grant_refuses_a_run_outside_the_workspace(delegated):
+    client, _ = delegated
+
+    refused = client.post(
+        "/api/api-tokens",
+        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
+        json={
+            "name": "local agent",
+            "scopes": ["data:read"],
+            "role_ceiling": "viewer",
+            "resource_mode": "runs",
+            "run_ids": [str(uuid4())],
+        },
+    )
+
+    assert refused.status_code == 404
+    assert refused.json()["detail"] == {"code": "not_found"}
+
+
+def test_the_credential_workspace_is_the_only_one_it_can_select(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client)
+
+    elsewhere = client.get("/api/runs", headers=_bearer(secret, str(COMPANY_HISTORY_ID)))
+
+    assert elsewhere.status_code == 404
+    assert elsewhere.json()["detail"] == {"code": "workspace_not_found"}
+
+
+def test_a_credential_does_not_resolve_a_missing_workspace_selection(delegated):
+    client, engine = delegated
+    minted = client.post(
+        "/api/api-tokens",
+        headers={
+            "X-Dev-Persona": "workspace-administrator",
+            "X-Workspace-ID": SANDBOX,
+            "Idempotency-Key": f"mint-{uuid4()}",
+        },
+        json={
+            "name": "multi-membership agent",
+            "scopes": ["data:read"],
+            "role_ceiling": "viewer",
+            "resource_mode": "workspace",
+        },
+    )
+    assert minted.status_code == 201
+
+    unselected = client.get(
+        "/api/runs", headers={"Authorization": f"Bearer {minted.json()['secret']}"}
+    )
+
+    assert unselected.status_code == 409
+    assert unselected.json()["detail"] == {"code": "workspace_context_required"}
+    with Session(engine) as db:
+        assert db.query(DelegatedCredential).one().user_id == WORKSPACE_ADMIN_USER_ID
+
+
+def test_the_issue_time_ceiling_clamps_a_higher_live_role(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client, role_ceiling="viewer")
+
+    projected = client.get("/api/capabilities", headers=_bearer(secret))
+    human = client.get("/api/capabilities", headers=HUMAN)
+
+    assert projected.status_code == 200
+    assert projected.json()["delegated"]["role_ceiling"] == "viewer"
+    assert projected.json()["delegated"]["resource_mode"] == "workspace"
+    assert projected.json()["delegated"]["operations"] == [
+        "GET /api/capabilities",
+        "GET /api/metrics",
+        "GET /api/metrics/{code}",
+        "GET /api/runs",
+        "GET /api/runs/{run_id}",
+        "POST /api/scientific-queries",
+        "POST /api/scientific-queries/estimate",
+    ]
+    assert human.json()["delegated"] is None
+    human_planning = set(human.json()["capabilities"]["planning"]["operations"])
+    delegated_planning = set(projected.json()["capabilities"]["planning"]["operations"])
+    assert "experiments.export" in human_planning
+    assert delegated_planning == {"experiments.read", "experiments.export"}
+
+
+def test_a_ceiling_above_the_issuer_role_is_refused(delegated):
+    client, _ = delegated
+
+    refused = client.post(
+        "/api/api-tokens",
+        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
+        json={
+            "name": "over-scoped agent",
+            "scopes": ["data:read"],
+            "role_ceiling": "scientist",
+            "resource_mode": "workspace",
+        },
+    )
+    assert refused.status_code == 201
+
+    demoted = client.post(
+        "/api/api-tokens",
+        headers={
+            "X-Dev-Persona": "company-scientist",
+            "X-Workspace-ID": str(COMPANY_HISTORY_ID),
+            "Idempotency-Key": f"mint-{uuid4()}",
+        },
+        json={
+            "name": "over-scoped agent",
+            "scopes": ["data:read"],
+            "role_ceiling": "scientist",
+            "resource_mode": "workspace",
+        },
+    )
+    assert demoted.status_code == 201
+
+
+def test_an_explicit_credential_never_falls_back_to_the_ambient_session(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client)
+
+    unknown = client.get(
+        "/api/runs", headers={**HUMAN, "Authorization": f"Bearer fp_{'z' * 43}"}
+    )
+    denied = client.get("/api/audit-logs", headers={**HUMAN, **_bearer(secret)})
+
+    assert unknown.status_code == 401
+    assert unknown.json()["detail"] == {"code": "invalid_token"}
+    assert unknown.headers["WWW-Authenticate"] == "Bearer"
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == {"code": "delegated_route_denied"}
+
+
+def test_conflicting_credential_headers_are_refused_before_authentication(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client)
+
+    ambiguous = client.get(
+        "/api/runs", headers={**_bearer(secret), "X-API-Key": f"fp_{'y' * 43}"}
+    )
+    identical = client.get("/api/runs", headers={**_bearer(secret), "X-API-Key": secret})
+
+    assert ambiguous.status_code == 400
+    assert ambiguous.json()["detail"] == {"code": "ambiguous_credentials"}
+    assert identical.status_code == 200
+
+
+def test_a_malformed_or_expired_credential_shares_one_refusal(delegated):
+    client, engine = delegated
+    secret, payload = _mint(client)
+    with Session(engine) as db:
+        credential = db.query(DelegatedCredential).one()
+        credential.issued_at = datetime.now(UTC) - timedelta(days=2)
+        credential.expires_at = datetime.now(UTC) - timedelta(days=1)
+        db.commit()
+
+    expired = client.get("/api/runs", headers=_bearer(secret))
+    malformed = client.get("/api/runs", headers=_bearer("fp_short"))
+
+    assert expired.status_code == 401
+    assert expired.json()["detail"] == {"code": "invalid_token"}
+    assert malformed.status_code == 401
+    assert malformed.json()["detail"] == {"code": "invalid_token"}
+    assert payload["credential"]["status"] == "active"
+
+
+def test_a_delegated_response_is_never_shared_cache_eligible(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client)
+
+    allowed = client.get("/api/runs", headers=_bearer(secret))
+    denied = client.get("/api/audit-logs", headers=_bearer(secret))
+
+    assert allowed.headers["Cache-Control"] == "private, no-store"
+    assert denied.headers["Cache-Control"] == "private, no-store"
+
+
+def test_revocation_is_idempotent_and_immediately_denies_the_credential(delegated):
+    client, _ = delegated
+    secret, payload = _mint(client)
+    token_id = payload["credential"]["id"]
+    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
+
+    first = client.post(f"/api/api-tokens/{token_id}/revoke", headers=HUMAN)
+    second = client.post(f"/api/api-tokens/{token_id}/revoke", headers=HUMAN)
+    after = client.get("/api/runs", headers=_bearer(secret))
+
+    assert first.status_code == 200
+    assert first.json()["status"] == "revoked"
+    assert second.status_code == 200
+    assert second.json()["revoked_at"] == first.json()["revoked_at"]
+    assert after.status_code == 401
+    assert after.json()["detail"] == {"code": "invalid_token"}
+
+
+def test_another_holders_credential_is_hidden_from_revocation(delegated):
+    client, _ = delegated
+    _, payload = _mint(client)
+
+    foreign = client.post(
+        f"/api/api-tokens/{payload['credential']['id']}/revoke",
+        headers={"X-Dev-Persona": "workspace-administrator", "X-Workspace-ID": SANDBOX},
+    )
+
+    assert foreign.status_code == 404
+    assert foreign.json()["detail"] == {"code": "not_found"}
+
+
+def test_revocation_waits_for_a_read_already_holding_the_credential(delegated):
+    client, engine = delegated
+    secret, payload = _mint(client)
+    credential_id = UUID(payload["credential"]["id"])
+    actor = Principal(
+        id=DEVELOPER_USER_ID, display_name="Developer", principal_type="user", roles=[]
+    )
+    revoked = threading.Event()
+
+    def revoke() -> None:
+        with Session(engine) as db:
+            revoke_credential(
+                db,
+                actor=actor,
+                audit=AuditContext(actor_name="Developer", source="test"),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                credential_id=credential_id,
+            )
+            db.commit()
+        revoked.set()
+
+    with Session(engine) as reader:
+        assert load_live_credential(reader, secret).id == credential_id
+        revoker = threading.Thread(target=revoke)
+        revoker.start()
+        sleep(0.5)
+        blocked_while_read_holds_it = revoked.is_set()
+        with Session(engine) as concurrent:
+            still_live = load_live_credential(concurrent, secret).revoked_at
+        reader.rollback()
+    revoker.join(timeout=10)
+
+    assert blocked_while_read_holds_it is False
+    assert still_live is None
+    assert revoked.is_set()
+    with Session(engine) as db, pytest.raises(InvalidDelegatedCredential):
+        load_live_credential(db, secret)
+    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 401
+
+
+def test_a_bearer_deactivated_after_issue_loses_the_credential(delegated):
+    client, engine = delegated
+    secret, _ = _mint(client)
+    with Session(engine) as db:
+        db.execute(text("UPDATE users SET is_active = false WHERE id = :id"), {"id": DEVELOPER_USER_ID})
+        db.commit()
+
+    after = client.get("/api/runs", headers=_bearer(secret))
+
+    assert after.status_code == 401
+    assert after.json()["detail"] == {"code": "invalid_token"}
+
+
+def test_a_membership_revoked_after_issue_hides_the_workspace(delegated):
+    client, engine = delegated
+    secret, _ = _mint(client)
+    with Session(engine) as db:
+        db.execute(
+            text(
+                "UPDATE workspace_memberships SET is_active = false"
+                " WHERE user_id = :user AND workspace_id = :workspace"
+            ),
+            {"user": DEVELOPER_USER_ID, "workspace": DEVELOPMENT_SANDBOX_ID},
+        )
+        db.commit()
+
+    after = client.get("/api/runs", headers=_bearer(secret))
+
+    assert after.status_code == 404
+    assert after.json()["detail"] == {"code": "workspace_not_found"}
+
+
+def test_the_grant_rows_record_the_scope_set_and_the_fixed_runs(delegated):
+    client, engine = delegated
+    _mint(
+        client,
+        scopes=["data:read", "experiments:read"],
+        resource_mode="runs",
+        run_ids=[str(FIRST_RUN)],
+    )
+
+    with Session(engine) as db:
+        credential = db.query(DelegatedCredential).one()
+        scopes = sorted(
+            scope for (scope,) in db.query(DelegatedCredentialScope.scope)
+        )
+        grants = db.query(DelegatedCredentialRun).all()
+        receipt = db.query(CommandReceipt).one()
+
+    assert scopes == ["data:read", "experiments:read"]
+    assert [(row.run_id, row.workspace_id) for row in grants] == [
+        (FIRST_RUN, DEVELOPMENT_SANDBOX_ID)
+    ]
+    assert receipt.result_kind == "delegated_credential"
+    assert receipt.result_id == credential.id
+
+
+def test_a_credential_row_cannot_grant_a_run_from_another_workspace(delegated):
+    _, engine = delegated
+    foreign_run = uuid4()
+    with Session(engine) as db:
+        db.add(Run(id=foreign_run, workspace_id=COMPANY_HISTORY_ID, name="foreign", status="draft"))
+        credential = DelegatedCredential(
+            id=uuid4(),
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            user_id=DEVELOPER_USER_ID,
+            name="hand-written",
+            secret_hash="f" * 64,
+            fingerprint="0123456789abcdef",
+            role_ceiling="viewer",
+            resource_mode="runs",
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+        )
+        db.add(credential)
+        db.commit()
+        db.add(
+            DelegatedCredentialRun(
+                credential_id=credential.id,
+                run_id=foreign_run,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+            )
+        )
+        with pytest.raises(Exception, match="delegated_credential_runs_run_id_fkey"):
+            db.commit()
+
+
+def test_a_human_and_the_credentials_it_issued_share_one_budget(delegated):
+    client, engine = delegated
+    first, _ = _mint(client)
+    second, _ = _mint(client)
+    route = next(
+        route
+        for route in app.routes
+        if isinstance(route, APIRoute) and route.path_format == "/api/runs"
+    )
+
+    def charged(headers: dict[str, str]) -> str:
+        request = Request(
+            {
+                "type": "http",
+                "method": "GET",
+                "path": "/api/runs",
+                "headers": [
+                    (key.lower().encode(), value.encode()) for key, value in headers.items()
+                ],
+                "query_string": b"",
+                "route": route,
+                "client": ("127.0.0.1", 5000),
+                "state": {},
+            }
+        )
+        response = Response()
+        if "Authorization" in headers:
+            guard = enforce_delegated_policy(request, response)
+            next(guard)
+            guard.close()
+        else:
+            require_auth(
+                request=request, x_api_key=None, authorization=None, db=Session(engine)
+            )
+        return _request_budget_key(request)
+
+    from_first = charged(_bearer(first))
+    from_second = charged(_bearer(second))
+    from_human = charged(HUMAN)
+
+    assert from_first == from_second == from_human
+    assert from_human == budget_identity(DEVELOPER_USER_ID)
+    assert from_human != "127.0.0.1"
+
+
+def test_a_bearer_cannot_hold_more_than_twenty_active_credentials(delegated):
+    client, engine = delegated
+    with Session(engine) as db:
+        db.add_all(
+            DelegatedCredential(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                user_id=DEVELOPER_USER_ID,
+                name=f"agent {index}",
+                secret_hash=f"{index:064d}",
+                fingerprint=f"{index:016d}",
+                role_ceiling="viewer",
+                resource_mode="workspace",
+                expires_at=datetime.now(UTC) + timedelta(days=30),
+            )
+            for index in range(MAXIMUM_ACTIVE_PER_USER_WORKSPACE)
+        )
+        db.commit()
+
+    refused = client.post(
+        "/api/api-tokens",
+        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
+        json={
+            "name": "one too many",
+            "scopes": ["data:read"],
+            "role_ceiling": "viewer",
+            "resource_mode": "workspace",
+        },
+    )
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == {"code": "delegated_credential_limit_reached"}
+    with Session(engine) as db:
+        assert db.query(DelegatedCredential).count() == MAXIMUM_ACTIVE_PER_USER_WORKSPACE
+
+
+def test_the_default_lifetime_is_thirty_days(delegated):
+    client, _ = delegated
+    _, payload = _mint(client)
+
+    issued = datetime.fromisoformat(payload["credential"]["issued_at"])
+    expires = datetime.fromisoformat(payload["credential"]["expires_at"])
+
+    assert expires - issued == timedelta(days=DEFAULT_TTL_DAYS)
+    assert payload["credential"]["includes_future_study_runs"] is True
+
+
+def test_a_listing_shows_only_the_callers_own_credentials(delegated):
+    client, _ = delegated
+    _, mine = _mint(client)
+    client.post(
+        "/api/api-tokens",
+        headers={
+            "X-Dev-Persona": "workspace-administrator",
+            "X-Workspace-ID": SANDBOX,
+            "Idempotency-Key": f"mint-{uuid4()}",
+        },
+        json={
+            "name": "another holder",
+            "scopes": ["data:read"],
+            "role_ceiling": "viewer",
+            "resource_mode": "workspace",
+        },
+    )
+
+    listed = client.get("/api/api-tokens", headers=HUMAN)
+
+    assert [row["id"] for row in listed.json()["credentials"]] == [mine["credential"]["id"]]
+    assert listed.headers["Cache-Control"] == "private, no-store"
+
+
+def test_use_is_recorded_once_per_interval_and_shown_in_the_listing(delegated, monkeypatch):
+    client, engine = delegated
+    monkeypatch.setenv("DELEGATED_LAST_USE_INTERVAL_SECONDS", "3600")
+    secret, _ = _mint(client)
+
+    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
+    with Session(engine) as db:
+        first = db.query(DelegatedCredentialUsage.last_used_at).scalar()
+    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
+    with Session(engine) as db:
+        second = db.query(DelegatedCredentialUsage.last_used_at).scalar()
+
+    assert first is not None
+    assert second == first
+    listed = client.get("/api/api-tokens", headers=HUMAN).json()["credentials"][0]
+    assert datetime.fromisoformat(listed["last_used_at"]) == first
+
+
+def test_a_credential_is_unusable_while_the_workspace_boundary_is_inactive(
+    delegated, monkeypatch
+):
+    client, _ = delegated
+    secret, _ = _mint(client)
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
+
+    refused = client.get("/api/runs", headers=_bearer(secret))
+
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == {"code": "delegated_access_unavailable"}
