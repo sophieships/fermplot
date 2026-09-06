@@ -37,6 +37,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 - `deploy-production.md` — `beta.fermplot.com`: topology, host prep, image publishing,
   first and routine deploys, TLS, rollback, backups, cost checklist, corpus load.
 - `audit-partitions.md` — audit-log partition maintenance.
+- `ingestion-worker-liveness.md` — read-only worker diagnostics, bounded cancellation design,
+  and the reproducible audit-contention experiment.
 
 ## `performance/`
 
@@ -46,6 +48,7 @@ Measurement evidence. Do not restructure the data.
 - `database-baseline.md` — read-only database cost baseline and plan workflow.
 - `same-dataset-baseline.md` — 12-run storage, API, ingestion, plan and connection numbers.
 - `bounded-run-data.md` — bounded run-data and comparison timings, retained-row plans.
+- `audit-contention.md` — measured concurrent ingestion and global audit append waits.
 
 ## `design/`
 
