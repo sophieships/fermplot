@@ -7,13 +7,24 @@ orchestrator owns the Linux run.
 """
 
 import os
+from threading import Thread
+from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.models.domain import ArtifactMaterialization, ArtifactMaterializationAttempt
-from app.workers.artifact_control import PUBLISHED, claim_next_request
+from app.models.domain import (
+    ArtifactMaterialization,
+    ArtifactMaterializationAttempt,
+    ArtifactMaterializationRequest,
+)
+from app.workers.artifact_control import (
+    BACKEND_APPLICATION_PREFIX,
+    PUBLISHED,
+    claim_next_request,
+)
 from app.workers.artifact_supervisor import ArtifactSupervisor
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
 from app.workers.response_control import control_engine
@@ -74,3 +85,56 @@ def test_a_child_that_never_receives_go_publishes_nothing(study, supervisor, mon
     with Session(study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
         assert db.query(ArtifactMaterializationAttempt).one().released_at is not None
+
+
+def _registered_backends(db: Session, application_name: str) -> list[tuple[int, object]]:
+    db.execute(text("SELECT pg_stat_clear_snapshot()"))
+    return [
+        (row[0], row[1])
+        for row in db.execute(
+            text(
+                "SELECT pid, backend_start FROM pg_stat_activity"
+                " WHERE application_name = :name"
+            ),
+            {"name": application_name},
+        ).all()
+    ]
+
+
+def test_the_child_registers_its_science_backend_and_leaves_none_behind(study, supervisor):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    head = _detail(study, artifact_id)["head_materialization"]["id"]
+    _async_refresh(study, artifact_id)
+    with Session(study.engine) as db:
+        claim = claim_next_request(
+            db, host=HOST, supervisor_pid=os.getpid(), supervisor_start_ticks=1
+        )
+    application_name = f"{BACKEND_APPLICATION_PREFIX}:{claim.attempt_id}"
+
+    observed: list[tuple[int, object]] = []
+    with Session(study.engine) as blocker:
+        # The preparation reads measurements, so it registers its backend and then waits
+        # here, which is what makes the registration observable rather than momentary.
+        blocker.execute(text("LOCK TABLE measurements IN ACCESS EXCLUSIVE MODE"))
+        attempt = Thread(target=supervisor.run_attempt, args=(claim,))
+        attempt.start()
+        deadline = monotonic() + 30
+        while monotonic() < deadline and not observed:
+            observed.extend(_registered_backends(blocker, application_name))
+            sleep(0.005)
+        attempt.join(60)
+        assert not attempt.is_alive()
+        assert observed, "the child never registered its science backend"
+        with Session(study.engine) as db:
+            recorded = db.query(ArtifactMaterializationAttempt).one()
+            assert recorded.terminal_reason != PUBLISHED
+            assert recorded.backend_pid is None and recorded.backend_start is None
+            assert recorded.backend_application_name is None
+            assert recorded.released_at is not None
+        assert _registered_backends(blocker, application_name) == []
+        blocker.rollback()
+
+    assert _detail(study, artifact_id)["head_materialization"]["id"] == head
+    with Session(study.engine) as db:
+        assert db.query(ArtifactMaterialization).count() == 1
+        assert db.query(ArtifactMaterializationRequest).one().materialization_id is None
