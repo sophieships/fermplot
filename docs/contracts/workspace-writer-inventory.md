@@ -520,7 +520,8 @@ and its digests, plan, deadline and creation time never change; claim, child and
 cancellation identities are write-once; a finished preview cannot gain a payload or a new
 backend; and a released preview may only have its ephemeral payload cleared.
 
-`POST /api/experiments/{experiment_id}/responses/preview` is classified in the route
-permission inventory. It is not in the read-scope inventory, which covers `GET`
-operations plus the two named read-only `POST` paths; its hidden behavior is the same
-generic 404 as the surrounding study reads.
+`POST /api/experiments/{experiment_id}/responses/preview` is classified in both the route
+permission and the read-scope inventories. It is a `POST` because the selection is a
+body, not because it writes: it is a workspace read guarded by its parent study, its
+hidden behaviour is the same generic 404 as the surrounding study reads, and its scientist
+floor is recorded as such rather than relaxed to viewer.

@@ -81,5 +81,6 @@
   "GET /api/experiments/{experiment_id}/summary": {"scope": "workspace", "owner": "Experiment.workspace_id -> ExperimentResponseResult.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
   "GET /api/experiments/{experiment_id}/responses": {"scope": "workspace", "owner": "ExperimentResponseDefinition.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
   "GET /api/experiments/{experiment_id}/response-jobs": {"scope": "workspace", "owner": "ResponseJob.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
+  "POST /api/experiments/{experiment_id}/responses/preview": {"scope": "workspace", "owner": "Experiment.workspace_id -> Run/Acquisition/ProcessPhase/RunEvent -> Measurement/AssayResult.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_scientist", "hidden_behavior": {"status": 404, "code": "not_found"}},
   "GET /api/response-jobs/{job_id}": {"scope": "workspace", "owner": "ResponseJob.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}}
 }
