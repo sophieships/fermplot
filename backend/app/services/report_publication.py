@@ -3,8 +3,8 @@
 Nothing is prepared or refreshed on the way to an edition. The command pins exact
 materializations the publisher reviewed, requires every pinned definition to be the
 artifact's current one and every input vector to be fresh and mutually coherent under
-share locks taken in canonical identity order, fences the catalogue epoch, and then
-inserts the edition, its ordered item pins, its citation pins and the strict audit row
+share locks taken in canonical identity order, ending with the catalogue epoch, and
+then inserts the edition, its ordered item pins, its citation pins and the strict audit row
 in one transaction. A refusal publishes nothing.
 """
 
@@ -84,11 +84,7 @@ from app.services.artifacts import (
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
-from app.services.scientific_catalog import (
-    CatalogueEpochChanged,
-    fence_catalog_epoch,
-    scientific_catalog_fingerprint,
-)
+from app.services.scientific_catalog import scientific_catalog_fingerprint
 
 _PAYLOADS = TypeAdapter(ArtifactPayload)
 
@@ -466,8 +462,9 @@ def publish(
 ) -> CommandResult:
     """Freeze exactly the reviewed pins as one edition, or write nothing at all.
 
-    Lock order: the board (advisory), the pinned artifacts, the pinned runs, the pinned
-    studies, then the catalogue epoch.
+    Lock order: the board (advisory), the pinned artifacts, then what the shared input
+    vector read share-locks in its own order — runs, studies, responses with their newest
+    spec versions, cited artifacts and finally the catalogue epoch.
 
     Raises:
         HTTPException: 403 for a non-human publisher; 404 for a hidden pin; 409
@@ -504,12 +501,6 @@ def publish(
             raise PublicationRefused(
                 409, "publication_inputs_changed", item_key=item.pin.item_key, reasons=reasons
             )
-    try:
-        fence_catalog_epoch(db, current.catalogue_epoch)
-    except CatalogueEpochChanged as exc:
-        raise PublicationRefused(
-            409, "publication_inputs_changed", reasons=["catalogue_changed"]
-        ) from exc
 
     publication_id = uuid4()
     published_at = db.scalar(select(func.now()))

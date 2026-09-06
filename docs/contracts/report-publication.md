@@ -110,14 +110,16 @@ capability gate and receipt replay:
 7. Compare the frozen dependency edges across items: a run, study, response
    specification or catalogue epoch consumed at two different revisions is
    `409 publication_items_incoherent`, naming the identity kinds.
-8. Read the current input vector under share locks on the pinned runs and studies in
-   canonical identity order; an item whose edges are not fresh is
-   `409 publication_inputs_changed` with its reasons. Then fence the catalogue epoch;
-   a moved epoch is the same code with `catalogue_changed`.
+8. Read the current input vector under the shared fence's share locks — the pinned runs
+   and studies in canonical identity order, each pinned response with its newest spec
+   version, every cited artifact, and finally the catalogue epoch. An item whose edges
+   are not fresh is `409 publication_inputs_changed` with its reasons; a moved epoch is
+   the same code with `catalogue_changed`.
 9. Build the manifest, insert the edition, its ordered pins and citation pins, stage the
    strict audit row (`report_publication`, `create`) and commit with the receipt.
 
-Lock order is board (advisory), artifacts, runs, studies, catalogue epoch. Nothing is
+Lock order is board (advisory), artifacts, then the shared input-vector fence's own
+order ending with the catalogue epoch. Nothing is
 prepared, refreshed or rendered during publication, and a refusal at any step publishes
 nothing. Later refreshes, new versions, run edits, curation, archival, template edits
 and renderer upgrades leave the stored edition and its hashes unchanged.
