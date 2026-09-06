@@ -113,6 +113,21 @@ def run_container(environ: Mapping[str, str]) -> int:
         signal.signal(signal.SIGTERM, previous)
 
 
+def containment_modules() -> list[str]:
+    """Return every test module that marks a containment case, newest discovery each run.
+
+    Selecting the whole tests directory would import modules that read repository files
+    absent from the image, and a hardcoded list silently drops new suites. The marker in
+    the source is the single thing that decides, so adding a marked module is enough.
+    """
+    root = Path(__file__).resolve().parents[2] / "tests"
+    return sorted(
+        str(path.relative_to(root.parent))
+        for path in root.glob("test_*.py")
+        if "pytest.mark.containment" in path.read_text()
+    )
+
+
 def run_inside() -> int:
     """Verify real Linux prerequisites and execute the guarded containment suite."""
     from app.workers.process_identity import require_linux_pidfd
@@ -133,10 +148,14 @@ def run_inside() -> int:
         f"Linux containment prerequisites: uid={os.getuid()}, pgrep=available, "
         f"uploads writable, devices={upload_device}/{other_device}", flush=True,
     )
+    modules = containment_modules()
+    if not modules:
+        raise RuntimeError("No test module carries the containment marker")
+    print(f"Containment modules: {', '.join(modules)}", flush=True)
     return run_guarded(
         [
             sys.executable, "-m", "pytest", "-n", "1", "--durations=0",
-            "tests", "-m", "integration and containment",
+            *modules, "-m", "integration and containment",
         ],
         config,
     )
