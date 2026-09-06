@@ -1,0 +1,377 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { screeningImportsAPI } from '@/lib/api/endpoints/screening-imports';
+import { APIError, NetworkError } from '@/lib/api/errors';
+import type { SessionOperation } from '@/lib/validation/capabilities.schema';
+import ScreeningImportView from '../screening-import-view';
+import { batch, ids, preview, result } from './fixtures';
+
+const mockReplace = vi.hoisted(() => vi.fn());
+const searchParams = vi.hoisted(() => ({ current: new URLSearchParams() }));
+const permitted = vi.hoisted(() => ({ current: new Set<string>() }));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: mockReplace, push: vi.fn() }),
+  usePathname: () => `/experiments/${'11111111-1111-4111-8111-111111111111'}/imports`,
+  useSearchParams: () => searchParams.current,
+}));
+
+vi.mock('@/lib/api/endpoints/screening-imports', () => ({
+  screeningImportsAPI: { preview: vi.fn(), commit: vi.fn(), batch: vi.fn(), result: vi.fn() },
+}));
+
+vi.mock('@/lib/api/endpoints/metrics', () => ({
+  metricsAPI: { list: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/units', () => ({
+  unitsAPI: { list: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/experiments', () => ({
+  experimentsAPI: { get: vi.fn() },
+}));
+
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    can: (operation: SessionOperation) => permitted.current.has(operation),
+    retains: () => false,
+    writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
+    refresh: vi.fn(),
+  }),
+}));
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { id: 'w', role: 'technician' } },
+  }),
+}));
+
+const CULTURE_CSV = 'plate_key,well,sample_code,OD600\nP1,A01,s-1,0.4\nP1,A02,s-2,0.5\n';
+const ASSAY_CSV =
+  'sample_id,assay_plate_key,well,technical_replicate_id,Titre\nS-1,AP1,A01,r1,3\nS-1,AP1,A02,r2,4\n';
+
+async function loadMetrics() {
+  const { metricsAPI } = await import('@/lib/api/endpoints/metrics');
+  const { unitsAPI } = await import('@/lib/api/endpoints/units');
+  vi.mocked(metricsAPI.list).mockResolvedValue({
+    metrics: [
+      {
+        id: ids.metric,
+        code: 'od600',
+        display_name: 'Optical density',
+        measurement_category: 'offline_assay',
+        default_unit_id: null,
+        is_timeseries: false,
+        is_active: true,
+        is_reviewed: true,
+        updated_at: '2026-09-01T00:00:00Z',
+      },
+    ],
+    total: 1,
+  });
+  vi.mocked(unitsAPI.list).mockResolvedValue([
+    { id: ids.unitOfMeasure, symbol: 'g/L', name: 'grams per litre', unit_type: 'concentration' },
+  ]);
+}
+
+function view() {
+  return renderWithProviders(<ScreeningImportView experimentId={ids.experiment} />);
+}
+
+async function compose(csv: string, mode: string) {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('radio', { name: new RegExp(mode, 'i') }));
+  await user.click(screen.getByRole('radio', { name: '96 wells' }));
+  const file = new File([csv], 'plate.csv', { type: 'text/csv' });
+  await user.upload(screen.getByLabelText('Plate file (CSV)'), file);
+  const metricSelect = await screen.findByLabelText(/^Metric for /);
+  await user.selectOptions(metricSelect, ids.metric);
+  return { user, file };
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  searchParams.current = new URLSearchParams();
+  permitted.current = new Set([
+    'screening.imports.read',
+    'screening.imports.preview',
+    'screening.imports.commit',
+  ]);
+  await loadMetrics();
+  const { experimentsAPI } = await import('@/lib/api/endpoints/experiments');
+  vi.mocked(experimentsAPI.get).mockResolvedValue({ name: 'Screen A' } as never);
+});
+
+describe('screening import — availability', () => {
+  it('offers nothing when the capability projects no screening operation', () => {
+    permitted.current = new Set();
+    view();
+    expect(screen.getByTestId('screening-unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('screening-preview-submit')).toBeNull();
+  });
+
+  it('lets a reader read imports without offering to create one', () => {
+    permitted.current = new Set(['screening.imports.read']);
+    view();
+    expect(screen.getByTestId('screening-preview-submit')).toBeDisabled();
+    expect(screen.getByText(/read this study's imports but not create one/i)).toBeInTheDocument();
+  });
+});
+
+describe('screening import — preview', () => {
+  it('refuses to preview before the mode is chosen, rather than guessing one', async () => {
+    const user = userEvent.setup();
+    view();
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    expect(screen.getByTestId('screening-local-error')).toHaveTextContent(
+      'Choose which mode this file declares.'
+    );
+    expect(screeningImportsAPI.preview).not.toHaveBeenCalled();
+  });
+
+  it('sends the reviewed mapping with the file and shows what the preview found', async () => {
+    vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
+    view();
+    const { user, file } = await compose(CULTURE_CSV, 'Culture endpoint');
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    await screen.findByTestId('screening-preview');
+    const [experimentId, form] = vi.mocked(screeningImportsAPI.preview).mock.calls[0];
+    expect(experimentId).toBe(ids.experiment);
+    expect(form.get('file')).toBe(file);
+    expect(JSON.parse(form.get('mapping') as string)).toEqual({
+      mode: 'culture_endpoint:v1',
+      plate_format: '96',
+      timezone: null,
+      method: null,
+      quality: 'good',
+      columns: [{ column: 'OD600', measurement_type_id: ids.metric, unit_id: null }],
+    });
+    expect(screen.getByTestId('mapping-review')).toHaveTextContent('Optical density (od600)');
+    expect(screen.getByTestId('mapping-review')).toHaveTextContent(
+      'canonical unit of the metric'
+    );
+  });
+
+  it('never offers a structural column of the chosen mode as a metric', async () => {
+    view();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('radio', { name: /Culture endpoint/i }));
+    await user.upload(
+      screen.getByLabelText('Plate file (CSV)'),
+      new File([CULTURE_CSV], 'plate.csv', { type: 'text/csv' })
+    );
+    await screen.findByLabelText('Metric for OD600');
+    expect(screen.queryByLabelText('Metric for plate_key')).toBeNull();
+    expect(screen.queryByLabelText('Metric for sample_code')).toBeNull();
+    expect(screen.getByTestId('structural-columns')).toHaveTextContent(
+      'plate_key, well, sample_code'
+    );
+  });
+
+  it('reports a refused preview without pretending anything was written', async () => {
+    vi.mocked(screeningImportsAPI.preview).mockRejectedValue(
+      new APIError(413, 'Too Large', { detail: { code: 'screening_file_too_large' } })
+    );
+    view();
+    const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    expect(await screen.findByTestId('screening-preview-failure')).toHaveTextContent(
+      'over the 16 MiB screening import limit'
+    );
+    expect(screen.queryByTestId('screening-preview')).toBeNull();
+  });
+});
+
+describe('screening import — commit', () => {
+  it('blocks the commit while any problem stands and says the import is all or nothing', async () => {
+    vi.mocked(screeningImportsAPI.preview).mockResolvedValue(
+      preview({
+        problem_total: 137,
+        problems: [
+          {
+            code: 'target_unit_bound',
+            message: 'Row 5: the unit at P1/A01 already has an execution',
+            row: 5,
+            column: 'well',
+            value: null,
+          },
+        ],
+      })
+    );
+    view();
+    const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    await screen.findByTestId('screening-preview');
+    expect(screen.getByTestId('problem-total')).toHaveTextContent('137');
+    expect(screen.getByTestId('problem-total')).toHaveTextContent('The first 100 are listed');
+    expect(screen.getByTestId('screening-commit')).toBeDisabled();
+    expect(screen.getByTestId('commit-block')).toHaveTextContent('all or nothing');
+    await user.click(screen.getByTestId('screening-commit'));
+    expect(screeningImportsAPI.commit).not.toHaveBeenCalled();
+  });
+
+  it('admits one publication and takes the reader to the durable batch', async () => {
+    vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
+    vi.mocked(screeningImportsAPI.commit).mockResolvedValue(batch());
+    vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch());
+    view();
+    const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    await screen.findByTestId('screening-preview');
+    await user.click(screen.getByTestId('screening-commit'));
+    await waitFor(() => expect(screeningImportsAPI.commit).toHaveBeenCalledTimes(1));
+    const [batchId, body, key] = vi.mocked(screeningImportsAPI.commit).mock.calls[0];
+    expect(batchId).toBe(ids.batch);
+    expect(body).toEqual({
+      mode: 'culture_endpoint:v1',
+      manifest_digest: preview().manifest_digest,
+      expected_record_revision: '7',
+      expected_context_revision: '3',
+    });
+    expect(key).toMatch(/^ui-/);
+    expect(mockReplace).toHaveBeenCalledWith(
+      `/experiments/${ids.experiment}/imports?batch=${ids.batch}`
+    );
+  });
+
+  it('replays an uncertain commit under the same key rather than admitting a second', async () => {
+    vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
+    vi.mocked(screeningImportsAPI.commit)
+      .mockRejectedValueOnce(new NetworkError('offline'))
+      .mockResolvedValue(batch());
+    vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch());
+    view();
+    const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    await screen.findByTestId('screening-preview');
+    await user.click(screen.getByTestId('screening-commit'));
+    const replay = await screen.findByRole('button', { name: 'Send the same commit again' });
+    expect(screen.getByText(/may or may not have been admitted/i)).toBeInTheDocument();
+    await user.click(replay);
+    await waitFor(() => expect(screeningImportsAPI.commit).toHaveBeenCalledTimes(2));
+    const [firstCall, secondCall] = vi.mocked(screeningImportsAPI.commit).mock.calls;
+    expect(secondCall[2]).toBe(firstCall[2]);
+    expect(secondCall[1]).toEqual(firstCall[1]);
+  });
+
+  it('names the study revision the server reports when the commit is stale', async () => {
+    vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
+    vi.mocked(screeningImportsAPI.commit).mockRejectedValue(
+      new APIError(412, 'Precondition Failed', {
+        detail: { code: 'precondition_failed', current_record_revision: '9' },
+      })
+    );
+    view();
+    const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    await screen.findByTestId('screening-preview');
+    await user.click(screen.getByTestId('screening-commit'));
+    expect(await screen.findByText(/it is now at revision 9/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send the same commit again' })).toBeNull();
+  });
+});
+
+describe('screening import — assay lineage', () => {
+  it('shows each well as a sample and replicate once the parser agrees with this reading', async () => {
+    vi.mocked(screeningImportsAPI.preview).mockResolvedValue(
+      preview({ mode: 'sample_assay:v1', plate: [], row_count: 2 })
+    );
+    view();
+    const { user } = await compose(ASSAY_CSV, 'Sample assay');
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    await screen.findByTestId('screening-preview');
+    expect(screen.getByTestId('plate-cell-AP1-A01')).toHaveAttribute(
+      'data-well-text',
+      'sample S-1, technical replicate r1'
+    );
+    expect(screen.queryByRole('link', { name: /run/i })).toBeNull();
+  });
+
+  it('withholds the local lineage when this reading disagrees with the parser', async () => {
+    vi.mocked(screeningImportsAPI.preview).mockResolvedValue(
+      preview({ mode: 'sample_assay:v1', plate: [], row_count: 1 })
+    );
+    view();
+    const { user } = await compose(ASSAY_CSV, 'Sample assay');
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    await screen.findByTestId('screening-preview');
+    expect(screen.getByTestId('assay-plate-unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('plate-cell-AP1-A01')).toBeNull();
+  });
+});
+
+describe('screening import — recovery', () => {
+  it('reads the batch a reloaded URL names, without any preview in hand', async () => {
+    searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+    vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ state: 'running' }));
+    view();
+    expect(await screen.findByTestId('batch-state-text')).toHaveTextContent(
+      'A refusal leaves no partial study'
+    );
+    expect(screeningImportsAPI.batch).toHaveBeenCalledWith(ids.batch, expect.anything());
+    expect(screen.queryByTestId('screening-preview-submit')).toBeNull();
+  });
+
+  it('ignores a batch id that is not a batch id', async () => {
+    searchParams.current = new URLSearchParams('batch=not-a-uuid');
+    view();
+    expect(screen.getByTestId('screening-preview-submit')).toBeInTheDocument();
+    expect(screeningImportsAPI.batch).not.toHaveBeenCalled();
+  });
+
+  it('says what a failed publication did not write', async () => {
+    searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+    vi.mocked(screeningImportsAPI.batch).mockResolvedValue(
+      batch({ state: 'failed', failure_code: 'targets_changed' })
+    );
+    view();
+    expect(await screen.findByTestId('batch-failure')).toHaveTextContent('Nothing was written');
+    expect(screen.getByTestId('batch-state-text')).toHaveTextContent(
+      'Nothing from this batch was written'
+    );
+  });
+
+  it('reports the permanent manifest of a published culture import', async () => {
+    searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+    vi.mocked(screeningImportsAPI.batch).mockResolvedValue(
+      batch({ state: 'published', published_at: '2026-09-06T10:02:00Z', result_digest: 'd'.repeat(64) })
+    );
+    vi.mocked(screeningImportsAPI.result).mockResolvedValue(result());
+    view();
+    const heading = await screen.findByRole('heading', { name: 'What this import wrote' });
+    const section = heading.closest('section') as HTMLElement;
+    expect(within(section).getByText('Runs created').nextElementSibling).toHaveTextContent('2');
+    expect(within(section).getByText(/record revision/i)).toHaveTextContent('8');
+  });
+
+  it('never counts an assay import as runs it did not create', async () => {
+    searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+    vi.mocked(screeningImportsAPI.batch).mockResolvedValue(
+      batch({ mode: 'sample_assay:v1', state: 'published', published_at: '2026-09-06T10:02:00Z' })
+    );
+    vi.mocked(screeningImportsAPI.result).mockResolvedValue(
+      result({
+        mode: 'sample_assay:v1',
+        study: {},
+        counts: {
+          rows: 4,
+          runs_created: 0,
+          runs_affected: 1,
+          samples: 2,
+          acquisitions: 4,
+          assay_results: 8,
+        },
+      })
+    );
+    view();
+    await screen.findByTestId('assay-no-runs');
+    const section = screen
+      .getByRole('heading', { name: 'What this import wrote' })
+      .closest('section') as HTMLElement;
+    expect(within(section).getByText('Runs created').nextElementSibling).toHaveTextContent('0');
+    expect(within(section).getByText('Acquisitions').nextElementSibling).toHaveTextContent('4');
+    expect(screen.getByTestId('assay-no-runs')).toHaveTextContent('creates no run');
+  });
+});
