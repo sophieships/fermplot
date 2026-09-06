@@ -136,23 +136,6 @@ write. After a successful commit the batch is `published` and carries its manife
 Retained preview bytes are not yet charged against the workspace storage reservation, and
 nothing yet deletes the bytes of an expired unpublished preview. Both remain open.
 
-## Observation origin
-
-An assay result written on an `assay_results` channel must carry the logical origin
-`{kind: assay_result, data_source_id, sample_id, measurement_type_id}`: the acquisition
-trigger `fermplot_check_assay_acquisition` refuses any other shape, and
-`retained_snapshot` excludes one as `observation_origin_unresolved`. Screening therefore
-uses that origin in both modes.
-
-The consequence is explicit: within one sample-assay batch, two technical replicates of
-the same sample and the same metric share their logical origin. They stay distinct
-observations because the series key is the acquisition, and each replicate has its own
-acquisition with its own `technical_replicate_label` and `placement`, its own
-`acquisition_source_segment_id`, and a per-run unique index over
-`(run_id, plate_key, well, technical_replicate_label)`. Making the origin itself unique
-per replicate would need a new `ObservationOrigin` member and an amendment to
-`run-data.md`; this contract does not take that.
-
 ## Ownership and lineage
 
 `screening_import_batches` and `screening_import_items` carry `workspace_id` directly. An

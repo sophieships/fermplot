@@ -112,7 +112,6 @@ def create_assay_result(
     data_source_id: UUID | str | None = None,
     ingestion_job_id: UUID | str | None = None,
     acquisition_source_segment: AcquisitionSourceSegment | None = None,
-    observation_origin: dict[str, Any] | None = None,
     audit_idempotency_key: str | None = None,
     operation: str = "create_assay_result",
 ) -> AssayResult:
@@ -121,10 +120,6 @@ def create_assay_result(
     The value is also stored in the analyte's canonical unit, so the assay reads and the
     chart overlay never depend on a conversion done later. The caller supplies the
     resolver: a CSV file writes hundreds of results and the catalog is read once.
-
-    ``observation_origin`` overrides the source/sample/analyte identity for a writer whose
-    file may report the same sample and analyte more than once, such as several technical
-    replicates of one physical sample in one screening plate.
 
     Raises:
         AssayUnitIncompatibleError: the unit shares no dimension with the analyte's
@@ -135,11 +130,7 @@ def create_assay_result(
     canonical_value = assay_canonical_value(metric, canonical_unit, unit, value_numeric)
     result_id = uuid4()
     if data_source_id is None:
-        if (
-            acquisition_source_segment is not None
-            or ingestion_job_id is not None
-            or observation_origin is not None
-        ):
+        if acquisition_source_segment is not None or ingestion_job_id is not None:
             raise ValueError("A manual assay cannot carry source-generation identity")
         run = db.get(Run, sample.run_id)
         if run is None or run.workspace_id != workspace_id:
@@ -159,7 +150,7 @@ def create_assay_result(
             raise ValueError("An imported assay requires its source's acquisition mapping")
         acquisition_id = segment.acquisition_id
         segment_id = segment.id
-        origin = observation_origin or assay_result_origin(data_source_id, sample.id, metric.id)
+        origin = assay_result_origin(data_source_id, sample.id, metric.id)
     result = AssayResult(
         id=result_id,
         sample_id=sample.id,
