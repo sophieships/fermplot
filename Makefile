@@ -1,4 +1,4 @@
-.PHONY: help acceptance ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images
+.PHONY: help acceptance ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection ci-response-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images
 
 help:
 	@echo "Local CI targets:"
@@ -43,6 +43,7 @@ help:
 	@echo "                             PRUNE_ARGS='--all-test-databases' lists every test database"
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-worker-diagnostics Read-only lease, transaction, and audit-wait report"
+	@echo "  make ci-response-containment Linux response runtime containment suite in the dev container"
 	@echo "  make audit-contention-benchmark Measure production ingestion on an explicit test DB"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-performance-baseline  Redacted read-only storage/query/connection report"
@@ -185,6 +186,21 @@ ci-fault-injection: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py -m "integration and fault_injection"
+
+# Real Linux containment: pidfd, /proc start ticks and the shared uploads volume only
+# exist inside the backend image, so the suite runs in the dev container against a
+# disposable database on the compose network. Not part of `make ci`; run it with
+# `make ci` before a release and after any response runtime change.
+CONTAINMENT_COMPOSE := docker compose -f docker-compose.base.yml -f docker-compose.dev.yml
+CONTAINMENT_DATABASE_URL := postgresql+psycopg://fermplot:fermplot@db:5432/fermplot_test_containment
+ci-response-containment:
+	$(CONTAINMENT_COMPOSE) up -d --wait db
+	$(CONTAINMENT_COMPOSE) build backend
+	$(CONTAINMENT_COMPOSE) run --rm --no-deps --entrypoint "" \
+		-e TEST_DATABASE_URL=$(CONTAINMENT_DATABASE_URL) \
+		-e TEST_MIGRATION_DATABASE_URL=$(CONTAINMENT_DATABASE_URL) \
+		-e RATE_LIMIT_UPLOAD=100/minute -e RATE_LIMIT_VERIFY=100/minute \
+		backend sh -c 'python -m app.db.test_database reset && python -m app.db.test_database run -- python -m pytest -n 1 --durations=0 tests/test_response_containment.py -m "integration and containment" && python -m app.db.test_database prune'
 
 ci-scale: test-db-check
 	$(BACKEND_SYNC)

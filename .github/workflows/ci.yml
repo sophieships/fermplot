@@ -355,6 +355,25 @@ jobs:
       - name: Build
         run: node node_modules/next/dist/bin/next build
 
+  response-containment:
+    name: Response runtime containment (Linux)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.backend == 'true'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # pidfd, /proc start ticks and the shared uploads volume exist only inside the
+      # Linux backend image; the lane builds the dev image and runs the suite there.
+      - name: Run the containment suite in the backend container
+        run: make ci-response-containment
+
+      - name: Stop the compose database
+        if: ${{ always() }}
+        run: docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down -v --remove-orphans
+
   ci-success:
     name: CI success
     # The sole required status check (ruleset protect_main): the per-area jobs are
@@ -364,6 +383,7 @@ jobs:
       - detect-changes
       - backend
       - frontend
+      - response-containment
     # always(): path-skipped upstream jobs must not skip the gate. The draft guard
     # mirrors detect-changes.
     if: >-

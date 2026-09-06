@@ -1,0 +1,64 @@
+"""Scripted child for the containment suite: the real handshake and timer, scripted work.
+
+``CONTAINMENT_CHILD_MODE`` selects the behaviour after GO. Every mode uses the real
+attempt guard, control engine and backend registration so the supervisor and watchdog
+are exercised exactly as production would drive them.
+"""
+
+import os
+import sys
+import time
+from time import monotonic
+
+from sqlalchemy import text
+
+from app.workers import response_child
+from app.workers.response_control import (
+    AttemptRefused,
+    ResponseAttemptGuard,
+    control_engine,
+)
+
+
+def scripted(claimed, *, database_url, storage_root, max_retained_bytes, stop):
+    """Run the selected containment scenario and report like the production child."""
+    mode = os.environ["CONTAINMENT_CHILD_MODE"]
+    control = control_engine(database_url, f"fermplot-response-control:{claimed.attempt_id}")
+    science = control_engine(database_url, f"fermplot-response:{claimed.attempt_id}")
+    guard = ResponseAttemptGuard(control, claimed, stop=stop, wall_deadline_monotonic=monotonic() + 3600)
+    try:
+        if mode == "long_sql":
+            with science.connect() as connection:
+                guard.register_backend(connection)
+                connection.execute(text("SELECT pg_sleep(600)"))
+            guard.clear_backend()
+            return {"outcome": "failed", "code": "internal_error", "transient": False}
+        with science.connect() as connection:
+            guard.register_backend(connection)
+            connection.execute(text("SELECT 1"))
+        guard.clear_backend()
+        if mode == "spin_cooperative":
+            while True:
+                guard.check_active()
+                sum(range(10_000))
+        if mode == "spin_uncooperative":
+            while True:
+                sum(range(10_000))
+        raise RuntimeError(f"unknown containment mode {mode}")
+    except AttemptRefused as exc:
+        return {"outcome": "failed", "code": exc.code, "transient": False}
+    finally:
+        science.dispose()
+        control.dispose()
+
+
+def main() -> int:
+    """Delay the identity report when asked, then run the real handshake."""
+    delay = float(os.environ.get("CONTAINMENT_IDENTITY_DELAY_SECONDS", "0"))
+    if delay:
+        time.sleep(delay)
+    return response_child.main(run=scripted)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
