@@ -487,3 +487,26 @@ its `pin_limit` (50, maximum 200) and `pin_offset` page only relational evidence
 The existing study export's matrix representation is a viewer read in one scientific
 snapshot. It consumes prepared current data or the explicitly scoped completion's
 frozen response manifest. It adds no writer, job, evaluator or observation read.
+## Contained response preview amendment (2026-09-05)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/response_preview.py` with `app/services/response_preview.py` | One `scientific_preparation_admissions` row, the workspace control row and one `scientific_preview_attempts` row | Study, requested run and every explicitly bound acquisition, phase and event are resolved in the workspace before the scientist role check; the workspace comes from the resolved context and the initiating credential identity from the shared authority helper |
+| `app/workers/preview_control.py`, `preview_supervisor.py`, `preview_child.py` | Claim, child identity, backend triple, terminal reason and the bounded ephemeral payload on that one row | Every write is token-fenced; the workspace inherits from the claimed preview; the child restores and rechecks the initiating authority, capability and plan before reading science |
+
+`scientific_preview_attempts` holds no scientific evidence beyond one bounded ephemeral
+payload the route releases once and then clears. The preview path writes no response
+definition, spec version, `AnalysisRun`, `AnalysisResult`, manifest, chunk, blob, storage
+reservation, job, batch, current pointer, receipt or audit row. It reads observations
+through the same streaming evaluator core the durable path uses, with no chunk writer
+attached, so nothing is retained on disk.
+
+Occupancy outlives logical expiry: `admit_preparation` counts an admission as active
+while its preview is unreleased, and `expire_preparations` refuses to delete an admission
+whose preview has not proven child exit and matching backend absence. Cleanup therefore
+cannot erase an unconfirmed process identity or free a slot a live child still holds.
+
+`POST /api/experiments/{experiment_id}/responses/preview` is classified in the route
+permission inventory. It is not in the read-scope inventory, which covers `GET`
+operations plus the two named read-only `POST` paths; its hidden behavior is the same
+generic 404 as the surrounding study reads.

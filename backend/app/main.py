@@ -36,6 +36,7 @@ from app.api.endpoints import (
     experiment_responses,
     experiment_references,
     response_input_discovery,
+    response_preview,
     ingestion,
     metric_mappings,
     metrics,
@@ -256,6 +257,7 @@ app.include_router(experiment_lifecycle.router, prefix="/api", tags=["experiment
 app.include_router(experiment_responses.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_references.router, prefix="/api", tags=["experiments"])
 app.include_router(response_input_discovery.router, prefix="/api", tags=["experiments"])
+app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(samples.router, prefix="/api", tags=["samples"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])

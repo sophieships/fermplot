@@ -194,6 +194,22 @@ whole-request refusal), `GET /api/experiments/{id}/response-jobs`, `GET /api/res
 and `POST /api/response-jobs/{id}/cancel` (`If-Match: "response_job:<id>:<control_revision>"`).
 New authoring and recompute require `FEATURE_RESPONSES_ENABLED`; cancellation does not.
 
+`POST /api/experiments/{id}/responses/preview` (scientist, `FEATURE_RESPONSES_ENABLED`)
+evaluates one unsaved `ScientificSpecV1` against one explicitly selected run and saves
+nothing. The body is `{run_id, spec}` within 64 KiB; there is no `Idempotency-Key` and no
+`If-Match`, because a preview authors no command. The whole request is bounded at ten
+seconds from admission, five seconds per statement, a 250 ms lock wait, 1,000,000 eligible
+input rows and a 5 MiB payload; exceeding any of those is a structured refusal, never a
+queued job. The 200 body is `committed: false` with the study's record and context
+revisions, the effective spec digest, the trusted plan registration, input and context
+digests, the whole detached snapshot context (catalogue identity, units, acquisition,
+window, counts and the typed scalar outcome with its accounting) and the verified source
+evidence. It never carries an execution, result, manifest, job or spec-version identity.
+Refusals are `413 preview_request_too_large`/`preview_input_limit`/`preview_payload_too_large`,
+`429` on the preparation admission limits, `503 preview_runtime_unavailable`/`preview_busy`,
+`504 preview_deadline_exceeded`, `409 preview_plan_changed`/`preview_context_changed`/plan
+coverage and `403 preview_authority_revoked`. Every response is `Cache-Control: private, no-store`.
+
 ### Samples and assay results
 
 `GET`/`POST /api/runs/{run_id}/samples`, `GET /api/samples/{sample_id}`,

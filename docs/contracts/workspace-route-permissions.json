@@ -130,6 +130,7 @@
   "GET /api/experiments/{experiment_id}/responses": "workspace_viewer",
   "PUT /api/experiments/{experiment_id}/responses": "workspace_scientist",
   "POST /api/experiments/{experiment_id}/responses/recompute": "workspace_scientist",
+  "POST /api/experiments/{experiment_id}/responses/preview": "workspace_scientist",
   "GET /api/experiments/{experiment_id}/response-jobs": "workspace_viewer",
   "GET /api/response-jobs/{job_id}": "workspace_viewer",
   "POST /api/response-jobs/{job_id}/cancel": "workspace_scientist"

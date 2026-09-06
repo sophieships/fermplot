@@ -257,6 +257,7 @@ Snapshots retain the 8 MiB context and 16 MiB response-manifest limits; the comp
 prepared matrix also obeys its 5 MiB ceiling. Snapshot lists hydrate metadata only;
 details expose the typed manifest and a bounded scalar-pin page.
 
+<<<<<<< HEAD
 ## Prepared and frozen scalar exports (2026-09-05)
 
 The existing study export supports explicit `representation=matrix` in addition to
@@ -270,3 +271,45 @@ Completion matrix exports select only the frozen prepared manifest, including it
 original labels, units, objectives, memberships and evidence identities. They never
 resolve current pointers or current catalogue labels. Original version-1 unavailable
 milestones retain design export and explicitly refuse numerical matrix export.
+=======
+## Contained unsaved-definition preview (2026-09-05)
+
+`POST /api/experiments/{experiment_id}/responses/preview` evaluates one explicitly
+selected run against an unsaved `ScientificSpecV1` and publishes nothing. It is a
+preparation, not a command: no authored receipt, no `If-Match`, no spec version, no job.
+
+Authorisation is scientist authority, the responses capability and complete nested
+visibility. Every run named by the request or by an explicit acquisition, phase or event
+binding is resolved in the study and workspace before any role detail, and each bound
+instance must belong to its bound run. The catalogue plan is the server's trusted active
+registration; the request may not choose one.
+
+The budget is the interactive row: ten seconds total counted from admission — covering
+dispatch, the capped count, source hashing, extraction, computation and the final release
+of private output — five seconds per SQL statement, a 250 ms lock wait, 1,000,000 eligible
+input rows and a 5 MiB payload, with a 64 KiB request. There is exactly one ephemeral
+attempt: no retry, no lease renewal and no fallback onto the 300/600-second background
+job. Exceeding any limit is a structured refusal.
+
+Both preparations run one shared streaming core. The durable path attaches its chunk
+writer and retains every observation and provenance record; the preview attaches none and
+keeps only the bounded source evidence the same verification produced. Selection,
+eligibility, acquisition choice, window resolution, unit identity, source integrity and
+all five P11 methods are that one code path, so a preview and a retained scalar computed
+from the same spec and input snapshot agree by construction.
+
+Containment reuses the response runtime's Linux primitives. One dedicated preview
+consumer runs beside the durable supervisor, each with a declared process, connection and
+memory footprint; the preview consumer never claims a durable job and never bypasses
+`ACTIVE_LIMIT_PER_PROCESS`. The child arms its wall timer and caps its address space
+before reporting its kernel identity, and an EOF before `GO` ends it without work. The
+supervisor reads the child's report in bounded chunks, never a blocking readline. Before
+anything is stored the parent verifies the child's exit through its pidfd, rereads the
+recorded backend triple and proves that backend absent.
+
+The admission slot is held until that physical proof exists, even after the logical
+deadline has passed, and expiry cleanup skips any admission whose preview is still
+unreleased. Caller disconnect sets a token-fenced cancellation, and the payload is
+cleared on release whether or not it is handed over, so a revoked, expired or replanned
+request can never receive private scientific output.
+>>>>>>> c733aab2 (feat(api): preview an unsaved response specification)
