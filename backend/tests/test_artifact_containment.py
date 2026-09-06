@@ -67,7 +67,7 @@ def test_a_child_that_never_receives_go_publishes_nothing(study, supervisor, mon
             db, host=HOST, supervisor_pid=os.getpid(), supervisor_start_ticks=1
         )
     monkeypatch.setattr(
-        "app.workers.artifact_control.record_child_identity", lambda *a, **k: False
+        "app.workers.artifact_supervisor.record_child_identity", lambda *a, **k: False
     )
     supervisor.run_attempt(claim)
     assert _detail(study, artifact_id)["head_materialization"]["id"] == head
