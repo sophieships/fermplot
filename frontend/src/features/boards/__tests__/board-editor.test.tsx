@@ -1,0 +1,323 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { boardsAPI } from '@/lib/api/endpoints/boards';
+import { APIError } from '@/lib/api/errors';
+import type { BoardDocument } from '@/lib/validation/boards.schema';
+import BoardEditorView from '../board-editor-view';
+import {
+  boardDetail,
+  boardIds,
+  boardReceipt,
+  chartItem,
+  chartMaterialization,
+  narrativeMaterialization,
+  versionedBoard,
+} from './board-test-fixtures';
+import { freshness } from '@/features/artifacts/__tests__/artifact-test-fixtures';
+
+vi.mock('@/lib/api/endpoints/boards', () => ({
+  boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
+  templatesAPI: { list: vi.fn(), get: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/artifacts', () => ({
+  artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { id: 'w', role: 'technician' } },
+    isSwitching: false,
+  }),
+}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
+  default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
+}));
+
+const get = vi.mocked(boardsAPI.get);
+const update = vi.mocked(boardsAPI.update);
+
+function serveMaterializations() {
+  vi.mocked(artifactsAPI.materialization).mockImplementation(async (id: string) =>
+    id === boardIds.narrative ? narrativeMaterialization() : chartMaterialization()
+  );
+}
+
+function submitted(): BoardDocument {
+  return update.mock.calls[0][1];
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  get.mockResolvedValue(versionedBoard());
+  vi.mocked(artifactsAPI.list).mockResolvedValue({
+    schema_version: 1,
+    items: [],
+    next_cursor: null,
+  });
+  serveMaterializations();
+});
+
+async function open() {
+  renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+  await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
+}
+
+describe('board editor states', () => {
+  it('holds a skeleton while the board is in flight', () => {
+    get.mockReturnValue(new Promise(() => undefined));
+    const { container } = renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+  });
+
+  it('says a foreign or absent board is not visible without echoing the id', async () => {
+    get.mockRejectedValue(new APIError(404, 'Not Found', { detail: { code: 'not_found' } }));
+    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    const alert = await screen.findByText('This board is not visible in this workspace.');
+    expect(alert).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(boardIds.board))).not.toBeInTheDocument();
+  });
+
+  it('reports an empty board rather than an empty arrangement', async () => {
+    get.mockResolvedValue(versionedBoard(boardDetail([])));
+    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    expect(
+      await screen.findByText(/This board holds nothing yet/)
+    ).toBeInTheDocument();
+  });
+
+  it('refuses every edit on an archived board and says its items are preserved', async () => {
+    get.mockResolvedValue(
+      versionedBoard(boardDetail([chartItem()], { state: 'archived', archived_at: '2026-09-06T00:00:00Z' }))
+    );
+    await open();
+
+    expect(screen.getByText(/it takes no further edits/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove from board' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add artifact' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
+  });
+
+  it('names each freshness axis of one item in words beside its colour', async () => {
+    get.mockResolvedValue(
+      versionedBoard(
+        boardDetail([
+          chartItem({
+            freshness: freshness({
+              data_state: 'stale',
+              definition_state: 'older_version',
+              render_state: 'unsupported',
+              reasons: ['run_changed'],
+            }),
+          }),
+        ])
+      )
+    );
+    await open();
+
+    expect(screen.getByTitle('Stale: a consumed run changed')).toBeInTheDocument();
+    expect(screen.getByText('Older definition')).toBeInTheDocument();
+    expect(screen.getByText('Unsupported payload')).toBeInTheDocument();
+  });
+
+  it('reports an unavailable item’s evidence rather than drawing nothing', async () => {
+    get.mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
+    vi.mocked(artifactsAPI.materialization).mockRejectedValue(new APIError(404, 'Not Found'));
+    await open();
+    expect(
+      await screen.findByText('The evidence this item shows is no longer visible in this workspace.')
+    ).toBeInTheDocument();
+  });
+
+  it('retains an unsupported payload and names its hash rather than reinterpreting it', async () => {
+    get.mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
+    vi.mocked(artifactsAPI.materialization).mockResolvedValue(
+      chartMaterialization({ renderer_profile: 'exporter-v2' })
+    );
+    await open();
+    expect(
+      await screen.findByText(/captured under renderer profile exporter-v2/)
+    ).toBeInTheDocument();
+  });
+});
+
+describe('board arrangement', () => {
+  it('draws each item through the shared renderer in its stored order', async () => {
+    await open();
+    const items = screen.getAllByRole('article');
+    expect(items[0]).toHaveAccessibleName('Board item 1: Synthetic titer');
+    expect(items[1]).toHaveAccessibleName('Board item 2: Interpretation');
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
+    expect(within(items[0]).getByRole('table')).toBeInTheDocument();
+  });
+
+  it('reorders from the keyboard and submits the new ordinal order', async () => {
+    update.mockResolvedValue(boardReceipt());
+    get.mockResolvedValue(versionedBoard());
+    await open();
+
+    // The last item's Move down is disabled, so the keyboard reaches Move up past it.
+    within(screen.getAllByRole('article')[1])
+      .getByRole('button', { name: 'Remove from board' })
+      .focus();
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toHaveAccessibleName('Move up');
+    await userEvent.keyboard('{Enter}');
+
+    const reordered = screen.getAllByRole('article');
+    expect(reordered[0]).toHaveAccessibleName('Board item 1: Interpretation');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(submitted().items.map((item) => item.item_key)).toEqual(['narrative', 'comparison']);
+  });
+
+  it('offers no way to delete an artifact and says removal keeps it', async () => {
+    update.mockResolvedValue(boardReceipt());
+    await open();
+
+    expect(screen.queryByRole('button', { name: /Delete artifact/i })).not.toBeInTheDocument();
+    await userEvent.click(
+      within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Remove from board' })
+    );
+    expect(screen.getByText(/never deletes its artifact or its history/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(submitted().items.map((item) => item.item_key)).toEqual(['narrative']);
+  });
+
+  it('pins an item to the evidence it currently shows', async () => {
+    update.mockResolvedValue(boardReceipt());
+    get.mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
+    await open();
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /Binding/ }), 'pinned');
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+
+    expect(submitted().items[0]).toMatchObject({
+      binding: 'pinned',
+      pinned_materialization_id: boardIds.chart,
+    });
+  });
+
+  it('detaches a template item and keeps it on the board', async () => {
+    update.mockResolvedValue(boardReceipt());
+    get.mockResolvedValue(
+      versionedBoard(
+        boardDetail([
+          chartItem({
+            origin: 'template',
+            template: { key: 'run-comparison:v1', version: 1, hash: 'c'.repeat(64), slot: null },
+          }),
+        ])
+      )
+    );
+    await open();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Detach from template' }));
+    expect(screen.getByRole('button', { name: 'Detaches on save' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(submitted().items[0].detached).toBe(true);
+  });
+
+  it('has no detach control on an item placed by hand', async () => {
+    get.mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
+    await open();
+    expect(screen.queryByRole('button', { name: 'Detach from template' })).not.toBeInTheDocument();
+    expect(screen.getByText('Placed by hand')).toBeInTheDocument();
+  });
+
+  it('restores the saved arrangement on cancel without sending anything', async () => {
+    await open();
+
+    await userEvent.click(
+      within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
+    );
+    expect(screen.getAllByRole('article')[0]).toHaveAccessibleName('Board item 1: Interpretation');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getAllByRole('article')[0]).toHaveAccessibleName('Board item 1: Synthetic titer');
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('board commands', () => {
+  it('sends the whole document with the revision the read reported', async () => {
+    update.mockResolvedValue(boardReceipt());
+    await open();
+
+    await userEvent.click(
+      within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0]).toBe(boardIds.board);
+    expect(update.mock.calls[0][2]).toMatch(/^ui-/);
+    expect(update.mock.calls[0][3]).toBe(`"board:${boardIds.board}:4"`);
+  });
+
+  it('reviews a version conflict instead of retrying it', async () => {
+    update.mockRejectedValue(new APIError(412, 'Precondition Failed'));
+    await open();
+
+    await userEvent.click(
+      within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+
+    expect(await screen.findByText(/This board changed since it was loaded/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review the current board' })).toBeInTheDocument();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('replays one uncertain command rather than issuing a second change', async () => {
+    update.mockRejectedValueOnce(new APIError(503, 'Service Unavailable'));
+    update.mockResolvedValueOnce(boardReceipt());
+    await open();
+
+    await userEvent.click(
+      within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update.mock.calls[0][2]).toBe(update.mock.calls[1][2]);
+  });
+
+  it('names the refusal a rejected arrangement reported', async () => {
+    update.mockRejectedValue(
+      new APIError(422, 'Unprocessable', { detail: { code: 'board_item_evidence_missing' } })
+    );
+    await open();
+
+    await userEvent.click(
+      within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+
+    expect(
+      await screen.findByText(/has no saved evidence yet, so it cannot be shown on a board/)
+    ).toBeInTheDocument();
+  });
+
+  it('archives under the same revision precondition', async () => {
+    vi.mocked(boardsAPI.archive).mockResolvedValue(
+      boardReceipt({ operation: 'boards.archive' })
+    );
+    await open();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(boardsAPI.archive).toHaveBeenCalled());
+    expect(vi.mocked(boardsAPI.archive).mock.calls[0][2]).toBe(`"board:${boardIds.board}:4"`);
+  });
+});
