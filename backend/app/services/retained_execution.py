@@ -385,7 +385,7 @@ def _verified_sources(db, base, workspace_id, run_id, *, storage_root, checkpoin
         yield _VerifiedSource(identity, uploaded_id, facts, tuple(checked))
 
 
-def _provenance(db, base, workspace_id, run_id, source_ids, writer):
+def _provenance(db, base, workspace_id, run_id, source_ids, writer, checkpoint):
     acq_ids = select(base.c.acquisition_id).where(base.c.acquisition_id.is_not(None)).distinct()
     for model, condition, category in (
         (
@@ -431,10 +431,13 @@ def _provenance(db, base, workspace_id, run_id, source_ids, writer):
         )
         with db.execute(statement) as cursor:
             for identity, facts, length in cursor:
-                writer.checkpoint()
+                checkpoint()
                 if length > MAX_CHUNK_BYTES:
                     raise RetainedStorageError("retained_record_limit")
-                writer.append(RetainedProvenance(category=category, identity=identity, facts=facts))
+                if writer is not None:
+                    writer.append(
+                        RetainedProvenance(category=category, identity=identity, facts=facts)
+                    )
 
 
 def _input(
@@ -581,8 +584,9 @@ def _stream_scalar_snapshot(
                     )
                 )
                 proofs.append(proof)
-    if writer is not None:
-        _provenance(db, base, workspace_id, run_id, source_ids, writer)
+    # Both paths stream provenance so both refuse an oversized record identically; only
+    # the durable path retains what it read.
+    _provenance(db, base, workspace_id, run_id, source_ids, writer, checkpoint)
     reason = eligibility(base, approval, unavailable)
     if budget.count_before_extraction:
         checkpoint()
@@ -787,6 +791,8 @@ def prepare_scalar_preview(
             budget=budget,
             writer=None,
         )
+    if len(canonical_retained_bytes(snapshot.context)) > MAX_CONTEXT_BYTES:
+        raise RetainedStorageError("retained_context_limit")
     return snapshot.context, snapshot.evidence
 
 
