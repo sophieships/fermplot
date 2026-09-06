@@ -43,8 +43,10 @@ workspace and no owner: `X-Workspace-ID` remains the sole selector.
 Culture required columns are `plate_key,well,sample_code`, optional
 `run_name,sample_time_hours,sample_ts_utc,run_origin_ts_utc`. Sample-assay required
 columns are `sample_id,assay_plate_key,well,technical_replicate_id`, optional
-`acquisition_label,acquisition_ts_utc`. A mapping cannot map a structural column of its
-own mode.
+`acquisition_ts_utc`. A mapping cannot map a structural column of its own mode.
+`acquisition_label` is reserved so a mapping cannot claim it as a metric, but nothing
+interprets it: like every other unmapped column it is retained verbatim in the item's
+original cell text and given no meaning.
 
 Wells are canonical `A01`–`H12` (96) or `A01`–`P24` (384); `A1` and `a01` are the same
 coordinate, so a file naming two of them names one well twice and is refused. An
@@ -130,6 +132,9 @@ reviewed user action. Anything else returns it to the queue for at most three at
 lease that stops being renewed is reclaimed and the batch requeued without any scientific
 write. After a successful commit the batch is `published` and carries its manifest, which
 `GET /api/imports/{batch_id}/result` returns permanently.
+
+Retained preview bytes are not yet charged against the workspace storage reservation, and
+nothing yet deletes the bytes of an expired unpublished preview. Both remain open.
 
 ## Observation origin
 

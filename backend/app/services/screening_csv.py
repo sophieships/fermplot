@@ -39,6 +39,8 @@ CULTURE_TIME_COLUMNS = ("sample_time_hours", "sample_ts_utc", "run_origin_ts_utc
 CULTURE_RESERVED_COLUMNS = (*CULTURE_REQUIRED_COLUMNS, "run_name", *CULTURE_TIME_COLUMNS)
 ASSAY_REQUIRED_COLUMNS = ("sample_id", "assay_plate_key", "well", "technical_replicate_id")
 ASSAY_TIME_COLUMNS = ("acquisition_ts_utc",)
+# `acquisition_label` is reserved, not read: a mapping may not claim it as a metric, and
+# like every unmapped column its text survives in the row's original cells.
 ASSAY_RESERVED_COLUMNS = (*ASSAY_REQUIRED_COLUMNS, "acquisition_label", *ASSAY_TIME_COLUMNS)
 
 PLATE_LAST_ROW = {ScreeningPlateFormat.PLATE_96: "H", ScreeningPlateFormat.PLATE_384: "P"}
