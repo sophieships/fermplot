@@ -46,7 +46,7 @@ supervisor = PreviewSupervisor(
     host=HostIdentity.local(UUID(os.environ["RESPONSE_SERVICE_INSTANCE_ID"])),
     storage_root=Path(os.environ["UPLOAD_STORAGE_DIR"]),
     address_space_bytes=int(os.environ["PREVIEW_ADDRESS_SPACE_BYTES"]),
-    child_module="tests.preview_containment_child",
+    child_module=os.environ["PREVIEW_CHILD_MODULE"],
 )
 print("ready", flush=True)
 deadline = time.monotonic() + 120
@@ -70,7 +70,7 @@ def contained_preview(previewable, monkeypatch, tmp_path):  # noqa: F811
     return previewable
 
 
-def _supervisor(mode: str, **env) -> subprocess.Popen:
+def _supervisor(mode: str, *, child_module="tests.preview_containment_child", **env):
     """Start a real preview consumer and wait until it is polling for work."""
     process = subprocess.Popen(
         [sys.executable, "-c", SUPERVISOR_SCRIPT],
@@ -80,6 +80,7 @@ def _supervisor(mode: str, **env) -> subprocess.Popen:
         env={
             **os.environ,
             "PREVIEW_CHILD_MODE": mode,
+            "PREVIEW_CHILD_MODULE": child_module,
             "PREVIEW_ADDRESS_SPACE_BYTES": str(PREVIEW_ADDRESS_SPACE_BYTES),
             **env,
         },
@@ -311,3 +312,35 @@ def test_a_child_the_watchdog_cannot_prove_dead_keeps_its_slot(contained_preview
     with Session(contained_preview.engine) as db:
         released = db.get(ScientificPreviewAttempt, preview.id)
         assert released.released_at is not None and released.terminal_reason == "preview_cancelled"
+
+
+def test_a_real_child_success_reaches_the_caller_as_a_two_hundred(contained_preview):
+    """The production child, the production consumer and the route, end to end.
+
+    The science was never the broken part: what failed was handing the finished payload
+    back over a row the consumer had already released. The child module only registers
+    the responses capability the release build will register; it scripts no work.
+    """
+    supervisor = _supervisor("unused", child_module="tests.preview_production_child")
+    try:
+        response = contained_preview.client.post(
+            f"/api/experiments/{contained_preview.experiment_id}/responses/preview",
+            json={
+                "run_id": str(contained_preview.run_id),
+                "spec": _spec(contained_preview.catalogue),
+            },
+        )
+    finally:
+        supervisor.kill()
+        supervisor.wait(timeout=10)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["committed"] is False and body["kind"] == "response_preview"
+    assert body["snapshot"]["run_id"] == str(contained_preview.run_id)
+    assert response.headers["Cache-Control"] == "private, no-store"
+    with Session(contained_preview.engine) as db:
+        delivered = db.scalars(select(ScientificPreviewAttempt)).one()
+        assert delivered.terminal_reason == "prepared"
+        assert delivered.exit_confirmed_at is not None
+        assert delivered.released_at is not None and delivered.backend_pid is None
+        assert delivered.payload is None and delivered.payload_bytes is None
