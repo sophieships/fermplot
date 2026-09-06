@@ -1,0 +1,151 @@
+"""Inventory a workspace's historical units or apply one reviewed bounded manifest."""
+
+import argparse
+import json
+import os
+import tempfile
+from pathlib import Path
+from time import monotonic
+from uuid import UUID
+
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+from app.db.transaction_budget import transaction_budget
+from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.schemas.scientific_readiness import ReadinessBatch
+from app.services.scientific_readiness import (
+    ReadinessInventory,
+    apply_readiness_batch,
+    readiness_counts,
+    readiness_digest,
+)
+
+DOCUMENT_BYTE_LIMIT = 4 * 1024 * 1024
+INVENTORY_BYTE_LIMIT = 256 * 1024 * 1024
+
+
+def _read(path: Path) -> str:
+    with path.open("rb") as handle:
+        payload = handle.read(DOCUMENT_BYTE_LIMIT + 1)
+    if len(payload) > DOCUMENT_BYTE_LIMIT:
+        raise ValueError("Review document exceeds 4 MiB")
+    return payload.decode("utf-8")
+
+
+def _write(path: Path, payload: str) -> None:
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+        handle.write(payload)
+
+
+def write_inventory(
+    db: Session, workspace_id: UUID, plan: PilotCataloguePlan, output: Path
+) -> dict:
+    """Publish a complete private inventory directory only after a coherent scan succeeds."""
+    if output.exists():
+        raise ValueError("Inventory output already exists; choose a new directory")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    inventory = ReadinessInventory(db, workspace_id, plan, deadline=monotonic() + 60)
+    schema_revision = db.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+    with tempfile.TemporaryDirectory(prefix=".scientific-readiness-", dir=output.parent) as staging:
+        manifests = []
+        total_bytes = 0
+
+        def write_batches():
+            nonlocal total_bytes
+            for batch in inventory.batches():
+                inventory.check_budget()
+                digest = readiness_digest(batch.model_dump(mode="json"))
+                name = f"{digest}.json"
+                payload = batch.model_dump_json(indent=2)
+                total_bytes += len(payload.encode())
+                if total_bytes > INVENTORY_BYTE_LIMIT:
+                    raise ValueError("Inventory exceeds 256 MiB; inventory smaller workspaces")
+                _write(Path(staging) / name, payload)
+                manifests.append(
+                    {"file": name, "digest": digest, "observations": len(batch.observations)}
+                )
+                yield batch
+
+        counts = readiness_counts(write_batches())
+        report = {
+            "schema_version": 1,
+            "completed": True,
+            "workspace_id": str(workspace_id),
+            "database_revision": schema_revision,
+            "catalogue_fingerprint": inventory.catalogue_fingerprint,
+            "plan_digest": inventory.plan_digest,
+            "counts": counts,
+            "manifests": manifests,
+        }
+        _write(Path(staging) / "inventory.json", json.dumps(report, indent=2, sort_keys=True))
+        inventory.check_budget()
+        db.commit()
+        os.rename(staging, output)
+    return {key: value for key, value in report.items() if key != "manifests"} | {
+        "manifest_count": len(manifests),
+        "inventory_digest": readiness_digest(report),
+    }
+
+
+def main() -> int:
+    """Require an explicit database, workspace, approval and review digest for every apply."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace", type=UUID, required=True)
+    parser.add_argument("--plan", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--inventory", type=Path, help="New directory for a read-only inventory")
+    mode.add_argument("--apply", type=Path, help="One reviewed manifest, at most 1000 observations")
+    parser.add_argument("--expected-digest")
+    parser.add_argument("--actor")
+    parser.add_argument("--reason")
+    parser.add_argument("--enqueue-repair", action="store_true")
+    args = parser.parse_args()
+    database_url = os.environ.get("MIGRATION_DATABASE_URL")
+    if not database_url:
+        parser.error("MIGRATION_DATABASE_URL is required")
+    if args.apply and not all((args.expected_digest, args.actor, args.reason)):
+        parser.error("Applying requires --expected-digest, --actor and --reason")
+    if args.inventory and any((args.expected_digest, args.actor, args.reason, args.enqueue_repair)):
+        parser.error("Apply options cannot be used with read-only inventory")
+    plan = PilotCataloguePlan.model_validate_json(_read(args.plan))
+    batch = ReadinessBatch.model_validate_json(_read(args.apply)) if args.apply else None
+    if batch is not None and batch.workspace_id != args.workspace:
+        parser.error("Manifest workspace differs from the explicit workspace")
+    engine = create_engine(database_url)
+    try:
+        with engine.connect() as connection:
+            connection = connection.execution_options(
+                isolation_level="REPEATABLE READ",
+                postgresql_readonly=batch is None,
+            )
+            with Session(bind=connection, autoflush=False) as db:
+                timeout_ms = 10_000 if batch is not None else 60_000
+                with transaction_budget(
+                    db.connection(),
+                    timeout_ms=timeout_ms,
+                    statement_timeout_ms=5000,
+                    lock_timeout_ms=250,
+                ):
+                    if batch is None:
+                        report = write_inventory(db, args.workspace, plan, args.inventory)
+                    else:
+                        report = apply_readiness_batch(
+                            db,
+                            batch,
+                            plan,
+                            expected_digest=args.expected_digest,
+                            actor=args.actor,
+                            reason=args.reason,
+                            enqueue_repair=args.enqueue_repair,
+                            deadline=monotonic() + timeout_ms / 1000,
+                        )
+                        db.commit()
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

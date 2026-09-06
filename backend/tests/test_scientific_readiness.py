@@ -1,0 +1,315 @@
+"""Historical source-unit review, stale manifests and preservation of curated corrections."""
+
+import json
+from datetime import datetime, timezone
+from time import monotonic
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import select, insert, text
+
+from app.db.database import SessionLocal
+from app.db.scientific_readiness import write_inventory
+from app.models.domain import AssayResult, DataSource, IngestionJob, UploadedFile, Sample, Measurement, MeasurementNormalized, MeasurementType, MetricMapping, Run, Unit, UnitAlias
+from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, measurement_ineligibility_reason
+from app.services.scientific_readiness import ReadinessInventory, apply_readiness_batch, readiness_digest, readiness_counts
+from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def historical(requires_postgres, monkeypatch, tmp_path, client):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path / "uploads"))
+    with SessionLocal() as db:
+        metric = db.query(MeasurementType).filter_by(code="glucose").one()
+        metric.is_reviewed = True
+        db.commit()
+    run_id = UUID(create_run("historical-readiness"))
+    ingest(client, api_key, "historical.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n", str(run_id))
+    with SessionLocal() as db:
+        observations = db.scalars(select(Measurement).where(Measurement.run_id == run_id).order_by(Measurement.time_hours)).all()
+        for observation in observations:
+            normalized = db.get(MeasurementNormalized, observation.normalized_measurement_id)
+            metadata = dict(normalized.norm_metadata or {})
+            metadata.pop(EVIDENCE_KEY)
+            normalized.norm_metadata = metadata
+            mapping = db.get(MetricMapping, normalized.metric_mapping_id)
+            mapping.is_confirmed = True
+        observations[0].value_numeric = 9.25
+        db.get(MeasurementNormalized, observations[1].normalized_measurement_id).value_numeric = 2000
+        observations[1].value_numeric = 2000
+        db.commit()
+        run = db.get(Run, run_id)
+        metrics = db.scalars(select(MeasurementType)).all()
+        units = db.scalars(select(Unit)).all()
+        aliases = db.scalars(select(UnitAlias)).all()
+        metric = next(row for row in metrics if row.code == "glucose")
+        source = next(row for row in units if row.symbol == "mg/L")
+        plan = PilotCataloguePlan.model_validate_json(json.dumps({
+            "schema_version": 1,
+            "expected_catalogue_digest": catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
+            "reviewer": "Synthetic test fixture", "reviewed_at": datetime.now(timezone.utc).isoformat(),
+            "metrics": [{"metric_id": str(metric.id), "canonical_unit_id": str(metric.default_unit_id),
+                         "dimensionless": False, "source_unit_ids": [str(source.id)],
+                         "rationale": "Synthetic conversion oracle", "conversions": []}],
+        }))
+        return run_id, run.workspace_id, plan, [row.id for row in observations]
+
+
+def _batch(db, historical):
+    _, workspace_id, plan, _ = historical
+    inventory = ReadinessInventory(db, workspace_id, plan, deadline=monotonic() + 30)
+    batches = list(inventory.batches())
+    assert len(batches) == 1
+    return batches[0]
+
+
+def _apply(db, batch, plan, *, repair=False):
+    return apply_readiness_batch(
+        db, batch, plan, expected_digest=readiness_digest(batch.model_dump(mode="json")),
+        actor="Readiness test", reason="Reviewed synthetic evidence", enqueue_repair=repair,
+        deadline=monotonic() + 10,
+    )
+
+
+def test_inventory_reconciles_and_contains_without_rewriting_values(historical, tmp_path):
+    run_id, workspace_id, plan, ids = historical
+    with SessionLocal() as db:
+        before = db.get(Run, run_id).data_revision
+        batch = _batch(db, historical)
+        assert {row.status for row in batch.observations} == {"safe", "repairable"}
+        assert {row.source_state for row in batch.observations} == {"verified"}
+        output = tmp_path / "inventory"
+        report = write_inventory(db, workspace_id, plan, output)
+        assert report["counts"]["measurement.total"] == 2
+        assert report["counts"]["measurement.safe"] == 1
+        assert report["counts"]["measurement.repairable"] == 1
+        assert db.get(Run, run_id).data_revision == before
+        payload = next(path for path in output.glob("*.json") if path.name != "inventory.json").read_text()
+        assert "value_numeric" not in payload and "file_path" not in payload
+        result = _apply(db, batch, plan)
+        db.commit()
+        assert result["changed_observations"] == 2
+        assert result["repaired_observations"] == 0
+        assert db.get(Run, run_id).data_revision == before + 1
+        assert db.get(Measurement, ids[0]).value_numeric == 9.25
+        assert db.get(Measurement, ids[1]).value_numeric == 2000
+        assert db.get(Measurement, ids[0]).measurement_metadata[REVIEW_KEY]["decision"] == "safe"
+        reason = measurement_ineligibility_reason(
+            Measurement, MeasurementNormalized, catalogue_fingerprint=batch.catalogue_fingerprint,
+        )
+        reasons = dict(db.execute(select(Measurement.id, reason).join(
+            MeasurementNormalized, MeasurementNormalized.id == Measurement.normalized_measurement_id
+        ).where(Measurement.run_id == run_id)).all())
+        assert reasons == {ids[0]: None, ids[1]: "observation_withheld"}
+
+
+@pytest.mark.parametrize("change", ["value", "revision", "mapping", "digest", "audit", "epoch"])
+def test_apply_rejects_stale_or_unaudited_evidence_atomically(historical, monkeypatch, change):
+    run_id, _, plan, ids = historical
+    with SessionLocal() as db:
+        batch = _batch(db, historical)
+        db.rollback()
+        if change == "value":
+            db.get(Measurement, ids[0]).value_numeric = 12
+        elif change == "revision":
+            db.get(Run, run_id).data_revision += 1
+        elif change == "mapping":
+            db.query(MetricMapping).one().is_confirmed = False
+        db.commit()
+        if change == "digest":
+            batch.observations[0].status = "unresolved"
+        if change == "audit":
+            monkeypatch.setattr("app.services.scientific_readiness.log_event", lambda *a, **kw: False)
+        elif change == "epoch":
+            from app.services import scientific_readiness
+
+            fence = scientific_readiness.fence_catalog_epoch
+
+            def concurrent_catalogue_write(session, expected):
+                with SessionLocal() as writer:
+                    writer.execute(text("UPDATE unit_aliases SET alias=alias WHERE false"))
+                    writer.commit()
+                fence(session, expected)
+
+            monkeypatch.setattr(scientific_readiness, "fence_catalog_epoch", concurrent_catalogue_write)
+        before_apply = db.get(Run, run_id).data_revision
+        with pytest.raises((ValueError, RuntimeError)):
+            _apply(db, batch, plan, repair=change == "epoch")
+        db.rollback()
+        assert REVIEW_KEY not in (db.get(Measurement, ids[0]).measurement_metadata or {})
+        assert db.get(Run, run_id).data_revision == before_apply
+        assert db.query(IngestionJob).filter_by(status="pending").count() == 0
+
+
+def test_queued_repair_is_contained_until_a_new_generation_succeeds(historical):
+    from app.workers.ingestion import IngestionWorker
+
+    run_id, _, plan, _ = historical
+    with SessionLocal() as db:
+        batch = _batch(db, historical)
+        result = _apply(db, batch, plan, repair=True)
+        db.commit()
+        assert len(result["queued_job_ids"]) == 1
+        assert result["repaired_observations"] == 0
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+    with SessionLocal() as db:
+        current = _batch(db, historical)
+        assert {row.status for row in current.observations} == {"safe"}
+        assert db.query(MetricMapping).one().is_confirmed is True
+
+
+@pytest.mark.parametrize("damage", ["missing", "checksum_mismatch"])
+def test_unavailable_source_cannot_be_claimed_repairable(historical, damage):
+    from app.services.upload_storage import resolve_upload_path
+
+    _, _, plan, ids = historical
+    with SessionLocal() as db:
+        source = db.query(DataSource).one()
+        path = resolve_upload_path(db.get(UploadedFile, source.uploaded_file_id).file_path)
+        if damage == "missing":
+            path.unlink()
+        else:
+            path.write_bytes(b"Changed retained bytes")
+        batch = _batch(db, historical)
+        rows = {row.observation_id: row for row in batch.observations}
+        assert rows[ids[0]].status == "safe"
+        assert rows[ids[1]].status == "unresolved"
+        assert rows[ids[1]].source_state == damage
+        result = _apply(db, batch, plan, repair=True)
+        db.commit()
+        assert result["queued_job_ids"] == []
+        assert db.get(Measurement, ids[0]).value_numeric == 9.25
+        assert db.get(Measurement, ids[1]).measurement_metadata[REVIEW_KEY]["decision"] == "unresolved"
+
+
+@pytest.mark.parametrize("text_result", [False, True])
+def test_retained_assay_evidence_is_admitted_without_inventing_a_value(historical, client, text_result):
+    from app.services.scientific_eligibility import assay_ineligibility_reason
+
+    run_id, _, plan, _ = historical
+    headers = {"X-Api-Key": "test-unit-resolution-key"}
+    sample = client.post(f"/api/runs/{run_id}/samples", headers=headers,
+                         json={"sample_code": "Readiness assay", "sample_time_hours": 1})
+    assert sample.status_code == 201, sample.text
+    value = {"value_text": "Below detection"} if text_result else {"value_numeric": 1000}
+    result = client.post(f"/api/samples/{sample.json()['id']}/assay-results", headers=headers,
+                         json={"measurement_type_code": "glucose", "unit_symbol": "mg/L", **value})
+    assert result.status_code == 201, result.text
+    with SessionLocal() as db:
+        assay = db.get(AssayResult, UUID(result.json()["id"]))
+        assay.result_metadata = {}
+        db.commit()
+        batch = _batch(db, historical)
+        reviewed = next(row for row in batch.observations if row.kind == "assay")
+        assert (reviewed.status, reviewed.action) == ("safe", "admit")
+        _apply(db, batch, plan)
+        db.commit()
+        assay = db.get(AssayResult, assay.id)
+        assert assay.canonical_value_numeric == (None if text_result else 1)
+        reason = db.scalar(select(assay_ineligibility_reason(
+            AssayResult, catalogue_fingerprint=batch.catalogue_fingerprint
+        )).where(AssayResult.id == assay.id))
+        assert reason is None
+
+
+def test_inventory_separates_projection_aliases_and_orphan_rows(historical):
+    _, workspace_id, plan, ids = historical
+    with SessionLocal() as db:
+        measurement = db.get(Measurement, ids[0])
+        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        sample = Sample(id=uuid4(), run_id=measurement.run_id, sample_code="Projection", sample_time_hours=0)
+        db.add(sample)
+        db.flush()
+        projection = AssayResult(
+            id=uuid4(), sample_id=sample.id, run_id=measurement.run_id,
+            data_source_id=normalized.data_source_id, acquisition_id=measurement.acquisition_id,
+            acquisition_source_segment_id=measurement.acquisition_source_segment_id,
+            observation_origin=measurement.observation_origin, measurement_id=None,
+            measurement_type_id=measurement.measurement_type_id, value_numeric=9.25,
+        )
+        orphan = Measurement(id=uuid4(), workspace_id=workspace_id,
+                             measurement_type_id=measurement.measurement_type_id,
+                             time_hours=0, value_numeric=3, quality="good")
+        db.add_all([projection, orphan])
+        db.commit()
+        batches = list(ReadinessInventory(db, workspace_id, plan, deadline=monotonic() + 30).batches())
+        assert readiness_counts(iter(batches)) == {
+            "measurement.total": 3, "measurement.safe": 1, "measurement.repairable": 1,
+            "measurement.unresolved": 1, "assay_projection.total": 1, "assay_projection.withheld": 1,
+        }
+        orphan_batch = next(batch for batch in batches if batch.run_id is None)
+        assert orphan_batch.observations[0].action == "preserve"
+        with pytest.raises(ValueError, match="orphan"):
+            _apply(db, orphan_batch, plan)
+        run_batch = next(batch for batch in batches if batch.run_id is not None)
+        projection_row = next(row for row in run_batch.observations if row.kind == "assay_projection")
+        assert projection_row.action == "preserve"
+
+
+@pytest.mark.parametrize("count", [3, pytest.param(10001, marks=pytest.mark.scale)])
+def test_inventory_keyset_pages_reconcile_without_exceeding_batch_budget(historical, count):
+    from app.services.scientific_readiness import BATCH_SIZE
+
+    run_id, workspace_id, plan, ids = historical
+    with SessionLocal() as db:
+        metric_id = db.get(Measurement, ids[0]).measurement_type_id
+        for start in range(0, count, 1000):
+            db.execute(insert(Measurement), [
+                {"id": uuid4(), "workspace_id": workspace_id, "run_id": run_id,
+                 "measurement_type_id": metric_id, "time_hours": index,
+                 "value_numeric": index, "quality": "good"}
+                for index in range(start, min(start + 1000, count))
+            ])
+        db.commit()
+        batches = ReadinessInventory(db, workspace_id, plan, deadline=monotonic() + 30).batches()
+        seen = set()
+        total = 0
+        for batch in batches:
+            assert 0 < len(batch.observations) <= BATCH_SIZE
+            for row in batch.observations:
+                assert row.observation_id not in seen
+                seen.add(row.observation_id)
+                total += 1
+        assert total == count + 2
+
+
+def test_dimensionless_history_requires_an_explicit_approval(historical, client):
+    _, workspace_id, plan, _ = historical
+    run_id = UUID(create_run("dimensionless-readiness"))
+    ingest(client, "test-unit-resolution-key", "unitless.csv", "Time (h),OD 600\n0,0.1\n", str(run_id))
+    with SessionLocal() as db:
+        measurement = db.query(Measurement).filter_by(run_id=run_id).one()
+        metric = db.get(MeasurementType, measurement.measurement_type_id)
+        metric.is_reviewed = True
+        db.commit()
+        payload = plan.model_dump(mode="json")
+        payload["expected_catalogue_digest"] = catalogue_snapshot(
+            db.scalars(select(MeasurementType)).all(), db.scalars(select(Unit)).all(),
+            db.scalars(select(UnitAlias)).all(),
+        )["catalogue_digest"]
+        scoped = PilotCataloguePlan.model_validate_json(json.dumps(payload))
+        unapproved = next(batch for batch in ReadinessInventory(
+            db, workspace_id, scoped, deadline=monotonic() + 30
+        ).batches() if batch.run_id == run_id)
+        assert unapproved.observations[0].reason == "outside_approved_pilot"
+        payload["metrics"].append({
+            "metric_id": str(metric.id), "canonical_unit_id": None, "dimensionless": True,
+            "source_unit_ids": [], "rationale": "Synthetic explicit unitless identity", "conversions": [],
+        })
+        scoped = PilotCataloguePlan.model_validate_json(json.dumps(payload))
+        batch = next(batch for batch in ReadinessInventory(
+            db, workspace_id, scoped, deadline=monotonic() + 30
+        ).batches() if batch.run_id == run_id)
+        assert (batch.observations[0].status, batch.observations[0].action) == ("safe", "admit")
+        _apply(db, batch, scoped)
+        db.commit()
+        admitted = next(batch for batch in ReadinessInventory(
+            db, workspace_id, scoped, deadline=monotonic() + 30
+        ).batches() if batch.run_id == run_id)
+        assert (admitted.observations[0].status, admitted.observations[0].action) == ("safe", "preserve")
+        assert db.get(Measurement, measurement.id).value_numeric == 0.1

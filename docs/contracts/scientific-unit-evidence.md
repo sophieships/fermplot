@@ -58,3 +58,20 @@ Historical assay reviews pin result/metric/version, reported and stored canonica
 unit identities, the independently verified declared target, catalogue fingerprint
 and manifest digest. Retained reported values alone cannot fabricate a canonical
 value, and admitting unit meaning does not make an absent numeric value available.
+
+
+## Bounded operator inventory amendment (2026-09-05)
+
+Historical inventory partitions every owner-scoped curated observation and assay,
+including orphan curated rows. Projection aliases are reconciled separately. A
+manifest pins its workspace, run revision, complete pilot plan, catalogue and exact
+observation evidence. Current confirmed mappings can authorize reprocessing from
+verified retained bytes; they do not prove an older generation's unit meaning.
+
+One scoped apply revalidates at most 1,000 observations under source-before-run locks,
+refuses active ingestion, then publishes review metadata, one run revision and required
+audit atomically behind the catalogue epoch fence. It never edits curated values,
+quality or operator-confirmed mappings. Orphans cannot be applied without a run pin.
+Queued repair is not a successful repair: prior unsafe values remain ineligible until
+a new generation supplies valid evidence. Budgets and operator usage are documented
+in `docs/ops/scientific-readiness.md`.

@@ -354,3 +354,14 @@ from either writer side and retain immutable added evidence after removal.
 and multi-parent commands. Original multi-parent identities remain on the immutable receipt
 after parent deletion so receipt access cannot become a partial replay. The confirmed
 workspace reset removes remaining group receipts after deleting workspace experiments.
+
+### Historical scientific unit review (2026-09-05)
+
+`services.scientific_readiness.apply_readiness_batch` is an operator-only writer.
+Its explicit workspace and run revision pin every selected measurement or run-owned
+assay. Source rows are locked in UUID order before the run; pending/running source
+jobs block apply. The service re-inventories the exact evidence and reviewed catalogue,
+then writes owned review metadata without changing values, quality or mappings. It
+advances the run data revision once and stages strict audit in the caller's bounded
+transaction, with the catalogue epoch fenced last. Optional repairs use the existing
+workspace-scoped enqueue/reprocess writer. Orphan inventories are not writable.

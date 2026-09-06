@@ -25,6 +25,7 @@ help:
 	@echo "  make ci-security           Run backend dependency audit"
 	@echo "  make canonical-unit-rollout  Preview/apply a reviewed global catalog and historical assay plan"
 	@echo "  make pilot-catalogue       Inspect the catalogue or validate an explicit reviewed pilot plan"
+	@echo "  make scientific-readiness  Inventory historical units or apply one reviewed workspace batch"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
@@ -387,9 +388,12 @@ publish-images:
 		fi; \
 	fi
 
-.PHONY: canonical-unit-rollout pilot-catalogue
+.PHONY: canonical-unit-rollout pilot-catalogue scientific-readiness
 canonical-unit-rollout: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.adopt_canonical_units $(ROLLOUT_ARGS)
 
 pilot-catalogue: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.pilot_catalogue $(CATALOGUE_ARGS)
+
+scientific-readiness: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.scientific_readiness $(READINESS_ARGS)
