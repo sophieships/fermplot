@@ -638,9 +638,11 @@ def test_a_bearer_deactivated_after_issue_loses_the_credential(delegated):
     assert after.json()["detail"] == {"code": "invalid_token"}
 
 
-def test_a_membership_revoked_after_issue_hides_the_workspace(delegated):
+@pytest.mark.parametrize("operation", sorted(ALLOWED_REQUESTS))
+def test_a_membership_revoked_after_issue_hides_every_allowed_operation(delegated, operation):
     client, engine = delegated
-    secret, _ = _mint(client)
+    secret, _ = _mint(client, scopes=["data:read", "experiments:read"])
+    method, path, body = ALLOWED_REQUESTS[operation]
     with Session(engine) as db:
         db.execute(
             text(
@@ -651,10 +653,30 @@ def test_a_membership_revoked_after_issue_hides_the_workspace(delegated):
         )
         db.commit()
 
-    after = client.get("/api/runs", headers=_bearer(secret))
+    after = getattr(client, method)(
+        path, headers=_bearer(secret), **({"json": body()} if body else {})
+    )
 
-    assert after.status_code == 404
+    assert after.status_code == 404, after.text
     assert after.json()["detail"] == {"code": "workspace_not_found"}
+
+
+@pytest.mark.parametrize("operation", sorted(ALLOWED_REQUESTS))
+def test_a_foreign_workspace_selection_is_refused_on_every_allowed_operation(
+    delegated, operation
+):
+    client, _ = delegated
+    secret, _ = _mint(client, scopes=["data:read", "experiments:read"])
+    method, path, body = ALLOWED_REQUESTS[operation]
+
+    elsewhere = getattr(client, method)(
+        path,
+        headers=_bearer(secret, str(COMPANY_HISTORY_ID)),
+        **({"json": body()} if body else {}),
+    )
+
+    assert elsewhere.status_code == 404, elsewhere.text
+    assert elsewhere.json()["detail"] == {"code": "workspace_not_found"}
 
 
 def test_the_grant_rows_record_the_scope_set_and_the_fixed_runs(delegated):

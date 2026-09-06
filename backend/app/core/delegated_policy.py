@@ -7,12 +7,15 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Request, status
+from sqlalchemy.orm import Session
 
 from app.core.auth import (
+    _parse_workspace_id,
     _resolve_user_principal,
     charge_to_principal,
     workspace_enforcement_enabled,
 )
+from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_credentials import (
     NO_STORE,
     InvalidDelegatedCredential,
@@ -23,6 +26,7 @@ from app.core.delegated_credentials import (
     resolve_delegated_grant,
 )
 from app.db.database import SessionLocal, engine
+from app.models.domain import Role, Workspace, WorkspaceMembership
 from app.schemas.auth import Principal
 
 logger = logging.getLogger(__name__)
@@ -32,6 +36,7 @@ DELEGATED_UNAVAILABLE_DETAIL = {"code": "delegated_access_unavailable"}
 ROUTE_DENIED_DETAIL = {"code": "delegated_route_denied"}
 SCOPE_DENIED_DETAIL = {"code": "delegated_scope_denied"}
 RESOURCE_DENIED_DETAIL = {"code": "delegated_resource_denied"}
+WORKSPACE_NOT_FOUND_DETAIL = {"code": "workspace_not_found"}
 WORKSPACE_MODE = frozenset({"workspace"})
 EITHER_MODE = frozenset({"workspace", "runs"})
 
@@ -266,6 +271,38 @@ def _presented_secret(request: Request) -> str | None:
     return candidates[0]
 
 
+def _assert_live_workspace(db: Session, request: Request, principal: Principal) -> None:
+    """Refuse a request the credential's workspace grant no longer supports.
+
+    Every allowed operation runs this, including the global metric catalogue, which
+    reads no workspace of its own and would otherwise never test the grant.
+
+    Raises:
+        HTTPException: 404 ``workspace_not_found`` when the request selects another
+            workspace, when the bearer's membership of the granted one is gone or
+            inactive, when that workspace is not active, or when the live role is not
+            one the ceiling can be compared against.
+    """
+    grant = principal.delegated
+    selected = _parse_workspace_id(request.headers.get("X-Workspace-ID"))
+    if selected is not None and selected != grant.workspace_id:
+        raise _refuse(status.HTTP_404_NOT_FOUND, WORKSPACE_NOT_FOUND_DETAIL)
+    role = (
+        db.query(Role.name)
+        .join(WorkspaceMembership, WorkspaceMembership.role_id == Role.id)
+        .join(Workspace, Workspace.id == WorkspaceMembership.workspace_id)
+        .filter(
+            WorkspaceMembership.workspace_id == grant.workspace_id,
+            WorkspaceMembership.user_id == principal.id,
+            WorkspaceMembership.is_active.is_(True),
+            Workspace.status == "active",
+        )
+        .scalar()
+    )
+    if role is None or role not in WORKSPACE_ROLE_LEVEL:
+        raise _refuse(status.HTTP_404_NOT_FOUND, WORKSPACE_NOT_FOUND_DETAIL)
+
+
 def _authorize(request: Request, principal: Principal) -> None:
     """Refuse the request unless this operation is explicitly open to this credential."""
     grant = principal.delegated
@@ -313,6 +350,7 @@ def enforce_delegated_policy(request: Request) -> Iterator[None]:
         request.state.delegated_principal = principal
         charge_to_principal(request, principal)
         _authorize(request, principal)
+        _assert_live_workspace(authority, request, principal)
         if last_use_due(authority, grant.credential_id):
             record_last_use(engine, grant.credential_id)
         yield
