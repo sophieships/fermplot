@@ -112,18 +112,18 @@ def _budget_record(row: ScientificStorageBudget | None) -> BudgetRecord | None:
 def _reservation_totals(db: Session, workspace_id: UUID | None) -> ReservationTotals:
     reservation = ScientificStorageReservation
     scope = [] if workspace_id is None else [reservation.workspace_id == workspace_id]
-    remaining = func.coalesce(func.sum(reservation.remaining_bytes), 0)
+    remaining = func.sum(reservation.remaining_bytes)
     active = reservation.state == "active"
     scalar = reservation.purpose == "scalar"
     row = db.execute(
         select(
             func.count(),
-            remaining,
-            remaining.filter(scalar),
+            func.coalesce(remaining, 0),
+            func.coalesce(remaining.filter(scalar), 0),
             func.count().filter(active),
-            remaining.filter(active),
-            remaining.filter(active, reservation.purpose == "upload"),
-            remaining.filter(active, scalar),
+            func.coalesce(remaining.filter(active), 0),
+            func.coalesce(remaining.filter(active, reservation.purpose == "upload"), 0),
+            func.coalesce(remaining.filter(active, scalar), 0),
             func.count().filter(reservation.state == "published"),
             func.count().filter(reservation.state == "abandoned"),
         ).where(*scope)
