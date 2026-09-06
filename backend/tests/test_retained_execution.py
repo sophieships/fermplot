@@ -731,6 +731,27 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
             plan_registration_id=plan_id, plan_digest=job.plan_digest,
         ))
         db.commit()
+    alternate = publish(fixture, *prepare(fixture))
+    app.dependency_overrides[require_auth] = lambda: fixture.actor
+    try:
+        with TestClient(app) as client:
+            other = client.post(
+                "/api/experiments",
+                json={"name": "Alternate study", "experiment_type": "optimization"},
+                headers={"Idempotency-Key": str(uuid4())},
+            )
+            assert other.status_code == 201, other.text
+            other_id = UUID(other.json()["result"]["id"])
+            defined = _put_responses(client, other_id, {"responses": [
+                {"label": "Alternate mean", "position": 1, "is_primary": True,
+                 "spec": fixture.spec.model_dump(mode="json")}
+            ]})
+            assert defined.status_code == 200, defined.text
+            alternate_response = _versions(client, other_id)["Alternate mean"]
+            alternate_response_id = UUID(alternate_response["id"])
+            alternate_spec_version_id = UUID(alternate_response["active_spec"]["id"])
+    finally:
+        app.dependency_overrides.clear()
     queries = []
 
     def reject_observations(_conn, _cursor, statement, *_args):
@@ -793,8 +814,10 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     after_role = read(summary=True).responses[0]
     assert after_role.eligible_count == 0 and after_role.exclusions == {"blank": 1}
     assert read().rows[0].cells[0] == cell
-    from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
+    from itertools import count
     from sqlalchemy.exc import IntegrityError
+    from app.db.seeds.workspaces import COMPANY_HISTORY_ID
+    from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
     from tests.test_study_planning_commands import _transition
 
     app.dependency_overrides[require_auth] = lambda: fixture.actor
@@ -839,18 +862,47 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
                 saved = db.get(ExperimentCompletionSnapshot, UUID(snapshot_id))
                 snapshot_values = {column.name: getattr(saved, column.name)
                                    for column in ExperimentCompletionSnapshot.__table__.columns}
-                for field in ("workspace_id", "response_id", "spec_version_id", "analysis_run_id",
-                              "analysis_result_id", "input_manifest_id"):
-                    new_snapshot = {**snapshot_values, "id": uuid4(),
-                                    "record_revision": saved.record_revision + 100}
-                    new_snapshot["response_manifest"] = json.loads(json.dumps(saved.response_manifest))
-                    new_snapshot["response_manifest"]["matrix"]["record_revision"] = str(new_snapshot["record_revision"])
-                    db.add(ExperimentCompletionSnapshot(**new_snapshot))
+                revisions = count(saved.record_revision + 100)
+
+                def publishing_snapshot():
+                    revision = next(revisions)
+                    values = {**snapshot_values, "id": uuid4(), "record_revision": revision}
+                    values["response_manifest"] = json.loads(json.dumps(saved.response_manifest))
+                    values["response_manifest"]["matrix"]["record_revision"] = str(revision)
+                    db.add(ExperimentCompletionSnapshot(**values))
                     db.flush()
-                    with pytest.raises(IntegrityError):
-                        db.add(ExperimentCompletionScalarPin(**{**pin_values,
-                            "snapshot_id": new_snapshot["id"], field: uuid4()}))
+                    return values["id"]
+
+                for substitution, constraint in (
+                    ({"response_id": alternate_response_id}, "completion_scalar_pin_spec_fkey"),
+                    ({"spec_version_id": alternate_spec_version_id},
+                     "completion_scalar_pin_spec_fkey"),
+                    ({"analysis_result_id": alternate.result_id},
+                     "completion_scalar_pin_result_fkey"),
+                    ({"input_manifest_id": alternate.manifest_id},
+                     "completion_scalar_pin_manifest_fkey"),
+                ):
+                    with pytest.raises(IntegrityError) as caught:
+                        db.add(ExperimentCompletionScalarPin(**{
+                            **pin_values, "snapshot_id": publishing_snapshot(), **substitution
+                        }))
                         db.commit()
+                    assert caught.value.orig.sqlstate == "23503"
+                    assert caught.value.orig.diag.constraint_name == constraint
+                    db.rollback()
+                for substitution, refusal in (
+                    ({"workspace_id": COMPANY_HISTORY_ID}, "publication transaction"),
+                    ({"analysis_run_id": alternate.execution_id,
+                      "analysis_result_id": alternate.result_id,
+                      "input_manifest_id": alternate.manifest_id},
+                     "do not match retained manifest"),
+                ):
+                    with pytest.raises(IntegrityError, match=refusal) as caught:
+                        db.add(ExperimentCompletionScalarPin(**{
+                            **pin_values, "snapshot_id": publishing_snapshot(), **substitution
+                        }))
+                        db.commit()
+                    assert caught.value.orig.sqlstate == "23514"
                     db.rollback()
                 assert db.query(ExperimentCompletionSnapshot).count() == 1
                 assert db.query(ExperimentCompletionScalarPin).count() == 1
