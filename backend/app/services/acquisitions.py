@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -50,6 +51,7 @@ def ensure_source_segment(
     time_column_position: int | None = None,
     technical_replicate_label: str | None = None,
     placement: dict[str, Any] | None = None,
+    acquired_ts_utc: datetime | None = None,
 ) -> AcquisitionSourceSegment:
     """Reuse a source channel or assign it to a new or explicitly declared acquisition.
 
@@ -59,6 +61,8 @@ def ensure_source_segment(
     database refuses to change either afterwards, so they are supplied here or never. A
     well an assay read is a placement plus the replicate label that distinguishes wells
     of one sample; a well a culture grew in is a placement and nothing else.
+    ``acquired_ts_utc`` is when the source says the stream was read, which is the
+    acquisition's own time and never the sample's collection time.
     """
     if not channel_key or len(channel_key) > 255:
         raise ValueError("An acquisition channel needs a parser token of at most 255 characters")
@@ -81,7 +85,9 @@ def ensure_source_segment(
             "cannot carry one"
         )
     if acquisition_id is not None and (
-        placement is not None or technical_replicate_label is not None
+        placement is not None
+        or technical_replicate_label is not None
+        or acquired_ts_utc is not None
     ):
         raise ValueError("An existing acquisition already carries its own identity")
 
@@ -113,6 +119,7 @@ def ensure_source_segment(
             identity_status="recorded",
             technical_replicate_label=technical_replicate_label,
             placement=placement,
+            acquired_ts_utc=acquired_ts_utc,
         )
         db.add(acquisition)
         db.flush()

@@ -80,8 +80,9 @@ nothing and is refused as `time_origin_unanchored`.
 
 Naive timestamps are parsed under the mapping's declared timezone through the existing
 strict policy, including its DST rules; there is no upload-time default. A sample-assay
-`acquisition_ts_utc` is the acquisition's time and never writes the sample's collection
-time.
+`acquisition_ts_utc` is the acquisition's own time: it is written to
+`acquisitions.acquired_ts_utc`, is part of that acquisition's immutable identity, and
+never touches the sample's collection time.
 
 ## Preview
 

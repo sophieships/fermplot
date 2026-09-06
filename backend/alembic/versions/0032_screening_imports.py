@@ -11,6 +11,8 @@ an existing table. Nothing existing is rewritten and no row is seeded.
 physical container, and nothing infers one from scale or name. ``acquisitions.placement``
 stays null for every existing stream; it carries the plate coordinate of an assay well or
 of a culture well, and only an assay well also carries a technical replicate label.
+``acquisitions.acquired_ts_utc`` is the instant the stream was read, when the source
+declared one; it is never the sample's collection time.
 ``samples`` gains ``(id, run_id)`` so an import item
 can carry its target sample and that sample's run in one foreign key, which is what makes
 the same-run lineage a database fact. The ``audit_logs`` target-type check is replaced the
@@ -460,6 +462,7 @@ def upgrade() -> None:
         "execution_kind IN ('vessel', 'culture_well', 'unknown')",
     )
     op.add_column("acquisitions", sa.Column("placement", JSONB, nullable=True))
+    op.add_column("acquisitions", sa.Column("acquired_ts_utc", _TIME, nullable=True))
     op.create_check_constraint(
         "chk_acquisitions_placement",
         "acquisitions",
@@ -488,7 +491,9 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("placement IS NOT NULL"),
     )
-    _replace_acquisition_immutability((*_ACQUISITION_IDENTITY, "placement"))
+    _replace_acquisition_immutability(
+        (*_ACQUISITION_IDENTITY, "placement", "acquired_ts_utc")
+    )
     op.create_unique_constraint("uq_samples_id_run", "samples", ["id", "run_id"])
     _batches()
     _items()
@@ -507,6 +512,7 @@ def downgrade() -> None:
     op.drop_index("uq_acquisitions_placed_well", table_name="acquisitions")
     op.drop_constraint("chk_acquisitions_placement_replicate", "acquisitions", type_="check")
     op.drop_constraint("chk_acquisitions_placement", "acquisitions", type_="check")
+    op.drop_column("acquisitions", "acquired_ts_utc")
     op.drop_column("acquisitions", "placement")
     op.drop_constraint("chk_runs_execution_kind", "runs", type_="check")
     op.drop_column("runs", "execution_kind")

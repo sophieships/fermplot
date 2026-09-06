@@ -4270,6 +4270,7 @@ class Acquisition(Base):
         channel_label: Explicit scientific channel label, when supplied.
         technical_replicate_label: Explicit technical replicate label, when supplied.
         placement: Plate coordinate of this acquisition, when it sat in a well.
+        acquired_ts_utc: Instant the source declares this stream was read, when it does.
         created_at: Timestamp at which the identity was recorded.
     """
 
@@ -4334,6 +4335,7 @@ class Acquisition(Base):
     channel_label = Column(String(255), nullable=True)
     technical_replicate_label = Column(String(255), nullable=True)
     placement = Column(JSONB, nullable=True)
+    acquired_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     created_at = Column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )

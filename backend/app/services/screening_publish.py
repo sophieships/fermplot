@@ -506,6 +506,7 @@ def _publish_sample_assay(
             coordinate_frame="sample_collection",
             technical_replicate_label=row.technical_replicate_id,
             placement=_well_placement(row, "assay_well"),
+            acquired_ts_utc=row.source_time.observed_ts_utc,
         )
         sample = db.get(Sample, item.target_sample_id)
         _write_observations(

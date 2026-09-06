@@ -530,6 +530,37 @@ def test_several_technical_wells_of_one_sample_share_it_and_add_no_run(screening
     assert origins == {"assay_result"}
 
 
+def test_an_acquisition_instant_is_kept_on_the_acquisition_not_the_sample(screening):
+    client, engine, catalogue = screening
+    experiment_id, run_id = _sample_assay_study(engine, wells=1)
+
+    body = _preview(
+        client,
+        experiment_id,
+        "sample_id,assay_plate_key,well,technical_replicate_id,acquisition_ts_utc,od\n"
+        "S-1,AP1,A01,r1,2026-03-04T09:30:00Z,0.2\n",
+        _mapping(catalogue, mode="sample_assay:v1", plate_format="384"),
+    ).json()
+    assert body["problem_total"] == 0, body["problems"]
+    assert _commit(client, body).status_code == 202
+    assert _publish(engine).state == "published"
+
+    with Session(engine) as db:
+        recorded = db.execute(
+            text(
+                "SELECT a.acquired_ts_utc, s.sample_ts_utc, s.sample_time_hours"
+                " FROM acquisitions a JOIN samples s ON s.run_id = a.run_id"
+                " WHERE a.run_id = :r AND a.placement IS NOT NULL"
+            ),
+            {"r": str(run_id)},
+        ).mappings().one()
+    assert dict(recorded) == {
+        "acquired_ts_utc": datetime(2026, 3, 4, 9, 30, tzinfo=timezone.utc),
+        "sample_ts_utc": None,
+        "sample_time_hours": None,
+    }
+
+
 def test_a_second_acquisition_of_the_same_sample_appends_and_never_overwrites(screening):
     client, engine, catalogue = screening
     experiment_id, run_id = _sample_assay_study(engine, wells=1)
