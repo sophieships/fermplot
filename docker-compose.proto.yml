@@ -1,0 +1,50 @@
+# Isolated prototype stack on a shared Linux host. Layer after docker-compose.base.yml and
+# docker-compose.prod.yml:
+#   docker compose -p fermplot-proto --env-file .env.prod \
+#     -f docker-compose.base.yml -f docker-compose.prod.yml -f docker-compose.proto.yml up -d
+# Every host path and the image tag come from the env file with no default, so a missing
+# variable fails `config` instead of landing on /srv/fermplot or pulling from ghcr.io.
+name: fermplot-proto
+
+services:
+  db:
+    container_name: fermplot-proto-db
+    ports:
+      - "127.0.0.1:5533:5432"
+    volumes:
+      - ${FERMPLOT_DATA_ROOT:?prototype data root}/pgdata:/var/lib/postgresql/data
+
+  backend:
+    image: fermplot-backend:${IMAGE_TAG:?prototype image tag}
+    pull_policy: never
+    container_name: fermplot-proto-backend
+    volumes:
+      - ${FERMPLOT_DATA_ROOT:?prototype data root}/backend-data:/app/data
+      - ${FERMPLOT_DATA_ROOT:?prototype data root}/storage:/app/storage
+      - ${FERMPLOT_CORPUS_ROOT:?prototype corpus root}:/corpus:ro
+
+  worker:
+    image: fermplot-backend:${IMAGE_TAG:?prototype image tag}
+    pull_policy: never
+    container_name: fermplot-proto-worker
+    volumes:
+      - ${FERMPLOT_DATA_ROOT:?prototype data root}/storage:/app/storage
+
+  response-runtime:
+    image: fermplot-backend:${IMAGE_TAG:?prototype image tag}
+    pull_policy: never
+    container_name: fermplot-proto-response-runtime
+    volumes:
+      - ${FERMPLOT_DATA_ROOT:?prototype data root}/storage:/app/storage
+
+  frontend:
+    image: fermplot-frontend:${IMAGE_TAG:?prototype image tag}
+    pull_policy: never
+    container_name: fermplot-proto-frontend
+
+  nginx:
+    container_name: fermplot-proto-nginx
+    # Replaces, not appends: the loopback publish moves off 8080 so the CI project on this
+    # host keeps its port. TLS is terminated by `tailscale serve` in front of this port.
+    ports: !override
+      - "127.0.0.1:8090:80"
