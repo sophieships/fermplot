@@ -185,12 +185,14 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                   study={study}
                   selection={selection}
                   selectedRunIds={selectedRunIds}
-                  selectable={canRecompute}
                   onSort={sortBy}
-                  onSelectRun={(runId, selected) =>
-                    setSelectedRunIds((current) =>
-                      selected ? [...current, runId] : current.filter((id) => id !== runId)
-                    )
+                  onSelectRun={
+                    canRecompute
+                      ? (runId, selected) =>
+                          setSelectedRunIds((current) =>
+                            selected ? [...current, runId] : current.filter((id) => id !== runId)
+                          )
+                      : undefined
                   }
                 />
               ) : (

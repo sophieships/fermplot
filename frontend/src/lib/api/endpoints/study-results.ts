@@ -21,7 +21,11 @@ export type SummaryParams = Omit<MatrixParams, 'sort_response_id' | 'direction'>
   factor_id?: string;
   condition_kind?: ConditionKind;
 };
-export type MatrixExportParams = MatrixParams & { format: 'csv' | 'json' };
+/** A matrix export names either the live selection or one frozen completion milestone. */
+export type MatrixExportParams = { format: 'csv' | 'json' } & (
+  | MatrixParams
+  | { completion_snapshot_id: string }
+);
 
 function path(experimentId: string, resource: string) {
   return `/experiments/${encodeURIComponent(experimentId)}/${resource}`;

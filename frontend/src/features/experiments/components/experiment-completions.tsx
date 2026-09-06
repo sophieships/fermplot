@@ -15,6 +15,7 @@ import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actio
 import { useCurrentUser } from '@/providers/auth-provider';
 import { formatRunTimestamp } from '@/features/runs/lib/run-utils';
 import { isExperimentAccessError } from '../lib/experiment-utils';
+import { CompletionResponseEvidence } from './completion-evidence';
 import { ExperimentDesignExport } from './experiment-design-export';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
 
@@ -78,7 +79,17 @@ function RetainedTable({
     </details>
   );
 }
-export function CompletionEvidence({ snapshot }: { snapshot: CompletionSnapshotDetail }) {
+export function CompletionEvidence({
+  snapshot,
+  pinsLoading,
+  onPinOffsetChange,
+  onDenied,
+}: {
+  snapshot: CompletionSnapshotDetail;
+  pinsLoading: boolean;
+  onPinOffsetChange: (offset: number) => void;
+  onDenied: () => void;
+}) {
   const versions = new Map(snapshot.context.factor_versions.map((row) => [row.id, row]));
   const units = new Map(snapshot.context.design_units.map((row) => [row.id, row]));
   const catalogue = new Map(snapshot.context.catalogue_units.map((row) => [row.id, row]));
@@ -108,10 +119,12 @@ export function CompletionEvidence({ snapshot }: { snapshot: CompletionSnapshotD
         Completed by {snapshot.actor} · {formatRunTimestamp(snapshot.created_at)} · study revision{' '}
         {snapshot.record_revision} · context revision {snapshot.context_revision}
       </p>
-      <p className="text-sm">
-        Response results were unavailable at completion. This milestone contains no calculated
-        response results.
-      </p>
+      <CompletionResponseEvidence
+        snapshot={snapshot}
+        pinsLoading={pinsLoading}
+        onPinOffsetChange={onPinOffsetChange}
+        onDenied={onDenied}
+      />
       {snapshot.reason && (
         <div>
           <h3 className="text-sm font-medium">Reason</h3>
@@ -192,9 +205,14 @@ function SnapshotDialog({
   onClose: () => void;
 }) {
   const { scopeKey } = useCurrentUser();
+  const [pinOffset, setPinOffset] = useState(0);
   const query = useQuery({
-    queryKey: ['experiment', scopeKey, experimentId, 'completion-snapshot', snapshotId],
-    queryFn: ({ signal }) => experimentActionsAPI.snapshot(experimentId, snapshotId, { signal }),
+    queryKey: ['experiment', scopeKey, experimentId, 'completion-snapshot', snapshotId, pinOffset],
+    queryFn: ({ signal }) =>
+      experimentActionsAPI.snapshot(experimentId, snapshotId, pinOffset, { signal }),
+    // The frozen matrix stays up while the next pin page loads; only the pins change.
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.state.error ? undefined : previousData,
     retry: false,
   });
   return (
@@ -221,7 +239,12 @@ function SnapshotDialog({
             </Button>
           </div>
         ) : query.data ? (
-          <CompletionEvidence snapshot={query.data} />
+          <CompletionEvidence
+            snapshot={query.data}
+            pinsLoading={query.isFetching}
+            onPinOffsetChange={setPinOffset}
+            onDenied={onClose}
+          />
         ) : (
           <p role="status" className="text-sm">
             Loading completion evidence…

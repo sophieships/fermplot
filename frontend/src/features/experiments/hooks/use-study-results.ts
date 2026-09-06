@@ -9,7 +9,7 @@ import {
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
-import type { SortDirection } from '@/lib/validation/prepared-study.schema';
+import type { PreparedStudy, SortDirection } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { isExperimentAccessError } from '../lib/experiment-utils';
 
@@ -30,6 +30,18 @@ export const emptyMatrixSelection = (limit: number): MatrixSelection => ({
   sortResponseId: null,
   direction: 'asc',
 });
+
+/** The selection a frozen matrix was prepared under, so a snapshot never claims a live one. */
+export function frozenMatrixSelection(matrix: PreparedStudy): MatrixSelection {
+  return {
+    responseIds: matrix.responses.map((response) => response.id),
+    referenceRunIds: matrix.selection.reference_run_ids,
+    limit: matrix.selection.limit,
+    offset: matrix.selection.offset,
+    sortResponseId: matrix.selection.sort_response_id,
+    direction: matrix.selection.direction,
+  };
+}
 
 /** An omitted list is the server's own default, so an empty choice must not become `[]`. */
 export function matrixParams(selection: MatrixSelection): MatrixParams {

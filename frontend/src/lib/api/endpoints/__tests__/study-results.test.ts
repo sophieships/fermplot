@@ -70,6 +70,14 @@ describe('prepared study reads', () => {
       `/experiments/${id}/export?response_ids=${id}&reference_run_ids=${other}&limit=50&offset=0&sort_response_id=${id}&direction=asc&format=csv&representation=matrix`
     );
   });
+
+  it('exports one completion milestone instead of any live matrix page', async () => {
+    mockFetch.mockResolvedValue(new Response('run,value\n', { status: 200 }));
+    await studyResultsAPI.exportMatrix(id, { completion_snapshot_id: other, format: 'json' });
+    expect(String(mockFetch.mock.calls[0][0])).toContain(
+      `/experiments/${id}/export?completion_snapshot_id=${other}&format=json&representation=matrix`
+    );
+  });
 });
 
 describe('response job commands', () => {

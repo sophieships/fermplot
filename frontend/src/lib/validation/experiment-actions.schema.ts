@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { UuidSchema } from './common.schema';
+import { PreparedStudySchema } from './prepared-study.schema';
 import {
   ExperimentReceiptSchema,
   ExperimentTypeSchema,
@@ -155,14 +156,44 @@ const IncompleteReasons = [
   'stale_response',
   'non_value_response',
 ] as const;
+const CompletionIncompleteReasonSchema = z.enum(IncompleteReasons);
+const PreparedResponseManifestSchema = z
+  .object({
+    schema_version: z.literal(2),
+    availability: z.literal('prepared'),
+    acknowledge_incomplete: z.boolean(),
+    incomplete_reasons: z.array(CompletionIncompleteReasonSchema),
+    matrix: PreparedStudySchema,
+  })
+  .strict();
+const CompletionResponseManifestSchema = z.discriminatedUnion('schema_version', [
+  UnavailableResponseManifestSchema,
+  PreparedResponseManifestSchema,
+]);
+const CompletionScalarPinSchema = z
+  .object({
+    snapshot_id: UuidSchema,
+    response_id: UuidSchema,
+    run_id: UuidSchema,
+    spec_version_id: UuidSchema,
+    analysis_run_id: UuidSchema,
+    analysis_result_id: UuidSchema,
+    input_manifest_id: UuidSchema,
+  })
+  .strict();
+export const COMPLETION_PIN_PAGE_SIZE = 50;
+const CompletionScalarPinPageSchema = PageSchema.extend({
+  pins: z.array(CompletionScalarPinSchema),
+}).strict();
+export const CompletionSnapshotDetailSchema = CompletionSnapshotSchema.extend({
+  context: ExperimentContextSchema,
+  response_manifest: CompletionResponseManifestSchema,
+  scalar_pins: CompletionScalarPinPageSchema,
+});
 /** The server also repeats the first reason under a `reason` key that this ignores. */
 export const CompletionAcknowledgmentDetailSchema = z.object({
   code: z.literal('completion_acknowledgment_required'),
   reasons: z.array(z.enum([...IncompleteReasons, 'responses_unavailable'])).min(1),
-});
-export const CompletionSnapshotDetailSchema = CompletionSnapshotSchema.extend({
-  context: ExperimentContextSchema,
-  response_manifest: UnavailableResponseManifestSchema,
 });
 export const ExperimentDuplicateSchema = z
   .object({
@@ -260,7 +291,7 @@ export const ExperimentExportSchema = z.object({
     include_retired: z.boolean(),
   }),
   context: ExperimentContextSchema,
-  response_manifest: UnavailableResponseManifestSchema,
+  response_manifest: CompletionResponseManifestSchema,
   completion: EvidenceRowSchema.nullable(),
 });
 export type ExperimentTransition = z.infer<typeof ExperimentTransitionSchema>;
@@ -273,6 +304,8 @@ export type CompletionSnapshotDetail = z.infer<typeof CompletionSnapshotDetailSc
 export type CompletionAcknowledgmentReason = z.infer<
   typeof CompletionAcknowledgmentDetailSchema
 >['reasons'][number];
+export type CompletionScalarPin = z.infer<typeof CompletionScalarPinSchema>;
+export type CompletionScalarPinPage = z.infer<typeof CompletionScalarPinPageSchema>;
 export type ExperimentDuplicate = z.infer<typeof ExperimentDuplicateSchema>;
 export type ExecutionMoveBatch = z.infer<typeof ExecutionMoveBatchSchema>;
 export type ExperimentActionReceipt =

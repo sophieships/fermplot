@@ -149,6 +149,7 @@ const snapshot: CompletionSnapshotDetail = {
   digest: 'a'.repeat(64),
   created_at: experiment.created_at,
   response_manifest: { schema_version: 1, availability: 'responses_unavailable', responses: [] },
+  scalar_pins: { pins: [], total: 0, limit: 50, offset: 0 },
   context: {
     schema_version: 1,
     catalogue_epoch: '1',
@@ -468,7 +469,14 @@ it('exports an explicit historical source and exposes bounded selection metadata
   );
 });
 it('shows completion names and exact pinned condition decimals from retained evidence', () => {
-  renderWithProviders(<CompletionEvidence snapshot={snapshot} />);
+  renderWithProviders(
+    <CompletionEvidence
+      snapshot={snapshot}
+      pinsLoading={false}
+      onPinOffsetChange={vi.fn()}
+      onDenied={vi.fn()}
+    />
+  );
   expect(screen.getByText(/Design retained as Name retained at completion/)).toBeInTheDocument();
   expect(screen.getByText('Pinned feed concentration')).toBeInTheDocument();
   expect(screen.getByText('9007199254740993.123456789012345678')).toBeInTheDocument();

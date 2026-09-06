@@ -89,13 +89,11 @@ function RunHeading({ row }: { row: PreparedRun }) {
 function ColumnHeading({
   response,
   selection,
-  sortable,
   onSort,
 }: {
   response: PreparedResponse;
   selection: MatrixSelection;
-  sortable: boolean;
-  onSort: (responseId: string) => void;
+  onSort?: (responseId: string) => void;
 }) {
   const sorted = selection.sortResponseId === response.id;
   return (
@@ -108,7 +106,7 @@ function ColumnHeading({
         {response.label}
         {response.is_primary && ' (primary)'}
       </span>
-      {sortable && (
+      {onSort && (
         <Button
           type="button"
           variant="outline"
@@ -257,17 +255,17 @@ export function MatrixReferenceChooser({
 export function MatrixTable({
   study,
   selection,
-  selectedRunIds,
-  selectable,
+  label = 'Response results',
+  selectedRunIds = [],
   onSort,
   onSelectRun,
 }: {
   study: PreparedStudy;
   selection: MatrixSelection;
-  selectedRunIds: readonly string[];
-  selectable: boolean;
-  onSort: (responseId: string) => void;
-  onSelectRun: (runId: string, selected: boolean) => void;
+  label?: string;
+  selectedRunIds?: readonly string[];
+  onSort?: (responseId: string) => void;
+  onSelectRun?: (runId: string, selected: boolean) => void;
 }) {
   const cells = (row: PreparedRun) =>
     study.responses.map((response) => ({
@@ -278,7 +276,7 @@ export function MatrixTable({
     <div
       className="overflow-x-auto rounded-md border bg-card"
       role="region"
-      aria-label="Response results"
+      aria-label={label}
       tabIndex={0}
     >
       <table className="w-full min-w-[720px] text-left text-sm">
@@ -287,7 +285,7 @@ export function MatrixTable({
         </caption>
         <thead className="text-muted-foreground border-b text-xs">
           <tr>
-            {selectable && (
+            {onSelectRun && (
               <th scope="col" className="px-3 py-2 font-medium">
                 Select
               </th>
@@ -300,8 +298,7 @@ export function MatrixTable({
                 key={response.id}
                 response={response}
                 selection={selection}
-                sortable={!study.over_capacity}
-                onSort={onSort}
+                onSort={onSort && !study.over_capacity ? onSort : undefined}
               />
             ))}
           </tr>
@@ -309,7 +306,7 @@ export function MatrixTable({
         <tbody className="divide-y">
           {study.rows.map((row) => (
             <tr key={row.id}>
-              {selectable && (
+              {onSelectRun && (
                 <td className="px-3 py-3 align-top">
                   <input
                     type="checkbox"

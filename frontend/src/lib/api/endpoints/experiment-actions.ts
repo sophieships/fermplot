@@ -4,6 +4,7 @@ import type { RequestConfig } from '../types';
 import { ValidationError } from '../errors';
 import { ExperimentReceiptSchema } from '@/lib/validation/experiments.schema';
 import {
+  COMPLETION_PIN_PAGE_SIZE,
   CompletionSnapshotPageSchema,
   CompletionSnapshotDetailSchema,
   ReferenceRunPageSchema,
@@ -101,12 +102,13 @@ export const experimentActionsAPI = {
       params: { offset, limit: 20 },
       schema: CompletionSnapshotPageSchema,
     }),
-  snapshot: (id: string, snapshotId: string, config: RequestConfig = {}) =>
+  snapshot: (id: string, snapshotId: string, pinOffset: number, config: RequestConfig = {}) =>
     apiClient.get<z.infer<typeof CompletionSnapshotDetailSchema>>(
       path(id, `completion-snapshots/${encodeURIComponent(snapshotId)}`),
       {
         ...config,
         cache: 'no-store',
+        params: { pin_limit: COMPLETION_PIN_PAGE_SIZE, pin_offset: pinOffset },
         schema: CompletionSnapshotDetailSchema,
       }
     ),
