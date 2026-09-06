@@ -60,6 +60,11 @@ const experiment: ExperimentDetail = {
   context_revision: '1',
   planned_unit_count: 0,
   bound_unit_count: 0,
+  started_at: null,
+  completed_at: null,
+  archived_at: null,
+  archived_from_status: null,
+  capabilities: { responses: false },
 };
 const receipt = {
   receipt_id: id,

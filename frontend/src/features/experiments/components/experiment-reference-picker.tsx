@@ -14,7 +14,7 @@ export function ExperimentReferencePicker({
   excludeId,
   onChange,
 }: {
-  kind: 'owner' | 'predecessor' | 'program';
+  kind: 'owner' | 'predecessor' | 'program' | 'destination';
   value: string | null;
   label: string;
   excludeId?: string;
@@ -62,6 +62,7 @@ export function ExperimentReferencePicker({
             id: item.id,
             label: item.name,
             secondary: item.status,
+            disabled: kind === 'destination' && !['planned', 'active'].includes(item.status),
           })),
       };
     },
@@ -91,7 +92,7 @@ export function ExperimentReferencePicker({
       {open && (
         <div className="bg-card space-y-2 rounded-md border p-3">
           <Input
-            aria-label={`Search ${kind === 'owner' ? 'workspace members' : kind === 'program' ? 'existing programs' : 'predecessor experiments'}`}
+            aria-label={`Search ${kind === 'owner' ? 'workspace members' : kind === 'program' ? 'existing programs' : kind === 'destination' ? 'destination experiments' : 'predecessor experiments'}`}
             type="search"
             maxLength={kind === 'program' ? 120 : 255}
             value={search}
@@ -125,7 +126,8 @@ export function ExperimentReferencePicker({
                     <li key={option.id}>
                       <button
                         type="button"
-                        className="hover:bg-accent focus-visible:ring-ring w-full rounded p-2 text-left text-sm focus-visible:ring-2"
+                        disabled={Boolean('disabled' in option && option.disabled)}
+                        className="disabled:opacity-50 hover:bg-accent focus-visible:ring-ring w-full rounded p-2 text-left text-sm focus-visible:ring-2"
                         onClick={() => {
                           onChange(option.id, option.label);
                           setOpen(false);

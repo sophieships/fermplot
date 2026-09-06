@@ -142,6 +142,7 @@ export function BindingUnitSelection({
   disabled,
   onSelect,
   onDenied,
+  allowOccupiedBy = [],
 }: {
   experimentId: string;
   selected: PlannedUnit | null;
@@ -149,6 +150,7 @@ export function BindingUnitSelection({
   disabled: boolean;
   onSelect: (unit: PlannedUnit) => void;
   onDenied: () => void;
+  allowOccupiedBy?: readonly string[];
 }) {
   const [offset, setOffset] = useState(0);
   const query = useDesignUnits(experimentId, offset, false, true);
@@ -176,7 +178,9 @@ export function BindingUnitSelection({
             <ul className="divide-y rounded-md border">
               {query.data.data.units.map((unit) => {
                 const unavailable = Boolean(
-                    unit.current_run_id || unit.retired_at || usedIds.includes(unit.id)
+                    (unit.current_run_id && !allowOccupiedBy.includes(unit.current_run_id)) ||
+                      unit.retired_at ||
+                      usedIds.includes(unit.id)
                   ),
                   chosen = selected?.id === unit.id;
                 return (
@@ -189,7 +193,9 @@ export function BindingUnitSelection({
                       <p className="text-muted-foreground text-xs">
                         Order {unit.position} · {designLabel(unit.sample_role)}
                         {unit.current_run_id
-                          ? ' · Already assigned'
+                          ? allowOccupiedBy.includes(unit.current_run_id)
+                            ? ' · Occupied by a selected move'
+                            : ' · Already assigned'
                           : usedIds.includes(unit.id)
                             ? ' · Selected for another run'
                             : ''}

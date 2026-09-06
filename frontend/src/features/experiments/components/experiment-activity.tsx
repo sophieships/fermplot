@@ -9,6 +9,25 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { designFieldLabels } from '../lib/design-utils';
 import { formatRunTimestamp } from '@/features/runs/lib/run-utils';
 
+const operationLabels: Record<string, string> = {
+  'experiment.create': 'Created experiment',
+  'experiment.update': 'Updated experiment',
+  'experiment.factors.edit': 'Edited factors',
+  'experiment.units.edit': 'Edited planned units',
+  'experiment.conditions.edit': 'Edited conditions',
+  'experiment.runs.bind': 'Assigned runs',
+  'experiment.runs.unassign': 'Unassigned run',
+  'experiment.runs.move': 'Moved runs',
+  'experiment.start': 'Started study',
+  'experiment.complete': 'Completed study',
+  'experiment.reopen': 'Reopened study',
+  'experiment.archive': 'Archived study',
+  'experiment.restore': 'Restored study',
+  'experiment.classify_legacy': 'Classified legacy study',
+  'experiment.references.add': 'Added reference run',
+  'experiment.references.remove': 'Removed reference run',
+  'experiment.duplicate': 'Created planned follow-up',
+};
 const fieldLabels: Record<string, string> = {
   ...designFieldLabels,
   factors: 'Factor definitions',
@@ -260,21 +279,7 @@ export function ExperimentActivity({ experimentId }: { experimentId: string }) {
                     <div className="flex flex-wrap justify-between gap-2">
                       <span>
                         {change.actor} ·{' '}
-                        {change.operation === 'experiment.create'
-                          ? 'Created experiment'
-                          : change.operation === 'experiment.update'
-                            ? 'Updated experiment'
-                            : change.operation === 'experiment.factors.edit'
-                              ? 'Edited factors'
-                              : change.operation === 'experiment.units.edit'
-                                ? 'Edited planned units'
-                                : change.operation === 'experiment.conditions.edit'
-                                  ? 'Edited conditions'
-                                  : change.operation === 'experiment.runs.bind'
-                                    ? 'Assigned runs'
-                                    : change.operation === 'experiment.runs.unassign'
-                                      ? 'Unassigned run'
-                                      : 'Recorded a study change'}
+                        {operationLabels[change.operation] ?? 'Recorded a study change'}
                       </span>
                       <time
                         className="text-muted-foreground font-mono text-xs"

@@ -1,0 +1,448 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { RunStatus } from '@/features/runs/types';
+import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError, NetworkError } from '@/lib/api/errors';
+import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
+import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
+import type { RunSummary } from '@/lib/validation/runs.schema';
+import type {
+  CompletionSnapshotDetail,
+  ExperimentExport,
+} from '@/lib/validation/experiment-actions.schema';
+import { downloadBlob } from '@/features/runs/lib/export';
+import { ExperimentLifecycle } from '../components/experiment-lifecycle';
+import { ExperimentDuplicate } from '../components/experiment-duplicate';
+import { ExperimentReferences } from '../components/experiment-references';
+import { ExperimentDesignExport } from '../components/experiment-design-export';
+import { CompletionEvidence } from '../components/experiment-completions';
+import { transitionAvailable } from '../lib/lifecycle';
+import { bindingDraft } from '../lib/binding-drafts';
+import { prepareMoves, type MoveDraft } from '../lib/move-drafts';
+import { readStudyUnitSelection } from '../hooks/use-study-unit-selection';
+
+const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace', unavailable: false }));
+const navigation = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => navigation }));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: auth.scopeKey,
+    principal: { active_workspace: { role: 'admin' } },
+    isSwitching: false,
+  }),
+}));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    can: () => !auth.unavailable,
+    retains: () => true,
+    refresh: vi.fn(),
+    writeUnavailableReason: 'Write availability could not be verified.',
+  }),
+}));
+vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
+  experimentActionsAPI: {
+    transition: vi.fn(),
+    duplicate: vi.fn(),
+    references: vi.fn(),
+    addReference: vi.fn(),
+    removeReference: vi.fn(),
+    export: vi.fn(),
+    exportCsv: vi.fn(),
+  },
+}));
+vi.mock('@/lib/api/endpoints/experiment-design', () => ({
+  experimentDesignAPI: { units: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/experiments', () => ({
+  experimentsAPI: { get: vi.fn(), owners: vi.fn(), list: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }));
+vi.mock('@/features/runs/lib/export', () => ({ downloadBlob: vi.fn() }));
+const id = 'ffffffff-1111-4222-8333-444444444444';
+const otherId = 'eeeeeeee-1111-4222-8333-444444444444';
+const runId = 'aaaaaaaa-1111-4222-8333-444444444444';
+const experiment: ExperimentDetail = {
+  id,
+  name: 'Feed study',
+  status: 'active',
+  run_count: 1,
+  created_at: '2026-09-05T00:00:00Z',
+  updated_at: '2026-09-05T00:00:00Z',
+  objective: null,
+  description: null,
+  program: null,
+  experiment_type: 'optimization',
+  legacy_status: null,
+  owner_membership_id: null,
+  predecessor_id: null,
+  owner: null,
+  predecessor: null,
+  record_revision: '1',
+  context_revision: '1',
+  planned_unit_count: 1,
+  bound_unit_count: 1,
+  started_at: null,
+  completed_at: null,
+  archived_at: null,
+  archived_from_status: null,
+  capabilities: { responses: false },
+};
+const unit: PlannedUnit = {
+  id,
+  current_run_id: null,
+  label: 'Feed slot',
+  position: 1,
+  sample_role: 'unclassified',
+  design_role: 'unspecified',
+  replicate_kind: 'unspecified',
+  block_label: null,
+  replicate_group: null,
+  placement: null,
+  note: null,
+  retired_at: null,
+};
+const run: RunSummary = {
+  id: runId,
+  name: 'Reference run',
+  tags: [],
+  status: RunStatus.COMPLETED,
+  experiment_id: otherId,
+  data_revision: '1',
+  created_at: '2026-09-05T00:00:00Z',
+  run_start_ts_utc: null,
+  duration_hours: null,
+  program: null,
+  site: null,
+  scale_l: null,
+  organism: null,
+  product: null,
+  model_key: null,
+  operation_mode: null,
+  anomaly_profile: null,
+  campaign: null,
+  seed: null,
+};
+const receipt: ExperimentReceipt = {
+  receipt_id: id,
+  operation: 'experiment.complete',
+  idempotency_key: 'test-key',
+  status_code: 200,
+  committed_at: experiment.created_at,
+  result: { kind: 'experiment', id, record_revision: '2', context_revision: '1' },
+};
+const snapshot: CompletionSnapshotDetail = {
+  id,
+  experiment_id: id,
+  record_revision: '2',
+  context_revision: '1',
+  conclusion: 'Feed conditions were documented.',
+  change_id: id,
+  receipt_id: id,
+  actor: 'Scientist',
+  actor_principal_id: id,
+  reason: 'Response definitions are not yet available.',
+  digest: 'a'.repeat(64),
+  created_at: experiment.created_at,
+  response_manifest: { schema_version: 1, availability: 'responses_unavailable', responses: [] },
+  context: {
+    schema_version: 1,
+    catalogue_epoch: '1',
+    experiment: {
+      id,
+      name: 'Name retained at completion',
+      record_revision: '2',
+      context_revision: '1',
+    },
+    design_units: [unit],
+    conditions: [
+      {
+        id,
+        unit_id: id,
+        factor_id: id,
+        factor_version_id: id,
+        kind: 'planned',
+        value_numeric: '9007199254740993.123456789012345678',
+        value_categorical: null,
+      },
+    ],
+    factors: [],
+    factor_versions: [
+      {
+        id,
+        factor_id: id,
+        name: 'Pinned feed concentration',
+        version: 1,
+        unit_id: null,
+        dimensionless: true,
+      },
+    ],
+    catalogue_units: [],
+    runs: [],
+  },
+};
+beforeEach(() => {
+  vi.clearAllMocks();
+  auth.scopeKey = 'person:workspace';
+  auth.unavailable = false;
+  for (const api of [experimentsAPI, experimentActionsAPI, experimentDesignAPI, runsAPI])
+    for (const method of Object.values(api)) vi.mocked(method).mockReset();
+  vi.mocked(experimentsAPI.get).mockImplementation(async (identifier) => ({
+    ...experiment,
+    id: identifier,
+  }));
+  vi.mocked(experimentActionsAPI.transition).mockResolvedValue(receipt);
+  vi.mocked(experimentActionsAPI.duplicate).mockResolvedValue({
+    ...receipt,
+    operation: 'experiment.duplicate',
+    status_code: 201,
+    result: { ...receipt.result, id: otherId },
+  });
+  vi.mocked(experimentActionsAPI.addReference).mockResolvedValue({
+    ...receipt,
+    operation: 'experiment.references.add',
+  });
+  vi.mocked(experimentActionsAPI.references).mockResolvedValue({
+    data: { references: [], total: 0, limit: 20, offset: 0 },
+    etag: `"experiment:${id}:1"`,
+  });
+  vi.mocked(experimentDesignAPI.units).mockResolvedValue({
+    data: { units: [unit], total: 1, limit: 200, offset: 0 },
+    etag: `"experiment:${id}:1"`,
+  });
+  vi.mocked(runsAPI.list).mockResolvedValue({ runs: [run], total: 1, limit: 20, offset: 0 });
+});
+async function chooseLifecycle(label: string) {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Study actions' }));
+  await user.click(screen.getByRole('menuitem', { name: label }));
+  return user;
+}
+it('requires explicit conclusion, acknowledgement and reason before completion', async () => {
+  renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  const user = await chooseLifecycle('Complete study');
+  await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
+  await user.type(
+    screen.getByLabelText('Reason for completing without response results'),
+    'Definitions unavailable'
+  );
+  await user.click(screen.getByRole('button', { name: 'Complete study' }));
+  expect(experimentActionsAPI.transition).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('checkbox'));
+  await user.click(screen.getByRole('button', { name: 'Complete study' }));
+  await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(experimentActionsAPI.transition).mock.calls[0].slice(0, 4)).toEqual([
+    id,
+    {
+      action: 'complete',
+      conclusion: 'Recorded conclusions',
+      acknowledge_incomplete: true,
+      reason: 'Definitions unavailable',
+    },
+    expect.any(String),
+    '1',
+  ]);
+  expect(transitionAvailable({ ...experiment, run_count: 0 }, 'complete')).toBe(false);
+  expect(transitionAvailable({ ...experiment, status: 'completed' }, 'reopen')).toBe(true);
+});
+it('replays an uncertain lifecycle command exactly and preserves the draft during unavailable discovery', async () => {
+  vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
+    new NetworkError('Lost response')
+  );
+  const view = renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  const user = await chooseLifecycle('Archive study');
+  await user.type(screen.getByLabelText('Reason'), 'Retain completed development work');
+  await user.click(screen.getByRole('button', { name: 'Archive study' }));
+  await screen.findByRole('button', { name: 'Retry saved request' });
+  auth.unavailable = true;
+  view.rerender(<ExperimentLifecycle experiment={experiment} />);
+  expect(screen.getByLabelText('Reason')).toHaveValue('Retain completed development work');
+  expect(screen.getByRole('button', { name: 'Retry saved request' })).toBeDisabled();
+  auth.unavailable = false;
+  view.rerender(<ExperimentLifecycle experiment={experiment} />);
+  await user.click(screen.getByRole('button', { name: 'Retry saved request' }));
+  await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
+  const [first, retry] = vi.mocked(experimentActionsAPI.transition).mock.calls;
+  expect(retry.slice(0, 4)).toEqual(first.slice(0, 4));
+});
+it('requires deliberate revision review after a conflict and clears scope-private action drafts', async () => {
+  vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(new APIError(412, 'Changed'));
+  vi.mocked(experimentsAPI.get).mockResolvedValue({
+    ...experiment,
+    name: 'Updated study',
+    record_revision: '2',
+  });
+  const view = renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  const user = await chooseLifecycle('Archive study');
+  await user.type(screen.getByLabelText('Reason'), 'My retained reason');
+  await user.click(screen.getByRole('button', { name: 'Archive study' }));
+  await user.click(await screen.findByRole('button', { name: 'Load latest studies' }));
+  await screen.findByText('Updated study');
+  expect(screen.getByLabelText('Reason')).toHaveValue('My retained reason');
+  expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Use reviewed revisions for my changes' }));
+  await user.click(screen.getByRole('button', { name: 'Archive study' }));
+  await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(experimentActionsAPI.transition).mock.calls[1][3]).toBe('2');
+  await waitFor(() => expect(screen.queryByLabelText('Reason')).not.toBeInTheDocument());
+  await chooseLifecycle('Archive study');
+  await user.type(screen.getByLabelText('Reason'), 'Private draft');
+  auth.scopeKey = 'person:another-workspace';
+  view.rerender(<ExperimentLifecycle experiment={experiment} />);
+  expect(screen.queryByLabelText('Reason')).not.toBeInTheDocument();
+});
+it('adds separately labeled references with an explicit display order', async () => {
+  renderWithProviders(<ExperimentReferences experiment={experiment} active />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Add reference run' }));
+  await user.click(await screen.findByRole('button', { name: 'Select Reference run' }));
+  await user.type(screen.getByLabelText('Reference label'), 'Historical control evidence');
+  await user.type(screen.getByLabelText('Order'), '2');
+  await user.click(screen.getByRole('button', { name: 'Add reference' }));
+  await waitFor(() => expect(experimentActionsAPI.addReference).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(experimentActionsAPI.addReference).mock.calls[0][1]).toEqual({
+    run_id: runId,
+    label: 'Historical control evidence',
+    position: 2,
+  });
+});
+it('duplicates planned units only after explicit legacy role classification and reference choice', async () => {
+  renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
+  await user.type(screen.getByLabelText('Follow-up name'), 'Next feed study');
+  await user.selectOptions(await screen.findByLabelText('Feed slot'), 'control');
+  await user.click(screen.getByRole('button', { name: 'Create planned follow-up' }));
+  await waitFor(() => expect(experimentActionsAPI.duplicate).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(experimentActionsAPI.duplicate).mock.calls[0][1]).toEqual({
+    name: 'Next feed study',
+    experiment_type: 'optimization',
+    unit_ids: null,
+    sample_role_overrides: { [id]: 'control' },
+    copy_references: false,
+    owner_membership_id: null,
+  });
+  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/experiments/${otherId}`));
+});
+it('requires the complete parent map and explicit reference removal for atomic moves', () => {
+  const destination = { ...experiment, id: otherId };
+  const draft: MoveDraft = {
+    ...bindingDraft({ ...run, experiment_id: id }),
+    destination: 'existing',
+    unit: { ...unit, id: otherId },
+    experimentId: otherId,
+    experimentName: 'Destination',
+    acknowledgeReference: false,
+  };
+  const reference = {
+    id,
+    run_id: runId,
+    run_name: run.name,
+    run_status: run.status,
+    label: 'Reference',
+    position: 1,
+    added_at: experiment.created_at,
+    added_change_id: id,
+    removed_at: null,
+    removed_change_id: null,
+    historical: false,
+  };
+  const review = {
+    parents: [experiment, destination],
+    runs: [{ ...run, experiment_id: id }],
+    units: [draft.unit!],
+    references: { [otherId]: [reference] },
+  };
+  expect(prepareMoves([draft], 'Correct home', review).ok).toBe(false);
+  const prepared = prepareMoves([{ ...draft, acknowledgeReference: true }], 'Correct home', review);
+  expect(prepared).toMatchObject({
+    ok: true,
+    body: {
+      expected_revisions: { [id]: '1', [otherId]: '1' },
+      moves: [
+        {
+          expected_home_experiment_id: id,
+          experiment_id: otherId,
+          unit_id: otherId,
+          acknowledge_reference_removal: true,
+        },
+      ],
+    },
+  });
+  expect(
+    prepareMoves([{ ...draft, acknowledgeReference: true }], 'Correct home', {
+      ...review,
+      runs: [{ ...run, experiment_id: null }],
+    }).ok
+  ).toBe(false);
+});
+it('loads all chosen units in bounded pages without accepting a mixed-revision selection', async () => {
+  vi.mocked(experimentDesignAPI.units).mockImplementation(async (_id, params) => ({
+    data: {
+      units: Array.from({ length: params?.offset === 0 ? 200 : 1 }, () => unit),
+      total: 201,
+      limit: 200,
+      offset: params?.offset ?? 0,
+    },
+    etag: `"experiment:${id}:${params?.offset === 0 ? '1' : '2'}"`,
+  }));
+  await expect(readStudyUnitSelection(id, null, new AbortController().signal)).rejects.toThrow(
+    'changed'
+  );
+  expect(vi.mocked(experimentDesignAPI.units).mock.calls.map((call) => call[1]?.offset)).toEqual([
+    0, 200,
+  ]);
+});
+it('exports an explicit historical source and exposes bounded selection metadata', async () => {
+  const manifest: ExperimentExport = {
+    schema_version: 1,
+    representation: 'experiment_design',
+    source: {
+      kind: 'completion_snapshot',
+      experiment_id: id,
+      record_revision: '2',
+      context_revision: '1',
+      completion_snapshot_id: id,
+    },
+    selection: {
+      mode: 'page',
+      unit_ids: [id],
+      total_units: 205,
+      selected_units: 50,
+      limit: 50,
+      offset: 0,
+      has_more: true,
+      include_retired: false,
+    },
+    context: snapshot.context,
+    response_manifest: snapshot.response_manifest,
+    completion: { id },
+  };
+  vi.mocked(experimentActionsAPI.export).mockResolvedValue(manifest);
+  renderWithProviders(<ExperimentDesignExport experimentId={id} snapshot={snapshot} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Export retained design' }));
+  expect(screen.getByText(/Downloads up to 50 units/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Download JSON' }));
+  await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(experimentActionsAPI.export).mock.calls[0][1]).toEqual({
+    completion_snapshot_id: id,
+    include_retired: false,
+    limit: 50,
+    offset: 0,
+  });
+  expect(await screen.findByText(/Downloaded 50 of 205 units/)).toHaveTextContent(
+    'More units remain outside this selection'
+  );
+});
+it('shows completion names and exact pinned condition decimals from retained evidence', () => {
+  renderWithProviders(<CompletionEvidence snapshot={snapshot} />);
+  expect(screen.getByText(/Design retained as Name retained at completion/)).toBeInTheDocument();
+  expect(screen.getByText('Pinned feed concentration')).toBeInTheDocument();
+  expect(screen.getByText('9007199254740993.123456789012345678')).toBeInTheDocument();
+  expect(experimentsAPI.get).not.toHaveBeenCalled();
+});

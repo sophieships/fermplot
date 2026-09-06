@@ -49,6 +49,10 @@ function experiment(index: number, overrides: Partial<Experiment> = {}): Experim
     context_revision: '0',
     planned_unit_count: 0,
     bound_unit_count: 0,
+    started_at: null,
+    completed_at: null,
+    archived_at: null,
+    archived_from_status: null,
     ...overrides,
   };
 }

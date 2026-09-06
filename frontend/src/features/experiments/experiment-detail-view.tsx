@@ -1,5 +1,11 @@
 'use client';
 
+import { ExperimentDesignExport } from './components/experiment-design-export';
+import { ExperimentMove } from './components/experiment-move';
+import { ExperimentDuplicate } from './components/experiment-duplicate';
+import { ExperimentReferences } from './components/experiment-references';
+import { ExperimentLifecycle } from './components/experiment-lifecycle';
+import { ExperimentCompletions } from './components/experiment-completions';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { IconArrowsLeftRight, IconRoute2 } from '@tabler/icons-react';
 import Link from 'next/link';
@@ -353,6 +359,17 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
       value: formatRunTimestamp(experiment.updated_at),
       title: runTimestampTitle(experiment.updated_at),
     },
+    ...(
+      [
+        ['Started', experiment.started_at],
+        ['Last completed', experiment.completed_at],
+        ['Last archived', experiment.archived_at],
+      ] as const
+    ).flatMap(([label, timestamp]) =>
+      timestamp
+        ? [{ label, value: formatRunTimestamp(timestamp), title: runTimestampTitle(timestamp) }]
+        : []
+    ),
   ];
 
   return (
@@ -367,6 +384,9 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ExperimentAuthoring experiment={experiment} />
+            <ExperimentLifecycle experiment={experiment} />
+            <ExperimentDuplicate experiment={experiment} />
+            <ExperimentDesignExport experimentId={experiment.id} />
             <Button variant="outline" size="sm" asChild>
               <Link href={experimentRunsHref(experiment.id)}>
                 <IconRoute2 aria-hidden="true" />
@@ -457,9 +477,14 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
             )}
           </section>
           <DescriptionSection experiment={experiment} />
+          <ExperimentCompletions experimentId={experiment.id} />
         </TabsContent>
-        <TabsContent value="runs" forceMount hidden={tab !== 'runs'} className="min-w-0">
+        <TabsContent value="runs" forceMount hidden={tab !== 'runs'} className="min-w-0 space-y-5">
           <RunsSession experiment={experiment} bindingRequest={bindingRequest} />
+          <div className="mt-5">
+            <ExperimentMove experiment={experiment} />
+          </div>
+          <ExperimentReferences experiment={experiment} active={tab === 'runs'} />
         </TabsContent>
         <TabsContent value="design" forceMount hidden={tab !== 'design'} className="min-w-0">
           <ExperimentDesign

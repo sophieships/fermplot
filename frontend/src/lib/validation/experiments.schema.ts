@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { UuidSchema } from './common.schema';
 
-const RevisionSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
+export const RevisionSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
 export const ExperimentStatusFilterSchema = z.enum([
   'planned',
   'active',
@@ -34,8 +34,13 @@ export const ExperimentSchema = z.object({
   context_revision: RevisionSchema,
   planned_unit_count: z.number().int().nonnegative(),
   bound_unit_count: z.number().int().nonnegative(),
+  started_at: z.string().datetime({ offset: true }).nullable(),
+  completed_at: z.string().datetime({ offset: true }).nullable(),
+  archived_at: z.string().datetime({ offset: true }).nullable(),
+  archived_from_status: ExperimentStatusFilterSchema.nullable(),
 });
 export const ExperimentDetailSchema = ExperimentSchema.extend({
+  capabilities: z.object({ responses: z.boolean() }).strict(),
   owner: z
     .object({
       membership_id: UuidSchema,
@@ -82,6 +87,15 @@ export const ExperimentReceiptSchema = z.object({
     'experiment.conditions.edit',
     'experiment.runs.bind',
     'experiment.runs.unassign',
+    'experiment.start',
+    'experiment.complete',
+    'experiment.reopen',
+    'experiment.archive',
+    'experiment.restore',
+    'experiment.classify_legacy',
+    'experiment.references.add',
+    'experiment.references.remove',
+    'experiment.duplicate',
   ]),
   idempotency_key: z.string(),
   status_code: z.number().int(),

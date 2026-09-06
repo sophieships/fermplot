@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { RunStatus } from '@/features/runs/types';
+import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
@@ -14,6 +15,10 @@ import ExperimentDetailView from '../experiment-detail-view';
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 const auth = vi.hoisted(() => ({
   principal: null as { active_workspace: { role: string } } | null,
+}));
+
+vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
+  experimentActionsAPI: { snapshots: vi.fn(), references: vi.fn() },
 }));
 
 vi.mock('@/lib/api/endpoints/experiments', () => ({
@@ -66,6 +71,11 @@ function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail
     context_revision: '0',
     planned_unit_count: 0,
     bound_unit_count: 0,
+    started_at: null,
+    completed_at: null,
+    archived_at: null,
+    archived_from_status: null,
+    capabilities: { responses: false },
     ...overrides,
   };
 }
@@ -130,6 +140,16 @@ beforeEach(() => {
     total: 0,
     limit: 20,
     offset: 0,
+  });
+  vi.mocked(experimentActionsAPI.snapshots).mockResolvedValue({
+    snapshots: [],
+    total: 0,
+    limit: 20,
+    offset: 0,
+  });
+  vi.mocked(experimentActionsAPI.references).mockResolvedValue({
+    data: { references: [], total: 0, limit: 20, offset: 0 },
+    etag: `"experiment:${experimentId}:0"`,
   });
   serveRuns([run(1), run(2), run(3)]);
 });
