@@ -323,14 +323,11 @@ release's head, so the rehearsal did not cover 0025 through 0028 either.
 
 ## Open before this release can be certified
 
-1. **`responses` is not an implemented capability at `b7e351ca`.**
-   `IMPLEMENTED_CAPABILITIES` in `backend/app/core/capabilities.py` is
-   `frozenset({"planning"})`, so `FEATURE_RESPONSES_ENABLED=true` makes
-   `configured_capabilities()` raise `Capabilities are unavailable in this build:
-   responses` on every request and refuse API startup. The R2 acceptance stack only
-   worked through an out-of-tree import shim. Until this frozenset admits `responses`
-   and the tests that monkeypatch it are updated, no unmodified deployment can serve
-   these routes, whatever the flag says.
+1. **The `responses` capability is registered but off by default.** Since `c686c199`,
+   `IMPLEMENTED_CAPABILITIES` in `backend/app/core/capabilities.py` admits `responses`,
+   so a deployment can enable it with `FEATURE_RESPONSES_ENABLED=true`. Leave the flag
+   unset on beta until the scientist review below is recorded; enabling it is the
+   activation decision, not a configuration default.
 
 2. **Scientist review of methods and catalogue.** No reviewed production pilot plan
    exists. The only registered plan on record is the acceptance stack's, whose reviewer
