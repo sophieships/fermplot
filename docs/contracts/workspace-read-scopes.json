@@ -69,6 +69,7 @@
   "GET /api/experiments/owners": {"scope": "workspace", "owner": "WorkspaceMembership.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/experiments/facets": {"scope": "workspace", "owner": "Experiment.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/experiments/{experiment_id}/reference-runs": {"scope": "workspace", "owner": "ExperimentReferenceRun.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
+  "GET /api/experiments/{experiment_id}/export": {"scope": "workspace", "owner": "Experiment.workspace_id -> ExperimentCompletionSnapshot.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
   "GET /api/experiments/{experiment_id}/completion-snapshots": {"scope": "workspace", "owner": "ExperimentCompletionSnapshot.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
   "GET /api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}": {"scope": "workspace", "owner": "ExperimentCompletionSnapshot.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}}
 }

@@ -165,3 +165,14 @@ def test_move_requires_explicit_nullable_home_and_strict_reference_acknowledgmen
     assert ExecutionMove(**fields, expected_home_experiment_id=None).expected_home_experiment_id is None
     with pytest.raises(ValidationError):
         ExecutionMove(**fields, expected_home_experiment_id=None, acknowledge_reference_removal="true")
+
+
+def test_duplicate_requires_name_and_explicit_boolean_reference_copy():
+    from app.schemas.experiment_duplicate import ExperimentDuplicate
+
+    for body in ({"name": " "}, {"name": "Follow-up", "copy_references": "true"},
+                 {"name": "Follow-up", "unit_ids": []}):
+        with pytest.raises(ValidationError):
+            ExperimentDuplicate(**body)
+    assert ExperimentDuplicate(name=" Follow-up ").name == "Follow-up"
+    assert ExperimentDuplicate(name="Follow-up").copy_references is False

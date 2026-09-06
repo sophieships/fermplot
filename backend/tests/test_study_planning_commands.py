@@ -1614,3 +1614,219 @@ def test_disabled_planning_refuses_new_commands_and_receipt_replay_but_keeps_rea
     identifier = created.json()["result"]["id"]
     assert client.get(f"/api/experiments/{identifier}").status_code == 200
     assert client.get(f"/api/experiments/{identifier}/activity").status_code == 200
+
+
+def _duplicate_command(client, source, body, *, key=None, etag=None):
+    if etag is None:
+        etag = client.get(f"/api/experiments/{source}").headers["ETag"]
+    return client.post(f"/api/experiments/{source}/duplicate", json=body,
+                       headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag})
+
+
+def test_duplicate_selected_planned_values_pin_fresh_versions_without_execution_evidence(planning):
+    from app.models.domain import ConditionAssignment, FactorDefinitionVersion, Run
+
+    client, engine, _ = planning
+    source, factors, units = _design_seed(client)
+    assigned = _design_edit(client, source, "conditions", {"assignments": [
+        {"unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "planned", "value_numeric": "7.20"},
+        {"unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "recorded", "value_numeric": "7.10", "provenance": "Logbook"},
+    ]})
+    assert assigned.status_code == 200, assigned.text
+    renamed = _design_edit(client, source, "factors", {"factors": [{"id": factors[0]["id"], "name": "Current pH name"}]})
+    assert renamed.status_code == 200, renamed.text
+    run_id = _execution_rows(engine)[0]
+    bound = _binding_command(client, source, {"bindings": [{"run_id": run_id, "unit_id": units[0]["id"]}]})
+    assert bound.status_code == 200, bound.text
+    body = {"name": "Follow-up", "unit_ids": [units[0]["id"]]}
+    etag = client.get(f"/api/experiments/{source}").headers["ETag"]
+    created = _duplicate_command(client, source, body, key="duplicate-selected", etag=etag)
+    assert created.status_code == 201, created.text
+    destination = created.json()["result"]["id"]
+    detail = client.get(f"/api/experiments/{destination}").json()
+    assert detail["status"] == "planned" and detail["predecessor_id"] == source
+    assert detail["record_revision"] == detail["context_revision"] == "1"
+    assert detail["run_count"] == detail["bound_unit_count"] == 0
+    assert detail["started_at"] is None and detail["completed_at"] is None
+    assert detail["owner_membership_id"] is None
+    copied = client.get(f"/api/experiments/{destination}/design-units").json()["units"]
+    assert len(copied) == 1 and copied[0]["id"] != units[0]["id"]
+    assert copied[0]["label"] == "Control" and copied[0]["placement"] == "A1"
+    with Session(engine) as db:
+        conditions = db.query(ConditionAssignment).filter(ConditionAssignment.experiment_id == destination).all()
+        assert len(conditions) == 1 and conditions[0].kind == "planned"
+        assert str(conditions[0].value_numeric) == "7.20"
+        pinned = db.get(FactorDefinitionVersion, conditions[0].factor_version_id)
+        assert pinned.name == "pH"
+        latest = db.query(FactorDefinitionVersion).filter(FactorDefinitionVersion.factor_id == pinned.factor_id).order_by(FactorDefinitionVersion.version.desc()).first()
+        assert latest.name == "Current pH name" and latest.id != pinned.id
+        assert str(pinned.factor_id) not in {row["id"] for row in factors}
+        assert str(db.get(Run, run_id).experiment_id) == source
+        assert db.get(Run, run_id).data_revision == 7
+    replay = _duplicate_command(client, source, body, key="duplicate-selected", etag=etag)
+    assert replay.json() == created.json() and replay.headers["Command-Replayed"] == "true"
+    assert client.get(f"/api/experiments/{destination}/completion-snapshots").json()["total"] == 0
+
+
+def test_duplicate_references_are_explicit_and_source_selection_is_scoped(planning):
+    client, engine, _ = planning
+    source, _, units = _design_seed(client)
+    run = _execution_rows(engine)[0]
+    reference = client.post(f"/api/experiments/{source}/reference-runs",
+        json={"run_id": run, "label": "Baseline", "position": 1},
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": client.get(f"/api/experiments/{source}").headers["ETag"]})
+    assert reference.status_code == 200, reference.text
+    for copy in (False, True):
+        created = _duplicate_command(client, source, {"name": "Follow-up", "copy_references": copy})
+        assert created.status_code == 201, created.text
+        destination = created.json()["result"]["id"]
+        references = client.get(f"/api/experiments/{destination}/reference-runs").json()
+        assert references["total"] == int(copy)
+        if copy:
+            assert references["references"][0]["label"] == "Baseline"
+    hidden = _duplicate_command(client, source, {"name": "Hidden", "unit_ids": [str(uuid4())]})
+    assert hidden.status_code == 404
+    stale = _duplicate_command(client, source, {"name": "Stale"}, etag='"experiment:stale:0"')
+    assert stale.status_code == 412
+    retired = _design_edit(client, source, "design-units", {"units": [{"id": units[0]["id"], "retire": True}]})
+    assert retired.status_code == 200
+    assert _duplicate_command(client, source, {"name": "Retired", "unit_ids": [units[0]["id"]]}).status_code == 409
+
+
+def test_export_selection_paging_and_typed_formula_safe_csv(planning):
+    import csv
+    import io
+    from app.models.domain import ExperimentDesignUnit
+
+    client, engine, _ = planning
+    source, factors, units = _design_seed(client)
+    assert _design_edit(client, source, "design-units", {"units": [{"id": units[0]["id"], "label": "=SUM(A1:A2)"}]}).status_code == 200
+    assigned = _design_edit(client, source, "conditions", {"assignments": [
+        {"unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "planned", "value_numeric": "-7.20"},
+        {"unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "recorded", "value_numeric": "-7.10", "provenance": "=external()"},
+    ]})
+    assert assigned.status_code == 200, assigned.text
+    with Session(engine) as db:
+        db.add_all([ExperimentDesignUnit(workspace_id=DEVELOPMENT_SANDBOX_ID, experiment_id=source,
+                    position=index, sample_role="blank") for index in range(3, 206)])
+        db.commit()
+    page = client.get(f"/api/experiments/{source}/export")
+    assert page.status_code == 200, page.text
+    selection = page.json()["selection"]
+    assert selection["total_units"] == 205 and selection["selected_units"] == selection["limit"] == 50
+    assert selection["has_more"] is True and selection["mode"] == "page"
+    assert len(page.json()["context"]["design_units"]) == 50
+    params = {"format": "csv", "unit_ids": units[0]["id"]}
+    exported = client.get(f"/api/experiments/{source}/export", params=params)
+    assert exported.status_code == 200, exported.text
+    rows = list(csv.DictReader(io.StringIO(exported.text)))
+    assert len(rows) == 2 and {row["condition_kind"] for row in rows} == {"planned", "recorded"}
+    assert {row["value_numeric"] for row in rows} == {"-7.20", "-7.10"}
+    assert all(row["unit_label"] == "'=SUM(A1:A2)" for row in rows)
+    assert next(row for row in rows if row["condition_kind"] == "recorded")["provenance"] == "'=external()"
+    assert all(row["selection_mode"] == "explicit" and row["total_units"] == "205" for row in rows)
+    assert exported.headers["Cache-Control"] == "private, no-store"
+    missing = client.get(f"/api/experiments/{source}/export", params={"unit_ids": str(uuid4())})
+    assert missing.status_code == 404
+    assert client.get(f"/api/experiments/{source}/export?limit=201").status_code == 422
+    assert client.get(f"/api/experiments/{source}/export", params={**params, "offset": 1}).status_code == 422
+
+
+def test_historical_export_uses_only_frozen_names_units_and_execution_revisions(planning):
+    from app.models.domain import Unit, Run
+
+    client, engine, _ = planning
+    source, factors, units = _design_seed(client)
+    with Session(engine) as db:
+        native = db.query(Unit).filter(Unit.base_unit_id.is_(None)).order_by(Unit.id).first()
+        unit_id, old_symbol = str(native.id), native.symbol
+    edited = _design_edit(client, source, "factors", {"factors": [{"id": factors[0]["id"], "unit_id": unit_id, "dimensionless": False}]})
+    assert edited.status_code == 200, edited.text
+    assigned = _design_edit(client, source, "conditions", {"assignments": [{"unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "planned", "value_numeric": "1.25"}]})
+    assert assigned.status_code == 200, assigned.text
+    run = _execution_rows(engine)[0]
+    assert _binding_command(client, source, {"bindings": [{"run_id": run, "unit_id": units[0]["id"]}]}).status_code == 200
+    completed = _transition(client, source, {"action": "complete", "conclusion": "Original conclusion", "acknowledge_incomplete": True, "reason": "Responses unavailable"})
+    assert completed.status_code == 200, completed.text
+    snapshot = client.get(f"/api/experiments/{source}/completion-snapshots").json()["snapshots"][0]["id"]
+    params = {"completion_snapshot_id": snapshot, "unit_ids": units[0]["id"]}
+    original = client.get(f"/api/experiments/{source}/export", params=params)
+    assert original.status_code == 200, original.text
+    with Session(engine) as db:
+        db.get(Experiment, source).name = "Changed live title"
+        db.get(Unit, unit_id).symbol = "later-symbol"
+        db.get(Run, run).name = "Changed run"
+        db.commit()
+    later = client.get(f"/api/experiments/{source}/export", params=params)
+    assert later.json() == original.json()
+    assert later.json()["completion"]["conclusion"] == "Original conclusion"
+    assert later.json()["context"]["runs"][0]["data_revision"] == "7"
+    assert later.json()["context"]["catalogue_units"][0]["symbol"] == old_symbol
+    current = client.get(f"/api/experiments/{source}/export", params={"unit_ids": units[0]["id"]})
+    assert current.json()["context"]["experiment"]["name"] == "Changed live title"
+    assert current.json()["context"]["catalogue_units"][0]["symbol"] == "later-symbol"
+    hidden = _create(client, key=str(uuid4())).json()["result"]["id"]
+    assert client.get(f"/api/experiments/{hidden}/export", params=params).status_code == 404
+
+
+def test_duplicate_legacy_selection_requires_explicit_type_and_sample_roles(planning):
+    from app.models.domain import ExperimentDesignUnit
+
+    client, engine, _ = planning
+    source = _create(client).json()["result"]["id"]
+    identifiers = [uuid4() for _ in range(501)]
+    with Session(engine) as db:
+        db.get(Experiment, source).experiment_type = "unknown"
+        db.add_all([ExperimentDesignUnit(id=identifier, workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    experiment_id=source, position=index + 1, sample_role="unclassified")
+                    for index, identifier in enumerate(identifiers)])
+        db.commit()
+    missing_type = _duplicate_command(client, source, {"name": "Follow-up"})
+    assert missing_type.status_code == 422, missing_type.text
+    whole = _duplicate_command(client, source, {"name": "Follow-up", "experiment_type": "other"})
+    assert whole.status_code == 409, whole.text
+    body = {"name": "Follow-up", "experiment_type": "other", "unit_ids": [str(identifiers[0])]}
+    assert _duplicate_command(client, source, body).status_code == 422
+    classified = _duplicate_command(client, source, {**body, "sample_role_overrides": {str(identifiers[0]): "control"}})
+    assert classified.status_code == 201, classified.text
+    copied = client.get(f'/api/experiments/{classified.json()["result"]["id"]}/design-units').json()["units"]
+    assert len(copied) == 1 and copied[0]["sample_role"] == "control"
+    assert _duplicate_command(client, source, {**body, "sample_role_overrides": {str(identifiers[1]): "control"}}).status_code == 422
+    assert _duplicate_command(client, source, {**body, "sample_role_overrides": {str(uuid4()): "control"}}).status_code == 404
+
+
+def test_current_export_keeps_one_snapshot_during_catalogue_and_design_changes(planning, monkeypatch):
+    from app.models.domain import Unit, ExperimentDesignUnit
+    from app.services import experiment_export
+
+    client, engine, _ = planning
+    source, factors, units = _design_seed(client)
+    with Session(engine) as db:
+        native = db.query(Unit).filter(Unit.base_unit_id.is_(None)).order_by(Unit.id).first()
+        unit_id, old_symbol = str(native.id), native.symbol
+    assert _design_edit(client, source, "factors", {"factors": [{"id": factors[0]["id"], "unit_id": unit_id, "dimensionless": False}]}).status_code == 200
+    original = experiment_export._current_context
+
+    def concurrent_edit(db, experiment, selected):
+        with Session(engine) as writer:
+            writer.get(Unit, unit_id).symbol = "concurrent-symbol"
+            writer.get(ExperimentDesignUnit, units[0]["id"]).label = "Concurrent label"
+            parent = writer.get(Experiment, source)
+            parent.name = "Concurrent title"
+            parent.record_revision += 1
+            parent.context_revision += 1
+            writer.commit()
+        return original(db, experiment, selected)
+
+    monkeypatch.setattr(experiment_export, "_current_context", concurrent_edit)
+    response = client.get(f"/api/experiments/{source}/export", params={"unit_ids": units[0]["id"]})
+    assert response.status_code == 200, response.text
+    context = response.json()["context"]
+    assert context["experiment"]["name"] == "pH screen"
+    assert context["design_units"][0]["label"] == "Control"
+    assert context["catalogue_units"][0]["symbol"] == old_symbol
+    assert response.json()["source"]["record_revision"] == context["experiment"]["record_revision"]
+    monkeypatch.setattr(experiment_export, "_current_context", original)
+    refreshed = client.get(f"/api/experiments/{source}/export", params={"unit_ids": units[0]["id"]})
+    assert refreshed.json()["context"]["catalogue_units"][0]["symbol"] == "concurrent-symbol"
+    assert refreshed.json()["context"]["design_units"][0]["label"] == "Concurrent label"

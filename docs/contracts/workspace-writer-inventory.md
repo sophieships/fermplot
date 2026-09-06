@@ -375,3 +375,20 @@ closed binding intervals; and remove a destination reference only on explicit
 acknowledgement. Each changed parent receives one authored/context revision and
 change/audit row tied to the grouped receipt. Execution scientific rows and data
 revisions remain unchanged. Replays require the complete original visible parent set.
+
+### Selected planned follow-ups (2026-09-05)
+
+`app/api/endpoints/experiment_duplicate.py` and `app/services/experiment_duplicate.py`
+create a new planned predecessor-linked experiment at a checked source revision.
+Selected active design units, active factors and exact planned-assignment versions
+receive new identities; no recorded conditions, executions, bindings or conclusions
+are copied. Unknown study classification and unclassified source sample roles require
+explicit authoring inputs. Reference intervals copy only by explicit choice, with fresh
+identities. Source visibility and selected/override unit ownership are rechecked before
+replay. All result rows, initial history, audit and receipt publish atomically.
+
+`app/api/endpoints/experiment_export.py` is read-only and uses the shared scientific
+snapshot session for current selections; completion exports select only from the
+retained context. Both JSON and formula-safe CSV disclose complete cohort counts and
+exact selection/page metadata. Native unit definitions and planned/recorded value
+versions stay tied to the exported context.
