@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ExperimentDesign } from './components/experiment-design';
 import { ExperimentResponses } from './components/experiment-responses';
+import { StudyResults } from './components/study-results';
 import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
@@ -506,8 +507,14 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
           />
         </TabsContent>
         {showResults && (
-          <TabsContent value="results" forceMount hidden={tab !== 'results'} className="min-w-0">
+          <TabsContent
+            value="results"
+            forceMount
+            hidden={tab !== 'results'}
+            className="min-w-0 space-y-6"
+          >
             <ExperimentResponses experiment={experiment} active={tab === 'results'} />
+            <StudyResults experiment={experiment} active={tab === 'results'} />
           </TabsContent>
         )}
         <TabsContent value="activity" className="min-w-0">
