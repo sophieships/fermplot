@@ -12,7 +12,11 @@ from sqlalchemy.orm import Session
 from app.core import capabilities
 from app.core.auth import require_auth
 from app.db.seeds.runner import seed_development
-from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    DEVELOPER_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
+)
 from app.main import app
 from app.models.domain import (
     Acquisition,
@@ -32,6 +36,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.services import screening_publish
 from app.workers.screening import ScreeningImportWorker
 
 pytestmark = pytest.mark.integration
@@ -528,6 +533,51 @@ def test_several_technical_wells_of_one_sample_share_it_and_add_no_run(screening
     assert sorted(row.technical_replicate_label for row in acquisitions) == ["r1", "r2", "r3"]
     assert {row.placement["well"] for row in acquisitions} == {"A01", "A02", "A03"}
     assert origins == {"assay_result"}
+
+
+def test_a_target_sample_outside_the_batch_workspace_is_a_named_permanent_failure(screening):
+    client, engine, catalogue = screening
+    experiment_id, run_id = _sample_assay_study(engine, wells=1)
+    body = _preview(
+        client,
+        experiment_id,
+        _assay_csv([("S-1", "A01", "r1", "0.2")]),
+        _mapping(catalogue, mode="sample_assay:v1", plate_format="384"),
+    ).json()
+
+    with Session(engine) as db:
+        foreign_run = Run(
+            id=uuid4(),
+            workspace_id=COMPANY_HISTORY_ID,
+            name="Another workspace's run",
+            status="completed",
+        )
+        db.add(foreign_run)
+        db.flush()
+        foreign_sample = Sample(
+            id=uuid4(), run_id=foreign_run.id, sample_code="S-1", time_source="manual"
+        )
+        db.add(foreign_sample)
+        db.commit()
+        foreign = (foreign_sample.id, foreign_run.id)
+
+    with Session(engine) as db:
+        batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
+        item = db.execute(
+            select(ScreeningImportItem).where(ScreeningImportItem.batch_id == batch.id)
+        ).scalar_one()
+        assert screening_publish.target_sample(db, batch, item).run_id == run_id
+
+        elsewhere = ScreeningImportItem(
+            source_row_number=item.source_row_number,
+            target_sample_id=foreign[0],
+            target_run_id=foreign[1],
+        )
+        with pytest.raises(screening_publish.ScreeningPublicationError) as caught:
+            screening_publish.target_sample(db, batch, elsewhere)
+
+    assert caught.value.code == "target_sample_missing"
+    assert caught.value.permanent
 
 
 def test_an_acquisition_instant_is_kept_on_the_acquisition_not_the_sample(screening):

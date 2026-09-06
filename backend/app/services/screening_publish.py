@@ -87,6 +87,7 @@ PERMANENT_FAILURE_CODES = frozenset(
         "retained_source_changed",
         "retained_source_missing",
         "source_already_published",
+        "target_sample_missing",
         "targets_changed",
     }
 )
@@ -474,6 +475,33 @@ def _publish_culture(
     return published, {run.id for run in runs.values()}, study
 
 
+def target_sample(
+    db: Session, batch: ScreeningImportBatch, item: ScreeningImportItem
+) -> Sample:
+    """Load the sample one admitted item appends to, inside the batch's own workspace.
+
+    Raises:
+        ScreeningPublicationError: No sample of that identity is on that run in this
+            workspace, so nothing may be appended to it.
+    """
+    sample = db.execute(
+        select(Sample)
+        .join(Run, Run.id == Sample.run_id)
+        .where(
+            Sample.id == item.target_sample_id,
+            Sample.run_id == item.target_run_id,
+            Run.workspace_id == batch.workspace_id,
+        )
+    ).scalar_one_or_none()
+    if sample is None:
+        raise ScreeningPublicationError(
+            "target_sample_missing",
+            f"Row {item.source_row_number}: the target sample is not on run "
+            f"{item.target_run_id} in this workspace",
+        )
+    return sample
+
+
 def _publish_sample_assay(
     db: Session,
     batch: ScreeningImportBatch,
@@ -508,7 +536,7 @@ def _publish_sample_assay(
             placement=_well_placement(row, "assay_well"),
             acquired_ts_utc=row.source_time.observed_ts_utc,
         )
-        sample = db.get(Sample, item.target_sample_id)
+        sample = target_sample(db, batch, item)
         _write_observations(
             db,
             batch=batch,
