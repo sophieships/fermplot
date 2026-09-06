@@ -150,6 +150,7 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                     "decision": "safe",
                     "normalized_id": str(normalized_id),
                     "metric_id": str(row.measurement_type_id),
+                    "metric_version": row.measurement_type_version,
                     "unit_id": str(row.unit_id) if row.unit_id is not None else None,
                     "catalogue_fingerprint": catalogue,
                     "manifest_digest": "f" * 64,
