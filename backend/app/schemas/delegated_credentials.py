@@ -33,7 +33,7 @@ DelegatedStatus = Literal["active", "expired", "revoked"]
 class DelegatedCredentialCreate(BaseModel):
     """One request to mint a delegated credential for the caller's own workspace."""
 
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)
     scopes: list[DelegatedScopeName] = Field(min_length=1, max_length=6)
