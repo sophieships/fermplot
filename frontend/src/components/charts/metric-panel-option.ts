@@ -104,6 +104,8 @@ export interface MetricPanelInput {
   series?: readonly MetricPanelSeriesInput[];
   events: readonly RunEventMarker[];
   eventBands?: readonly MetricPanelEventBand[];
+  /** Named process-phase spans, shaded more faintly than an event span. */
+  phaseBands?: readonly MetricPanelEventBand[];
   productionBand: MetricPanelPhaseBand | null;
   xDomain: [number, number];
   plotWidthPx: number;
@@ -190,9 +192,10 @@ function panelAnnotationSeries(
   input: MetricPanelInput
 ): (LineSeriesOption & { id: string }) | undefined {
   const bands = input.eventBands ?? [];
+  const phases = input.phaseBands ?? [];
   const markers: RunEventMarker[] = [
     ...input.events,
-    ...bands.map((band) => ({ hours: band.from, label: band.label })),
+    ...[...bands, ...phases].map((band) => ({ hours: band.from, label: band.label })),
   ];
   const markLine = runEventMarkLine(markers, input.theme);
   const phase = input.productionBand;
@@ -203,6 +206,12 @@ function panelAnnotationSeries(
     ...(phase
       ? [{ from: phase.from, to: phase.to, color: input.theme.event, alpha: PHASE_BAND_ALPHA }]
       : []),
+    ...phases.map((band) => ({
+      from: band.from,
+      to: band.to,
+      color: input.theme.event,
+      alpha: PHASE_BAND_ALPHA,
+    })),
     ...bands
       .filter((band) => band.to > band.from)
       .map((band) => ({

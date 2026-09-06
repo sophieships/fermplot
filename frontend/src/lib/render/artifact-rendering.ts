@@ -100,6 +100,7 @@ export interface RenderChart {
   clockOriginMs: number | null;
   series: RenderChartSeries[];
   eventBands: MetricPanelEventBand[];
+  phaseBands: MetricPanelEventBand[];
   qualityFilter: Quality[];
 }
 

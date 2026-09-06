@@ -6,7 +6,7 @@ import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { SeriesEvidence, SeriesPayload } from '@/lib/validation/artifacts.schema';
-import type { RunEventSummary } from '@/lib/validation/runs.schema';
+import type { ProcessPhase, RunEventSummary } from '@/lib/validation/runs.schema';
 import type {
   RenderChart,
   RenderChartSeries,
@@ -111,6 +111,57 @@ function eventBands(
     .sort((left, right) => left.from - right.from);
 }
 
+/**
+ * Where a phase falls on this chart's axis. A phase timed only in its own run's hours is
+ * on the axis only when the axis is that run's hours; anywhere else it is dropped rather
+ * than drawn at an hour it does not mean.
+ */
+function phaseHours(
+  hours: number | null | undefined,
+  timestamp: string | null | undefined,
+  frame: SeriesEvidence['frame'],
+  zero: number | null
+): number | null {
+  if (timestamp && zero !== null) {
+    const at = Date.parse(timestamp);
+    if (Number.isFinite(at)) return (at - zero) / MS_PER_HOUR;
+  }
+  if (frame === 'run_relative' && hours != null && Number.isFinite(hours)) return hours;
+  return null;
+}
+
+/** One band per phase type, spanning where that phase falls across the runs on the chart. */
+function phaseBands(
+  payload: SeriesPayload,
+  members: readonly SeriesEvidence[]
+): MetricPanelEventBand[] {
+  if (payload.phases === null) return [];
+  const spans = new Map<string, { from: number; to: number }>();
+  const runIds = new Set(members.map((series) => series.run_id));
+  for (const [runId, phases] of Object.entries(payload.phases)) {
+    if (!runIds.has(runId)) continue;
+    const context = payload.runs.find((entry) => entry.run_id === runId);
+    if (!context) continue;
+    const zero = runZeroMs(payload, runId);
+    for (const phase of phases as ProcessPhase[]) {
+      const from = phaseHours(phase.start_time_hours, phase.start_ts_utc, context.view.frame, zero);
+      const to = phaseHours(phase.end_time_hours, phase.end_ts_utc, context.view.frame, zero);
+      if (from === null || to === null || to <= from) continue;
+      const label = humanizeCode(phase.phase_type) || phase.phase_type;
+      const known = spans.get(label);
+      spans.set(
+        label,
+        known
+          ? { from: Math.min(known.from, from), to: Math.max(known.to, to) }
+          : { from, to }
+      );
+    }
+  }
+  return [...spans.entries()]
+    .map(([label, span]) => ({ label, ...span }))
+    .sort((left, right) => left.from - right.from);
+}
+
 export function seriesCharts(payload: SeriesPayload): RenderChart[] {
   const groups = new Map<string, SeriesEvidence[]>();
   for (const series of payload.series) {
@@ -133,6 +184,7 @@ export function seriesCharts(payload: SeriesPayload): RenderChart[] {
       clockOriginMs: absolute ? 0 : null,
       series: members.map((series, slot) => chartSeries(series, slot)),
       eventBands: eventBands(payload, members),
+      phaseBands: phaseBands(payload, members),
       qualityFilter: [...payload.quality_filter],
     };
   });
@@ -244,6 +296,21 @@ export function seriesFacts(payload: SeriesPayload): RenderFact[] {
       value: `${payload.retained_point_count} retained of ${payload.original_point_count}, ${payload.excluded_point_count} excluded`,
     },
     { label: 'Series discovered', value: String(payload.discovered_series) },
+    {
+      label: 'Process phases',
+      value:
+        payload.phases === null
+          ? 'not captured'
+          : [
+              ...new Set(
+                Object.values(payload.phases).flatMap((phases) =>
+                  (phases as ProcessPhase[]).map(
+                    (phase) => humanizeCode(phase.phase_type) || phase.phase_type
+                  )
+                )
+              ),
+            ].join(', ') || 'none recorded',
+    },
     {
       label: 'Catalogue',
       value: `epoch ${payload.catalogue_epoch}, fingerprint ${payload.catalog_fingerprint}`,

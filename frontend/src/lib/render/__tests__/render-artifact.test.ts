@@ -166,6 +166,54 @@ describe('timeseries rendering', () => {
   });
 });
 
+describe('process phases', () => {
+  function withPhases(phases: unknown) {
+    const document = artifactFixture('timeseries-v1') as Record<string, unknown>;
+    return SeriesPayloadSchema.parse({ ...document, phases });
+  }
+
+  it('draws a band per phase type and names it', () => {
+    const runId = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1')).series[0].run_id;
+    const payload = withPhases({
+      [runId]: [
+        {
+          id: 'phase-1',
+          run_id: runId,
+          phase_type: 'production',
+          start_ts_utc: '2026-01-01T00:30:00Z',
+          end_ts_utc: '2026-01-01T01:30:00Z',
+        },
+      ],
+    });
+    const rendering = renderArtifact(payload, 'Titer', options);
+    expect(rendering.charts[0].phaseBands).toEqual([
+      { label: 'Production', from: 0.5, to: 1.5 },
+    ]);
+
+    const option = artifactChartOption(rendering.charts[0], options);
+    const annotation = (option.series as { markArea?: { data: { xAxis: number }[][] } }[]).find(
+      (series) => series.markArea !== undefined
+    );
+    expect(annotation?.markArea?.data).toContainEqual([
+      { xAxis: 0.5, itemStyle: expect.anything() },
+      { xAxis: 1.5 },
+    ]);
+    const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
+    expect(facts['Process phases']).toBe('Production');
+  });
+
+  it('says so when the capture carries no phases', () => {
+    const rendering = renderArtifact(
+      SeriesPayloadSchema.parse(artifactFixture('timeseries-v1')),
+      'Titer',
+      options
+    );
+    expect(rendering.charts[0].phaseBands).toEqual([]);
+    const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
+    expect(facts['Process phases']).toBe('not captured');
+  });
+});
+
 describe('response table rendering', () => {
   it('lays the retained scalars out with their exact values and freshness', () => {
     const payload = ResponseTablePayloadSchema.parse(artifactFixture('response-table-v1'));

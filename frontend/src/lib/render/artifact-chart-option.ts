@@ -29,6 +29,7 @@ export function artifactChartOption(
     })),
     events: [],
     eventBands: chart.eventBands,
+    phaseBands: chart.phaseBands,
     productionBand: null,
     xDomain: chart.xDomain,
     plotWidthPx: Math.max(options.width, PANEL_WIDTH),
