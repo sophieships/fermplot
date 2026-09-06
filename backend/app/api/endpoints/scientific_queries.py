@@ -1,7 +1,5 @@
 """Typed bounded scientific queries over series, retained responses and study tables."""
 
-from uuid import UUID
-
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute

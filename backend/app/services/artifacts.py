@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
@@ -132,6 +133,41 @@ def visible_artifact(
 
 
 @dataclass(frozen=True)
+class FrozenEdge:
+    """One prepared edge's comparable identity, before any manifest owns it.
+
+    Preparation happens outside the command transaction, so the fence needs the frozen
+    identities without adding transient ``ArtifactDependency`` instances to the live
+    session that is about to publish.
+    """
+
+    edge_kind: str
+    run_id: UUID | None = None
+    experiment_id: UUID | None = None
+    response_id: UUID | None = None
+    spec_version_id: UUID | None = None
+    materialization_id: UUID | None = None
+    data_revision: int | None = None
+    context_revision: int | None = None
+    catalogue_epoch: int | None = None
+
+
+def frozen_edge(edge: dict) -> FrozenEdge:
+    """Return the comparable identity of one prepared edge."""
+    return FrozenEdge(
+        edge_kind=edge["edge_kind"],
+        run_id=edge.get("run_id"),
+        experiment_id=edge.get("experiment_id"),
+        response_id=edge.get("response_id"),
+        spec_version_id=edge.get("spec_version_id"),
+        materialization_id=edge.get("materialization_id"),
+        data_revision=edge.get("data_revision"),
+        context_revision=edge.get("context_revision"),
+        catalogue_epoch=edge.get("catalogue_epoch"),
+    )
+
+
+@dataclass(frozen=True)
 class InputVector:
     """Current bounded identity of everything one materialization consumed."""
 
@@ -145,19 +181,23 @@ class InputVector:
     catalogue_epoch: int
 
 
-def _pinned(edges: list[ArtifactDependency], attribute: str) -> list[UUID]:
+Edges = Sequence[ArtifactDependency | FrozenEdge]
+
+
+def _pinned(edges: Edges, attribute: str) -> list[UUID]:
     return sorted({getattr(edge, attribute) for edge in edges if getattr(edge, attribute)}, key=str)
 
 
 def read_input_vector(
-    db: Session, workspace_id: UUID, edges: list[ArtifactDependency], *, lock: bool = False
+    db: Session, workspace_id: UUID, edges: Edges, *, lock: bool = False
 ) -> InputVector:
     """Read the current identity of every pinned input with bounded indexed lookups.
 
     Nothing here scans an observation table: runs, studies, response definitions, cited
-    evidence and the catalogue epoch each answer from their own key. ``lock`` share-locks every identity
-    the comparison then reads — the pinned runs and studies, each pinned response and its
-    newest spec version, and finally the catalogue epoch — so nothing the fence approved
+    evidence and the catalogue epoch each answer from their own key. ``lock`` share-locks
+    every identity the comparison then reads — the pinned runs and studies, each pinned
+    response with its newest spec version, and finally the catalogue epoch — so nothing
+    the fence approved
     can move between this read and the caller's commit. The epoch is taken last, which is
     the order ``fence_catalog_epoch`` requires.
     """
@@ -246,7 +286,7 @@ def read_input_vector(
 
 
 def compare_input_vector(
-    edges: list[ArtifactDependency], current: InputVector
+    edges: Edges, current: InputVector
 ) -> tuple[str, list[DataStateReason]]:
     """Compare the frozen edges to the current vector and report the data state."""
     reasons: set[DataStateReason] = set()
@@ -611,15 +651,7 @@ def fence_input_vector(db: Session, workspace_id: UUID, prepared: PreparedArtifa
         InputsChanged: A pinned run, study, response spec or the catalogue epoch moved
             between preparation and this transaction. Nothing is published.
     """
-    frozen = [
-        ArtifactDependency(
-            manifest_id=uuid4(),
-            ordinal=edge["ordinal"],
-            workspace_id=workspace_id,
-            **{key: value for key, value in edge.items() if key != "ordinal"},
-        )
-        for edge in prepared.edges
-    ]
+    frozen = [frozen_edge(edge) for edge in prepared.edges]
     state, _ = compare_input_vector(frozen, read_input_vector(db, workspace_id, frozen, lock=True))
     if state != "fresh":
         raise InputsChanged(prepared.input_vector_hash)

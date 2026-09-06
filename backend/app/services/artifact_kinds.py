@@ -319,12 +319,10 @@ def _prepare_response_table(
     warnings = [
         {"code": "prepared_cohort_incomplete", "message": "The selected cohort is truncated"}
     ] if not study.cohort_complete else []
-    manifest = _prepared_manifest(study)
-    manifest["catalog_fingerprint"] = None
     return (
         payload.model_dump(mode="json"),
         _prepared_edges(study, response_ids=None),
-        manifest,
+        _prepared_manifest(study),
         {"warnings": warnings},
     )
 
@@ -546,9 +544,17 @@ _PREPARERS = {
     MarkdownSpec: _prepare_markdown,
 }
 
+# The one place a kind's name, its two schemas and its preparation mode are declared.
+KIND_REGISTRY = (
+    ("timeseries:v1", TimeseriesSpec, SeriesPayload, "Time series", True),
+    ("response_table:v1", ResponseTableSpec, ResponseTablePayload, "Response table", True),
+    ("kpi:v1", KpiSpec, KpiPayload, "Key performance indicator", True),
+    ("markdown:v1", MarkdownSpec, MarkdownPayload, "Narrative", False),
+)
+
 
 def _edge_identity(edge: dict) -> dict:
-    """Return the frozen identity of one edge, without its ordinal or transient keys."""
+    """Return one edge's ordered identity, dropping the columns its kind leaves null."""
     return {key: value for key, value in sorted(edge.items()) if value is not None}
 
 
@@ -597,7 +603,7 @@ def kind_catalogue() -> list[dict]:
     """Describe every implemented kind, its schemas and its preparation options."""
     return [
         {
-            "kind": model.model_fields["kind"].annotation.__args__[0],
+            "kind": kind,
             "title": title,
             "renderer_profile": RENDERER_PROFILE,
             "renderer_build": PAYLOAD_SCHEMA_BUILD,
@@ -605,10 +611,5 @@ def kind_catalogue() -> list[dict]:
             "spec_schema": model.model_json_schema(),
             "payload_schema": payload.model_json_schema(),
         }
-        for model, payload, title, asynchronous in (
-            (TimeseriesSpec, SeriesPayload, "Time series", True),
-            (ResponseTableSpec, ResponseTablePayload, "Response table", True),
-            (KpiSpec, KpiPayload, "Key performance indicator", True),
-            (MarkdownSpec, MarkdownPayload, "Narrative", False),
-        )
+        for kind, model, payload, title, asynchronous in KIND_REGISTRY
     ]

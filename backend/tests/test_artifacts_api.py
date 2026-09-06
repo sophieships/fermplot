@@ -596,12 +596,19 @@ def test_commands_are_unavailable_while_the_capability_is_disabled(study, monkey
 
 
 def test_canonical_payload_bytes_are_stable_and_finite(study):
+    from decimal import Decimal
+
     from app.services.artifact_canonical import CanonicalizationError, canonical_bytes
 
     assert canonical_bytes({"b": 1, "a": [2, -0.0]}) == b'{"a":[2,0.0],"b":1}'
     assert canonical_bytes({"unicode": "µ"}) == '{"unicode":"µ"}'.encode()
+    assert canonical_bytes({"d": Decimal("1.10")}) == b'{"d":"1.1"}'
+    assert canonical_bytes({"d": Decimal("1E+2")}) == b'{"d":"100"}'
+    assert canonical_bytes({"d": Decimal("-0.00")}) == b'{"d":"0"}'
     with pytest.raises(CanonicalizationError):
         canonical_bytes({"value": float("inf")})
+    with pytest.raises(CanonicalizationError):
+        canonical_bytes({"value": Decimal("NaN")})
     with pytest.raises(CanonicalizationError):
         canonical_bytes({"when": datetime(2026, 1, 1, tzinfo=timezone.utc), "bad": {1: "x"}})
 

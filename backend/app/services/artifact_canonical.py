@@ -41,7 +41,10 @@ def _normalize(value: Any) -> Any:
     if isinstance(value, Decimal):
         if not value.is_finite():
             raise CanonicalizationError("Canonical artifact JSON carries finite numbers only")
-        return format(value, "f")
+        # Trailing zeros and the sign of a zero are scale, not quantity: 1.10, 1.1 and
+        # 1.1E+0 are one number, and -0 is 0, so each must reach one set of bytes.
+        normalized = value.normalize()
+        return format(Decimal(0) if normalized == 0 else normalized, "f")
     if isinstance(value, (UUID, date, datetime)):
         return str(value)
     if isinstance(value, dict):
