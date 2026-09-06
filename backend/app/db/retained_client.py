@@ -11,6 +11,7 @@ from uuid import uuid4
 PREFIX = "FERMPLOT_RETAINED_CLIENT "
 EVIDENCE_ROOT = Path("/evidence")
 MAX_MESSAGE_BYTES = 8192
+MAX_WINDOW_SECONDS = 24 * 3600
 
 
 class RetainedClientError(RuntimeError):

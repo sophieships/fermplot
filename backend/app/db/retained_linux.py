@@ -14,11 +14,8 @@ from uuid import uuid4
 
 from sqlalchemy.engine import make_url
 
-from app.db.retained_backup import MAX_WINDOW_SECONDS
-from app.db.retained_client import MAX_MESSAGE_BYTES, PREFIX
-from app.db.test_database import validate_test_database_environment
-from app.services.retained_backup import DUMP_NAME, dump_command
-from app.services.retained_restore import list_command, restore_command
+from app.db.retained_client import MAX_MESSAGE_BYTES, MAX_WINDOW_SECONDS, PREFIX
+from app.db.test_database import apply_test_database_environment
 
 ROOT = "/app/storage/uploads"
 MOUNT = "/evidence"
@@ -58,6 +55,9 @@ def private_path(evidence: Path, key: str) -> Path:
 
 def client_command(request: dict, *, evidence: Path, url: str) -> list[str]:
     """Build one of three fixed client commands; the coordinator cannot supply executable argv."""
+    from app.services.retained_backup import DUMP_NAME, dump_command
+    from app.services.retained_restore import list_command, restore_command
+
     if set(request) != {"id", "action", "directory", "snapshot"}:
         raise ValueError("invalid retained client request")
     if not all(isinstance(value, str) for value in request.values()):
@@ -223,7 +223,7 @@ def run_linux(
     if source_tree is not None:
         command += [
             "--mount",
-            f"type=bind,src={source_tree.resolve() / 'tests'},dst=/rehearsal/tests,readonly",
+            f"type=bind,src={source_tree.resolve() / 'tests'},dst=/app/tests,readonly",
         ]
     child_environment = {
         **environment,
@@ -231,8 +231,6 @@ def run_linux(
         "PYTHONUNBUFFERED": "1",
         "FEATURE_RESPONSES_ENABLED": "false",
     }
-    if source_tree is not None:
-        child_environment["PYTHONPATH"] = "/rehearsal"
     for key in sorted(child_environment):
         command += ["-e", key]
     command += [app_identity, "python", "-m", module, *arguments]
@@ -398,7 +396,7 @@ def main() -> int:
     if not arguments:
         parser.error("operator arguments must follow --")
     if args.operation == "restore":
-        config = validate_test_database_environment()
+        config = apply_test_database_environment()
         values = config.child_environment({})
     else:
         values = {key: os.environ[key] for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL")}

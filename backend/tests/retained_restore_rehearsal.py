@@ -642,7 +642,11 @@ def launch(args) -> None:
         run_linux(
             module="tests.retained_restore_rehearsal",
             arguments=["initialize"],
-            environment={"RETAINED_UID": str(os.getuid()), "RETAINED_GID": str(os.getgid())},
+            environment={
+                **environment(source),
+                "RETAINED_UID": str(os.getuid()),
+                "RETAINED_GID": str(os.getgid()),
+            },
             storage_volume=source_volume,
             tmpfs=False,
             **common,

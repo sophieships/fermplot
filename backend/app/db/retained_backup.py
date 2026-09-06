@@ -14,7 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
-from app.db.retained_client import request_client
+from app.db.retained_client import MAX_WINDOW_SECONDS, request_client
 from app.db.transaction_budget import transaction_budget
 from app.services.retained_backup import (
     DUMP_NAME,
@@ -34,7 +34,6 @@ from app.services.retained_storage import retained_file_exclusion
 DOCKER_BUNDLE_MOUNT = "/bundle"
 TERMINATE_GRACE_SECONDS = 10
 CONTAINER_STOP_SECONDS = 30
-MAX_WINDOW_SECONDS = 24 * 3600
 
 
 def deadline_checkpoint(deadline: float, error: type[Exception], code: str):
