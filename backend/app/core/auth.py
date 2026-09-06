@@ -486,7 +486,7 @@ def require_auth(
     auth_mode = get_auth_mode()
 
     if auth_mode == AuthMode.DISABLED:
-        return _resolve_disabled_principal(db, request)
+        return charge_to_principal(request, _resolve_disabled_principal(db, request))
 
     if auth_mode == AuthMode.API_KEY:
         api_key = _extract_api_key(x_api_key, authorization)
@@ -601,7 +601,7 @@ def get_current_actor(
     auth_mode = get_auth_mode()
 
     if auth_mode == AuthMode.DISABLED:
-        return _resolve_disabled_principal(db, request)
+        return charge_to_principal(request, _resolve_disabled_principal(db, request))
 
     if auth_mode == AuthMode.API_KEY:
         api_key = _extract_api_key(x_api_key, authorization)
