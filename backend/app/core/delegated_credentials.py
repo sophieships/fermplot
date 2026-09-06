@@ -32,7 +32,8 @@ MAXIMUM_TTL_DAYS = 90
 MAXIMUM_ACTIVE_PER_USER_WORKSPACE = 20
 DEFAULT_LAST_USE_INTERVAL_SECONDS = 3600
 INVALID_TOKEN_DETAIL = {"code": "invalid_token"}
-DELEGATED_CHALLENGE = {"WWW-Authenticate": "Bearer"}
+NO_STORE = {"Cache-Control": "private, no-store"}
+DELEGATED_CHALLENGE = {"WWW-Authenticate": "Bearer", **NO_STORE}
 RESOURCE_DENIED_DETAIL = {"code": "delegated_resource_denied"}
 
 
@@ -174,7 +175,11 @@ def invalid_token_error() -> HTTPException:
 
 def resource_denied_error() -> HTTPException:
     """Return the 403 a fixed-run credential receives instead of a hidden count."""
-    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=RESOURCE_DENIED_DETAIL)
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=RESOURCE_DENIED_DETAIL,
+        headers=NO_STORE,
+    )
 
 
 def restrict_delegated_resources(

@@ -14,6 +14,7 @@ from app.core.auth import (
     workspace_enforcement_enabled,
 )
 from app.core.delegated_credentials import (
+    NO_STORE,
     InvalidDelegatedCredential,
     invalid_token_error,
     last_use_due,
@@ -31,7 +32,6 @@ DELEGATED_UNAVAILABLE_DETAIL = {"code": "delegated_access_unavailable"}
 ROUTE_DENIED_DETAIL = {"code": "delegated_route_denied"}
 SCOPE_DENIED_DETAIL = {"code": "delegated_scope_denied"}
 RESOURCE_DENIED_DETAIL = {"code": "delegated_resource_denied"}
-NO_STORE = "private, no-store"
 WORKSPACE_MODE = frozenset({"workspace"})
 EITHER_MODE = frozenset({"workspace", "runs"})
 
@@ -221,6 +221,11 @@ def granted_operations(scopes: frozenset[str], resource_mode: str) -> list[str]:
     )
 
 
+def _refuse(status_code: int, detail: dict) -> HTTPException:
+    """Return a delegated refusal that no shared cache may retain."""
+    return HTTPException(status_code=status_code, detail=detail, headers=NO_STORE)
+
+
 def _presented_secret(request: Request) -> str | None:
     """Return the delegated secret this request selects, refusing conflicting credentials.
 
@@ -235,10 +240,7 @@ def _presented_secret(request: Request) -> str | None:
     if not any(looks_delegated(value) for value in candidates):
         return None
     if len(candidates) == 2 and candidates[0] != candidates[1]:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=AMBIGUOUS_CREDENTIALS_DETAIL,
-        )
+        raise _refuse(status.HTTP_400_BAD_REQUEST, AMBIGUOUS_CREDENTIALS_DETAIL)
     return candidates[0]
 
 
@@ -249,11 +251,11 @@ def _authorize(request: Request, principal: Principal) -> None:
     operation = f"{request.method} {route.path_format}"
     allowance = allowance_for(operation)
     if allowance is None:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ROUTE_DENIED_DETAIL)
+        raise _refuse(status.HTTP_403_FORBIDDEN, ROUTE_DENIED_DETAIL)
     if not allowance.scopes <= grant.scopes:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SCOPE_DENIED_DETAIL)
+        raise _refuse(status.HTTP_403_FORBIDDEN, SCOPE_DENIED_DETAIL)
     if grant.resource_mode not in allowance.resource_modes:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=RESOURCE_DENIED_DETAIL)
+        raise _refuse(status.HTTP_403_FORBIDDEN, RESOURCE_DENIED_DETAIL)
 
 
 def enforce_delegated_policy(request: Request, response: Response) -> Iterator[None]:
@@ -273,10 +275,7 @@ def enforce_delegated_policy(request: Request, response: Response) -> Iterator[N
         yield
         return
     if not workspace_enforcement_enabled():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=DELEGATED_UNAVAILABLE_DETAIL,
-        )
+        raise _refuse(status.HTTP_503_SERVICE_UNAVAILABLE, DELEGATED_UNAVAILABLE_DETAIL)
     authority = SessionLocal()
     try:
         try:
@@ -291,7 +290,7 @@ def enforce_delegated_policy(request: Request, response: Response) -> Iterator[N
         principal.credential_expires_at = grant.expires_at
         request.state.delegated_principal = principal
         charge_to_principal(request, principal)
-        response.headers["Cache-Control"] = NO_STORE
+        response.headers.update(NO_STORE)
         _authorize(request, principal)
         if last_use_due(authority, grant.credential_id):
             record_last_use(engine, grant.credential_id)
