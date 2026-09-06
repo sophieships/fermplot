@@ -1,12 +1,14 @@
 """The adapter's reads over the real API: same science, same pages, packaged stdio server.
 
-Authority here is a dependency-overridden scientist principal, because the candidate
-this branch is based on does not dispatch delegated credentials yet; the credential
-path itself is proven in ``test_mcp_workflow.py`` once that dispatch is importable.
+Where delegated dispatch is importable the adapter acts under a credential the human
+session minted; on the candidate without it, the agent's client resolves to a
+dependency-overridden scientist and the placeholder secret is ignored. The draft path is
+covered in ``test_mcp_workflow.py``.
 """
 
 from __future__ import annotations
 
+from importlib.util import find_spec
 from uuid import UUID, uuid4
 
 import anyio
@@ -22,6 +24,7 @@ from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.schemas.auth import Principal, WorkspaceAccess
 from tests.mcp_fixtures import (
+    PLACEHOLDER_SECRET,
     adapter_over,
     body,
     call,
@@ -34,18 +37,22 @@ from tests.test_scientific_queries import _seed_metrics, _seed_runs
 
 pytestmark = pytest.mark.integration
 
+DELEGATED_DISPATCH = find_spec("app.core.delegated_policy") is not None
+HUMAN = {"X-Dev-Persona": "developer", "X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID)}
+
 
 class Workbench:
-    """One seeded sandbox study, the API client that authored it and the adapter over it."""
+    """One seeded sandbox study, the human client that authored it and the adapter."""
 
-    def __init__(self, client, engine, run_ids, metric_ids, experiment_id):
-        self.client = client
+    def __init__(self, human, engine, run_ids, metric_ids, experiment_id, secret):
+        self.client = human
         self.engine = engine
         self.run_ids = run_ids
         self.metric_ids = metric_ids
         self.experiment_id = experiment_id
-        self.settings = settings_for(str(client.base_url), DEVELOPMENT_SANDBOX_ID)
-        self.server = adapter_over(client, self.settings)
+        self.secret = secret
+        self.settings = settings_for("http://testserver", DEVELOPMENT_SANDBOX_ID, secret)
+        self.server = adapter_over(TestClient(app), self.settings)
 
     def series_query(self, **overrides):
         return {
@@ -80,10 +87,11 @@ def workbench(guarded_database, monkeypatch):
     with Session(engine) as db:
         seed_development(db)
         db.commit()
-    app.dependency_overrides[require_auth] = lambda: actor
+    if not DELEGATED_DISPATCH:
+        app.dependency_overrides[require_auth] = lambda: actor
     try:
-        with TestClient(app) as client:
-            created = client.post(
+        with TestClient(app, headers=HUMAN) as human:
+            created = human.post(
                 "/api/experiments",
                 headers={"Idempotency-Key": str(uuid4())},
                 json={"name": "Adapter study", "experiment_type": "optimization"},
@@ -96,7 +104,21 @@ def workbench(guarded_database, monkeypatch):
                 metric_ids = [metric.id for metric in metrics]
                 run_ids = [run.id for run in runs]
                 db.commit()
-            yield Workbench(client, engine, run_ids, metric_ids, experiment_id)
+            secret = PLACEHOLDER_SECRET
+            if DELEGATED_DISPATCH:
+                minted = human.post(
+                    "/api/api-tokens",
+                    headers={"Idempotency-Key": f"mint-{uuid4()}"},
+                    json={
+                        "name": "read-only agent",
+                        "scopes": ["data:read", "experiments:read"],
+                        "role_ceiling": "viewer",
+                        "resource_mode": "workspace",
+                    },
+                )
+                assert minted.status_code == 201, minted.text
+                secret = minted.json()["secret"]
+            yield Workbench(human, engine, run_ids, metric_ids, experiment_id, secret)
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
@@ -179,16 +201,25 @@ def test_find_runs_and_find_experiments_return_the_api_pages(workbench):
 
 
 def test_get_capabilities_projects_the_live_api_discovery(workbench):
-    direct = workbench.client.get("/api/capabilities")
+    direct = TestClient(app).get(
+        "/api/capabilities",
+        headers={
+            "Authorization": f"Bearer {workbench.secret}",
+            "X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID),
+        },
+    )
 
     result = body(call(workbench.server, "get_capabilities", {}))
 
     assert result["capabilities"] == direct.json()
     assert result["capabilities"]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
     assert result["adapter"]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
-    assert result["restriction"] == (
-        "The API did not report a delegated ceiling for this credential."
-    )
+    if DELEGATED_DISPATCH:
+        assert result["restriction"].startswith("Whole-workspace credential with a viewer")
+    else:
+        assert result["restriction"] == (
+            "The API did not report a delegated ceiling for this credential."
+        )
 
 
 def test_the_packaged_stdio_server_reads_the_same_science_from_a_live_api(workbench):
@@ -199,7 +230,7 @@ def test_the_packaged_stdio_server_reads_the_same_science_from_a_live_api(workbe
     ).json()
 
     async def scenario(origin):
-        settings = settings_for(origin, DEVELOPMENT_SANDBOX_ID)
+        settings = settings_for(origin, DEVELOPMENT_SANDBOX_ID, workbench.secret)
         async with stdio_session(settings) as session:
             init = session.initialize_result
             tools = await session.list_tools()
