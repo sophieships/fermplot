@@ -93,9 +93,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=UUID, required=True)
     parser.add_argument("--plan", type=Path, required=True)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--inventory", type=Path, help="New directory for a read-only inventory")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="Read-only inventory (default)")
     mode.add_argument("--apply", type=Path, help="One reviewed manifest, at most 1000 observations")
+    parser.add_argument("--output", type=Path, help="New directory for the read-only inventory")
     parser.add_argument("--expected-digest")
     parser.add_argument("--actor")
     parser.add_argument("--reason")
@@ -106,7 +107,11 @@ def main() -> int:
         parser.error("MIGRATION_DATABASE_URL is required")
     if args.apply and not all((args.expected_digest, args.actor, args.reason)):
         parser.error("Applying requires --expected-digest, --actor and --reason")
-    if args.inventory and any((args.expected_digest, args.actor, args.reason, args.enqueue_repair)):
+    if args.apply and args.output:
+        parser.error("--output is only available for a read-only inventory")
+    if not args.apply and args.output is None:
+        parser.error("Read-only inventory requires --output with a new directory")
+    if not args.apply and any((args.expected_digest, args.actor, args.reason, args.enqueue_repair)):
         parser.error("Apply options cannot be used with read-only inventory")
     plan = PilotCataloguePlan.model_validate_json(_read(args.plan))
     batch = ReadinessBatch.model_validate_json(_read(args.apply)) if args.apply else None
@@ -128,7 +133,7 @@ def main() -> int:
                     lock_timeout_ms=250,
                 ):
                     if batch is None:
-                        report = write_inventory(db, args.workspace, plan, args.inventory)
+                        report = write_inventory(db, args.workspace, plan, args.output)
                     else:
                         report = apply_readiness_batch(
                             db,

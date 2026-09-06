@@ -10,10 +10,11 @@ workspace's database and retained-source storage before running it.
 ## Inventory
 
 ```sh
-make scientific-readiness READINESS_ARGS='--workspace WORKSPACE_UUID --plan /private/pilot.json --inventory /private/inventory-new'
+make scientific-readiness READINESS_ARGS='--workspace WORKSPACE_UUID --plan /private/pilot.json --output /private/inventory-new'
 ```
 
-The inventory uses a read-only repeatable-read snapshot. A private directory appears
+Read-only inventory is the default; `--dry-run` selects it explicitly. It uses a
+read-only repeatable-read snapshot. A private directory appears
 only after the complete scan succeeds. `inventory.json` identifies the schema,
 catalogue and pilot plan and lists each content-addressed manifest. Counts partition
 measurements and assays separately; `assay_projection` counts are aliases and must
