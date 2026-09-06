@@ -1,0 +1,113 @@
+'use client';
+
+import { useQuery } from '@tanstack/react-query';
+import {
+  type MatrixParams,
+  type SummaryParams,
+  studyResultsAPI,
+} from '@/lib/api/endpoints/study-results';
+import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
+import type { Experiment } from '@/lib/validation/experiments.schema';
+import type { SortDirection } from '@/lib/validation/prepared-study.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { isExperimentAccessError } from '../lib/experiment-utils';
+
+export type MatrixSelection = {
+  responseIds: readonly string[];
+  referenceRunIds: readonly string[];
+  limit: number;
+  offset: number;
+  sortResponseId: string | null;
+  direction: SortDirection;
+};
+
+export const emptyMatrixSelection = (limit: number): MatrixSelection => ({
+  responseIds: [],
+  referenceRunIds: [],
+  limit,
+  offset: 0,
+  sortResponseId: null,
+  direction: 'asc',
+});
+
+/** An omitted list is the server's own default, so an empty choice must not become `[]`. */
+export function matrixParams(selection: MatrixSelection): MatrixParams {
+  return {
+    ...(selection.responseIds.length ? { response_ids: [...selection.responseIds] } : {}),
+    ...(selection.referenceRunIds.length
+      ? { reference_run_ids: [...selection.referenceRunIds] }
+      : {}),
+    limit: selection.limit,
+    offset: selection.offset,
+    ...(selection.sortResponseId
+      ? { sort_response_id: selection.sortResponseId, direction: selection.direction }
+      : {}),
+  };
+}
+
+export function summaryParams(
+  selection: MatrixSelection,
+  factor: { factorId: string; conditionKind: ConditionKind } | null
+): SummaryParams {
+  const params = matrixParams(selection);
+  delete params.sort_response_id;
+  delete params.direction;
+  return {
+    ...params,
+    ...(factor ? { factor_id: factor.factorId, condition_kind: factor.conditionKind } : {}),
+  };
+}
+
+const retry = (attempt: number, error: unknown) => !isExperimentAccessError(error) && attempt < 1;
+
+function revisionKey(experiment: Experiment) {
+  return `${experiment.record_revision}:${experiment.context_revision}`;
+}
+
+export function useStudyMatrix(
+  experiment: Experiment,
+  selection: MatrixSelection,
+  enabled: boolean
+) {
+  const { scopeKey } = useCurrentUser();
+  const params = matrixParams(selection);
+  return useQuery({
+    queryKey: ['experiment', scopeKey, experiment.id, 'matrix', revisionKey(experiment), params],
+    queryFn: ({ signal }) => studyResultsAPI.matrix(experiment.id, params, { signal }),
+    enabled,
+    retry,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export function useStudySummary(
+  experiment: Experiment,
+  selection: MatrixSelection,
+  factor: { factorId: string; conditionKind: ConditionKind } | null,
+  enabled: boolean
+) {
+  const { scopeKey } = useCurrentUser();
+  const params = summaryParams(selection, factor);
+  return useQuery({
+    queryKey: ['experiment', scopeKey, experiment.id, 'summary', revisionKey(experiment), params],
+    queryFn: ({ signal }) => studyResultsAPI.summary(experiment.id, params, { signal }),
+    enabled,
+    retry,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export function useStudyReferences(experimentId: string, enabled: boolean) {
+  const { scopeKey } = useCurrentUser();
+  return useQuery({
+    queryKey: ['experiment', scopeKey, experimentId, 'results-references'],
+    queryFn: ({ signal }) => experimentActionsAPI.references(experimentId, 0, false, { signal }),
+    enabled,
+    retry,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
