@@ -31,7 +31,7 @@ def _principal(role="scientist"):
 def test_default_flags_keep_new_work_disabled_and_history_readable(configured):
     result = session_capabilities(_principal())
     assert not any(state.enabled for state in result.capabilities.values())
-    assert result.capabilities["planning"].operations == ["experiments.read"]
+    assert result.capabilities["planning"].operations == ["experiments.export", "experiments.read"]
     assert result.limits["planning.home_runs"] == 500
 
 

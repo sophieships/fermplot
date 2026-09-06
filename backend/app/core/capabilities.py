@@ -23,6 +23,7 @@ PLANNING_LIMITS = {
 }
 PLANNING_OPERATIONS = {
     "experiments.create": "scientist",
+    "experiments.duplicate": "scientist",
     "experiments.update": "scientist",
     "experiments.design.write": "scientist",
     "experiments.bind": "scientist",
@@ -78,7 +79,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
     for name, enabled in configured.items():
         operations = []
         if name == "planning" and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
-            operations.append("experiments.read")
+            operations.extend(["experiments.read", "experiments.export"])
             if enabled:
                 operations.extend(
                     operation for operation, floor in PLANNING_OPERATIONS.items()
