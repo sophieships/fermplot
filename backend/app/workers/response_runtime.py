@@ -19,7 +19,11 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from app.services.retained_storage import MAX_RETAINED_BYTES
-from app.workers.preview_supervisor import PREVIEW_ADDRESS_SPACE_BYTES, PreviewSupervisor
+from app.workers.preview_supervisor import (
+    HANDSHAKE_TIMEOUT_SECONDS,
+    PREVIEW_ADDRESS_SPACE_BYTES,
+    PreviewSupervisor,
+)
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
 from app.workers.response_control import (
     DEFAULT_HEARTBEAT_SECONDS,
@@ -130,6 +134,9 @@ def build_preview_supervisor() -> tuple[PreviewSupervisor, float, object]:
                 PREVIEW_ADDRESS_SPACE_BYTES,
                 integer=True,
             )
+        ),
+        handshake_seconds=_positive_number(
+            "RESPONSE_PREVIEW_HANDSHAKE_SECONDS", HANDSHAKE_TIMEOUT_SECONDS, integer=False
         ),
     )
     poll = _positive_number("RESPONSE_PREVIEW_POLL_SECONDS", 0.2, integer=False)

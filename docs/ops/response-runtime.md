@@ -18,6 +18,11 @@ image. It never starts on macOS.
   admission refuses with `pilot_plan_inactive`.
 - Connection budget: four unpooled connections (watchdog, supervisor, and the child's
   control plus science connection). `scripts/check-worker-compose.py` counts them.
+- Preview handshake: a preview child has `RESPONSE_PREVIEW_HANDSHAKE_SECONDS` (default 5)
+  to report its kernel identity, which a cold container start needs because it imports the
+  application first. The wait is clamped to what remains of the request's original ten
+  seconds, so a slow start eats the caller's budget and never extends it. A child that
+  does not report in time is refused and never receives GO.
 - Memory budget: each contained child caps its own address space with `RLIMIT_AS` before
   it reports its identity, so the cap covers scripted work as well as production work.
   A job child defaults to 512 MiB, the coordinator memory of the background scalar row,
@@ -33,7 +38,8 @@ Settings (`.env.example`): `RESPONSE_SUPERVISOR_POLL_SECONDS`,
 `RESPONSE_WATCHDOG_INTERVAL_SECONDS`, `RESPONSE_SQL_DEADLINE_SECONDS`,
 `RESPONSE_WALL_DEADLINE_SECONDS`, `RESPONSE_MAX_RETAINED_BYTES`,
 `RESPONSE_ADDRESS_SPACE_BYTES`, `RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES`,
-`RESPONSE_PREVIEW_POLL_SECONDS`. The deadlines are absolute
+`RESPONSE_PREVIEW_POLL_SECONDS`, `RESPONSE_PREVIEW_HANDSHAKE_SECONDS`.
+The deadlines are absolute
 from the claim and are never renewed; the lease only detects a lost supervisor.
 
 ## Recovery

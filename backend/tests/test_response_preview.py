@@ -750,3 +750,36 @@ def test_a_successful_preview_reaches_its_caller_exactly_once(
         assert taken.released_at is not None
         again = service.release_preview_payload(db, previewable.actor, taken.id, taken.token)
         assert again == (None, "preview_internal_error")
+
+
+@pytest.mark.parametrize(
+    ("remaining", "expected"), [(60.0, 5.0), (1.5, 1.5), (0.0, 0.0)]
+)
+def test_the_handshake_wait_is_taken_from_the_original_deadline(
+    monkeypatch, remaining, expected
+):
+    """A cold start may spend the caller's budget; it may never extend it."""
+    from app.workers import preview_supervisor
+
+    waits = []
+
+    def record(_output, _exit, *, timeout, limit, poll=None):
+        waits.append(timeout)
+        return None, "preview_deadline_exceeded"
+
+    monkeypatch.setattr(preview_supervisor, "read_framed_report", record)
+    supervisor = object.__new__(preview_supervisor.PreviewSupervisor)
+    supervisor._handshake_seconds = 5.0
+    supervisor._storage_root = "/srv"
+    supervisor._address_space_bytes = 1024**3
+    written = []
+    process = SimpleNamespace(
+        stdout=SimpleNamespace(fileno=lambda: 0),
+        stdin=SimpleNamespace(write=written.append, flush=lambda: None),
+    )
+    report, refusal = supervisor._gate_and_monitor(
+        process, SimpleNamespace(fd=1, pid=1, start_ticks=1), _claim(seconds=remaining)
+    )
+    assert (report, refusal) == (None, "preview_deadline_exceeded")
+    assert waits == [pytest.approx(expected, abs=0.2)]
+    assert written, "the descriptor is sent before the child is waited on"

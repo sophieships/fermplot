@@ -44,7 +44,10 @@ from app.workers.process_identity import ChildHandle, HostIdentity, process_star
 
 logger = logging.getLogger(__name__)
 CHILD_MODULE = "app.workers.preview_child"
-HANDSHAKE_TIMEOUT_SECONDS = 2.0
+# A cold container start has to import the app before it can report its identity, so the
+# default leaves room for that. It is still spent from the original deadline, never added
+# to it: the handshake wait is clamped to whatever remains.
+HANDSHAKE_TIMEOUT_SECONDS = 5.0
 TERMINATE_GRACE_SECONDS = 2.0
 KILL_WAIT_SECONDS = 5.0
 REFUSAL_POLL_SECONDS = 0.2
@@ -114,6 +117,7 @@ class PreviewSupervisor:
         address_space_bytes: int = PREVIEW_ADDRESS_SPACE_BYTES,
         python: str = sys.executable,
         child_module: str = CHILD_MODULE,
+        handshake_seconds: float = HANDSHAKE_TIMEOUT_SECONDS,
     ) -> None:
         self._engine = engine
         self._host = host
@@ -121,6 +125,7 @@ class PreviewSupervisor:
         self._address_space_bytes = address_space_bytes
         self._python = python
         self._child_module = child_module
+        self._handshake_seconds = handshake_seconds
         self._start_ticks = process_start_ticks(os.getpid())
         if self._start_ticks is None:
             raise RuntimeError("preview supervisor process identity is unavailable")
@@ -191,8 +196,12 @@ class PreviewSupervisor:
         )
         process.stdin.write(descriptor.model_dump_json().encode() + b"\n")
         process.stdin.flush()
+        remaining = (claim.deadline_at - datetime.now(timezone.utc)).total_seconds()
         line, refusal = self._read_line(
-            process, handle, HANDSHAKE_TIMEOUT_SECONDS, IDENTITY_LINE_BYTES
+            process,
+            handle,
+            max(min(self._handshake_seconds, remaining), 0.0),
+            IDENTITY_LINE_BYTES,
         )
         if line is None:
             return None, refusal or "preview_internal_error"
