@@ -136,7 +136,62 @@ def test_finish_fsyncs_bytes_and_releases_only_after_known_durability(monkeypatc
     file = tmp_path / "data.csv"
     file.write_bytes(b"original source")
     db.scalar.side_effect = [capacity, reservation]
-    storage.finish_retained_upload(None, reservation.id, retained_path=file)
+    storage.finish_retained_upload(None, reservation.id, retained_path=file, storage_root=tmp_path)
     assert capacity.reserved_bytes == reservation.remaining_bytes == 0
     assert reservation.state == "published"
     assert file.read_bytes() == b"original source"
+
+
+def test_finish_rejects_symlinked_source_ancestor_before_accounting(monkeypatch, tmp_path):
+    db, capacity = accounting(monkeypatch, tmp_path, reserved=200)
+    outside = tmp_path / "original"
+    outside.mkdir()
+    (outside / "data.csv").write_bytes(b"source")
+    (tmp_path / "source").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(storage.RetainedStorageError, match="path_invalid"):
+        storage.finish_retained_upload(
+            None, uuid4(), retained_path=tmp_path / "source" / "data.csv", storage_root=tmp_path
+        )
+    db.scalar.assert_not_called()
+    assert capacity.reserved_bytes == 200
+
+
+def test_cleanup_acquires_file_exclusion_before_accounting(monkeypatch, tmp_path):
+    calls = []
+    db, capacity = accounting(monkeypatch, tmp_path, reserved=200)
+    reservation = ScientificStorageReservation(
+        id=uuid4(), purpose="upload", state="active", remaining_bytes=200
+    )
+    db.scalar.side_effect = [capacity, reservation]
+
+    @contextmanager
+    def exclusion(*_args):
+        calls.append("file")
+        yield
+
+    @contextmanager
+    def transaction(_bind):
+        calls.append("accounting")
+        yield db
+
+    monkeypatch.setattr(storage, "retained_file_exclusion", exclusion)
+    monkeypatch.setattr(storage, "storage_transaction", transaction)
+    storage.abandon_retained_upload(None, reservation.id, cleaned_paths=(), storage_root=tmp_path)
+    assert calls == ["file", "accounting"]
+
+
+def test_cleanup_checks_absolute_and_relative_persisted_upload_paths(monkeypatch, tmp_path):
+    db, capacity = accounting(monkeypatch, tmp_path, reserved=200)
+    reservation = ScientificStorageReservation(
+        id=uuid4(), purpose="upload", state="active", remaining_bytes=200
+    )
+    db.scalar.side_effect = [capacity, reservation, uuid4()]
+    path = tmp_path / "source" / "data.csv"
+    with pytest.raises(storage.RetainedStorageError, match="cleanup_referenced"):
+        storage.abandon_retained_upload(
+            None, reservation.id, cleaned_paths=(path,), storage_root=tmp_path
+        )
+    statement = db.scalar.call_args.args[0]
+    parameters = statement.compile().params
+    assert list(parameters.values())[0] == [str(path), "source/data.csv"]
+    assert capacity.reserved_bytes == 200

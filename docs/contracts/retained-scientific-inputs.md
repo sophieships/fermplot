@@ -70,3 +70,12 @@ window coordinates. A different implementation digest refuses replay.
 Deployment activation requires an explicit capacity measurement, participation by all
 retained-volume writers, and a file-inclusive backup/restore proof. A database-only
 backup or a synthetic local allowance is not production restoration evidence.
+
+## File and database lock order amendment (2026-09-05)
+
+When an operation needs both file and database exclusion, the file exclusion is
+outermost: file, live authority, volume capacity/workspace budget/reservation, domain,
+job, catalogue, audit. Cleanup and publication must never acquire these in opposite
+orders. Upload finish and abandonment acquire their own file exclusion and must be
+called after a caller's source-write exclusion has ended. Finish requires the explicit
+storage root and validates the full path ancestry before durability/accounting work.

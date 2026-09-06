@@ -55,7 +55,7 @@ def _safe_path(path: Path, root: Path) -> Path:
     if any(part in {".", ".."} for part in relative.parts):
         raise RetainedStorageError("retained_path_invalid")
     current = root
-    if root.is_symlink():
+    if root.is_symlink() or root.resolve() != root:
         raise RetainedStorageError("retained_path_invalid")
     for part in relative.parts:
         current /= part
@@ -93,7 +93,7 @@ def retained_file_exclusion(
     """
     root = storage_root.absolute()
     root.mkdir(parents=True, exist_ok=True)
-    if root.is_symlink():
+    if root.is_symlink() or root.resolve() != root:
         raise RetainedStorageError("retained_path_invalid")
     # Root cleanup must not unlink the lock inode while a reset holds it.
     lock_name = ".fermplot-evidence-locks-" + hashlib.sha256(str(root).encode()).hexdigest()
@@ -200,7 +200,11 @@ def _release_upload(
 
 
 def finish_retained_upload(
-    bind: Engine | Connection, reservation_id: UUID | None, *, retained_path: Path
+    bind: Engine | Connection,
+    reservation_id: UUID | None,
+    *,
+    retained_path: Path,
+    storage_root: Path,
 ) -> None:
     """Release volume reserve after the caller commits a durable retained upload.
 
@@ -209,31 +213,33 @@ def finish_retained_upload(
     """
     if reservation_id is None:
         return
-    descriptor = os.open(retained_path, os.O_RDONLY | os.O_NOFOLLOW)
-    try:
-        evidence = os.fstat(descriptor)
-        if not stat.S_ISREG(evidence.st_mode):
-            raise RetainedStorageError("retained_path_invalid")
-        os.fsync(descriptor)
-        directory = os.open(retained_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    with retained_file_exclusion(storage_root, (retained_path,)):
+        retained_path = _safe_path(retained_path, storage_root)
+        descriptor = os.open(retained_path, os.O_RDONLY | os.O_NOFOLLOW)
         try:
-            os.fsync(directory)
+            evidence = os.fstat(descriptor)
+            if not stat.S_ISREG(evidence.st_mode):
+                raise RetainedStorageError("retained_path_invalid")
+            os.fsync(descriptor)
+            directory = os.open(retained_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+            with storage_transaction(bind) as db:
+                capacity, reservation = _upload_reservation(db, reservation_id)
+                if (
+                    evidence.st_dev != capacity.volume_device
+                    or evidence.st_size > reservation.byte_ceiling
+                ):
+                    raise RetainedStorageError("retained_reservation_exceeded")
+                if reservation.state == "published":
+                    return
+                if reservation.state != "active":
+                    raise RetainedStorageError("retained_reservation_mismatch")
+                _release_upload(capacity, reservation, "published")
         finally:
-            os.close(directory)
-        with storage_transaction(bind) as db:
-            capacity, reservation = _upload_reservation(db, reservation_id)
-            if (
-                evidence.st_dev != capacity.volume_device
-                or evidence.st_size > reservation.byte_ceiling
-            ):
-                raise RetainedStorageError("retained_reservation_exceeded")
-            if reservation.state == "published":
-                return
-            if reservation.state != "active":
-                raise RetainedStorageError("retained_reservation_mismatch")
-            _release_upload(capacity, reservation, "published")
-    finally:
-        os.close(descriptor)
+            os.close(descriptor)
 
 
 def abandon_retained_upload(
@@ -252,19 +258,21 @@ def abandon_retained_upload(
         return
     if len(cleaned_paths) > 1024:
         raise ValueError("too many upload cleanup paths")
-    with storage_transaction(bind) as db:
-        capacity, reservation = _upload_reservation(db, reservation_id)
-        if reservation.state == "abandoned":
-            return
-        if reservation.state != "active":
-            raise RetainedStorageError("retained_reservation_mismatch")
-        with retained_file_exclusion(storage_root, cleaned_paths):
+    with retained_file_exclusion(storage_root, cleaned_paths):
+        with storage_transaction(bind) as db:
+            capacity, reservation = _upload_reservation(db, reservation_id)
+            if reservation.state == "abandoned":
+                return
+            if reservation.state != "active":
+                raise RetainedStorageError("retained_reservation_mismatch")
             relative_paths = []
             for path in cleaned_paths:
                 checked = _safe_path(path, storage_root)
                 if checked.exists():
                     raise RetainedStorageError("retained_cleanup_incomplete")
-                relative_paths.append(str(checked.relative_to(storage_root.absolute())))
+                relative_paths.extend(
+                    (str(checked), str(checked.relative_to(storage_root.absolute())))
+                )
             if (
                 relative_paths
                 and db.scalar(
