@@ -30,33 +30,45 @@ export function useDestinationUpload({ onDenied }: { onDenied: () => void }) {
   const [accepted, setAccepted] = useState<UploadDestinationAccepted | null>(null);
   const [failure, setFailure] = useState<DestinationUploadFailure | null>(null);
   const [busy, setBusy] = useState(false);
-  const controller = useRef<AbortController | null>(null);
+  // Refs, not the rendered state: two submits from one render see the same stale state, and
+  // the second must be refused before either has settled.
+  const retained = useRef<DestinationUploadRequest | null>(null);
+  const inFlight = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      controller.current?.abort();
+      inFlight.current?.abort();
     };
+  }, []);
+
+  const retain = useCallback((request: DestinationUploadRequest | null) => {
+    retained.current = request;
+    setPending(request);
   }, []);
 
   // Only scope or authority loss may drop an unresolved request; the form never offers it.
   const discard = useCallback(() => {
-    controller.current?.abort();
-    setPending(null);
+    inFlight.current?.abort();
+    inFlight.current = null;
+    retain(null);
     setAccepted(null);
     setFailure(null);
     setBusy(false);
-  }, []);
+  }, [retain]);
 
   const send = useCallback(
     async (request: DestinationUploadRequest): Promise<UploadDestinationAccepted | null> => {
+      if (inFlight.current) return null;
       const abort = new AbortController();
-      controller.current = abort;
-      setPending(request);
+      inFlight.current = abort;
+      retain(request);
       setAccepted(null);
       setFailure(null);
       setBusy(true);
+      const superseded = () =>
+        !mounted.current || abort.signal.aborted || inFlight.current !== abort;
       try {
         const receipt = await uploadAPI.toDestination(
           destinationFormData(request),
@@ -64,46 +76,50 @@ export function useDestinationUpload({ onDenied }: { onDenied: () => void }) {
           request.etag,
           { signal: abort.signal }
         );
-        if (!mounted.current || abort.signal.aborted) return null;
+        if (superseded()) return null;
+        retain(null);
         setAccepted(receipt);
-        setPending(null);
         return receipt;
       } catch (error) {
-        if (!mounted.current || abort.signal.aborted) return null;
+        if (superseded()) return null;
         logError(error, { operation: 'uploadToDestination', fileName: request.file.name });
         const classified = classifyDestinationUploadFailure(error);
         if (classified.kind === 'denied') {
-          setPending(null);
+          retain(null);
           setFailure(null);
           onDenied();
           return null;
         }
         // Only an uncertain or busy outcome may be replayed with the same key; a decided
         // rejection has no receipt and needs a fresh request.
-        if (classified.kind !== 'uncertain' && classified.kind !== 'busy') setPending(null);
+        if (classified.kind !== 'uncertain' && classified.kind !== 'busy') retain(null);
         setFailure(classified);
         return null;
       } finally {
-        if (mounted.current && controller.current === abort) setBusy(false);
+        if (inFlight.current === abort) {
+          inFlight.current = null;
+          if (mounted.current) setBusy(false);
+        }
       }
     },
-    [onDenied]
+    [onDenied, retain]
   );
 
   const submit = useCallback(
     (parts: Omit<DestinationUploadRequest, 'key'>): Promise<UploadDestinationAccepted | null> => {
-      if (busy) return Promise.resolve(null);
-      if (pending) {
-        return sameDestinationRequest(pending, parts) ? send(pending) : Promise.resolve(null);
+      if (inFlight.current) return Promise.resolve(null);
+      const current = retained.current;
+      if (current) {
+        return sameDestinationRequest(current, parts) ? send(current) : Promise.resolve(null);
       }
       return send({ ...parts, key: newIdempotencyKey() });
     },
-    [busy, pending, send]
+    [send]
   );
 
   const retry = useCallback(
-    () => (pending && !busy ? send(pending) : Promise.resolve(null)),
-    [busy, pending, send]
+    () => (retained.current && !inFlight.current ? send(retained.current) : Promise.resolve(null)),
+    [send]
   );
 
   return { pending, accepted, failure, busy, submit, retry, discard };
