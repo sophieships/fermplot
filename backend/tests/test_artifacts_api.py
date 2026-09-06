@@ -934,3 +934,26 @@ def test_another_workspace_reads_no_evidence_and_no_freshness_reason(study):
         assert listed.json()["items"] == []
     finally:
         app.dependency_overrides[require_auth] = lambda: study.actor
+
+
+def test_archiving_a_cited_artifact_makes_the_narrative_evidence_unavailable(study):
+    chart_id = _created_artifact(study, _timeseries_spec(study))
+    cited = _detail(study, chart_id)["head_materialization"]["id"]
+    narrative_id = _created_artifact(study, _markdown_spec(cited))
+    before = _detail(study, narrative_id)
+    assert before["artifact"]["freshness"]["data_state"] == "fresh"
+
+    archived = study.client.post(
+        f"/api/artifacts/{chart_id}/archive",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(chart_id)},
+    )
+    assert archived.status_code == 200, archived.text
+
+    after = _detail(study, narrative_id)
+    assert after["artifact"]["freshness"]["data_state"] == "unavailable"
+    assert after["artifact"]["freshness"]["reasons"] == ["citation_removed"]
+    assert after["head_materialization"]["payload"] == before["head_materialization"]["payload"]
+    assert (
+        after["head_materialization"]["payload_hash"]
+        == before["head_materialization"]["payload_hash"]
+    )

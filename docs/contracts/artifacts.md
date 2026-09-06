@@ -124,8 +124,10 @@ attribute.
 
 - `data_state` is `fresh`, `stale` or `unavailable`. It compares the frozen edges to the
   current identities: a run's `data_revision`, a study's `context_revision`, a response's
-  active spec version and the catalogue epoch. Archival makes it `unavailable`: an
-  archived run or study, or a retired response, blocks live refresh while the historical
+  active spec version, a cited artifact's state and the catalogue epoch. Archival makes
+  it `unavailable`: an archived run or study, a retired response, or a narrative whose
+  cited evidence belongs to an archived artifact (`citation_removed`, the same sense in
+  which a retired response is `source_removed`) blocks live refresh while the historical
   payload stays readable to an authorized member.
 - `definition_state` is `current` or `older_version`, by comparing the materialization's
   version to the artifact's head version.

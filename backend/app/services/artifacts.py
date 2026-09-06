@@ -130,6 +130,7 @@ class InputVector:
     archived_experiments: frozenset[UUID]
     active_spec_versions: dict[UUID, UUID]
     retired_responses: frozenset[UUID]
+    archived_citations: frozenset[UUID]
     catalogue_epoch: int
 
 
@@ -142,8 +143,8 @@ def read_input_vector(
 ) -> InputVector:
     """Read the current identity of every pinned input with bounded indexed lookups.
 
-    Nothing here scans an observation table: runs, studies, response definitions and the
-    catalogue epoch each answer from their own key. ``lock`` share-locks every identity
+    Nothing here scans an observation table: runs, studies, response definitions, cited
+    evidence and the catalogue epoch each answer from their own key. ``lock`` share-locks every identity
     the comparison then reads — the pinned runs and studies, each pinned response and its
     newest spec version, and finally the catalogue epoch — so nothing the fence approved
     can move between this read and the caller's commit. The epoch is taken last, which is
@@ -152,6 +153,7 @@ def read_input_vector(
     runs = _pinned(edges, "run_id")
     experiments = _pinned(edges, "experiment_id")
     responses = _pinned(edges, "response_id")
+    citations = _pinned(edges, "materialization_id")
     run_statement = select(Run.id, Run.data_revision, Run.status).where(
         Run.id.in_(runs), Run.workspace_id == workspace_id
     ).order_by(Run.id)
@@ -205,6 +207,21 @@ def read_input_vector(
             active[response_id] = spec_version_id
             if retired_at is not None:
                 retired.add(response_id)
+    archived_citations: set[UUID] = set()
+    if citations:
+        citation_statement = (
+            select(ArtifactMaterialization.id)
+            .join(Artifact, Artifact.id == ArtifactMaterialization.artifact_id)
+            .where(
+                ArtifactMaterialization.id.in_(citations),
+                ArtifactMaterialization.workspace_id == workspace_id,
+                Artifact.state == "archived",
+            )
+            .order_by(ArtifactMaterialization.id)
+        )
+        if lock:
+            citation_statement = citation_statement.with_for_update(read=True, of=[Artifact])
+        archived_citations = set(db.scalars(citation_statement).all())
     return InputVector(
         run_revisions={row[0]: int(row[1]) for row in run_rows},
         archived_runs=frozenset(row[0] for row in run_rows if row[2] == "archived"),
@@ -212,6 +229,7 @@ def read_input_vector(
         archived_experiments=frozenset(row[0] for row in experiment_rows if row[2] == "archived"),
         active_spec_versions=active,
         retired_responses=frozenset(retired),
+        archived_citations=frozenset(archived_citations),
         catalogue_epoch=locked_catalog_epoch(db) if lock else read_catalog_epoch(db),
     )
 
@@ -247,6 +265,11 @@ def compare_input_vector(
                 reasons.add("spec_changed")
             if current.run_revisions.get(edge.run_id) != edge.data_revision:
                 reasons.add("run_changed")
+        elif edge.edge_kind == "materialization" and edge.materialization_id in (
+            current.archived_citations
+        ):
+            unavailable = True
+            reasons.add("citation_removed")
     if unavailable:
         return "unavailable", sorted(reasons)
     return ("stale" if reasons else "fresh"), sorted(reasons)
