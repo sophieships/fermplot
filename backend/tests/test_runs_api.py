@@ -27,7 +27,7 @@ from app.core.auth import (
 )
 from app.core.measurement_identity import measurement_metric_identity
 from app.core.quality import DEFAULT_QUALITY_FILTER
-from app.db.database import get_db
+from app.db.database import get_db, get_scientific_db
 from app.main import app
 from app.models.domain import AuditAction, Measurement, Run
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -951,6 +951,7 @@ class TestRunEndpointsWithMocks:
     @staticmethod
     def _client_with_db(db):
         app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_scientific_db] = lambda: db
         app.dependency_overrides[require_auth] = lambda: Principal(
             id=uuid4(),
             display_name="test",
@@ -962,6 +963,7 @@ class TestRunEndpointsWithMocks:
     @staticmethod
     def _clear_overrides():
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_scientific_db, None)
         app.dependency_overrides.pop(require_auth, None)
 
     def test_list_runs_returns_runs(self):

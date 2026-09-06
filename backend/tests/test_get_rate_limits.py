@@ -16,7 +16,7 @@ from sqlalchemy.pool import StaticPool
 from app.api.endpoints import curation, data, docs, ingestion, metrics, runs, settings
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db
+from app.db.database import get_db, get_scientific_db
 from app.main import app
 from app.models.domain import (
     CurationAction,
@@ -583,6 +583,7 @@ def test_get_routes_return_429_after_exceeding_data_limit(
     try:
         if isinstance(setup_result, FakeDB):
             app.dependency_overrides[get_db] = lambda db=setup_result: db
+            app.dependency_overrides[get_scientific_db] = lambda db=setup_result: db
 
         headers = {"X-Forwarded-For": f"198.51.100.{RATE_LIMIT_CASES.index(case) + 1}"}
 

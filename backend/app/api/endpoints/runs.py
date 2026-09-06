@@ -53,7 +53,7 @@ from app.core.quality import (
     parse_quality_filter,
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
-from app.db.database import get_db
+from app.db.database import get_db, get_scientific_db
 from app.models.domain import (
     AuditAction,
     DataSource,
@@ -1456,7 +1456,7 @@ def compare_runs(
     request: Request,
     comparison: RunComparisonRequest,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ):
     """Compare persisted sparse time-series measurements across runs."""
     with performance_phase("db_fetch") as phase:
@@ -2079,7 +2079,7 @@ def get_run_data(
         Query(description="Exact canonical run data revision expected by this read."),
     ] = None,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ):
     """Get time-series data for a run."""
     with performance_phase("db_fetch"):
