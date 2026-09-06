@@ -52,6 +52,10 @@ help:
 	@echo "  make db-backup             Back up DATABASE_URL without changing it"
 	@echo "  make retained-storage      Measure the retained volume or apply one reviewed allowance"
 	@echo "                             STORAGE_ARGS='--workspace UUID --output /private/new-dir'"
+	@echo "  make retained-backup       Snapshot-linked DB dump plus every referenced retained file"
+	@echo "                             BACKUP_ARGS='--output /private/new-bundle'"
+	@echo "  make retained-restore      Restore a bundle into the new test database named by the test DSNs"
+	@echo "                             RESTORE_ARGS='--bundle DIR --destination-root NEWDIR --actor NAME --reason TEXT'"
 	@echo "Release targets:"
 	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
 	@echo "                             Needs .env.publish for the frontend's NEXT_PUBLIC_* values:"
@@ -395,7 +399,7 @@ publish-images:
 		fi; \
 	fi
 
-.PHONY: canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage
+.PHONY: canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore
 canonical-unit-rollout: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.adopt_canonical_units $(ROLLOUT_ARGS)
 
@@ -407,3 +411,9 @@ scientific-readiness: backend-env
 
 retained-storage: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_storage $(STORAGE_ARGS)
+
+retained-backup: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_backup $(BACKUP_ARGS)
+
+retained-restore: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_restore $(RESTORE_ARGS)

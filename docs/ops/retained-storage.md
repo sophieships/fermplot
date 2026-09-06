@@ -59,3 +59,56 @@ deployment those sums are proven zero. Existing rows on the same device take the
 allowance and measurement digest. Two strict audit events (`retained_storage`, target
 `capacity:1` globally and `budget:<workspace>` in the workspace) are staged last and commit
 with the rows. Re-running an applied plan reports the committed result without writing.
+
+## Backup bundle
+
+```sh
+make retained-backup BACKUP_ARGS='--output /private/bundle-new'
+```
+
+Drain new scientific writers first; the command records active reservations but does not
+release them. It takes the whole-volume file exclusion, opens one read-only repeatable-read
+transaction, exports that snapshot and passes it to a custom-format `pg_dump`, so the dump
+and the file copies describe the same instant. Every blob and manifest-pinned source is
+required: a missing or digest-mismatched file fails the bundle. Uploaded originals, source
+markers and synthetic truth files that no manifest pins are copied when present and listed
+under `unavailable_unpinned` otherwise. Files are copied in bounded blocks, hashed while
+copying, fsynced, and listed one per line in `files.jsonl`. `backup.json` is written last
+and the staging directory is renamed into place only after the dump exits zero, so a
+partial bundle never carries a completion manifest.
+
+The backend image has no PostgreSQL client. Where the operator runs in Docker, pass
+`--docker-image postgres:16-alpine --docker-network <compose network> --docker-dbname
+<the same database as the container reaches it>`; the tool refuses a translated address
+that names a different database or role, and the password travels only through
+`PGPASSWORD`. The dump keeps the complete source capacity row; a destination volume is
+bound separately at restore.
+
+## Fresh-target restore
+
+```sh
+make retained-restore RESTORE_ARGS='--bundle /private/bundle --destination-root /private/restored-root --actor "Operator name" --reason "Isolated restore proof"'
+```
+
+The destination database is the disposable test database named by `TEST_DATABASE_URL`
+and `TEST_MIGRATION_DATABASE_URL`; the existing test-database guards refuse product,
+development and demo targets, and the command refuses a database that already exists,
+a destination root that is not new or empty, and a destination that is the bundle's own
+database or root. It re-verifies the bundle's manifest, dump and inventory digests, then
+derives a `pg_restore` list from the dump's table of contents that omits exactly the
+`TABLE DATA public.retained_storage_capacity` entry; zero or several matching entries
+refuse. Every other schema, data, graph, audit and accounting entry is restored in one
+transaction with `--exit-on-error`, triggers enabled and `alembic_version` untouched.
+
+Files are copied from the bundle to the destination root under whole-volume exclusion
+with each recorded digest re-verified, and every blob and pin the restored database
+references must then exist there. The restored schema revision, catalogue epoch and
+fingerprint, graph counts, reservations and budgets must equal the bundle's source
+snapshot, and the destination must have no capacity row. Only then is the destination
+device bound by a first insert that carries the source floor, outstanding reserve and
+measurement digest, so the deferred accounting trigger proves the restored reservations
+still sum to that reserve. One strict `retained_storage` audit event records the backup
+identity, source and destination addresses and devices, and whether they differ. Published
+transaction identities in the restored graph are unchanged. A restore whose source and
+destination share one device is recorded as such and does not prove the distinct-device
+branch.
