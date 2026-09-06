@@ -10,6 +10,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { AddToBoard } from '@/features/boards/components/add-to-board';
 import { ArtifactEditor } from './artifact-authoring';
 import type { EvidenceHandoff } from '../lib/save-evidence';
 
@@ -57,13 +58,16 @@ export function SaveEvidenceDialog({
           </DialogDescription>
         </DialogHeader>
         {saved ? (
-          <p className="text-sm">
-            Saved.{' '}
-            <a className="underline" href={`/artifacts/${saved}`}>
-              Open the artifact
-            </a>
-            .
-          </p>
+          <div className="space-y-3">
+            <p className="text-sm">
+              Saved.{' '}
+              <a className="underline" href={`/artifacts/${saved}`}>
+                Open the artifact
+              </a>
+              .
+            </p>
+            <AddToBoard artifactId={saved} />
+          </div>
         ) : handoff ? (
           <ArtifactEditor
             initial={handoff.draft}

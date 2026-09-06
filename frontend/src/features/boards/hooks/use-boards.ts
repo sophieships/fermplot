@@ -1,0 +1,70 @@
+'use client';
+
+import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
+import type { BoardPage, BoardState } from '@/lib/validation/boards.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+
+export const BOARDS_PAGE_SIZE = 25;
+
+export function useBoardPages(state: BoardState | undefined) {
+  const { scopeKey, isSwitching } = useCurrentUser();
+  return useInfiniteQuery<BoardPage>({
+    queryKey: ['boards', scopeKey, state ?? 'all'],
+    enabled: !isSwitching,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      boardsAPI.list(
+        {
+          limit: BOARDS_PAGE_SIZE,
+          ...(state ? { state } : {}),
+          ...(pageParam ? { cursor: pageParam as string } : {}),
+        },
+        { signal }
+      ),
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export function useBoard(boardId: string) {
+  const { scopeKey, isSwitching } = useCurrentUser();
+  return useQuery({
+    queryKey: ['board', scopeKey, boardId],
+    enabled: !isSwitching,
+    queryFn: ({ signal }) => boardsAPI.get(boardId, { signal }),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/**
+ * The evidence every placed item shows. A board read names materializations; the payload
+ * each one holds is read from the artifact graph, so the board itself stores no evidence.
+ */
+export function useItemMaterializations(materializationIds: readonly string[]) {
+  const { scopeKey } = useCurrentUser();
+  return useQueries({
+    queries: materializationIds.map((id) => ({
+      queryKey: ['artifact-materialization', scopeKey, id],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        artifactsAPI.materialization(id, { signal }),
+      staleTime: 0,
+      gcTime: 0,
+      retry: false,
+    })),
+  });
+}
+
+export function useTemplates() {
+  const { scopeKey, isSwitching } = useCurrentUser();
+  return useQuery({
+    queryKey: ['templates', scopeKey],
+    enabled: !isSwitching,
+    queryFn: ({ signal }) => templatesAPI.list({ signal }),
+    staleTime: 5 * 60 * 1000,
+  });
+}

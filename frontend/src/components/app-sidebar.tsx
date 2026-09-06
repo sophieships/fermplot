@@ -10,6 +10,7 @@ import {
   IconFolder,
   IconGitCompare,
   IconHelp,
+  IconLayoutBoard,
   IconLayoutDashboard,
   IconReport,
   IconRoute2,
@@ -84,6 +85,7 @@ const analyzeItems: NavItem[] = [
   { title: 'Compare', url: '/analytics/compare', icon: IconGitCompare },
   { title: 'Analytics', url: '/analytics', icon: IconChartBar },
   { title: 'Artifacts', url: '/artifacts', icon: IconChartHistogram },
+  { title: 'Boards', url: '/boards', icon: IconLayoutBoard },
 ];
 
 const dataItems: NavItem[] = [
