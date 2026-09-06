@@ -409,15 +409,52 @@ def _artifact_read(
     )
 
 
+def freshness_of_many(
+    db: Session,
+    workspace_id: UUID,
+    pairs: Sequence[tuple[Artifact, ArtifactMaterialization]],
+) -> dict[UUID, ArtifactFreshness]:
+    """Report many materializations' freshness in three reads, not three reads per row.
+
+    Every named materialization's edges are loaded together and compared against one
+    combined current input vector, so a hundred-item page or board costs the same
+    bounded lookups a single artifact does. The result is keyed by materialization.
+    """
+    if not pairs:
+        return {}
+    edges = list(
+        db.scalars(
+            select(ArtifactDependency)
+            .where(
+                ArtifactDependency.manifest_id.in_(
+                    {row.input_manifest_id for _, row in pairs}
+                )
+            )
+            .order_by(ArtifactDependency.manifest_id, ArtifactDependency.ordinal)
+        ).all()
+    )
+    grouped: dict[UUID, list[ArtifactDependency]] = defaultdict(list)
+    for edge in edges:
+        grouped[edge.manifest_id].append(edge)
+    current = read_input_vector(db, workspace_id, edges)
+    return {
+        row.id: ArtifactFreshness(
+            data_state=state,
+            definition_state=(
+                "current" if row.version_id == artifact.head_version_id else "older_version"
+            ),
+            render_state=_render_state(row),
+            reasons=reasons,
+        )
+        for artifact, row in pairs
+        for state, reasons in [compare_input_vector(grouped[row.input_manifest_id], current)]
+    }
+
+
 def page_freshness(
     db: Session, workspace_id: UUID, artifacts: list[Artifact]
 ) -> dict[UUID, ArtifactFreshness]:
-    """Report the freshness of a whole page in three reads, not three reads per row.
-
-    Every head materialization's edges are loaded together and compared against one
-    combined current input vector, so a hundred-item page costs the same bounded lookups
-    a single artifact does.
-    """
+    """Report the freshness of a page of artifacts, keyed by artifact."""
     heads = {
         artifact.head_materialization_id: artifact
         for artifact in artifacts
@@ -430,32 +467,8 @@ def page_freshness(
             select(ArtifactMaterialization).where(ArtifactMaterialization.id.in_(heads))
         ).all()
     )
-    edges = list(
-        db.scalars(
-            select(ArtifactDependency)
-            .where(
-                ArtifactDependency.manifest_id.in_({row.input_manifest_id for row in rows})
-            )
-            .order_by(ArtifactDependency.manifest_id, ArtifactDependency.ordinal)
-        ).all()
-    )
-    grouped: dict[UUID, list[ArtifactDependency]] = defaultdict(list)
-    for edge in edges:
-        grouped[edge.manifest_id].append(edge)
-    current = read_input_vector(db, workspace_id, edges)
-    reported = {}
-    for row in rows:
-        artifact = heads[row.id]
-        data_state, reasons = compare_input_vector(grouped[row.input_manifest_id], current)
-        reported[artifact.id] = ArtifactFreshness(
-            data_state=data_state,
-            definition_state=(
-                "current" if row.version_id == artifact.head_version_id else "older_version"
-            ),
-            render_state=_render_state(row),
-            reasons=reasons,
-        )
-    return reported
+    reported = freshness_of_many(db, workspace_id, [(heads[row.id], row) for row in rows])
+    return {heads[row.id].id: reported[row.id] for row in rows}
 
 
 def _version_read(version: ArtifactVersion) -> ArtifactVersionRead:
@@ -700,8 +713,14 @@ def prepare(actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
         return prepare_artifact(snapshot, actor, spec)
 
 
-def fence_input_vector(db: Session, workspace_id: UUID, prepared: PreparedArtifact) -> None:
-    """Refuse publication when the prepared input vector is no longer current.
+def fence_prepared(
+    db: Session, workspace_id: UUID, prepared: Sequence[PreparedArtifact]
+) -> None:
+    """Refuse publication when any prepared input vector is no longer current.
+
+    Every prepared definition is fenced under one pass of share locks, so a command
+    publishing several artifacts together takes its locks once, in canonical identity
+    order, and either publishes a mutually coherent set or publishes nothing.
 
     A cited materialization is exempt: it is an immutable row pinned by its payload
     digest, so archiving the artifact that owns it removes no evidence and cannot make
@@ -712,12 +731,17 @@ def fence_input_vector(db: Session, workspace_id: UUID, prepared: PreparedArtifa
         InputsChanged: A pinned run, study, response spec or the catalogue epoch moved
             between preparation and this transaction. Nothing is published.
     """
-    frozen = [frozen_edge(edge) for edge in prepared.edges]
+    frozen = [frozen_edge(edge) for item in prepared for edge in item.edges]
     _, reasons = compare_input_vector(
         frozen, read_input_vector(db, workspace_id, frozen, lock=True)
     )
     if set(reasons) - {"citation_removed"}:
-        raise InputsChanged(prepared.input_vector_hash)
+        raise InputsChanged()
+
+
+def fence_input_vector(db: Session, workspace_id: UUID, prepared: PreparedArtifact) -> None:
+    """Refuse publication when the prepared input vector is no longer current."""
+    fence_prepared(db, workspace_id, [prepared])
 
 
 def insert_materialization(

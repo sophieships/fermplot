@@ -148,5 +148,10 @@
   "GET /api/artifact-materializations/{materialization_id}": "workspace_viewer",
   "GET /api/artifact-materialization-requests": "workspace_viewer",
   "GET /api/artifact-materialization-requests/{request_id}": "workspace_viewer",
-  "POST /api/artifact-materialization-requests/{request_id}/cancel": "workspace_technician"
+  "POST /api/artifact-materialization-requests/{request_id}/cancel": "workspace_technician",
+  "GET /api/boards": "workspace_viewer",
+  "POST /api/boards": "workspace_technician",
+  "GET /api/boards/{board_id}": "workspace_viewer",
+  "PUT /api/boards/{board_id}": "workspace_technician",
+  "POST /api/boards/{board_id}/archive": "workspace_technician"
 }

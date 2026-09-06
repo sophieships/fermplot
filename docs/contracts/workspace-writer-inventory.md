@@ -603,3 +603,15 @@ only once exit and absence are both proven. `app/services/retained_storage_opera
 reports `artifact_payload_count` and `artifact_payload_bytes` per volume and per workspace
 in its measurement; it charges nothing, and the deferred accounting decision is recorded
 in `docs/contracts/artifacts.md`.
+
+### Editable boards (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/boards.py` | Nothing directly | The workspace comes from the resolved request context; every board is resolved through the workspace-scoped query before a command runs |
+| `app/services/boards.py` | `boards`, `board_items`, `board_citations`, plus the command receipt and audit rows `execute_command` owns | Every row carries the command's resolved `workspace_id`; each artifact, materialization and cited item is resolved through a workspace-scoped query first, and every parent chain is a composite key that includes the workspace |
+
+Board writes touch no artifact, version, materialization, manifest, dependency edge or
+scientific row. Removing a board item deletes one `board_items` row; the artifact it
+showed and every dependency that artifact pins are `ON DELETE RESTRICT` and survive
+untouched. A board read evaluates no observation table.

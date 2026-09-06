@@ -494,6 +494,35 @@ attempt occupies one slot of the same shared interactive preparation pool the qu
 previews use, so a principal at its allowance leaves its requests queued and its next
 query is `429`.
 
+### Editable boards
+
+`docs/contracts/boards.md` locks the board graph, the item bindings and the citation
+pins. A board holds arrangement, never evidence. Every response is private/no-store,
+lists default to 25 and cap at 100 behind a stable scoped cursor, and a hidden, foreign
+or absent identity is a generic `404 {"code": "not_found"}`.
+
+`GET /api/boards` and `GET /api/boards/{board_id}` are viewer-scoped reads. The detail
+carries an `ETag` of `"board:<id>:<record_revision>"`, the ordered items with the exact
+materialization each one shows, that evidence's three freshness axes, and every citation
+with `state` of `current` or `older`.
+
+`POST /api/boards` (201), `PUT /api/boards/{board_id}` and
+`POST /api/boards/{board_id}/archive` are technician-scoped commands behind the
+default-off `artifacts` capability. They require `Idempotency-Key`; `PUT` and archive also
+require `If-Match`. `PUT` submits the whole document: an item's position is its ordinal in
+the submitted list, and an item keeping its key and artifact keeps its identity, placement
+time and template provenance. Removing an item removes one board row and never its
+artifact, versions, evidence or dependency edges.
+
+An item binds `current` (it shows the artifact head) or `pinned` (it shows one
+materialization of that artifact's own version, for good). A narrative item's citations
+must name same-board evidence keys and exactly the materializations frozen into that
+narrative's own saved payload; anything else is
+`422 board_citation_mismatch`, `board_citation_evidence_unknown`,
+`board_citation_not_evidence` or `board_citations_not_narrative`. Refreshing a chart moves
+what its item shows and leaves the citation where it was, reported as `older` until the
+author publishes a new narrative version and submits the matching pins.
+
 ### Prepared study exports
 
 The existing `GET /api/experiments/{experiment_id}/export` defaults to

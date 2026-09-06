@@ -37,6 +37,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 - `artifacts.md` — the immutable artifact graph, its four kinds, the canonical JSON
   profile, three-axis freshness and the materialization commands; shared payload
   fixtures in `fixtures/artifact-payloads/`.
+- `boards.md` — the editable board graph, `current`/`pinned` item bindings and the
+  narrative citation pins that only an explicit rebind moves.
 - `ingestion-worker.md` — ingestion lease, retry, replay, asynchronous upload.
 - `workspace-ownership.md` — workspace ownership and authorisation boundary.
 - `workspace-writer-inventory.md` — per-writer workspace duties for every database writer.

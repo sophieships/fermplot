@@ -1,12 +1,9 @@
 """Immutable artifact discovery, reads, previews and versioned commands."""
 
-from contextlib import contextmanager
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
-from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
@@ -17,13 +14,15 @@ from app.core.authorization import (
     require_workspace_viewer,
 )
 from app.api.admission import PreparationSlot, admitted_preparation
+from app.api.command_routes import NO_STORE, command_errors, no_store_route
 from app.core.commands import (
-    COMMAND_CACHE_CONTROL,
+    apply_receipt_headers,
+    assert_record_revision,
     require_idempotency_key,
     versioned_etag,
 )
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import ScientificReadUnavailable, get_db
+from app.db.database import get_db
 from app.models.domain import Artifact, ArtifactVersion
 from app.schemas.artifacts import (
     ArtifactCreate,
@@ -56,87 +55,17 @@ from app.services.artifact_requests import (
     read_requests,
 )
 from app.services.audit_context import AuditContext
-from app.services.scientific_queries import QueryRefused
 from app.services.command_receipts import (
-    CommandBusyError,
     CommandContext,
     CommandRequest,
     CommandResult,
-    IdempotencyKeyMismatchError,
-    PreconditionFailedError,
-    PreconditionRequiredError,
     execute_command,
 )
 
-NO_STORE = {"Cache-Control": "private, no-store"}
 _SPECS = TypeAdapter(ArtifactSpec)
 
 
-class ArtifactRoute(APIRoute):
-    """Keep every artifact response private and unstored, including its refusals."""
-
-    def get_route_handler(self):
-        """Apply no-store to results and to every error this router raises.
-
-        Preparation reads through the same bounded scientific services the typed queries
-        do and refuses in the same two ways, so the refusals are rendered exactly as
-        ``QueryRoute`` renders them rather than escaping as an unhandled ``500``.
-        """
-        handler = super().get_route_handler()
-
-        async def no_store(request: Request):
-            try:
-                response = await handler(request)
-            except RequestValidationError as exc:
-                raise HTTPException(
-                    422, detail={"code": "invalid_artifact_request"}, headers=NO_STORE
-                ) from exc
-            except QueryRefused as exc:
-                raise exc.as_http() from exc
-            except ScientificReadUnavailable as exc:
-                raise HTTPException(
-                    503,
-                    detail={"code": "scientific_read_unavailable"},
-                    headers={**NO_STORE, "Retry-After": "1"},
-                ) from exc
-            except HTTPException as exc:
-                exc.headers = {**(exc.headers or {}), **NO_STORE}
-                raise
-            response.headers["Cache-Control"] = "private, no-store"
-            return response
-
-        return no_store
-
-
-router = APIRouter(route_class=ArtifactRoute)
-
-
-@contextmanager
-def _command_errors() -> Iterator[None]:
-    """Translate typed command outcomes into their stable HTTP responses."""
-    try:
-        yield
-    except service.InputsChanged as exc:
-        raise HTTPException(
-            409, detail={"code": "inputs_changed"}, headers={"Retry-After": "1"}
-        ) from exc
-    except CommandBusyError as exc:
-        raise HTTPException(
-            409, detail={"code": "command_busy"}, headers={"Retry-After": "1"}
-        ) from exc
-    except IdempotencyKeyMismatchError as exc:
-        raise HTTPException(409, detail={"code": "idempotency_key_mismatch"}) from exc
-    except PreconditionRequiredError as exc:
-        raise HTTPException(428, detail={"code": "precondition_required"}) from exc
-    except PreconditionFailedError as exc:
-        raise HTTPException(
-            412,
-            detail={
-                "code": "precondition_failed",
-                "current_record_revision": str(exc.current_record_revision),
-                "etag": exc.etag,
-            },
-        ) from exc
+router = APIRouter(route_class=no_store_route("invalid_artifact_request"))
 
 
 def _assert_preparation_supported(spec: ArtifactSpec, preparation: str) -> None:
@@ -151,40 +80,11 @@ def _assert_preparation_supported(spec: ArtifactSpec, preparation: str) -> None:
         )
 
 
-def _artifact_etag(artifact: Artifact) -> str:
-    return versioned_etag("artifact", artifact.id, artifact.record_revision)
-
-
-def assert_artifact_revision(artifact: Artifact, precondition: str | None) -> None:
-    """Require the exact current artifact revision before applying a command.
-
-    Raises:
-        PreconditionRequiredError: ``If-Match`` was absent.
-        PreconditionFailedError: ``If-Match`` did not name the current revision.
-    """
-    etag = _artifact_etag(artifact)
-    if precondition is None:
-        raise PreconditionRequiredError()
-    if precondition != etag:
-        raise PreconditionFailedError(
-            current_record_revision=artifact.record_revision, etag=etag
-        )
-
-
 def _receipt(
     response: Response, outcome, *, location: str | None = None
 ) -> ArtifactReceiptRead:
+    apply_receipt_headers(response, outcome, location=location)
     receipt = outcome.receipt
-    response.status_code = receipt.status_code
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
-    response.headers["Command-Receipt-ID"] = str(receipt.id)
-    response.headers["ETag"] = versioned_etag(
-        receipt.result_kind, receipt.result_id, receipt.result_record_revision
-    )
-    if outcome.replayed:
-        response.headers["Command-Replayed"] = "true"
-    if location is not None:
-        response.headers["Location"] = location
     return ArtifactReceiptRead(
         receipt_id=receipt.id,
         operation=receipt.operation,
@@ -208,7 +108,7 @@ def _run_command(
     handler: Callable[[CommandContext], CommandResult],
     check_visibility: Callable[[], None],
 ):
-    with _command_errors():
+    with command_errors():
         return execute_command(
             db,
             capability="artifacts",
@@ -429,7 +329,7 @@ def _commanded(
         if require_active
         else service.visible_artifact(db, context.workspace_id, artifact_id, lock=True)
     )
-    assert_artifact_revision(artifact, precondition)
+    assert_record_revision("artifact", artifact.id, artifact.record_revision, precondition)
     return artifact
 
 

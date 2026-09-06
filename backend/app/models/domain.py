@@ -6382,7 +6382,7 @@ class Board(Base):
     template_key = Column(String(64), nullable=True)
     template_version = Column(Integer, nullable=True)
     template_hash = Column(String(64), nullable=True)
-    template_bindings = Column(JSONB, nullable=True)
+    template_bindings = Column(JSONB(none_as_null=True), nullable=True)
     principal_id = Column(UUID(as_uuid=True), nullable=False)
     principal_type = Column(String(10), nullable=False)
     actor_name = Column(String(255), nullable=False)

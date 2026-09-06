@@ -61,6 +61,9 @@ ARTIFACT_OPERATIONS = {
     "artifacts.refresh": "technician",
     "artifacts.archive": "technician",
     "artifacts.cancel_materialization": "technician",
+    "boards.create": "technician",
+    "boards.update": "technician",
+    "boards.archive": "technician",
 }
 
 
@@ -117,7 +120,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
                 if level >= WORKSPACE_ROLE_LEVEL[floor]
             )
         if name == "artifacts" and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
-            operations.extend(["artifacts.read", "artifacts.preview"])
+            operations.extend(["artifacts.read", "artifacts.preview", "boards.read"])
             if enabled:
                 operations.extend(
                     operation for operation, floor in ARTIFACT_OPERATIONS.items()
