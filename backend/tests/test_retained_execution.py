@@ -43,6 +43,7 @@ from app.models.domain import (
     UploadedFile,
     User,
 )
+from app.schemas.analysis_results import AnalysisResultRead
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.retained_inputs import RetainedNumber, RetainedProvenance, canonical_retained_bytes
@@ -93,6 +94,33 @@ def test_retained_encoding_rejects_noncanonical_or_unclosed_values(payload):
 def test_retained_version_refuses_boolean():
     with pytest.raises(ValidationError):
         RetainedProvenance(schema_version=True, category="source", identity=uuid4(), facts={})
+
+
+def test_resolver_exclusions_publish_as_canonical_analysis_warnings():
+    warnings = execution.resolver_exclusion_warnings(
+        {"observation_withheld": 2, "source_unit_assumed": 0, "evidence_unresolved": 1}
+    )
+
+    read = AnalysisResultRead(
+        id=uuid4(),
+        analysis_run_id=uuid4(),
+        result_type="scientific_scalar",
+        warnings=warnings,
+        created_at=datetime.now(timezone.utc),
+    )
+    assert read.warnings == [
+        {
+            "code": "resolver_exclusion",
+            "message": "1 selected record excluded by the resolver: evidence_unresolved",
+            "detail": {"reason": "evidence_unresolved", "count": 1},
+        },
+        {
+            "code": "resolver_exclusion",
+            "message": "2 selected records excluded by the resolver: observation_withheld",
+            "detail": {"reason": "observation_withheld", "count": 2},
+        },
+    ]
+    assert execution.resolver_exclusion_warnings({}) == []
 
 
 class SyntheticAttemptGuard:

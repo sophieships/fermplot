@@ -265,7 +265,10 @@ data source. Rules: `docs/contracts/measurement-rw.md`.
 
 An analysis run stores method version, parameters, input query and measurement ids,
 quality filter (default excludes `bad`), selected variables, warnings and
-scalar/series/window results. Derived metrics are append-only per run, keyed by result
+scalar/series/window results. Run and result `warnings` are lists of
+`{code, message, detail}` entries; a `scientific_scalar` result records one
+`resolver_exclusion` entry per resolver reason that excluded selected records, with the
+`reason` and `count` in `detail`. Derived metrics are append-only per run, keyed by result
 type, source variable, method version and version; reads and recomputes default to
 `good,suspect`, responses carry `requested_quality_filter` and each row
 `computed_quality_filter`; rows written before quality filters were captured have a `NULL`

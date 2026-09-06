@@ -930,6 +930,12 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
         execution_id = execution.id
     detail = client.get(f"/api/response-jobs/{claimed.job_id}").json()
     assert detail["state"] == "succeeded" and detail["result"]["analysis_run_id"] == str(execution_id)
+    listed = client.get("/api/analysis-runs", params={"limit": 10})
+    assert listed.status_code == 200, listed.text
+    assert [row["id"] for row in listed.json()["analysis_runs"]] == [str(execution_id)]
+    published = client.get(f"/api/analysis-runs/{execution_id}")
+    assert published.status_code == 200, published.text
+    assert published.json()["results"][0]["warnings"] == []
     again = run_attempt(claimed, database_url=guarded_database.database_url, storage_root=tmp_path,
                         max_retained_bytes=8 * 1024**2, stop=Event())
     assert again == {"outcome": "failed", "code": "cancelled", "transient": False}

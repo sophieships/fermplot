@@ -7,7 +7,7 @@ import json
 import math
 import platform
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -65,6 +65,7 @@ from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import AcquisitionRead
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.audit_snapshots import AnalysisWarning, AnalysisWarningCode
 from app.services.retained_input_files import (
     MAX_CHUNK_BYTES,
     RetainedFile,
@@ -822,6 +823,22 @@ def begin_retained_publication(
     )
 
 
+def resolver_exclusion_warnings(counts: Mapping[str, int]) -> list[AnalysisWarning]:
+    """One canonical analysis warning per resolver reason that excluded selected records."""
+    return [
+        {
+            "code": AnalysisWarningCode.RESOLVER_EXCLUSION.value,
+            "message": (
+                f"{count} selected record{'' if count == 1 else 's'} "
+                f"excluded by the resolver: {reason}"
+            ),
+            "detail": {"reason": reason, "count": count},
+        }
+        for reason, count in sorted(counts.items())
+        if count
+    ]
+
+
 def publish_retained_scalar(
     db: Session,
     publication: RetainedPublication,
@@ -959,7 +976,7 @@ def publish_retained_scalar(
             measurement_type_id=context.spec.input.metric_id,
             scalar_outputs=context.result.model_dump(mode="json"),
             window_outputs=null(),
-            warnings={"resolver_exclusions": context.resolver_exclusions},
+            warnings=resolver_exclusion_warnings(context.resolver_exclusions),
         )
     )
     remaining = publication.reservation.remaining_bytes
