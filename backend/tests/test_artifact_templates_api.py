@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy.orm import Session
 
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     Artifact,
     ArtifactDependency,
@@ -437,3 +438,89 @@ def test_a_replay_and_a_closed_capability_prepare_nothing(study, monkeypatch):
     assert prepared == []
     assert refused.status_code == 404, refused.text
     assert refused.json()["detail"]["capability"] == "artifacts"
+
+
+def _agent_principal(study):
+    """Authenticate as a service principal holding a delegated key, not a human session."""
+    from app.core.auth import require_auth
+    from app.main import app
+    from app.models.domain import Role, ServicePrincipal, WorkspaceMembership
+    from app.schemas.auth import Principal, WorkspaceAccess
+
+    agent_id = uuid4()
+    with Session(study.engine) as db:
+        db.add(ServicePrincipal(id=agent_id, name="Bench agent", api_key_hash="a" * 64))
+        db.flush()
+        db.add(
+            WorkspaceMembership(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                service_principal_id=agent_id,
+                role_id=db.query(Role.id).filter(Role.name == "technician").scalar(),
+            )
+        )
+        db.commit()
+    agent = Principal(
+        id=agent_id,
+        display_name="Bench agent",
+        principal_type="service",
+        roles=["technician"],
+        credential_type="api_key",
+        api_key_hash="a" * 64,
+        active_workspace=WorkspaceAccess(
+            id=DEVELOPMENT_SANDBOX_ID,
+            slug="development-sandbox",
+            name="Sandbox",
+            role="technician",
+        ),
+    )
+    app.dependency_overrides[require_auth] = lambda: agent
+    return agent
+
+
+def test_a_delegated_agent_drafts_a_template_board_and_edits_it(study):
+    _agent_principal(study)
+    created = _instantiate(study, COMPARISON, _comparison_bindings(study))
+    assert created.status_code == 201, created.text
+    board_id = created.json()["result"]["id"]
+
+    detail = _board(study, board_id)
+    assert detail["board"]["authorship"] == "agent"
+    assert detail["board"]["creator"]["credential_kind"] == "api_key"
+    assert detail["board"]["creator"]["principal_type"] == "service"
+    assert [item["authorship"] for item in detail["items"]] == ["agent", "agent"]
+
+    comparison, narrative = detail["items"]
+    edited = study.client.put(
+        f"/api/boards/{board_id}",
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": study.client.get(f"/api/boards/{board_id}").headers["ETag"],
+        },
+        json={
+            "title": "Agent draft",
+            "mode": "document",
+            "items": [
+                {
+                    "item_key": "comparison",
+                    "artifact_id": comparison["artifact_id"],
+                    "caption": "Reviewed by the agent",
+                },
+                {
+                    "item_key": "narrative",
+                    "artifact_id": narrative["artifact_id"],
+                    "citations": [
+                        {
+                            "evidence_item_key": "comparison",
+                            "materialization_id": comparison["materialization_id"],
+                        }
+                    ],
+                },
+            ],
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    after = _board(study, board_id)
+    assert after["board"]["title"] == "Agent draft"
+    assert after["board"]["record_revision"] == 2
+    assert after["items"][0]["caption"] == "Reviewed by the agent"
+    assert after["items"][0]["authorship"] == "agent"
