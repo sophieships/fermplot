@@ -1,0 +1,197 @@
+'use client';
+
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
+import { ResponseObjectiveSchema } from '@/lib/validation/experiment-responses.schema';
+import { designSelectClass } from '../lib/design-utils';
+import {
+  type MetricChoice,
+  moveDraft,
+  OBJECTIVE_LABELS,
+  type ResponseDraft,
+} from '../lib/response-drafts';
+import { ResponseSpecFields } from './response-spec-fields';
+
+export function ResponseEditor({
+  experimentId,
+  drafts,
+  metrics,
+  units,
+  disabled,
+  onChange,
+}: {
+  experimentId: string;
+  drafts: ResponseDraft[];
+  metrics: readonly MetricChoice[];
+  units: readonly DesignCatalogUnit[];
+  disabled: boolean;
+  onChange: (drafts: ResponseDraft[]) => void;
+}) {
+  const update = (key: string, patch: Partial<ResponseDraft>) =>
+    onChange(drafts.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  return (
+    <div className="space-y-4">
+      {drafts.map((draft, index) => {
+        const id = `response-${draft.key}`;
+        const name = draft.original?.label || `New response ${index + 1}`;
+        return (
+          <fieldset key={draft.key} className="rounded-md border bg-card p-4" disabled={disabled}>
+            <legend className="px-1 text-sm font-medium">
+              {name}
+              {draft.retire ? ' — will retire' : ''}
+              {draft.original && (
+                <span className="text-muted-foreground ml-2 font-normal">
+                  spec version {draft.original.active_spec.version}
+                </span>
+              )}
+            </legend>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <span className="text-muted-foreground text-xs">
+                Order <span className="font-mono tabular-nums">{draft.position}</span>
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={disabled || index === 0}
+                aria-label={`Move ${name} up`}
+                onClick={() => onChange(moveDraft(drafts, draft.key, -1))}
+              >
+                Move up
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={disabled || index === drafts.length - 1}
+                aria-label={`Move ${name} down`}
+                onClick={() => onChange(moveDraft(drafts, draft.key, 1))}
+              >
+                Move down
+              </Button>
+              <span className="flex-1" />
+              {draft.original && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={draft.retire}
+                    onChange={(event) => update(draft.key, { retire: event.target.checked })}
+                  />
+                  Retire this response
+                </label>
+              )}
+            </div>
+            {draft.original && (
+              <details className="mb-3 text-xs text-muted-foreground">
+                <summary className="cursor-pointer">Response identity</summary>
+                <dl className="mt-2 space-y-1 break-all">
+                  <dt>Response ID</dt>
+                  <dd className="font-mono">{draft.original.id}</dd>
+                  <dt>Active spec ID</dt>
+                  <dd className="font-mono">{draft.original.active_spec.id}</dd>
+                  <dt>Spec digest</dt>
+                  <dd className="font-mono">{draft.original.active_spec.spec_digest}</dd>
+                </dl>
+              </details>
+            )}
+            {!draft.retire && (
+              <div className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div>
+                    <Label htmlFor={`${id}-label`}>Label</Label>
+                    <Input
+                      id={`${id}-label`}
+                      value={draft.label}
+                      maxLength={120}
+                      onChange={(event) => update(draft.key, { label: event.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor={`${id}-objective`}>Objective</Label>
+                    <select
+                      id={`${id}-objective`}
+                      className={designSelectClass}
+                      value={draft.objective}
+                      onChange={(event) => {
+                        const objective = ResponseObjectiveSchema.parse(event.target.value);
+                        update(draft.key, {
+                          objective,
+                          targetValue: objective === 'target' ? draft.targetValue : '',
+                          rangeLow: objective === 'within_range' ? draft.rangeLow : '',
+                          rangeHigh: objective === 'within_range' ? draft.rangeHigh : '',
+                        });
+                      }}
+                    >
+                      {ResponseObjectiveSchema.options.map((objective) => (
+                        <option key={objective} value={objective}>
+                          {OBJECTIVE_LABELS[objective]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <label className="flex items-center gap-2 self-end text-sm">
+                    <input
+                      type="radio"
+                      name="response-primary"
+                      checked={draft.isPrimary}
+                      onChange={() =>
+                        onChange(
+                          drafts.map((row) => ({ ...row, isPrimary: row.key === draft.key }))
+                        )
+                      }
+                    />
+                    Primary response
+                  </label>
+                  {draft.objective === 'target' && (
+                    <div>
+                      <Label htmlFor={`${id}-target`}>Target value</Label>
+                      <Input
+                        id={`${id}-target`}
+                        inputMode="decimal"
+                        value={draft.targetValue}
+                        onChange={(event) => update(draft.key, { targetValue: event.target.value })}
+                      />
+                    </div>
+                  )}
+                  {draft.objective === 'within_range' && (
+                    <>
+                      <div>
+                        <Label htmlFor={`${id}-low`}>Range low</Label>
+                        <Input
+                          id={`${id}-low`}
+                          inputMode="decimal"
+                          value={draft.rangeLow}
+                          onChange={(event) => update(draft.key, { rangeLow: event.target.value })}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor={`${id}-high`}>Range high</Label>
+                        <Input
+                          id={`${id}-high`}
+                          inputMode="decimal"
+                          value={draft.rangeHigh}
+                          onChange={(event) => update(draft.key, { rangeHigh: event.target.value })}
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+                <ResponseSpecFields
+                  experimentId={experimentId}
+                  id={id}
+                  draft={draft.spec}
+                  metrics={metrics}
+                  units={units}
+                  disabled={disabled}
+                  onChange={(spec) => update(draft.key, { spec })}
+                />
+              </div>
+            )}
+          </fieldset>
+        );
+      })}
+    </div>
+  );
+}

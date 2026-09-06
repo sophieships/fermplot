@@ -8,6 +8,7 @@ import {
   MetricSchema,
 } from '@/lib/validation/metrics.schema';
 import { apiClient } from '../client';
+import type { RequestConfig } from '../types';
 
 export interface MetricsListParams {
   measurement_category?: MeasurementCategory;
@@ -44,8 +45,9 @@ export interface MetricResolveRequest {
 }
 
 export const metricsAPI = {
-  list: (params?: MetricsListParams) =>
+  list: (params?: MetricsListParams, config: RequestConfig = {}) =>
     apiClient.get<MetricListResponse>('/metrics', {
+      ...config,
       params: params as Record<string, string | number | boolean>,
       schema: MetricListResponseSchema,
     }),

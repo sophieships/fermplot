@@ -17,6 +17,7 @@ import {
 import { ExperimentReceiptSchema } from '@/lib/validation/experiments.schema';
 
 export type DesignResource = 'factors' | 'design-units' | 'conditions';
+export type VersionedResource = DesignResource | 'responses';
 export type VersionedDesign<T> = { data: T; etag: string };
 export type DesignPageParams = { offset?: number; limit?: number; include_retired?: boolean };
 export type DesignUnitPageParams = DesignPageParams & {
@@ -24,9 +25,10 @@ export type DesignUnitPageParams = DesignPageParams & {
   unit_ids?: readonly string[];
 };
 
-async function page<T>(
+/** A study page read with the ETag that proves which experiment revision it belongs to. */
+export async function readVersionedPage<T>(
   id: string,
-  resource: DesignResource,
+  resource: VersionedResource,
   schema: z.ZodSchema<T>,
   config: RequestConfig
 ): Promise<VersionedDesign<T>> {
@@ -48,9 +50,12 @@ async function page<T>(
 }
 export const experimentDesignAPI = {
   factors: (id: string, params: DesignPageParams = {}, config: RequestConfig = {}) =>
-    page<FactorPage>(id, 'factors', FactorPageSchema, { ...config, params }),
+    readVersionedPage<FactorPage>(id, 'factors', FactorPageSchema, { ...config, params }),
   units: (id: string, params: DesignUnitPageParams = {}, config: RequestConfig = {}) =>
-    page<PlannedUnitPage>(id, 'design-units', PlannedUnitPageSchema, { ...config, params }),
+    readVersionedPage<PlannedUnitPage>(id, 'design-units', PlannedUnitPageSchema, {
+      ...config,
+      params,
+    }),
   conditions: (
     id: string,
     params: {
@@ -61,7 +66,8 @@ export const experimentDesignAPI = {
       offset?: number;
     },
     config: RequestConfig = {}
-  ) => page<ConditionPage>(id, 'conditions', ConditionPageSchema, { ...config, params }),
+  ) =>
+    readVersionedPage<ConditionPage>(id, 'conditions', ConditionPageSchema, { ...config, params }),
   catalogUnits: (config: RequestConfig = {}) =>
     apiClient.get<DesignCatalogUnit[]>('/units', { ...config, schema: DesignCatalogSchema }),
   save: (

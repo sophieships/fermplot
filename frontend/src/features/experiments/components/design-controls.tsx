@@ -6,11 +6,17 @@ import { Button } from '@/components/ui/button';
 import type { useStudyCommand } from '../hooks/use-study-command';
 import { DESIGN_PAGE_SIZE } from '../lib/design-utils';
 
-export function DesignLoadError({ retry }: { retry: () => void }) {
+export function DesignLoadError({
+  retry,
+  subject = 'design',
+}: {
+  retry: () => void;
+  subject?: 'design' | 'responses';
+}) {
   return (
     <Alert variant="error">
       <AlertDescription>
-        Could not load this design page.{' '}
+        Could not load this {subject} page.{' '}
         <Button variant="outline" size="sm" onClick={retry}>
           Retry
         </Button>
@@ -76,7 +82,7 @@ export function DesignCommandFeedback<T, TBody extends object>({
   command: ReturnType<typeof useStudyCommand<T, TBody>>;
   children?: ReactNode;
   canAccept?: boolean;
-  subject?: 'design' | 'assignments';
+  subject?: 'design' | 'assignments' | 'responses';
 }) {
   return (
     <>
@@ -128,7 +134,11 @@ export function DesignCommandFeedback<T, TBody extends object>({
       )}
       {command.saved && (
         <p role="status" className="text-success text-sm">
-          {subject === 'design' ? 'Design changes saved.' : 'Run assignments saved.'}
+          {subject === 'design'
+            ? 'Design changes saved.'
+            : subject === 'responses'
+              ? 'Response changes saved.'
+              : 'Run assignments saved.'}
         </p>
       )}
     </>

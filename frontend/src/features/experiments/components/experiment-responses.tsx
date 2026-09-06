@@ -1,0 +1,420 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { useSelectedResponseMetrics } from '../hooks/use-response-metrics';
+import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import type {
+  ResponseBatch,
+  ResponseDefinition,
+  ResponsePage,
+  ScientificSpecV1,
+} from '@/lib/validation/experiment-responses.schema';
+import type { Experiment } from '@/lib/validation/experiments.schema';
+import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { useDesignCatalog } from '../hooks/use-design-pages';
+import { useResponseDefinitions } from '../hooks/use-response-definitions';
+import { useStudyCommand } from '../hooks/use-study-command';
+import { designReadOnlyReason } from '../lib/design-utils';
+import { isExperimentAccessError } from '../lib/experiment-utils';
+import {
+  METHOD_LABELS,
+  type MetricChoice,
+  OBJECTIVE_LABELS,
+  prepareResponses,
+  RESPONSE_CAPACITY,
+  RESPONSE_PAGE_SIZE,
+  responseDraft,
+  type ResponseDraft,
+} from '../lib/response-drafts';
+import {
+  DesignCommandFeedback,
+  DesignLoadError,
+  DesignPageNav,
+  DesignSaveActions,
+  DesignUnavailable,
+} from './design-controls';
+import { ResponseEditor } from './response-editor';
+import { ResponseDefinitionDetails } from './response-definition-details';
+
+function windowSummary(spec: ScientificSpecV1): string {
+  const window = spec.selection.window;
+  if (window.kind === 'all') return 'every observation';
+  if (window.kind === 'interval') return `${window.start_hours}–${window.end_hours} h`;
+  if (window.kind === 'phase')
+    return window.phase.policy === 'unique_phase_type:v1'
+      ? `phase ${window.phase.phase_type}`
+      : `phase bound in ${window.phase.bindings.length} runs`;
+  return window.event.policy === 'unique_event_type:v1'
+    ? `event ${window.event.event_type}`
+    : `event bound in ${window.event.bindings.length} runs`;
+}
+
+function objectiveSummary(row: ResponseDefinition): string {
+  const label = OBJECTIVE_LABELS[row.objective];
+  if (row.objective === 'target') return `${label} ${row.target_value}`;
+  if (row.objective === 'within_range') return `${label} ${row.range_low} to ${row.range_high}`;
+  return label;
+}
+
+function ResponseTable({
+  experimentId,
+  responses,
+  metrics,
+  units,
+  onEdit,
+}: {
+  experimentId: string;
+  responses: readonly ResponseDefinition[];
+  metrics: readonly MetricChoice[];
+  units: readonly DesignCatalogUnit[];
+  onEdit?: (response: ResponseDefinition) => void;
+}) {
+  const metricName = (id: string) => {
+    const metric = metrics.find((row) => row.id === id);
+    return metric
+      ? `${metric.display_name}${metric.is_active === false ? ' (inactive)' : ''}`
+      : 'Metric unavailable';
+  };
+  const unitLabel = (spec: ScientificSpecV1) =>
+    spec.output.dimensionless
+      ? 'dimensionless'
+      : (units.find((unit) => unit.id === spec.output.unit_id)?.symbol ?? 'unit unavailable');
+  return (
+    <div
+      className="overflow-x-auto rounded-md border bg-card"
+      role="region"
+      aria-label="Response definitions"
+      tabIndex={0}
+    >
+      <table className="w-full min-w-[720px] text-left text-sm">
+        <caption className="sr-only">Response definitions with their active calculation</caption>
+        <thead className="text-muted-foreground border-b text-xs">
+          <tr>
+            {[
+              'Order',
+              'Response',
+              'Objective',
+              'Calculation',
+              'State',
+              ...(onEdit ? ['Actions'] : []),
+            ].map((label) => (
+              <th key={label} scope="col" className="px-3 py-2 font-medium">
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {responses.map((row) => (
+            <tr key={row.id}>
+              <td className="px-3 py-3 font-mono tabular-nums">{row.position}</td>
+              <th scope="row" className="max-w-64 px-3 py-3 font-medium break-words">
+                {row.label}
+                {row.is_primary && (
+                  <span className="ml-2 rounded border px-1.5 text-xs font-normal">Primary</span>
+                )}
+              </th>
+              <td className="px-3 py-3">{objectiveSummary(row)}</td>
+              <td className="max-w-80 px-3 py-3 break-words">
+                {METHOD_LABELS[row.active_spec.method]} of {metricName(row.active_spec.metric_id)},{' '}
+                {windowSummary(row.active_spec.spec)}, in {unitLabel(row.active_spec.spec)}
+                <span className="text-muted-foreground ml-2 text-xs">
+                  Version {row.active_spec.version}
+                </span>
+                <ResponseDefinitionDetails experimentId={experimentId} response={row} />
+              </td>
+              <td className="px-3 py-3">{row.retired_at ? 'Retired' : 'Active'}</td>
+              {onEdit && (
+                <td className="px-3 py-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={Boolean(row.retired_at)}
+                    aria-label={`Edit response ${row.label}`}
+                    onClick={() => onEdit(row)}
+                  >
+                    Edit
+                  </Button>
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ResponsesPanel({
+  experiment,
+  active,
+  readOnlyReason,
+}: {
+  experiment: Experiment;
+  active: boolean;
+  readOnlyReason: string | null;
+}) {
+  const [offset, setOffset] = useState(0);
+  const [includeRetired, setIncludeRetired] = useState(false);
+  const query = useResponseDefinitions(experiment.id, offset, includeRetired, active);
+  const activeQuery = useResponseDefinitions(experiment.id, 0, false, active);
+  const catalog = useDesignCatalog(active);
+  const [drafts, setDrafts] = useState<ResponseDraft[] | null>(null);
+  const metrics = useSelectedResponseMetrics(
+    [...(query.data?.data.responses ?? []), ...(activeQuery.data?.data.responses ?? [])]
+      .map((row) => row.active_spec.metric_id)
+      .concat(drafts?.map((row) => row.spec.metricId) ?? []),
+    active
+  );
+  const metricChoices = metrics.data;
+  const [editing, setEditing] = useState(false);
+  const [draftEtag, setDraftEtag] = useState('');
+  const onDenied = useCallback(() => {
+    setDrafts(null);
+    setEditing(false);
+  }, []);
+  const command = useStudyCommand<ResponsePage, ResponseBatch>({
+    experimentId: experiment.id,
+    subject: 'responses',
+    write: (body, key, etag, signal) =>
+      experimentResponsesAPI.save(experiment.id, body, key, etag, { signal }),
+    readLatest: (signal) =>
+      experimentResponsesAPI.list(
+        experiment.id,
+        { offset, limit: RESPONSE_PAGE_SIZE, include_retired: includeRetired },
+        { signal }
+      ),
+    onDenied,
+  });
+  const denied = isExperimentAccessError(query.error) || isExperimentAccessError(activeQuery.error);
+  const reset = command.reset;
+  useEffect(() => {
+    if (denied) {
+      onDenied();
+      reset();
+    }
+  }, [denied, onDenied, reset]);
+  const snapshot = query.data;
+  const activeRows = activeQuery.data?.data.responses ?? [];
+  const activeCount = activeQuery.data?.data.total;
+  const catalogReady = Boolean(catalog.data && activeQuery.data && !activeQuery.error);
+  const locked = editing || Boolean(command.pending);
+  function begin(rows: ResponseDraft[]) {
+    if (!snapshot) return;
+    command.reset();
+    setDraftEtag(snapshot.etag);
+    setDrafts(rows);
+    setEditing(true);
+  }
+  async function save() {
+    if (readOnlyReason || !drafts) return;
+    const untouched = activeRows.filter(
+      (row) => !drafts.some((draft) => draft.original?.id === row.id)
+    );
+    const prepared = prepareResponses(drafts, untouched);
+    if (!prepared.ok) {
+      command.localErrors(prepared.errors);
+      return;
+    }
+    if (!prepared.body && !command.pending) {
+      setEditing(false);
+      setDrafts(null);
+      return;
+    }
+    const fresh = await command.submit(
+      command.pending?.body ?? prepared.body!,
+      draftEtag,
+      prepared.labels
+    );
+    if (fresh) {
+      setEditing(false);
+      setDrafts(null);
+      void query.refetch();
+      void activeQuery.refetch();
+    }
+  }
+  function close() {
+    command.close();
+    setEditing(false);
+    if (!command.pending) setDrafts(null);
+  }
+  if (denied) return <DesignUnavailable />;
+  return (
+    <section aria-label="Responses" className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-medium">Responses</h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Each response names one scalar taken from a run&apos;s observations. Saving a definition
+            does not compute anything.
+          </p>
+        </div>
+        {activeCount !== undefined && (
+          <p className="text-muted-foreground font-mono text-xs">
+            {activeCount} / {RESPONSE_CAPACITY} active
+          </p>
+        )}
+      </div>
+      {readOnlyReason && <p className="text-muted-foreground text-sm">{readOnlyReason}</p>}
+      {Boolean(query.error || catalog.error || metrics.error) && (
+        <DesignLoadError
+          subject="responses"
+          retry={() => {
+            void query.refetch();
+            void catalog.refetch();
+            void metrics.refetch();
+          }}
+        />
+      )}
+      {!snapshot ? (
+        !query.error && (
+          <p role="status" className="text-muted-foreground text-sm">
+            Loading responses…
+          </p>
+        )
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={includeRetired}
+                disabled={locked}
+                onChange={(event) => {
+                  setIncludeRetired(event.target.checked);
+                  setOffset(0);
+                }}
+              />
+              Include retired responses
+            </label>
+            <span className="flex-1" />
+            {(!readOnlyReason || command.pending) &&
+              !editing &&
+              (command.pending ? (
+                <Button size="sm" onClick={() => setEditing(true)}>
+                  Recover saved response batch
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!activeRows.length || !catalogReady}
+                    onClick={() => begin(activeRows.map((row) => responseDraft(row)))}
+                  >
+                    Edit all active
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={
+                      activeCount === undefined || activeCount >= RESPONSE_CAPACITY || !catalogReady
+                    }
+                    onClick={() =>
+                      begin([
+                        ...activeRows.map((row) => responseDraft(row)),
+                        responseDraft(undefined, (activeRows.at(-1)?.position ?? 0) + 1),
+                      ])
+                    }
+                  >
+                    Add response
+                  </Button>
+                </>
+              ))}
+          </div>
+          {!editing &&
+            (snapshot.data.responses.length ? (
+              <ResponseTable
+                experimentId={experiment.id}
+                responses={snapshot.data.responses}
+                metrics={metricChoices}
+                units={catalog.data ?? []}
+                onEdit={
+                  readOnlyReason || command.pending || !catalogReady
+                    ? undefined
+                    : (row) => begin([responseDraft(row)])
+                }
+              />
+            ) : (
+              <p className="text-muted-foreground rounded-md border p-6 text-sm">
+                No {includeRetired ? '' : 'active '}responses defined.
+              </p>
+            ))}
+          {!editing && (
+            <DesignPageNav
+              offset={offset}
+              total={snapshot.data.total}
+              disabled={locked}
+              label="Response pages"
+              onChange={setOffset}
+            />
+          )}
+          {editing && drafts && (
+            <form
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save();
+              }}
+            >
+              <ResponseEditor
+                experimentId={experiment.id}
+                drafts={drafts}
+                metrics={metricChoices}
+                units={catalog.data ?? []}
+                disabled={command.busy || Boolean(command.pending) || Boolean(readOnlyReason)}
+                onChange={setDrafts}
+              />
+              <DesignCommandFeedback command={command} subject="responses">
+                {command.latest && (
+                  <ResponseTable
+                    experimentId={experiment.id}
+                    responses={command.latest.data.responses}
+                    metrics={metricChoices}
+                    units={catalog.data ?? []}
+                  />
+                )}
+              </DesignCommandFeedback>
+              <DesignSaveActions
+                busy={command.busy}
+                pending={Boolean(command.pending)}
+                conflict={command.conflict}
+                onCancel={close}
+              />
+            </form>
+          )}
+          {!editing && <DesignCommandFeedback command={command} subject="responses" />}
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Mounted only when the session advertises `responses.read`; the panel is keyed by scope,
+ * role and write availability so revoked authority unmounts drafts and pending batches.
+ */
+export function ExperimentResponses({
+  experiment,
+  active,
+}: {
+  experiment: Experiment;
+  active: boolean;
+}) {
+  const { scopeKey, principal } = useCurrentUser();
+  const capabilities = useSessionCapabilities();
+  const role = principal?.active_workspace?.role;
+  const readOnlyReason =
+    designReadOnlyReason(experiment.status, role) ??
+    (capabilities.can('responses.write') ? null : capabilities.writeUnavailableReason);
+  return (
+    <ResponsesPanel
+      key={`${scopeKey}:${role}:${experiment.id}:${capabilities.retains('responses.write')}`}
+      experiment={experiment}
+      active={active}
+      readOnlyReason={readOnlyReason}
+    />
+  );
+}

@@ -35,6 +35,9 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
+  experimentResponsesAPI: { list: vi.fn(), save: vi.fn() },
+}));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: () => true,

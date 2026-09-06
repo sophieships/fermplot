@@ -43,6 +43,17 @@ const diagnosticMessages: Record<string, string> = {
   numeric_value_required: 'Enter a numeric value.',
   undeclared_level: 'Choose a level from the current factor definition.',
   correction_reason_required: 'Explain this correction to the recorded value.',
+  response_retired: 'This response has been retired. Load the current responses.',
+  duplicate_label: 'Response labels must be unique.',
+  primary_response_required: 'Choose one primary response.',
+  multiple_primary_responses:
+    'Only one response can be primary. Edit all active responses to change it.',
+  target_value_objective_mismatch: 'Use a target value only with the target objective.',
+  range_required: 'Enter both bounds for the range objective.',
+  range_order: 'The lower bound must not exceed the upper bound.',
+  range_objective_mismatch: 'Use bounds only with the within-range objective.',
+  metric_unknown: 'Choose a metric from the current catalogue.',
+  unit_unknown: 'Choose a unit from the current catalogue.',
 };
 
 type PendingCommand<TBody> = {
@@ -57,15 +68,22 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
   write,
   readLatest,
   onDenied,
+  subject = 'design',
 }: {
   experimentId: string;
   write: (body: TBody, key: string, etag: string, signal: AbortSignal) => Promise<unknown>;
   readLatest: (signal: AbortSignal) => Promise<VersionedDesign<T>>;
   onDenied: () => void;
+  subject?: 'design' | 'responses';
 }) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
-  const [pending, setPending] = useState<PendingCommand<TBody> | null>(null);
+  const [pending, setPendingState] = useState<PendingCommand<TBody> | null>(null);
+  const pendingRef = useRef<PendingCommand<TBody> | null>(null);
+  const setPending = useCallback((value: PendingCommand<TBody> | null) => {
+    pendingRef.current = value;
+    setPendingState(value);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
@@ -84,6 +102,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
   }, []);
   const clear = useCallback(() => {
     controller.current?.abort();
+    controller.current = null;
     setPending(null);
     setBusy(false);
     setError(null);
@@ -92,7 +111,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     setLatest(null);
     setReviewedEtag(null);
     setSaved(false);
-  }, []);
+  }, [setPending]);
   function deny() {
     clear();
     onDenied();
@@ -104,12 +123,15 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     etag: string,
     labels: string[]
   ): Promise<VersionedDesign<T> | null> {
-    if (busy) return null;
-    if (!pending && new TextEncoder().encode(JSON.stringify(body)).byteLength > 4 * 1024 * 1024) {
+    if (controller.current) return null;
+    if (
+      !pendingRef.current &&
+      new TextEncoder().encode(JSON.stringify(body)).byteLength > 4 * 1024 * 1024
+    ) {
       setError('This batch exceeds 4 MiB. Submit fewer rows.');
       return null;
     }
-    let command = pending ?? {
+    let command = pendingRef.current ?? {
       body,
       key: `ui-${crypto.randomUUID()}`,
       etag: reviewedEtag ?? etag,
@@ -126,8 +148,9 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     try {
       if (!command.committed) {
         await write(command.body, command.key, command.etag, request.signal);
+        if (!mounted.current || request.signal.aborted) return null;
         command = { ...command, committed: true };
-        if (mounted.current && !request.signal.aborted) setPending({ ...command });
+        setPending(command);
       }
       const current = await experimentsAPI.get(experimentId, { signal: request.signal });
       const fresh = await readLatest(request.signal);
@@ -143,7 +166,16 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
       });
       await client.invalidateQueries({ queryKey: ['experiments', scopeKey] });
       await client.invalidateQueries({ queryKey: ['experiment', scopeKey, experimentId, 'runs'] });
+      await client.invalidateQueries({
+        queryKey: ['experiment', scopeKey, experimentId, 'responses'],
+      });
       await client.invalidateQueries({ queryKey: ['binding-runs', scopeKey] });
+      await client.invalidateQueries({
+        queryKey: ['experiment', scopeKey, experimentId, 'response-input-runs'],
+      });
+      await client.invalidateQueries({
+        queryKey: ['experiment', scopeKey, experimentId, 'response-input-instances'],
+      });
       if (!mounted.current || request.signal.aborted) return null;
       setPending(null);
       setReviewedEtag(null);
@@ -159,7 +191,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
       }
       if (command.committed) {
         setError(
-          'The batch was saved. Retry to load the current design without submitting another change.'
+          `The batch was saved. Retry to load the current ${subject} without submitting another change.`
         );
         return null;
       }
@@ -169,7 +201,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
         setPending(null);
         setConflict(true);
         setError(
-          'This study changed. Your draft is preserved. Load the latest design and review it before saving.'
+          `This study changed. Your draft is preserved. Load the latest ${subject} and review it before saving.`
         );
       } else if (isAPIError(failure) && failure.status < 500 && detail?.code !== 'command_busy') {
         setPending(null);
@@ -200,10 +232,14 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
         );
       return null;
     } finally {
-      if (mounted.current && controller.current === request) setBusy(false);
+      if (controller.current === request) {
+        controller.current = null;
+        if (mounted.current) setBusy(false);
+      }
     }
   }
   async function loadLatest() {
+    if (controller.current) return;
     setBusy(true);
     const request = new AbortController();
     controller.current = request;
@@ -222,9 +258,12 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     } catch (failure) {
       if (!mounted.current || request.signal.aborted) return;
       if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) deny();
-      else setError('Could not load the latest design. Your draft is preserved.');
+      else setError(`Could not load the latest ${subject}. Your draft is preserved.`);
     } finally {
-      if (mounted.current && controller.current === request) setBusy(false);
+      if (controller.current === request) {
+        controller.current = null;
+        if (mounted.current) setBusy(false);
+      }
     }
   }
   return {
@@ -239,8 +278,9 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     loadLatest,
     close: () => {
       controller.current?.abort();
+      controller.current = null;
       setBusy(false);
-      if (!pending) clear();
+      if (!pendingRef.current) clear();
     },
     reset: clear,
     acceptLatest: () => {

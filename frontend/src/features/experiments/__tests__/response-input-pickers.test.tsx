@@ -1,0 +1,286 @@
+import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { APIError } from '@/lib/api/errors';
+import type {
+  ResponseAcquisitionPage,
+  ResponseInputRun,
+} from '@/lib/validation/response-input-discovery.schema';
+import { ResponseBindingsEditor } from '../components/response-bindings-editor';
+import { ResponseMetricPicker } from '../components/response-metric-picker';
+
+vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
+  responseInputAPI: {
+    runs: vi.fn(),
+    acquisitions: vi.fn(),
+    events: vi.fn(),
+    phases: vi.fn(),
+    metrics: vi.fn(),
+  },
+}));
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }));
+const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace' }));
+vi.mock('@/providers/auth-provider', () => ({ useCurrentUser: () => auth }));
+const study = {
+  experiment_id: 'ffffffff-1111-4222-8333-444444444444',
+  record_revision: '3',
+  context_revision: '4',
+};
+const run: ResponseInputRun = {
+  id: 'aaaaaaaa-1111-4222-8333-444444444444',
+  name: 'Fermenter A',
+  data_revision: '5',
+  status: 'completed',
+  membership: 'home',
+  reference_id: null,
+  reference_label: null,
+};
+const acquisition = {
+  id: 'bbbbbbbb-1111-4222-8333-444444444444',
+  run_id: run.id,
+  source_kind: 'timeseries' as const,
+  identity_status: 'recorded' as const,
+  native_origin: { schema_version: 1 as const, kind: 'absolute_utc' as const },
+  instrument_label: 'Probe',
+  channel_label: 'A',
+  technical_replicate_label: null,
+};
+const acquisitionPage = (current = run): ResponseAcquisitionPage => ({
+  context: { study, run: current },
+  acquisitions: [acquisition],
+  total: 51,
+  limit: 50,
+  offset: 0,
+  selection_mode: 'page',
+});
+const props = {
+  experimentId: study.experiment_id,
+  kind: 'acquisition' as const,
+  sourceKind: 'measurements' as const,
+  bindings: [],
+  disabled: false,
+  onChange: vi.fn(),
+};
+const selectedMetric = {
+  id: acquisition.id,
+  code: 'titer',
+  display_name: 'Titer',
+  measurement_category: null,
+  default_unit_id: null,
+  method: null,
+  basis: null,
+  wavelength: null,
+  assay_type: null,
+  is_timeseries: true,
+  is_active: false,
+  is_reviewed: false,
+  updated_at: '2026-09-05T00:00:00Z',
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  for (const method of Object.values(responseInputAPI)) vi.mocked(method).mockReset();
+  vi.mocked(metricsAPI.list).mockReset();
+  auth.scopeKey = 'person:workspace';
+  vi.mocked(responseInputAPI.runs).mockImplementation(async (_id, params) => ({
+    study,
+    runs: [run],
+    total: 51,
+    limit: params.ids?.length ?? 50,
+    offset: params.offset ?? 0,
+    selection_mode: params.ids ? 'explicit' : 'page',
+  }));
+  vi.mocked(responseInputAPI.acquisitions).mockResolvedValue(acquisitionPage());
+  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
+    metrics: [selectedMetric],
+    catalogue_epoch: '9',
+  });
+  vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 51 });
+});
+
+describe('Response binding discovery', () => {
+  it('requires reference opt-in, labels membership, and clears choices on pagination and source changes', async () => {
+    const user = userEvent.setup();
+    const reference: ResponseInputRun = {
+      ...run,
+      membership: 'reference',
+      reference_id: acquisition.id,
+      reference_label: 'Baseline',
+      status: 'archived',
+    };
+    vi.mocked(responseInputAPI.runs).mockImplementation(async (_id, params) => ({
+      study,
+      runs: params.include_references ? [reference] : [],
+      total: 51,
+      limit: 50,
+      offset: params.offset ?? 0,
+      selection_mode: 'page',
+    }));
+    vi.mocked(responseInputAPI.acquisitions).mockResolvedValue(acquisitionPage(reference));
+    const view = renderWithProviders(<ResponseBindingsEditor {...props} />);
+    await waitFor(() =>
+      expect(responseInputAPI.runs).toHaveBeenCalledWith(
+        study.experiment_id,
+        expect.objectContaining({ include_references: false }),
+        expect.anything()
+      )
+    );
+    await user.click(screen.getByLabelText('Include current reference runs'));
+    await user.selectOptions(await screen.findByLabelText('Run'), run.id);
+    await screen.findByRole('option', { name: /Probe/ });
+    expect(screen.getByRole('option', { name: /Fermenter A/ })).toHaveTextContent(
+      'Reference: Baseline · Archived'
+    );
+    expect(responseInputAPI.acquisitions).toHaveBeenLastCalledWith(
+      study.experiment_id,
+      run.id,
+      expect.objectContaining({ as_reference: true, source_kind: 'timeseries', limit: 50 }),
+      expect.anything()
+    );
+    await user.selectOptions(screen.getByLabelText('Acquisition in that run'), acquisition.id);
+    expect(screen.getByRole('button', { name: 'Bind run to acquisition' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Next acquisitions' }));
+    expect(screen.getByRole('button', { name: 'Bind run to acquisition' })).toBeDisabled();
+    await waitFor(() =>
+      expect(responseInputAPI.acquisitions).toHaveBeenLastCalledWith(
+        study.experiment_id,
+        run.id,
+        expect.objectContaining({ offset: 50 }),
+        expect.anything()
+      )
+    );
+    await user.selectOptions(screen.getByLabelText('Acquisition in that run'), acquisition.id);
+    await user.click(screen.getByRole('button', { name: 'Next runs' }));
+    expect(screen.getByLabelText('Run')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Bind run to acquisition' })).toBeDisabled();
+    view.rerender(<ResponseBindingsEditor {...props} sourceKind="assay_results" />);
+    expect(screen.getByLabelText('Include current reference runs')).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Bind run to acquisition' })).toBeDisabled();
+  });
+
+  it('resolves saved IDs outside browse pages and retains a hidden reference until explicit removal', async () => {
+    const user = userEvent.setup();
+    vi.mocked(responseInputAPI.runs).mockImplementation(async (_id, params) => {
+      if (params.ids) throw new APIError(404, 'Not Found', { detail: { code: 'not_found' } });
+      return { study, runs: [], total: 0, limit: 50, offset: 0, selection_mode: 'page' };
+    });
+    renderWithProviders(
+      <ResponseBindingsEditor
+        {...props}
+        bindings={[{ run_id: run.id, instance_id: acquisition.id }]}
+      />
+    );
+    await screen.findByText(/Run unavailable/);
+    expect(responseInputAPI.runs).toHaveBeenCalledWith(
+      study.experiment_id,
+      { ids: [run.id], include_references: true, include_archived: true },
+      expect.anything()
+    );
+    expect(responseInputAPI.acquisitions).not.toHaveBeenCalled();
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(screen.getByText(/saved binding is retained/)).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: `Remove acquisition binding for ${run.id}` })
+    );
+    expect(props.onChange).toHaveBeenCalledWith([]);
+  });
+
+  it('does not admit late choices after scope change or a denied replacement page', async () => {
+    const user = userEvent.setup();
+    let settle!: (page: ResponseAcquisitionPage) => void;
+    vi.mocked(responseInputAPI.acquisitions).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        })
+    );
+    const view = renderWithProviders(<ResponseBindingsEditor {...props} />);
+    await screen.findByRole('option', { name: /Fermenter A/ });
+    await user.selectOptions(screen.getByLabelText('Run'), run.id);
+    await waitFor(() => expect(responseInputAPI.acquisitions).toHaveBeenCalled());
+    auth.scopeKey = 'person:other-workspace';
+    vi.mocked(responseInputAPI.runs).mockRejectedValue(
+      new APIError(404, 'Not Found', { detail: { code: 'not_found' } })
+    );
+    view.rerender(<ResponseBindingsEditor {...props} />);
+    await act(async () => settle(acquisitionPage()));
+    await screen.findByRole('button', { name: 'Retry runs' });
+    expect(screen.queryByRole('option', { name: /Probe/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Bind run to acquisition' })).toBeDisabled();
+  });
+
+  it('resolves selected event metadata with reference authority and preserves untimed labels', async () => {
+    const reference: ResponseInputRun = {
+      ...run,
+      membership: 'reference',
+      reference_label: 'Control',
+      reference_id: acquisition.id,
+    };
+    vi.mocked(responseInputAPI.runs).mockResolvedValue({
+      study,
+      runs: [reference],
+      total: 500,
+      limit: 1,
+      offset: 0,
+      selection_mode: 'explicit',
+    });
+    vi.mocked(responseInputAPI.events).mockResolvedValue({
+      context: { study, run: reference },
+      events: [
+        { id: acquisition.id, event_type: 'Feed', event_ts_utc: null, time_source: 'unknown' },
+      ],
+      total: 500,
+      limit: 1,
+      offset: 0,
+      selection_mode: 'explicit',
+    });
+    renderWithProviders(
+      <ResponseBindingsEditor
+        {...props}
+        kind="event"
+        bindings={[{ run_id: run.id, instance_id: acquisition.id }]}
+      />
+    );
+    await screen.findByText(/Feed · Untimed/);
+    expect(responseInputAPI.events).toHaveBeenCalledWith(
+      study.experiment_id,
+      run.id,
+      { ids: [acquisition.id], as_reference: true },
+      expect.anything()
+    );
+  });
+});
+
+describe('Response metric discovery', () => {
+  it('keeps an inactive UUID label while browsing server pages and searching beyond the first page', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ResponseMetricPicker
+        id="metric"
+        value={selectedMetric.id}
+        disabled={false}
+        onChange={vi.fn()}
+      />
+    );
+    await screen.findByRole('option', { name: 'Titer (titer) · Inactive' });
+    expect(responseInputAPI.metrics).toHaveBeenCalledWith([selectedMetric.id], expect.anything());
+    await user.click(screen.getByRole('button', { name: 'Next metrics' }));
+    await waitFor(() =>
+      expect(metricsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ offset: 50, limit: 50 }),
+        expect.objectContaining({ signal: expect.any(AbortSignal) })
+      )
+    );
+    await user.type(screen.getByLabelText('Search metrics'), 'ethanol');
+    await waitFor(() =>
+      expect(metricsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: 'ethanol', offset: 0, include_unreviewed: true }),
+        expect.anything()
+      )
+    );
+    expect(screen.getByLabelText('Metric')).toHaveValue(selectedMetric.id);
+  });
+});

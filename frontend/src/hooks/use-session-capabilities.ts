@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { isAPIError } from '@/lib/api/errors';
 import { useQuery } from '@tanstack/react-query';
 import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
-import type { PlanningOperation } from '@/lib/validation/capabilities.schema';
+import type { SessionOperation } from '@/lib/validation/capabilities.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export function useSessionCapabilities() {
@@ -33,17 +33,20 @@ export function useSessionCapabilities() {
       ? query.data
       : undefined;
   const data = !query.error ? retainedData : undefined;
-  function permits(source: typeof data, operation: PlanningOperation): boolean {
-    const planning = source?.capabilities.planning;
-    const read = operation === 'experiments.read' || operation === 'experiments.export';
-    return Boolean(
-      planning && (read || planning.enabled) && planning.operations.includes(operation)
-    );
+  // Planning reads stay available with planning disabled; every response operation,
+  // reads included, exists only while the responses capability is enabled.
+  function permits(source: typeof data, operation: SessionOperation): boolean {
+    const family = operation.startsWith('experiments.') ? 'planning' : 'responses';
+    const state = source?.capabilities[family];
+    const read =
+      family === 'planning' &&
+      (operation === 'experiments.read' || operation === 'experiments.export');
+    return Boolean(state && (read || state.enabled) && state.operations.includes(operation));
   }
-  function can(operation: PlanningOperation): boolean {
+  function can(operation: SessionOperation): boolean {
     return permits(data, operation);
   }
-  function retains(operation: PlanningOperation): boolean {
+  function retains(operation: SessionOperation): boolean {
     return permits(retainedData, operation);
   }
   return {

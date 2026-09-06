@@ -22,6 +22,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ExperimentDesign } from './components/experiment-design';
+import { ExperimentResponses } from './components/experiment-responses';
 import { formatRunTimestamp, runTimestampTitle } from '@/features/runs/lib/run-utils';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
@@ -331,6 +332,13 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   const query = useExperiment(validId);
   const [tab, setTab] = useState('overview');
   const [bindingRequest, setBindingRequest] = useState(0);
+  const capabilities = useSessionCapabilities();
+  // No tab and no read while the session does not advertise response reads; a hidden
+  // capability leaves nothing behind, not even a placeholder.
+  const showResults = capabilities.retains('responses.read');
+  useEffect(() => {
+    if (!showResults && tab === 'results') setTab('overview');
+  }, [showResults, tab]);
   const experiment = isExperimentAccessError(query.error) ? undefined : query.data;
 
   usePublishBreadcrumbTitle(experiment ? experimentDisplayName(experiment) : null);
@@ -424,6 +432,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="runs">Runs</TabsTrigger>
           <TabsTrigger value="design">Design</TabsTrigger>
+          {showResults && <TabsTrigger value="results">Results</TabsTrigger>}
           <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" className="min-w-0 space-y-5">
@@ -496,6 +505,11 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
             }}
           />
         </TabsContent>
+        {showResults && (
+          <TabsContent value="results" forceMount hidden={tab !== 'results'} className="min-w-0">
+            <ExperimentResponses experiment={experiment} active={tab === 'results'} />
+          </TabsContent>
+        )}
         <TabsContent value="activity" className="min-w-0">
           <ExperimentActivity key={`activity-${experiment.id}`} experimentId={experiment.id} />
         </TabsContent>

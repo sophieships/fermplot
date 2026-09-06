@@ -28,6 +28,13 @@ export const SessionCapabilitiesSchema = z
   .strict();
 
 export type SessionCapabilities = z.infer<typeof SessionCapabilitiesSchema>;
+export type ResponseOperation =
+  | 'responses.read'
+  | 'responses.write'
+  | 'responses.recompute'
+  | 'response_jobs.read'
+  | 'response_jobs.cancel';
+export type SessionOperation = PlanningOperation | ResponseOperation;
 export type PlanningOperation =
   | 'experiments.read'
   | 'experiments.upload_destination'

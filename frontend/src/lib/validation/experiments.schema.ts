@@ -96,6 +96,7 @@ export const ExperimentReceiptSchema = z.object({
     'experiment.references.add',
     'experiment.references.remove',
     'experiment.duplicate',
+    'experiment.responses.write',
   ]),
   idempotency_key: z.string(),
   status_code: z.number().int(),

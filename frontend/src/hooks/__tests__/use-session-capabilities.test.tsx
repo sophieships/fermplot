@@ -29,7 +29,7 @@ function payload(enabled = true): SessionCapabilities {
     limits: {},
     capabilities: {
       planning: { enabled, operations: ['experiments.read', 'experiments.create'] },
-      responses: unavailable,
+      responses: { enabled, operations: enabled ? ['responses.read', 'responses.write'] : [] },
       artifacts: unavailable,
       reports: unavailable,
       agent_access: unavailable,
@@ -49,6 +49,20 @@ beforeEach(() => {
   auth.workspaceId = 'ffffffff-1111-4222-8333-444444444444';
   auth.switching = false;
   vi.mocked(capabilitiesAPI.get).mockReset().mockResolvedValue(payload());
+});
+it('offers response operations only while the responses capability is enabled', async () => {
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(payload(false));
+  const { result } = setup();
+  await waitFor(() => expect(result.current.can('experiments.read')).toBe(true));
+  expect(result.current.can('responses.read')).toBe(false);
+  expect(result.current.can('responses.write')).toBe(false);
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(payload());
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.can('responses.read')).toBe(true));
+  expect(result.current.can('responses.write')).toBe(true);
+  expect(result.current.can('responses.recompute')).toBe(false);
 });
 it('permits only advertised operations and retains reads with planning disabled', async () => {
   vi.mocked(capabilitiesAPI.get).mockResolvedValue(payload(false));
