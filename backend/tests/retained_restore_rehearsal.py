@@ -380,12 +380,24 @@ def source_phase(window: int) -> None:
 def restore_phase(window: int) -> None:
     assert platform.system() == "Linux"
     config = validate_test_database_environment()
+    blocked_database = os.environ["RETAINED_BLOCKED_SOURCE_DATABASE"]
     blocked = make_url(config.migration_database_url).set(
-        drivername="postgresql", database=os.environ["RETAINED_BLOCKED_SOURCE_DATABASE"]
+        drivername="postgresql", database=blocked_database
     )
     with pytest.raises(psycopg.OperationalError) as unavailable:
         psycopg.connect(blocked.render_as_string(hide_password=False), connect_timeout=5)
-    assert unavailable.value.sqlstate == "55000"
+    assert f'database "{blocked_database}" is not currently accepting connections' in str(
+        unavailable.value
+    )
+    maintenance = make_url(config.migration_database_url).set(
+        drivername="postgresql", database="postgres"
+    )
+    with psycopg.connect(
+        maintenance.render_as_string(hide_password=False), connect_timeout=5
+    ) as admin:
+        assert admin.execute(
+            "SELECT datallowconn FROM pg_database WHERE datname = %s", (blocked_database,)
+        ).fetchone() == (False,)
     expected = json.loads((EVIDENCE / "expected.json").read_text())
     bundle, root = EVIDENCE / "bundle", Path(ROOT)
     root.mkdir(parents=True, exist_ok=True)
