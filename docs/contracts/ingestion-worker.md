@@ -656,3 +656,26 @@ Canonical assay-result replacement is limited to assay sources. Historical corpu
 imports attached synthetic assay results without generation IDs to time-series
 sources. Reprocessing a time-series source preserves those samples and results,
 since the time-series pipeline cannot regenerate them.
+
+## Scientific crash matrix completion (2026-09-05)
+
+The real-worker matrix now covers both initial ingestion and reprocess under
+SIGKILL and `pg_terminate_backend` at these transaction boundaries:
+
+| Source kind | Barriers after production writes |
+| --- | --- |
+| Time series | Intake, raw parse, normalized rows and mappings, validation, curated rows, completion audit, terminal result and run revision, fenced terminal state |
+| Assay | Sample/import association, assay results, completion audit, terminal result and run revision, fenced terminal state |
+| Both, reprocess only | Canonical generation replacement |
+
+Mappings and normalized rows share one step and transaction; the normalization
+barrier verifies both rather than introducing a second production persistence
+boundary. Separate readers prove that raw/normalized/curated staging and mapping
+changes are invisible before commit and absent after interruption. Recovery checks
+exact counts and values, preservation of the prior generation until replacement,
+one revision increment, unique audit event keys and the complete audit hash chain.
+
+Both source kinds also lose the worker process after scientific commit but before
+acknowledgement. The completed job cannot be reaped or claimed, and scientific IDs,
+counts and the revision remain unchanged. Together these replace the earlier
+four-barrier coverage statement and complete the missing crash contracts in #651.
