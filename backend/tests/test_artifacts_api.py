@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session
 from app.core import capabilities
 from app.core.auth import require_auth
 from app.db.seeds.runner import seed_development
-from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    DEVELOPER_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
+    WORKSPACE_ADMIN_USER_ID,
+)
 from app.main import app
 from app.models.domain import (
     Artifact,
@@ -859,3 +864,73 @@ def test_preparation_holds_no_request_transaction_and_frees_its_slot_early(study
     )
     assert refreshed.status_code == 200, refreshed.text
     assert observed == {"open_request_transactions": 0, "held_slots": 0}
+
+
+def test_a_dependency_edge_cannot_reach_outside_its_manifest_workspace(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    detail = _detail(study, artifact_id)
+    manifest_id = detail["head_materialization"]["input_manifest"]["id"]
+    foreign_run = uuid4()
+    with Session(study.engine) as db:
+        db.execute(
+            text(
+                "INSERT INTO runs (id, workspace_id, name)"
+                " VALUES (:id, :workspace_id, 'Run of another workspace')"
+            ),
+            {"id": foreign_run, "workspace_id": str(COMPANY_HISTORY_ID)},
+        )
+        db.commit()
+
+    statement = (
+        "INSERT INTO artifact_dependencies"
+        " (manifest_id, ordinal, workspace_id, edge_kind, run_id, data_revision)"
+        " VALUES (:manifest_id, 800, :workspace_id, 'run', :run_id, 0)"
+    )
+    for workspace_id, constraint in (
+        (DEVELOPMENT_SANDBOX_ID, "artifact_dependencies_run_fkey"),
+        (COMPANY_HISTORY_ID, "artifact_dependencies_manifest_fkey"),
+    ):
+        with Session(study.engine) as db:
+            with pytest.raises(IntegrityError) as refusal:
+                db.execute(
+                    text(statement),
+                    {
+                        "manifest_id": manifest_id,
+                        "workspace_id": str(workspace_id),
+                        "run_id": foreign_run,
+                    },
+                )
+        assert refusal.value.orig.sqlstate == "23503"
+        assert refusal.value.orig.diag.constraint_name == constraint
+
+
+def test_another_workspace_reads_no_evidence_and_no_freshness_reason(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    detail = _detail(study, artifact_id)
+    materialization_id = detail["head_materialization"]["id"]
+    payload_hash = detail["head_materialization"]["payload_hash"]
+
+    app.dependency_overrides[require_auth] = lambda: Principal(
+        id=WORKSPACE_ADMIN_USER_ID,
+        display_name="Workspace admin",
+        principal_type="user",
+        roles=["admin"],
+        active_workspace=WorkspaceAccess(
+            id=COMPANY_HISTORY_ID, slug="company-history", name="History", role="admin"
+        ),
+    )
+    elsewhere = {"X-Workspace-ID": str(COMPANY_HISTORY_ID)}
+    try:
+        for path in (
+            f"/api/artifacts/{artifact_id}",
+            f"/api/artifact-materializations/{materialization_id}",
+        ):
+            answer = study.client.get(path, headers=elsewhere)
+            assert answer.status_code == 404, (path, answer.text)
+            assert answer.json()["detail"] == {"code": "not_found"}, path
+            assert payload_hash not in answer.text
+        listed = study.client.get("/api/artifacts", headers=elsewhere)
+        assert listed.status_code == 200, listed.text
+        assert listed.json()["items"] == []
+    finally:
+        app.dependency_overrides[require_auth] = lambda: study.actor

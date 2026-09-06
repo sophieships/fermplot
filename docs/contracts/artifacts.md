@@ -135,8 +135,19 @@ attribute.
 
 Every current-state read uses bounded indexed lookups keyed by identity — runs, studies,
 response spec versions and the single-row catalogue epoch. Nothing scans an observation
-table, and no read enqueues work or refreshes anything. Reasons are reported only after
-the complete dependency chain is authorized.
+table, and no read enqueues work or refreshes anything.
+
+Reasons are reported only after the complete dependency chain is authorized, and that
+authorization is relational rather than a second pass of visibility calls. Every edge
+reaches its manifest on `(manifest_id, workspace_id)` and its domain row on a composite
+key that carries the same `workspace_id`, so an edge naming a run, acquisition, source,
+study, response spec version or cited materialization outside its manifest's workspace is
+unrepresentable — the insert is refused by the foreign key, not by a service check. A
+read resolves the artifact in the caller's active workspace first, so the pinned identity
+set it then compares is already inside that workspace. A caller in another workspace gets
+the generic 404 with no payload, hash or freshness reason, which
+`test_a_dependency_edge_cannot_reach_outside_its_manifest_workspace` and
+`test_another_workspace_reads_no_evidence_and_no_freshness_reason` assert directly.
 
 ## Command shape (2026-09-06)
 
