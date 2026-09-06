@@ -6,6 +6,7 @@ import type {
   PreparedCell,
   PreparedSampleRole,
   ReasonCode,
+  RetainedScalarResult,
 } from '@/lib/validation/prepared-study.schema';
 import type { ResponseJobState } from '@/lib/validation/experiment-responses.schema';
 import type { ExclusionReason } from '@/lib/validation/study-summary.schema';
@@ -85,6 +86,25 @@ export const SAMPLE_ROLE_LABELS: Record<PreparedSampleRole, string> = {
 
 const UNBLOCKED_LABEL = 'No block declared';
 
+/** The recorded identity of one acquisition, without inventing labels it does not carry. */
+export function acquisitionLabel(acquisition: {
+  id: string;
+  source_kind: 'timeseries' | 'assay';
+  instrument_label: string | null;
+  channel_label: string | null;
+  technical_replicate_label: string | null;
+}): string {
+  return [
+    acquisition.source_kind === 'assay' ? 'Assay acquisition' : 'Time-series acquisition',
+    acquisition.instrument_label,
+    acquisition.channel_label,
+    acquisition.technical_replicate_label,
+    acquisition.id,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export type CellDisplay = {
   outcome: Outcome | null;
   text: string;
@@ -92,9 +112,23 @@ export type CellDisplay = {
 };
 
 /**
- * Reads only what the server retained: a value exists solely for a `value` outcome, and the
- * reason text never guesses one the evaluator did not record.
+ * Reads only what the evaluator retained: a value exists solely for a `value` outcome, and the
+ * reason text never guesses one it did not record.
  */
+export function scalarDisplay(
+  scalar: RetainedScalarResult,
+  output: { symbol: string | null; dimensionless: boolean }
+): CellDisplay {
+  const detail = scalar.reason === null ? null : REASON_LABELS[scalar.reason];
+  if (scalar.outcome !== 'value')
+    return { outcome: scalar.outcome, text: OUTCOME_LABELS[scalar.outcome], detail };
+  return {
+    outcome: 'value',
+    text: formatMeasurement(scalar.value, output.symbol),
+    detail: output.dimensionless ? 'dimensionless' : null,
+  };
+}
+
 export function cellDisplay(cell: PreparedCell): CellDisplay {
   if (cell.freshness === 'unavailable')
     return {
@@ -104,15 +138,10 @@ export function cellDisplay(cell: PreparedCell): CellDisplay {
     };
   if (cell.scalar === null)
     return { outcome: null, text: NO_VALUE, detail: 'no computation has been published' };
-  const detail = cell.scalar.reason === null ? null : REASON_LABELS[cell.scalar.reason];
-  if (cell.scalar.outcome !== 'value')
-    return { outcome: cell.scalar.outcome, text: OUTCOME_LABELS[cell.scalar.outcome], detail };
-  const unit = cell.evidence?.output_unit?.symbol ?? null;
-  return {
-    outcome: 'value',
-    text: formatMeasurement(cell.scalar.value, unit),
-    detail: cell.evidence?.output.dimensionless ? 'dimensionless' : null,
-  };
+  return scalarDisplay(cell.scalar, {
+    symbol: cell.evidence?.output_unit?.symbol ?? null,
+    dimensionless: Boolean(cell.evidence?.output.dimensionless),
+  });
 }
 
 export function freshnessDetail(cell: PreparedCell): string {

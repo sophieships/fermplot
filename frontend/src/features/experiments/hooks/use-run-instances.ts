@@ -9,6 +9,7 @@ import {
 import type { ResponseInputRun } from '@/lib/validation/response-input-discovery.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { isExperimentAccessError } from '../lib/experiment-utils';
+import { acquisitionLabel } from '../lib/results-display';
 
 export type BindingKind = 'acquisition' | 'event' | 'phase';
 function phaseBound(hours: number | null, timestamp: string | null, eventId: string | null) {
@@ -56,18 +57,7 @@ export function useResponseInputInstances(
         });
         return {
           ...page,
-          choices: page.acquisitions.map((row) => ({
-            id: row.id,
-            label: [
-              row.source_kind === 'assay' ? 'Assay acquisition' : 'Time-series acquisition',
-              row.instrument_label,
-              row.channel_label,
-              row.technical_replicate_label,
-              row.id,
-            ]
-              .filter(Boolean)
-              .join(' · '),
-          })),
+          choices: page.acquisitions.map((row) => ({ id: row.id, label: acquisitionLabel(row) })),
         };
       }
       if (kind === 'event') {
