@@ -23,6 +23,7 @@ from app.api.endpoints import (
     audit,
     auth,
     curation,
+    capabilities,
     data,
     docs,
     experiments,
@@ -41,6 +42,7 @@ from app.api.endpoints import (
     upload,
     users,
 )
+from app.core.capabilities import configured_capabilities
 from app.core.auth import workspace_enforcement_enabled
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
 from app.core.origins import allowed_origins
@@ -71,6 +73,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             as a background task after a 202, where a typo would lose the notification
             silently.
     """
+    configured_capabilities()
     email_backend()
     warm_password_hasher()
     yield
@@ -235,6 +238,7 @@ app.add_middleware(CORSMiddleware, **cors_config)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
+app.include_router(capabilities.router, prefix="/api", tags=["capabilities"])
 app.include_router(audit.router, prefix="/api", tags=["audit"])
 app.include_router(curation.router, prefix="/api", tags=["curation"])
 app.include_router(data.router, prefix="/api", tags=["data"])

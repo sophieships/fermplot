@@ -388,6 +388,7 @@ def _command_response(
     try:
         outcome = execute_command(
             db,
+            capability="planning",
             actor=actor,
             audit=AuditContext.from_request(request, actor),
             minimum_role=minimum_role,

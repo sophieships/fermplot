@@ -1,0 +1,91 @@
+"""Default-off feature admission and effective live workspace discovery."""
+
+from typing import get_args
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.authorization import get_authorization_context
+from app.core.capabilities import configured_capabilities, session_capabilities
+from app.main import app
+from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.capabilities import CapabilityName
+
+
+@pytest.fixture
+def configured(monkeypatch):
+    for name in get_args(CapabilityName):
+        monkeypatch.delenv(f"FEATURE_{name.upper()}_ENABLED", raising=False)
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    return monkeypatch
+
+
+def _principal(role="scientist"):
+    return Principal(
+        id=uuid4(), display_name="Capability test", principal_type="user", roles=["admin"],
+        active_workspace=WorkspaceAccess(id=uuid4(), slug="test", name="Test", role=role),
+    )
+
+
+def test_default_flags_keep_new_work_disabled_and_history_readable(configured):
+    result = session_capabilities(_principal())
+    assert not any(state.enabled for state in result.capabilities.values())
+    assert result.capabilities["planning"].operations == ["experiments.read"]
+    assert result.limits["planning.home_runs"] == 500
+
+
+@pytest.mark.parametrize("role,can_write,can_archive", [
+    ("viewer", False, False), ("technician", False, False),
+    ("scientist", True, False), ("admin", True, True),
+])
+def test_operations_follow_workspace_role_not_platform_role(configured, role, can_write, can_archive):
+    configured.setenv("FEATURE_PLANNING_ENABLED", "true")
+    result = session_capabilities(_principal(role))
+    assert result.capabilities["planning"].enabled is True
+    operations = result.capabilities["planning"].operations
+    assert ("experiments.create" in operations) is can_write
+    assert ("experiments.archive" in operations) is can_archive
+    assert result.capabilities["responses"].operations == []
+
+
+def test_context_selection_withholds_operations_and_limits(configured):
+    configured.setenv("FEATURE_PLANNING_ENABLED", "true")
+    principal = _principal()
+    principal.context_required = True
+    result = session_capabilities(principal)
+    assert result.workspace_id is None and result.context_required
+    assert result.limits == {}
+    assert not any(state.enabled or state.operations for state in result.capabilities.values())
+
+
+@pytest.mark.parametrize("invalid", ["workspace", "unimplemented", "value"])
+def test_invalid_enablement_refuses_startup(configured, invalid):
+    if invalid == "workspace":
+        configured.setenv("FEATURE_PLANNING_ENABLED", "true")
+        configured.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
+    elif invalid == "unimplemented":
+        configured.setenv("FEATURE_REPORTS_ENABLED", "true")
+    else:
+        configured.setenv("FEATURE_PLANNING_ENABLED", "yes")
+    with pytest.raises(RuntimeError):
+        configured_capabilities()
+    with pytest.raises(RuntimeError):
+        with TestClient(app):
+            pass
+
+
+def test_discovery_is_current_and_not_cacheable(configured):
+    principal = _principal()
+    app.dependency_overrides[get_authorization_context] = lambda: principal
+    try:
+        client = TestClient(app)
+        before = client.get("/api/capabilities")
+        assert before.status_code == 200, before.text
+        assert before.headers["cache-control"] == "private, no-store"
+        configured.setenv("FEATURE_PLANNING_ENABLED", "true")
+        after = client.get("/api/capabilities")
+        assert after.json()["capabilities"]["planning"]["enabled"] is True
+        assert before.json()["schema_digest"] == after.json()["schema_digest"]
+    finally:
+        app.dependency_overrides.clear()

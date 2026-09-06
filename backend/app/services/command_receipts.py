@@ -20,9 +20,11 @@ from app.core.authorization import (
     assert_live_workspace_authority,
     workspace_not_found,
 )
+from app.core.capabilities import require_capability_enabled
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import CommandReceipt, CommandReceiptExperiment
 from app.schemas.auth import Principal
+from app.schemas.capabilities import CapabilityName
 from app.services.audit_context import AuditContext
 
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
@@ -195,6 +197,7 @@ def execute_command(
     actor: Principal,
     audit: AuditContext,
     minimum_role: str,
+    capability: CapabilityName,
     request: CommandRequest,
     handler: Callable[[CommandContext], CommandResult],
     check_visibility: Callable[[], None],
@@ -226,6 +229,7 @@ def execute_command(
             )
             assert_live_workspace_authority(db, actor, minimum_role)
             check_visibility()
+            require_capability_enabled(capability)
             existing = (
                 db.query(CommandReceipt)
                 .filter(

@@ -1,0 +1,102 @@
+"""Server capability gates and the current session's effective operation projection."""
+
+import hashlib
+import json
+import os
+from typing import get_args
+
+from fastapi import HTTPException
+
+from app.core.auth import workspace_enforcement_enabled
+from app.core.authorization import WORKSPACE_ROLE_LEVEL
+from app.schemas.auth import Principal
+from app.schemas.capabilities import CapabilityName, CapabilityState, SessionCapabilities
+
+IMPLEMENTED_CAPABILITIES = frozenset({"planning"})
+PLANNING_LIMITS = {
+    "home_runs": 500,
+    "planned_units": 500,
+    "factors": 20,
+    "reference_runs": 12,
+    "command_bytes": 4 * 1024 * 1024,
+    "read_page": 200,
+}
+PLANNING_OPERATIONS = {
+    "experiments.create": "scientist",
+    "experiments.update": "scientist",
+    "experiments.design.write": "scientist",
+    "experiments.bind": "scientist",
+    "experiments.unassign": "scientist",
+    "experiments.move": "scientist",
+    "experiments.reference.write": "scientist",
+    "experiments.start": "scientist",
+    "experiments.complete": "scientist",
+    "experiments.reopen": "scientist",
+    "experiments.archive": "admin",
+    "experiments.restore": "admin",
+    "experiments.classify_legacy": "admin",
+}
+
+
+def configured_capabilities() -> dict[CapabilityName, bool]:
+    """Read closed feature flags and reject unsupported or unscoped enablement."""
+    configured = {}
+    for name in get_args(CapabilityName):
+        variable = f"FEATURE_{name.upper()}_ENABLED"
+        raw = os.getenv(variable, "false").lower()
+        if raw not in {"true", "false"}:
+            raise RuntimeError(f"{variable} must be true or false")
+        configured[name] = raw == "true"
+    enabled = {name for name, value in configured.items() if value}
+    if enabled and not workspace_enforcement_enabled():
+        raise RuntimeError("Workbench capabilities require workspace enforcement")
+    unsupported = enabled - IMPLEMENTED_CAPABILITIES
+    if unsupported:
+        names = ", ".join(sorted(unsupported))
+        raise RuntimeError(f"Capabilities are unavailable in this build: {names}")
+    return configured
+
+
+def require_capability_enabled(name: CapabilityName) -> None:
+    """Refuse new commands when their server-authoritative capability is disabled."""
+    if not configured_capabilities()[name]:
+        raise HTTPException(404, detail={"code": "capability_unavailable", "capability": name})
+
+
+def session_capabilities(principal: Principal) -> SessionCapabilities:
+    """Project effective operations from current server flags and workspace membership."""
+    configured = configured_capabilities()
+    workspace = principal.active_workspace
+    ready = bool(
+        workspace_enforcement_enabled()
+        and principal.registered
+        and workspace
+        and not principal.context_required
+    )
+    level = WORKSPACE_ROLE_LEVEL.get(workspace.role, -1) if ready else -1
+    states = {}
+    for name, enabled in configured.items():
+        operations = []
+        if name == "planning" and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+            operations.append("experiments.read")
+            if enabled:
+                operations.extend(
+                    operation for operation, floor in PLANNING_OPERATIONS.items()
+                    if level >= WORKSPACE_ROLE_LEVEL[floor]
+                )
+        states[name] = CapabilityState(enabled=enabled and ready, operations=sorted(operations))
+    contract = {
+        "schema": SessionCapabilities.model_json_schema(),
+        "operations": PLANNING_OPERATIONS,
+        "limits": PLANNING_LIMITS,
+    }
+    digest = hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()
+    return SessionCapabilities(
+        schema_digest=digest,
+        workspace_id=workspace.id if ready else None,
+        context_required=principal.context_required,
+        capabilities=states,
+        limits=(
+            {f"planning.{key}": value for key, value in PLANNING_LIMITS.items()} if ready else {}
+        ),
+    )

@@ -43,6 +43,7 @@ def planning(guarded_database, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "150")
     monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "1000")
     engine = create_engine(guarded_database.database_url)
@@ -368,6 +369,7 @@ def test_command_budget_spans_statements_and_rolls_back_all_publication(planning
         with pytest.raises(CommandBusyError):
             execute_command(
                 db,
+                capability="planning",
                 actor=actor,
                 audit=AuditContext.test(actor),
                 minimum_role="scientist",
@@ -572,6 +574,7 @@ def test_live_authority_locks_prevent_revocation_during_publication(planning, re
 
         outcome = execute_command(
             db,
+            capability="planning",
             actor=actor,
             audit=AuditContext.test(actor),
             minimum_role="scientist",
@@ -614,6 +617,7 @@ def test_access_expiring_during_command_cannot_publish(planning):
         with pytest.raises(HTTPException) as caught:
             execute_command(
                 db,
+                capability="planning",
                 actor=actor,
                 audit=AuditContext.test(actor),
                 minimum_role="scientist",
@@ -1595,3 +1599,18 @@ def test_move_reference_removal_requires_acknowledgment_and_retains_evidence(pla
         assert db.get(Run, run).data_revision == 7
     detail = client.get(f"/api/experiments/{destination}").json()
     assert detail["status"] == "active" and detail["started_at"] is not None
+
+
+def test_disabled_planning_refuses_new_commands_and_receipt_replay_but_keeps_reads(planning, monkeypatch):
+    client, engine, _ = planning
+    created = _create(client)
+    assert created.status_code == 201, created.text
+    counts = _counts(engine)
+    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "false")
+    for response in [_create(client), _create(client, key="disabled-new-command")]:
+        assert response.status_code == 404, response.text
+        assert response.json()["detail"]["code"] == "capability_unavailable"
+    assert _counts(engine) == counts
+    identifier = created.json()["result"]["id"]
+    assert client.get(f"/api/experiments/{identifier}").status_code == 200
+    assert client.get(f"/api/experiments/{identifier}/activity").status_code == 200

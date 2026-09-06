@@ -1,4 +1,5 @@
 {
+  "GET /api/capabilities": "authenticated",
   "GET /": "public",
   "GET /health": "public",
   "GET /api/auth/me": "authenticated",

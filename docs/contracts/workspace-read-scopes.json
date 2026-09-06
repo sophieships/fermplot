@@ -1,4 +1,5 @@
 {
+  "GET /api/capabilities": {"scope": "identity", "owner": "principal memberships and server feature state", "access_path": "principal_context", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_principal"}},
   "GET /": {"scope": "public", "owner": "none", "access_path": "public", "permission": "public", "hidden_behavior": {"semantics": "public"}},
   "GET /health": {"scope": "public", "owner": "none", "access_path": "public", "permission": "public", "hidden_behavior": {"semantics": "public"}},
   "GET /api/auth/me": {"scope": "identity", "owner": "principal memberships", "access_path": "principal_context", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_principal"}},

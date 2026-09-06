@@ -38,6 +38,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
 
 ## `ops/`
 
+- `workbench-capabilities.md` — default-off feature gates and live session discovery.
+
 - `pilot-catalogue.md` — explicit catalogue snapshots and validation of reviewed pilot units.
 - `scientific-readiness.md` — historical inventory, reviewed containment/admission and queued repair.
 

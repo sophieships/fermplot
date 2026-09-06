@@ -50,7 +50,8 @@ def post_moves(
     values = body.model_dump(mode="json")
     try:
         outcome = execute_command(
-            db, actor=actor, audit=AuditContext.from_request(request, actor),
+            db,
+            capability="planning", actor=actor, audit=AuditContext.from_request(request, actor),
             minimum_role="scientist",
             request=CommandRequest(
                 operation="experiment.runs.move", idempotency_key=key, path={}, body=values,
