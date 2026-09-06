@@ -980,3 +980,68 @@ def test_retained_point_bound_follows_each_series_own_density(queries, monkeypat
     assert refused.json()["detail"]["refusals"] == [
         {"limit": "series_retained_points", "requested": 14, "allowed": 13}
     ]
+
+
+def test_series_order_compares_metric_versions_as_numbers(queries):
+    origin = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    with Session(queries.engine) as db:
+        [metric] = _seed_metrics(db, 1)
+        run = Run(
+            id=uuid4(),
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            name="Two-digit version run",
+            status="completed",
+            origin_ts_utc=origin,
+            origin_kind="declared",
+            data_revision=0,
+        )
+        db.add(run)
+        db.flush()
+        for version in (2, 10):
+            db.add(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=version,
+                    unit_id=metric.default_unit_id,
+                    time_hours=float(version),
+                    ts_utc=origin + timedelta(hours=version),
+                    value_numeric=float(version),
+                    quality="good",
+                )
+            )
+        db.flush()
+        establish_scientific_read_fixture(db, run_ids=[run.id])
+        run_id, metric_id = str(run.id), str(metric.id)
+        db.commit()
+
+    detail = queries.client.get(
+        f"/api/runs/{run_id}/data", params={"series_representation": "acquisition-v1"}
+    )
+    assert detail.status_code == 200, detail.text
+    assert [
+        variable["descriptor"]["metric_version"] for variable in detail.json()["variables"]
+    ] == [2, 10]
+
+    typed = queries.client.post(
+        "/api/scientific-queries",
+        json={
+            "kind": "series",
+            "series_representation": "acquisition-v1",
+            "run_ids": [run_id],
+            "metric_ids": [metric_id],
+        },
+    )
+    assert typed.status_code == 200, typed.text
+    assert [item["descriptor"]["metric_version"] for item in typed.json()["series"]] == [2, 10]
+
+    comparison = queries.client.post(
+        "/api/runs/compare",
+        json={"series_representation": "acquisition-v1", "run_ids": [run_id]},
+    )
+    assert comparison.status_code == 200, comparison.text
+    assert [
+        item["descriptor"]["metric_version"] for item in comparison.json()["series"]
+    ] == [2, 10]

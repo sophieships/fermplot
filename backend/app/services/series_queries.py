@@ -213,6 +213,11 @@ def _diagnostic(code: AnalysisWarningCode, message: str, **detail: JsonValue) ->
     return SeriesDiagnostic(**analysis_warning_snapshot(code=code, message=message, detail=detail))
 
 
+def _series_sort_key(key: tuple) -> tuple:
+    """Order native series by their own identity types, so version 2 precedes version 10."""
+    return tuple((value is None, value) for value in key[1:])
+
+
 def _aligned_time_hours(row: RetainedMeasurementRow, anchor_ts: datetime | None) -> float:
     """Return one point's hours from the anchor, or its persisted run-relative hours."""
     if anchor_ts is None:
@@ -672,7 +677,7 @@ def prepare_series(
         key=lambda item: (
             run_index[item[0][0]],
             item[1][0].variable_name,
-            tuple(str(value or "") for value in item[0][1:]),
+            _series_sort_key(item[0]),
         ),
     ):
         first_row = variable_rows[0]
@@ -773,7 +778,7 @@ def prepare_series(
             ),
         )
         for key, identity in sorted(
-            discovered.items(), key=lambda item: tuple(str(value or "") for value in item[0])
+            discovered.items(), key=lambda item: (item[0][0], _series_sort_key(item[0]))
         )
         if key not in returned_keys
     ]
