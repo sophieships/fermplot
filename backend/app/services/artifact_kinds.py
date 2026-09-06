@@ -239,7 +239,12 @@ def _prepare_timeseries(
 
 
 def _prepared_edges(study: PreparedStudy, *, response_ids: set[UUID] | None) -> list[dict]:
-    """Pin the study context and every immutable scalar execution the page displays."""
+    """Pin the study context, every resolved run and every immutable scalar execution.
+
+    A run is pinned whether or not it carried a retained scalar, because a cohort row
+    whose cells were all missing is still part of what the evidence displays: without its
+    own edge nothing would ever report that run's data moving on.
+    """
     edges: list[dict] = [
         {
             "edge_kind": ArtifactEdgeKind.EXPERIMENT.value,
@@ -248,6 +253,15 @@ def _prepared_edges(study: PreparedStudy, *, response_ids: set[UUID] | None) -> 
             "catalogue_epoch": int(study.catalogue_epoch),
         }
     ]
+    edges.extend(
+        {
+            "edge_kind": ArtifactEdgeKind.RUN.value,
+            "run_id": row.id,
+            "data_revision": int(row.data_revision),
+            "catalogue_epoch": int(study.catalogue_epoch),
+        }
+        for row in study.rows
+    )
     for row in study.rows:
         for cell in row.cells:
             if response_ids is not None and cell.response_id not in response_ids:

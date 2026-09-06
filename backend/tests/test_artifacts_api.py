@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, select, text
+from sqlalchemy import create_engine, delete, event, select, text
 from sqlalchemy.orm import Session
 
 from app.core import capabilities
@@ -18,6 +18,7 @@ from app.models.domain import (
     ArtifactDependency,
     ArtifactMaterialization,
     ArtifactVersion,
+    ExperimentResponseResult,
     MeasurementType,
     Run,
     Unit,
@@ -643,3 +644,34 @@ def test_evidence_past_the_payload_ceiling_is_refused_before_it_is_stored(study)
         assert _counts(study.engine) == before
 
     assert _create(study, _timeseries_spec(study)).status_code == 201
+
+
+def test_a_run_whose_cell_was_missing_is_still_pinned_for_freshness(study):
+    without_result = study.run_ids[1]
+    with Session(study.engine) as db:
+        db.execute(
+            delete(ExperimentResponseResult).where(
+                ExperimentResponseResult.run_id == without_result
+            )
+        )
+        db.commit()
+
+    table_id = _created_artifact(study, _table_spec(study))
+    detail = _detail(study, table_id)
+    edges = detail["head_materialization"]["input_manifest"]["dependencies"]
+    assert {UUID(edge["run_id"]) for edge in edges if edge["edge_kind"] == "run"} == set(
+        study.run_ids
+    )
+    assert {
+        UUID(edge["run_id"]) for edge in edges if edge["edge_kind"] == "response_result"
+    } == {study.run_ids[0]}
+    assert detail["artifact"]["freshness"]["data_state"] == "fresh"
+
+    with Session(study.engine) as db:
+        bump_run_data_revisions(
+            db, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[without_result]
+        )
+        db.commit()
+    freshness = _detail(study, table_id)["artifact"]["freshness"]
+    assert freshness["data_state"] == "stale"
+    assert freshness["reasons"] == ["run_changed"]
