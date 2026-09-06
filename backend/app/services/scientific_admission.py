@@ -43,14 +43,28 @@ def _now(now: datetime | None) -> datetime:
     return now or datetime.now(timezone.utc)
 
 
+def preview_occupies_slot():
+    """Match a preview holding an execution slot because a real process may still exist.
+
+    Occupancy needs something physical to prove: a claimed preview that recorded a child
+    process or a scientific backend. A request no consumer ever claimed started nothing,
+    so it must not pin its admission — otherwise two undispatched previews would lock a
+    principal out of every preparation, durable recompute included, for good.
+    """
+    return and_(
+        ScientificPreviewAttempt.released_at.is_(None),
+        ScientificPreviewAttempt.claimed_at.is_not(None),
+        or_(
+            ScientificPreviewAttempt.child_pid.is_not(None),
+            ScientificPreviewAttempt.backend_pid.is_not(None),
+        ),
+    )
+
+
 def _held_preview(admission_id):
-    """Match an admission whose preview still occupies a slot without release proof."""
     return (
         select(ScientificPreviewAttempt.id)
-        .where(
-            ScientificPreviewAttempt.admission_id == admission_id,
-            ScientificPreviewAttempt.released_at.is_(None),
-        )
+        .where(ScientificPreviewAttempt.admission_id == admission_id, preview_occupies_slot())
         .exists()
     )
 
@@ -193,15 +207,16 @@ def finish_preparation(db: Session, token: UUID, *, now: datetime | None = None)
 
 
 def expire_preparations(db: Session, *, now: datetime | None = None) -> int:
-    """Delete long-expired admissions whose physical occupancy has been proven released.
+    """Delete long-expired admissions that no live preview process still occupies.
 
-    An admission whose preview has not proven child exit and backend absence keeps its
-    row, so cleanup can never erase an unconfirmed process identity or free its slot.
+    A preview that recorded a child or a backend keeps its row until that identity is
+    proven released, so cleanup can never erase an unconfirmed process. A preview no
+    consumer claimed started nothing and is deleted with its admission.
     """
     stale = ScientificPreparationAdmission.expires_at < _now(now) - _MINUTE
     db.execute(
         delete(ScientificPreviewAttempt).where(
-            ScientificPreviewAttempt.released_at.is_not(None),
+            ~preview_occupies_slot(),
             ScientificPreviewAttempt.admission_id.in_(
                 select(ScientificPreparationAdmission.id).where(stale)
             ),
