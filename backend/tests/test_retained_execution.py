@@ -5,6 +5,7 @@ import json
 import math
 import shutil
 from datetime import datetime, timedelta, timezone
+from time import monotonic
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -18,6 +19,7 @@ from app.core import capabilities
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
+    AnalysisResult,
     AnalysisRun,
     AssayResult,
     MeasurementNormalized,
@@ -30,6 +32,10 @@ from app.models.domain import (
     MeasurementType,
     RetainedStorageCapacity,
     Run,
+    ScientificBlob,
+    ScientificInputManifest,
+    ScientificManifestChunk,
+    ScientificManifestSource,
     ScientificStorageBudget,
     ScientificStorageReservation,
     Unit,
@@ -1050,3 +1056,197 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
             assert changed.json()["matrix"]["rows"][0]["cells"][0]["analysis_run_id"] == str(republished.execution_id)
     finally:
         app.dependency_overrides.clear()
+
+
+class SyntheticPreparationGuard:
+    def __init__(self):
+        self.connection = None
+        self.closed = False
+        self.checks = 0
+
+    def register_backend(self, connection):
+        self.connection = connection
+        assert connection.execute(text("SHOW transaction_read_only")).scalar_one() == "on"
+        assert (
+            connection.execute(text("SHOW transaction_isolation")).scalar_one() == "repeatable read"
+        )
+
+    def clear_backend(self):
+        assert self.connection is None or self.connection.closed
+        self.closed = True
+
+    def check_active(self):
+        self.checks += 1
+
+
+def preview(fixture, spec=None):
+    guard = SyntheticPreparationGuard()
+    context, sources = execution.prepare_scalar_preview(
+        fixture.engine,
+        fixture.actor,
+        fixture.run_id,
+        spec or fixture.spec,
+        guard,
+        catalogue_plan=fixture.plan,
+        storage_root=fixture.root,
+        deadline_monotonic=monotonic() + 60,
+    )
+    return context, sources, guard
+
+
+def retained(fixture, spec=None):
+    prepared, _guard = prepare(
+        SimpleNamespace(**{**vars(fixture), "spec": spec or fixture.spec})
+    )
+    return prepared
+
+
+def _domain_counts(engine):
+    models = (
+        AnalysisRun,
+        AnalysisResult,
+        ScientificInputManifest,
+        ScientificManifestChunk,
+        ScientificManifestSource,
+        ScientificBlob,
+        ScientificStorageReservation,
+        AuditLog,
+    )
+    with Session(engine) as db:
+        return {model.__name__: db.query(model).count() for model in models}
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("method", ["min:v1", "max:v1", "sample_mean:v1", "last:v1"])
+def test_a_preview_and_a_retained_scalar_agree_on_every_parameterless_method(
+    scalar_fixture, method
+):
+    fixture = scalar_fixture
+    spec = fixture.spec.model_copy(
+        update={"calculation": fixture.spec.calculation.model_copy(update={"method": method})}
+    )
+    context, sources, guard = preview(fixture, spec)
+    prepared = retained(fixture, spec)
+    assert guard.closed and guard.checks >= 4
+    assert context.result == prepared.context.result
+    assert context.selected_count == prepared.context.selected_count == 4
+    assert context.resolver_exclusions == prepared.context.resolver_exclusions
+    assert dict(context) == {
+        key: value for key, value in dict(prepared.context).items() if key != "reservation_id"
+    }
+    assert [(item.data_source_id, item.role, item.sha256) for item in sources] == [
+        (item.data_source_id, item.role, item.sha256) for item in prepared.sources
+    ]
+
+
+@pytest.mark.integration
+def test_a_preview_and_a_retained_scalar_agree_on_the_event_value_method(scalar_fixture):
+    fixture = scalar_fixture
+    with Session(fixture.engine) as db:
+        run = db.get(Run, fixture.run_id)
+        db.add(
+            RunEvent(
+                id=uuid4(),
+                run_id=run.id,
+                event_type="induction",
+                event_ts_utc=run.origin_ts_utc + timedelta(hours=1),
+                time_source="manual",
+            )
+        )
+        db.commit()
+    spec = ScientificSpecV1.model_validate(
+        {
+            "input": {
+                "metric_id": str(fixture.spec.input.metric_id),
+                "source_kind": "measurements",
+            },
+            "selection": {
+                "window": {
+                    "kind": "event",
+                    "event": {"policy": "unique_event_type:v1", "event_type": "induction"},
+                }
+            },
+            "calculation": {
+                "method": "event_value:v1",
+                "parameters": {"selection": "nearest", "tolerance_hours": 2.0},
+            },
+            "output": {"unit_id": str(fixture.spec.output.unit_id)},
+        }
+    )
+    context, _sources, _guard = preview(fixture, spec)
+    prepared = retained(fixture, spec)
+    assert context.result == prepared.context.result
+    assert context.result.method == "event_value:v1"
+    assert context.window == prepared.context.window
+
+
+@pytest.mark.integration
+def test_a_preview_keeps_the_true_outcome_of_an_incompatible_output_unit(scalar_fixture):
+    fixture = scalar_fixture
+    with Session(fixture.engine) as db:
+        foreign = db.scalar(select(Unit.id).where(Unit.symbol == "h"))
+    spec = fixture.spec.model_copy(
+        update={"output": fixture.spec.output.model_copy(update={"unit_id": foreign})}
+    )
+    context, _sources, _guard = preview(fixture, spec)
+    prepared = retained(fixture, spec)
+    assert context.output_unit_reason is not None
+    assert context.result == prepared.context.result
+    assert context.result.outcome != "value"
+
+
+@pytest.mark.integration
+def test_a_preview_keeps_the_true_outcome_of_an_ambiguous_acquisition(scalar_fixture):
+    fixture = scalar_fixture
+    with Session(fixture.engine) as db:
+        establish_scientific_read_fixture(db, run_ids=[fixture.run_id], new_acquisition=True)
+        db.commit()
+    context, _sources, _guard = preview(fixture)
+    prepared = retained(fixture)
+    assert context.acquisition_reason == prepared.context.acquisition_reason
+    assert context.eligible_acquisition_count == prepared.context.eligible_acquisition_count
+    assert context.result == prepared.context.result
+
+
+@pytest.mark.integration
+def test_a_preview_keeps_the_true_outcome_of_a_missing_acquisition_binding(scalar_fixture):
+    fixture = scalar_fixture
+    spec = ScientificSpecV1.model_validate(
+        {
+            **fixture.spec.model_dump(mode="json"),
+            "input": {
+                **fixture.spec.input.model_dump(mode="json"),
+                "acquisition_selection": {
+                    "policy": "explicit_per_run:v1",
+                    "bindings": [{"run_id": str(uuid4()), "acquisition_id": str(uuid4())}],
+                },
+            },
+        }
+    )
+    context, _sources, _guard = preview(fixture, spec)
+    prepared = retained(fixture, spec)
+    assert context.acquisition is None
+    assert context.acquisition_reason == prepared.context.acquisition_reason
+    assert context.result == prepared.context.result
+
+
+@pytest.mark.integration
+def test_a_preview_writes_no_evidence_reservation_execution_or_audit_row(scalar_fixture):
+    fixture = scalar_fixture
+    before = _domain_counts(fixture.engine)
+    files = sorted(path.name for path in fixture.root.rglob("*") if path.is_file())
+    context, sources, _guard = preview(fixture)
+    assert context.result.outcome == "value" and sources
+    assert _domain_counts(fixture.engine) == before
+    assert sorted(path.name for path in fixture.root.rglob("*") if path.is_file()) == files
+
+
+@pytest.mark.integration
+def test_a_preview_refuses_an_input_above_its_capped_eligible_row_limit(
+    scalar_fixture, monkeypatch
+):
+    fixture = scalar_fixture
+    monkeypatch.setattr(execution, "PREVIEW_ROW_LIMIT", 2)
+    with pytest.raises(RetainedStorageError, match="retained_observation_limit"):
+        preview(fixture)
+    assert _domain_counts(fixture.engine)["AnalysisRun"] == 0
