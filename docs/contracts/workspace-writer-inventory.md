@@ -392,3 +392,14 @@ snapshot session for current selections; completion exports select only from the
 retained context. Both JSON and formula-safe CSV disclose complete cohort counts and
 exact selection/page metadata. Native unit definitions and planned/recorded value
 versions stay tied to the exported context.
+
+## Retained scientific inputs amendment (2026-09-05)
+
+The private retained-input service adds workspace-owned storage allowances,
+reservations, blob ledger rows, input manifests, ordered chunk references and original
+source pins. Every new owner column is non-null and included in startup readiness.
+Composite foreign keys enforce the manifest/run/acquisition/source/upload/blob owner
+chain. The volume capacity control remains global because all workspace writers share
+one physical retained volume. New scalar execution history remains in AnalysisRun and
+AnalysisResult; its manifest fixes the run/workspace identity and is immutable. Private
+storage keys do not grant read authority.

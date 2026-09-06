@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import hashlib
 import os
@@ -13,7 +14,7 @@ from pathlib import Path
 from time import monotonic, sleep
 from uuid import UUID, uuid4
 
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Connection, Engine, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.capabilities import configured_capabilities
@@ -34,6 +35,15 @@ class RetainedStorageError(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+def _open_descriptor(path: Path, flags: int, mode: int = 0o600) -> int:
+    try:
+        return os.open(path, flags, mode)
+    except OSError as exc:
+        if exc.errno in {errno.EMFILE, errno.ENFILE}:
+            raise RetainedStorageError("retained_descriptor_capacity") from exc
+        raise
 
 
 @contextmanager
@@ -66,7 +76,7 @@ def _safe_path(path: Path, root: Path) -> Path:
 
 @contextmanager
 def _file_lock(path: Path, *, exclusive: bool, deadline: float) -> Iterator[None]:
-    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    descriptor = _open_descriptor(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         operation = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
         while True:
@@ -203,43 +213,51 @@ def finish_retained_upload(
     bind: Engine | Connection,
     reservation_id: UUID | None,
     *,
-    retained_path: Path,
+    retained_paths: tuple[Path, ...],
     storage_root: Path,
 ) -> None:
-    """Release volume reserve after the caller commits a durable retained upload.
+    """Release reserve after every retained artifact and its database references commit.
 
-    Failure here must never trigger deletion of the caller's committed source. Its
-    persistent reservation remains a conservative charge until reconciliation.
+    All artifacts share one admission, durability check and common exclusion. Failure
+    here must never delete committed sources; the reservation keeps their charge.
     """
     if reservation_id is None:
         return
-    with retained_file_exclusion(storage_root, (retained_path,)):
-        retained_path = _safe_path(retained_path, storage_root)
-        descriptor = os.open(retained_path, os.O_RDONLY | os.O_NOFOLLOW)
-        try:
-            evidence = os.fstat(descriptor)
-            if not stat.S_ISREG(evidence.st_mode):
-                raise RetainedStorageError("retained_path_invalid")
-            os.fsync(descriptor)
-            directory = os.open(retained_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    if not 0 < len(retained_paths) <= 1024 or len(set(retained_paths)) != len(retained_paths):
+        raise ValueError("upload finish requires 1..1024 distinct retained paths")
+    with retained_file_exclusion(storage_root, retained_paths):
+        evidence = []
+        directories = set()
+        for path in retained_paths:
+            checked = _safe_path(path, storage_root)
+            descriptor = _open_descriptor(checked, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                value = os.fstat(descriptor)
+                if not stat.S_ISREG(value.st_mode):
+                    raise RetainedStorageError("retained_path_invalid")
+                os.fsync(descriptor)
+                evidence.append(value)
+                directories.add(checked.parent)
+            finally:
+                os.close(descriptor)
+        for path in sorted(directories):
+            directory = _open_descriptor(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
                 os.fsync(directory)
             finally:
                 os.close(directory)
-            with storage_transaction(bind) as db:
-                capacity, reservation = _upload_reservation(db, reservation_id)
-                if (
-                    evidence.st_dev != capacity.volume_device
-                    or evidence.st_size > reservation.byte_ceiling
-                ):
-                    raise RetainedStorageError("retained_reservation_exceeded")
-                if reservation.state == "published":
-                    return
-                if reservation.state != "active":
-                    raise RetainedStorageError("retained_reservation_mismatch")
-                _release_upload(capacity, reservation, "published")
-        finally:
-            os.close(descriptor)
+        with storage_transaction(bind) as db:
+            capacity, reservation = _upload_reservation(db, reservation_id)
+            if (
+                any(value.st_dev != capacity.volume_device for value in evidence)
+                or sum(value.st_size for value in evidence) > reservation.byte_ceiling
+            ):
+                raise RetainedStorageError("retained_reservation_exceeded")
+            if reservation.state == "published":
+                return
+            if reservation.state != "active":
+                raise RetainedStorageError("retained_reservation_mismatch")
+            _release_upload(capacity, reservation, "published")
 
 
 def abandon_retained_upload(
@@ -277,10 +295,55 @@ def abandon_retained_upload(
                 relative_paths
                 and db.scalar(
                     select(UploadedFile.id)
-                    .where(UploadedFile.file_path.in_(relative_paths))
+                    .where(
+                        or_(
+                            UploadedFile.file_path.in_(relative_paths),
+                            UploadedFile.upload_metadata["synthetic_truth_path"].astext.in_(
+                                relative_paths
+                            ),
+                        )
+                    )
                     .limit(1)
                 )
                 is not None
             ):
                 raise RetainedStorageError("retained_cleanup_referenced")
             _release_upload(capacity, reservation, "abandoned")
+
+
+def assert_retained_paths_unpinned(
+    db: Session, *, storage_root: Path, paths: tuple[Path, ...]
+) -> None:
+    """Refuse removal or replacement of retained evidence under caller-owned exclusion."""
+    from app.models.domain import ScientificBlob, ScientificManifestSource
+
+    if not paths or len(paths) > 1024:
+        raise ValueError("pin checking needs 1..1024 bounded paths")
+    keys = [
+        str(_safe_path(path, storage_root).relative_to(storage_root.absolute())) for path in paths
+    ]
+    for model in (ScientificManifestSource, ScientificBlob):
+        conditions = [
+            (model.storage_key == key) | model.storage_key.startswith(key + "/", autoescape=True)
+            for key in keys
+        ]
+        if db.scalar(select(model.storage_key).where(or_(*conditions)).limit(1)) is not None:
+            raise RetainedStorageError("retained_evidence_pinned")
+
+
+def assert_no_retained_evidence(db: Session, *, workspace_id: UUID | None = None) -> None:
+    """Refuse destructive resets while retained graphs or uncertain scalar bytes exist.
+
+    The caller holds source/volume exclusion before this query and through any database
+    drop or directory cleanup. Inspection must precede destructive database operations.
+    """
+    from app.models.domain import ScientificBlob, ScientificInputManifest
+
+    for model in (ScientificInputManifest, ScientificBlob, ScientificStorageReservation):
+        statement = select(model.id)
+        if workspace_id is not None:
+            statement = statement.where(model.workspace_id == workspace_id)
+        if model is ScientificStorageReservation:
+            statement = statement.where(model.purpose == "scalar", model.remaining_bytes > 0)
+        if db.scalar(statement.limit(1)) is not None:
+            raise RetainedStorageError("retained_evidence_pinned")

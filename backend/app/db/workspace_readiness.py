@@ -44,6 +44,12 @@ DIRECT_OWNER_TABLES = frozenset(
         "measurements",
         "runs",
         "uploaded_files",
+        "scientific_storage_budgets",
+        "scientific_storage_reservations",
+        "scientific_blobs",
+        "scientific_input_manifests",
+        "scientific_manifest_chunks",
+        "scientific_manifest_sources",
     }
 )
 REQUIRED_TRIGGER_BINDINGS = frozenset(

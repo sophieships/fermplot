@@ -79,3 +79,33 @@ job, catalogue, audit. Cleanup and publication must never acquire these in oppos
 orders. Upload finish and abandonment acquire their own file exclusion and must be
 called after a caller's source-write exclusion has ended. Finish requires the explicit
 storage root and validates the full path ancestry before durability/accounting work.
+
+## Multi-file admission and original evidence amendment (2026-09-05)
+
+One upload or corpus entry may retain several artifacts under one reservation.
+`finish_retained_upload` accepts the nonempty bounded `retained_paths` tuple, checks and
+fsyncs every regular file and containing directory under one exclusion, and compares the
+aggregate size with admission. A missing artifact or bookkeeping failure retains the
+charge. Abandonment checks both original-upload and synthetic-truth database references
+in the two canonical persisted path representations accepted by the shared resolver.
+
+Source pins distinguish `original_upload` from `synthetic_truth`; the latter is the
+retained JSON actually consumed by synthetic assay ingestion. Each source has at most
+one pin per role and a truth pin requires its original-upload pin. Both count toward the
+1,024-file bound. Pins freeze the original database path representation and portable
+root-relative key together. The original role protects the source checksum and uploaded
+path; the truth role protects the consumed truth path and manifest checksum in upload
+metadata. Unrelated upload metadata remains editable. Source/unit eligibility is
+unchanged by the existence of a truth file.
+
+Publication prelocks source rows in UUID order, followed by their uploaded-file rows,
+before the Run row. This preserves the existing source-before-run curation/reprocess
+order. Source-pin triggers only reacquire these already-held locks after the job and
+catalogue fences. The manifest's server-assigned, immutable transaction identifier
+allows atomic graph construction inside savepoints while refusing later-transaction
+attachments. SQL guards also refuse TRUNCATE of retained evidence and history.
+
+The logical file limit does not imply a host can open that many descriptors. Descriptor
+exhaustion produces an explicit resource refusal and releases acquired locks; it never
+raises host limits. Capacity evidence records the observed descriptor limits as well
+as storage/memory/row/byte/time measurements.
