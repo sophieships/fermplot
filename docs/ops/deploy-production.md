@@ -556,7 +556,8 @@ and `ALTER SYSTEM` refuses to run inside one.
 
 For the scientific-data release from the frozen baseline, use the explicit
 [2026-09-05 rehearsal and maintenance procedure](scientific-data-rollout-20260905.md)
-before the ordinary restart flow below.
+before the ordinary restart flow below. The R2 scientific workbench release that follows
+it has its own [deployment and rehearsal plan](scientific-workbench-rollout.md).
 
 Migration history is append-only from the frozen baseline `pre_user_20260827_01`
 (`docs/pre-v0-1-migration-policy.md`). A merge that carries a new Alembic revision

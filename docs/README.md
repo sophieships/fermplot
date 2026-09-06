@@ -57,6 +57,9 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
   and the reproducible audit-contention experiment.
 - `scientific-data-rollout-20260905.md` — full-chain rehearsal, reviewed canonical-unit
   plan, historical assay repair, maintenance and recovery.
+- `scientific-workbench-rollout.md` — the R2 workbench release: pinned versions, the
+  `response-runtime` topology change, the drained-window operator sequence, capacity
+  bounds and what remains open before certification.
 
 ## `performance/`
 
