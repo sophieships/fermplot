@@ -18,6 +18,7 @@ from app.core.authorization import (
     active_workspace,
     assert_command_credential_current,
     assert_live_workspace_authority,
+    workspace_not_found,
 )
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import CommandReceipt, CommandReceiptExperiment
@@ -172,7 +173,7 @@ def receipt_experiment_references(
     """Freeze multi-parent result references before the transaction is released."""
     if receipt.result_kind != "experiment_move":
         return ()
-    return tuple(
+    references = tuple(
         ExperimentResultReference(row.experiment_id, row.record_revision, row.context_revision)
         for row in db.query(CommandReceiptExperiment)
         .filter(
@@ -183,6 +184,9 @@ def receipt_experiment_references(
         .limit(1000)
         .all()
     )
+    if {row.experiment_id for row in references} != set(receipt.result_experiment_ids):
+        raise workspace_not_found("Experiment not found")
+    return references
 
 
 def execute_command(

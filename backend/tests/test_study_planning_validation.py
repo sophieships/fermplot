@@ -154,3 +154,14 @@ def test_lifecycle_rejects_implicit_acknowledgment_and_invalid_authored_fields(b
 
     with pytest.raises(ValidationError):
         TypeAdapter(ExperimentTransition).validate_python(body)
+
+
+def test_move_requires_explicit_nullable_home_and_strict_reference_acknowledgment():
+    from app.schemas.experiment_moves import ExecutionMove
+
+    fields = {"run_id": uuid4(), "experiment_id": uuid4(), "unit": {"sample_role": "blank"}}
+    with pytest.raises(ValidationError):
+        ExecutionMove(**fields)
+    assert ExecutionMove(**fields, expected_home_experiment_id=None).expected_home_experiment_id is None
+    with pytest.raises(ValidationError):
+        ExecutionMove(**fields, expected_home_experiment_id=None, acknowledge_reference_removal="true")

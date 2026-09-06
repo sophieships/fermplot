@@ -365,3 +365,13 @@ then writes owned review metadata without changing values, quality or mappings. 
 advances the run data revision once and stages strict audit in the caller's bounded
 transaction, with the catalogue epoch fenced last. Optional repairs use the existing
 workspace-scoped enqueue/reprocess writer. Orphan inventories are not writable.
+
+### Atomic execution moves (2026-09-05)
+
+`app/api/endpoints/experiment_moves.py` and `app/services/experiment_moves.py` own
+reasoned scientist moves across an exact set of revision-checked workspace parents.
+They lock experiments, runs, and design units in UUID order; retain source slots and
+closed binding intervals; and remove a destination reference only on explicit
+acknowledgement. Each changed parent receives one authored/context revision and
+change/audit row tied to the grouped receipt. Execution scientific rows and data
+revisions remain unchanged. Replays require the complete original visible parent set.

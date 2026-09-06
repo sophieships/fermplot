@@ -1450,3 +1450,148 @@ def test_binding_replay_rechecks_live_role_and_foreign_run_visibility(planning):
         client, experiment_id, {"bindings": [{"run_id": str(uuid4()), "unit_id": units[0]["id"]}]}
     )
     assert hidden.status_code == 404
+
+
+def _move_request(client, moves, *, revisions=None, key=None):
+    if revisions is None:
+        parents = {
+            value for item in moves
+            for value in (item["experiment_id"], item["expected_home_experiment_id"])
+            if value is not None
+        }
+        revisions = {
+            value: client.get(f"/api/experiments/{value}").json()["record_revision"]
+            for value in parents
+        }
+    body = {"reason": "Correct study membership", "moves": moves, "expected_revisions": revisions}
+    response = client.post(
+        "/api/experiments/move-runs", json=body,
+        headers={"Idempotency-Key": key or str(uuid4())},
+    )
+    return response, body
+
+
+def test_move_atomic_swap_retains_source_plan_history_and_grouped_replay(planning):
+    from app.models.domain import (
+        CommandReceiptExperiment, ExperimentDesignUnit, ExperimentUnitBinding, Run, RunEvent,
+    )
+
+    client, engine, _ = planning
+    parents = [_create(client, key=str(uuid4())).json()["result"]["id"] for _ in range(2)]
+    runs = _execution_rows(engine, statuses=("completed", "completed"))
+    units = []
+    for index, parent in enumerate(parents):
+        bound = _binding_command(client, parent, {"bindings": [{
+            "run_id": runs[index], "unit": {"sample_role": "control", "label": f"Slot {index}"},
+        }]})
+        assert bound.status_code == 200, bound.text
+        units.append(client.get(f"/api/experiments/{parent}/design-units").json()["units"][0]["id"])
+    before_counts = _counts(engine)
+    moved, body = _move_request(client, [{
+        "run_id": runs[index], "expected_home_experiment_id": parents[index],
+        "experiment_id": parents[1 - index], "unit_id": units[1 - index],
+    } for index in range(2)], key="swap-two-parents")
+    assert moved.status_code == 200, moved.text
+    assert "ETag" not in moved.headers
+    refs = moved.json()["result"]["experiments"]
+    assert [row["id"] for row in refs] == sorted(parents)
+    assert all(row["record_revision"] == row["context_revision"] == "3" for row in refs)
+    assert _counts(engine) == tuple(a + b for a, b in zip(before_counts, (0, 2, 1, 2), strict=True))
+    with Session(engine) as db:
+        for index, run_id in enumerate(runs):
+            run = db.get(Run, run_id)
+            assert str(run.experiment_id) == parents[1 - index]
+            assert run.data_revision == 7
+            unit = db.get(ExperimentDesignUnit, units[index])
+            assert str(unit.current_run_id) == runs[1 - index]
+            assert unit.label == f"Slot {index}"
+            assert unit.sample_role == "control"
+        assert db.query(RunEvent).count() == 1
+        assert db.query(ExperimentUnitBinding).count() == 4
+        assert db.query(ExperimentUnitBinding).filter(ExperimentUnitBinding.unbound_at.is_(None)).count() == 2
+        assert db.query(CommandReceiptExperiment).filter(
+            CommandReceiptExperiment.receipt_id == moved.json()["receipt_id"]
+        ).count() == 2
+    replay = client.post("/api/experiments/move-runs", json=body, headers={"Idempotency-Key": "swap-two-parents"})
+    assert replay.status_code == 200 and replay.json() == moved.json(), replay.text
+    assert replay.headers["Command-Replayed"] == "true"
+    noop, _ = _move_request(client, [{
+        "run_id": runs[index], "expected_home_experiment_id": parents[1 - index],
+        "experiment_id": parents[1 - index], "unit_id": units[1 - index],
+    } for index in range(2)])
+    assert noop.status_code == 200, noop.text
+    assert noop.json()["result"]["experiments"] == refs
+
+
+def test_move_preconditions_rollback_privacy_and_live_replay(planning):
+    from app.models.domain import Run
+
+    client, engine, actor = planning
+    source = _create(client, key=str(uuid4())).json()["result"]["id"]
+    destination = _create(client, key=str(uuid4())).json()["result"]["id"]
+    runs = _execution_rows(engine, statuses=("completed", "running"), experiment_id=source)
+    moves = [{"run_id": run, "expected_home_experiment_id": source,
+              "experiment_id": destination, "unit": {"sample_role": "treatment"}} for run in runs]
+    for revisions, status in [({}, 422), ({source: "0", destination: "0"}, 412)]:
+        response, _ = _move_request(client, moves, revisions=revisions)
+        assert response.status_code == status, response.text
+    missing = client.post("/api/experiments/move-runs", json={"reason": "Correction", "moves": moves},
+                          headers={"Idempotency-Key": str(uuid4())})
+    assert missing.status_code == 428, missing.text
+    counts = _counts(engine)
+    rejected, _ = _move_request(client, moves)
+    assert rejected.status_code == 409, rejected.text
+    assert _counts(engine) == counts
+    with Session(engine) as db:
+        assert all(str(db.get(Run, run_id).experiment_id) == source for run_id in runs)
+        db.get(Run, runs[1]).status = "completed"
+        db.commit()
+    moved, body = _move_request(client, moves, key="move-live-replay")
+    assert moved.status_code == 200, moved.text
+    wrong_home = [{**moves[0], "expected_home_experiment_id": source}]
+    conflict, _ = _move_request(client, wrong_home)
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "run_home_changed"
+    _planning_role(engine, actor, "viewer")
+    denied = client.post("/api/experiments/move-runs", json=body,
+                         headers={"Idempotency-Key": "move-live-replay"})
+    assert denied.status_code == 403
+    hidden = [{**moves[0], "experiment_id": str(uuid4())}]
+    response, _ = _move_request(client, hidden, revisions={source: "1"})
+    assert response.status_code == 404
+    _planning_role(engine, actor, "scientist")
+    with Session(engine) as db:
+        db.delete(db.get(Experiment, source))
+        db.commit()
+    gone = client.post("/api/experiments/move-runs", json=body,
+                       headers={"Idempotency-Key": "move-live-replay"})
+    assert gone.status_code == 404
+
+
+def test_move_reference_removal_requires_acknowledgment_and_retains_evidence(planning):
+    from app.models.domain import ExperimentReferenceRun, Run
+
+    client, engine, _ = planning
+    source = _create(client, key=str(uuid4())).json()["result"]["id"]
+    destination = _create(client, key=str(uuid4())).json()["result"]["id"]
+    run = _execution_rows(engine, experiment_id=source)[0]
+    etag = client.get(f"/api/experiments/{destination}").headers["ETag"]
+    reference = client.post(f"/api/experiments/{destination}/reference-runs",
+                            json={"run_id": run, "label": "Comparator", "position": 1},
+                            headers={"Idempotency-Key": str(uuid4()), "If-Match": etag})
+    assert reference.status_code == 200, reference.text
+    move = {"run_id": run, "expected_home_experiment_id": source,
+            "experiment_id": destination, "unit": {"sample_role": "blank"}}
+    rejected, _ = _move_request(client, [move])
+    assert rejected.status_code == 409
+    assert rejected.json()["detail"]["code"] == "reference_removal_required"
+    accepted, _ = _move_request(client, [{**move, "acknowledge_reference_removal": True}])
+    assert accepted.status_code == 200, accepted.text
+    with Session(engine) as db:
+        retained = db.query(ExperimentReferenceRun).one()
+        assert retained.removed_at is not None and retained.removed_change_id is not None
+        assert retained.label == "Comparator"
+        assert str(db.get(Run, run).experiment_id) == destination
+        assert db.get(Run, run).data_revision == 7
+    detail = client.get(f"/api/experiments/{destination}").json()
+    assert detail["status"] == "active" and detail["started_at"] is not None
