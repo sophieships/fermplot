@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
@@ -262,7 +262,7 @@ def read_boards(
         statement = statement.where(Board.state == state)
     if cursor is not None:
         moment, identity = decode_cursor(scope, cursor)
-        statement = statement.where((Board.created_at, Board.id) < (moment, identity))
+        statement = statement.where(tuple_(Board.created_at, Board.id) < tuple_(moment, identity))
     rows = list(
         db.scalars(
             statement.order_by(Board.created_at.desc(), Board.id.desc()).limit(limit + 1)

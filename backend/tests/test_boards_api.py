@@ -1,5 +1,6 @@
 """Board authoring: ordering, bindings, citation pins that only an explicit rebind moves."""
 
+from datetime import datetime, timezone
 from threading import Thread
 from time import monotonic, sleep
 from uuid import UUID, uuid4
@@ -8,7 +9,7 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     ArtifactDependency,
     ArtifactMaterialization,
@@ -553,3 +554,49 @@ def test_two_items_sharing_one_artifact_are_told_apart_by_the_citation_label(stu
     assert [
         citation["evidence_item_key"] for citation in detail["items"][2]["citations"]
     ] == ["left"]
+
+
+_INSERT_BARE_BOARD = text(
+    """
+    INSERT INTO boards (
+        id, workspace_id, title, mode, item_count, created_at,
+        principal_id, principal_type, actor_name, credential_kind
+    ) VALUES (
+        :id, :workspace_id, :title, 'grid', 0, :created_at,
+        :principal_id, 'user', 'Synthetic author', 'development'
+    )
+    """
+)
+
+
+def test_a_board_listing_cursor_keeps_the_rows_that_share_its_timestamp(study):
+    """Boards tied on ``created_at`` are separated by their identity, not dropped."""
+    moment = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    identities = sorted(uuid4() for _ in range(3))
+    with Session(study.engine) as db:
+        for index, identity in enumerate(identities):
+            db.execute(
+                _INSERT_BARE_BOARD,
+                {
+                    "id": identity,
+                    "workspace_id": DEVELOPMENT_SANDBOX_ID,
+                    "title": f"Tied board {index}",
+                    "created_at": moment,
+                    "principal_id": DEVELOPER_USER_ID,
+                },
+            )
+        db.commit()
+
+    seen, cursor = [], None
+    for _ in range(3):
+        params = {"limit": 2, **({"cursor": cursor} if cursor else {})}
+        page = study.client.get("/api/boards", params=params)
+        assert page.status_code == 200, page.text
+        body = page.json()
+        seen.extend(item["id"] for item in body["items"])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+    assert [str(identity) for identity in reversed(identities)] == [
+        item for item in seen if UUID(item) in set(identities)
+    ]
