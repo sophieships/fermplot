@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
@@ -561,7 +561,7 @@ def read_artifacts(
     if cursor is not None:
         moment, identity = decode_cursor(scope, cursor)
         statement = statement.where(
-            (Artifact.created_at, Artifact.id) < (moment, identity)
+            tuple_(Artifact.created_at, Artifact.id) < tuple_(moment, identity)
         )
     statement = statement.order_by(Artifact.created_at.desc(), Artifact.id.desc())
     if data_state is None:
@@ -655,7 +655,7 @@ def read_versions(
     if cursor is not None:
         moment, identity = decode_cursor(scope, cursor)
         statement = statement.where(
-            (ArtifactVersion.created_at, ArtifactVersion.id) < (moment, identity)
+            tuple_(ArtifactVersion.created_at, ArtifactVersion.id) < tuple_(moment, identity)
         )
     rows = list(
         db.scalars(

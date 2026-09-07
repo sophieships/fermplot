@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
@@ -229,8 +229,10 @@ def read_requests(
     if cursor is not None:
         moment, identity = artifact_service.decode_cursor(scope, cursor)
         statement = statement.where(
-            (ArtifactMaterializationRequest.created_at, ArtifactMaterializationRequest.id)
-            < (moment, identity)
+            tuple_(
+                ArtifactMaterializationRequest.created_at, ArtifactMaterializationRequest.id
+            )
+            < tuple_(moment, identity)
         )
     rows = list(
         db.scalars(
