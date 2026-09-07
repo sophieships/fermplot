@@ -16,7 +16,7 @@ from importlib.metadata import version as installed_version
 from typing import Any
 from uuid import UUID
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import LATEST_PROTOCOL_VERSION
 from mcp_types import ToolAnnotations
@@ -50,7 +50,7 @@ from app.mcp.schemas import (
 from app.mcp.settings import AdapterSettings, CredentialUnusable
 
 SDK_VERSION = installed_version("mcp")
-PROTOCOL_VERSION = LATEST_PROTOCOL_VERSION
+SDK_PROTOCOL_VERSION = LATEST_PROTOCOL_VERSION
 
 TOOL_ROUTES: dict[str, tuple[Route, ...]] = {
     "get_capabilities": (CAPABILITIES,),
@@ -264,7 +264,7 @@ def build_server(
             for key, value in search.model_dump(mode="json", exclude_none=True).items()
         }
 
-    def get_capabilities() -> dict[str, Any]:
+    def get_capabilities(ctx: Context) -> dict[str, Any]:
         with _forwarding():
             response: ApiResponse = api.capabilities()
         return {
@@ -272,7 +272,8 @@ def build_server(
                 "name": ADAPTER_NAME,
                 "version": ADAPTER_VERSION,
                 "sdk_version": SDK_VERSION,
-                "protocol_version": PROTOCOL_VERSION,
+                "sdk_protocol_version": SDK_PROTOCOL_VERSION,
+                "protocol_version": ctx.protocol_version,
                 "api_origin": settings.api_origin,
                 "app_origin": settings.app_origin,
                 "workspace_id": str(settings.workspace_id),
@@ -356,8 +357,9 @@ def build_server(
         name="get_capabilities",
         title="Effective capabilities",
         description=(
-            "Report the adapter build, the pinned MCP SDK and protocol versions, the API "
-            "origin and workspace, and the API's live capability projection for this "
+            "Report the adapter build, the pinned MCP SDK with its newest protocol and the "
+            "protocol version this session negotiated, the API origin and workspace, and the "
+            "API's live capability projection for this "
             "credential: effective operations, limits, expiry and a plain description of its "
             "restriction. Never an authorization grant; every command rechecks authority."
         ),

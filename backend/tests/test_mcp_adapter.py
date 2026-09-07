@@ -54,7 +54,13 @@ from app.mcp.settings import (
     CredentialUnusable,
     DelegatedCredential,
 )
-from app.mcp.tools import PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
+from app.mcp.tools import (
+    SDK_PROTOCOL_VERSION,
+    SDK_VERSION,
+    TOOL_NAMES,
+    TOOL_ROUTES,
+    build_server,
+)
 from app.schemas import artifact_templates as api_templates
 from app.schemas import scientific_queries as api_queries
 from app.services.artifact_templates import TEMPLATES
@@ -854,19 +860,28 @@ def test_get_capabilities_reports_the_pinned_sdk_and_the_credential_restriction(
     api, _, settings = _api(httpx.Response(200, json=capabilities))
     server = build_server(api, settings)
 
-    body = anyio.run(_call, server, "get_capabilities", {}).structured_content
+    async def scenario():
+        async with InMemoryTransport(server) as (read, write):
+            async with ClientSession(read, write) as session:
+                init = await session.initialize()
+                return init, await session.call_tool("get_capabilities", {})
+
+    init, result = anyio.run(scenario)
+    body = result.structured_content
 
     assert body["adapter"] == {
         "name": ADAPTER_NAME,
         "version": ADAPTER_VERSION,
         "sdk_version": SDK_VERSION,
-        "protocol_version": PROTOCOL_VERSION,
+        "sdk_protocol_version": SDK_PROTOCOL_VERSION,
+        "protocol_version": init.protocol_version,
         "api_origin": "https://api.example.test",
         "app_origin": "https://app.example.test",
         "workspace_id": str(WORKSPACE),
         "tools": list(TOOL_NAMES),
     }
-    assert (SDK_VERSION, PROTOCOL_VERSION) == ("2.1.1", "2026-07-28")
+    assert (SDK_VERSION, SDK_PROTOCOL_VERSION) == ("2.1.1", "2026-07-28")
+    assert init.protocol_version == "2025-11-25"
     assert body["restriction"].startswith("Fixed to 3 explicit runs")
     assert body["capabilities"] == capabilities
 
@@ -877,5 +892,5 @@ def test_the_committed_guide_and_tool_fixtures_are_current():
     assert (FIXTURES / TOOLS_FILE).read_text() == render_manifest(manifest)
     assert (FIXTURES / GUIDE_FILE).read_text() == render_guide(manifest)
     assert manifest["adapter"]["sdk"] == {"package": "mcp", "version": "2.1.1"}
-    assert manifest["adapter"]["protocol_version"] == "2026-07-28"
+    assert manifest["adapter"]["sdk_protocol_version"] == "2026-07-28"
     assert [tool["name"] for tool in manifest["tools"]] == list(TOOL_NAMES)

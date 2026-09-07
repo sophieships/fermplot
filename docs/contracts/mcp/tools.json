@@ -1,11 +1,11 @@
 {
   "adapter": {
     "name": "fermplot-local-mcp",
-    "protocol_version": "2026-07-28",
     "sdk": {
       "package": "mcp",
       "version": "2.1.1"
     },
+    "sdk_protocol_version": "2026-07-28",
     "transport": "stdio",
     "version": "1.0.0"
   },
@@ -99,7 +99,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Report the adapter build, the pinned MCP SDK and protocol versions, the API origin and workspace, and the API's live capability projection for this credential: effective operations, limits, expiry and a plain description of its restriction. Never an authorization grant; every command rechecks authority.",
+      "description": "Report the adapter build, the pinned MCP SDK with its newest protocol and the protocol version this session negotiated, the API origin and workspace, and the API's live capability projection for this credential: effective operations, limits, expiry and a plain description of its restriction. Never an authorization grant; every command rechecks authority.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {},

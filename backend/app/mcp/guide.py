@@ -19,8 +19,8 @@ from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
 from app.mcp.client import ROUTES, FermplotApi
 from app.mcp.settings import AdapterSettings, DelegatedCredential
 from app.mcp.tools import (
-    PROTOCOL_VERSION,
     REPAIR_HINTS,
+    SDK_PROTOCOL_VERSION,
     SDK_VERSION,
     TOOL_ROUTES,
     build_server,
@@ -52,7 +52,7 @@ def tool_manifest() -> dict[str, Any]:
             "name": ADAPTER_NAME,
             "version": ADAPTER_VERSION,
             "sdk": {"package": "mcp", "version": SDK_VERSION},
-            "protocol_version": PROTOCOL_VERSION,
+            "sdk_protocol_version": SDK_PROTOCOL_VERSION,
             "transport": "stdio",
         },
         "routes": [
@@ -91,7 +91,9 @@ def render_guide(manifest: dict[str, Any]) -> str:
         "`docs/contracts/local-mcp.md`.",
         "",
         f"Adapter `{adapter['name']}` {adapter['version']}, MCP SDK `{adapter['sdk']['package']}`",
-        f"{adapter['sdk']['version']}, protocol `{adapter['protocol_version']}`, transport stdio.",
+        f"{adapter['sdk']['version']} (newest protocol `{adapter['sdk_protocol_version']}`; each",
+        "session negotiates the version the client supports, reported by `get_capabilities`),",
+        "transport stdio.",
         "",
         "The adapter acts for one human under one delegated credential in one workspace,",
         "supplied as `FERMPLOT_API_ORIGIN`, `FERMPLOT_API_TOKEN` (an `fp_` secret) and",
