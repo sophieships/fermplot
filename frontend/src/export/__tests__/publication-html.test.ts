@@ -1,0 +1,189 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import {
+  escapeHtml,
+  formulaSafe,
+  PUBLICATION_PROFILE,
+  renderPublicationHtml,
+} from '../publication-html';
+import { type PublicationManifest, PublicationManifestSchema } from '../publication-manifest.schema';
+
+const FIXTURES = path.resolve(__dirname, '../../../../docs/contracts/fixtures/report-publications');
+const HASH = 'a'.repeat(64);
+
+function manifestFixture(name: string): PublicationManifest {
+  return PublicationManifestSchema.parse(
+    JSON.parse(readFileSync(path.join(FIXTURES, `${name}.json`), 'utf8'))
+  );
+}
+
+function numericCells(html: string, itemKey: string): number[] {
+  const section = html.split(`data-item-key="${itemKey}"`)[1]?.split('</section>')[0] ?? '';
+  return [...section.matchAll(/<td class="numeric" data-value="([^"]+)"/g)].map((match) =>
+    Number(match[1])
+  );
+}
+
+describe('publication manifest mirror', () => {
+  it('validates both shared fixtures and refuses an unknown field', () => {
+    expect(manifestFixture('four-kinds').items).toHaveLength(4);
+    expect(manifestFixture('twenty-four-items').items).toHaveLength(24);
+    const loose = { ...manifestFixture('four-kinds'), current_head: true };
+    expect(PublicationManifestSchema.safeParse(loose).success).toBe(false);
+  });
+});
+
+describe('static publication HTML', () => {
+  const manifest = manifestFixture('four-kinds');
+  const rendered = renderPublicationHtml(manifest, HASH);
+
+  it('renders every item, one SVG chart per panel and the manifest hash', () => {
+    expect(rendered.chartCount).toBe(manifest.counts.chart_panels);
+    for (const item of manifest.items) {
+      expect(rendered.html).toContain(`data-item-key="${item.item_key}"`);
+      expect(rendered.html).toContain(item.materialization_id);
+      expect(rendered.html).toContain(item.payload_hash);
+    }
+    const svgs = rendered.html.match(/<svg /g) ?? [];
+    expect(svgs).toHaveLength(manifest.counts.chart_panels);
+    expect(rendered.html).toContain(
+      `width="${PUBLICATION_PROFILE.chartWidth}" height="${PUBLICATION_PROFILE.chartHeight}"`
+    );
+    expect(rendered.html).toContain(`Manifest sha256 ${HASH}`);
+    expect(rendered.html).toContain('@page { size: A4 portrait; margin: 18mm; }');
+    expect(rendered.html).toContain('animation: none !important');
+    expect(rendered.html).toContain('thead { display: table-header-group; }');
+  });
+
+  it('carries the stored numbers of the retained-point table exactly', () => {
+    const payload = artifactFixture('timeseries-v1') as {
+      series: { times: number[]; values: number[] }[];
+    };
+    const stored = payload.series.flatMap((series) =>
+      series.times.flatMap((time, index) => [time, series.values[index]])
+    );
+    expect(numericCells(rendered.html, 'timeseries-v1-1')).toEqual(stored);
+  });
+
+  it('plots the API retained points at the profile axis coordinates', () => {
+    const payload = artifactFixture('timeseries-v1') as {
+      series: { times: number[]; values: number[] }[];
+    };
+    const svg = rendered.html.match(/<svg [\s\S]*?<\/svg>/)?.[0] ?? '';
+    const paths = [...svg.matchAll(/<path d="([^"]+)"[^>]+stroke-width="1.5"/g)];
+    expect(paths).toHaveLength(2);
+    paths.forEach((path, seriesIndex) => {
+      const points = [...path[1].matchAll(/[ML]([\d.]+) ([\d.]+)/g)];
+      expect(points).toHaveLength(3);
+      points.forEach((point, index) => {
+        expect(Number(point[1])).toBeCloseTo(44 + payload.series[seriesIndex].times[index] * 486);
+        expect(Number(point[2])).toBeCloseTo(302 - payload.series[seriesIndex].values[index] * 24.5);
+      });
+    });
+    expect(svg).not.toContain('font-family:"');
+  });
+
+  it('carries the KPI value and every contributor scalar exactly', () => {
+    const payload = artifactFixture('kpi-v1') as {
+      value: number;
+      contributors: { value: number }[];
+    };
+    expect(rendered.html).toContain(`<span class="kpi-value" data-value="${payload.value}">`);
+    expect(numericCells(rendered.html, 'kpi-v1-1')).toEqual(
+      payload.contributors.map((contributor) => contributor.value)
+    );
+  });
+
+  it('carries every prepared matrix scalar exactly', () => {
+    const payload = artifactFixture('response-table-v1') as {
+      matrix: {
+        responses: { id: string }[];
+        rows: { cells: { response_id: string; scalar: { outcome: string; value?: number } | null }[] }[];
+      };
+    };
+    const stored = payload.matrix.rows.flatMap((row) =>
+      payload.matrix.responses.flatMap((response) => {
+        const cell = row.cells.find((entry) => entry.response_id === response.id);
+        return cell?.scalar?.outcome === 'value' ? [cell.scalar.value as number] : [];
+      })
+    );
+    expect(stored.length).toBeGreaterThan(0);
+    expect(numericCells(rendered.html, 'response-table-v1-1')).toEqual(stored);
+  });
+
+  it('embeds nothing that loads or executes', () => {
+    expect(rendered.html).not.toMatch(/<script|<img|<link|<iframe|<object|<embed|<a /i);
+    expect(rendered.html).not.toMatch(/\s(src|href|on\w+)=/i);
+    expect(rendered.html).not.toMatch(/url\((?!["']?#)/i);
+    expect(rendered.html).not.toMatch(/javascript:/i);
+  });
+
+  it('renders the twenty-four item document completely', () => {
+    const large = manifestFixture('twenty-four-items');
+    const document = renderPublicationHtml(large, HASH);
+    expect(document.chartCount).toBe(6);
+    expect(document.html.match(/<section class="item/g)).toHaveLength(24);
+  });
+});
+
+describe('hostile narrative and labels', () => {
+  const manifest = manifestFixture('four-kinds');
+
+  function withMarkdownText(value: string): PublicationManifest {
+    const items = manifest.items.map((item) => {
+      if (item.kind !== 'markdown:v1' || item.payload.kind !== 'markdown:v1') return item;
+      return {
+        ...item,
+        title: value,
+        payload: {
+          ...item.payload,
+          blocks: [{ type: 'paragraph' as const, content: [{ type: 'text' as const, value }] }],
+        },
+      };
+    });
+    return { ...manifest, items };
+  }
+
+  it('escapes script and markup in narrative text and titles', () => {
+    const hostile = '<script>alert(1)</script><img src=x onerror=alert(2)> & "quotes"';
+    const html = renderPublicationHtml(withMarkdownText(hostile), HASH).html;
+    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('&amp; &quot;quotes&quot;');
+  });
+
+  it('keeps a remote URL as inert text, never as a reference', () => {
+    const html = renderPublicationHtml(
+      withMarkdownText('see https://example.test/a.png and javascript:alert(1)'),
+      HASH
+    ).html;
+    expect(html).toContain('see https://example.test/a.png');
+    expect(html).not.toMatch(/\s(src|href)=/i);
+  });
+
+  it('prefixes formula-leading text and leaves numbers alone', () => {
+    expect(formulaSafe('=SUM(A1:A9)')).toBe("'=SUM(A1:A9)");
+    expect(formulaSafe('  @cmd')).toBe("'  @cmd");
+    expect(formulaSafe('\t-5')).toBe("'\t-5");
+    expect(formulaSafe('-1.5e3')).toBe('-1.5e3');
+    expect(formulaSafe('+42')).toBe('+42');
+    expect(formulaSafe('-inf')).toBe("'-inf");
+    expect(formulaSafe('plain text')).toBe('plain text');
+    const html = renderPublicationHtml(withMarkdownText('=HYPERLINK("x")'), HASH).html;
+    expect(html).toContain('&#39;=HYPERLINK(&quot;x&quot;)');
+  });
+
+  it('wraps a very long label without truncating it', () => {
+    const long = 'L'.repeat(190);
+    const html = renderPublicationHtml(withMarkdownText(long), HASH).html;
+    expect(html).toContain(long);
+    expect(html).toContain('overflow-wrap: anywhere');
+  });
+
+  it('escapes every HTML special character', () => {
+    expect(escapeHtml(`<>&"'`)).toBe('&lt;&gt;&amp;&quot;&#39;');
+  });
+});
