@@ -81,6 +81,7 @@ class TargetType(StrEnum):
     METRIC_MAPPING = "metric_mapping"
     PILOT_CATALOGUE_PLAN = "pilot_catalogue_plan"
     PROCESS_PHASE = "process_phase"
+    REPORT_EXPORT = "report_export"
     RESPONSE_JOB = "response_job"
     RETAINED_STORAGE = "retained_storage"
     RUN = "run"
@@ -7330,3 +7331,364 @@ class ScreeningImportAttempt(Base):
     released_at = Column(TIMESTAMP(timezone=True), nullable=True)
     outcome = Column(String(12), nullable=True)
     failure_code = Column(String(40), nullable=True)
+
+
+class ReportExportState(StrEnum):
+    """Lifecycle of one export request; ``succeeded`` and ``failed`` are terminal."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class ReportExportFormat(StrEnum):
+    """Output formats the export worker renders."""
+
+    HTML = "html"
+    PDF = "pdf"
+
+
+REPORT_EXPORT_FILE_MAX_BYTES = 64 * 1024 * 1024
+_REPORT_EXPORT_AUTHORITY = (
+    "credential_kind IN ('session','api_key','development') "
+    "AND (credential_kind <> 'session' OR (session_id IS NOT NULL "
+    "AND credential_expires_at IS NOT NULL)) "
+    "AND (credential_kind <> 'api_key' OR api_key_fingerprint ~ '^[0-9a-f]{64}$')"
+)
+
+
+class ReportExportRequest(Base):
+    """One human command to render a frozen publication into an HTML or PDF file.
+
+    The request pins the publication, the manifest hash it observed, the format and the
+    renderer profile, plus the initiating credential identity without any secret. A
+    database trigger freezes that identity, requires ``control_revision`` to advance and
+    refuses any change once terminal. Success can only name a file of this request,
+    which the composite foreign key enforces. ``publication_id`` carries no foreign key
+    until the publication rows exist.
+
+    Attributes:
+        id: Request identity.
+        workspace_id: Workspace of the publication.
+        publication_id: Frozen publication being rendered.
+        manifest_hash: SHA-256 of the canonical publication manifest at enqueue.
+        format: HTML or PDF.
+        renderer_profile: Deterministic output profile a compatible worker must serve.
+        receipt_id: Command receipt that accepted the request.
+        principal_id: Server-derived initiating identity.
+        principal_type: Human or service identity discriminator.
+        actor_name: Initiating display name.
+        credential_kind: Session, API key or registered development authentication.
+        session_id: Session family to recheck, when session-authenticated.
+        credential_expires_at: Signed access expiry, rechecked before attachment.
+        api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
+        state: Queued, running, succeeded or failed.
+        failure_code: Closed safe reason when failed.
+        attempt_count: Attempts claimed so far, at most three.
+        output_id: Immutable stored file on success.
+        control_revision: Public counter advanced once per state change.
+        created_at: Acceptance time.
+        finished_at: Terminal time.
+    """
+
+    __tablename__ = "report_export_requests"
+    __table_args__ = (
+        UniqueConstraint("id", "workspace_id", name="uq_report_export_requests_id_workspace"),
+        CheckConstraint(
+            vocabulary_check("state", ReportExportState), name="chk_report_export_requests_state"
+        ),
+        CheckConstraint(
+            "(state IN ('succeeded','failed')) = (finished_at IS NOT NULL) "
+            "AND (state = 'succeeded') = (output_id IS NOT NULL) "
+            "AND (state = 'failed') = (failure_code IS NOT NULL) "
+            "AND (state <> 'running' OR attempt_count > 0)",
+            name="chk_report_export_requests_outcome",
+        ),
+        CheckConstraint(
+            vocabulary_check("format", ReportExportFormat)
+            + " AND renderer_profile IN ('publication-v1')"
+            " AND manifest_hash ~ '^[0-9a-f]{64}$'"
+            " AND attempt_count BETWEEN 0 AND 3 AND control_revision > 0",
+            name="chk_report_export_requests_identity",
+        ),
+        CheckConstraint(
+            "principal_type IN ('user','service')",
+            name="chk_report_export_requests_principal",
+        ),
+        CheckConstraint(_REPORT_EXPORT_AUTHORITY, name="chk_report_export_requests_authority"),
+        ForeignKeyConstraint(
+            ["receipt_id", "workspace_id"],
+            ["command_receipts.id", "command_receipts.workspace_id"],
+            name="report_export_requests_receipt_fkey",
+            ondelete="RESTRICT",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["output_id", "id", "workspace_id"],
+            [
+                "report_export_files.id",
+                "report_export_files.request_id",
+                "report_export_files.workspace_id",
+            ],
+            name="report_export_requests_output_fkey",
+            use_alter=True,
+            ondelete="RESTRICT",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "idx_report_export_requests_queued",
+            "renderer_profile",
+            "created_at",
+            postgresql_where=text("state = 'queued'"),
+        ),
+        Index("idx_report_export_requests_publication", "workspace_id", "publication_id"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    publication_id = Column(UUID(as_uuid=True), nullable=False)
+    manifest_hash = Column(String(64), nullable=False)
+    format = Column(String(4), nullable=False)
+    renderer_profile = Column(String(32), nullable=False)
+    receipt_id = Column(UUID(as_uuid=True), nullable=False)
+    principal_id = Column(UUID(as_uuid=True), nullable=False)
+    principal_type = Column(String(10), nullable=False)
+    actor_name = Column(String(255), nullable=False)
+    credential_kind = Column(String(12), nullable=False)
+    session_id = Column(UUID(as_uuid=True), nullable=True)
+    credential_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    api_key_fingerprint = Column(String(64), nullable=True)
+    state = Column(String(12), nullable=False, server_default=text("'queued'"))
+    failure_code = Column(String(48), nullable=True)
+    attempt_count = Column(SmallInteger, nullable=False, server_default=text("0"))
+    output_id = Column(UUID(as_uuid=True), nullable=True)
+    control_revision = Column(BigInteger, nullable=False, server_default=text("1"))
+    created_at = Column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+    finished_at = Column(TIMESTAMP(timezone=True), nullable=True)
+
+
+class ReportExportAttempt(Base):
+    """One fenced claim of an export request by one worker process.
+
+    Identity, token, host identity, the claiming build and the original absolute deadline
+    are immutable. The render child is recorded by PID and kernel start ticks before it is
+    allowed to start; ``released_at`` is only allowed once the attempt is finished and the
+    whole render process tree is proven gone.
+
+    Attributes:
+        id: Attempt identity.
+        workspace_id: Workspace of the request.
+        request_id: Claimed request.
+        attempt_number: Claim ordinal within the request, from 1.
+        token: Fence token a stale attempt can never match.
+        renderer_build: Digest of the worker image build that claimed the request.
+        service_instance_id: Worker service instance that claimed the request.
+        host_boot_id: Kernel boot identity of the claiming host.
+        pid_namespace_inode: PID namespace of the claiming service.
+        supervisor_pid: Claiming coordinator process.
+        supervisor_start_ticks: Kernel start ticks of that coordinator, proving PID identity.
+        child_pid: Render child process, once started.
+        child_start_ticks: Kernel start ticks of that child, proving PID identity.
+        claimed_at: Claim time.
+        wall_deadline_at: Absolute render deadline, never renewed.
+        lease_expires_at: Renewable heartbeat lease expiry.
+        heartbeat_at: Last heartbeat.
+        finished_at: When the attempt stopped doing work.
+        terminal_reason: Closed reason the attempt ended.
+        exit_confirmed_at: When the render tree's exit was verified.
+        released_at: When the attempt's resources were proven released.
+    """
+
+    __tablename__ = "report_export_attempts"
+    __table_args__ = (
+        UniqueConstraint("token", name="uq_report_export_attempts_token"),
+        UniqueConstraint("id", "request_id", name="uq_report_export_attempts_id_request"),
+        UniqueConstraint(
+            "request_id", "attempt_number", name="uq_report_export_attempts_number"
+        ),
+        CheckConstraint(
+            "attempt_number BETWEEN 1 AND 3", name="chk_report_export_attempts_number"
+        ),
+        CheckConstraint(
+            "claimed_at < wall_deadline_at AND lease_expires_at > claimed_at "
+            "AND heartbeat_at >= claimed_at",
+            name="chk_report_export_attempts_deadlines",
+        ),
+        CheckConstraint(
+            "(child_pid IS NULL) = (child_start_ticks IS NULL) "
+            "AND (child_pid IS NULL OR child_pid > 0) AND supervisor_pid > 0 "
+            "AND supervisor_start_ticks >= 0 AND pid_namespace_inode > 0 "
+            "AND renderer_build ~ '^[0-9a-f]{64}$'",
+            name="chk_report_export_attempts_process",
+        ),
+        CheckConstraint(
+            "(finished_at IS NULL) = (terminal_reason IS NULL) "
+            "AND (exit_confirmed_at IS NULL OR finished_at IS NOT NULL) "
+            "AND (released_at IS NULL OR (finished_at IS NOT NULL "
+            "AND exit_confirmed_at IS NOT NULL))",
+            name="chk_report_export_attempts_terminal",
+        ),
+        ForeignKeyConstraint(
+            ["request_id", "workspace_id"],
+            ["report_export_requests.id", "report_export_requests.workspace_id"],
+            name="report_export_attempts_request_fkey",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "idx_report_export_attempts_live",
+            "lease_expires_at",
+            postgresql_where=text("finished_at IS NULL"),
+        ),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    request_id = Column(UUID(as_uuid=True), nullable=False)
+    attempt_number = Column(SmallInteger, nullable=False)
+    token = Column(UUID(as_uuid=True), nullable=False)
+    renderer_build = Column(String(64), nullable=False)
+    service_instance_id = Column(UUID(as_uuid=True), nullable=False)
+    host_boot_id = Column(UUID(as_uuid=True), nullable=False)
+    pid_namespace_inode = Column(BigInteger, nullable=False)
+    supervisor_pid = Column(Integer, nullable=False)
+    supervisor_start_ticks = Column(BigInteger, nullable=False)
+    child_pid = Column(Integer, nullable=True)
+    child_start_ticks = Column(BigInteger, nullable=True)
+    claimed_at = Column(TIMESTAMP(timezone=True), nullable=False)
+    wall_deadline_at = Column(TIMESTAMP(timezone=True), nullable=False)
+    lease_expires_at = Column(TIMESTAMP(timezone=True), nullable=False)
+    heartbeat_at = Column(TIMESTAMP(timezone=True), nullable=False)
+    finished_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    terminal_reason = Column(String(40), nullable=True)
+    exit_confirmed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    released_at = Column(TIMESTAMP(timezone=True), nullable=True)
+
+
+class ReportExportFile(Base):
+    """The immutable bytes one successful attempt produced, served on every download.
+
+    Storage is authoritative: a download returns these bytes, so a re-download is
+    byte-identical. Triggers refuse every update, delete and truncate. The row names the
+    publication and manifest it rendered and the digests of everything that produced it.
+
+    Attributes:
+        id: File identity.
+        workspace_id: Workspace of the request.
+        request_id: Request the file completes.
+        attempt_id: Successful attempt that produced the bytes.
+        publication_id: Frozen publication rendered.
+        manifest_hash: SHA-256 of the canonical manifest rendered.
+        format: HTML or PDF.
+        renderer_profile: Deterministic output profile rendered under.
+        renderer_build: Digest of the worker image build that rendered.
+        media_type: Content type served on download.
+        filename: Sanitized download filename.
+        byte_length: Exact byte count, equal to the stored content length.
+        sha256: SHA-256 of the exact stored bytes.
+        content: The stored bytes.
+        digests: Renderer, ECharts, browser, font, image and profile digests.
+        created_at: Attachment time.
+    """
+
+    __tablename__ = "report_export_files"
+    __table_args__ = (
+        UniqueConstraint("attempt_id", name="uq_report_export_files_attempt"),
+        UniqueConstraint(
+            "id", "request_id", "workspace_id", name="uq_report_export_files_request"
+        ),
+        CheckConstraint(
+            f"byte_length BETWEEN 1 AND {REPORT_EXPORT_FILE_MAX_BYTES} "
+            "AND byte_length = octet_length(content) AND sha256 ~ '^[0-9a-f]{64}$' "
+            "AND manifest_hash ~ '^[0-9a-f]{64}$' AND renderer_build ~ '^[0-9a-f]{64}$'",
+            name="chk_report_export_files_bytes",
+        ),
+        CheckConstraint(
+            vocabulary_check("format", ReportExportFormat)
+            + " AND renderer_profile IN ('publication-v1')"
+            " AND media_type IN ('text/html; charset=utf-8','application/pdf')"
+            " AND filename ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'",
+            name="chk_report_export_files_identity",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(digests) = 'object' AND octet_length(digests::text) <= 4096",
+            name="chk_report_export_files_digests",
+        ),
+        ForeignKeyConstraint(
+            ["request_id", "workspace_id"],
+            ["report_export_requests.id", "report_export_requests.workspace_id"],
+            name="report_export_files_request_fkey",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["attempt_id", "request_id"],
+            ["report_export_attempts.id", "report_export_attempts.request_id"],
+            name="report_export_files_attempt_fkey",
+            ondelete="RESTRICT",
+        ),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    workspace_id = Column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    request_id = Column(UUID(as_uuid=True), nullable=False)
+    attempt_id = Column(UUID(as_uuid=True), nullable=False)
+    publication_id = Column(UUID(as_uuid=True), nullable=False)
+    manifest_hash = Column(String(64), nullable=False)
+    format = Column(String(4), nullable=False)
+    renderer_profile = Column(String(32), nullable=False)
+    renderer_build = Column(String(64), nullable=False)
+    media_type = Column(String(64), nullable=False)
+    filename = Column(String(128), nullable=False)
+    byte_length = Column(Integer, nullable=False)
+    sha256 = Column(String(64), nullable=False)
+    content = Column(LargeBinary, nullable=False)
+    digests = Column(JSONB, nullable=False)
+    created_at = Column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+
+class ReportExportWorker(Base):
+    """Heartbeat of one export worker instance and the profile and build it serves.
+
+    Export commands are accepted only while a worker with a fresh heartbeat serves the
+    requested profile; a worker registers only after it has proven its browser sandbox
+    and network isolation on this host.
+
+    Attributes:
+        service_instance_id: Worker instance identity.
+        renderer_profile: Deterministic output profile served.
+        renderer_build: Digest of the image build serving it.
+        host_boot_id: Kernel boot identity of the host.
+        pid_namespace_inode: PID namespace of the worker.
+        pid: Coordinator process.
+        sandbox: Browser sandbox layer the worker proved at start.
+        started_at: Registration time.
+        heartbeat_at: Last heartbeat.
+    """
+
+    __tablename__ = "report_export_workers"
+    __table_args__ = (
+        CheckConstraint(
+            "renderer_profile IN ('publication-v1') AND renderer_build ~ '^[0-9a-f]{64}$' "
+            "AND heartbeat_at >= started_at AND pid > 0 AND pid_namespace_inode > 0",
+            name="chk_report_export_workers_identity",
+        ),
+        Index("idx_report_export_workers_profile", "renderer_profile", "heartbeat_at"),
+    )
+    service_instance_id = Column(UUID(as_uuid=True), primary_key=True)
+    renderer_profile = Column(String(32), nullable=False)
+    renderer_build = Column(String(64), nullable=False)
+    host_boot_id = Column(UUID(as_uuid=True), nullable=False)
+    pid_namespace_inode = Column(BigInteger, nullable=False)
+    pid = Column(Integer, nullable=False)
+    sandbox = Column(String(32), nullable=False)
+    started_at = Column(TIMESTAMP(timezone=True), nullable=False)
+    heartbeat_at = Column(TIMESTAMP(timezone=True), nullable=False)

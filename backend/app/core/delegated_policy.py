@@ -119,6 +119,9 @@ ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
 
 DENIED_OPERATIONS: frozenset[str] = frozenset(
     {
+        "POST /api/report-publications/{publication_id}/exports",
+        "GET /api/report-exports/{export_id}",
+        "GET /api/report-exports/{export_id}/content",
         "GET /",
         "GET /health",
         "GET /api/access-requests",

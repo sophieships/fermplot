@@ -40,6 +40,7 @@ from app.api.endpoints import (
     experiment_responses,
     experiment_references,
     response_input_discovery,
+    report_exports,
     response_preview,
     ingestion,
     metric_mappings,
@@ -277,6 +278,7 @@ app.include_router(experiment_references.router, prefix="/api", tags=["experimen
 app.include_router(response_input_discovery.router, prefix="/api", tags=["experiments"])
 app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
 app.include_router(screening_imports.router, prefix="/api", tags=["screening"])
+app.include_router(report_exports.router, prefix="/api", tags=["report-exports"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(scientific_queries.router, prefix="/api", tags=["scientific-queries"])
 app.include_router(artifacts.router, prefix="/api", tags=["artifacts"])
