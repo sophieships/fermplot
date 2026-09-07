@@ -229,7 +229,93 @@ def test_a_revocation_cannot_be_undone(minted):
             {"id": credential_id},
         )
 
-    assert "cannot be un-revoked" in str(restored.value)
+    assert "is revoked and takes no further update" in str(restored.value)
+
+
+def test_a_revoked_credential_takes_no_further_write(minted):
+    _, engine, _, _, credential_id = minted
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE delegated_credentials"
+                " SET revoked_at = CURRENT_TIMESTAMP, revoked_reason = 'revoked_by_holder'"
+                " WHERE id = :id"
+            ),
+            {"id": credential_id},
+        )
+
+    with pytest.raises(DBAPIError) as rewritten, engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE delegated_credentials SET revoked_reason = 'rotated' WHERE id = :id"
+            ),
+            {"id": credential_id},
+        )
+    with engine.begin() as connection:
+        reason = connection.execute(
+            text("SELECT revoked_reason FROM delegated_credentials WHERE id = :id"),
+            {"id": credential_id},
+        ).scalar_one()
+
+    assert "is revoked and takes no further update" in str(rewritten.value)
+    assert reason == "revoked_by_holder"
+
+
+def test_a_no_op_update_cannot_reopen_a_sealed_grant(minted):
+    """A tuple rewritten to its own values still carries this transaction's xmin."""
+    _, engine, _, _, credential_id = minted
+
+    with pytest.raises(DBAPIError) as widened, engine.begin() as connection:
+        connection.execute(
+            text("UPDATE delegated_credentials SET name = name WHERE id = :id"),
+            {"id": credential_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO delegated_credential_scopes (credential_id, scope)"
+                " VALUES (:id, 'artifacts:draft')"
+            ),
+            {"id": credential_id},
+        )
+    with engine.begin() as connection:
+        scopes = connection.execute(
+            text(
+                "SELECT scope FROM delegated_credential_scopes WHERE credential_id = :id"
+            ),
+            {"id": credential_id},
+        ).scalars().all()
+
+    assert "accepts no update but its revocation" in str(widened.value)
+    assert scopes == ["data:read"]
+
+
+def test_a_revoking_transaction_cannot_widen_the_grant_it_closes(minted):
+    _, engine, _, _, credential_id = minted
+
+    with pytest.raises(DBAPIError) as widened, engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE delegated_credentials"
+                " SET revoked_at = CURRENT_TIMESTAMP, revoked_reason = 'revoked_by_holder'"
+                " WHERE id = :id"
+            ),
+            {"id": credential_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO delegated_credential_scopes (credential_id, scope)"
+                " VALUES (:id, 'artifacts:draft')"
+            ),
+            {"id": credential_id},
+        )
+    with engine.begin() as connection:
+        state = connection.execute(
+            text("SELECT revoked_at FROM delegated_credentials WHERE id = :id"),
+            {"id": credential_id},
+        ).scalar_one()
+
+    assert "issued in an earlier transaction" in str(widened.value)
+    assert state is None
 
 
 @pytest.mark.parametrize(

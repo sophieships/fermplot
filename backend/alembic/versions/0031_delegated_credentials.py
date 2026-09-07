@@ -16,10 +16,12 @@ application check, and the grant can never widen to a run in another workspace. 
 lives in its own table because a request holds ``FOR SHARE`` on its credential row while
 it resolves, and writing to that row would need the same row's exclusive lock.
 
-An issued credential is sealed by triggers, not by application discipline. The row takes
-no edit but its own revocation, revocation cannot be undone, and the scope and fixed-run
-tables accept a row only in the transaction that created its parent: after issue, a
-grant can be revoked but never widened, renamed or extended.
+An issued credential is sealed by triggers, not by application discipline. The only update
+the row accepts is the single transition from live to revoked: a no-op update is refused
+too, because PostgreSQL stamps the current transaction on the rewritten tuple and a grant
+row is admitted only while its parent carries this transaction's ``xmin`` and is still
+live. After issue, a grant can be revoked but never widened, renamed or extended, and a
+revoked row takes no further write at all.
 """
 
 import sqlalchemy as sa
@@ -205,8 +207,12 @@ BEGIN
         RAISE EXCEPTION 'delegated credential % accepts no edit but revocation', OLD.id
             USING ERRCODE = '23514';
     END IF;
-    IF OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NULL THEN
-        RAISE EXCEPTION 'delegated credential % cannot be un-revoked', OLD.id
+    IF OLD.revoked_at IS NOT NULL THEN
+        RAISE EXCEPTION 'delegated credential % is revoked and takes no further update', OLD.id
+            USING ERRCODE = '23514';
+    END IF;
+    IF NEW.revoked_at IS NULL THEN
+        RAISE EXCEPTION 'delegated credential % accepts no update but its revocation', OLD.id
             USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
@@ -219,7 +225,9 @@ CREATE FUNCTION delegated_credential_grant_sealed() RETURNS trigger AS $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM delegated_credentials
-        WHERE id = NEW.credential_id AND xmin = pg_current_xact_id()::xid
+        WHERE id = NEW.credential_id
+          AND xmin = pg_current_xact_id()::xid
+          AND revoked_at IS NULL
     ) THEN
         RAISE EXCEPTION 'delegated credential % was issued in an earlier transaction',
             NEW.credential_id USING ERRCODE = '23514';
