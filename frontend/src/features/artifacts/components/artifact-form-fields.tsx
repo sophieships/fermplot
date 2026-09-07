@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
@@ -9,6 +9,7 @@ import { KpiStatisticSchema } from '@/lib/validation/artifacts.schema';
 import { KPI_STATISTIC_LABELS } from '@/lib/render/kpi-rendering';
 import {
   type ArtifactDraft,
+  citationMarkup,
   draftBlockId,
   type KpiDraft,
   type MarkdownDraft,
@@ -298,6 +299,69 @@ export interface CitableEvidence {
   title: string;
 }
 
+const INLINE_HINT =
+  'Inline markup: *emphasis*, **strong**, `code`, and [label](cite:materialization-id).';
+
+/** Name the evidence a citation pins, then place it where the cursor left off. */
+function CiteEvidence({
+  evidence,
+  onInsert,
+}: {
+  evidence: readonly CitableEvidence[] | null;
+  onInsert: (markup: string) => void;
+}) {
+  const [materializationId, setMaterializationId] = useState('');
+  const [label, setLabel] = useState('');
+  const insert = () => {
+    onInsert(citationMarkup(materializationId, label.trim()));
+    setMaterializationId('');
+    setLabel('');
+  };
+
+  return (
+    <>
+      <Field
+        label="Cited evidence"
+        hint="Uncited text stays the author's own; it is never labelled a calculated fact."
+      >
+        {evidence === null ? (
+          <Input
+            value={materializationId}
+            onChange={(event) => setMaterializationId(event.target.value)}
+          />
+        ) : (
+          <select
+            className={designSelectClass}
+            value={materializationId}
+            onChange={(event) => setMaterializationId(event.target.value)}
+          >
+            <option value="">No citation</option>
+            {evidence.map((entry) => (
+              <option key={entry.materializationId} value={entry.materializationId}>
+                {entry.title}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="Citation label">
+        <Input value={label} onChange={(event) => setLabel(event.target.value)} />
+      </Field>
+      <div className="sm:col-span-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={materializationId.trim() === ''}
+          onClick={insert}
+        >
+          Add citation
+        </Button>
+      </div>
+    </>
+  );
+}
+
 function BlockFields({
   block,
   evidence,
@@ -323,7 +387,7 @@ function BlockFields({
             ))}
           </select>
         </Field>
-        <Field label="Heading">
+        <Field label="Heading" hint={INLINE_HINT}>
           <Input value={block.text} onChange={(event) => onChange({ ...block, text: event.target.value })} />
         </Field>
       </div>
@@ -340,7 +404,7 @@ function BlockFields({
           />
           Numbered
         </label>
-        <Field label="Items" hint="One item per line.">
+        <Field label="Items" hint={`One item per line. ${INLINE_HINT}`}>
           <textarea
             className={designTextareaClass}
             value={block.items}
@@ -353,7 +417,7 @@ function BlockFields({
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="sm:col-span-2">
-        <Field label="Paragraph">
+        <Field label="Paragraph" hint={INLINE_HINT}>
           <textarea
             className={designTextareaClass}
             value={block.text}
@@ -361,36 +425,10 @@ function BlockFields({
           />
         </Field>
       </div>
-      <Field
-        label="Cited evidence"
-        hint="Uncited text stays the author's own; it is never labelled a calculated fact."
-      >
-        {evidence === null ? (
-          <Input
-            value={block.citationId}
-            onChange={(event) => onChange({ ...block, citationId: event.target.value })}
-          />
-        ) : (
-          <select
-            className={designSelectClass}
-            value={block.citationId}
-            onChange={(event) => onChange({ ...block, citationId: event.target.value })}
-          >
-            <option value="">No citation</option>
-            {evidence.map((entry) => (
-              <option key={entry.materializationId} value={entry.materializationId}>
-                {entry.title}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
-      <Field label="Citation label">
-        <Input
-          value={block.citationLabel}
-          onChange={(event) => onChange({ ...block, citationLabel: event.target.value })}
-        />
-      </Field>
+      <CiteEvidence
+        evidence={evidence}
+        onInsert={(markup) => onChange({ ...block, text: `${block.text}${markup}` })}
+      />
     </div>
   );
 }
@@ -498,7 +536,7 @@ export function MarkdownFields({
           onClick={() =>
             setBlocks([
               ...draft.blocks,
-              { id: draftBlockId(), type: 'paragraph', text: '', citationId: '', citationLabel: '' },
+              { id: draftBlockId(), type: 'paragraph', text: '' },
             ])
           }
         >

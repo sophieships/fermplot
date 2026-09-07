@@ -15,10 +15,12 @@ import {
 } from '@/lib/validation/scientific-queries.schema';
 
 /** `id` is the editor's own key. It never reaches the wire; it keeps a moved block's
- *  controls the same DOM nodes, so the keyboard stays on the block that moved. */
+ *  controls the same DOM nodes, so the keyboard stays on the block that moved.
+ *  `text` and `items` hold the inline markup `inlineNodes` reads, so every node the
+ *  narrative AST allows survives a load-and-save. */
 export type NarrativeDraftBlock = { id: string } & (
   | { type: 'heading'; level: number; text: string }
-  | { type: 'paragraph'; text: string; citationId: string; citationLabel: string }
+  | { type: 'paragraph'; text: string }
   | { type: 'list'; ordered: boolean; items: string }
 );
 
@@ -121,9 +123,7 @@ export function emptyDraft(kind: ArtifactKindName): ArtifactDraft {
   return {
     kind,
     title: '',
-    blocks: [
-      { id: draftBlockId(), type: 'paragraph', text: '', citationId: '', citationLabel: '' },
-    ],
+    blocks: [{ id: draftBlockId(), type: 'paragraph', text: '' }],
   };
 }
 
@@ -160,10 +160,115 @@ function tableQuery(draft: TableDraftFields) {
   };
 }
 
+const CITATION = /^\[((?:\\.|[^\]\\])*)\]\(cite:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)/;
+
+/** `lines`: a list item is one line of the items field, so its newlines are escaped too. */
+type Markup = { lines?: boolean };
+
+function escaped(value: string, { lines = false }: Markup): string {
+  const marked = value.replace(/[\\*`[\]]/g, (char) => `\\${char}`);
+  return lines ? marked.replace(/\n/g, '\\n') : marked;
+}
+
+function unescaped(value: string, { lines = false }: Markup): string {
+  return value.replace(/\\(.)/g, (_, char: string) => (lines && char === 'n' ? '\n' : char));
+}
+
+/** The index of the next `token` that is not itself escaped, or -1. */
+function unescapedIndex(markup: string, token: string, from: number): number {
+  for (let index = from; index < markup.length; index += 1) {
+    if (markup[index] === '\\') {
+      index += 1;
+      continue;
+    }
+    if (markup.startsWith(token, index)) return index;
+  }
+  return -1;
+}
+
+/** One inline node as the markup an author edits: `*emphasis*`, `**strong**`,
+ *  `` `code` `` and `[label](cite:id)`. */
+function nodeMarkup(node: NarrativeInline, markup: Markup): string {
+  if (node.type === 'text') return escaped(node.value, markup);
+  if (node.type === 'code') return `\`${escaped(node.value, markup)}\``;
+  if (node.type === 'emphasis') {
+    const fence = node.strong ? '**' : '*';
+    return `${fence}${escaped(node.value, markup)}${fence}`;
+  }
+  return `[${escaped(node.label ?? '', markup)}](cite:${node.materialization_id})`;
+}
+
+export function inlineMarkup(nodes: readonly NarrativeInline[], markup: Markup = {}): string {
+  return nodes.map((node) => nodeMarkup(node, markup)).join('');
+}
+
+/**
+ * Read one edited line back as inline nodes. An unclosed fence is the text it looks like,
+ * so an author who types a lone asterisk gets an asterisk rather than a refusal.
+ */
+export function inlineNodes(markup: string, options: Markup = {}): NarrativeInline[] {
+  const nodes: NarrativeInline[] = [];
+  let text = '';
+  const flush = () => {
+    if (text !== '') nodes.push({ type: 'text', value: text });
+    text = '';
+  };
+  let index = 0;
+  while (index < markup.length) {
+    const char = markup[index];
+    if (char === '\\' && index + 1 < markup.length) {
+      text += unescaped(markup.slice(index, index + 2), options);
+      index += 2;
+      continue;
+    }
+    if (char === '*' || char === '`') {
+      const fence = char === '*' && markup.startsWith('**', index) ? '**' : char;
+      const close = unescapedIndex(markup, fence, index + fence.length);
+      if (close > index + fence.length) {
+        flush();
+        const value = unescaped(markup.slice(index + fence.length, close), options);
+        nodes.push(
+          fence === '`'
+            ? { type: 'code', value }
+            : { type: 'emphasis', strong: fence === '**', value }
+        );
+        index = close + fence.length;
+        continue;
+      }
+    }
+    if (char === '[') {
+      const cite = CITATION.exec(markup.slice(index));
+      if (cite) {
+        flush();
+        const label = unescaped(cite[1], options);
+        nodes.push({
+          type: 'citation',
+          materialization_id: cite[2],
+          label: label === '' ? null : label,
+        });
+        index += cite[0].length;
+        continue;
+      }
+    }
+    text += char;
+    index += 1;
+  }
+  flush();
+  return nodes;
+}
+
+/** The markup that inserts one citation into the block an author is editing. */
+export function citationMarkup(materializationId: string, label: string): string {
+  return nodeMarkup(
+    { type: 'citation', materialization_id: materializationId, label: label || null },
+    {}
+  );
+}
+
 function narrativeBlocks(blocks: readonly NarrativeDraftBlock[]): NarrativeBlock[] {
   return blocks.map((block) => {
     if (block.type === 'heading') {
-      return { type: 'heading', level: block.level, content: [{ type: 'text', value: block.text }] };
+      return { type: 'heading', level: block.level, content: inlineNodes(block.text) };
     }
     if (block.type === 'list') {
       return {
@@ -171,27 +276,11 @@ function narrativeBlocks(blocks: readonly NarrativeDraftBlock[]): NarrativeBlock
         ordered: block.ordered,
         items: block.items
           .split('\n')
-          .map((item) => item.trim())
-          .filter(Boolean)
-          .map((item) => [{ type: 'text', value: item }]),
+          .filter((item) => item.trim() !== '')
+          .map((item) => inlineNodes(item, { lines: true })),
       };
     }
-    const citation = block.citationId.trim();
-    return {
-      type: 'paragraph',
-      content: [
-        { type: 'text', value: block.text },
-        ...(citation
-          ? [
-              {
-                type: 'citation' as const,
-                materialization_id: citation,
-                label: optionalText(block.citationLabel),
-              },
-            ]
-          : []),
-      ],
-    };
+    return { type: 'paragraph', content: inlineNodes(block.text) };
   }) as NarrativeBlock[];
 }
 
@@ -285,14 +374,6 @@ function tableDraft(query: {
   };
 }
 
-function inlineText(nodes: readonly NarrativeInline[]): string {
-  return nodes.map((node) => (node.type === 'citation' ? '' : node.value)).join('');
-}
-
-function inlineCitation(nodes: readonly NarrativeInline[]) {
-  return nodes.find((node) => node.type === 'citation');
-}
-
 /** Load a saved definition back into the form that produced it. */
 export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
   if (spec.kind === 'timeseries:v1') {
@@ -334,24 +415,17 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
     blocks: spec.blocks.map((block): NarrativeDraftBlock => {
       const id = draftBlockId();
       if (block.type === 'heading') {
-        return { id, type: 'heading', level: block.level, text: inlineText(block.content) };
+        return { id, type: 'heading', level: block.level, text: inlineMarkup(block.content) };
       }
       if (block.type === 'list') {
         return {
           id,
           type: 'list',
           ordered: block.ordered,
-          items: block.items.map((item) => inlineText(item)).join('\n'),
+          items: block.items.map((item) => inlineMarkup(item, { lines: true })).join('\n'),
         };
       }
-      const citation = inlineCitation(block.content);
-      return {
-        id,
-        type: 'paragraph',
-        text: inlineText(block.content),
-        citationId: citation?.type === 'citation' ? citation.materialization_id : '',
-        citationLabel: citation?.type === 'citation' ? (citation.label ?? '') : '',
-      };
+      return { id, type: 'paragraph', text: inlineMarkup(block.content) };
     }),
   };
 }

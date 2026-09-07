@@ -38,9 +38,7 @@ function emptyDraft(): MarkdownDraft {
   return {
     kind: 'markdown:v1',
     title: '',
-    blocks: [
-      { id: draftBlockId(), type: 'paragraph', text: '', citationId: '', citationLabel: '' },
-    ],
+    blocks: [{ id: draftBlockId(), type: 'paragraph', text: '' }],
   };
 }
 
