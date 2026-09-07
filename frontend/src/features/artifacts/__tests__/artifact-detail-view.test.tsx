@@ -367,6 +367,41 @@ describe('artifact history and preparation', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 
+  it('re-reads the artifact once a background preparation stops running', async () => {
+    const requests = vi.mocked(artifactsAPI.requests);
+    requests.mockResolvedValueOnce({
+      schema_version: 1,
+      items: [requestRead()],
+      next_cursor: null,
+    });
+    requests.mockResolvedValue({
+      schema_version: 1,
+      items: [
+        requestRead({
+          state: 'succeeded',
+          materialization_id: ids.materialization,
+          finished_at: '2026-09-02T01:00:00Z',
+        }),
+      ],
+      next_cursor: null,
+    });
+    read.mockResolvedValueOnce(versionedDetail());
+    read.mockResolvedValue(
+      versionedDetail({ artifact: artifactRead({ title: 'Republished titer' }) })
+    );
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('tab', { name: 'Preparation' }));
+    await screen.findByText('Running');
+
+    await waitFor(() => expect(screen.getByText('Succeeded')).toBeInTheDocument(), {
+      timeout: 6000,
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Republished titer' })
+    ).toBeInTheDocument();
+  }, 10000);
+
   it('says no preparation has been requested rather than showing an empty table', async () => {
     const user = userEvent.setup();
     render();

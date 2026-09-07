@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -42,6 +42,11 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const query = useArtifact(artifactId);
   const command = useArtifactCommand(artifactId);
   const [tab, setTab] = useState('evidence');
+
+  const { refetch: reload } = query;
+  const refetch = useCallback(() => {
+    void reload();
+  }, [reload]);
 
   const detail = query.data?.data;
   const revision = useReviewedRevision(query.data?.etag ?? null);
@@ -253,9 +258,10 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
             <ArtifactJobs
               artifactId={artifactId}
               active={tab === 'jobs'}
+              onSettled={refetch}
               onOpenMaterialization={() => {
                 setTab('evidence');
-                void query.refetch();
+                void refetch();
               }}
             />
           </TabsContent>

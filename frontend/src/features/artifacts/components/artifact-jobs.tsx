@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,13 +26,23 @@ export function ArtifactJobs({
   artifactId,
   active,
   onOpenMaterialization,
+  onSettled,
 }: {
   artifactId: string;
   active: boolean;
   onOpenMaterialization: () => void;
+  /** A publication advances the head version, materialization and title together. */
+  onSettled: () => void;
 }) {
   const query = useArtifactRequests(artifactId, active);
   const command = useArtifactCommand(artifactId);
+  const open = (query.data?.items ?? []).some((item) => OPEN_REQUEST_STATES.includes(item.state));
+  const wasOpen = useRef(false);
+
+  useEffect(() => {
+    if (wasOpen.current && !open) onSettled();
+    wasOpen.current = open;
+  }, [onSettled, open]);
 
   if (query.isPending) return <Skeleton className="h-32 w-full" />;
   if (query.error) {
