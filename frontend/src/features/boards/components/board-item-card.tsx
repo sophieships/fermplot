@@ -96,7 +96,7 @@ export function BoardItemCard({
   const citationStates: Record<string, CitationState> = Object.fromEntries(
     (shown?.citations ?? []).map((citation) => [citation.evidence_item_key, citation.state])
   );
-  const span = mode === 'grid' ? (GRID_SPAN[shown?.layout.column_span ?? 12] ?? 'lg:col-span-12') : '';
+  const span = mode === 'grid' ? GRID_SPAN[shown?.layout.column_span ?? 12] : '';
 
   return (
     <article

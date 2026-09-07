@@ -18,7 +18,10 @@ import {
   type EvidenceRenderOptions,
 } from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
-import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
+import {
+  type ArtifactMaterializationRead,
+  RENDERER_PROFILE,
+} from '@/lib/validation/artifacts.schema';
 import { ArtifactEvidence } from './components/artifact-evidence';
 import { ArtifactHistory } from './components/artifact-history';
 import { ArtifactJobs } from './components/artifact-jobs';
@@ -36,9 +39,85 @@ const DETAIL_RENDER: EvidenceRenderOptions = {
   profile: RENDERER_PROFILE,
 };
 
+/** One saved materialization: what this build renders of it, and the identity it carries. */
+function SavedEvidence({
+  materialization,
+  title,
+}: {
+  materialization: ArtifactMaterializationRead;
+  title: string;
+}) {
+  const theme = useChartTheme();
+  const rendered = useMemo(
+    () =>
+      renderStoredPayload(
+        materialization.payload,
+        title,
+        { ...DETAIL_RENDER, theme },
+        { profile: materialization.renderer_profile, build: materialization.renderer_build }
+      ),
+    [materialization, theme, title]
+  );
+
+  if (!rendered.supported) {
+    return (
+      <Alert variant="error">
+        <AlertDescription>
+          {rendered.reason} It is retained exactly as saved; payload hash{' '}
+          {materialization.payload_hash}.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <ArtifactEvidence rendering={rendered.rendering} render={DETAIL_RENDER} />
+      <section aria-label="Materialization identity">
+        <h3 className="text-muted-foreground mb-1 text-xs">Materialization</h3>
+        <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="text-muted-foreground text-xs">Payload hash</dt>
+            <dd className="break-all">{materialization.payload_hash}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground text-xs">Input vector hash</dt>
+            <dd className="break-all">{materialization.input_vector_hash}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground text-xs">Captured</dt>
+            <dd>{materialization.captured_at}</dd>
+          </div>
+          <div className="sm:col-span-2">
+            <dt className="text-muted-foreground text-xs">Dependency edges</dt>
+            <dd className="break-all">
+              {materialization.input_manifest.dependencies
+                .map((edge) => edge.edge_kind)
+                .join(', ') || 'none recorded'}
+            </dd>
+          </div>
+        </dl>
+      </section>
+      {materialization.warnings.length > 0 ? (
+        <Alert variant="warning">
+          <AlertDescription>
+            <p className="font-medium">Capture warnings</p>
+            <ul className="mt-1 list-disc pl-5">
+              {materialization.warnings.map((warning, index) => (
+                <li key={`${warning.code}:${index}`}>
+                  {humanizeCode(warning.code)}: {warning.message}
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+    </div>
+  );
+}
+
 export default function ArtifactDetailView({ artifactId }: { artifactId: string }) {
   const router = useRouter();
-  const theme = useChartTheme();
   const query = useArtifact(artifactId);
   const command = useArtifactCommand(artifactId);
   const [tab, setTab] = useState('evidence');
@@ -58,19 +137,6 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const run = async (send: () => Promise<unknown>) => {
     if (await send()) revision.review();
   };
-
-  const rendered = useMemo(() => {
-    if (!materialization || !detail) return null;
-    return renderStoredPayload(
-      materialization.payload,
-      detail.artifact.title,
-      { ...DETAIL_RENDER, theme },
-      {
-        profile: materialization.renderer_profile,
-        build: materialization.renderer_build,
-      }
-    );
-  }, [detail, materialization, theme]);
 
   if (query.isPending) {
     return (
@@ -191,58 +257,8 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                   running; the Preparation tab lists every request.
                 </AlertDescription>
               </Alert>
-            ) : rendered?.supported ? (
-              <div className="space-y-4">
-                <ArtifactEvidence rendering={rendered.rendering} render={DETAIL_RENDER} />
-                <section aria-label="Materialization identity">
-                  <h3 className="text-muted-foreground mb-1 text-xs">Materialization</h3>
-                  <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-                    <div>
-                      <dt className="text-muted-foreground text-xs">Payload hash</dt>
-                      <dd className="break-all">{materialization.payload_hash}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground text-xs">Input vector hash</dt>
-                      <dd className="break-all">{materialization.input_vector_hash}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground text-xs">Captured</dt>
-                      <dd>{materialization.captured_at}</dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt className="text-muted-foreground text-xs">Dependency edges</dt>
-                      <dd className="break-all">
-                        {materialization.input_manifest.dependencies
-                          .map((edge) => edge.edge_kind)
-                          .join(', ') || 'none recorded'}
-                      </dd>
-                    </div>
-                  </dl>
-                </section>
-                {materialization.warnings.length > 0 ? (
-                  <Alert variant="warning">
-                    <AlertDescription>
-                      <p className="font-medium">Capture warnings</p>
-                      <ul className="mt-1 list-disc pl-5">
-                        {materialization.warnings.map((warning, index) => (
-                          <li key={`${warning.code}:${index}`}>
-                            {humanizeCode(warning.code)}: {warning.message}
-                          </li>
-                        ))}
-                      </ul>
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
-              </div>
             ) : (
-              <Alert variant="error">
-                <AlertDescription>
-                  {rendered?.supported === false
-                    ? rendered.reason
-                    : 'This payload cannot be rendered by this build.'}{' '}
-                  It is retained exactly as saved; payload hash {materialization.payload_hash}.
-                </AlertDescription>
-              </Alert>
+              <SavedEvidence materialization={materialization} title={artifact.title} />
             )}
           </TabsContent>
 

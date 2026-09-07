@@ -3,10 +3,12 @@
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
-import type { BoardPage, BoardState } from '@/lib/validation/boards.schema';
+import {
+  BOARD_PAGE_DEFAULT,
+  type BoardPage,
+  type BoardState,
+} from '@/lib/validation/boards.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-
-export const BOARDS_PAGE_SIZE = 25;
 
 export function useBoardPages(state: BoardState | undefined) {
   const { scopeKey, isSwitching } = useCurrentUser();
@@ -17,7 +19,7 @@ export function useBoardPages(state: BoardState | undefined) {
     queryFn: ({ pageParam, signal }) =>
       boardsAPI.list(
         {
-          limit: BOARDS_PAGE_SIZE,
+          limit: BOARD_PAGE_DEFAULT,
           ...(state ? { state } : {}),
           ...(pageParam ? { cursor: pageParam as string } : {}),
         },
