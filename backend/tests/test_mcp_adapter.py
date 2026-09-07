@@ -569,6 +569,93 @@ def test_a_lost_response_is_recovered_through_the_same_key():
     assert json.loads(submissions[0].content) == json.loads(submissions[1].content)
 
 
+@pytest.mark.parametrize(
+    "unsettled",
+    [
+        httpx.Response(
+            409, json={"detail": {"code": "command_busy"}}, headers={"Retry-After": "1"}
+        ),
+        httpx.Response(502, text="bad gateway"),
+        httpx.Response(503, json={"detail": "maintenance"}),
+        httpx.Response(504, text="upstream timed out"),
+    ],
+    ids=["command_busy", "502", "503", "504"],
+)
+def test_an_unsettled_draft_stays_pending_until_get_operation_replays_it(unsettled):
+    api, recorder, settings = _api(
+        unsettled,
+        httpx.Response(
+            201, json=RECEIPT, headers={RECEIPT_ID_HEADER: str(uuid4()), REPLAYED_HEADER: "true"}
+        ),
+        httpx.Response(200, json=BOARD),
+    )
+    journal = CommandJournal()
+    server = build_server(api, settings, journal)
+    arguments = {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0001"}
+
+    pending = _refusal(anyio.run(_call, server, "create_draft_evidence", arguments))
+    assert (pending["status"], pending["operation_id"]) == (unsettled.status_code, "draft-0001")
+    assert "get_operation" in pending["repair"]
+    assert journal.get("draft-0001").status == "submitted"
+
+    recovered = anyio.run(_call, server, "get_operation", {"operation_id": "draft-0001"})
+
+    body = recovered.structured_content
+    assert (body["status"], body["recovered"], body["replayed"], body["attempts"]) == (
+        "committed",
+        True,
+        True,
+        2,
+    )
+    assert body["board_id"] == str(BOARD_ID)
+    submissions = [r for r in recorder.requests if r.url.path.endswith("/instantiate")]
+    assert len(submissions) == 2
+    assert {r.headers[IDEMPOTENCY_KEY_HEADER] for r in submissions} == {"draft-0001"}
+    assert submissions[0].content == submissions[1].content
+    assert [r.url.path for r in recorder.requests][2:] == [f"/api/boards/{BOARD_ID}"]
+
+
+def test_a_definitive_refusal_releases_the_key_and_is_never_replayed():
+    api, recorder, settings = _api(
+        httpx.Response(409, json={"detail": {"code": "idempotency_key_mismatch"}}),
+        httpx.Response(
+            422,
+            json={"detail": {"code": "template_binding_incomplete", "slots": ["metric_id"]}},
+        ),
+    )
+    journal = CommandJournal()
+    server = build_server(api, settings, journal)
+
+    mismatch = _refusal(
+        anyio.run(
+            _call,
+            server,
+            "create_draft_evidence",
+            {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0001"},
+        )
+    )
+    outcome = anyio.run(_call, server, "get_operation", {"operation_id": "draft-0001"})
+    reissued = _refusal(
+        anyio.run(
+            _call,
+            server,
+            "create_draft_evidence",
+            {
+                "template_key": COMPARISON,
+                "bindings": {**BINDINGS, "title": "Another"},
+                "draft_key": "draft-0001",
+            },
+        )
+    )
+
+    assert (mismatch["code"], mismatch["status"]) == ("idempotency_key_mismatch", 409)
+    assert "operation_id" not in mismatch
+    assert outcome.structured_content["status"] == "refused"
+    assert outcome.structured_content["refusal"]["code"] == "idempotency_key_mismatch"
+    assert reissued["code"] == "template_binding_incomplete"
+    assert len(recorder.requests) == 2
+
+
 def test_an_unknown_operation_points_back_at_the_idempotent_command():
     api, recorder, settings = _api()
     server = build_server(api, settings)
