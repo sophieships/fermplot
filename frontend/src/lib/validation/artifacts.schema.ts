@@ -213,6 +213,8 @@ const SeriesEvidenceSchema = z
     series_id: SeriesIdSchema,
     descriptor: SeriesDescriptorSchema,
     run_id: UuidSchema,
+    /** The run's name as it stood at capture; renaming the run never relabels this chart. */
+    run_label: z.string().min(1),
     variable_name: z.string().min(1),
     variable_display_name: z.string().min(1),
     unit: z.string().nullable(),

@@ -54,6 +54,28 @@ describe('timeseries rendering', () => {
     expect(tabled).toEqual(stored);
   });
 
+  it('labels every curve with the run name frozen at capture', () => {
+    const { payload, rendering } = seriesRendering();
+    expect(rendering.charts[0].series.map((series) => series.name)).toEqual([
+      'Artifact run 0',
+      'Artifact run 1',
+    ]);
+    const run = rendering.tables[0].rows[0].cells[0];
+    expect(run.text).toBe('Artifact run 0');
+    expect(run.detail).toBe(`${payload.series[0].run_id} · ${payload.series[0].series_id}`);
+  });
+
+  it('keeps two runs apart when they were captured under one label', () => {
+    const document = artifactFixture('timeseries-v1') as { series: { run_label: string }[] };
+    document.series[1].run_label = document.series[0].run_label;
+    const payload = SeriesPayloadSchema.parse(document);
+    const rendering = renderArtifact(payload, 'Titer', options);
+    expect(rendering.charts[0].series.map((series) => series.name)).toEqual([
+      `Artifact run 0 (${payload.series[0].run_id})`,
+      `Artifact run 0 (${payload.series[1].run_id})`,
+    ]);
+  });
+
   it('carries the exact number beside its presentation, never only the text', () => {
     const { rendering } = seriesRendering();
     const cell = rendering.tables[0].rows[2].cells[3];

@@ -73,6 +73,7 @@ describe('artifact evidence', () => {
     const table = await screen.findByRole('table');
     expect(within(table).getAllByRole('row')).toHaveLength(7);
     expect(within(table).getByText('Retained points: Synthetic artifact titer (g/L-artifact)'));
+    expect(within(table).getAllByText('Artifact run 0')).toHaveLength(3);
     expect(screen.getByText(/6 retained of 6, 0 excluded/)).toBeInTheDocument();
   });
 

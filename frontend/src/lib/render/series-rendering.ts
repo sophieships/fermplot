@@ -38,7 +38,18 @@ function flaggedPoints(series: SeriesEvidence): FlaggedPoint[] {
   return flagged;
 }
 
-function chartSeries(series: SeriesEvidence, slot: number): RenderChartSeries {
+/** Two runs sharing a label would share a series name, which ECharts resolves by drawing
+ *  one curve over the other, so a repeated label keeps its run identity beside it. */
+function seriesName(series: SeriesEvidence, members: readonly SeriesEvidence[]): string {
+  const shared = members.filter((entry) => entry.run_label === series.run_label).length > 1;
+  return shared ? `${series.run_label} (${series.run_id})` : series.run_label;
+}
+
+function chartSeries(
+  series: SeriesEvidence,
+  slot: number,
+  members: readonly SeriesEvidence[]
+): RenderChartSeries {
   const stored = series.times.map(
     (time, index) => [time, series.values[index]] as [number, number | null]
   );
@@ -46,9 +57,7 @@ function chartSeries(series: SeriesEvidence, slot: number): RenderChartSeries {
   return {
     seriesId: series.series_id,
     runId: series.run_id,
-    // The payload carries no run name, and two runs of one metric would otherwise share a
-    // series name, which ECharts resolves by drawing one curve over the other.
-    name: series.run_id,
+    name: seriesName(series, members),
     slot,
     points,
     gapSpans,
@@ -182,7 +191,7 @@ export function seriesCharts(payload: SeriesPayload): RenderChart[] {
       xDomain: domain(members),
       xMode: absolute ? ('clock' as const) : ('relative' as const),
       clockOriginMs: absolute ? 0 : null,
-      series: members.map((series, slot) => chartSeries(series, slot)),
+      series: members.map((series, slot) => chartSeries(series, slot, members)),
       eventBands: eventBands(payload, members),
       phaseBands: phaseBands(payload, members),
       qualityFilter: [...payload.quality_filter],
@@ -229,7 +238,12 @@ export function retainedPointTable(
       return {
         key: `${series.series_id}:${index}`,
         cells: [
-          { text: series.run_id, value: null, detail: series.series_id, status: null },
+          {
+            text: series.run_label,
+            value: null,
+            detail: `${series.run_id} · ${series.series_id}`,
+            status: null,
+          },
           { text: time.toFixed(3), value: time, detail: null, status: null },
           {
             text: timestamp === null ? NO_VALUE : timestampFormat.format(new Date(timestamp)),
