@@ -174,9 +174,9 @@ class RetainedSourceReference(_Closed):
 
 
 class RetainedWindow(_Closed):
-    """The actual resolved phase/event coordinates or a closed unresolved reason."""
+    """The window actually applied: its kind, its coordinates or its unresolved reason."""
 
-    kind: Literal["none", "phase", "event", "unresolved"]
+    kind: Literal["all", "interval", "phase", "event", "unresolved"]
     instance_id: UUID | None = None
     start_hours: float | None = Field(default=None, allow_inf_nan=False)
     end_hours: float | None = Field(default=None, allow_inf_nan=False)
@@ -187,8 +187,17 @@ class RetainedWindow(_Closed):
     @model_validator(mode="after")
     def _closed_resolution(self):
         values = (self.instance_id, self.start_hours, self.end_hours, self.event_hours, self.reason)
-        if self.kind == "none" and any(value is not None for value in values):
-            raise ValueError("an unbounded/native interval window has no resolved instance")
+        if self.kind == "all" and any(value is not None for value in values):
+            raise ValueError("an unbounded window has no coordinates and no resolved instance")
+        if self.kind == "interval" and (
+            self.start_hours is None
+            or self.end_hours is None
+            or self.instance_id is not None
+            or self.event_hours is not None
+            or self.reason is not None
+            or self.start_hours > self.end_hours
+        ):
+            raise ValueError("interval windows retain their own ordered native bounds")
         if self.kind == "unresolved" and (
             self.reason is None or any(value is not None for value in values[:-1])
         ):

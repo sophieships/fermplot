@@ -352,8 +352,12 @@ def resolve_window(
 ) -> RetainedWindow:
     """Map physical events to a proved run clock without borrowing upload timestamps."""
     window = spec.selection.window
-    if window.kind in {"all", "interval"}:
-        return RetainedWindow(kind="none")
+    if window.kind == "all":
+        return RetainedWindow(kind="all")
+    if window.kind == "interval":
+        return RetainedWindow(
+            kind="interval", start_hours=window.start_hours, end_hours=window.end_hours
+        )
     label = window.kind
     row, reason = _window_row(
         db, ProcessPhase if label == "phase" else RunEvent, getattr(window, label), run.id, label

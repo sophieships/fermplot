@@ -475,20 +475,24 @@ def test_physical_windows_keep_original_native_and_evaluator_coordinates(scalar_
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
         origin = db.get(Run, fixture.run_id).origin_ts_utc
-        phase = ProcessPhase(
-            id=uuid4(),
-            run_id=fixture.run_id,
-            phase_type="capture",
-            start_time_hours=10,
-            end_time_hours=11,
+        phase_id, event_id = uuid4(), uuid4()
+        db.add_all(
+            [
+                ProcessPhase(
+                    id=phase_id,
+                    run_id=fixture.run_id,
+                    phase_type="capture",
+                    start_time_hours=10,
+                    end_time_hours=11,
+                ),
+                RunEvent(
+                    id=event_id,
+                    run_id=fixture.run_id,
+                    event_type="capture",
+                    event_ts_utc=origin + timedelta(hours=11),
+                ),
+            ]
         )
-        event_row = RunEvent(
-            id=uuid4(),
-            run_id=fixture.run_id,
-            event_type="capture",
-            event_ts_utc=origin + timedelta(hours=11),
-        )
-        db.add_all([phase, event_row])
         db.commit()
     for window in (
         {"kind": "all"},
@@ -516,6 +520,50 @@ def test_physical_windows_keep_original_native_and_evaluator_coordinates(scalar_
         assert second.evaluation_time_hours.decode() == (
             11 if window["kind"] in {"phase", "event"} else 1
         )
+        recorded = prepared.context.window
+        assert recorded.kind == window["kind"]
+        if window["kind"] == "interval":
+            assert (recorded.start_hours, recorded.end_hours) == (0.0, 1.0)
+        if window["kind"] == "phase":
+            assert (recorded.instance_id, recorded.start_hours, recorded.end_hours) == (
+                phase_id, 10.0, 11.0,
+            )
+        if window["kind"] == "event":
+            assert (recorded.instance_id, recorded.event_hours) == (event_id, 11.0)
+
+
+@pytest.mark.integration
+def test_an_interval_window_is_recorded_in_the_preview_and_the_stored_manifest(scalar_fixture):
+    """A windowed scalar records its own bounds in preview, retained and stored provenance.
+
+    The snapshot reported an unbounded window for every interval window, so a frozen
+    completion could not tell a scalar computed over part of a run from one computed
+    over all of it. The accounting was already right, which is what made it plausible.
+    """
+    fixture = scalar_fixture
+    payload = fixture.spec.model_dump(mode="json")
+    payload["selection"]["window"] = {"kind": "interval", "start_hours": 1.0, "end_hours": 3.0}
+    windowed = ScientificSpecV1.model_validate(payload)
+    unbounded, _sources, _guard = preview(fixture)
+    previewed, _sources, _guard = preview(fixture, windowed)
+    fixture.spec = windowed
+    prepared, guard = prepare(fixture)
+    published = publish(fixture, prepared, guard)
+    expected = {
+        "kind": "interval", "instance_id": None, "start_hours": 1.0, "end_hours": 3.0,
+        "event_hours": None, "reason": None, "evidence": {},
+    }
+    with Session(fixture.engine) as db:
+        stored = db.get(ScientificInputManifest, published.manifest_id)
+        assert stored.context["window"] == expected
+    for context in (previewed, prepared.context):
+        assert context.window.model_dump(mode="json") == expected
+        assert context.result.accounting.outside_window == 1
+        assert context.result.accounting.included == 1
+        assert context.result.value == 3
+    assert unbounded.window.kind == "all"
+    assert unbounded.result.accounting.outside_window == 0
+    assert unbounded.result.value == 2
 
 
 @pytest.mark.integration

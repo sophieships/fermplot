@@ -109,3 +109,14 @@ The logical file limit does not imply a host can open that many descriptors. Des
 exhaustion produces an explicit resource refusal and releases acquired locks; it never
 raises host limits. Capacity evidence records the observed descriptor limits as well
 as storage/memory/row/byte/time measurements.
+
+## Retained window record amendment (2026-09-06)
+
+The retained window block names the window that was actually applied, for every window
+kind the specification allows. `all` records an unbounded window and carries no
+coordinates; `interval` records its own ordered native `start_hours` and `end_hours`;
+`phase` and `event` record the resolved instance identity, its coordinates and the
+alignment evidence consumed to resolve it; `unresolved` records only a reason. A window
+record without its bounds is not evidence of an unbounded evaluation, so a bounded
+scalar can never be read back as one computed over the whole run. Exclusion accounting
+is unchanged and remains the separate count of what the window removed.

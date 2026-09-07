@@ -99,7 +99,7 @@ const evidence = {
   metric_id: ids.metric,
   metric_name: 'Frozen titer',
   window: {
-    kind: 'none' as const,
+    kind: 'all' as const,
     instance_id: null,
     start_hours: null,
     end_hours: null,

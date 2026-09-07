@@ -403,6 +403,30 @@ describe('Response preview result', () => {
     expect(panel).toHaveTextContent(`File ${FILE_ID}`);
   });
 
+  it('names the time interval a windowed evaluation used, not every observation', async () => {
+    const preview = previewOf('value', 1.234, null);
+    vi.mocked(responsePreviewAPI.preview).mockResolvedValue({
+      ...preview,
+      snapshot: {
+        ...preview.snapshot,
+        window: {
+          kind: 'interval',
+          instance_id: null,
+          start_hours: 8,
+          end_hours: 48,
+          event_hours: null,
+          reason: null,
+          evidence: {},
+        },
+      },
+    });
+    const user = await openWithRun();
+    await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
+    const panel = await screen.findByRole('region', { name: 'Preview result' });
+    expect(panel).toHaveTextContent('Time interval, 8 h to 48 h');
+    expect(panel).not.toHaveTextContent('Every observation in the run');
+  });
+
   it.each([
     ['missing', 'No value', 'no observation passed the selection', 'no_eligible_observations'],
     [

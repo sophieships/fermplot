@@ -77,7 +77,8 @@ export const SOURCE_ROLE_LABELS = {
 } as const;
 
 const WINDOW_SUMMARIES: Record<RetainedWindow['kind'], (window: RetainedWindow) => string> = {
-  none: () => 'Every observation in the run',
+  all: () => 'Every observation in the run',
+  interval: (window) => `Time interval, ${window.start_hours} h to ${window.end_hours} h`,
   phase: (window) => `Phase, ${window.start_hours} h to ${window.end_hours} h`,
   event: (window) => `Event instant at ${window.event_hours} h`,
   unresolved: () => 'No window resolved',

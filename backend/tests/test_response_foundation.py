@@ -282,7 +282,7 @@ def _prepared_fixture():
             "acquisition": {"id": str(uuid4()), "source_kind": "timeseries",
                             "instrument_label": "Recorded probe", "channel_label": "A",
                             "technical_replicate_label": "Technical 1"},
-            "window": {"kind": "none"}, "selected_count": 8,
+            "window": {"kind": "all"}, "selected_count": 8,
             "resolver_exclusions": {"observation_withheld": 1},
         },
         manifest_run_id=str(run_id), manifest_revision="7", manifest_epoch="3",
@@ -745,3 +745,39 @@ def test_completion_freezes_closed_full_matrix_and_requires_each_incomplete_sele
     assert TypeAdapter(CompletionResponseManifest).validate_python(legacy).model_dump() == legacy
     with pytest.raises(ValidationError):
         TypeAdapter(CompletionResponseManifest).validate_python({**legacy, "unrecognized": True})
+
+
+def test_the_snapshot_records_the_window_the_evaluation_actually_applied():
+    """Provenance names the applied window, so a bounded result cannot read as unbounded.
+
+    An interval window was recorded as an unbounded window, so a scalar computed over
+    8-48 h was indistinguishable in its own provenance from one computed over the whole
+    run even though the accounting reported the excluded observations.
+    """
+    from app.schemas.retained_inputs import RetainedWindow
+    from app.services.retained_snapshot import resolve_window
+
+    def _resolved(window):
+        payload = {**SPEC, "selection": {"window": window}}
+        return resolve_window(None, None, None, ScientificSpecV1.model_validate(payload))
+
+    assert _resolved({"kind": "all"}).model_dump() == {
+        "kind": "all", "instance_id": None, "start_hours": None, "end_hours": None,
+        "event_hours": None, "reason": None, "evidence": {},
+    }
+    assert _resolved({"kind": "interval", "start_hours": 8, "end_hours": 48}).model_dump() == {
+        "kind": "interval", "instance_id": None, "start_hours": 8.0, "end_hours": 48.0,
+        "event_hours": None, "reason": None, "evidence": {},
+    }
+    phase = RetainedWindow(kind="phase", instance_id=METRIC, start_hours=1, end_hours=2)
+    event = RetainedWindow(kind="event", instance_id=METRIC, event_hours=2)
+    assert (phase.instance_id, phase.start_hours, phase.end_hours) == (METRIC, 1, 2)
+    assert (event.instance_id, event.event_hours) == (METRIC, 2)
+    for invalid in (
+        {"kind": "all", "start_hours": 8.0},
+        {"kind": "interval"},
+        {"kind": "interval", "start_hours": 48.0, "end_hours": 8.0},
+        {"kind": "interval", "start_hours": 8.0, "end_hours": 48.0, "instance_id": METRIC},
+    ):
+        with pytest.raises(ValidationError):
+            RetainedWindow(**invalid)

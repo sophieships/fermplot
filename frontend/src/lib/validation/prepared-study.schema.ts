@@ -117,7 +117,7 @@ export const RetainedUnitSchema = z
 
 export const RetainedWindowSchema = z
   .object({
-    kind: z.enum(['none', 'phase', 'event', 'unresolved']),
+    kind: z.enum(['all', 'interval', 'phase', 'event', 'unresolved']),
     instance_id: UuidSchema.nullable(),
     start_hours: z.number().finite().nullable(),
     end_hours: z.number().finite().nullable(),
