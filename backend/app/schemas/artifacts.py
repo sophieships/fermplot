@@ -375,7 +375,7 @@ class ArtifactAttribution(_Closed):
     principal_id: UUID
     principal_type: Literal["user", "service"]
     actor_name: str
-    credential_kind: Literal["session", "api_key", "development"]
+    credential_kind: Literal["session", "api_key", "development", "delegated"]
 
 
 class ArtifactVersionRead(_Closed):

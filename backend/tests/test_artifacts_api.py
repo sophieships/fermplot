@@ -1173,3 +1173,41 @@ def test_direct_sql_refuses_a_source_edge_without_its_digest(study):
             db.execute(statement, {**parameters, "digest": None})
     assert refusal.value.orig.sqlstate == "23514"
     assert refusal.value.orig.diag.constraint_name == "chk_artifact_dep_shape"
+
+
+def test_a_delegated_agent_publishes_an_attributed_definition(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    delegated = Principal(
+        id=DEVELOPER_USER_ID,
+        display_name="Developer via agent",
+        principal_type="user",
+        roles=["scientist"],
+        credential_type="delegated",
+        credential_expires_at=datetime(2030, 1, 1, tzinfo=timezone.utc),
+        active_workspace=WorkspaceAccess(
+            id=DEVELOPMENT_SANDBOX_ID,
+            slug="development-sandbox",
+            name="Sandbox",
+            role="scientist",
+        ),
+    )
+    app.dependency_overrides[require_auth] = lambda: delegated
+    try:
+        versioned = study.client.post(
+            f"/api/artifacts/{artifact_id}/versions",
+            headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
+            json={"spec": _timeseries_spec(study, point_budget=4)},
+        )
+        assert versioned.status_code == 200, versioned.text
+    finally:
+        app.dependency_overrides[require_auth] = lambda: study.actor
+
+    with Session(study.engine) as db:
+        version = db.get(ArtifactVersion, UUID(_detail(study, artifact_id)["artifact"][
+            "head_version_id"
+        ]))
+        assert version.credential_kind == "delegated"
+        assert version.principal_type == "user"
+        assert version.actor_name == "Developer via agent"
+        assert version.session_id is None and version.api_key_fingerprint is None
+        assert version.credential_expires_at is not None
