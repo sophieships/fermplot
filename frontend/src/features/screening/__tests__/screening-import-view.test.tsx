@@ -433,3 +433,35 @@ it('discloses 50 of 51 metrics and finds the omitted metric by narrower search',
     expect.objectContaining({ search: 'Titre', offset: 0, limit: 50 }), expect.anything()
   );
 });
+
+
+it('keeps each column selection visible through disjoint metric searches', async () => {
+  const { metricsAPI } = await import('@/lib/api/endpoints/metrics');
+  const metricA = (await metricsAPI.list()).metrics[0];
+  const metricB = { ...metricA, id: ids.unitOfMeasure, code: 'titre', display_name: 'Titre' };
+  vi.mocked(metricsAPI.list).mockImplementation(async (params) => ({
+    metrics: [params?.search ? metricB : metricA], total: 1,
+  }));
+  vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
+  view();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('radio', { name: /Culture endpoint/i }));
+  await user.click(screen.getByRole('radio', { name: '96 wells' }));
+  await user.upload(screen.getByLabelText('Plate file (CSV)'), new File([
+    'plate_key,well,sample_code,OD600,Titre\nP1,A01,s-1,0.4,3\n',
+  ], 'plate.csv'));
+  const first = await screen.findByLabelText('Metric for OD600');
+  await user.selectOptions(first, metricA.id);
+  await user.type(screen.getByLabelText('Search metrics'), 'Titre');
+  await user.selectOptions(screen.getByLabelText('Metric for Titre'), metricB.id);
+  expect(first).toHaveValue(metricA.id);
+  expect(within(first).getByRole('option', { selected: true })).toHaveTextContent('Optical density (od600)');
+  expect(screen.getByLabelText('Metric for Titre')).toHaveValue(metricB.id);
+  await user.click(screen.getByTestId('screening-preview-submit'));
+  await screen.findByTestId('screening-preview');
+  const mapping = JSON.parse(vi.mocked(screeningImportsAPI.preview).mock.calls[0][1].get('mapping') as string);
+  expect(mapping.columns).toEqual([
+    { column: 'OD600', measurement_type_id: metricA.id, unit_id: null },
+    { column: 'Titre', measurement_type_id: metricB.id, unit_id: null },
+  ]);
+});

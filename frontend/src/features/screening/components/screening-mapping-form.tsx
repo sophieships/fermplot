@@ -37,6 +37,10 @@ function ColumnRow({
   units: readonly { id: string; symbol: string; name: string }[];
   onChange: (next: ColumnDraft | null) => void;
 }) {
+  const [selectedMetric, setSelectedMetric] = useState<(typeof metrics)[number] | null>(null);
+  const options = selectedMetric && !metrics.some((metric) => metric.id === selectedMetric.id)
+    ? [selectedMetric, ...metrics]
+    : metrics;
   const id = `screening-column-${header}`;
   return (
     <tr className="border-b last:border-b-0">
@@ -50,16 +54,17 @@ function ColumnRow({
           className={selectClass}
           disabled={disabled}
           value={draft?.metricId ?? ''}
-          onChange={(event) =>
+          onChange={(event) => {
+            setSelectedMetric(options.find((metric) => metric.id === event.target.value) ?? null);
             onChange(
               event.target.value === ''
                 ? null
                 : { column: header, metricId: event.target.value, unitId: draft?.unitId ?? '' }
-            )
-          }
+            );
+          }}
         >
           <option value="">Not imported</option>
-          {metrics.map((metric) => (
+          {options.map((metric) => (
             <option key={metric.id} value={metric.id}>
               {metric.display_name} ({metric.code})
             </option>
