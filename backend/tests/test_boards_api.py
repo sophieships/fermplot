@@ -610,3 +610,126 @@ def test_a_malformed_board_request_is_refused_privately_and_unstored(study):
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"] == {"code": "invalid_board_request"}
     assert refused.headers["Cache-Control"] == "private, no-store"
+
+
+def _narrative_over(*evidence):
+    """A narrative citing several materializations, each under its own label."""
+    return {
+        "kind": "markdown:v1",
+        "title": "Interpretation",
+        "blocks": [
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "value": "Both readings agree."},
+                    *[
+                        {
+                            "type": "citation",
+                            "materialization_id": str(materialization_id),
+                            "label": label,
+                        }
+                        for label, materialization_id in evidence
+                    ],
+                ],
+            }
+        ],
+    }
+
+
+def test_a_narrative_placed_first_cites_evidence_placed_after_it(study):
+    chart_id = _created_artifact(study, _timeseries_spec(study))
+    indicator_id = _created_artifact(study, _kpi_spec(study))
+    chart_evidence = _detail(study, chart_id)["head_materialization"]["id"]
+    indicator_evidence = _detail(study, indicator_id)["head_materialization"]["id"]
+    narrative_id = _created_artifact(
+        study, _narrative_over(("Fig 1", chart_evidence), ("Fig 2", indicator_evidence))
+    )
+
+    created = _create_board(
+        study,
+        title="Weekly review",
+        mode="document",
+        items=[
+            _item(
+                "narrative",
+                narrative_id,
+                citations=[
+                    {"evidence_item_key": "chart", "materialization_id": chart_evidence},
+                    {
+                        "evidence_item_key": "indicator",
+                        "materialization_id": indicator_evidence,
+                    },
+                ],
+            ),
+            _item("chart", chart_id),
+            _item("indicator", indicator_id),
+        ],
+    )
+
+    assert created.status_code == 201, created.text
+    detail = _board_detail(study, UUID(created.json()["result"]["id"]))
+    assert [item["item_key"] for item in detail["items"]] == ["narrative", "chart", "indicator"]
+    assert [
+        (citation["evidence_item_key"], citation["materialization_id"])
+        for citation in detail["items"][0]["citations"]
+    ] == [("chart", chart_evidence), ("indicator", indicator_evidence)]
+
+
+def test_one_revision_adds_a_narrative_ahead_of_the_evidence_it_cites(study):
+    board_id, chart_id, narrative_id, evidence = _cited_board(study)
+    indicator_id = _created_artifact(study, _kpi_spec(study))
+    indicator_evidence = _detail(study, indicator_id)["head_materialization"]["id"]
+    second_narrative = _created_artifact(
+        study, _narrative_over(("Fig 2", indicator_evidence))
+    )
+
+    revised = _put(
+        study,
+        board_id,
+        {
+            "title": "Weekly review",
+            "mode": "document",
+            "items": [
+                _item("chart", chart_id),
+                _item(
+                    "narrative",
+                    narrative_id,
+                    citations=[
+                        {"evidence_item_key": "chart", "materialization_id": evidence}
+                    ],
+                ),
+                _item(
+                    "summary",
+                    second_narrative,
+                    citations=[
+                        {
+                            "evidence_item_key": "indicator",
+                            "materialization_id": indicator_evidence,
+                        }
+                    ],
+                ),
+                _item("indicator", indicator_id),
+            ],
+        },
+    )
+
+    assert revised.status_code == 200, revised.text
+    detail = _board_detail(study, board_id)
+    assert [item["item_key"] for item in detail["items"]] == [
+        "chart",
+        "narrative",
+        "summary",
+        "indicator",
+    ]
+    assert detail["items"][2]["citations"] == [
+        {
+            "evidence_item_key": "indicator",
+            "artifact_id": str(indicator_id),
+            "version_id": _detail(study, indicator_id)["head_version"]["id"],
+            "materialization_id": indicator_evidence,
+            "payload_hash": _detail(study, indicator_id)["head_materialization"][
+                "payload_hash"
+            ],
+            "state": "current",
+        }
+    ]

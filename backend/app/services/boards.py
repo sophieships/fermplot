@@ -482,6 +482,24 @@ def _citation_rows(
     ]
 
 
+def _write_citations(
+    db: Session,
+    context: CommandContext,
+    board_id: UUID,
+    rows: list[BoardItem],
+    resolved: list[ResolvedItem],
+) -> None:
+    """Pin every citation once the whole item list is placed.
+
+    ``board_citations_evidence_fkey`` is checked as each row is written, so a narrative
+    may only be pinned to an item the board already holds. Writing the items first is
+    what lets a narrative cite evidence placed after it.
+    """
+    for row, item in zip(rows, resolved, strict=True):
+        db.add_all(_citation_rows(context, board_id, row, item))
+    db.flush()
+
+
 def _board_audit(
     db: Session, context: CommandContext, action: AuditAction, board: Board, after: dict
 ) -> None:
@@ -523,12 +541,10 @@ def create_board(
     )
     db.add(board)
     db.flush()
-    for item in resolved:
-        row = _new_item(context, board.id, item, template)
-        db.add(row)
-        db.flush()
-        db.add_all(_citation_rows(context, board.id, row, item))
+    rows = [_new_item(context, board.id, item, template) for item in resolved]
+    db.add_all(rows)
     db.flush()
+    _write_citations(db, context, board.id, rows, resolved)
     _board_audit(
         db,
         context,
@@ -599,6 +615,7 @@ def update_board(
         if key not in retained:
             db.delete(row)
     db.flush()
+    rows = []
     for item in resolved:
         row = retained.get(item.write.item_key)
         if row is None:
@@ -616,8 +633,9 @@ def update_board(
             row.caption = item.write.caption
             row.layout = item.write.layout.model_dump(mode="json")
             row.origin = _detached_origin(row, item)
-        db.flush()
-        db.add_all(_citation_rows(context, board.id, row, item))
+        rows.append(row)
+    db.flush()
+    _write_citations(db, context, board.id, rows, resolved)
     board.title = document.title
     board.mode = document.mode
     board.item_count = len(resolved)
