@@ -1,10 +1,12 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { useCallback, useRef } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef } from 'react';
 import { screeningImportsAPI } from '@/lib/api/endpoints/screening-imports';
 import { isAPIError } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { experimentKeys } from '@/features/experiments/lib/query-keys';
+import { runDataRunKey } from '@/features/runs/lib/run-data-query';
 import { isTerminal } from '../lib/screening-import';
 
 export const FAST_POLL_MS = 2_000;
@@ -49,7 +51,8 @@ export function useScreeningBatch(batchId: string | null) {
 /** The immutable manifest, read once a batch reports itself published. */
 export function useScreeningResult(batchId: string | null, published: boolean) {
   const { scopeKey } = useCurrentUser();
-  return useQuery({
+  const client = useQueryClient();
+  const query = useQuery({
     queryKey: ['screening-import-result', scopeKey, batchId],
     queryFn: ({ signal }) => screeningImportsAPI.result(batchId as string, { signal }),
     enabled: published && batchId !== null,
@@ -57,4 +60,25 @@ export function useScreeningResult(batchId: string | null, published: boolean) {
     staleTime: 0,
     gcTime: 0,
   });
+  useEffect(() => {
+    if (!query.data) return;
+    const { experiment_id, run_revisions } = query.data.manifest;
+    const keys = [
+      experimentKeys.detail(scopeKey, experiment_id),
+      experimentKeys.list(scopeKey, {}).slice(0, 2),
+      ['binding-runs', scopeKey],
+      ['study-run-choices', scopeKey],
+      ['dashboard', scopeKey, 'runs'],
+      ['analytics', scopeKey, 'runs'],
+      ...run_revisions.flatMap(({ run_id }) => [
+        runDataRunKey(scopeKey, run_id),
+        ['analysis', scopeKey, run_id],
+        ['run-assay-count', scopeKey, run_id],
+        ['run-mapping-count', scopeKey, run_id],
+        ['run-phases', scopeKey, run_id],
+      ]),
+    ];
+    for (const queryKey of keys) void client.invalidateQueries({ queryKey });
+  }, [client, query.data, scopeKey]);
+  return query;
 }

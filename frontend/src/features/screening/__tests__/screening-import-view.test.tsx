@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -500,4 +501,42 @@ it.each([
   expect(failure).toHaveTextContent(message as string);
   expect(failure).toHaveTextContent(/retry the preview/i);
   expect(screen.queryByText(/may or may not have been admitted/)).toBeNull();
+});
+
+
+it.each(['mutation', 'URL'] as const)('invalidates published science observed through %s', async (source) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const affected = [
+    ['experiment', 'person:workspace', ids.experiment, 'design'],
+    ['experiment', 'person:workspace', ids.experiment, 'runs'],
+    ['experiment', 'person:workspace', ids.experiment, 'matrix'],
+    ['experiments', 'person:workspace', 'list', {}],
+    ['run-data', 'person:workspace', ids.run, '0'],
+    ['analysis', 'person:workspace', ids.run, 'derived'],
+    ['run-assay-count', 'person:workspace', ids.run],
+  ];
+  const untouched = [
+    ['experiment', 'other:workspace', ids.experiment],
+    ['run-data', 'other:workspace', ids.run],
+    ['run-data', 'person:workspace', 'unrelated-run'],
+    ['experiment', 'person:workspace', 'unrelated-study'],
+  ];
+  for (const key of [...affected, ...untouched]) client.setQueryData(key, { revision: '0' });
+  vi.mocked(screeningImportsAPI.result).mockResolvedValue(result());
+  vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ state: 'published' }));
+  vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
+  vi.mocked(screeningImportsAPI.commit).mockResolvedValue(batch({ state: 'published' }));
+  if (source === 'URL') searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+  renderWithProviders(<QueryClientProvider client={client}>
+    <ScreeningImportView experimentId={ids.experiment} />
+  </QueryClientProvider>);
+  if (source === 'mutation') {
+    const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    await screen.findByTestId('screening-preview');
+    expect(affected.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(affected.map(() => false));
+    await user.click(screen.getByTestId('screening-commit'));
+  }
+  await waitFor(() => expect(affected.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(affected.map(() => true)));
+  expect(untouched.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(untouched.map(() => false));
 });

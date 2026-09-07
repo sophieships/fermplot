@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { screeningImportsAPI } from '@/lib/api/endpoints/screening-imports';
 import type { ScreeningBatch, ScreeningPreview } from '@/lib/validation/screening.schema';
+import { useScreeningResult } from './use-screening-batch';
 import {
   classifyScreeningFailure,
   commitBody,
@@ -21,6 +22,7 @@ export function useScreeningImport(experimentId: string, { onDenied }: { onDenie
   const [preview, setPreview] = useState<ScreeningPreview | null>(null);
   const [pending, setPending] = useState<{ batchId: string; key: string } | null>(null);
   const [accepted, setAccepted] = useState<ScreeningBatch | null>(null);
+  useScreeningResult(accepted?.id ?? null, accepted?.state === 'published');
   const [failure, setFailure] = useState<ScreeningFailure | null>(null);
   const [busy, setBusy] = useState(false);
   // A ref, not the rendered state: two submits from one render see the same stale state, and
