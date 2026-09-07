@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   BOARD_PAGE_DEFAULT,
   type BoardDetail,
@@ -21,7 +22,7 @@ import {
   TemplatesReadSchema,
 } from '@/lib/validation/artifact-templates.schema';
 import { apiClient } from '../client';
-import { ValidationError } from '../errors';
+import { UnsentRequestError, ValidationError } from '../errors';
 import type { RequestConfig } from '../types';
 
 export type BoardListParams = { limit?: number; cursor?: string; state?: BoardState };
@@ -30,6 +31,15 @@ export type BoardListParams = { limit?: number; cursor?: string; state?: BoardSt
 export type VersionedBoard = { data: BoardDetail; etag: string };
 
 const ETAG = /^"board:[0-9a-f-]{36}:(0|[1-9][0-9]*)"$/;
+
+/** Refuse a body the server would refuse, before any request carries the command key. */
+function checked<S extends z.ZodTypeAny>(schema: S, value: z.input<S>): z.output<S> {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw new UnsentRequestError('This body is not one the server accepts.', parsed.error.issues);
+  }
+  return parsed.data;
+}
 
 function command(key: string, etag?: string): RequestConfig {
   return {
@@ -61,16 +71,22 @@ export const boardsAPI = {
     return { data: response.data, etag: response.etag };
   },
 
-  create: (document: BoardDocument, key: string, config: RequestConfig = {}) =>
-    apiClient.post<BoardReceipt>('/boards', BoardDocumentSchema.parse(document), {
+  create: async (document: BoardDocument, key: string, config: RequestConfig = {}) =>
+    apiClient.post<BoardReceipt>('/boards', checked(BoardDocumentSchema, document), {
       ...config,
       ...command(key),
     }),
 
-  update: (id: string, document: BoardDocument, key: string, etag: string, config: RequestConfig = {}) =>
+  update: async (
+    id: string,
+    document: BoardDocument,
+    key: string,
+    etag: string,
+    config: RequestConfig = {}
+  ) =>
     apiClient.put<BoardReceipt>(
       `/boards/${encodeURIComponent(id)}`,
-      BoardDocumentSchema.parse(document),
+      checked(BoardDocumentSchema, document),
       { ...config, ...command(key, etag) }
     ),
 
@@ -96,14 +112,14 @@ export const templatesAPI = {
       schema: TemplateReadSchema,
     }),
 
-  preview: (key: string, bindings: TemplateBindings, config: RequestConfig = {}) =>
+  preview: async (key: string, bindings: TemplateBindings, config: RequestConfig = {}) =>
     apiClient.post<TemplatePreviewRead>(
       `/templates/${encodeURIComponent(key)}/preview`,
-      { bindings: TemplateBindingsSchema.parse(bindings) },
+      { bindings: checked(TemplateBindingsSchema, bindings) },
       { ...config, cache: 'no-store', schema: TemplatePreviewReadSchema }
     ),
 
-  instantiate: (
+  instantiate: async (
     key: string,
     bindings: TemplateBindings,
     idempotencyKey: string,
@@ -111,7 +127,7 @@ export const templatesAPI = {
   ) =>
     apiClient.post<BoardReceipt>(
       `/templates/${encodeURIComponent(key)}/instantiate`,
-      { bindings: TemplateBindingsSchema.parse(bindings) },
+      { bindings: checked(TemplateBindingsSchema, bindings) },
       { ...config, ...command(idempotencyKey) }
     ),
 };

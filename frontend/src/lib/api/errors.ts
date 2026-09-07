@@ -19,6 +19,17 @@ export class ValidationError extends Error {
   }
 }
 
+/** A request the client refused to send, so the server holds no trace of it. */
+export class UnsentRequestError extends Error {
+  constructor(
+    message: string,
+    public errors: unknown
+  ) {
+    super(message);
+    this.name = 'UnsentRequestError';
+  }
+}
+
 export class NetworkError extends Error {
   constructor(
     message: string,
@@ -45,6 +56,10 @@ export function isAPIError(error: unknown): error is APIError {
 
 export function isValidationError(error: unknown): error is ValidationError {
   return error instanceof ValidationError;
+}
+
+export function isUnsentRequest(error: unknown): error is UnsentRequestError {
+  return error instanceof UnsentRequestError;
 }
 
 export function isNetworkError(error: unknown): error is NetworkError {

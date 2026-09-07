@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
-import type { BoardDocument } from '@/lib/validation/boards.schema';
+import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import { refusalMessage } from '../lib/board-display';
 import { draftFromDetail, nextItemKey, toDocument } from '../lib/board-document';
 import { useBoardPages } from '../hooks/use-boards';
@@ -34,6 +34,12 @@ export function AddToBoard({ artifactId }: { artifactId: string }) {
       const board = await boardsAPI.get(boardId);
       const draft = draftFromDetail(board.data);
       const current = toDocument(draft);
+      if (current.items.length >= BOARD_ITEM_LIMIT) {
+        setFailure(
+          `That board already holds the ${BOARD_ITEM_LIMIT} items a board may hold. Remove one there before placing this artifact.`
+        );
+        return;
+      }
       const document: BoardDocument = {
         ...current,
         items: [

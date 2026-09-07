@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
-import { isAPIError } from '@/lib/api/errors';
+import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import type { BoardDocument, BoardReceipt } from '@/lib/validation/boards.schema';
 import type { TemplateBindings } from '@/lib/validation/artifact-templates.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -69,6 +69,13 @@ export function useBoardCommand(boardId: string | null) {
         return receipt;
       } catch (failure) {
         if (!mounted.current) return null;
+        if (isUnsentRequest(failure)) {
+          setState({
+            ...IDLE,
+            error: 'This arrangement is not one the server accepts, so nothing was sent.',
+          });
+          return null;
+        }
         if (isAPIError(failure) && failure.status === 412) {
           if (replay) retained.current = null;
           setState({

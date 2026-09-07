@@ -5,7 +5,8 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactRead } from '@/features/artifacts/__tests__/artifact-test-fixtures';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
-import type { BoardDocument } from '@/lib/validation/boards.schema';
+import { UnsentRequestError } from '@/lib/api/errors';
+import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import BoardEditorView from '../board-editor-view';
 import { AddToBoard } from '../components/add-to-board';
 import {
@@ -211,6 +212,59 @@ describe('adding saved evidence to an existing board', () => {
       'href',
       `/boards/${boardIds.board}`
     );
+  });
+
+  it('reports a body the client refused as unsent, never as possibly committed', async () => {
+    vi.mocked(boardsAPI.list).mockResolvedValue(boardPage([boardRead()]));
+    vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
+    update.mockRejectedValueOnce(new UnsentRequestError('refused', []));
+    update.mockResolvedValueOnce(boardReceipt());
+    renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
+
+    await userEvent.selectOptions(
+      await screen.findByRole('combobox', { name: /Add to board/ }),
+      boardIds.board
+    );
+    const add = screen.getByRole('button', { name: 'Add to board' });
+    await userEvent.click(add);
+    expect(
+      await screen.findByText('This arrangement is not one the server accepts, so nothing was sent.')
+    ).toBeInTheDocument();
+
+    await userEvent.click(add);
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update.mock.calls[1][2]).not.toBe(update.mock.calls[0][2]);
+  });
+
+  it('places nothing on a board already holding its limit', async () => {
+    vi.mocked(boardsAPI.list).mockResolvedValue(boardPage([boardRead()]));
+    vi.mocked(boardsAPI.get).mockResolvedValue(
+      versionedBoard(
+        boardDetail(
+          Array.from({ length: BOARD_ITEM_LIMIT }, (_unused, index) =>
+            chartItem({
+              id: `10000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+              item_key: `chart-${index}`,
+              position: index + 1,
+            })
+          )
+        )
+      )
+    );
+    renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
+
+    await userEvent.selectOptions(
+      await screen.findByRole('combobox', { name: /Add to board/ }),
+      boardIds.board
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add to board' }));
+
+    expect(
+      await screen.findByText(
+        `That board already holds the ${BOARD_ITEM_LIMIT} items a board may hold. Remove one there before placing this artifact.`
+      )
+    ).toBeInTheDocument();
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('says a workspace with no active board has nowhere to place the evidence', async () => {
