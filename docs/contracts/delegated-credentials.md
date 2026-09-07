@@ -57,9 +57,17 @@ CHECK, the enum and the request DTO alike, so no credential can carry a word tha
 nothing. Effective
 authority is the intersection of the bearer's current active membership and role with all
 of them, so a later promotion never raises an existing ceiling and a later demotion lowers
-it immediately. A user holds at most 20 active credentials per workspace. Revoked rows are
-kept, so `GET /api/api-tokens` answers a bounded page of 100, live credentials first: every
-credential that can still authenticate is on it and only revoked history is truncated.
+it immediately. The command's final authority check compares the operation's minimum role
+against `min(live membership, role_ceiling)`, so a command whose minimum role sits above the
+ceiling is refused even when the bearer's own role clears it.
+
+A user holds at most 20 active credentials per workspace, and issuance for one bearer in one
+workspace is serialized on its own advisory lock: counting the active credentials and
+inserting the new one are separate statements, so two requests carrying different idempotency
+keys would otherwise both take the last free slot. Revoked and expired rows are kept, so
+`GET /api/api-tokens` answers a bounded page of 100 ordered live-first, where live means
+unexpired *and* unrevoked: every credential that can still authenticate is on the page, and
+only history is truncated.
 
 Resource mode `workspace` covers the workspace, including runs created later. Resource mode
 `runs` fixes 1 to 12 explicit runs and never grows with study membership; the settings DTO

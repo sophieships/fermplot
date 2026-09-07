@@ -27,7 +27,7 @@ from app.services.command_receipts import (
     CommandResult,
     PreconditionFailedError,
     PreconditionRequiredError,
-    _advisory_lock_key,
+    advisory_lock_key,
 )
 
 
@@ -198,7 +198,7 @@ def update_experiment(db: Session, context: CommandContext, experiment_id: UUID)
     if relationship_locked:
         db.execute(
             text("SELECT pg_advisory_xact_lock(:key)"),
-            {"key": _advisory_lock_key("experiment-predecessors", context.workspace_id)},
+            {"key": advisory_lock_key("experiment-predecessors", context.workspace_id)},
         )
     experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
     current_predecessor = str(experiment.predecessor_id) if experiment.predecessor_id else None

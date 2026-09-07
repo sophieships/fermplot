@@ -24,7 +24,7 @@ from app.models.domain import (
     ScientificPreviewAttempt,
     ScientificWorkspaceControl,
 )
-from app.services.command_receipts import _advisory_lock_key
+from app.services.command_receipts import advisory_lock_key
 
 QUEUE_LIMIT_PER_WORKSPACE = 500
 ACTIVE_LIMIT_PER_WORKSPACE = 2
@@ -185,7 +185,7 @@ def admit_preparation(
     # workspace control row; the caller's live authority locks precede both.
     db.execute(
         text("SELECT pg_advisory_xact_lock(:key)"),
-        {"key": _advisory_lock_key("scientific-preparation-principal", principal_id)},
+        {"key": advisory_lock_key("scientific-preparation-principal", principal_id)},
     )
     lock_workspace_control(db, workspace_id)
     model = ScientificPreparationAdmission

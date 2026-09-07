@@ -96,7 +96,8 @@ def canonical_request_hash(
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _advisory_lock_key(*parts: object) -> int:
+def advisory_lock_key(*parts: object) -> int:
+    """Return a stable signed 64-bit advisory-lock key for these parts."""
     # Length-prefixed so ("a|b", "c") and ("a", "b|c") cannot collide as a joined string would.
     payload = "".join(f"{len(part)}:{part}" for part in (str(item) for item in parts))
     digest = hashlib.sha256(payload.encode("utf-8")).digest()
@@ -368,7 +369,7 @@ def _execute_scoped(
             db.execute(
                 text("SELECT pg_advisory_xact_lock(:key)"),
                 {
-                    "key": _advisory_lock_key(
+                    "key": advisory_lock_key(
                         workspace.id, actor.id, request.operation, request.idempotency_key
                     )
                 },

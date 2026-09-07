@@ -282,7 +282,13 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
     )
     if membership is None or not membership.is_active:
         raise workspace_not_found("Workspace not found")
-    if WORKSPACE_ROLE_LEVEL.get(membership.name, -1) < WORKSPACE_ROLE_LEVEL[minimum_role]:
+    live_level = WORKSPACE_ROLE_LEVEL.get(membership.name, -1)
+    if principal.delegated is not None:
+        # The dependency clamps the request role to min(live, ceiling); this final check
+        # would otherwise read the unclamped membership and admit a command whose
+        # minimum_role sits above the ceiling the credential was issued with.
+        live_level = min(live_level, WORKSPACE_ROLE_LEVEL[principal.delegated.role_ceiling])
+    if live_level < WORKSPACE_ROLE_LEVEL[minimum_role]:
         raise HTTPException(status_code=403, detail={"code": "workspace_permission_denied"})
 
 

@@ -64,7 +64,7 @@ from app.core import delegated_credentials as core_credentials
 from app.services import delegated_credentials as credential_service
 from app.services.delegated_credentials import revoke_credential
 from app.services.initiating_authority import restore_initiating_authority
-from app.schemas.auth import Principal
+from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 
 pytestmark = pytest.mark.integration
 
@@ -875,6 +875,38 @@ def test_the_credential_listing_is_bounded_and_keeps_every_live_credential(deleg
     assert client.get("/api/runs", headers=_bearer(live_secret)).status_code == 200
 
 
+def test_expired_history_cannot_push_a_live_credential_off_the_listing(delegated):
+    """Live is unexpired and unrevoked: lapsed rows are history, not authority."""
+    client, engine = delegated
+    live_secret, live = _mint(client)
+    with Session(engine) as db:
+        issued = datetime.now(UTC) - timedelta(days=30)
+        db.add_all(
+            DelegatedCredential(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                user_id=DEVELOPER_USER_ID,
+                name=f"lapsed {index}",
+                secret_hash=f"{index:064x}",
+                fingerprint=fingerprint_of(f"{index:064x}"),
+                role_ceiling="viewer",
+                resource_mode="workspace",
+                issued_at=issued,
+                expires_at=issued + timedelta(days=1),
+            )
+            for index in range(CREDENTIAL_LIST_LIMIT + 20)
+        )
+        db.commit()
+
+    credentials = client.get("/api/api-tokens", headers=HUMAN).json()["credentials"]
+
+    assert len(credentials) == CREDENTIAL_LIST_LIMIT
+    assert credentials[0]["id"] == live["credential"]["id"]
+    assert credentials[0]["status"] == "active"
+    assert {row["status"] for row in credentials[1:]} == {"expired"}
+    assert client.get("/api/runs", headers=_bearer(live_secret)).status_code == 200
+
+
 def test_a_malformed_credential_request_is_refused_privately_and_unstored(delegated):
     client, _ = delegated
 
@@ -973,6 +1005,46 @@ def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):
         assert_live_workspace_authority(db, restored, "technician")
     assert refused.value.detail == {"code": "credential_revoked"}
     assert payload["credential"]["status"] == "active"
+
+
+def test_the_commit_check_reads_the_ceiling_not_only_the_live_membership(delegated):
+    """A scientist's technician-ceiling credential cannot publish a scientist command."""
+    client, engine = delegated
+    _, payload = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="technician")
+    grant = DelegatedGrant(
+        credential_id=UUID(payload["credential"]["id"]),
+        fingerprint=payload["credential"]["fingerprint"],
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        role_ceiling="technician",
+        resource_mode="workspace",
+        scopes=frozenset(DRAFT_SCOPES),
+        run_ids=frozenset(),
+        expires_at=datetime.fromisoformat(payload["credential"]["expires_at"]),
+    )
+    borrowed = Principal(
+        id=DEVELOPER_USER_ID,
+        display_name="Developer via agent",
+        principal_type="user",
+        roles=[],
+        registered=True,
+        credential_type="delegated",
+        credential_expires_at=grant.expires_at,
+        delegated=grant,
+        active_workspace=WorkspaceAccess(
+            id=DEVELOPMENT_SANDBOX_ID,
+            slug="development-sandbox",
+            name="Development Sandbox",
+            role="scientist",
+        ),
+    )
+
+    with Session(engine) as db:
+        assert_live_workspace_authority(db, borrowed, "technician")
+        with pytest.raises(HTTPException) as refused:
+            assert_live_workspace_authority(db, borrowed, "scientist")
+
+    assert refused.value.status_code == 403
+    assert refused.value.detail == {"code": "workspace_permission_denied"}
 
 
 def test_a_conditional_run_read_stays_no_store_on_its_304(delegated):
@@ -1158,7 +1230,8 @@ def test_a_revocation_gives_up_when_a_read_holds_the_credential_too_long(delegat
     assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
 
 
-def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(delegated):
+def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(delegated, caplog):
+    caplog.set_level(logging.WARNING)
     client, engine = delegated
     secret, payload = _mint(client)
     credential_id = UUID(payload["credential"]["id"])
@@ -1178,6 +1251,9 @@ def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(dele
     assert refused.json()["detail"] == {"code": "delegated_authority_busy"}
     assert refused.headers["Cache-Control"] == "private, no-store"
     assert ceiling <= elapsed < ceiling * 2
+    assert "OperationalError" in caplog.text
+    assert secret_digest(secret) not in caplog.text
+    assert "secret_hash" not in caplog.text
 
 
 class _SkewedHostClock(datetime):
@@ -1409,6 +1485,56 @@ def test_a_bearer_cannot_hold_more_than_twenty_active_credentials(delegated):
 
     assert refused.status_code == 409
     assert refused.json()["detail"] == {"code": "delegated_credential_limit_reached"}
+    with Session(engine) as db:
+        assert db.query(DelegatedCredential).count() == MAXIMUM_ACTIVE_PER_USER_WORKSPACE
+
+
+def test_two_concurrent_issuances_cannot_pass_the_active_ceiling(delegated):
+    client, engine = delegated
+    with Session(engine) as db:
+        db.add_all(
+            DelegatedCredential(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                user_id=DEVELOPER_USER_ID,
+                name=f"agent {index}",
+                secret_hash=f"{index:064x}",
+                fingerprint=fingerprint_of(f"{index:064x}"),
+                role_ceiling="viewer",
+                resource_mode="workspace",
+                expires_at=datetime.now(UTC) + timedelta(days=30),
+            )
+            for index in range(MAXIMUM_ACTIVE_PER_USER_WORKSPACE - 1)
+        )
+        db.commit()
+    session = "; ".join(f"{name}={value}" for name, value in client.cookies.items())
+    answers: list = []
+
+    def mint(agent) -> None:
+        answers.append(
+            agent.post(
+                "/api/api-tokens",
+                headers={
+                    **HUMAN,
+                    "Cookie": session,
+                    "Idempotency-Key": f"race-{uuid4()}",
+                },
+                json={
+                    "name": "racing agent",
+                    "scopes": ["data:read"],
+                    "role_ceiling": "viewer",
+                    "resource_mode": "workspace",
+                },
+            )
+        )
+
+    racers = [threading.Thread(target=mint, args=(TestClient(app),)) for _ in range(2)]
+    for racer in racers:
+        racer.start()
+    for racer in racers:
+        racer.join(timeout=20)
+
+    assert sorted(answer.status_code for answer in answers) == [201, 409]
     with Session(engine) as db:
         assert db.query(DelegatedCredential).count() == MAXIMUM_ACTIVE_PER_USER_WORKSPACE
 

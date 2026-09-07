@@ -5,16 +5,17 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
+from sqlalchemy import and_, func, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.delegated_credentials import (
     CREDENTIAL_LIST_LIMIT,
-    database_now,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
     authority_busy_error,
     bound_credential_session,
+    database_now,
     fingerprint_of,
     issue_secret,
     secret_digest,
@@ -35,8 +36,10 @@ from app.schemas.delegated_credentials import (
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.command_receipts import advisory_lock_key
 
 REVOKED_BY_HOLDER = "revoked_by_holder"
+ISSUANCE_LOCK = "delegated_credential.issue"
 
 
 class DelegatedCredentialLimitReached(Exception):
@@ -110,10 +113,10 @@ def list_credentials(
 ) -> list[DelegatedCredentialSummary]:
     """List the caller's own credentials in one workspace, live ones first.
 
-    Revoked rows are kept forever and nothing bounds how many a user accumulates, so the
-    page is capped. Ordering live rows first keeps every one of the at most
-    ``MAXIMUM_ACTIVE_PER_USER_WORKSPACE`` credentials that can still authenticate on the
-    page; only revoked history is truncated.
+    Revoked and expired rows are kept forever and nothing bounds how many a user
+    accumulates, so the page is capped. Live means unrevoked *and* unexpired: a credential
+    that can still authenticate must be on the page for the holder to revoke it, and
+    ordering only by revocation would let a hundred lapsed rows push a valid one off.
     """
     credentials = (
         db.query(DelegatedCredential)
@@ -122,7 +125,10 @@ def list_credentials(
             DelegatedCredential.workspace_id == workspace_id,
         )
         .order_by(
-            DelegatedCredential.revoked_at.is_(None).desc(),
+            and_(
+                DelegatedCredential.revoked_at.is_(None),
+                DelegatedCredential.expires_at > func.now(),
+            ).desc(),
             DelegatedCredential.issued_at.desc(),
             DelegatedCredential.id.desc(),
         )
@@ -159,10 +165,19 @@ def create_credential(
 ) -> tuple[DelegatedCredential, str]:
     """Stage one credential and return it with the secret the caller must show once.
 
+    Issuance for one bearer in one workspace is serialized on its own advisory lock,
+    taken after the command's own key lock and the authority locks. Counting the active
+    credentials and inserting the new one are otherwise separate statements, so two
+    requests carrying different idempotency keys could both see the last free slot.
+
     Raises:
         DelegatedCredentialLimitReached: The bearer is already at the active ceiling.
         HTTPException: 404 when a requested run is not visible in this workspace.
     """
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"),
+        {"key": advisory_lock_key(workspace_id, actor.id, ISSUANCE_LOCK)},
+    )
     now = database_now(db)
     active = (
         db.query(DelegatedCredential)
