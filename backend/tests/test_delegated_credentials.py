@@ -204,6 +204,7 @@ def test_granted_operations_intersect_scopes_and_resource_mode():
     fixed = granted_operations(frozenset({"data:read", "experiments:read"}), "runs")
 
     assert reader == [
+        "GET /api/artifact-kinds",
         "GET /api/capabilities",
         "GET /api/metrics",
         "GET /api/metrics/{code}",
@@ -215,7 +216,10 @@ def test_granted_operations_intersect_scopes_and_resource_mode():
     assert "GET /api/experiments" in studies
     assert "GET /api/experiments" not in fixed
     assert set(fixed) == set(reader)
-    assert granted_operations(frozenset(), "workspace") == ["GET /api/capabilities"]
+    assert granted_operations(frozenset(), "workspace") == [
+        "GET /api/artifact-kinds",
+        "GET /api/capabilities",
+    ]
 
 
 def test_a_workspace_credential_leaves_a_scoped_query_untouched():
