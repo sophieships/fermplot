@@ -63,7 +63,7 @@ describe('CulturePlateReview', () => {
     ).toHaveTextContent('2');
   });
 
-  it('carries the same positions in a keyboard-reachable table equivalent', () => {
+  it('carries the same positions and run identities in the linear table', () => {
     render(<CulturePlateReview format="96" cells={fourStates} />);
     const list = screen.getByRole('table', {
       name: /every position this file names, as a table/i,
