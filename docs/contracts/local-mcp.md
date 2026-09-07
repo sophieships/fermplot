@@ -113,3 +113,27 @@ is the adapter's to change:
    session_id IS NULL AND credential_expires_at IS NOT NULL`, and board attribution
    reports `agent` for that kind, a delegated instantiate cannot commit and the board
    read would report the draft as human-authored.
+
+## Candidate integration (2026-09-07)
+
+Both requirements above hold on the integration candidate, the second with a different
+attribution decision than the one recorded at lock:
+
+1. `delegated_policy.py` classifies every artifact, template and board operation
+   (`delegated-credentials.md`, "Draft evidence"). The adapter's nine routes are all
+   allowed with the scopes and resource modes this contract names; the candidate also
+   opens artifact drafting and board creation and editing to a credential holding
+   `artifacts:draft`, which the adapter does not call. The `ROUTES` table is unchanged.
+2. Revision 0031 admits `credential_kind = 'delegated' AND principal_type = 'user' AND
+   session_id IS NULL AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS
+   NULL` in the five authority checks. A delegated draft is attributed to the human who
+   minted the credential: `creator` and `author` carry that human's `principal_id`,
+   `principal_type: "user"` and `credential_kind: "delegated"`, and `authorship` reads
+   `human`, because `boards.md` derives authorship from `principal_type` alone. The
+   adapter returns the board unchanged, so an agent's draft is distinguished from the
+   scientist's own by `credential_kind`, not by `authorship`.
+
+`tests/test_mcp_workflow.py` runs the whole draft workflow under a credential a
+signed-in scientist minted, including an in-flight read withheld by a concurrent
+revocation, the `private, no-store` header on every refusal, `409
+idempotency_key_mismatch` on a reused key, and recovery through `get_operation`.
