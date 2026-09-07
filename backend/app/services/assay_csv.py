@@ -278,28 +278,23 @@ def _read_source_bytes(file_path: str, expected_checksum: str | None) -> tuple[s
         ) from exc
 
 
-_STRUCTURE_CODES = {
-    "header_empty": "assay_header_empty",
-    "header_duplicate": "assay_header_duplicate",
-}
-
-
 def _structure_error(exc: CsvStructureError) -> AssayCSVError:
+    message = f"Assay CSV: {exc}"
     if exc.code == "header_duplicate":
-        context = {
-            "normalized_name": exc.name,
-            "first_position": exc.first_position,
-            "duplicate_position": exc.position,
-        }
-    elif exc.code == "header_empty":
-        context = {"position": exc.position}
-    else:
-        context = {"row": exc.row} if exc.row is not None else {}
-    return AssayCSVError(
-        f"Assay CSV: {exc}",
-        code=_STRUCTURE_CODES.get(exc.code, "assay_csv_invalid"),
-        context=context,
-    )
+        return AssayCSVError(
+            message,
+            code="assay_header_duplicate",
+            context={
+                "normalized_name": exc.name,
+                "first_position": exc.first_position,
+                "duplicate_position": exc.position,
+            },
+        )
+    if exc.code == "header_empty":
+        return AssayCSVError(
+            message, code="assay_header_empty", context={"position": exc.position}
+        )
+    return AssayCSVError(message, context={"row": exc.row} if exc.row is not None else {})
 
 
 def _read_assay_rows(
