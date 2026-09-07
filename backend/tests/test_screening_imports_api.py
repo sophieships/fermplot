@@ -26,11 +26,13 @@ from app.models.domain import (
     ExperimentDesignUnit,
     ExperimentUnitBinding,
     MeasurementType,
+    RetainedStorageCapacity,
     Run,
     Role,
     Sample,
     ScreeningImportBatch,
     ScreeningImportItem,
+    ScientificStorageReservation,
     ServicePrincipal,
     Unit,
     WorkspaceMembership,
@@ -498,7 +500,11 @@ def test_several_technical_wells_of_one_sample_share_it_and_add_no_run(screening
         client,
         experiment_id,
         _assay_csv(
-            [("S-1", "A01", "r1", "0.2"), ("S-1", "A02", "r2", "0.21"), ("S-1", "A03", "r3", "0.19")]
+            [
+                ("S-1", "A01", "r1", "0.2"),
+                ("S-1", "A02", "r2", "0.21"),
+                ("S-1", "A03", "r3", "0.19"),
+            ]
         ),
         mapping,
     ).json()
@@ -842,6 +848,104 @@ def _retained_path(engine):
             {"w": str(WORKSPACE)},
         ).scalar_one()
     return resolve_upload_path(stored)
+
+
+def _capacity(engine, tmp_path, *, minimum_free_bytes=0):
+    with Session(engine) as db:
+        db.add(
+            RetainedStorageCapacity(
+                id=1,
+                volume_device=tmp_path.stat().st_dev,
+                minimum_free_bytes=minimum_free_bytes,
+                measurement_digest="a" * 64,
+            )
+        )
+        db.commit()
+
+
+def _storage_ledger(engine):
+    with Session(engine) as db:
+        reservations = [
+            (row.purpose, row.state, row.byte_ceiling, row.remaining_bytes, row.workspace_id)
+            for row in db.execute(select(ScientificStorageReservation)).scalars()
+        ]
+        reserved = db.execute(select(RetainedStorageCapacity.reserved_bytes)).scalar()
+        counts = db.execute(
+            text(
+                "SELECT (SELECT count(*) FROM uploaded_files WHERE workspace_id = :w) AS files,"
+                " (SELECT count(*) FROM screening_import_batches) AS batches"
+            ),
+            {"w": str(WORKSPACE)},
+        ).one()
+    return reservations, reserved, counts.files, counts.batches
+
+
+def test_a_preview_charges_its_bytes_through_the_upload_reservation(screening, tmp_path):
+    client, engine, catalogue = screening
+    _capacity(engine, tmp_path)
+    experiment_id = _study(engine, placements=["P1/A01"])
+    csv_text = "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n"
+
+    first = _preview(client, experiment_id, csv_text, _mapping(catalogue))
+    second = _preview(client, experiment_id, csv_text, _mapping(catalogue))
+
+    assert (first.status_code, second.status_code) == (200, 200)
+    reservations, reserved, files, batches = _storage_ledger(engine)
+    assert (files, batches, reserved) == (1, 1, 0)
+    assert reservations == [("upload", "published", len(csv_text), 0, WORKSPACE)]
+    assert _retained_path(engine).read_bytes() == csv_text.encode("utf-8")
+
+
+def test_a_preview_is_refused_when_the_retained_volume_has_no_headroom(screening, tmp_path):
+    client, engine, catalogue = screening
+    _capacity(engine, tmp_path, minimum_free_bytes=2**62)
+    experiment_id = _study(engine, placements=["P1/A01"])
+
+    refused = _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    )
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "retained_capacity_exhausted"
+    assert _storage_ledger(engine) == ([], 0, 0, 0)
+    assert not (tmp_path / "screening-imports").exists()
+
+
+def test_bytes_that_are_not_text_are_refused_before_anything_is_retained(screening, tmp_path):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + bytes(17) + bytes(range(256)) * 4
+
+    refused = client.post(
+        f"/api/experiments/{experiment_id}/imports/preview",
+        files={"file": ("plate.csv", png, "text/csv")},
+        data={"mapping": json.dumps(_mapping(catalogue))},
+    )
+
+    assert refused.status_code == 415
+    assert refused.json()["detail"] == {
+        "code": "screening_media_type_unsupported",
+        "detected": "image/png",
+    }
+    assert _storage_ledger(engine)[2:] == (0, 0)
+    assert not (tmp_path / "screening-imports").exists()
+
+
+def test_a_filename_the_retained_row_cannot_hold_is_refused_not_a_server_error(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+
+    refused = _preview(
+        client,
+        experiment_id,
+        "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n",
+        _mapping(catalogue),
+        filename="p" * 252 + ".csv",
+    )
+
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["code"] == "screening_filename_invalid"
+    assert _storage_ledger(engine)[2:] == (0, 0)
 
 
 def test_tampering_with_the_retained_file_refuses_the_commit(screening):

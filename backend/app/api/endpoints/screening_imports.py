@@ -5,8 +5,10 @@ import logging
 import shutil
 import tempfile
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
+import magic
 from fastapi import (
     APIRouter,
     Depends,
@@ -21,6 +23,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.endpoints.experiments import run_scoped_command
+from app.api.endpoints.upload import ALLOWED_MIME_TYPES
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -64,12 +67,20 @@ from app.services.screening_imports import (
     create_preview,
     visible_batch,
 )
-from app.services.upload_storage import build_durable_upload_path
+from app.services.retained_storage import (
+    RetainedStorageError,
+    abandon_retained_upload,
+    finish_retained_upload,
+    reserve_retained_upload,
+    retained_file_exclusion,
+)
+from app.services.upload_storage import build_durable_upload_path, resolve_upload_storage_dir
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 SCREENING_STORAGE_PREFIX = "screening-imports"
+MAX_FILENAME_LENGTH = 255
 _MAPPING = TypeAdapter(ScreeningMappingInput)
 
 
@@ -117,6 +128,73 @@ def _read_bounded(upload: UploadFile) -> bytes:
     return payload
 
 
+def _require_text_media(payload: bytes) -> None:
+    """Refuse bytes libmagic does not read as text, as the plain upload route does."""
+    detected = magic.from_buffer(payload[:2048], mime=True)
+    if detected not in ALLOWED_MIME_TYPES:
+        raise HTTPException(
+            415, detail={"code": "screening_media_type_unsupported", "detected": detected}
+        )
+
+
+def _safe_filename(filename: str | None) -> str:
+    name = filename or "screening.csv"
+    if Path(name).name != name or len(name) > MAX_FILENAME_LENGTH:
+        raise HTTPException(422, detail={"code": "screening_filename_invalid"})
+    return name
+
+
+@dataclass
+class _RetainedSource:
+    """The one file a preview writes and the volume reservation that admitted it.
+
+    The reservation is the plain upload route's: bytes are admitted against the retained
+    volume's measured floor before the writer opens, released to the workspace's charge
+    once the file and its rows are durable, and given back when the preview is refused
+    and the file is proven gone.
+    """
+
+    storage_root: Path
+    reservation_id: uuid.UUID | None = None
+    staged: Path | None = None
+    path: Path | None = None
+
+    def written(self) -> tuple[Path, ...]:
+        """Return every path this preview may have created, in write order."""
+        return tuple(path for path in (self.staged, self.path) if path is not None)
+
+    def settle(self, bind) -> None:
+        if self.reservation_id is None:
+            return
+        try:
+            finish_retained_upload(
+                bind,
+                self.reservation_id,
+                retained_paths=(self.path,),
+                storage_root=self.storage_root,
+            )
+        except Exception:
+            logger.warning(
+                "Committed screening reservation %s requires reconciliation", self.reservation_id
+            )
+
+    def discard(self, bind) -> None:
+        for path in self.written():
+            path.unlink(missing_ok=True)
+        try:
+            abandon_retained_upload(
+                bind,
+                self.reservation_id,
+                cleaned_paths=self.written(),
+                storage_root=self.storage_root,
+            )
+        except Exception:
+            logger.warning(
+                "Unpublished screening reservation %s requires reconciliation",
+                self.reservation_id,
+            )
+
+
 def _require_human_session(actor: Principal) -> None:
     """Refuse a service identity: a screening import is reviewed by a person, per import."""
     if actor.principal_type != "user" or actor.credential_type == "api_key":
@@ -162,13 +240,11 @@ def post_preview(
     _require_human_session(actor)
     workspace_id = active_workspace(actor).id
     payload = _read_bounded(file)
-    safe_name = Path(file.filename or "screening.csv").name
-    if not safe_name or safe_name != (file.filename or "screening.csv"):
-        raise HTTPException(422, detail={"code": "screening_filename_invalid"})
-    retained_path: Path | None = None
+    _require_text_media(payload)
+    safe_name = _safe_filename(file.filename)
+    retained = _RetainedSource(resolve_upload_storage_dir())
 
     def retain() -> uuid.UUID:
-        nonlocal retained_path
         uploaded = UploadedFileRow(
             id=uuid.uuid4(),
             workspace_id=workspace_id,
@@ -182,33 +258,45 @@ def post_preview(
         )
         db.add(uploaded)
         db.flush()
+        retained.reservation_id = reserve_retained_upload(
+            db.get_bind(),
+            workspace_id=workspace_id,
+            request_id=uploaded.id,
+            max_bytes=len(payload),
+            storage_root=retained.storage_root,
+        )
         relative = f"{SCREENING_STORAGE_PREFIX}/{uploaded.id}"
-        retained_path = build_durable_upload_path(relative, safe_name)
+        path = build_durable_upload_path(relative, safe_name, storage_root=retained.storage_root)
         with tempfile.NamedTemporaryFile(
-            dir=retained_path.parent, prefix=f"{uploaded.id}_", suffix=".tmp", delete=False
+            dir=path.parent, prefix=f"{uploaded.id}_", suffix=".tmp", delete=False
         ) as buffer:
+            retained.staged = Path(buffer.name)
             buffer.write(payload)
-            staged = Path(buffer.name)
-        shutil.move(str(staged), str(retained_path))
+        shutil.move(str(retained.staged), str(path))
+        retained.path = path
         uploaded.file_path = f"{relative}/{safe_name}"
         return uploaded.id
 
     try:
-        preview = create_preview(
-            db,
-            actor=actor,
-            workspace_id=workspace_id,
-            experiment_id=experiment_id,
-            payload=payload,
-            mapping=mapping,
-            retain=retain,
-        )
-        db.commit()
-    except Exception:
-        db.rollback()
-        if retained_path is not None:
-            retained_path.unlink(missing_ok=True)
-        raise
+        with retained_file_exclusion(retained.storage_root):
+            try:
+                preview = create_preview(
+                    db,
+                    actor=actor,
+                    workspace_id=workspace_id,
+                    experiment_id=experiment_id,
+                    payload=payload,
+                    mapping=mapping,
+                    retain=retain,
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
+                retained.discard(db.get_bind())
+                raise
+            retained.settle(db.get_bind())
+    except RetainedStorageError as exc:
+        raise HTTPException(409, detail={"code": exc.code}) from exc
     return _preview_read(experiment_id, preview, mapping)
 
 

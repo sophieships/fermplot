@@ -94,6 +94,17 @@ writes only operational rows: one `screening_import_batches` row and one
 `screening_import_items` row per resolvable source row. No run, binding, sample or assay
 result exists at preview.
 
+The bytes are admitted the way the plain upload route admits a file. The first 2 KiB are
+sniffed with libmagic and anything outside that route's text media types is refused
+`415 screening_media_type_unsupported` before a row or a byte is written; a filename
+carrying a path or longer than 255 characters is `422 screening_filename_invalid`. Before
+the writer opens, the exact byte length is reserved against the retained volume's measured
+floor through the upload reservation of `retained-scientific-inputs.md`; the reservation is
+released to the workspace's charge once the file and its rows are durable, and returned
+when the preview is refused and the file is proven absent. A volume without headroom
+answers `409 retained_capacity_exhausted` and retains nothing. A second preview of the same
+identity reserves nothing, because it retains nothing.
+
 The response carries the file and mapping digests, the manifest digest a commit must
 repeat, counts, the study's current record and context revisions, the culture plate map,
 the first 100 problems and the full problem total. Any problem blocks the commit. Problems
@@ -145,8 +156,16 @@ lease that stops being renewed is reclaimed and the batch requeued without any s
 write. After a successful commit the batch is `published` and carries its manifest, which
 `GET /api/imports/{batch_id}/result` returns permanently.
 
-Retained preview bytes are not yet charged against the workspace storage reservation, and
-nothing yet deletes the bytes of an expired unpublished preview. Both remain open.
+Retained preview bytes are charged through the upload reservation above and counted in
+the workspace's `uploaded_files` ledger total. Nothing yet deletes the bytes of an expired
+unpublished preview after seven days. No component of this build deletes retained
+evidence: the storage-operations command measures the volume and applies a capacity floor
+and never releases a reservation, `abandon_retained_upload` releases a reservation only for
+a writer's own closed and absent files, and a batch references its file through a
+non-null `ON DELETE RESTRICT` key, so the batch itself is a reference doc 06 §4.7 says
+must be proven gone. A cleaner is therefore a new destructive operation with its own
+exclusion, reference proofs over batches, data sources, manifest sources and blobs, audit
+and operator surface. It remains open.
 
 ## Ownership and lineage
 

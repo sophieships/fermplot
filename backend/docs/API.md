@@ -204,8 +204,11 @@ New authoring and recompute require `FEATURE_RESPONSES_ENABLED`; cancellation do
 
 Screening imports (`docs/contracts/screening-import.md`): `POST
 /api/experiments/{id}/imports/preview` (technician, multipart `file` plus a `mapping` JSON
-form field, refused for a service identity) retains the file once, reports the first 100
-problems with their full total and the culture plate map, and writes no scientific row.
+form field, refused for a service identity) retains the file once under the upload storage
+reservation (`409 retained_capacity_exhausted` when the volume has no headroom, `415
+screening_media_type_unsupported` for bytes libmagic does not read as text), reports the
+first 100 problems with their full total and the culture plate map, and writes no
+scientific row.
 `POST /api/imports/{batch_id}/commit` (technician, `Idempotency-Key`, body naming the
 mode, manifest digest and both expected experiment revisions) admits one all-or-nothing
 publication and returns a 202 reference-only receipt. `GET /api/imports/{batch_id}` reads
