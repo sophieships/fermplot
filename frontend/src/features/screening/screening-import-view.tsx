@@ -152,7 +152,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
         }
       />
       <div className="space-y-8">
-        {batchId && <ScreeningBatchStatus batchId={batchId} />}
+        {batchId && <ScreeningBatchStatus batchId={batchId} experimentId={experimentId} />}
         {!importer.preview && !batchId && (
           <section aria-labelledby="screening-compose-heading" className="space-y-5">
             <h2 id="screening-compose-heading" className="text-sm font-medium">

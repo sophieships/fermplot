@@ -607,3 +607,14 @@ it('rechecks expiry at dispatch before the scheduled render runs', async () => {
   fireEvent.click(button);
   expect(screeningImportsAPI.commit).not.toHaveBeenCalled();
 });
+
+
+it('links a mismatched recovery batch to its actual study', async () => {
+  searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+  vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ experiment_id: ids.unit, state: 'running' }));
+  view();
+  expect(await screen.findByRole('link', { name: 'Open this import in its study' })).toHaveAttribute(
+    'href', `/experiments/${ids.unit}/imports?batch=${ids.batch}`
+  );
+  expect(screen.queryByTestId('batch-state-text')).toBeNull();
+});

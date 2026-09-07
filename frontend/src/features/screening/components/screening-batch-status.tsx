@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -109,7 +110,7 @@ function ResultManifest({ result }: { result: ScreeningResult }) {
  * loses nothing: reopening the link reads the same batch and, once it is published, its
  * permanent result.
  */
-export function ScreeningBatchStatus({ batchId }: { batchId: string }) {
+export function ScreeningBatchStatus({ batchId, experimentId }: { batchId: string; experimentId: string }) {
   const batch = useScreeningBatch(batchId);
   const published = batch.data?.state === 'published';
   const result = useScreeningResult(batchId, published);
@@ -135,6 +136,15 @@ export function ScreeningBatchStatus({ batchId }: { batchId: string }) {
     );
   }
   const data = batch.data;
+  if (data.experiment_id !== experimentId) {
+    return <Alert variant="info"><AlertDescription>
+      This import belongs to a different study.{' '}
+      <Link className="text-primary underline underline-offset-4"
+        href={`/experiments/${encodeURIComponent(data.experiment_id)}/imports?batch=${encodeURIComponent(data.id)}`}>
+        Open this import in its study
+      </Link>
+    </AlertDescription></Alert>;
+  }
   return (
     <section aria-labelledby="screening-batch-heading" className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
