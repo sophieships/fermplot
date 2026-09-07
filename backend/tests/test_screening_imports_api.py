@@ -1544,3 +1544,25 @@ def test_screening_exhausted_claim_is_distinct_from_an_empty_queue(screening):
         outcome = worker.run_once()
         assert outcome == PublicationOutcome(UUID(body["batch_id"]), "failed", "attempts_exhausted")
         assert worker.run_once() is None
+
+
+def test_screening_two_workers_publish_one_queued_batch_once(screening):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    client, engine, catalogue = screening
+    experiment_id, _ = _admit_two_wells(client, engine, catalogue)
+    ready = threading.Barrier(2)
+
+    def publish():
+        ready.wait(timeout=5)
+        return _publish(engine)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(publish) for _ in range(2)]
+        outcomes = [future.result(timeout=10) for future in futures]
+    assert sum(outcome is None for outcome in outcomes) == 1
+    assert [outcome.state for outcome in outcomes if outcome is not None] == ["published"]
+    assert _counts(engine, experiment_id)["runs"] == 2
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM screening_import_attempts")).scalar_one() == 1
