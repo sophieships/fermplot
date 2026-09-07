@@ -11,7 +11,11 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { isAPIError } from '@/lib/api/errors';
-import { BoardDocumentSchema, type BoardMode } from '@/lib/validation/boards.schema';
+import {
+  BOARD_ITEM_LIMIT,
+  BoardDocumentSchema,
+  type BoardMode,
+} from '@/lib/validation/boards.schema';
 import { cn } from '@/lib/utils';
 import { BoardAddItem } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
@@ -134,6 +138,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const board = detail.board;
   const archived = board.state === 'archived';
   const dirty = saved !== null && draftChanged(saved, draft);
+  const full = items.length >= BOARD_ITEM_LIMIT;
 
   return (
     <PageContainer>
@@ -145,7 +150,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
             <div className="flex flex-wrap gap-2">
               <BoardAddItem
                 items={items}
-                disabled={archived}
+                disabled={archived || full}
                 onPlace={(placed) =>
                   setItems([
                     ...items,
@@ -155,7 +160,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
               />
               <BoardNarrativeComposer
                 items={items}
-                disabled={archived}
+                disabled={archived || full}
                 onComposed={(narrative) =>
                   setItems([
                     ...items,
@@ -207,6 +212,15 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
               <Button variant="outline" size="sm" onClick={adopt}>
                 Load the current board
               </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {full ? (
+          <Alert variant="warning">
+            <AlertDescription>
+              This board holds the {BOARD_ITEM_LIMIT} items a board may hold. Remove one before
+              adding another.
             </AlertDescription>
           </Alert>
         ) : null}

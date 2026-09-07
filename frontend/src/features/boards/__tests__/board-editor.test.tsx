@@ -5,7 +5,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
-import type { BoardDocument } from '@/lib/validation/boards.schema';
+import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import BoardEditorView from '../board-editor-view';
 import {
   boardDetail,
@@ -373,6 +373,32 @@ describe('board commands', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
     expect(update.mock.calls[1][2]).not.toBe(update.mock.calls[0][2]);
+  });
+
+  it('offers no further item on a board already holding its limit', async () => {
+    get.mockResolvedValue(
+      versionedBoard(
+        boardDetail(
+          Array.from({ length: BOARD_ITEM_LIMIT }, (_unused, index) =>
+            chartItem({
+              id: `10000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+              item_key: `chart-${index}`,
+              position: index + 1,
+            })
+          )
+        )
+      )
+    );
+    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await screen.findByRole('article', { name: 'Board item 24: Synthetic titer' });
+
+    expect(
+      screen.getByText(`This board holds the ${BOARD_ITEM_LIMIT} items a board may hold.`, {
+        exact: false,
+      })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add artifact' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add narrative' })).toBeDisabled();
   });
 
   it('names the refusal a rejected arrangement reported', async () => {
