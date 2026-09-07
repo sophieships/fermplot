@@ -43,9 +43,11 @@ from app.db.seeds.workspaces import (
     WORKSPACE_ADMIN_USER_ID,
 )
 from app.main import app
+from app.core import capabilities
 from app.core.passwords import hash_password
 from app.models.domain import (
     AuditLog,
+    Board,
     DelegatedCredential,
     DelegatedCredentialRun,
     DelegatedCredentialScope,
@@ -839,6 +841,59 @@ def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated, operat
     assert answered.status_code == probe.status, answered.text
     assert _detail_code(answered) not in DELEGATED_REFUSALS
     assert answered.headers["Cache-Control"] == "private, no-store"
+
+
+def test_a_real_secret_reaches_a_read_through_the_guard_the_clamp_and_the_grant(delegated):
+    """One request, no override: secret to middleware to guard to clamp to endpoint."""
+    client, engine = delegated
+    secret, payload = _mint(client, role_ceiling="viewer")
+
+    read = client.get("/api/runs", headers=_bearer(secret))
+    projected = client.get("/api/capabilities", headers=_bearer(secret))
+
+    assert read.status_code == 200, read.text
+    assert {row["name"] for row in read.json()["runs"]} == {"granted run", "withheld run"}
+    assert read.headers["Cache-Control"] == "private, no-store"
+    assert projected.json()["delegated"]["fingerprint"] == payload["credential"]["fingerprint"]
+    assert projected.json()["delegated"]["role_ceiling"] == "viewer"
+    with Session(engine) as db:
+        used = db.query(DelegatedCredentialUsage.credential_id).scalar()
+    assert str(used) == payload["credential"]["id"]
+
+
+def test_a_real_secret_commits_a_board_when_the_artifacts_capability_is_on(
+    delegated, monkeypatch
+):
+    """The one positive command: enabled only here, because the build ships it off."""
+    client, engine = delegated
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
+    monkeypatch.setattr(
+        capabilities,
+        "IMPLEMENTED_CAPABILITIES",
+        frozenset({"planning", "responses", "artifacts"}),
+    )
+    secret, payload = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="technician")
+
+    created = client.post(
+        "/api/boards",
+        headers={**_bearer(secret), "Idempotency-Key": str(uuid4())},
+        json=_board_body(),
+    )
+
+    assert created.status_code == 201, created.text
+    assert created.headers["Cache-Control"] == "private, no-store"
+    with Session(engine) as db:
+        board = db.query(Board).one()
+        receipt = (
+            db.query(CommandReceipt)
+            .filter(CommandReceipt.operation == "boards.create")
+            .one()
+        )
+    assert board.workspace_id == DEVELOPMENT_SANDBOX_ID
+    assert board.title == "Draft"
+    assert receipt.principal_id == DEVELOPER_USER_ID
+    assert client.get(f"/api/boards/{board.id}", headers=_bearer(secret)).status_code == 200
+    assert payload["credential"]["role_ceiling"] == "technician"
 
 
 def test_the_credential_listing_is_bounded_and_keeps_every_live_credential(delegated):
