@@ -257,7 +257,6 @@ Snapshots retain the 8 MiB context and 16 MiB response-manifest limits; the comp
 prepared matrix also obeys its 5 MiB ceiling. Snapshot lists hydrate metadata only;
 details expose the typed manifest and a bounded scalar-pin page.
 
-<<<<<<< HEAD
 ## Prepared and frozen scalar exports (2026-09-05)
 
 The existing study export supports explicit `representation=matrix` in addition to
@@ -271,7 +270,7 @@ Completion matrix exports select only the frozen prepared manifest, including it
 original labels, units, objectives, memberships and evidence identities. They never
 resolve current pointers or current catalogue labels. Original version-1 unavailable
 milestones retain design export and explicitly refuse numerical matrix export.
-=======
+
 ## Contained unsaved-definition preview (2026-09-05)
 
 `POST /api/experiments/{experiment_id}/responses/preview` evaluates one explicitly
@@ -324,4 +323,3 @@ outranks every other release reason. Output is withheld unless the child's exit 
 absence of its backend are both proven, and the payload is cleared on release whether or
 not it is handed over, so a revoked, expired, replanned or unproven request can never
 receive private scientific output.
->>>>>>> c733aab2 (feat(api): preview an unsaved response specification)

@@ -164,6 +164,7 @@ ci-frontend-build:
 	cd frontend && node node_modules/next/dist/bin/next build
 
 ci-docs:
+	@if git grep -n -E '^(<<<<<<< |>>>>>>> )' -- . ':!*.lock' ':!Makefile'; then echo 'ci-docs: committed merge-conflict markers'; exit 1; fi
 	$(BACKEND_SYNC)
 	cd backend/docs/sphinx && UV_NO_SYNC=1 uv run --project ../.. python generate_diagram.py
 	cd backend/docs/sphinx && UV_NO_SYNC=1 uv run --project ../.. make html
