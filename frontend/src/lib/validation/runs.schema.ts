@@ -257,6 +257,7 @@ export const RunComparisonMissingReasonSchema = z.enum([
   'no_numeric_measurements',
   'missing_anchor',
   'missing_absolute_timestamps',
+  'ineligible_observations',
 ]);
 export const RunComparisonWarningCodeSchema = z.enum([
   'unit_mismatch',

@@ -10,6 +10,7 @@ const FIXTURES = path.resolve(__dirname, '../../../docs/contracts/fixtures/artif
 
 export const SUPPORTED_FIXTURES = [
   'timeseries-v1',
+  'timeseries-missing-series',
   'response-table-v1',
   'kpi-v1',
   'markdown-v1',

@@ -152,8 +152,9 @@ closed payload schemas are strict and a stored UUID or timestamp is a JSON strin
 payload that no longer validates, or that names an unknown renderer profile or payload
 build, is reported as `render_state=unsupported` and is still returned exactly as stored.
 Shared fixtures live in `docs/contracts/fixtures/artifact-payloads/`, with a supported
-example per kind and refused examples for unequal sparse lengths, unordered times,
-miscounted points, an unsupported schema version, raw HTML, a remote asset and a callback
+example per kind, a supported series carrying every reason a discovered series can be
+missing, and refused examples for unequal sparse lengths, unordered times, miscounted
+points, an unsupported schema version, raw HTML, a remote asset and a callback
 attribute.
 
 ## Freshness is three independent axes (2026-09-06)

@@ -331,6 +331,20 @@ describe('kpi rendering', () => {
   });
 });
 
+describe('missing series', () => {
+  it('names every reason a discovered series is absent in words', () => {
+    const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-missing-series'));
+    const rendering = renderArtifact(payload, 'Titer', options);
+    const messages = rendering.notices
+      .filter((notice) => notice.code.startsWith('missing_series:'))
+      .map((notice) => notice.message);
+    expect(messages).toEqual([
+      'synthetic_artifact_purity is absent for run 64810e7e-e135-4bac-88bb-76d9e68a1663: its observations are not eligible for a scientific read.',
+      'synthetic_artifact_purity is absent for run 3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77: no numeric observation passed the selection.',
+    ]);
+  });
+});
+
 describe('narrative rendering', () => {
   it('keeps the sanitized blocks and their frozen citations', () => {
     const payload = ArtifactPayloadSchema.parse(artifactFixture('markdown-v1'));

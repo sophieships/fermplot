@@ -6,7 +6,11 @@ import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { SeriesEvidence, SeriesPayload } from '@/lib/validation/artifacts.schema';
-import type { ProcessPhase, RunEventSummary } from '@/lib/validation/runs.schema';
+import type {
+  ProcessPhase,
+  RunComparisonMissingReason,
+  RunEventSummary,
+} from '@/lib/validation/runs.schema';
 import type {
   RenderChart,
   RenderChartSeries,
@@ -19,10 +23,11 @@ import { blockedStatus, cautionStatus, neutralStatus, qualityStatus } from './re
 
 const MS_PER_HOUR = 3_600_000;
 
-const MISSING_SERIES_REASONS: Record<string, string> = {
+const MISSING_SERIES_REASONS: Record<RunComparisonMissingReason, string> = {
   no_numeric_measurements: 'no numeric observation passed the selection',
   missing_anchor: 'the run has no anchor event for this alignment',
   missing_absolute_timestamps: 'the observations carry no absolute timestamps',
+  ineligible_observations: 'its observations are not eligible for a scientific read',
 };
 
 function chartKey(series: SeriesEvidence): string {
@@ -373,7 +378,7 @@ export function seriesNotices(payload: SeriesPayload): RenderNotice[] {
       code: `missing_series:${missing.run_id}:${missing.variable_name}`,
       status: cautionStatus('Missing series'),
       message: `${missing.variable_name} is absent for run ${missing.run_id}: ${
-        MISSING_SERIES_REASONS[missing.reason] ?? missing.reason
+        MISSING_SERIES_REASONS[missing.reason]
       }.`,
     });
   }
