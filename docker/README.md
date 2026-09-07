@@ -118,9 +118,10 @@ docker exec fermplot-backend python -c \
 ## Nginx
 
 `docker/nginx/nginx.conf.template` is the container's config: gzip for text types
-(never `text/event-stream` — it would buffer SSE), a 50m body cap, `/` to the
-frontend and `/api/` to the backend with a 300s read timeout for the streaming
-export. `docker/nginx/entrypoint.sh` copies it into place and runs `nginx -t`
+on the frontend (never `text/event-stream` — it would buffer SSE; never `/api/`,
+where the gzip filter would weaken the backend's ETags and break `If-Match`), a
+50m body cap, `/` to the frontend and `/api/` to the backend with a 300s read
+timeout for the streaming export. `docker/nginx/entrypoint.sh` copies it into place and runs `nginx -t`
 before starting, so a broken config fails with the parse error in the log rather
 than restarting repeatedly.
 
