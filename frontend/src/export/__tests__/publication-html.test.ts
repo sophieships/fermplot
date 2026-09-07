@@ -33,6 +33,30 @@ describe('publication manifest mirror', () => {
     const loose = { ...manifestFixture('four-kinds'), current_head: true };
     expect(PublicationManifestSchema.safeParse(loose).success).toBe(false);
   });
+
+  it('accepts the publication API additions without dropping its frozen payloads', () => {
+    const fixture = manifestFixture('four-kinds');
+    const document = {
+      ...fixture,
+      mode: 'document',
+      counts: { ...fixture.counts, warnings: 4 },
+      items: fixture.items.map((item) => ({
+        ...item,
+        input_manifest_id: fixture.publication_id,
+        author: { ...fixture.publisher, credential_kind: 'delegated' },
+        authorship: 'human',
+        citations: [],
+        coverage: null,
+        warnings: [{ code: 'reviewed_warning', message: 'Reviewed source warning', item_key: item.item_key, detail: { source: 'retained' } }],
+      })),
+    };
+    const manifest = PublicationManifestSchema.parse(document);
+    expect(manifest.mode).toBe('document');
+    expect(manifest.items[0].author?.credential_kind).toBe('delegated');
+    expect(manifest.items[0].warnings[0].detail).toEqual({ source: 'retained' });
+    expect(renderPublicationHtml(manifest, HASH).chartCount).toBe(1);
+  });
+
 });
 
 describe('static publication HTML', () => {

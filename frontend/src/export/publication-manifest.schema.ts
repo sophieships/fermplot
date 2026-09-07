@@ -1,6 +1,15 @@
 import { z } from 'zod';
-import { ArtifactKindNameSchema, ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
+import {
+  ArtifactAttributionSchema,
+  ArtifactKindNameSchema,
+  ArtifactPayloadSchema,
+} from '@/lib/validation/artifacts.schema';
 import { DatetimeSchema, UuidSchema } from '@/lib/validation/common.schema';
+import {
+  ManifestCitationSchema,
+  ManifestCoverageSchema,
+  ManifestWarningSchema,
+} from '@/lib/validation/reports.schema';
 
 /**
  * Mirrors `backend/app/schemas/report_publication.py`. The shared fixtures under
@@ -12,30 +21,17 @@ const DIGEST = /^[0-9a-f]{64}$/;
 const ITEM_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const DigestSchema = z.string().regex(DIGEST);
 
-const ArtifactAttributionSchema = z
-  .object({
-    principal_id: UuidSchema,
-    principal_type: z.enum(['user', 'service']),
-    actor_name: z.string(),
-    credential_kind: z.enum(['session', 'api_key', 'development']),
-  })
-  .strict();
-
-const ManifestWarningSchema = z
-  .object({
-    code: z.string().min(1).max(64),
-    message: z.string().min(1).max(500),
-    item_key: z.string().regex(ITEM_KEY).nullable(),
-  })
-  .strict();
-
 const PublicationLayoutSchema = z
   .object({ width: z.enum(['full', 'half']), page_break_before: z.boolean() })
   .strict();
 
 export const PublicationItemSchema = z
   .object({
-    position: z.number().int().min(0).max(PUBLICATION_ITEM_MAX - 1),
+    position: z
+      .number()
+      .int()
+      .min(0)
+      .max(PUBLICATION_ITEM_MAX - 1),
     item_key: z.string().regex(ITEM_KEY),
     artifact_id: UuidSchema,
     version_id: UuidSchema,
@@ -53,6 +49,11 @@ export const PublicationItemSchema = z
     captured_renderer_profile: z.string().min(1).max(32),
     captured_renderer_build: z.string().min(1).max(64),
     captured_at: DatetimeSchema,
+    input_manifest_id: UuidSchema.nullable().default(null),
+    author: ArtifactAttributionSchema.nullable().default(null),
+    authorship: z.enum(['human', 'agent']).nullable().default(null),
+    citations: z.array(ManifestCitationSchema).max(256).default([]),
+    coverage: ManifestCoverageSchema.nullable().default(null),
   })
   .strict()
   .refine((item) => item.payload.kind === item.kind, {
@@ -104,7 +105,11 @@ const PublicationCountsSchema = z
     items: z.number().int().min(1).max(PUBLICATION_ITEM_MAX),
     chart_panels: z.number().int().min(0).max(24),
     retained_points: z.number().int().min(0).max(96_000),
-    payload_bytes: z.number().int().min(1).max(16 * 1024 * 1024),
+    payload_bytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(16 * 1024 * 1024),
     warnings: z.number().int().min(0),
   })
   .strict();
@@ -127,6 +132,7 @@ export const PublicationManifestSchema = z
     board_revision: z.number().int().min(1),
     edition: z.number().int().min(1),
     title: z.string().min(1).max(200),
+    mode: z.literal('document').default('document'),
     items: z.array(PublicationItemSchema).min(1).max(PUBLICATION_ITEM_MAX),
     evidence: PublicationEvidenceSchema,
     counts: PublicationCountsSchema,
@@ -138,10 +144,9 @@ export const PublicationManifestSchema = z
     renderer_profile: z.literal(PUBLICATION_RENDERER_PROFILE),
   })
   .strict()
-  .refine(
-    (manifest) => manifest.items.every((item, index) => item.position === index),
-    { message: 'Items must be ordered by position from zero without gaps' }
-  );
+  .refine((manifest) => manifest.items.every((item, index) => item.position === index), {
+    message: 'Items must be ordered by position from zero without gaps',
+  });
 
 export type PublicationManifest = z.infer<typeof PublicationManifestSchema>;
 export type PublicationItem = z.infer<typeof PublicationItemSchema>;

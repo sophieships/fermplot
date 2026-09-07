@@ -94,7 +94,10 @@ export function sessionCapabilities({
           ...(on('artifacts') ? reaching(ARTIFACTS, role) : []),
         ].sort(),
       },
-      reports: { enabled: on('reports'), operations: [] },
+      reports: {
+        enabled: on('reports'),
+        operations: ['reports.read', ...(on('reports') && LEVEL[role] >= LEVEL.scientist ? ['reports.publish'] : [])].sort(),
+      },
       agent_access: { enabled: on('agent_access'), operations: [] },
       screening: { enabled: on('screening'), operations: [] },
     },

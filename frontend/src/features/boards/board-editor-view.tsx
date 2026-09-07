@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PublicationDialog } from '@/features/reports/components/publication-dialog';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -158,6 +159,12 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           description={`${MODE_LABELS[board.mode]} · revision ${board.record_revision} · ${board.item_count} item${board.item_count === 1 ? '' : 's'}`}
           actions={
             <div className="flex flex-wrap gap-2">
+              {draft.mode === 'document' ? (
+                <PublicationDialog
+                  boardId={boardId}
+                  disabled={archived || dirty || moveOutOfDate || command.busy || etag === null}
+                />
+              ) : null}
               <BoardAddItem
                 items={items}
                 disabled={archived || full}

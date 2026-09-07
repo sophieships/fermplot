@@ -33,6 +33,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
+vi.mock('@/hooks/use-session-capabilities', () => ({ useSessionCapabilities: () => ({ enabled: () => true, can: () => true, isLoading: false, error: null }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
@@ -462,4 +463,18 @@ describe('agent drafts', () => {
     expect(screen.getAllByText('Drafted by an agent credential')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Save board' })).toBeInTheDocument();
   });
+});
+
+
+it('offers Publish for a saved document and disables it while the board has unsaved edits', async () => {
+  await open();
+  const publish = screen.getByRole('button', { name: 'Publish' });
+  expect(publish).toBeEnabled();
+  await userEvent.setup().type(screen.getByRole('textbox', { name: 'Title' }), ' revised');
+  expect(publish).toBeDisabled();
+});
+it('offers no publication command for a grid board', async () => {
+  get.mockResolvedValue(versionedBoard(boardDetail(undefined, { mode: 'grid' })));
+  await open();
+  expect(screen.queryByRole('button', { name: 'Publish' })).not.toBeInTheDocument();
 });

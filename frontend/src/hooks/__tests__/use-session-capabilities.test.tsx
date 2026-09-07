@@ -136,3 +136,14 @@ it('keeps the saved graph readable with artifacts disabled and everything else c
   expect(result.current.can('artifacts.create')).toBe(false);
   expect(result.current.can('boards.archive')).toBe(false);
 });
+
+
+it('uses the Reports capability for publication grants and withdraws them on discovery failure', async () => {
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(sessionCapabilities({ workspaceId: auth.workspaceId, role: 'scientist', enabled: ['reports'] }));
+  const { result } = setup();
+  await waitFor(() => expect(result.current.can('reports.publish')).toBe(true));
+  expect(result.current.can('artifacts.create')).toBe(false);
+  vi.mocked(capabilitiesAPI.get).mockRejectedValue(new Error('Discovery failed'));
+  await act(async () => { await result.current.refresh(); });
+  await waitFor(() => expect(result.current.can('reports.publish')).toBe(false));
+});

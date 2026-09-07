@@ -43,3 +43,5 @@ export {
   type ResponseInterceptor,
 } from './interceptors';
 export * from './types';
+
+export { reportsAPI, reportExportsAPI } from './endpoints/reports';

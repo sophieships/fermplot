@@ -1,0 +1,83 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { reportExportsAPI } from '@/lib/api/endpoints/reports';
+import { APIError } from '@/lib/api/errors';
+import { ReportExport } from '../components/report-export';
+import { exportRead, exportReceipt, EXPORT_ID, versionedReport } from './report-test-fixtures';
+
+vi.mock('@/lib/api/endpoints/reports', () => ({
+  reportExportsAPI: { create: vi.fn(), get: vi.fn(), content: vi.fn() },
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
+}));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({ enabled: () => true, isLoading: false, error: null }),
+}));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(reportExportsAPI.create).mockResolvedValue(exportReceipt());
+});
+function renderExport() {
+  const report = versionedReport();
+  renderWithProviders(
+    <ReportExport publicationId={report.data.publication.id} etag={report.etag} />
+  );
+  return report;
+}
+it('enqueues, polls until the stored file exists, and downloads through the authorized client', async () => {
+  vi.mocked(reportExportsAPI.get)
+    .mockResolvedValueOnce(exportRead('queued'))
+    .mockResolvedValueOnce(exportRead('running'))
+    .mockResolvedValue(exportRead('succeeded'));
+  vi.mocked(reportExportsAPI.content).mockResolvedValue({
+    blob: new Blob(['%PDF-test']),
+    filename: 'Titer-study-edition-1-abcdef01.pdf',
+  });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  const report = renderExport();
+  const user = userEvent.setup();
+  expect(reportExportsAPI.get).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Request export' }));
+  expect(await screen.findByText('Export queued.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Download PDF' })).not.toBeInTheDocument();
+  expect(reportExportsAPI.create).toHaveBeenCalledWith(
+    report.data.publication.id,
+    { format: 'pdf', renderer_profile: 'publication-v1' },
+    expect.stringMatching(/^ui-/),
+    report.etag
+  );
+  const download = await screen.findByRole('button', { name: 'Download PDF' }, { timeout: 6000 });
+  expect(reportExportsAPI.get).toHaveBeenCalledTimes(3);
+  expect(reportExportsAPI.get).toHaveBeenLastCalledWith(EXPORT_ID, {
+    signal: expect.any(AbortSignal),
+  });
+  await user.click(download);
+  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  expect(reportExportsAPI.content).toHaveBeenCalledWith(EXPORT_ID);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('mock-object-url');
+  click.mockRestore();
+}, 10000);
+it('explains export_unavailable instead of claiming an unconfirmed enqueue', async () => {
+  vi.mocked(reportExportsAPI.create).mockRejectedValue(
+    new APIError(503, 'Unavailable', {
+      detail: { code: 'export_unavailable', renderer_profile: 'publication-v1' },
+    })
+  );
+  renderExport();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Request export' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('no healthy compatible export worker');
+  expect(reportExportsAPI.get).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Download PDF' })).not.toBeInTheDocument();
+});
+it('stops on failed status and offers a fresh request without a download', async () => {
+  vi.mocked(reportExportsAPI.get).mockResolvedValue(exportRead('failed'));
+  renderExport();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Request export' }));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Export failed.'));
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Download PDF' })).not.toBeInTheDocument();
+});

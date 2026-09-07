@@ -83,6 +83,8 @@ export type ScreeningOperation =
   | 'screening.imports.preview'
   | 'screening.imports.commit';
 export type SessionOperation =
+  | 'reports.read'
+  | 'reports.publish'
   | PlanningOperation
   | ResponseOperation
   | ArtifactOperation

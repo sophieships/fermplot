@@ -57,7 +57,7 @@ export const KpiStatisticSchema = z.enum([
   'within_range_count',
   'above_range_count',
 ]);
-const DataStateReasonSchema = z.enum([
+export const DataStateReasonSchema = z.enum([
   'run_changed',
   'catalogue_changed',
   'context_changed',
