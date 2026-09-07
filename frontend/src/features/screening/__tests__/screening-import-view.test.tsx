@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { screeningImportsAPI } from '@/lib/api/endpoints/screening-imports';
-import { APIError, NetworkError } from '@/lib/api/errors';
+import { APIError, NetworkError, ValidationError } from '@/lib/api/errors';
 import type { SessionOperation } from '@/lib/validation/capabilities.schema';
 import ScreeningImportView from '../screening-import-view';
 import { batch, ids, preview, result } from './fixtures';
@@ -482,3 +482,22 @@ it.each(['queued', 'running', 'published', 'failed'] as const)(
     if (state === 'published') expect(await screen.findByText('What this import wrote')).toBeVisible();
   }
 );
+
+
+it.each([
+  ['transport', new NetworkError('offline'), 'The preview could not be verified.'],
+  ['server', new APIError(500, 'Server Error'), 'The preview could not be verified.'],
+  ['decoding', new ValidationError('invalid', []), 'The preview could not be verified.'],
+  ['stale', new APIError(412, 'Stale'), 'The study changed while previewing.'],
+  ['busy', new APIError(409, 'Busy', { detail: { code: 'command_busy' } }), 'Another command is running'],
+  ['denied', new APIError(403, 'Forbidden'), 'Preview access is unavailable.'],
+])('explains a %s preview failure with preview-specific retry text', async (_kind, error, message) => {
+  vi.mocked(screeningImportsAPI.preview).mockRejectedValue(error);
+  view();
+  const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
+  await user.click(screen.getByTestId('screening-preview-submit'));
+  const failure = await screen.findByTestId('screening-preview-failure');
+  expect(failure).toHaveTextContent(message as string);
+  expect(failure).toHaveTextContent(/retry the preview/i);
+  expect(screen.queryByText(/may or may not have been admitted/)).toBeNull();
+});

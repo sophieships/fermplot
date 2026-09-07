@@ -18,6 +18,7 @@ import { ScreeningPreviewReview } from './components/screening-preview-review';
 import { useScreeningMetrics, useScreeningUnits } from './hooks/use-screening-catalog';
 import { useScreeningImport } from './hooks/use-screening-import';
 import { buildMapping, EMPTY_MAPPING_DRAFT, type MappingDraft } from './lib/mapping-draft';
+import { previewFailureMessage } from './lib/screening-import';
 import { readScreeningCsv, type ScreeningFileRead } from './lib/screening-file';
 
 const BATCH_PARAM = 'batch';
@@ -121,6 +122,9 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
           <AlertDescription data-testid="screening-unavailable">
             Screening imports are not available in this workspace. Existing study records remain
             readable.
+            {importer.failure && !importer.preview && (
+              <p data-testid="screening-preview-failure">{previewFailureMessage(importer.failure)}</p>
+            )}
           </AlertDescription>
         </Alert>
       </PageContainer>
@@ -172,10 +176,10 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
                 <AlertDescription data-testid="screening-local-error">{localError}</AlertDescription>
               </Alert>
             )}
-            {importer.failure && importer.failure.kind === 'rejected' && (
+            {importer.failure && (
               <Alert variant="error">
                 <AlertDescription data-testid="screening-preview-failure">
-                  {importer.failure.message}
+                  {previewFailureMessage(importer.failure)}
                 </AlertDescription>
               </Alert>
             )}

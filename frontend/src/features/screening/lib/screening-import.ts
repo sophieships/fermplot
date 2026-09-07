@@ -172,3 +172,19 @@ const TERMINAL_BATCH_STATES: readonly ScreeningBatch['state'][] = ['published', 
 export function isTerminal(batch: ScreeningBatch): boolean {
   return TERMINAL_BATCH_STATES.includes(batch.state);
 }
+
+
+export function previewFailureMessage(failure: ScreeningFailure): string {
+  switch (failure.kind) {
+    case 'denied':
+      return 'Preview access is unavailable. Retry the preview after access is restored.';
+    case 'stale':
+      return 'The study changed while previewing. Retry the preview against its current revision.';
+    case 'busy':
+      return 'Another command is running on this study. Retry the preview in a moment.';
+    case 'rejected':
+      return `${failure.message} Review the file and mapping, then retry the preview.`;
+    case 'uncertain':
+      return 'The preview could not be verified. Retry the preview before reviewing or committing it.';
+  }
+}
