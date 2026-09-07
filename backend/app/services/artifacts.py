@@ -199,11 +199,15 @@ def read_input_vector(
 
     Nothing here scans an observation table: runs, studies, response definitions, cited
     evidence and the catalogue epoch each answer from their own key. ``lock`` share-locks
-    every identity the comparison then reads — the pinned runs and studies, each pinned
-    response with its newest spec version, and finally the catalogue epoch — so nothing
-    the fence approved
-    can move between this read and the caller's commit. The epoch is taken last, which is
-    the order ``fence_catalog_epoch`` requires.
+    every identity the comparison then reads, in the order every other command already
+    takes them — studies, then runs, then each pinned response with its newest spec
+    version, and the catalogue epoch last, which is the order ``fence_catalog_epoch``
+    requires. Taking a study before a run is what keeps an artifact command from
+    deadlocking against ``edit_reference`` and ``admit_recompute``, which both hold the
+    study exclusively while they wait for the run.
+
+    Cited materializations are immutable and are read without a lock: archiving the
+    artifact that owns one changes no byte of the evidence a citation pins.
     """
     runs = _pinned(edges, "run_id")
     experiments = _pinned(edges, "experiment_id")
@@ -220,8 +224,8 @@ def read_input_vector(
     if lock:
         run_statement = run_statement.with_for_update(read=True)
         experiment_statement = experiment_statement.with_for_update(read=True)
-    run_rows = db.execute(run_statement).all() if runs else []
     experiment_rows = db.execute(experiment_statement).all() if experiments else []
+    run_rows = db.execute(run_statement).all() if runs else []
     active: dict[UUID, UUID] = {}
     retired: set[UUID] = set()
     if responses:
@@ -264,19 +268,18 @@ def read_input_vector(
                 retired.add(response_id)
     archived_citations: set[UUID] = set()
     if citations:
-        citation_statement = (
-            select(ArtifactMaterialization.id)
-            .join(Artifact, Artifact.id == ArtifactMaterialization.artifact_id)
-            .where(
-                ArtifactMaterialization.id.in_(citations),
-                ArtifactMaterialization.workspace_id == workspace_id,
-                Artifact.state == "archived",
-            )
-            .order_by(ArtifactMaterialization.id)
+        archived_citations = set(
+            db.scalars(
+                select(ArtifactMaterialization.id)
+                .join(Artifact, Artifact.id == ArtifactMaterialization.artifact_id)
+                .where(
+                    ArtifactMaterialization.id.in_(citations),
+                    ArtifactMaterialization.workspace_id == workspace_id,
+                    Artifact.state == "archived",
+                )
+                .order_by(ArtifactMaterialization.id)
+            ).all()
         )
-        if lock:
-            citation_statement = citation_statement.with_for_update(read=True, of=[Artifact])
-        archived_citations = set(db.scalars(citation_statement).all())
     return InputVector(
         run_revisions={row[0]: int(row[1]) for row in run_rows},
         archived_runs=frozenset(row[0] for row in run_rows if row[2] == "archived"),
@@ -541,9 +544,10 @@ def read_artifacts(
 
     ``state`` and ``kind`` are stored columns and narrow the statement itself. Freshness
     is computed rather than stored, so ``data_state`` narrows scanned windows instead: at
-    most ``FRESHNESS_SCAN_LIMIT`` artifacts are examined per request, the cursor names the
-    last artifact examined rather than the last returned, and the cursor's scope carries
-    every filter, so a cursor minted under one selection is refused under another.
+    most ``FRESHNESS_SCAN_LIMIT`` artifacts are examined per request and the cursor names
+    the last artifact examined, which is the last returned only when the page filled. The
+    cursor's scope carries every filter, so a cursor minted under one selection is refused
+    under another.
     """
     workspace_id = active_workspace(actor).id
     scope = (
@@ -699,13 +703,20 @@ def prepare(actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
 def fence_input_vector(db: Session, workspace_id: UUID, prepared: PreparedArtifact) -> None:
     """Refuse publication when the prepared input vector is no longer current.
 
+    A cited materialization is exempt: it is an immutable row pinned by its payload
+    digest, so archiving the artifact that owns it removes no evidence and cannot make
+    this publication wrong. Readers still see that archival on the freshness axis as
+    ``citation_removed``.
+
     Raises:
         InputsChanged: A pinned run, study, response spec or the catalogue epoch moved
             between preparation and this transaction. Nothing is published.
     """
     frozen = [frozen_edge(edge) for edge in prepared.edges]
-    state, _ = compare_input_vector(frozen, read_input_vector(db, workspace_id, frozen, lock=True))
-    if state != "fresh":
+    _, reasons = compare_input_vector(
+        frozen, read_input_vector(db, workspace_id, frozen, lock=True)
+    )
+    if set(reasons) - {"citation_removed"}:
         raise InputsChanged(prepared.input_vector_hash)
 
 

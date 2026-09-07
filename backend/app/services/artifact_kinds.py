@@ -271,7 +271,33 @@ def _prepare_timeseries(
     return payload.model_dump(mode="json"), edges, manifest, {"warnings": warnings}
 
 
-def _prepared_edges(study: PreparedStudy, *, response_ids: set[UUID] | None) -> list[dict]:
+def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> dict[UUID, int]:
+    """Read the data revision of every resolved run, including the ones off this page.
+
+    ``resolved_run_ids`` is the whole cohort while ``rows`` is the page it was sliced to,
+    and the page's membership and order are derived from the whole cohort: an off-page
+    run whose scalar moves can change which runs the page shows. Pinning only the visible
+    rows would leave that change invisible to the fence and to freshness alike.
+    """
+    revisions = {row.id: int(row.data_revision) for row in study.rows}
+    missing = [run_id for run_id in study.resolved_run_ids if run_id not in revisions]
+    if missing:
+        revisions.update(
+            {
+                run_id: int(revision)
+                for run_id, revision in db.execute(
+                    select(Run.id, Run.data_revision).where(
+                        Run.id.in_(missing), Run.workspace_id == workspace_id
+                    )
+                ).all()
+            }
+        )
+    return revisions
+
+
+def _prepared_edges(
+    db: Session, workspace_id: UUID, study: PreparedStudy, *, response_ids: set[UUID] | None
+) -> list[dict]:
     """Pin the study context, every resolved run and every immutable scalar execution.
 
     A run is pinned whether or not it carried a retained scalar, because a cohort row
@@ -286,14 +312,15 @@ def _prepared_edges(study: PreparedStudy, *, response_ids: set[UUID] | None) -> 
             "catalogue_epoch": int(study.catalogue_epoch),
         }
     ]
+    revisions = _cohort_revisions(db, workspace_id, study)
     edges.extend(
         {
             "edge_kind": ArtifactEdgeKind.RUN.value,
-            "run_id": row.id,
-            "data_revision": int(row.data_revision),
+            "run_id": run_id,
+            "data_revision": revisions[run_id],
             "catalogue_epoch": int(study.catalogue_epoch),
         }
-        for row in study.rows
+        for run_id in study.resolved_run_ids
     )
     for row in study.rows:
         for cell in row.cells:
@@ -341,6 +368,7 @@ def _prepared_manifest(study: PreparedStudy) -> dict:
 def _prepare_response_table(
     db: Session, actor: Principal, spec: ResponseTableSpec
 ) -> tuple[dict, list[dict], dict, dict]:
+    workspace_id = active_workspace(actor).id
     study = build_prepared_study(db, actor, spec.query)
     payload = ResponseTablePayload(kind="response_table:v1", matrix=study)
     warnings = [
@@ -348,7 +376,7 @@ def _prepare_response_table(
     ] if not study.cohort_complete else []
     return (
         payload.model_dump(mode="json"),
-        _prepared_edges(study, response_ids=None),
+        _prepared_edges(db, workspace_id, study, response_ids=None),
         _prepared_manifest(study),
         {"warnings": warnings},
     )
@@ -441,6 +469,7 @@ def _kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: _KpiScope) -> flo
 def _prepare_kpi(
     db: Session, actor: Principal, spec: KpiSpec
 ) -> tuple[dict, list[dict], dict, dict]:
+    workspace_id = active_workspace(actor).id
     study = build_prepared_study(db, actor, spec.query)
     summary, response = _summary_for(study, spec.response_id)
     scope = _kpi_scope(study, spec.response_id, spec)
@@ -477,7 +506,7 @@ def _prepare_kpi(
     manifest["selection"]["sample_role"] = spec.sample_role
     return (
         payload.model_dump(mode="json"),
-        _prepared_edges(study, response_ids={spec.response_id}),
+        _prepared_edges(db, workspace_id, study, response_ids={spec.response_id}),
         manifest,
         {"warnings": []},
     )
