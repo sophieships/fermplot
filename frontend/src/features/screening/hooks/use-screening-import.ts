@@ -7,6 +7,7 @@ import { useScreeningResult } from './use-screening-batch';
 import {
   classifyScreeningFailure,
   commitBody,
+  commitBlock,
   newIdempotencyKey,
   previewFormData,
   type ScreeningFailure,
@@ -87,6 +88,7 @@ export function useScreeningImport(experimentId: string, { onDenied }: { onDenie
 
   const commit = useCallback(async (): Promise<ScreeningBatch | null> => {
     if (busy || preview === null || preview.batch_id === null) return null;
+    if (retained.current === null && commitBlock(preview, Date.now()) !== null) return null;
     const request = retained.current ?? {
       batchId: preview.batch_id,
       key: newIdempotencyKey(),

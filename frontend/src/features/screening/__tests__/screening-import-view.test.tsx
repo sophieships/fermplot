@@ -6,6 +6,8 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { screeningImportsAPI } from '@/lib/api/endpoints/screening-imports';
 import { APIError, NetworkError, TimeoutError, ValidationError } from '@/lib/api/errors';
 import type { SessionOperation } from '@/lib/validation/capabilities.schema';
+import { ScreeningPreviewReview } from '../components/screening-preview-review';
+import { EMPTY_MAPPING_DRAFT } from '../lib/mapping-draft';
 import ScreeningImportView from '../screening-import-view';
 import { batch, ids, preview, result } from './fixtures';
 
@@ -254,6 +256,7 @@ describe('screening import — commit', () => {
     await user.click(screen.getByTestId('screening-commit'));
     const replay = await screen.findByRole('button', { name: 'Send the same commit again' });
     expect(screen.getByText(/may or may not have been admitted/i)).toBeInTheDocument();
+    vi.setSystemTime(new Date('2026-09-07T11:00:00Z'));
     await user.click(replay);
     await waitFor(() => expect(screeningImportsAPI.commit).toHaveBeenCalledTimes(2));
     const [firstCall, secondCall] = vi.mocked(screeningImportsAPI.commit).mock.calls;
@@ -578,4 +581,29 @@ it.each([
   vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ state: 'queued' }));
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByTestId('batch-state-text')).toHaveTextContent('Admitted and waiting for a worker.');
+});
+
+
+it('disables an idle mounted preview exactly when its deadline passes', async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(new Date('2026-09-07T09:59:59Z'));
+  renderWithProviders(<ScreeningPreviewReview preview={preview()} draft={EMPTY_MAPPING_DRAFT}
+    read={null} metricNames={{}} unitNames={{}} busy={false} replaying={false} failure={null}
+    commitUnavailable={null} onCommit={vi.fn()} onDiscard={vi.fn()} />);
+  expect(screen.getByTestId('screening-commit')).toBeEnabled();
+  await act(async () => vi.advanceTimersByTime(1000));
+  expect(screen.getByTestId('screening-commit')).toBeDisabled();
+  expect(screen.getByTestId('commit-block')).toHaveTextContent('This preview expired.');
+});
+
+it('rechecks expiry at dispatch before the scheduled render runs', async () => {
+  vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
+  view();
+  const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
+  await user.click(screen.getByTestId('screening-preview-submit'));
+  const button = await screen.findByTestId('screening-commit');
+  vi.setSystemTime(new Date('2026-09-07T10:00:00Z'));
+  fireEvent.click(button);
+  expect(screeningImportsAPI.commit).not.toHaveBeenCalled();
 });

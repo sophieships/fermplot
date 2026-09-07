@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -112,6 +113,12 @@ export function ScreeningPreviewReview({
   onCommit: () => void;
   onDiscard: () => void;
 }) {
+  const [, setClock] = useState(0);
+  useEffect(() => {
+    if (preview.expires_at === null) return;
+    const timer = setTimeout(() => setClock((clock) => clock + 1), Math.max(0, Date.parse(preview.expires_at) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [preview.expires_at]);
   const block = commitBlock(preview, Date.now());
   const aligned = read !== null && alignsWithServer(read, preview);
   return (
