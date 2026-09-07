@@ -174,7 +174,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
               />
               <Button
                 variant="outline"
-                disabled={archived || etag === null || command.busy}
+                disabled={archived || dirty || etag === null || command.busy}
                 onClick={() => etag && void command.archive(boardId, etag)}
               >
                 Archive
@@ -348,7 +348,8 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           </Button>
           {dirty ? (
             <span className="text-muted-foreground text-xs">
-              Unsaved changes. Removing an item here never deletes its artifact or its history.
+              Unsaved changes. Removing an item here never deletes its artifact or its history;
+              archiving waits until they are saved or cancelled.
             </span>
           ) : null}
         </div>

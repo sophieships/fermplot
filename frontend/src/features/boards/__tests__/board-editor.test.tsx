@@ -375,6 +375,16 @@ describe('board commands', () => {
     expect(update.mock.calls[1][2]).not.toBe(update.mock.calls[0][2]);
   });
 
+  it('holds an unsaved draft rather than archiving what is on the screen', async () => {
+    await open();
+
+    await userEvent.click(
+      within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
+    );
+    expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
+    expect(vi.mocked(boardsAPI.archive)).not.toHaveBeenCalled();
+  });
+
   it('offers no further item on a board already holding its limit', async () => {
     get.mockResolvedValue(
       versionedBoard(
