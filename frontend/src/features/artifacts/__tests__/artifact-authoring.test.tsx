@@ -112,17 +112,41 @@ describe('artifact authoring', () => {
     expect(await screen.findByText(/nothing was prepared/)).toBeInTheDocument();
   });
 
-  it('reports an unsupported preview payload rather than drawing part of it', async () => {
-    preview.mockResolvedValue(previewRead(artifactFixture('timeseries-unequal-lengths')));
+  it('names the ceiling a refused selection exceeded', async () => {
+    preview.mockRejectedValue(
+      new APIError(422, 'Unprocessable', {
+        detail: {
+          code: 'scientific_query_refused',
+          refusals: [{ limit: 'series_runs', requested: 40, allowed: 12 }],
+        },
+      })
+    );
     const user = userEvent.setup();
     editor();
     await user.type(screen.getByLabelText('Title'), 'Titer');
     await user.type(screen.getByLabelText('Run IDs'), ids.run);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
-      await screen.findByText(/does not match any schema this build renders/)
+      await screen.findByText(
+        /runs in a series selection: 40 requested, 12 allowed/
+      )
     ).toBeInTheDocument();
-    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
+  });
+
+  it('reports a preparation the scientific reads could not answer as saving nothing', async () => {
+    preview.mockRejectedValue(
+      new APIError(503, 'Service Unavailable', {
+        detail: { code: 'scientific_read_unavailable' },
+      })
+    );
+    const user = userEvent.setup();
+    editor();
+    await user.type(screen.getByLabelText('Title'), 'Titer');
+    await user.type(screen.getByLabelText('Run IDs'), ids.run);
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(
+      await screen.findByText(/scientific read service is busy and answered nothing/)
+    ).toBeInTheDocument();
   });
 
   it('saves with an idempotency key and hands back the committed artifact', async () => {

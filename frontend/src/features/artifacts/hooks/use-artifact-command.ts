@@ -2,24 +2,11 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { z } from 'zod';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { isAPIError } from '@/lib/api/errors';
 import type { ArtifactReceipt } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-
-const RefusalSchema = z.object({ detail: z.object({ code: z.string() }) });
-
-const COMMAND_REFUSALS: Record<string, string> = {
-  inputs_changed:
-    'The inputs changed while this command was being prepared. Nothing was saved. Read the current state and run it again.',
-  command_busy: 'Another command on this artifact is still running. Try again in a moment.',
-  idempotency_key_mismatch:
-    'This idempotency key was already used for a different request. Start the command again.',
-  artifact_archived: 'This artifact is archived. Its evidence stays readable, but it takes no commands.',
-  artifact_has_no_definition: 'This artifact has no definition to refresh yet.',
-  not_found: 'This artifact is no longer visible in this workspace.',
-};
+import { refusalMessage } from '../lib/artifact-refusals';
 
 type ArtifactCommandState = {
   busy: boolean;
@@ -74,28 +61,13 @@ export function useArtifactCommand(artifactId: string | null) {
         return receipt;
       } catch (failure) {
         if (!mounted.current) return null;
-        const parsed = isAPIError(failure) ? RefusalSchema.safeParse(failure.body) : null;
-        const code = parsed?.success ? parsed.data.detail.code : null;
-        if (isAPIError(failure) && failure.status === 412) {
+        const refused =
+          isAPIError(failure) && failure.status === 412
+            ? 'This artifact changed since it was loaded. Nothing was saved. Review the current state before running the command again.'
+            : refusalMessage(failure, 'The command was refused and nothing was saved.');
+        if (refused !== null) {
           pending.current = null;
-          setState({
-            busy: false,
-            receipt: null,
-            error:
-              'This artifact changed since it was loaded. Nothing was saved. Review the current state before running the command again.',
-          });
-          await invalidate();
-          return null;
-        }
-        if (isAPIError(failure) && failure.status < 500) {
-          pending.current = null;
-          setState({
-            busy: false,
-            receipt: null,
-            error:
-              (code && COMMAND_REFUSALS[code]) ??
-              'The command was refused and nothing was saved.',
-          });
+          setState({ busy: false, receipt: null, error: refused });
           await invalidate();
           return null;
         }

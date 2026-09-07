@@ -16,7 +16,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { isAPIError } from '@/lib/api/errors';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { useChartTheme } from '@/lib/chart-theme';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
@@ -38,6 +37,7 @@ import {
   emptyDraft,
 } from '../lib/artifact-drafts';
 import { KIND_DESCRIPTIONS, KIND_LABELS } from '../lib/artifact-display';
+import { refusalMessage } from '../lib/artifact-refusals';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
 import { KpiFields, MarkdownFields, ResponseTableFields, TimeseriesFields } from './artifact-form-fields';
 
@@ -115,9 +115,10 @@ export function ArtifactEditor({
     } catch (failure) {
       setPreview(null);
       setPreviewError(
-        isAPIError(failure) && failure.status < 500
-          ? 'This definition was refused: nothing was prepared. Check the selection and its budgets.'
-          : 'The preview could not be prepared. Nothing was saved.'
+        refusalMessage(
+          failure,
+          'This definition was refused: nothing was prepared. Check the selection and its budgets.'
+        ) ?? 'The preview could not be prepared. Nothing was saved.'
       );
     } finally {
       setPreviewing(false);
