@@ -168,6 +168,45 @@ describe('binding, preview and instantiation', () => {
     expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();
   });
 
+  it('names the bounded read that refused one item, in the words the artifact routes use', async () => {
+    preview.mockRejectedValue(
+      new APIError(422, 'Unprocessable', {
+        detail: {
+          code: 'scientific_query_refused',
+          refusals: [{ limit: 'series_runs', requested: 40, allowed: 12 }],
+        },
+      })
+    );
+    await bind();
+    await completeBinding();
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+
+    expect(
+      await screen.findByText(
+        'This selection exceeds what one read may cover (runs in a series selection: 40 requested, 12 allowed). Narrow it and try again.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();
+  });
+
+  it('says the whole template ran out of interactive time and prepared nothing', async () => {
+    preview.mockRejectedValue(
+      new APIError(503, 'Service Unavailable', {
+        detail: { code: 'template_deadline_exceeded' },
+      })
+    );
+    await bind();
+    await completeBinding();
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+
+    expect(
+      await screen.findByText(
+        'The whole template spent the time one interactive read is allowed. Nothing was prepared and nothing was saved.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();
+  });
+
   it('shows no partial preview when a bound identity is not visible', async () => {
     preview.mockRejectedValue(new APIError(404, 'Not Found', { detail: { code: 'not_found' } }));
     await bind();

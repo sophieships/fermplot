@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isAPIError } from '@/lib/api/errors';
+import { refusalMessage as artifactRefusalMessage } from '@/features/artifacts/lib/artifact-refusals';
 import type { StatusMeta } from '@/lib/status';
 import type {
   Authorship,
@@ -88,17 +89,19 @@ const BOARD_REFUSALS: Record<string, string> = {
   board_citation_not_evidence: 'A narrative cites another narrative. Only evidence can be cited.',
   board_citation_evidence_mismatch:
     'A narrative citation names evidence that belongs to another artifact than the item it cites.',
+  board_citation_label_mismatch:
+    'Two items on this board show the same artifact, and this citation names evidence the narrative did not label for either of them. Rebind the narrative before saving.',
   board_citation_mismatch:
     'The citation pins on this board disagree with the ones frozen into the narrative’s own saved evidence. Rebind the narrative before saving.',
   board_citations_not_narrative: 'Only a narrative item can hold citations.',
   board_narrative_unsupported:
     'This narrative’s saved payload cannot be read by this build, so its citations cannot be checked.',
   board_item_not_from_template: 'This item was placed by hand; there is no template to detach it from.',
-  inputs_changed:
-    'The inputs changed while this command was being prepared. Nothing was saved. Read the current state and run it again.',
+  invalid_board_request: 'This board is not one the server accepts.',
+  invalid_template_request: 'These bindings are not ones the server accepts.',
+  template_deadline_exceeded:
+    'The whole template spent the time one interactive read is allowed. Nothing was prepared and nothing was saved.',
   command_busy: 'Another command on this board is still running. Try again in a moment.',
-  idempotency_key_mismatch:
-    'This idempotency key was already used for a different request. Start the command again.',
   not_found: 'This board is no longer visible in this workspace.',
 };
 
@@ -146,8 +149,10 @@ function templateMessage(detail: Refusal): string | null {
 }
 
 /**
- * The refusal a board or template command reported, in the reader's words. An
- * unrecognised refusal still says nothing was written, which is what the command
+ * The refusal a board or template command reported, in the reader's words. Board and
+ * template routes answer the shared command, cursor and bounded-read refusals exactly as
+ * the artifact routes do, so those are read from the artifact map rather than restated
+ * here. An unrecognised refusal still says nothing was written, which is what the command
  * machinery guarantees.
  */
 export function refusalMessage(failure: unknown, fallback: string, notFound?: string): string {
@@ -155,5 +160,10 @@ export function refusalMessage(failure: unknown, fallback: string, notFound?: st
   if (failure.status === 404) return notFound ?? BOARD_REFUSALS.not_found;
   const parsed = RefusalSchema.safeParse(failure.body);
   if (!parsed.success) return fallback;
-  return templateMessage(parsed.data.detail) ?? BOARD_REFUSALS[parsed.data.detail.code] ?? fallback;
+  return (
+    templateMessage(parsed.data.detail) ??
+    BOARD_REFUSALS[parsed.data.detail.code] ??
+    artifactRefusalMessage(failure, fallback) ??
+    fallback
+  );
 }
