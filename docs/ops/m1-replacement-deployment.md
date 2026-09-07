@@ -2,7 +2,7 @@
 
 This plan moves beta from the images published at `7b170d3` and the frozen schema
 baseline `pre_user_20260827_01` (revision 0001) to the M1 candidate
-(`feat/scientific-workbench` at `d7894c77`, schema head `job_failure_detail_20260906_01`,
+(`feat/scientific-workbench` at `b2efb601`, the verified M1 commit; schema head `job_failure_detail_20260906_01`,
 revision 0028). It records what is on the destination host, the two ways the move can be
 made, what each needs in disk, time and memory, how the data is protected before the
 window, how to prove a restored copy matches, and how to go back. The choice between the
@@ -153,8 +153,8 @@ faster than beta) and the disk growth above.
    its timings are a lower bound for beta, not a forecast.
 2. **Grow the data volume** to the chosen size and confirm `df -h /srv/fermplot` and
    `findmnt /srv/fermplot` show the new size on the same device.
-3. **Publish pinned images** from `d7894c77` with `make publish-images` and confirm
-   `docker buildx imagetools inspect ghcr.io/sophieships/fermplot-backend:sha-d7894c77`
+3. **Publish pinned images** from `b2efb601` with `make publish-images` and confirm
+   `docker buildx imagetools inspect ghcr.io/sophieships/fermplot-backend:sha-b2efb601`
    and the frontend tag exist. Do not use `:latest` for either direction.
 4. **Preserve the rollback images and deploy directory.** The images running now are
    `:latest` and that tag will move. On the box:
@@ -203,7 +203,7 @@ Every command runs in `/srv/fermplot/deploy` with
    is grown first: 14 GB will not fit in 4.8 GB. Copying 14 GB on gp3 at its 125 MB/s
    baseline is on the order of four minutes for the read alone; unmeasured.
 6. **Sync the new deploy directory** per [deployment](deploy-production.md) (d)(2) and
-   set `.env.prod`: `IMAGE_TAG=sha-d7894c77`, `UPLOAD_STORAGE_DIR=/app/storage/uploads`,
+   set `.env.prod`: `IMAGE_TAG=sha-b2efb601`, `UPLOAD_STORAGE_DIR=/app/storage/uploads`,
    every `FEATURE_*_ENABLED` absent or `false`, `WORKSPACE_ENFORCEMENT_ENABLED=true`.
    `dcp config --images` must list the pinned tags.
 7. **Move the upload directory** exactly as the R2 rollout plan's "Host directory move"
@@ -326,7 +326,7 @@ for a t4g.medium in step 14 remain the only figures, and both are unmeasured on 
 
 Check one thing on the prototype that this plan could not: whether the corpus in
 `/srv/fermplot/corpus/company_history_1k/` (generated for `7b170d3`) still matches what
-`seed_demo_corpus --profile company-full` generates at `d7894c77`. The loader verifies
+`seed_demo_corpus --profile company-full` generates at `b2efb601`. The loader verifies
 every checksum against its manifest, so a stale copy fails loudly rather than loading
 wrong data, but a regeneration and 70 MB `rsync` should be planned rather than
 discovered in the window.
@@ -626,7 +626,7 @@ Technical, done by the operator or the verification lanes:
       corpus load rate and total for `company-full` recorded (NOT measured on the
       prototype); corpus staging copy confirmed current for the candidate commit
       (not checked).
-- [ ] Pinned `sha-d7894c77` backend and frontend images exist in GHCR.
+- [ ] Pinned `sha-b2efb601` backend and frontend images exist in GHCR.
 - [ ] Rollback images tagged locally on the box and the `7b170d3` deploy directory
       copied to `/srv/fermplot/archive/`.
 - [ ] Data volume grown to the decided size and confirmed with `df` and `findmnt`.
