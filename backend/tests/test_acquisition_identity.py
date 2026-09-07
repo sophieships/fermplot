@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -101,6 +101,18 @@ def observations(guarded_database):
             normalized=normalized_rows, curated=curated_rows, sample=sample, assay=projected_assay,
         )
     engine.dispose()
+
+
+def test_a_stream_recorded_without_a_placement_holds_no_placement(observations):
+    db, rows = observations
+    stored = db.execute(
+        text(
+            "SELECT placement IS NULL AS absent, technical_replicate_label"
+            " FROM acquisitions WHERE id = :id"
+        ),
+        {"id": str(rows["segments"][0].acquisition_id)},
+    ).one()
+    assert (stored.absent, stored.technical_replicate_label) == (True, None)
 
 
 def test_source_segments_require_explicit_coordinate_declarations_to_share(observations):

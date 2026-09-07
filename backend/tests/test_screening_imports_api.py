@@ -723,16 +723,17 @@ def test_an_unknown_sample_reference_names_itself(screening):
     assert [problem["code"] for problem in body["problems"]] == ["target_sample_missing"]
 
 
-def test_a_target_bound_after_the_preview_fails_the_batch_and_writes_nothing(screening):
-    client, engine, catalogue = screening
+TWO_WELL_CSV = "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\nP1,A2,S-2,0.3\n"
+
+
+def _admit_two_wells(client, engine, catalogue):
     experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
-    body = _preview(
-        client,
-        experiment_id,
-        "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\nP1,A2,S-2,0.3\n",
-        _mapping(catalogue),
-    ).json()
+    body = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue)).json()
     assert _commit(client, body).status_code == 202
+    return experiment_id, body
+
+
+def _bind_second_well_by_hand(engine, experiment_id):
 
     with Session(engine) as db:
         unit = db.execute(
@@ -763,12 +764,42 @@ def test_a_target_bound_after_the_preview_fails_the_batch_and_writes_nothing(scr
         )
         db.commit()
 
+
+def test_a_target_bound_after_the_preview_fails_the_batch_and_writes_nothing(screening):
+    client, engine, catalogue = screening
+    experiment_id, _ = _admit_two_wells(client, engine, catalogue)
+    _bind_second_well_by_hand(engine, experiment_id)
+
     outcome = _publish(engine)
+
     assert outcome.state == "failed"
     assert outcome.failure_code == "targets_changed"
     counts = _counts(engine, experiment_id)
     assert (counts["samples"], counts["results"]) == (0, 0)
     assert (counts["runs"], counts["bindings"]) == (1, 1)
+
+
+def test_a_failed_batch_is_revalidated_in_place_with_its_failure_cleared(screening):
+    client, engine, catalogue = screening
+    experiment_id, admitted = _admit_two_wells(client, engine, catalogue)
+    _bind_second_well_by_hand(engine, experiment_id)
+    assert _publish(engine).failure_code == "targets_changed"
+
+    again = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue))
+
+    assert again.status_code == 200
+    assert again.json()["batch_id"] == admitted["batch_id"]
+    assert again.json()["state"] == "previewed"
+    assert [problem["code"] for problem in again.json()["problems"]] == ["target_unit_bound"]
+    with Session(engine) as db:
+        cleared = db.execute(
+            text(
+                "SELECT failure_code IS NULL AS no_code, failure_detail IS NULL AS no_detail"
+                " FROM screening_import_batches WHERE id = :b"
+            ),
+            {"b": admitted["batch_id"]},
+        ).one()
+    assert (cleared.no_code, cleared.no_detail) == (True, True)
 
 
 def test_a_completed_commit_repeats_into_the_original_manifest(screening):

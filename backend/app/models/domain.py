@@ -4334,7 +4334,7 @@ class Acquisition(Base):
     instrument_label = Column(String(255), nullable=True)
     channel_label = Column(String(255), nullable=True)
     technical_replicate_label = Column(String(255), nullable=True)
-    placement = Column(JSONB, nullable=True)
+    placement = Column(JSONB(none_as_null=True), nullable=True)
     acquired_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     created_at = Column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
@@ -7063,10 +7063,10 @@ class ScreeningImportBatch(Base):
     receipt_id = Column(UUID(as_uuid=True), nullable=True)
     expected_record_revision = Column(BigInteger, nullable=True)
     expected_context_revision = Column(BigInteger, nullable=True)
-    result_manifest = Column(JSONB, nullable=True)
+    result_manifest = Column(JSONB(none_as_null=True), nullable=True)
     result_digest = Column(String(64), nullable=True)
     failure_code = Column(String(40), nullable=True)
-    failure_detail = Column(JSONB, nullable=True)
+    failure_detail = Column(JSONB(none_as_null=True), nullable=True)
     control_revision = Column(BigInteger, nullable=False, server_default=text("0"))
     expires_at = Column(TIMESTAMP(timezone=True), nullable=False)
     available_at = Column(
