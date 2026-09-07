@@ -26,6 +26,7 @@ Paths in the tables are relative to `backend/`.
 | `app/api/endpoints/docs.py` | Generated schema documentation artifacts | No workspace owner; platform-admin gate for build |
 | `app/api/endpoints/api_tokens.py` | Delegated credentials, their scope rows and fixed-run grants | Bind every credential to the active workspace and the calling human; a fixed-run grant carries the same workspace through composite foreign keys |
 | `app/api/endpoints/screening_imports.py` | Retained screening file, import batch and its normalized items | Resolve the request workspace once and stamp it on the uploaded file, the batch and every item |
+| `app/api/endpoints/report_exports.py` | Report export requests (through `app/services/report_exports.py`) | Resolve the request workspace once, require the publication to be visible in it, refuse without a fresh compatible worker heartbeat; downloads reauthorize workspace and publication on every call |
 
 ## Service and Worker Writers
 
@@ -42,6 +43,7 @@ Paths in the tables are relative to `backend/`.
 | `app/services/analysis_results.py` | Analysis run and results | Require workspace context and validate selected inputs |
 | `app/services/derived_metrics.py` | Materialized derived metrics | Derive from run plus analysis lineage |
 | `app/services/delegated_credentials.py` | Delegated credential creation, revocation and their audit rows | Require the active workspace, refuse a ceiling above the issuer's live role, and hide a run the workspace cannot see |
+| `app/workers/export_control.py` | Export attempts, terminal request state, immutable output bytes and audit; global worker heartbeats | Preserve the request workspace through composite keys; restore live requester authority before manifest load and attachment; fence every attempt write by token and expiry |
 | `app/services/audit.py` | Append-only audit rows | Write hash-v2 rows with nullable global/workspace scope |
 | `app/db/seeds/runner.py` | Global metric catalog | Remains platform-admin/operator-only; it never receives a workspace |
 

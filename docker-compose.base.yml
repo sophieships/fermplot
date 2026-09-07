@@ -113,6 +113,32 @@ services:
     entrypoint: []
     command: ["python", "-m", "app.workers.response_runtime"]
 
+  export-worker:
+    profiles: [exports]
+    build:
+      context: .
+      dockerfile: docker/export/Dockerfile
+      target: runner
+    image: fermplot-export:${IMAGE_TAG:-0.0.0}
+    init: true
+    mem_limit: 1g
+    memswap_limit: 1g
+    security_opt:
+      - seccomp=./docker/export/seccomp.json
+    tmpfs:
+      - /tmp/fermplot-export:rw,nosuid,nodev,size=256m,mode=1777
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - fermplot_network
+    environment:
+      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
+      - FEATURE_REPORTS_ENABLED=${FEATURE_REPORTS_ENABLED:-false}
+      - WORKSPACE_ENFORCEMENT_ENABLED=true
+    command: ["python", "-m", "app.workers.export_runtime"]
+    restart: unless-stopped
+
   frontend:
     build:
       context: ./frontend

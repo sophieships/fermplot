@@ -1,0 +1,87 @@
+# Report export contract
+
+Locked 2026-09-07. Implements packet 04 sections 6–7, P19 scopes A, B and C.
+
+## Frozen input and ownership
+
+`app.schemas.report_publication.PublicationManifest` is the closed input. It carries
+ordered definition/version/materialization pins and hashes, frozen artifact payloads,
+narrative authors, captions and layout, cohort/context/condition/source evidence,
+warnings and counts, review acknowledgements, publisher/time and `publication-v1`.
+It accepts 1–24 items, at most 24 chart panels, 96,000 retained points and 16 MiB of
+frozen payload. Payload hashes, ordering, shared revisions and counts are validated.
+Rendering never fetches current artifact heads or recomputes scientific values.
+
+Publication storage is a separate delivery. `report_publications.load_publication_manifest`
+currently returns no publication through its `manifest_source` boundary. P18 must supply
+the immutable row lookup with complete same-workspace dependency authorization and add
+the publication foreign key in a new migration. Until then every production enqueue
+returns generic 404. Tests supply closed fixture manifests at this boundary, while
+commands, database claims, attachment and rendering use the real implementation.
+
+## Requests and downloads
+
+- `POST /api/report-publications/{publication_id}/exports`: human technician;
+  `Idempotency-Key`, explicit `html` or `pdf`, profile `publication-v1`. Returns a
+  reference-only 202 command receipt. Replays identify the same request; changed input
+  with the same key returns 409. The publication is immutable, so enqueue has no mutable
+  version to advance. No compatible heartbeat within 30 seconds returns 503
+  `export_unavailable` and `Retry-After: 30`.
+- `GET /api/report-exports/{export_id}`: viewer; durable state and stored-file metadata.
+- `GET /api/report-exports/{export_id}/content`: viewer; independently authorized;
+  409 `export_not_ready` until successful bytes exist. Every download serves stored
+  bytes with an attachment filename and SHA-256 identity. Re-download is byte-identical.
+
+All routes use `X-Workspace-ID`, generic hidden-object 404, and private/no-store.
+Service and delegated identities cannot enqueue. Delegated export access is not granted
+by this delivery. Filenames contain only a bounded ASCII title stem, publication prefix
+and closed format extension. Formula-leading exported text is escaped.
+
+## Durable control and final storage
+
+`0033_report_exports.py`, revision `report_exports_20260906_01`, revises
+`screening_imports_20260906_01`. It adds requests, attempts, files and worker heartbeats.
+Requests freeze publication/hash/profile/format, receipt and safe initiating credential
+identity. No bearer credential is stored. Attempts claim with a fresh UUID token,
+30-second lease and 5-second heartbeat. The absolute render deadline is 120 seconds.
+Expired tokens cannot renew or attach; finalizing an older attempt cannot change the
+newer owner's request. At most three transient attempts are allowed. Lease loss,
+supervisor loss, orderly worker stop and bounded database contention are transient;
+validation, unsupported output, size, authority and render failures are permanent.
+
+The coordinator reauthorizes before input loading and attachment. Rendering holds no
+database transaction. Final attachment checks the token, lease and deadline, then
+inserts at most 64 MiB of immutable BYTEA and commits success plus audit atomically.
+It stores byte length, media type, SHA-256, manifest identity, ordered payload-hash
+identity and renderer/browser/font/Node/image/profile metadata. A failed or stale
+attempt publishes no file. Output rows reject update, delete and truncate. Cross-owner
+request/attempt/file relationships use composite foreign keys. Publication IDs remain
+UUID columns without foreign keys until P18.
+
+## Rendering and containment
+
+The dedicated `docker/export` image bundles the shared pure artifact renderer, Node,
+ECharts, Chromium and DejaVu fonts. Browser/font packages come from a dated Debian
+snapshot. Only the coordinator has database access. Each render process starts in a
+new user and empty network namespace, receives only a frozen manifest and private work
+paths, renders once and exits. Chromium sandboxing stays enabled. Startup probes must
+prove the browser sandbox and network isolation before a worker heartbeat is registered.
+
+`publication-v1` pins A4 portrait, 18 mm margins, light theme, en-US, UTC, device scale 1,
+1024×320 SVG charts and disabled animation. HTML contains inline CSS/SVG, semantic
+retained-point/scalar tables, sanitized narrative and lineage. Table headers repeat;
+long labels wrap and chart figures stay with their captions. PDF prints this HTML,
+never an authenticated app route. New PDF renders need not be byte-identical.
+
+The worker container caps memory and swap at 1 GiB and provides a 256 MiB private temp
+mount. Render processes inherit data and file-size ceilings. The supervisor records
+pid/start identity before GO, monitors through pidfd, terminates the session tree on
+exit/refusal and removes its attempt directory. Bytes are refused if tree exit cannot
+be proven. Container shutdown ends descendants when its coordinator dies. A lost
+attempt's unproven exit remains explicit in the control row.
+
+Compose declares an opt-in `exports` service profile. Capacity must be measured on the
+target host before deployment; this change activates no capability or service.
+`make ci-export-containment` builds a UUID-tagged image, runs one Linux pytest worker
+against the explicit disposable test database and removes its own container/image and
+that target's test siblings. It never manages the compose database container.

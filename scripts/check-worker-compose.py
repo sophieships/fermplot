@@ -13,6 +13,7 @@ SERVER_CONNECTIONS = 100
 RESERVED_CONNECTIONS = 20
 # Unpooled: watchdog, supervisor, and the child's control plus science connections.
 RESPONSE_RUNTIME_CONNECTIONS = 4
+EXPORT_WORKER_CONNECTIONS = 2
 # The parent, not `uploads`: the retained-file exclusion locks are created beside
 # `uploads`, so a service mounting only `uploads` holds locks nothing else can see.
 STORAGE_PARENT = "/app/storage"
@@ -31,13 +32,15 @@ def _render_compose(
     env_file: !reset []
   response-runtime:
     env_file: !reset []
+  export-worker:
+    env_file: !reset []
   db:
     env_file: !reset []
 """
     with tempfile.TemporaryDirectory() as temporary_directory:
         override_path = Path(temporary_directory) / "compose-structural-check.yml"
         override_path.write_text(override, encoding="utf-8")
-        command = [*compose_command]
+        command = [*compose_command, "--profile", "exports"]
         if env_file is not None:
             command += ["--env-file", env_file]
         command += [
@@ -134,6 +137,15 @@ def verify(config: dict[str, object]) -> str:
     assert runtime.get("command") == ["python", "-m", "app.workers.response_runtime"]
     assert runtime.get("restart") == "unless-stopped"
 
+    export = config["services"]["export-worker"]
+    assert export["command"] == ["python", "-m", "app.workers.export_runtime"]
+    assert export["image"] != backend["image"]
+    assert int(export["mem_limit"]) == int(export["memswap_limit"]) == 1024**3
+    assert export["init"] is True
+    assert export["profiles"] == ["exports"]
+    assert export["security_opt"] == ["seccomp=./docker/export/seccomp.json"]
+    assert export["tmpfs"] == ["/tmp/fermplot-export:rw,nosuid,nodev,size=256m,mode=1777"]
+    assert not export.get("volumes")
     shared = verify_shared_storage(config)
     api_env = _environment(backend)
     worker_env = _environment(worker)
@@ -141,7 +153,9 @@ def verify(config: dict[str, object]) -> str:
     worker_ceiling = int(worker_env["POOL_SIZE"]) + int(
         worker_env["POOL_MAX_OVERFLOW"]
     )
-    projected = api_ceiling + worker_ceiling + RESPONSE_RUNTIME_CONNECTIONS
+    projected = (
+        api_ceiling + worker_ceiling + RESPONSE_RUNTIME_CONNECTIONS + EXPORT_WORKER_CONNECTIONS
+    )
     available = SERVER_CONNECTIONS - RESERVED_CONNECTIONS
     assert projected <= available, (
         f"API + worker project {projected} connections but only {available} are "
@@ -150,7 +164,8 @@ def verify(config: dict[str, object]) -> str:
     return (
         "Production compose worker verified: "
         f"storage parent={shared}, API={api_ceiling}, worker={worker_ceiling}, "
-        f"response-runtime={RESPONSE_RUNTIME_CONNECTIONS}, projected={projected}, "
+        f"response-runtime={RESPONSE_RUNTIME_CONNECTIONS}, "
+        f"export-worker={EXPORT_WORKER_CONNECTIONS}, projected={projected}, "
         f"server headroom={SERVER_CONNECTIONS - projected}."
     )
 

@@ -44,6 +44,16 @@ def rendered() -> dict[str, Any]:
         "services": {
             "backend": _service(["python", "-m", "uvicorn", "app.main:app"]),
             "worker": worker,
+            "export-worker": {
+                "image": "ghcr.io/example/fermplot-export:pinned",
+                "command": ["python", "-m", "app.workers.export_runtime"],
+                "init": True,
+                "profiles": ["exports"],
+                "mem_limit": 1024**3,
+                "memswap_limit": 1024**3,
+                "security_opt": ["seccomp=./docker/export/seccomp.json"],
+                "tmpfs": ["/tmp/fermplot-export:rw,nosuid,nodev,size=256m,mode=1777"],
+            },
             "response-runtime": _service(["python", "-m", "app.workers.response_runtime"]),
         }
     }
@@ -53,8 +63,8 @@ def test_a_shared_storage_parent_passes_and_is_reported(rendered: dict[str, Any]
     assert check_worker_compose.verify_shared_storage(rendered) == SHARED_SOURCE
     summary = check_worker_compose.verify(rendered)
     assert f"storage parent={SHARED_SOURCE}" in summary
-    assert "API=10, worker=3, response-runtime=4, projected=17" in summary
-    assert "server headroom=83" in summary
+    assert "API=10, worker=3, response-runtime=4, export-worker=2, projected=19" in summary
+    assert "server headroom=81" in summary
 
 
 @pytest.mark.parametrize("service", ["worker", "response-runtime"])
@@ -97,5 +107,12 @@ def test_the_connection_budget_is_enforced(rendered: dict[str, Any]):
 
 def test_the_runtime_command_must_be_the_response_runtime(rendered: dict[str, Any]):
     rendered["services"]["response-runtime"]["command"] = ["python", "-m", "app.workers"]
+    with pytest.raises(AssertionError):
+        check_worker_compose.verify(rendered)
+
+
+@pytest.mark.parametrize("setting", ["mem_limit", "memswap_limit"])
+def test_the_export_worker_memory_ceiling_is_enforced(rendered, setting):
+    rendered["services"]["export-worker"][setting] = 2 * 1024**3
     with pytest.raises(AssertionError):
         check_worker_compose.verify(rendered)

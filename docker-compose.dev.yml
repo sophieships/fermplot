@@ -78,6 +78,14 @@ services:
       - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
     restart: unless-stopped
 
+  export-worker:
+    image: fermplot-export:dev
+    build:
+      target: development
+    environment:
+      - ENV=development
+      - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
+
   frontend:
     image: fermplot-frontend:dev
     build:

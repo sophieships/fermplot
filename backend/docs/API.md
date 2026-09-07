@@ -674,3 +674,25 @@ Historical selections opt into frozen references explicitly and preserve complet
 selection totals before paging. Original unavailable milestones return
 `409 completion_responses_unavailable` for matrix export; their design exports remain
 available. These reads do not evaluate observations or create scientific jobs.
+
+
+## Report exports
+
+`POST /api/report-publications/{publication_id}/exports` accepts a human technician's
+`Idempotency-Key` command with `{"format":"html","renderer_profile":"publication-v1"}`
+(or `pdf`) and returns a reference-only 202 receipt. A fresh compatible export worker
+heartbeat is required; otherwise it returns 503 `export_unavailable` with
+`Retry-After: 30`. Service and delegated identities cannot enqueue.
+
+`GET /api/report-exports/{export_id}` returns viewer-authorized durable status and output
+metadata. `GET /api/report-exports/{export_id}/content` separately authorizes the viewer
+and publication, then serves the immutable stored bytes as an attachment. Before success
+it returns 409 `export_not_ready`. Repeated downloads return identical bytes, filename,
+length and checksum. Every route uses the request workspace and private/no-store; hidden
+objects return generic 404.
+
+The export worker renders a closed frozen manifest, never live app pages. Publication
+storage has not landed: the manifest row lookup returns no publication until P18 supplies
+it, so production enqueue currently returns generic 404. See
+[the report export contract](../../docs/contracts/report-export.md) for limits, immutable
+BYTEA storage, process isolation and the publication foreign-key follow-up.
