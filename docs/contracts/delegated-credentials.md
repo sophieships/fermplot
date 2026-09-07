@@ -196,6 +196,15 @@ preparation is closed.
 
 ## Revocation and expiry
 
+Every instant a credential is judged against is the database's, not an application host's.
+Issuance stamps `now()` from the session that writes the row, dispatch compares `expires_at`
+against `now()` in the transaction that share-locks it, a command's final check reads the
+locked row against `now()` in its own transaction, and the settings status is derived the
+same way, so two application hosts cannot disagree about whether a credential is live and a
+host lagging the database cannot admit a lapsed one. The human-session path still compares
+its own expiry against the application host's clock; that is inherited and out of scope
+here.
+
 Both are checked live on every request; nothing about a credential is cached between
 requests. The edge reads the credential row `FOR SHARE` in its own session — not the
 request session an endpoint may commit — and closes that session before the endpoint runs,

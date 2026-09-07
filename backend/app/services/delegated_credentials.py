@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy.exc import OperationalError
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.delegated_credentials import (
     CREDENTIAL_LIST_LIMIT,
+    database_now,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
     authority_busy_error,
     bound_credential_session,
@@ -82,7 +83,7 @@ def summarize(db: Session, credential: DelegatedCredential) -> DelegatedCredenti
         scopes=scopes,
         run_ids=run_ids,
         includes_future_study_runs=credential.resource_mode == "workspace",
-        status=_status(credential, datetime.now(UTC)),
+        status=_status(credential, database_now(db)),
         issued_at=credential.issued_at,
         expires_at=credential.expires_at,
         revoked_at=credential.revoked_at,
@@ -162,7 +163,7 @@ def create_credential(
         DelegatedCredentialLimitReached: The bearer is already at the active ceiling.
         HTTPException: 404 when a requested run is not visible in this workspace.
     """
-    now = datetime.now(UTC)
+    now = database_now(db)
     active = (
         db.query(DelegatedCredential)
         .filter(
@@ -255,7 +256,7 @@ def revoke_credential(
     if credential.revoked_at is not None:
         return credential
     before = audit_snapshot(summarize(db, credential))
-    credential.revoked_at = datetime.now(UTC)
+    credential.revoked_at = database_now(db)
     credential.revoked_reason = REVOKED_BY_HOLDER
     db.flush()
     log_event(

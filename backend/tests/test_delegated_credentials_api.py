@@ -60,6 +60,8 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.services.audit_context import AuditContext
+from app.core import delegated_credentials as core_credentials
+from app.services import delegated_credentials as credential_service
 from app.services.delegated_credentials import revoke_credential
 from app.services.initiating_authority import restore_initiating_authority
 from app.schemas.auth import Principal
@@ -1176,6 +1178,53 @@ def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(dele
     assert refused.json()["detail"] == {"code": "delegated_authority_busy"}
     assert refused.headers["Cache-Control"] == "private, no-store"
     assert ceiling <= elapsed < ceiling * 2
+
+
+class _SkewedHostClock(datetime):
+    """A host clock two hours ahead of the database that decides expiry."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return datetime.now(tz) + timedelta(hours=2)
+
+
+def test_expiry_follows_database_wall_time_not_the_host_clock(delegated, monkeypatch):
+    client, engine = delegated
+    secret = "fp_" + "d" * 43
+    credential_id = uuid4()
+    with Session(engine) as db:
+        db.execute(
+            text(
+                "INSERT INTO delegated_credentials ("
+                " id, workspace_id, user_id, name, secret_hash, fingerprint,"
+                " role_ceiling, resource_mode, issued_at, expires_at)"
+                " VALUES (:id, :workspace, :user, 'clock probe', :digest, :fingerprint,"
+                " 'viewer', 'workspace', now(), now() + interval '1 hour')"
+            ),
+            {
+                "id": credential_id,
+                "workspace": DEVELOPMENT_SANDBOX_ID,
+                "user": DEVELOPER_USER_ID,
+                "digest": secret_digest(secret),
+                "fingerprint": fingerprint_of(secret_digest(secret)),
+            },
+        )
+        db.execute(
+            text(
+                "INSERT INTO delegated_credential_scopes (credential_id, scope)"
+                " VALUES (:id, 'data:read')"
+            ),
+            {"id": credential_id},
+        )
+        db.commit()
+    monkeypatch.setattr(core_credentials, "datetime", _SkewedHostClock)
+    monkeypatch.setattr(credential_service, "datetime", _SkewedHostClock)
+
+    read = client.get("/api/runs", headers=_bearer(secret))
+    listed = client.get("/api/api-tokens", headers=HUMAN)
+
+    assert read.status_code == 200, read.text
+    assert [row["status"] for row in listed.json()["credentials"]] == ["active"]
 
 
 def test_a_bearer_deactivated_after_issue_loses_the_credential(delegated):

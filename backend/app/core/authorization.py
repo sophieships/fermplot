@@ -13,7 +13,7 @@ from app.core.auth import (
     resolve_workspace_context,
     workspace_enforcement_enabled,
 )
-from app.core.delegated_credentials import restrict_delegated_resources
+from app.core.delegated_credentials import database_now, restrict_delegated_resources
 from app.db.database import get_db
 from app.schemas.auth import Principal, WorkspaceAccess
 
@@ -261,9 +261,11 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
             or credential.user_id != principal.id
             or credential.workspace_id != workspace_id
             or credential.revoked_at is not None
+            # Database wall time, and the locked row's own expiry: an application host
+            # that lags the database would otherwise publish under a lapsed delegation.
+            or credential.expires_at <= database_now(db)
         ):
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
-        assert_command_credential_current(principal)
     elif get_auth_mode() != AuthMode.DISABLED or not principal.registered:
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     principal_column = (
@@ -288,7 +290,9 @@ def assert_command_credential_current(principal: Principal) -> None:
     """Reject an expiring credential that ran out before command publication.
 
     A session and an agent's delegation both carry their own expiry, and deferred work
-    can reach publication long after either ran out.
+    can reach publication long after either ran out. This compares against the
+    application host's clock; the live delegated path in ``assert_live_workspace_authority``
+    reads the credential row against database wall time instead.
     """
     from datetime import datetime, timezone
 
