@@ -178,9 +178,13 @@ def read_export(db: Session, actor: Principal, export_id: UUID) -> ReportExportR
     row = _authorized_export(db, actor, export_id)
     output = None
     if row.output_id is not None:
-        output = _output_read(db.get_one(
-            ReportExportFile, row.output_id, options=[defer(ReportExportFile.content, raiseload=True)]
-        ))
+        output = _output_read(
+            db.get_one(
+                ReportExportFile,
+                row.output_id,
+                options=[defer(ReportExportFile.content, raiseload=True)],
+            )
+        )
     return ReportExportRead(
         id=row.id,
         publication_id=row.publication_id,
