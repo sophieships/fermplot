@@ -465,6 +465,10 @@ def attach_output(
             if db.scalar(select(func.clock_timestamp() >= attempt.wall_deadline_at)):
                 raise AttemptRefused("deadline_exceeded")
             stored = file.id
+            try:
+                assert_command_credential_current(actor)
+            except HTTPException as exc:
+                raise AttemptRefused("authorization_revoked") from exc
             db.commit()
     except BaseException:
         db.rollback()

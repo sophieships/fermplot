@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
-from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest
+from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest, UserSession
 from app.workers.export_control import (
     ExportClaim,
     attach_output,
@@ -285,3 +285,35 @@ def test_lock_wait_cannot_revive_an_expired_attempt(exports, operation):
         assert attempt.lease_expires_at == expiry
         assert attempt.child_pid is None
         assert attempt_refused(db, claim) == "lease_expired"
+
+
+def test_session_expiring_during_file_write_rolls_back_attachment(exports):
+    session_id = uuid4()
+    with Session(exports.engine) as db:
+        db.add(UserSession(
+            id=session_id, user_id=exports.technician.id, current_token_id=uuid4().hex
+        ))
+        db.commit()
+    expiry = datetime.now(timezone.utc) + timedelta(seconds=2)
+    exports.act_as(exports.technician.model_copy(update={
+        "credential_type": "session", "session_id": session_id,
+        "credential_expires_at": expiry,
+    }))
+    request_id = _queued(exports)
+
+    def expire_after_write(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("INSERT INTO report_export_files"):
+            sleep(max(0, (expiry - datetime.now(timezone.utc)).total_seconds()) + 0.1)
+
+    with Session(exports.engine) as db:
+        claim = _claim(db)
+        event.listen(exports.engine, "after_cursor_execute", expire_after_write)
+        try:
+            with pytest.raises(AttemptRefused, match="authorization_revoked"):
+                _attach(db, claim, exports.manifest)
+        finally:
+            event.remove(exports.engine, "after_cursor_execute", expire_after_write)
+        assert db.query(ReportExportFile).count() == 0
+        request = db.get_one(ReportExportRequest, request_id)
+        assert request.state == "running" and request.output_id is None
+        assert db.get_one(ReportExportAttempt, claim.attempt_id).finished_at is None
