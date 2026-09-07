@@ -338,7 +338,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   // capability leaves nothing behind, not even a placeholder.
   const showResults = capabilities.retains('responses.read');
   // Same rule for screening: without the capability there is no link and no placeholder.
-  const showImports = capabilities.retains('screening.imports.read');
+  const showImports = capabilities.can('screening.imports.read');
   useEffect(() => {
     if (!showResults && tab === 'results') setTab('overview');
   }, [showResults, tab]);

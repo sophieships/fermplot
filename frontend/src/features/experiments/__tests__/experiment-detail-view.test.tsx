@@ -7,14 +7,16 @@ import { RunStatus } from '@/features/runs/types';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
+import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
+import { APIError, NetworkError, ValidationError } from '@/lib/api/errors';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import ExperimentDetailView from '../experiment-detail-view';
 
+const realCapabilities = vi.hoisted(() => ({ current: false }));
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 const auth = vi.hoisted(() => ({
-  principal: null as { active_workspace: { role: string } } | null,
+  principal: null as { active_workspace: { role: string; id?: string } } | null,
 }));
 
 vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
@@ -38,13 +40,17 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: { list: vi.fn(), save: vi.fn() },
 }));
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({
-    can: () => true,
-    retains: () => true,
-    writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
-  }),
-}));
+vi.mock('@/lib/api/endpoints/capabilities', () => ({ capabilitiesAPI: { get: vi.fn() } }));
+vi.mock('@/hooks/use-session-capabilities', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/use-session-capabilities')>();
+  return { useSessionCapabilities: () => {
+    const state = actual.useSessionCapabilities();
+    return realCapabilities.current ? state : {
+      can: () => true, retains: () => true,
+      writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
+    };
+  } };
+});
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: auth.principal }),
 }));
@@ -135,6 +141,7 @@ function RefreshQueries() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  realCapabilities.current = false;
   auth.principal = null;
   getExperiment.mockResolvedValue(experiment());
   vi.mocked(experimentsAPI.activity).mockResolvedValue({
@@ -387,4 +394,30 @@ it('returns to the last valid run page when the cohort shrinks', async () => {
   expect(await screen.findByRole('button', { name: 'Compare 3 runs' })).toBeVisible();
   expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–3 of 3 runs');
   expect(screen.queryByText('No runs are linked to this experiment.')).toBeNull();
+});
+
+
+it.each([
+  ['network', new NetworkError('offline')],
+  ['server', new APIError(500, 'Server Error')],
+  ['schema', new ValidationError('invalid capabilities', [])],
+])('hides the screening link after a successful capability read then %s failure', async (_kind, error) => {
+  realCapabilities.current = true;
+  auth.principal = { active_workspace: { id: experimentId, role: 'scientist' } };
+  const disabled = { enabled: false, operations: [] };
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue({
+    schema_version: 1, schema_digest: 'a'.repeat(64), workspace_id: experimentId,
+    context_required: false, limits: {},
+    capabilities: {
+      planning: { enabled: true, operations: ['experiments.read', 'experiments.bind'] },
+      screening: { enabled: true, operations: ['screening.imports.read'] },
+      responses: disabled, artifacts: disabled, reports: disabled, agent_access: disabled,
+    },
+  });
+  renderWithProviders(<><ExperimentDetailView experimentId={experimentId} /><RefreshQueries /></>);
+  const link = await screen.findByRole('link', { name: /screening import/i });
+  expect(link).toHaveAttribute('href', `/experiments/${experimentId}/imports`);
+  vi.mocked(capabilitiesAPI.get).mockRejectedValue(error);
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh queries' }));
+  await waitFor(() => expect(screen.queryByRole('link', { name: /screening import/i })).toBeNull());
 });
