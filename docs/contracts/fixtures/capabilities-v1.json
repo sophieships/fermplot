@@ -50,9 +50,15 @@
     "responses.active_jobs": 2,
     "responses.queued_jobs": 500,
     "responses.recompute_pairs": 6144,
-    "responses.responses": 12
+    "responses.responses": 12,
+    "screening.culture_positions": 500,
+    "screening.file_bytes": 16777216,
+    "screening.mapped_metrics": 12,
+    "screening.preview_ttl_hours": 24,
+    "screening.reported_problems": 100,
+    "screening.rows": 500
   },
-  "schema_digest": "ba373e977c9f9528a44927732a2f42a19031719091f78738460ffe336a36cb77",
+  "schema_digest": "ba8c682a2f30e35436a42013b009b8e8c2cabfbe677cd23d1253def6eb1f40d0",
   "schema_version": 1,
   "workspace_id": "bbbbbbbb-1111-4222-8333-444444444444"
 }
