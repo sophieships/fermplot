@@ -326,6 +326,13 @@ export function seriesFacts(payload: SeriesPayload): RenderFact[] {
             ].join(', ') || 'none recorded',
     },
     {
+      label: 'Sources',
+      value:
+        payload.sources
+          .map((source) => `${source.data_source_id}@${source.sha256}`)
+          .join(', ') || 'none pinned; every retained point was entered by hand',
+    },
+    {
       label: 'Catalogue',
       value: `epoch ${payload.catalogue_epoch}, fingerprint ${payload.catalog_fingerprint}`,
     },

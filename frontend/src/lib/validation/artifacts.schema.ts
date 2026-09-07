@@ -274,10 +274,19 @@ const QueryRunContextSchema = z
   })
   .strict();
 
+/**
+ * One retained source the saved series was parsed from. Only source-backed observations
+ * pin a source; a manually entered point carries its `manual_entry` origin instead.
+ */
+const SourceEvidenceSchema = z
+  .object({ data_source_id: UuidSchema, sha256: DigestSchema })
+  .strict();
+
 export const SeriesPayloadSchema = z
   .object({
     kind: z.literal('timeseries:v1'),
     schema_version: z.literal(1),
+    sources: z.array(SourceEvidenceSchema),
     series_representation: SeriesRepresentationSchema,
     catalog_fingerprint: DigestSchema,
     catalogue_epoch: RevisionSchema,
@@ -613,6 +622,7 @@ export type KpiSpec = z.infer<typeof KpiSpecObjectSchema>;
 export type MarkdownSpec = z.infer<typeof MarkdownSpecSchema>;
 export type ArtifactSpec = z.infer<typeof ArtifactSpecSchema>;
 export type SeriesEvidence = z.infer<typeof SeriesEvidenceSchema>;
+export type SourceEvidence = z.infer<typeof SourceEvidenceSchema>;
 export type SeriesPayload = z.infer<typeof SeriesPayloadSchema>;
 export type ResponseTablePayload = z.infer<typeof ResponseTablePayloadSchema>;
 export type KpiContributor = z.infer<typeof KpiContributorSchema>;

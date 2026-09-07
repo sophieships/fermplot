@@ -119,6 +119,26 @@ describe('timeseries rendering', () => {
     expect(facts['Series discovered']).toBe('2');
   });
 
+  it('names every pinned source with the digest it was captured at', () => {
+    const { payload, rendering } = seriesRendering();
+    const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
+    expect(payload.sources).toHaveLength(2);
+    expect(facts.Sources).toBe(
+      payload.sources.map((source) => `${source.data_source_id}@${source.sha256}`).join(', ')
+    );
+  });
+
+  it('says so when a saved series pinned no source at all', () => {
+    const payload = SeriesPayloadSchema.parse({
+      ...(artifactFixture('timeseries-v1') as object),
+      sources: [],
+    });
+    const facts = Object.fromEntries(
+      renderArtifact(payload, 'Titer', options).facts.map((fact) => [fact.label, fact.value])
+    );
+    expect(facts.Sources).toBe('none pinned; every retained point was entered by hand');
+  });
+
   it('flags a gap and a non-good quality with a label, not only a colour', () => {
     const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
     const gapped = {
