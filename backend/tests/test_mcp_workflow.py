@@ -120,10 +120,11 @@ def workflow(guarded_database, monkeypatch, tmp_path):
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
     monkeypatch.setattr(
         capabilities,
         "IMPLEMENTED_CAPABILITIES",
-        frozenset({"planning", "responses", "artifacts"}),
+        frozenset({"planning", "responses", "artifacts", "agent_access"}),
     )
     # The scientist and every credential they mint draw on one budget; building the study
     # and driving the workflow in one case spend more than the data minute allows.

@@ -91,8 +91,11 @@ def workbench(guarded_database, monkeypatch):
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
     monkeypatch.setattr(
-        capabilities, "IMPLEMENTED_CAPABILITIES", frozenset({"planning", "responses"})
+        capabilities,
+        "IMPLEMENTED_CAPABILITIES",
+        frozenset({"planning", "responses", "agent_access"}),
     )
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:
