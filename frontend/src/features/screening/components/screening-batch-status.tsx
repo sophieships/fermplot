@@ -3,6 +3,7 @@
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { isAPIError } from '@/lib/api/errors';
 import type { ScreeningBatch, ScreeningResult } from '@/lib/validation/screening.schema';
 import { useScreeningBatch, useScreeningResult } from '../hooks/use-screening-batch';
 import { SCREENING_FAILURE_CODE, SCREENING_MODE_LABEL } from '../lib/screening-import';
@@ -116,7 +117,9 @@ export function ScreeningBatchStatus({ batchId }: { batchId: string }) {
     return (
       <Alert variant="error" className="flex items-center gap-3">
         <AlertDescription className="flex-1">
-          This import is unavailable in this workspace.
+          {isAPIError(batch.error) && [401, 403, 404].includes(batch.error.status)
+            ? 'This import is unavailable in this workspace.'
+            : 'The current import state could not be verified. Retry to read its current status.'}
         </AlertDescription>
         <Button variant="outline" size="sm" onClick={() => void batch.refetch()}>
           Retry

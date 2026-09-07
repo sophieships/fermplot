@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { screeningImportsAPI } from '@/lib/api/endpoints/screening-imports';
-import { APIError, NetworkError, ValidationError } from '@/lib/api/errors';
+import { APIError, NetworkError, TimeoutError, ValidationError } from '@/lib/api/errors';
 import type { SessionOperation } from '@/lib/validation/capabilities.schema';
 import ScreeningImportView from '../screening-import-view';
 import { batch, ids, preview, result } from './fixtures';
@@ -556,4 +556,26 @@ it('blocks dispatch and explains losing only commit permission after preview', a
   expect(button).toBeDisabled();
   expect(button).toHaveAccessibleDescription('Committing screening imports is unavailable in this workspace.');
   expect(screen.getByTestId('screening-preview')).toBeVisible();
+});
+
+
+it.each([
+  ['timeout', new TimeoutError('timed out', 1000), false],
+  ['server', new APIError(500, 'Server Error'), false],
+  ['decoding', new ValidationError('invalid', []), false],
+  ['access', new APIError(403, 'Forbidden'), true],
+  ['not found', new APIError(404, 'Not Found'), true],
+] as const)('distinguishes a %s recovery failure and retries current state', async (_kind, error, unavailable) => {
+  searchParams.current = new URLSearchParams(`batch=${ids.batch}`);
+  vi.mocked(screeningImportsAPI.batch).mockRejectedValue(error);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['screening-import', 'person:workspace', ids.batch], batch({ state: 'running' }));
+  renderWithProviders(<QueryClientProvider client={client}><ScreeningImportView experimentId={ids.experiment} /></QueryClientProvider>);
+  const message = unavailable ? 'This import is unavailable in this workspace.'
+    : 'The current import state could not be verified. Retry to read its current status.';
+  expect(await screen.findByText(message, {}, { timeout: 3000 })).toBeVisible();
+  expect(screen.queryByTestId('batch-state-text')).toBeNull();
+  vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ state: 'queued' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByTestId('batch-state-text')).toHaveTextContent('Admitted and waiting for a worker.');
 });
