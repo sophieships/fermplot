@@ -1,14 +1,11 @@
 """The adapter's reads over the real API: same science, same pages, packaged stdio server.
 
-Where delegated dispatch is importable the adapter acts under a credential the human
-session minted; on the candidate without it, the agent's client resolves to a
-dependency-overridden scientist and the placeholder secret is ignored. The draft path is
+The adapter acts under a viewer credential a signed-in scientist minted. The draft path is
 covered in ``test_mcp_workflow.py``.
 """
 
 from __future__ import annotations
 
-from importlib.util import find_spec
 from uuid import UUID, uuid4
 
 import anyio
@@ -18,27 +15,25 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.core import capabilities
-from app.core.auth import require_auth
 from app.db.seeds.runner import seed_development
-from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
-from app.schemas.auth import Principal, WorkspaceAccess
 from tests.mcp_fixtures import (
-    PLACEHOLDER_SECRET,
     adapter_over,
     body,
     call,
+    grant_suite_password,
     live_api,
     refusal,
     settings_for,
+    sign_in,
     stdio_session,
 )
 from tests.test_scientific_queries import _seed_metrics, _seed_runs
 
 pytestmark = pytest.mark.integration
 
-DELEGATED_DISPATCH = find_spec("app.core.delegated_policy") is not None
-HUMAN = {"X-Dev-Persona": "developer", "X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID)}
+HUMAN = {"X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID)}
 
 
 class Workbench:
@@ -67,7 +62,8 @@ class Workbench:
 @pytest.fixture
 def workbench(guarded_database, monkeypatch):
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("AUTH_MODE", "jwt")
+    monkeypatch.setenv("JWT_SECRET", "mcp-read-suite-secret-of-sufficient-length")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
@@ -75,22 +71,13 @@ def workbench(guarded_database, monkeypatch):
         capabilities, "IMPLEMENTED_CAPABILITIES", frozenset({"planning", "responses"})
     )
     engine = create_engine(guarded_database.database_url)
-    actor = Principal(
-        id=DEVELOPER_USER_ID,
-        display_name="Developer",
-        principal_type="user",
-        roles=["scientist"],
-        active_workspace=WorkspaceAccess(
-            id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
-        ),
-    )
     with Session(engine) as db:
         seed_development(db)
+        grant_suite_password(db)
         db.commit()
-    if not DELEGATED_DISPATCH:
-        app.dependency_overrides[require_auth] = lambda: actor
     try:
         with TestClient(app, headers=HUMAN) as human:
+            sign_in(human)
             created = human.post(
                 "/api/experiments",
                 headers={"Idempotency-Key": str(uuid4())},
@@ -104,23 +91,21 @@ def workbench(guarded_database, monkeypatch):
                 metric_ids = [metric.id for metric in metrics]
                 run_ids = [run.id for run in runs]
                 db.commit()
-            secret = PLACEHOLDER_SECRET
-            if DELEGATED_DISPATCH:
-                minted = human.post(
-                    "/api/api-tokens",
-                    headers={"Idempotency-Key": f"mint-{uuid4()}"},
-                    json={
-                        "name": "read-only agent",
-                        "scopes": ["data:read", "experiments:read"],
-                        "role_ceiling": "viewer",
-                        "resource_mode": "workspace",
-                    },
-                )
-                assert minted.status_code == 201, minted.text
-                secret = minted.json()["secret"]
-            yield Workbench(human, engine, run_ids, metric_ids, experiment_id, secret)
+            minted = human.post(
+                "/api/api-tokens",
+                headers={"Idempotency-Key": f"mint-{uuid4()}"},
+                json={
+                    "name": "read-only agent",
+                    "scopes": ["data:read", "experiments:read"],
+                    "role_ceiling": "viewer",
+                    "resource_mode": "workspace",
+                },
+            )
+            assert minted.status_code == 201, minted.text
+            yield Workbench(
+                human, engine, run_ids, metric_ids, experiment_id, minted.json()["secret"]
+            )
     finally:
-        app.dependency_overrides.clear()
         engine.dispose()
 
 
@@ -214,19 +199,16 @@ def test_get_capabilities_projects_the_live_api_discovery(workbench):
     assert result["capabilities"] == direct.json()
     assert result["capabilities"]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
     assert result["adapter"]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
-    if DELEGATED_DISPATCH:
-        assert result["restriction"].startswith("Whole-workspace credential with a viewer")
-    else:
-        assert result["restriction"] == (
-            "The API did not report a delegated ceiling for this credential."
-        )
+    assert result["restriction"].startswith("Whole-workspace credential with a viewer")
+    assert result["capabilities"]["delegated"]["role_ceiling"] == "viewer"
 
 
 def test_the_packaged_stdio_server_reads_the_same_science_from_a_live_api(workbench):
     query = workbench.series_query(point_budget=4)
     direct_query = workbench.client.post("/api/scientific-queries", json=query).json()
     direct_runs = workbench.client.get(
-        "/api/runs", params={"experiment_id": str(workbench.experiment_id), "limit": 25, "offset": 0}
+        "/api/runs",
+        params={"experiment_id": str(workbench.experiment_id), "limit": 25, "offset": 0},
     ).json()
 
     async def scenario(origin):

@@ -8,6 +8,7 @@ import socket
 import sys
 import threading
 from contextlib import asynccontextmanager, contextmanager
+from functools import cache
 from pathlib import Path
 from uuid import UUID
 
@@ -16,7 +17,9 @@ import uvicorn
 from mcp.client._memory import InMemoryTransport
 from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from sqlalchemy import text
 
+from app.core.passwords import hash_password
 from app.mcp.client import FermplotApi
 from app.mcp.journal import CommandJournal
 from app.mcp.settings import (
@@ -30,12 +33,31 @@ from app.mcp.tools import build_server
 
 BACKEND = Path(__file__).resolve().parents[1]
 APP_ORIGIN_URL = "http://app.test"
-PLACEHOLDER_SECRET = "fp_" + "P" * 43
+SUITE_PASSWORD = "mcp-suite-password"
+SCIENTIST_EMAIL = "developer@fermplot.local"
 
 
-def settings_for(
-    api_origin: str, workspace_id: UUID, credential: str = PLACEHOLDER_SECRET
-) -> AdapterSettings:
+@cache
+def _suite_password_hash() -> str:
+    return hash_password(SUITE_PASSWORD)
+
+
+def grant_suite_password(db) -> None:
+    """Give every seeded account the suite password, so a scientist can sign in under JWT auth.
+
+    Only a signed-in scientist or admin may mint a delegated credential; the development
+    persona cannot, so these suites run with ``AUTH_MODE=jwt`` and a real session.
+    """
+    db.execute(text("UPDATE users SET password_hash = :hash"), {"hash": _suite_password_hash()})
+
+
+def sign_in(client, email: str = SCIENTIST_EMAIL) -> None:
+    """Sign the client in as one seeded human; the session cookie stays on the client."""
+    answered = client.post("/api/auth/login", json={"email": email, "password": SUITE_PASSWORD})
+    assert answered.status_code == 200, answered.text
+
+
+def settings_for(api_origin: str, workspace_id: UUID, credential: str) -> AdapterSettings:
     """Build adapter settings the way the environment would supply them."""
     return AdapterSettings.from_environment(
         {
