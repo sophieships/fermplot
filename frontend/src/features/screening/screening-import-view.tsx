@@ -65,6 +65,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
   const batchId = batchFromUrl(new URLSearchParams(searchParams.toString())) ??
     (importer.preview?.state !== 'previewed' ? importer.preview?.batch_id : null);
   const mayPreview = capabilities.can('screening.imports.preview');
+  const mayCommit = capabilities.can('screening.imports.commit');
   const mayRead = capabilities.can('screening.imports.read');
 
   async function chooseFile(next: File | null) {
@@ -110,6 +111,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
   }
 
   async function commit() {
+    if (!capabilities.can('screening.imports.commit')) return;
     const batch = await importer.commit();
     if (batch !== null) showBatch(batch.id);
   }
@@ -200,6 +202,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
             read={read}
             metricNames={metricNames}
             unitNames={unitNames}
+            commitUnavailable={mayCommit ? null : 'Committing screening imports is unavailable in this workspace.'}
             busy={importer.busy}
             replaying={importer.pending !== null}
             failure={importer.failure}

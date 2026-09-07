@@ -93,6 +93,7 @@ export function ScreeningPreviewReview({
   read,
   metricNames,
   unitNames,
+  commitUnavailable,
   busy,
   replaying,
   failure,
@@ -104,6 +105,7 @@ export function ScreeningPreviewReview({
   read: ScreeningFileRead | null;
   metricNames: Record<string, string>;
   unitNames: Record<string, string>;
+  commitUnavailable: string | null;
   busy: boolean;
   replaying: boolean;
   failure: ScreeningFailure | null;
@@ -177,7 +179,9 @@ export function ScreeningPreviewReview({
       <div className="flex flex-wrap items-center gap-3">
         <Button
           type="button"
-          disabled={busy || (block !== null && !replaying)}
+          disabled={commitUnavailable !== null || busy || (block !== null && !replaying)}
+          title={commitUnavailable ?? undefined}
+          aria-describedby={commitUnavailable ? 'commit-unavailable' : undefined}
           onClick={onCommit}
           data-testid="screening-commit"
         >
@@ -186,6 +190,7 @@ export function ScreeningPreviewReview({
         <Button type="button" variant="outline" disabled={busy || replaying} onClick={onDiscard}>
           Choose another file
         </Button>
+        {commitUnavailable && <p id="commit-unavailable" role="status" className="text-sm">{commitUnavailable}</p>}
         {block && !replaying && (
           <p className="text-sm" role="status" data-testid="commit-block">
             {commitBlockMessage(block)}

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
@@ -539,4 +539,21 @@ it.each(['mutation', 'URL'] as const)('invalidates published science observed th
   }
   await waitFor(() => expect(affected.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(affected.map(() => true)));
   expect(untouched.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(untouched.map(() => false));
+});
+
+
+it('blocks dispatch and explains losing only commit permission after preview', async () => {
+  vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview());
+  const rendered = view();
+  const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
+  await user.click(screen.getByTestId('screening-preview-submit'));
+  const button = await screen.findByTestId('screening-commit');
+  expect(button).toBeEnabled();
+  permitted.current.delete('screening.imports.commit');
+  fireEvent.click(button);
+  expect(screeningImportsAPI.commit).not.toHaveBeenCalled();
+  rendered.rerender(<ScreeningImportView experimentId={ids.experiment} />);
+  expect(button).toBeDisabled();
+  expect(button).toHaveAccessibleDescription('Committing screening imports is unavailable in this workspace.');
+  expect(screen.getByTestId('screening-preview')).toBeVisible();
 });
