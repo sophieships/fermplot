@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_auth
 from app.core.authorization import assert_live_workspace_authority
 from app.core.delegated_credentials import (
+    CREDENTIAL_LIST_LIMIT,
     DEFAULT_TTL_DAYS,
     LOCK_TIMEOUT_MS,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
@@ -669,6 +670,54 @@ def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated, operat
     assert answered.status_code == probe.status, answered.text
     assert _detail_code(answered) not in DELEGATED_REFUSALS
     assert answered.headers["Cache-Control"] == "private, no-store"
+
+
+def test_the_credential_listing_is_bounded_and_keeps_every_live_credential(delegated):
+    client, engine = delegated
+    live_secret, live = _mint(client)
+    with Session(engine) as db:
+        issued = datetime.now(UTC) - timedelta(days=30)
+        db.add_all(
+            DelegatedCredential(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                user_id=DEVELOPER_USER_ID,
+                name=f"retired {index}",
+                secret_hash=f"{index:064d}",
+                fingerprint="0123456789abcdef",
+                role_ceiling="viewer",
+                resource_mode="workspace",
+                issued_at=issued,
+                expires_at=issued + timedelta(days=1),
+                revoked_at=issued + timedelta(hours=1),
+                revoked_reason="rotated",
+            )
+            for index in range(CREDENTIAL_LIST_LIMIT + 20)
+        )
+        db.commit()
+
+    listed = client.get("/api/api-tokens", headers=HUMAN)
+
+    credentials = listed.json()["credentials"]
+    assert len(credentials) == CREDENTIAL_LIST_LIMIT
+    assert credentials[0]["id"] == live["credential"]["id"]
+    assert credentials[0]["status"] == "active"
+    assert {row["status"] for row in credentials[1:]} == {"revoked"}
+    assert client.get("/api/runs", headers=_bearer(live_secret)).status_code == 200
+
+
+def test_a_malformed_credential_request_is_refused_privately_and_unstored(delegated):
+    client, _ = delegated
+
+    refused = client.post(
+        "/api/api-tokens",
+        headers={**HUMAN, "Idempotency-Key": str(uuid4())},
+        json={"name": "agent", "scopes": ["not-a-scope"], "role_ceiling": "viewer"},
+    )
+
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == {"code": "invalid_credential_request"}
+    assert refused.headers["Cache-Control"] == "private, no-store"
 
 
 def test_a_draft_command_is_refused_to_a_credential_without_the_draft_scope(delegated):

@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
+from app.api.command_routes import no_store_route
 from app.core.authorization import active_workspace, require_workspace_viewer
 from app.core.commands import (
     COMMAND_CACHE_CONTROL,
@@ -39,7 +40,7 @@ from app.services.delegated_credentials import (
 )
 from app.api.endpoints.experiments import command_http_errors
 
-router = APIRouter()
+router = APIRouter(route_class=no_store_route("invalid_credential_request"))
 
 HUMAN_SESSION_REQUIRED_DETAIL = {"code": "human_session_required"}
 CREDENTIAL_LIMIT_DETAIL = {"code": "delegated_credential_limit_reached"}

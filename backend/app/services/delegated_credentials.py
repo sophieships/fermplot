@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import WORKSPACE_ROLE_LEVEL, workspace_not_found
 from app.core.delegated_credentials import (
+    CREDENTIAL_LIST_LIMIT,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
     authority_busy_error,
     bound_credential_session,
@@ -107,14 +108,25 @@ def audit_snapshot(summary: DelegatedCredentialSummary) -> dict:
 def list_credentials(
     db: Session, *, user_id: UUID, workspace_id: UUID
 ) -> list[DelegatedCredentialSummary]:
-    """List the caller's own credentials in one workspace, newest first."""
+    """List the caller's own credentials in one workspace, live ones first.
+
+    Revoked rows are kept forever and nothing bounds how many a user accumulates, so the
+    page is capped. Ordering live rows first keeps every one of the at most
+    ``MAXIMUM_ACTIVE_PER_USER_WORKSPACE`` credentials that can still authenticate on the
+    page; only revoked history is truncated.
+    """
     credentials = (
         db.query(DelegatedCredential)
         .filter(
             DelegatedCredential.user_id == user_id,
             DelegatedCredential.workspace_id == workspace_id,
         )
-        .order_by(DelegatedCredential.issued_at.desc(), DelegatedCredential.id.desc())
+        .order_by(
+            DelegatedCredential.revoked_at.is_(None).desc(),
+            DelegatedCredential.issued_at.desc(),
+            DelegatedCredential.id.desc(),
+        )
+        .limit(CREDENTIAL_LIST_LIMIT)
         .all()
     )
     return [summarize(db, credential) for credential in credentials]

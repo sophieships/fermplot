@@ -36,7 +36,9 @@ A credential fixes, at issue time: the workspace, a role ceiling of at most `sci
 a scope set, an expiry of at most 90 days (30 by default), and a resource mode. Effective
 authority is the intersection of the bearer's current active membership and role with all
 of them, so a later promotion never raises an existing ceiling and a later demotion lowers
-it immediately. A user holds at most 20 active credentials per workspace.
+it immediately. A user holds at most 20 active credentials per workspace. Revoked rows are
+kept, so `GET /api/api-tokens` answers a bounded page of 100, live credentials first: every
+credential that can still authenticate is on it and only revoked history is truncated.
 
 Resource mode `workspace` covers the workspace, including runs created later. Resource mode
 `runs` fixes 1 to 12 explicit runs and never grows with study membership; the settings DTO
