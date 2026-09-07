@@ -110,7 +110,7 @@ Arguments:
 
 ### `create_draft_evidence`
 
-Instantiate a starter template as one draft board with its artifacts and narrative, all or nothing, under your draft_key (8-128 characters of A-Z a-z 0-9 . _ ~ : -). The board and every item are attributed to the human who minted the credential, with credential kind `delegated`. Repeating the same draft_key and bindings returns the same board; a different body under a used key is refused. Returns the receipt, the board with its attribution and the human link where the scientist reviews and publishes it. No tool publishes.
+Instantiate a starter template as one draft board with its artifacts and narrative, all or nothing, under your draft_key (8-128 characters of A-Z a-z 0-9 . _ ~ : -). The board and every item are attributed to the human who minted the credential, with credential kind `delegated`. Repeating the same draft_key and bindings returns the same board; a different body under a used key is refused. Returns the receipt, board_id and the human link where the scientist reviews and publishes it, then reads the board with its attribution as best effort: a refused read (for example without artifacts:read) is reported beside them as board_refusal, never instead of them. No tool publishes.
 
 Routes: `POST /api/templates/{key}/instantiate`, `GET /api/boards/{board_id}`.
 Read-only: false; idempotent: true.

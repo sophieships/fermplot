@@ -537,6 +537,43 @@ def test_the_human_link_comes_from_the_configured_origin_not_the_response():
     assert all(request.url.host == "api.example.test" for request in recorder.requests)
 
 
+def test_the_receipt_and_link_come_first_and_a_refused_board_read_rides_beside_them():
+    denied = {"detail": {"code": "delegated_scope_denied"}}
+    api, recorder, settings = _api(
+        httpx.Response(201, json=RECEIPT, headers={RECEIPT_ID_HEADER: RECEIPT["receipt_id"]}),
+        httpx.Response(403, json=denied),
+        httpx.Response(403, json=denied),
+    )
+    server = build_server(api, settings)
+    arguments = {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0001"}
+
+    draft = anyio.run(_call, server, "create_draft_evidence", arguments)
+    recovered = anyio.run(_call, server, "get_operation", {"operation_id": "draft-0001"})
+
+    assert draft.is_error is False
+    body = draft.structured_content
+    assert (body["status"], body["board_id"]) == ("committed", str(BOARD_ID))
+    assert body["board"] is None
+    assert body["receipt"] == RECEIPT
+    assert body["human_link"] == f"https://app.example.test/boards/{BOARD_ID}"
+    assert body["board_refusal"] == {
+        "code": "delegated_scope_denied",
+        "status": 403,
+        "detail": {"code": "delegated_scope_denied"},
+        "repair": (
+            "The credential lacks a scope this operation needs; the human mints a credential "
+            "with it."
+        ),
+    }
+    assert recovered.structured_content["human_link"] == body["human_link"]
+    assert recovered.structured_content["board_refusal"]["code"] == "delegated_scope_denied"
+    assert [r.url.path for r in recorder.requests] == [
+        f"/api/templates/{COMPARISON}/instantiate",
+        f"/api/boards/{BOARD_ID}",
+        f"/api/boards/{BOARD_ID}",
+    ]
+
+
 def test_a_lost_response_is_recovered_through_the_same_key():
     api, recorder, settings = _api(
         httpx.ReadTimeout("no response"),

@@ -427,6 +427,40 @@ def test_a_read_in_flight_when_its_credential_is_revoked_reaches_the_agent_as_a_
     assert answer.structured_content is None
 
 
+def test_a_draft_only_credential_gets_the_receipt_and_link_without_the_board(workflow):
+    minted = workflow.mint(scopes=["templates:read", "artifacts:draft"])
+    server = workflow.adapter(minted["secret"])
+
+    draft = body(
+        call(
+            server,
+            "create_draft_evidence",
+            {
+                "template_key": COMPARISON,
+                "bindings": workflow.bindings(),
+                "draft_key": "draft-only-1",
+            },
+        )
+    )
+
+    assert draft["status"] == "committed"
+    assert draft["receipt"]["operation"] == "templates.instantiate"
+    assert draft["human_link"] == f"{APP_ORIGIN_URL}/boards/{draft['board_id']}"
+    assert draft["board"] is None
+    assert (draft["board_refusal"]["code"], draft["board_refusal"]["status"]) == (
+        "delegated_scope_denied",
+        403,
+    )
+    assert workflow.last_response(f"/api/boards/{draft['board_id']}").status_code == 403
+    human_view = workflow.human.get(f"/api/boards/{draft['board_id']}")
+    assert human_view.status_code == 200, human_view.text
+    assert _delegated_by_the_scientist(human_view.json()["board"]["creator"])
+    assert workflow.board_rows() == (1, 2)
+    recovered = body(call(server, "get_operation", {"operation_id": "draft-only-1"}))
+    assert recovered["board_id"] == draft["board_id"]
+    assert recovered["board_refusal"]["code"] == "delegated_scope_denied"
+
+
 def test_a_fixed_run_credential_learns_no_study_counts_and_drafts_nothing(workflow):
     granted = workflow.study.run_ids[0]
     minted = workflow.mint(resource_mode="runs", run_ids=[str(granted)])

@@ -122,8 +122,10 @@ def _refusal_payload(exc: ApiRefusal) -> dict[str, Any]:
     return payload
 
 
-def _refusal(exc: ApiRefusal) -> ToolError:
-    return _error(_refusal_payload(exc))
+def _failure_payload(exc: ApiRefusal | ApiUnreachable) -> dict[str, Any]:
+    if isinstance(exc, ApiRefusal):
+        return _refusal_payload(exc)
+    return {"code": "api_unreachable", "detail": str(exc)}
 
 
 def _adapter_refusal(code: str, **detail: Any) -> ToolError:
@@ -149,10 +151,8 @@ def _forwarding() -> Iterator[None]:
     """
     try:
         yield
-    except ApiRefusal as exc:
-        raise _refusal(exc) from None
-    except ApiUnreachable as exc:
-        raise _adapter_refusal("api_unreachable", detail=str(exc)) from None
+    except (ApiRefusal, ApiUnreachable) as exc:
+        raise _error(_failure_payload(exc)) from None
 
 
 def _restriction(capabilities: Any) -> str:
@@ -192,21 +192,25 @@ def build_server(
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
     def _draft_result(entry: DraftCommand, *, recovered: bool) -> dict[str, Any]:
-        receipt = entry.receipt or {}
-        board_id = UUID(receipt["result"]["id"])
-        with _forwarding():
-            board = api.board(board_id).body
-        return {
+        """Return the committed draft; the board read that follows is best effort."""
+        board_id = UUID(entry.receipt["result"]["id"])
+        result = {
             "status": "committed",
             "operation_id": entry.key,
             "recovered": recovered,
             "replayed": entry.replayed,
             "attempts": entry.attempts,
-            "receipt": receipt,
+            "receipt": entry.receipt,
             "board_id": str(board_id),
             "human_link": settings.board_link(board_id),
-            "board": board,
+            "board": None,
+            "board_refusal": None,
         }
+        try:
+            result["board"] = api.board(board_id).body
+        except (ApiRefusal, ApiUnreachable) as exc:
+            result["board_refusal"] = _failure_payload(exc)
+        return result
 
     def _submit(entry: DraftCommand, *, recovered: bool) -> dict[str, Any]:
         try:
@@ -400,8 +404,10 @@ def build_server(
             "0-9 . _ ~ : -). The board and every item are attributed to the human who minted "
             "the credential, with credential kind `delegated`. Repeating the same draft_key "
             "and bindings returns the same board; a different body under a used key is "
-            "refused. Returns the receipt, the board with its attribution and the human link "
-            "where the scientist reviews and publishes it. No tool publishes."
+            "refused. Returns the receipt, board_id and the human link where the scientist "
+            "reviews and publishes it, then reads the board with its attribution as best "
+            "effort: a refused read (for example without artifacts:read) is reported beside "
+            "them as board_refusal, never instead of them. No tool publishes."
         ),
         annotations=ToolAnnotations(
             read_only_hint=False,
