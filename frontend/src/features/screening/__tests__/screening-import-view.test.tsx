@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { screeningImportsAPI } from '@/lib/api/endpoints/screening-imports';
 import { APIError, NetworkError } from '@/lib/api/errors';
@@ -92,6 +92,8 @@ async function compose(csv: string, mode: string) {
 }
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-09-07T09:00:00Z'));
   vi.clearAllMocks();
   searchParams.current = new URLSearchParams();
   permitted.current = new Set([
@@ -103,6 +105,8 @@ beforeEach(async () => {
   const { experimentsAPI } = await import('@/lib/api/endpoints/experiments');
   vi.mocked(experimentsAPI.get).mockResolvedValue({ name: 'Screen A' } as never);
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe('screening import — availability', () => {
   it('offers nothing when the capability projects no screening operation', () => {
