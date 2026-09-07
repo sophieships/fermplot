@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from time import monotonic
 from uuid import UUID, uuid4
 
+from fastapi import HTTPException
 from sqlalchemy import Connection, Engine, func, select, text, update
 from sqlalchemy.orm import Session
 from pydantic import TypeAdapter
@@ -394,7 +395,7 @@ def reauthorize(db: Session, claim: ArtifactClaim) -> Principal:
     try:
         assert_live_workspace_authority(db, actor, "technician")
         assert_command_credential_current(actor)
-    except Exception as exc:
+    except HTTPException as exc:
         raise AttemptRefused("authorization_revoked") from exc
     return actor
 
@@ -435,6 +436,8 @@ def publish_materialization(
         ).scalar_one_or_none()
         if attempt is None:
             raise AttemptRefused("lease_expired")
+        if db.scalar(select(func.clock_timestamp() > attempt.lease_expires_at)):
+            raise AttemptRefused("lease_expired")
         actor = reauthorize(db, claim)
         artifact = db.execute(
             select(Artifact)
@@ -461,6 +464,7 @@ def publish_materialization(
         db.flush()
         artifact.head_version_id = version.id
         artifact.head_materialization_id = materialization.id
+        artifact.title = version.title
         artifact.record_revision += 1
         request.state = "succeeded"
         request.materialization_id = materialization.id
@@ -489,6 +493,10 @@ def publish_materialization(
         )
         if crossed:
             raise AttemptRefused("deadline_exceeded")
+        try:
+            assert_command_credential_current(actor)
+        except HTTPException as exc:
+            raise AttemptRefused("authorization_revoked") from exc
         published = materialization.id
         db.commit()
     return published
@@ -524,18 +532,27 @@ def finalize_attempt(
 ) -> str | None:
     """Close one attempt and, when its containment is proven, release its slot.
 
-    The terminal code fails the request when no attempt remains, and returns it to
-    ``queued`` for a transient failure that still has attempts left. The shared
-    preparation slot is given back with the attempt, never before its containment is
-    proven. Returns the request state the row now carries, or None when a stale owner
-    matched nothing.
+    Rows are locked request-then-attempt, the order publication takes them. The terminal
+    code fails the request when no attempt remains, and returns it to ``queued`` only for
+    a transient failure that still has attempts left *and* whose containment this call
+    proved: a requeue while an unconfirmed child may still hold a science backend would
+    let a replacement attempt run beside it. Because releasing is the only route back to
+    ``queued`` and a released attempt matches nothing here, a later pass over a superseded
+    attempt cannot reach the transition at all. Returns the request state the row now
+    carries, or None when a stale owner matched nothing.
     """
     moment = _now()
     bound_control_session(db)
+    request = db.execute(
+        select(ArtifactMaterializationRequest)
+        .where(ArtifactMaterializationRequest.id == request_id)
+        .with_for_update()
+    ).scalar_one()
     attempt = db.execute(
         select(ArtifactMaterializationAttempt)
         .where(
             ArtifactMaterializationAttempt.id == attempt_id,
+            ArtifactMaterializationAttempt.request_id == request_id,
             ArtifactMaterializationAttempt.token == token,
             ArtifactMaterializationAttempt.released_at.is_(None),
         )
@@ -550,30 +567,28 @@ def finalize_attempt(
         code = attempt.terminal_reason
     if exit_confirmed and attempt.exit_confirmed_at is None:
         attempt.exit_confirmed_at = moment
-    if exit_confirmed and backend_confirmed:
+    released = exit_confirmed and backend_confirmed
+    if released:
         attempt.backend_pid = attempt.backend_start = None
         attempt.backend_application_name = None
         attempt.released_at = moment
         finish_admission(db, attempt.admission_id)
-    request = db.execute(
-        select(ArtifactMaterializationRequest)
-        .where(ArtifactMaterializationRequest.id == request_id)
-        .with_for_update()
-    ).scalar_one()
+    db.flush()
     # A published attempt finished its request inside the publication transaction, so
     # only an unpublished outcome reaches an unfinished request here.
-    if request.finished_at is None:
-        if request.cancel_requested_at is not None:
-            request.state = "cancelled"
-            request.finished_at = moment
-            request.control_revision += 1
-        elif code in TRANSIENT_FAILURES and request.attempt_count < MAX_ATTEMPTS:
-            request.state = "queued"
-            request.control_revision += 1
-        else:
-            request.state = "failed"
-            request.failure_code = code
-            request.finished_at = moment
-            request.control_revision += 1
+    if request.finished_at is not None:
+        return request.state
+    if request.cancel_requested_at is not None:
+        request.state = "cancelled"
+        request.finished_at = moment
+    elif code in TRANSIENT_FAILURES and request.attempt_count < MAX_ATTEMPTS:
+        if not released:
+            return request.state
+        request.state = "queued"
+    else:
+        request.state = "failed"
+        request.failure_code = code
+        request.finished_at = moment
+    request.control_revision += 1
     db.flush()
     return request.state

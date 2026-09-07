@@ -10,7 +10,11 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.db.seeds.workspaces import (
+    DEVELOPER_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
+    membership_id,
+)
 from app.models.domain import (
     Artifact,
     ArtifactMaterialization,
@@ -18,6 +22,7 @@ from app.models.domain import (
     ArtifactMaterializationRequest,
     ArtifactVersion,
     ScientificPreparationAdmission,
+    WorkspaceMembership,
 )
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_admission import admit_preparation, finish_preparation
@@ -207,19 +212,19 @@ def test_an_input_edit_between_claim_and_publication_is_refused(study):
         assert db.query(ArtifactMaterialization).count() == 1
 
 
-def test_a_revoked_membership_publishes_nothing(study, monkeypatch):
+def test_a_revoked_membership_publishes_nothing(study):
     artifact_id = _created_artifact(study, _timeseries_spec(study))
     accepted = _async_refresh(study, artifact_id)
     request_id = UUID(accepted.json()["result"]["id"])
     claim = _claim(study.engine)
     assert claim is not None
 
-    from app.workers import artifact_control
+    with Session(study.engine) as db:
+        db.get(
+            WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
+        ).is_active = False
+        db.commit()
 
-    def revoked(db, principal, minimum_role):
-        raise RuntimeError("membership revoked")
-
-    monkeypatch.setattr(artifact_control, "assert_live_workspace_authority", revoked)
     outcome = run_attempt(claim, database_url=_database_url(study.engine), stop=Event())
     assert outcome == {
         "outcome": "failed",
@@ -229,6 +234,123 @@ def test_a_revoked_membership_publishes_nothing(study, monkeypatch):
     assert _request(study.engine, request_id).materialization_id is None
     with Session(study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
+
+
+def test_a_lost_connection_during_reauthorization_is_not_a_revoked_credential(study):
+    """A publication that cannot reach the database is transient, never a hard failure."""
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    accepted = _async_refresh(study, artifact_id)
+    request_id = UUID(accepted.json()["result"]["id"])
+    claim = _claim(study.engine)
+    assert claim is not None
+
+    from app.workers import artifact_control
+
+    original = artifact_control.assert_live_workspace_authority
+
+    def unreachable(db, principal, minimum_role):
+        raise OSError("control connection lost")
+
+    artifact_control.assert_live_workspace_authority = unreachable
+    try:
+        outcome = run_attempt(claim, database_url=_database_url(study.engine), stop=Event())
+    finally:
+        artifact_control.assert_live_workspace_authority = original
+    assert outcome == {"outcome": "failed", "code": "internal_error", "transient": False}
+    assert _request(study.engine, request_id).materialization_id is None
+
+
+def test_an_async_version_publishes_the_title_it_declared(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    renamed = {**_timeseries_spec(study, point_budget=4), "title": "Renamed chart"}
+    accepted = _async_version(study, artifact_id, renamed)
+    assert accepted.status_code == 202, accepted.text
+    assert _detail(study, artifact_id)["artifact"]["title"] == "Titer over time"
+
+    claim = _claim(study.engine)
+    outcome = run_attempt(claim, database_url=_database_url(study.engine), stop=Event())
+    assert outcome["outcome"] == "published", outcome
+    after = _detail(study, artifact_id)
+    assert after["artifact"]["title"] == "Renamed chart"
+    assert after["head_version"]["title"] == "Renamed chart"
+    listed = study.client.get("/api/artifacts").json()["items"]
+    assert [item["title"] for item in listed if item["id"] == str(artifact_id)] == [
+        "Renamed chart"
+    ]
+
+
+def test_a_transient_failure_requeues_only_once_its_containment_is_proven(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    accepted = _async_refresh(study, artifact_id)
+    request_id = UUID(accepted.json()["result"]["id"])
+    claim = _claim(study.engine)
+    assert claim is not None
+
+    with Session(study.engine) as db:
+        unproven = finalize_attempt(
+            db,
+            request_id=claim.request_id,
+            attempt_id=claim.attempt_id,
+            token=claim.token,
+            code="supervisor_lost",
+            exit_confirmed=False,
+            backend_confirmed=False,
+        )
+        db.commit()
+    assert unproven == "running"
+    assert _claim(study.engine) is None, "an unreleased attempt keeps its request"
+
+    with Session(study.engine) as db:
+        released = finalize_attempt(
+            db,
+            request_id=claim.request_id,
+            attempt_id=claim.attempt_id,
+            token=claim.token,
+            code="supervisor_lost",
+            exit_confirmed=True,
+            backend_confirmed=True,
+        )
+        db.commit()
+    assert released == "queued"
+    assert _request(study.engine, request_id).state == "queued"
+    second = _claim(study.engine)
+    assert second is not None and second.attempt_number == 2
+
+
+def test_a_superseded_attempt_can_no_longer_transition_its_request(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    accepted = _async_refresh(study, artifact_id)
+    request_id = UUID(accepted.json()["result"]["id"])
+    first = _claim(study.engine)
+    with Session(study.engine) as db:
+        finalize_attempt(
+            db,
+            request_id=first.request_id,
+            attempt_id=first.attempt_id,
+            token=first.token,
+            code="lease_expired",
+            exit_confirmed=True,
+            backend_confirmed=True,
+        )
+        db.commit()
+    second = _claim(study.engine)
+    assert second is not None and second.attempt_number == 2
+
+    with Session(study.engine) as db:
+        late = finalize_attempt(
+            db,
+            request_id=first.request_id,
+            attempt_id=first.attempt_id,
+            token=first.token,
+            code="internal_error",
+            exit_confirmed=True,
+            backend_confirmed=True,
+        )
+        db.commit()
+    assert late is None
+    assert _request(study.engine, request_id).state == "running"
+    outcome = run_attempt(second, database_url=_database_url(study.engine), stop=Event())
+    assert outcome["outcome"] == "published", outcome
 
 
 def test_an_async_version_installs_its_definition_and_head_together(study):

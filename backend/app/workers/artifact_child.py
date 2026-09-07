@@ -149,6 +149,7 @@ def _decoded(document: dict) -> dict:
         "artifact_id",
         "target_version_id",
         "expected_head_materialization_id",
+        "admission_id",
     ):
         value = decoded.get(key)
         decoded[key] = None if value is None else UUID(value)

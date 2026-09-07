@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import active_workspace, workspace_not_found
 from app.models.domain import (
     Artifact,
+    ArtifactMaterializationAttempt,
     ArtifactMaterializationRequest,
     ArtifactVersion,
     AuditAction,
@@ -273,6 +274,18 @@ def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> Co
         row.state = "cancelled"
         row.finished_at = now
     row.control_revision += 1
+    # The unreleased attempt carries the cancellation too, so the watchdog selects it at
+    # once instead of waiting for its lease to run out.
+    attempt = db.execute(
+        select(ArtifactMaterializationAttempt)
+        .where(
+            ArtifactMaterializationAttempt.request_id == row.id,
+            ArtifactMaterializationAttempt.released_at.is_(None),
+        )
+        .with_for_update()
+    ).scalar_one_or_none()
+    if attempt is not None and attempt.cancel_requested_at is None:
+        attempt.cancel_requested_at = now
     db.flush()
     log_event(
         db,

@@ -191,6 +191,7 @@ class ResponseWatchdog:
                 if not supervisor_gone:
                     # The owning supervisor is still driving this child; it terminates and
                     # finalises its own attempt, and two owners must not race that.
+                    handle.close()
                     return False
                 self._stop_artifact_backend(attempt, terminate=False)
                 exited = handle.terminate(
