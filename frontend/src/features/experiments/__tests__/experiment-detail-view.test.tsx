@@ -407,7 +407,7 @@ it.each([
   const disabled = { enabled: false, operations: [] };
   vi.mocked(capabilitiesAPI.get).mockResolvedValue({
     schema_version: 1, schema_digest: 'a'.repeat(64), workspace_id: experimentId,
-    context_required: false, limits: {},
+    context_required: false, limits: {}, delegated: null,
     capabilities: {
       planning: { enabled: true, operations: ['experiments.read', 'experiments.bind'] },
       screening: { enabled: true, operations: ['screening.imports.read'] },
