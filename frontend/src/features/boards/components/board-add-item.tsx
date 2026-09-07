@@ -46,7 +46,7 @@ export function BoardAddItem({
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const query = useArtifactPages('active');
+  const query = useArtifactPages({ state: 'active' });
   const loaded = query.data?.pages.flatMap((page) => page.items) ?? [];
   const placed = new Set(items.map((item) => item.artifactId));
 
