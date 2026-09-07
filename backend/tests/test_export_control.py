@@ -13,6 +13,7 @@ from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
 from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest, UserSession
+from app.services.report_exports import read_content, read_export
 from app.workers.export_control import (
     ExportClaim,
     attach_output,
@@ -351,3 +352,29 @@ def test_manifest_authorization_lock_is_bounded_by_attempt_deadline(exports):
         ) == "queued"
         db.commit()
         assert db.query(ReportExportFile).count() == 0
+
+
+def test_export_status_selects_metadata_without_content(exports):
+    request_id = _queued(exports)
+    with Session(exports.engine) as db:
+        claim = _claim(db)
+        file_id = _attach(db, claim, exports.manifest)
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("SELECT") and "report_export_files" in statement:
+            statements.append(statement)
+
+    event.listen(exports.engine, "before_cursor_execute", capture)
+    try:
+        with Session(exports.engine) as db:
+            status = read_export(db, exports.viewer, request_id)
+            assert status.output.file_id == file_id
+            assert status.output.byte_length == len(b"%PDF-1.7 bytes")
+        assert len(statements) == 1
+        assert "report_export_files.content" not in statements[0].split("FROM")[0]
+        with Session(exports.engine) as db:
+            assert bytes(read_content(db, exports.viewer, request_id).content) == b"%PDF-1.7 bytes"
+        assert "report_export_files.content" in statements[-1].split("FROM")[0]
+    finally:
+        event.remove(exports.engine, "before_cursor_execute", capture)

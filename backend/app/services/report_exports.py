@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.core.authorization import active_workspace, workspace_not_found
 from app.models.domain import (
@@ -178,7 +178,9 @@ def read_export(db: Session, actor: Principal, export_id: UUID) -> ReportExportR
     row = _authorized_export(db, actor, export_id)
     output = None
     if row.output_id is not None:
-        output = _output_read(db.get_one(ReportExportFile, row.output_id))
+        output = _output_read(db.get_one(
+            ReportExportFile, row.output_id, options=[defer(ReportExportFile.content, raiseload=True)]
+        ))
     return ReportExportRead(
         id=row.id,
         publication_id=row.publication_id,
