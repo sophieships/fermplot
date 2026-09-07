@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from fastapi import HTTPException, Request, status
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from starlette.routing import Match
+from starlette.types import Scope
 
 from app.core.auth import (
     _parse_workspace_id,
@@ -30,11 +32,10 @@ from app.core.delegated_credentials import (
 )
 from app.db.database import SessionLocal, engine
 from app.models.domain import Role, Workspace, WorkspaceMembership
-from app.schemas.auth import Principal
+from app.schemas.auth import DelegatedGrant, Principal
 
 logger = logging.getLogger(__name__)
 
-AMBIGUOUS_CREDENTIALS_DETAIL = {"code": "ambiguous_credentials"}
 DELEGATED_UNAVAILABLE_DETAIL = {"code": "delegated_access_unavailable"}
 ROUTE_DENIED_DETAIL = {"code": "delegated_route_denied"}
 SCOPE_DENIED_DETAIL = {"code": "delegated_scope_denied"}
@@ -276,38 +277,38 @@ def _refuse(status_code: int, detail: dict) -> HTTPException:
     return HTTPException(status_code=status_code, detail=detail, headers=NO_STORE)
 
 
-class AmbiguousCredentials(Exception):
-    """The two credential headers disagree and at least one selects delegated access."""
-
-
-def presented_delegated_secret(headers) -> str | None:
-    """Return the delegated secret these request headers select.
-
-    Raises:
-        AmbiguousCredentials: The two credential headers disagree.
-    """
+def _credential_candidates(headers) -> list[str]:
     authorization = headers.get("Authorization")
     bearer = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
     api_key = headers.get("X-API-Key")
-    candidates = [value for value in (bearer, api_key) if value is not None]
-    if not any(looks_delegated(value) for value in candidates):
-        return None
+    return [value for value in (bearer, api_key) if value is not None]
+
+
+def selects_delegated_authentication(headers) -> bool:
+    """Report whether either credential header presents a delegated secret."""
+    return any(looks_delegated(value) for value in _credential_candidates(headers))
+
+
+def presented_delegated_secret(headers) -> str:
+    """Return the delegated secret these headers select.
+
+    Raises:
+        HTTPException: The shared 401 when the two credential headers disagree. A caller
+            that cannot say which credential it is presenting has presented none.
+    """
+    candidates = _credential_candidates(headers)
     if len(candidates) == 2 and candidates[0] != candidates[1]:
-        raise AmbiguousCredentials()
+        raise invalid_token_error()
     return candidates[0]
 
 
-def _presented_secret(request: Request) -> str | None:
-    """Return the delegated secret this request selects, refusing conflicting credentials.
-
-    Raises:
-        HTTPException: 400 ``ambiguous_credentials`` when the two credential headers
-            disagree and at least one of them selects delegated authentication.
-    """
-    try:
-        return presented_delegated_secret(request.headers)
-    except AmbiguousCredentials:
-        raise _refuse(status.HTTP_400_BAD_REQUEST, AMBIGUOUS_CREDENTIALS_DETAIL) from None
+def matched_operation(scope: Scope) -> str | None:
+    """Return the ``METHOD path`` the router will resolve, or ``None`` when it will not."""
+    for route in scope["app"].routes:
+        match, _ = route.matches(scope)
+        if match is Match.FULL:
+            return f"{scope['method']} {getattr(route, 'path_format', route.path)}"
+    return None
 
 
 def _assert_live_workspace(db: Session, request: Request, principal: Principal) -> None:
@@ -342,11 +343,12 @@ def _assert_live_workspace(db: Session, request: Request, principal: Principal) 
         raise _refuse(status.HTTP_404_NOT_FOUND, WORKSPACE_NOT_FOUND_DETAIL)
 
 
-def _authorize(request: Request, principal: Principal) -> None:
-    """Refuse the request unless this operation is explicitly open to this credential."""
-    grant = principal.delegated
-    route = request.scope["route"]
-    operation = f"{request.method} {route.path_format}"
+def _authorize(operation: str, grant: DelegatedGrant) -> None:
+    """Refuse the request unless this operation is explicitly open to this credential.
+
+    Raises:
+        HTTPException: 403 naming which of the three ceilings closed the operation.
+    """
     allowance = allowance_for(operation)
     if allowance is None:
         raise _refuse(status.HTTP_403_FORBIDDEN, ROUTE_DENIED_DETAIL)
@@ -356,27 +358,32 @@ def _authorize(request: Request, principal: Principal) -> None:
         raise _refuse(status.HTTP_403_FORBIDDEN, RESOURCE_DENIED_DETAIL)
 
 
-def enforce_delegated_policy(request: Request) -> Iterator[None]:
-    """Authenticate a delegated credential and refuse every operation not opened to it.
+def resolve_delegated_request(request: Request) -> Principal:
+    """Authenticate and authorize a delegated request, or report that it presents none.
 
-    Authority is resolved on this guard's own session, not the request session an
-    endpoint may commit, and that session is closed before the endpoint runs: the
-    credential row is share-locked only while it is read, so neither the lock nor the
-    pool connection outlives the authorization decision.
+    This runs at the edge, before any body is read, so an unusable credential never
+    reaches body decoding and a request the inventory does not open is answered without
+    the endpoint seeing an input. A credential presented anywhere the API inventory does
+    not classify — a framework documentation route, an unknown path — is not a credential
+    at all and shares the same 401 an unknown secret gets.
+
+    Authority is resolved on this function's own session, which is closed before it
+    returns: the credential row is share-locked only while it is read, so neither the
+    lock nor the pool connection outlives the authorization decision.
 
     Raises:
-        HTTPException: 400 on conflicting credentials, 401 on an unusable one,
-            403 when the operation, scope set or resource mode does not cover it,
-            404 when the granted workspace is no longer live for this bearer,
-            503 when the workspace boundary is inactive or the credential row stayed
-            locked past the guard's ceiling.
+        HTTPException: 401 on an unusable credential, a conflicting credential pair or
+            an unclassified path, 403 when the operation, scope set or resource mode
+            does not cover it, 404 when the granted workspace is no longer live for this
+            bearer, 503 when the workspace boundary is inactive or the credential row
+            stayed locked past the guard's ceiling.
     """
-    secret = _presented_secret(request)
-    if secret is None:
-        yield
-        return
+    secret = presented_delegated_secret(request.headers)
     if not workspace_enforcement_enabled():
         raise _refuse(status.HTTP_503_SERVICE_UNAVAILABLE, DELEGATED_UNAVAILABLE_DETAIL)
+    operation = matched_operation(request.scope)
+    if operation not in CLASSIFIED_OPERATIONS:
+        raise invalid_token_error()
     authority = SessionLocal()
     try:
         bound_credential_session(authority)
@@ -386,20 +393,45 @@ def enforce_delegated_policy(request: Request) -> Iterator[None]:
             logger.warning("Delegated authentication refused: %s", exc)
             raise invalid_token_error() from None
         except OperationalError as exc:
-            logger.warning("Delegated authority timed out on the credential row: %s", exc)
+            logger.warning(
+                "Delegated authority timed out on the credential row: %s", type(exc).__name__
+            )
             raise authority_busy_error() from None
 
         principal = _resolve_user_principal(authority, user)
         principal.credential_type = "delegated"
         principal.delegated = grant
         principal.credential_expires_at = grant.expires_at
-        request.state.delegated_principal = principal
         charge_to_principal(request, principal)
-        _authorize(request, principal)
+        _authorize(operation, grant)
         _assert_live_workspace(authority, request, principal)
         stale = last_use_due(authority, grant.credential_id)
     finally:
         authority.close()
     if stale:
         record_last_use(engine, grant.credential_id)
+    return principal
+
+
+def enforce_delegated_policy(request: Request) -> Iterator[None]:
+    """Admit only the operation the edge authorized.
+
+    ``DelegatedPolicyMiddleware`` authenticates before the body is read and leaves its
+    principal on the request; this dependency is the router's own check that the
+    operation FastAPI actually matched is the one that was authorized, so a divergence
+    between the middleware's route match and the router's cannot open anything. Without
+    that principal a presented credential is refused: default deny, not a second lookup.
+
+    Raises:
+        HTTPException: The shared 401 when no edge principal backs the presented
+            credential, 403 when the matched operation is not the authorized one.
+    """
+    if not selects_delegated_authentication(request.headers):
+        yield
+        return
+    principal = getattr(request.state, "delegated_principal", None)
+    if principal is None:
+        raise invalid_token_error()
+    route = request.scope["route"]
+    _authorize(f"{request.method} {route.path_format}", principal.delegated)
     yield

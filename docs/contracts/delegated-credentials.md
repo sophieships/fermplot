@@ -59,17 +59,33 @@ the generic `404`.
 
 An `Authorization: Bearer fp_…` or `X-API-Key: fp_…` header selects delegated
 authentication, ahead of any ambient cookie, legacy key or anonymous fallback, and never
-falls back to them when it fails. When both headers are present and differ, and either
-selects delegated authentication, the request is `400 ambiguous_credentials`; identical
-values are accepted. Unknown, malformed, expired, revoked and inactive credentials share
-`401 invalid_token` with a `Bearer` challenge. A request presenting no delegated credential
-keeps the existing session and legacy behaviour unchanged.
+falls back to them when it fails. A request presenting no delegated credential keeps the
+existing session and legacy behaviour unchanged.
+
+`DelegatedPolicyMiddleware` settles the request at the edge, before FastAPI decodes a
+body: it resolves the same first-full-match the router will resolve, authenticates the
+credential, and applies the route, scope and resource ceilings. An unusable credential
+therefore never reaches request validation and no refusal echoes the caller's own input.
+The dependency the application inserts into every `APIRoute` re-checks the operation the
+router actually matched against the principal the edge left behind, and refuses a
+presented credential that carries no such principal, so a divergence between the two
+route matches opens nothing.
+
+There is one shared refusal, `401 invalid_token` with a `Bearer` challenge, and it covers
+every way a request can fail to present a usable credential: unknown, malformed, expired,
+revoked and inactive secrets; two credential headers that differ, whichever of them looks
+delegated; and a secret presented anywhere the API inventory does not classify — a
+framework documentation route, an unknown path, a method no route serves. A websocket
+handshake carrying one is closed with policy-violation code 1008; the application defines
+no websocket route and the edge does not depend on that staying true. Only a credential
+that authenticated can be told anything more specific, and what it is told is a 403 or a
+404 from the sections below.
 
 Delegated authentication requires the workspace boundary: with `WORKSPACE_ENFORCEMENT_ENABLED`
 off, a presented credential is `503 delegated_access_unavailable` rather than a wider grant.
 
-Every delegated response carries `Cache-Control: private, no-store`, so a revoked credential
-leaves no shared cached result behind it.
+Every delegated response carries `Cache-Control: private, no-store`, refusals included, so
+a revoked credential leaves no shared cached result behind it.
 
 ## Default-deny inventory
 

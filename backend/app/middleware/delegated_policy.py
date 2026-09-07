@@ -1,43 +1,34 @@
-"""Delegated policy at the edge: refuse a denied route, then mark what comes back."""
+"""Delegated policy at the edge: authenticate before the body is read, then mark what comes back."""
 
 from __future__ import annotations
 
+from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import Request
 from starlette.responses import JSONResponse
-from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.auth import workspace_enforcement_enabled
-from app.core.delegated_credentials import NO_STORE
 from app.core.delegated_policy import (
-    ROUTE_DENIED_DETAIL,
-    AmbiguousCredentials,
-    allowance_for,
-    presented_delegated_secret,
+    resolve_delegated_request,
+    selects_delegated_authentication,
 )
 
 DELEGATED_PRINCIPAL_STATE = "delegated_principal"
-
-
-def _matched_operation(scope: Scope) -> str | None:
-    """Return the ``METHOD path`` the router will resolve, or ``None`` when it will not."""
-    for route in scope["app"].routes:
-        match, _ = route.matches(scope)
-        if match is Match.FULL:
-            return f"{scope['method']} {getattr(route, 'path_format', route.path)}"
-    return None
+WEBSOCKET_POLICY_VIOLATION = 1008
 
 
 class DelegatedPolicyMiddleware:
-    """Answer a delegated request the route inventory refuses before its body is read.
+    """Settle every delegated request at the edge, where no body has been decoded yet.
 
-    FastAPI decodes the request body before it solves any dependency, so a denied route
-    reached with a malformed body answered 422 with the caller's own input echoed back
-    rather than the flat refusal. Matching the route here — the same first-full-match the
-    router performs — keeps a denied route from seeing an input at all.
+    FastAPI decodes a request body before it solves any dependency, so authentication
+    left to a dependency lets an unusable credential reach validation and answer 422 with
+    the caller's own input echoed back. Authenticating and authorizing here — against the
+    same first-full-match the router performs — means a credential the inventory does not
+    open never sees an input, and every refusal carries the private, unstored directive.
 
-    The same pass stamps ``no-store`` at ``http.response.start`` once the guard has
-    resolved a principal, where no endpoint's own ``Response`` can drop or overwrite it.
+    The same pass stamps ``no-store`` at ``http.response.start`` once a principal is
+    resolved, where no endpoint's own ``Response`` can drop or overwrite it.
 
     Pure ASGI rather than ``BaseHTTPMiddleware`` so no request or response body is read.
     """
@@ -46,38 +37,32 @@ class DelegatedPolicyMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        """Refuse a denied delegated route, else pass through with the directive stamped."""
-        if scope["type"] != "http":
+        """Answer a delegated request the policy refuses, else pass it on stamped."""
+        if scope["type"] == "websocket":
+            if selects_delegated_authentication(Headers(scope=scope)):
+                await send({"type": "websocket.close", "code": WEBSOCKET_POLICY_VIOLATION})
+                return
+            await self.app(scope, receive, send)
+            return
+        if scope["type"] != "http" or not selects_delegated_authentication(Headers(scope=scope)):
             await self.app(scope, receive, send)
             return
         state = scope.setdefault("state", {})
-        if self._denied(scope):
+        try:
+            principal = await run_in_threadpool(resolve_delegated_request, Request(scope))
+        except HTTPException as refusal:
             response = JSONResponse(
-                status_code=403, content={"detail": ROUTE_DENIED_DETAIL}, headers=NO_STORE
+                status_code=refusal.status_code,
+                content={"detail": refusal.detail},
+                headers=refusal.headers,
             )
             await response(scope, receive, send)
             return
+        state[DELEGATED_PRINCIPAL_STATE] = principal
 
         async def stamped(message: Message) -> None:
-            if message["type"] == "http.response.start" and DELEGATED_PRINCIPAL_STATE in state:
-                MutableHeaders(scope=message).update(NO_STORE)
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).update({"Cache-Control": "private, no-store"})
             await send(message)
 
         await self.app(scope, receive, stamped)
-
-    def _denied(self, scope: Scope) -> bool:
-        """Report whether this request presents a delegated secret to a closed operation.
-
-        Conflicting headers and a disabled workspace boundary are left to the guard, which
-        answers 400 and 503 for them; neither reads a body.
-        """
-        if not workspace_enforcement_enabled():
-            return False
-        try:
-            secret = presented_delegated_secret(Headers(scope=scope))
-        except AmbiguousCredentials:
-            return False
-        if secret is None:
-            return False
-        operation = _matched_operation(scope)
-        return operation is not None and allowance_for(operation) is None

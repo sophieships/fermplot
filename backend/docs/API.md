@@ -342,10 +342,13 @@ credential row and never the secret, so replaying the key answers `secret: null`
 recovered by listing and revoking the unused credential and minting another.
 
 Presenting a credential: `Authorization: Bearer fp_…` (or `X-API-Key`) plus
-`X-Workspace-ID`, which stays the sole workspace selector. Two differing credential
-headers are `400 ambiguous_credentials`. Unknown, malformed, expired, revoked and inactive
-credentials share `401 {"code": "invalid_token"}` with `WWW-Authenticate: Bearer`; there is
-no fallback to a cookie, a legacy key or the anonymous principal. With
+`X-Workspace-ID`, which stays the sole workspace selector. One refusal,
+`401 {"code": "invalid_token"}` with `WWW-Authenticate: Bearer`, covers every unusable
+credential: unknown, malformed, expired, revoked, inactive, two credential headers that
+differ, and a credential presented on `/docs`, `/openapi.json`, `/redoc` or any path the
+API inventory does not classify. There is no fallback to a cookie, a legacy key or the
+anonymous principal. Authentication happens at the edge before the body is decoded, so an
+unusable credential never receives a validation error quoting its own request. With
 `WORKSPACE_ENFORCEMENT_ENABLED` off a presented credential is
 `503 delegated_access_unavailable`.
 

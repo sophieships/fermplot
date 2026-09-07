@@ -104,6 +104,17 @@ def authority_busy_error() -> HTTPException:
     )
 
 
+def database_now(db: Session) -> datetime:
+    """Return this transaction's database wall time.
+
+    Whether a credential has run out is the database's decision, not an application
+    host's: two hosts disagree with each other and either can lag the row it is judging.
+    ``now()`` is the transaction's start instant, so every check inside one transaction
+    reads the same moment.
+    """
+    return db.execute(text("SELECT now()")).scalar_one()
+
+
 def load_live_credential(db: Session, secret: str) -> DelegatedCredential:
     """Read the credential under a share lock, so a concurrent revocation waits for this read.
 
@@ -123,7 +134,7 @@ def load_live_credential(db: Session, secret: str) -> DelegatedCredential:
         raise InvalidDelegatedCredential("unknown secret")
     if credential.revoked_at is not None:
         raise InvalidDelegatedCredential("revoked credential")
-    if credential.expires_at <= datetime.now(UTC):
+    if credential.expires_at <= database_now(db):
         raise InvalidDelegatedCredential("expired credential")
     return credential
 

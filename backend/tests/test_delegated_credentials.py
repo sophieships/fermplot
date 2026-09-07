@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 from pathlib import Path
@@ -27,13 +28,15 @@ from app.core.delegated_policy import (
     ALLOWED_OPERATIONS,
     CLASSIFIED_OPERATIONS,
     DENIED_OPERATIONS,
-    _presented_secret,
     allowance_for,
     enforce_delegated_policy,
     granted_operations,
+    presented_delegated_secret,
+    selects_delegated_authentication,
 )
 from app.core.rate_limit import _request_budget_key, budget_identity
 from app.main import app
+from app.middleware.delegated_policy import DelegatedPolicyMiddleware
 from app.models.domain import DelegatedScope, Experiment, Measurement, Run
 from app.schemas.auth import DelegatedGrant, Principal
 from app.schemas.delegated_credentials import (
@@ -181,7 +184,9 @@ def test_a_fingerprint_is_derived_from_the_digest_and_reveals_neither():
     ],
 )
 def test_credential_selection_reads_both_headers(headers, expected):
-    assert _presented_secret(_request(headers)) == expected
+    assert selects_delegated_authentication(headers) is (expected is not None)
+    if expected is not None:
+        assert presented_delegated_secret(headers) == expected
 
 
 @pytest.mark.parametrize(
@@ -192,12 +197,13 @@ def test_credential_selection_reads_both_headers(headers, expected):
         {"Authorization": "Bearer eyJhbGci.payload.sig", "X-API-Key": "fp_" + "b" * 43},
     ],
 )
-def test_differing_credential_headers_are_ambiguous(headers):
+def test_differing_credential_headers_share_the_one_refusal(headers):
     with pytest.raises(HTTPException) as error:
-        _presented_secret(_request(headers))
+        presented_delegated_secret(headers)
 
-    assert error.value.status_code == 400
-    assert error.value.detail == {"code": "ambiguous_credentials"}
+    assert error.value.status_code == 401
+    assert error.value.detail == {"code": "invalid_token"}
+    assert error.value.headers["Cache-Control"] == "private, no-store"
 
 
 def test_granted_operations_intersect_scopes_and_resource_mode():
@@ -379,3 +385,47 @@ def test_the_scope_vocabulary_is_exactly_what_an_operation_grants():
 
     assert {member.value for member in DelegatedScope} == opened
     assert set(get_args(DelegatedScopeName)) == opened
+
+
+def test_a_websocket_presenting_a_delegated_bearer_is_closed_before_the_application():
+    """No websocket route exists; the edge refuses the scope rather than trusting that."""
+    reached: list[dict] = []
+    sent: list[dict] = []
+
+    async def unreachable(scope, receive, send):
+        reached.append(scope)
+
+    async def send(message):
+        sent.append(message)
+
+    async def receive():
+        return {"type": "websocket.connect"}
+
+    scope = {
+        "type": "websocket",
+        "app": app,
+        "path": "/ws",
+        "headers": [(b"authorization", b"Bearer fp_" + b"a" * 43)],
+    }
+    asyncio.run(DelegatedPolicyMiddleware(unreachable)(scope, receive, send))
+
+    assert sent == [{"type": "websocket.close", "code": 1008}]
+    assert reached == []
+
+
+def test_a_websocket_presenting_no_delegated_bearer_reaches_the_application():
+    reached: list[dict] = []
+
+    async def reachable(scope, receive, send):
+        reached.append(scope)
+
+    async def send(message):
+        raise AssertionError("the middleware answered a scope it should have passed on")
+
+    async def receive():
+        return {"type": "websocket.connect"}
+
+    scope = {"type": "websocket", "app": app, "path": "/ws", "headers": []}
+    asyncio.run(DelegatedPolicyMiddleware(reachable)(scope, receive, send))
+
+    assert reached == [scope]

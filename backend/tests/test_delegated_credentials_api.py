@@ -12,7 +12,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException, Request
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
@@ -29,7 +28,11 @@ from app.core.delegated_credentials import (
     load_live_credential,
     secret_digest,
 )
-from app.core.delegated_policy import ALLOWED_OPERATIONS, enforce_delegated_policy
+from app.core.delegated_policy import (
+    ALLOWED_OPERATIONS,
+    resolve_delegated_request,
+    selects_delegated_authentication,
+)
 from app.core.rate_limit import _request_budget_key, budget_identity, limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import (
@@ -65,6 +68,8 @@ SECOND_RUN = UUID("00000000-0000-0000-0000-0000000005a2")
 STUDY = UUID("00000000-0000-0000-0000-0000000005e1")
 METRIC = UUID("00000000-0000-0000-0000-0000000005c1")
 METRIC_CODE = "delegated_probe_metric"
+BODY_MARKER = "probe-body-marker"
+MALFORMED_BODY = f'{{"name": "{BODY_MARKER}"'
 
 
 @pytest.fixture
@@ -276,12 +281,12 @@ def test_a_denied_route_refuses_a_malformed_body_without_reading_it(delegated):
     refused = client.post(
         "/api/experiments",
         headers={**_bearer(secret), "Content-Type": "application/json"},
-        content='{"name": "probe-body-marker"',
+        content=MALFORMED_BODY,
     )
 
     assert refused.status_code == 403, refused.text
     assert refused.json()["detail"] == {"code": "delegated_route_denied"}
-    assert "probe-body-marker" not in refused.text
+    assert BODY_MARKER not in refused.text
 
 
 def test_a_missing_scope_is_refused_apart_from_a_denied_route(delegated):
@@ -467,18 +472,80 @@ def test_an_explicit_credential_never_falls_back_to_the_ambient_session(delegate
     assert denied.json()["detail"] == {"code": "delegated_route_denied"}
 
 
-def test_conflicting_credential_headers_are_refused_before_authentication(delegated):
+def test_conflicting_credential_headers_share_the_one_refusal(delegated):
     client, _ = delegated
     secret, _ = _mint(client)
 
     ambiguous = client.get(
         "/api/runs", headers={**_bearer(secret), "X-API-Key": f"fp_{'y' * 43}"}
     )
+    on_documentation = client.get(
+        "/docs", headers={**_bearer(secret), "X-API-Key": "legacy-service-key"}
+    )
     identical = client.get("/api/runs", headers={**_bearer(secret), "X-API-Key": secret})
 
-    assert ambiguous.status_code == 400
-    assert ambiguous.json()["detail"] == {"code": "ambiguous_credentials"}
+    for refused in (ambiguous, on_documentation):
+        assert refused.status_code == 401, refused.text
+        assert refused.json()["detail"] == {"code": "invalid_token"}
+        assert refused.headers["Cache-Control"] == "private, no-store"
     assert identical.status_code == 200
+
+
+UNUSABLE_BEARER_PROBES = [
+    ("get", "/api/runs", None),
+    ("post", "/api/scientific-queries", MALFORMED_BODY),
+    ("get", "/api/audit-logs", None),
+    ("post", "/api/experiments", MALFORMED_BODY),
+    ("get", "/docs", None),
+    ("get", "/openapi.json", None),
+    ("get", "/redoc", None),
+    ("get", "/api/not-a-route", None),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "content"), UNUSABLE_BEARER_PROBES)
+def test_an_unusable_bearer_never_reaches_body_validation(delegated, method, path, content):
+    """Allowed, denied and unclassified paths answer one refusal, none of them decoding."""
+    client, _ = delegated
+
+    refused = getattr(client, method)(
+        path,
+        headers={
+            **_bearer(f"fp_{'z' * 43}"),
+            **({"Content-Type": "application/json"} if content else {}),
+        },
+        **({"content": content} if content else {}),
+    )
+
+    assert refused.status_code == 401, refused.text
+    assert refused.json()["detail"] == {"code": "invalid_token"}
+    assert refused.headers["WWW-Authenticate"] == "Bearer"
+    assert refused.headers["Cache-Control"] == "private, no-store"
+    assert BODY_MARKER not in refused.text
+
+
+@pytest.mark.parametrize("path", ["/docs", "/openapi.json", "/redoc", "/docs/oauth2-redirect"])
+def test_a_documentation_route_serves_only_a_request_presenting_no_credential(delegated, path):
+    client, _ = delegated
+    secret, _ = _mint(client)
+
+    assert client.get(path).status_code == 200
+    refused = client.get(path, headers=_bearer(secret))
+
+    assert refused.status_code == 401
+    assert refused.json()["detail"] == {"code": "invalid_token"}
+    assert refused.headers["Cache-Control"] == "private, no-store"
+
+
+def test_a_live_credential_on_a_denied_route_is_told_the_route_is_denied(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client)
+
+    denied = client.get("/api/audit-logs", headers=_bearer(secret))
+
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == {"code": "delegated_route_denied"}
+    assert denied.headers["Cache-Control"] == "private, no-store"
 
 
 def test_a_malformed_or_expired_credential_shares_one_refusal(delegated):
@@ -1075,11 +1142,6 @@ def test_a_human_and_the_credentials_it_issued_share_one_budget(delegated):
     client, engine = delegated
     first, _ = _mint(client)
     second, _ = _mint(client)
-    route = next(
-        route
-        for route in app.routes
-        if isinstance(route, APIRoute) and route.path_format == "/api/runs"
-    )
 
     def charged(headers: dict[str, str]) -> str:
         request = Request(
@@ -1091,15 +1153,13 @@ def test_a_human_and_the_credentials_it_issued_share_one_budget(delegated):
                     (key.lower().encode(), value.encode()) for key, value in headers.items()
                 ],
                 "query_string": b"",
-                "route": route,
+                "app": app,
                 "client": ("127.0.0.1", 5000),
                 "state": {},
             }
         )
-        if "Authorization" in headers:
-            guard = enforce_delegated_policy(request)
-            next(guard)
-            guard.close()
+        if selects_delegated_authentication(request.headers):
+            resolve_delegated_request(request)
         else:
             require_auth(
                 request=request, x_api_key=None, authorization=None, db=Session(engine)
