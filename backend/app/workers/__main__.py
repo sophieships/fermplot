@@ -73,6 +73,17 @@ def main() -> int:
         name="screening-import-worker",
     )
     screening_thread.start()
+    screening_exit_reported = False
+
+    def should_stop() -> bool:
+        nonlocal screening_exit_reported
+        if (
+            not stopping.is_set() and not screening_thread.is_alive() and not screening_exit_reported
+        ):
+            logger.error("Screening import worker stopped unexpectedly")
+            screening_exit_reported = True
+        return stopping.is_set()
+
     try:
         worker = IngestionWorker(
             db,
@@ -81,7 +92,7 @@ def main() -> int:
         )
         logger.info("Ingestion worker started")
         worker.run_until_stopped(
-            stopping.is_set,
+            should_stop,
             poll_seconds=poll_seconds,
             actor="ingestion-worker",
         )

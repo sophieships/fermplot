@@ -265,12 +265,12 @@ class ScreeningImportWorker:
     def run_until_stopped(self, stopping: threading.Event, *, poll_seconds: float = 5.0) -> None:
         """Reap and publish admitted imports while screening is enabled, until shutdown."""
         while not stopping.is_set():
-            if configured_capabilities()["screening"]:
-                try:
+            try:
+                if configured_capabilities()["screening"]:
                     self.reap_expired_leases()
                     if self.run_once() is not None:
                         continue
-                except Exception:
-                    logger.exception("Screening import worker attempt failed")
-                    self._db.rollback()
+            except Exception:
+                logger.exception("Screening import worker attempt failed")
+                self._db.rollback()
             stopping.wait(poll_seconds)
