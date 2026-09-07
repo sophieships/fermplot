@@ -781,7 +781,6 @@ class DelegatedScope(StrEnum):
     ARTIFACTS_READ = "artifacts:read"
     ARTIFACTS_DRAFT = "artifacts:draft"
     TEMPLATES_READ = "templates:read"
-    REPORTS_READ = "reports:read"
 
 
 DELEGATED_ROLE_CEILINGS: frozenset[str] = frozenset({"viewer", "technician", "scientist"})

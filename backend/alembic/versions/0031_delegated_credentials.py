@@ -69,7 +69,6 @@ SCOPES = (
     "artifacts:read",
     "artifacts:draft",
     "templates:read",
-    "reports:read",
 )
 
 

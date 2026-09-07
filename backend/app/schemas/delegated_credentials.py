@@ -23,7 +23,6 @@ DelegatedScopeName = Literal[
     "artifacts:read",
     "artifacts:draft",
     "templates:read",
-    "reports:read",
 ]
 DelegatedResourceModeName = Literal["workspace", "runs"]
 DelegatedRoleCeilingName = Literal["viewer", "technician", "scientist"]
@@ -36,7 +35,7 @@ class DelegatedCredentialCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)
-    scopes: list[DelegatedScopeName] = Field(min_length=1, max_length=6)
+    scopes: list[DelegatedScopeName] = Field(min_length=1, max_length=5)
     role_ceiling: DelegatedRoleCeilingName
     resource_mode: DelegatedResourceModeName
     run_ids: list[UUID] = Field(default_factory=list, max_length=DELEGATED_FIXED_RUN_MAX)

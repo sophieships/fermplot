@@ -6,6 +6,7 @@ import hashlib
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
@@ -33,11 +34,12 @@ from app.core.delegated_policy import (
 )
 from app.core.rate_limit import _request_budget_key, budget_identity
 from app.main import app
-from app.models.domain import Experiment, Measurement, Run
+from app.models.domain import DelegatedScope, Experiment, Measurement, Run
 from app.schemas.auth import DelegatedGrant, Principal
 from app.schemas.delegated_credentials import (
     DelegatedCredentialCreate,
     DelegatedCredentialSummary,
+    DelegatedScopeName,
 )
 
 from fastapi.routing import APIRoute
@@ -370,3 +372,10 @@ def test_the_settings_dto_has_no_field_that_could_carry_a_secret():
         "revoked_at",
         "last_used_at",
     }
+
+
+def test_the_scope_vocabulary_is_exactly_what_an_operation_grants():
+    opened = {scope for allowance in ALLOWED_OPERATIONS.values() for scope in allowance.scopes}
+
+    assert {member.value for member in DelegatedScope} == opened
+    assert set(get_args(DelegatedScopeName)) == opened
