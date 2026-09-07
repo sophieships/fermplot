@@ -7,10 +7,10 @@ import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
 import { ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
-import { ids } from './artifact-test-fixtures';
+import { ids, kindsRead } from './artifact-test-fixtures';
 
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: { preview: vi.fn(), create: vi.fn() },
+  artifactsAPI: { preview: vi.fn(), create: vi.fn(), kinds: vi.fn() },
 }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -27,6 +27,7 @@ vi.mock('../components/artifact-chart-canvas', () => ({
 
 const preview = vi.mocked(artifactsAPI.preview);
 const create = vi.mocked(artifactsAPI.create);
+const kinds = vi.mocked(artifactsAPI.kinds);
 
 function previewRead(payload: unknown) {
   return {
@@ -45,6 +46,7 @@ function previewRead(payload: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  kinds.mockResolvedValue(kindsRead());
 });
 
 function editor(kind: Parameters<typeof emptyDraft>[0] = 'timeseries:v1') {
@@ -147,6 +149,40 @@ describe('artifact authoring', () => {
     expect(
       await screen.findByText(/scientific read service is busy and answered nothing/)
     ).toBeInTheDocument();
+  });
+
+  it('offers background preparation only for a kind the catalogue supports', async () => {
+    editor();
+    const select = await screen.findByLabelText('Preparation');
+    await waitFor(() =>
+      expect(
+        within(select).getByRole('option', { name: 'Prepare in the background' })
+      ).toBeInTheDocument()
+    );
+  });
+
+  it('says a narrative is prepared inline instead of offering a request it would refuse', async () => {
+    editor('markdown:v1');
+    const select = await screen.findByLabelText('Preparation');
+    expect(
+      await screen.findByText(/Narrative evidence is prepared inline/)
+    ).toBeInTheDocument();
+    expect(
+      within(select).queryByRole('option', { name: 'Prepare in the background' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('reports an unsupported preview payload rather than drawing part of it', async () => {
+    preview.mockResolvedValue(previewRead(artifactFixture('timeseries-unequal-lengths')));
+    const user = userEvent.setup();
+    editor();
+    await user.type(screen.getByLabelText('Title'), 'Titer');
+    await user.type(screen.getByLabelText('Run IDs'), ids.run);
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(
+      await screen.findByText(/does not match any schema this build renders/)
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
   });
 
   it('saves with an idempotency key and hands back the committed artifact', async () => {

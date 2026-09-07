@@ -3,6 +3,7 @@ import { ArtifactDependencyReadSchema } from '@/lib/validation/artifacts.schema'
 import type {
   ArtifactDetail,
   ArtifactFreshness,
+  ArtifactKindsRead,
   ArtifactMaterializationRead,
   ArtifactRead,
   ArtifactRequestRead,
@@ -166,6 +167,31 @@ export function requestRead(overrides: Partial<ArtifactRequestRead> = {}): Artif
     created_at: '2026-09-02T00:00:00Z',
     finished_at: null,
     ...overrides,
+  };
+}
+
+/** The kind catalogue as `GET /api/artifact-kinds` publishes it: narrative is inline only. */
+export function kindsRead(): ArtifactKindsRead {
+  return {
+    schema_version: 1,
+    kinds: (
+      [
+        ['timeseries:v1', 'Time series', true],
+        ['response_table:v1', 'Response table', true],
+        ['kpi:v1', 'Key performance indicator', true],
+        ['markdown:v1', 'Narrative', false],
+      ] as const
+    ).map(([kind, title, asynchronous]) => ({
+      kind,
+      title,
+      spec_schema_version: 1 as const,
+      payload_schema_version: 1 as const,
+      renderer_profile: 'interactive-v1',
+      renderer_build: 'artifact-payload-1',
+      supports_async_preparation: asynchronous,
+      spec_schema: {},
+      payload_schema: {},
+    })),
   };
 }
 

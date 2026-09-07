@@ -11,14 +11,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { Input } from '@/components/ui/input';
 import type {
   ArtifactKindName,
   ArtifactSpec,
   PreparationMode,
 } from '@/lib/validation/artifacts.schema';
-import { ArtifactFormBody } from './artifact-authoring';
+import { ArtifactFormBody, PreparationSelect } from './artifact-authoring';
 import { buildArtifactSpec, emptyDraft, specToDraft } from '../lib/artifact-drafts';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
 import { useReviewedRevision } from '../hooks/use-reviewed-revision';
@@ -88,17 +87,7 @@ export function ArtifactVersionDialog({
             />
           </label>
           <ArtifactFormBody draft={draft} onChange={setDraft} />
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium">Preparation</span>
-            <select
-              className={designSelectClass}
-              value={preparation}
-              onChange={(event) => setPreparation(event.target.value as PreparationMode)}
-            >
-              <option value="inline">Prepare now</option>
-              <option value="async">Prepare in the background</option>
-            </select>
-          </label>
+          <PreparationSelect kind={kind} value={preparation} onChange={setPreparation} />
           {errors.length > 0 ? (
             <Alert variant="error">
               <AlertDescription>

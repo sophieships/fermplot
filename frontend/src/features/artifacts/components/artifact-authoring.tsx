@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,6 +39,7 @@ import {
 import { KIND_DESCRIPTIONS, KIND_LABELS } from '../lib/artifact-display';
 import { refusalMessage } from '../lib/artifact-refusals';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
+import { useArtifactKinds } from '../hooks/use-artifacts';
 import { KpiFields, MarkdownFields, ResponseTableFields, TimeseriesFields } from './artifact-form-fields';
 
 const PREVIEW_RENDER: EvidenceRenderOptions = {
@@ -48,6 +49,51 @@ const PREVIEW_RENDER: EvidenceRenderOptions = {
   timeZone: DEFAULT_RENDER_TIME_ZONE,
   profile: RENDERER_PROFILE,
 };
+
+/**
+ * Preparation mode for one kind. Only a kind whose catalogue entry says so may be prepared
+ * in a durable request, so the background option appears only where the server accepts it
+ * rather than being offered and refused.
+ */
+export function PreparationSelect({
+  kind,
+  value,
+  onChange,
+}: {
+  kind: ArtifactKindName;
+  value: PreparationMode;
+  onChange: (mode: PreparationMode) => void;
+}) {
+  const catalogue = useArtifactKinds();
+  const entry = catalogue.data?.kinds.find((candidate) => candidate.kind === kind);
+  const asynchronous = entry?.supports_async_preparation ?? false;
+
+  useEffect(() => {
+    if (!asynchronous && value === 'async') onChange('inline');
+  }, [asynchronous, onChange, value]);
+
+  return (
+    <div>
+      <label className="block text-sm">
+        <span className="mb-1 block font-medium">Preparation</span>
+        <select
+          className={designSelectClass}
+          value={asynchronous ? value : 'inline'}
+          onChange={(event) => onChange(event.target.value as PreparationMode)}
+        >
+          <option value="inline">Prepare now</option>
+          {asynchronous ? <option value="async">Prepare in the background</option> : null}
+        </select>
+      </label>
+      {entry && !asynchronous ? (
+        <p className="text-muted-foreground mt-1 text-xs">
+          {KIND_LABELS[kind]} evidence is prepared inline; this kind has no background
+          preparation.
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 export function ArtifactFormBody({
   draft,
@@ -171,17 +217,7 @@ export function ArtifactEditor({
 
       <ArtifactFormBody draft={draft} onChange={setDraft} />
 
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium">Preparation</span>
-        <select
-          className={designSelectClass}
-          value={preparation}
-          onChange={(event) => setPreparation(event.target.value as PreparationMode)}
-        >
-          <option value="inline">Prepare now</option>
-          <option value="async">Prepare in the background</option>
-        </select>
-      </label>
+      <PreparationSelect kind={draft.kind} value={preparation} onChange={setPreparation} />
 
       {refusals.length > 0 ? (
         <Alert variant="warning">
