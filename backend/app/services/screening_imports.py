@@ -332,6 +332,21 @@ def _eligible_run_ids(db: Session, workspace_id: UUID, experiment_id: UUID) -> s
     return set(homes) | set(references)
 
 
+def lock_assay_target_runs(
+    db: Session, workspace_id: UUID, experiment_id: UUID, manifest: ScreeningManifest
+) -> None:
+    """Lock all candidate sample runs in UUID order before resolving replicate identities."""
+    eligible = _eligible_run_ids(db, workspace_id, experiment_id)
+    codes = {row.sample_reference for row in manifest.rows}
+    db.execute(
+        select(Run.id).where(
+            Run.workspace_id == workspace_id,
+            Run.id.in_(eligible),
+            Run.id.in_(select(Sample.run_id).where(Sample.sample_code.in_(codes))),
+        ).order_by(Run.id).with_for_update()
+    ).all()
+
+
 def _assay_targets(
     db: Session,
     workspace_id: UUID,

@@ -60,6 +60,7 @@ from app.services.screening_csv import (
 from app.services.screening_imports import (
     RetainedSourceError,
     culture_placement,
+    lock_assay_target_runs,
     read_retained_source,
     resolve_targets,
 )
@@ -229,6 +230,8 @@ def revalidate(db: Session, batch: ScreeningImportBatch) -> PublicationInputs:
         raise ScreeningPublicationError(
             "experiment_revision_changed", "The study changed after the import was admitted"
         )
+    if batch.mode == ScreeningImportMode.SAMPLE_ASSAY:
+        lock_assay_target_runs(db, batch.workspace_id, experiment.id, manifest)
     targets, problems, _ = resolve_targets(db, batch.workspace_id, experiment, manifest)
     if problems:
         raise ScreeningPublicationError(
@@ -517,11 +520,6 @@ def _publish_sample_assay(
         item = inputs.items[row.row_number]
         source = sources.get(item.target_run_id)
         if source is None:
-            db.execute(
-                select(Run.id)
-                .where(Run.id == item.target_run_id, Run.workspace_id == batch.workspace_id)
-                .with_for_update()
-            ).one()
             source = _data_source(
                 db, batch, run_id=item.target_run_id, mapping=inputs.mapping, relative_frame=False
             )

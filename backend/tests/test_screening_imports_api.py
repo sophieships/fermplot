@@ -1386,3 +1386,76 @@ def test_screening_worker_renews_a_live_claim_during_publication(screening, monk
     monkeypatch.setattr(ScreeningImportWorker, "renew_lease", renew)
     monkeypatch.setattr(screening_publish, "_publish_culture", wait_for_renewal)
     assert _publish(engine).state == "published"
+
+
+def test_screening_concurrent_studies_recheck_replicates_under_the_run_lock(screening, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from sqlalchemy import event
+
+    client, engine, catalogue = screening
+    first_study, run_id = _sample_assay_study(engine, wells=["A01"])
+    second_study = _study(engine)
+    response = client.post(
+        f"/api/experiments/{second_study}/reference-runs",
+        json={"run_id": str(run_id), "label": "Reference", "position": 1},
+        headers={"Idempotency-Key": "reference-run", "If-Match": client.get(f"/api/experiments/{second_study}").headers["ETag"]},
+    )
+    assert response.status_code == 200, response.text
+    mapping = _mapping(catalogue, mode="sample_assay:v1")
+    for study, well in ((first_study, "A01"), (second_study, "A02")):
+        body = _preview(client, study, _assay_csv([("S-1", well, "r1", 1)]), mapping).json()
+        assert _commit(client, body, key=f"commit-{well}").status_code == 202
+    first_resolving, second_locking = threading.Event(), threading.Event()
+    original = screening_publish.resolve_targets
+    first_thread = []
+
+    def resolve(db, workspace_id, experiment, manifest):
+        if experiment.id == first_study:
+            first_thread.append(threading.get_ident())
+            first_resolving.set()
+            assert second_locking.wait(5)
+        return original(db, workspace_id, experiment, manifest)
+
+    def observe_lock(connection, cursor, statement, parameters, context, executemany):
+        if first_resolving.is_set() and threading.get_ident() != first_thread[0]:
+            if "FROM runs" in statement and "FOR UPDATE" in statement:
+                second_locking.set()
+
+    monkeypatch.setattr(screening_publish, "resolve_targets", resolve)
+    event.listen(engine, "before_cursor_execute", observe_lock)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(_publish, engine)
+            assert first_resolving.wait(5)
+            second = pool.submit(_publish, engine)
+            assert first.result(timeout=10).state == "published"
+            assert second.result(timeout=10).failure_code == "targets_changed"
+    finally:
+        event.remove(engine, "before_cursor_execute", observe_lock)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM assay_results")).scalar_one() == 1
+
+
+def test_screening_sample_assay_spans_two_target_runs(screening):
+    client, engine, catalogue = screening
+    experiment_id, first_run = _sample_assay_study(engine, wells=["A01"])
+    with Session(engine) as db:
+        second_run = Run(id=uuid4(), workspace_id=WORKSPACE, experiment_id=experiment_id,
+                         name="Second", status="completed")
+        db.add(second_run)
+        db.flush()
+        db.add(Sample(id=uuid4(), run_id=second_run.id, sample_code="S-2", time_source="manual"))
+        db.commit()
+        run_ids = {first_run, second_run.id}
+    body = _preview(client, experiment_id,
+                    _assay_csv([("S-2", "A01", "r1", 2), ("S-1", "A02", "r1", 1)]),
+                    _mapping(catalogue, mode="sample_assay:v1")).json()
+    assert _commit(client, body).status_code == 202
+    assert _publish(engine).state == "published"
+    with Session(engine) as db:
+        sources = db.execute(select(DataSource)).scalars().all()
+        assert {source.run_id for source in sources} == run_ids
+        assert len({source.uploaded_file_id for source in sources}) == 1
+        assert db.execute(select(Run.data_revision).where(Run.id.in_(run_ids))).scalars().all() == [1, 1]
+        assert db.execute(select(AssayResult.value_numeric)).scalars().all() == [2, 1]
