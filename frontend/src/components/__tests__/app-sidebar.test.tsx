@@ -6,6 +6,7 @@ import { AppSidebar } from '../app-sidebar';
 
 const shortcutMocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 const authMocks = vi.hoisted(() => ({ platformRoles: [] as string[] }));
+const capabilityMocks = vi.hoisted(() => ({ artifacts: false }));
 const routeMock = vi.hoisted(() => ({ pathname: '/' }));
 const accessRequestMocks = vi.hoisted(() => ({
   pendingCount: null as number | null,
@@ -33,6 +34,11 @@ vi.mock('@/features/access-requests/hooks/use-access-requests', () => ({
 
 vi.mock('@/components/nav-user', () => ({ NavUser: () => null }));
 vi.mock('@/components/modals/settings-modal', () => ({ SettingsModal: () => null }));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    enabled: (capability: string) => capability === 'artifacts' && capabilityMocks.artifacts,
+  }),
+}));
 
 function renderSidebar() {
   return render(
@@ -47,7 +53,21 @@ describe('AppSidebar information architecture', () => {
     vi.clearAllMocks();
     authMocks.platformRoles = [];
     accessRequestMocks.pendingCount = null;
+    capabilityMocks.artifacts = false;
     routeMock.pathname = '/';
+  });
+
+  it('lists the saved-evidence surfaces only while the artifacts capability is on', () => {
+    const { unmount } = renderSidebar();
+    for (const name of ['Artifacts', 'Boards']) {
+      expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
+    }
+    unmount();
+
+    capabilityMocks.artifacts = true;
+    renderSidebar();
+    expect(screen.getByRole('link', { name: 'Artifacts' })).toHaveAttribute('href', '/artifacts');
+    expect(screen.getByRole('link', { name: 'Boards' })).toHaveAttribute('href', '/boards');
   });
 
   it('groups the analysis and data surfaces under their headings', () => {

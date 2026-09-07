@@ -38,6 +38,7 @@ import {
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { usePendingAccessRequestCount } from '@/features/access-requests/hooks/use-access-requests';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { featureFlags } from '@/lib/feature-flags';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
 import { activeNavUrl } from '@/lib/nav-active';
@@ -84,6 +85,8 @@ const analyzeItems: NavItem[] = [
   { title: 'Runs', url: '/runs', icon: IconRoute2 },
   { title: 'Compare', url: '/analytics/compare', icon: IconGitCompare },
   { title: 'Analytics', url: '/analytics', icon: IconChartBar },
+];
+const artifactItems: NavItem[] = [
   { title: 'Artifacts', url: '/artifacts', icon: IconChartHistogram },
   { title: 'Boards', url: '/boards', icon: IconLayoutBoard },
 ];
@@ -100,8 +103,15 @@ const navSecondary: NavSecondaryItem[] = [
   { title: 'Search', icon: IconSearch, modalId: 'search' },
 ];
 
-/** The nav groups in reading order; operator surfaces only for platform admins. */
-function navGroups(isPlatformAdmin: boolean, pendingCount: number | null): NavGroupSpec[] {
+/**
+ * The nav groups in reading order; operator surfaces only for platform admins, and the
+ * saved-evidence surfaces only while the workspace runs the artifacts capability.
+ */
+function navGroups(
+  isPlatformAdmin: boolean,
+  artifactsEnabled: boolean,
+  pendingCount: number | null
+): NavGroupSpec[] {
   const groups: NavGroupSpec[] = [
     {
       key: 'primary',
@@ -110,7 +120,11 @@ function navGroups(isPlatformAdmin: boolean, pendingCount: number | null): NavGr
         ...(featureFlags.showPlannedSurfaces ? plannedPrimary : []),
       ],
     },
-    { key: 'analyze', label: 'Analyze', items: analyzeItems },
+    {
+      key: 'analyze',
+      label: 'Analyze',
+      items: [...analyzeItems, ...(artifactsEnabled ? artifactItems : [])],
+    },
     {
       key: 'data',
       label: 'Data',
@@ -142,7 +156,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
   const pathname = usePathname();
   const isPlatformAdmin = principal?.platform_roles.includes('admin') ?? false;
   const pendingCount = usePendingAccessRequestCount({ enabled: isPlatformAdmin });
-  const groups = navGroups(isPlatformAdmin, pendingCount);
+  const capabilities = useSessionCapabilities();
+  const groups = navGroups(isPlatformAdmin, capabilities.enabled('artifacts'), pendingCount);
   const activeUrl = activeNavUrl(
     pathname,
     groups.flatMap((group) => group.items.map((item) => item.url))

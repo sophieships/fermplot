@@ -1,5 +1,10 @@
+import { CapabilityGate } from '@/components/capability-gate';
 import ArtifactsView from '@/features/artifacts/artifacts-view';
 
 export default function ArtifactsPage() {
-  return <ArtifactsView />;
+  return (
+    <CapabilityGate capability="artifacts">
+      <ArtifactsView />
+    </CapabilityGate>
+  );
 }
