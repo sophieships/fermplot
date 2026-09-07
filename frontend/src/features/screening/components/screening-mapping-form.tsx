@@ -197,6 +197,13 @@ export function ScreeningMappingForm({
               onChange={(event) => setSearch(event.target.value)}
             />
           </div>
+          {metrics.data && (
+            <p className="text-muted-foreground text-sm" role="status">
+              Showing {metrics.data.metrics.length} of {metrics.data.total} matching metrics.
+              {metrics.data.total > metrics.data.metrics.length &&
+                ' Narrow your search to find metrics beyond these results.'}
+            </p>
+          )}
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full min-w-[36rem] text-sm">
               <caption className="text-muted-foreground px-3 py-2 text-left text-xs">

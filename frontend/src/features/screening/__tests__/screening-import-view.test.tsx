@@ -408,3 +408,28 @@ it('submits file B with B lineage when equal-sized file A finishes reading last'
     'data-well-text', 'sample S-B, technical replicate r1'
   );
 });
+
+
+it('discloses 50 of 51 metrics and finds the omitted metric by narrower search', async () => {
+  const { metricsAPI } = await import('@/lib/api/endpoints/metrics');
+  const metric = (await metricsAPI.list()).metrics[0];
+  const omitted = { ...metric, id: ids.unitOfMeasure, code: 'titre', display_name: 'Titre' };
+  vi.mocked(metricsAPI.list).mockImplementation(async (params) => params?.search
+    ? { metrics: [omitted], total: 1 }
+    : { metrics: Array.from({ length: 50 }, (_, index) => ({ ...metric, id: `${index}` })), total: 51 }
+  );
+  view();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('radio', { name: /Culture endpoint/i }));
+  await user.upload(screen.getByLabelText('Plate file (CSV)'), new File([CULTURE_CSV], 'plate.csv'));
+  expect(await screen.findByText(/Showing 50 of 51 matching metrics/)).toHaveTextContent(
+    'Narrow your search to find metrics beyond these results.'
+  );
+  await user.type(screen.getByLabelText('Search metrics'), 'Titre');
+  await user.selectOptions(await screen.findByLabelText('Metric for OD600'), omitted.id);
+  expect(screen.getByLabelText('Metric for OD600')).toHaveValue(omitted.id);
+  expect(screen.getByText(/Showing 1 of 1 matching metrics/)).toBeVisible();
+  expect(metricsAPI.list).toHaveBeenCalledWith(
+    expect.objectContaining({ search: 'Titre', offset: 0, limit: 50 }), expect.anything()
+  );
+});
