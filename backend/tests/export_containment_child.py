@@ -9,6 +9,7 @@ import os
 import socket
 import subprocess
 import sys
+from pathlib import Path
 import time
 from urllib.parse import urlsplit
 
@@ -42,8 +43,10 @@ def main() -> int:
         _rendered(out, b"%PDF-1.7\n" + os.environ.get("EXPORT_CHILD_PAYLOAD", "scripted").encode())
         return 0
     if mode == "hang":
-        # A grandchild that outlives its parent unless the session is ended as a whole.
-        subprocess.Popen(["sleep", "3600"])
+        descendant = subprocess.Popen(["sleep", "3600"])
+        marker = Path(args["work"], "descendant.pid.tmp")
+        marker.write_text(str(descendant.pid))
+        marker.rename(marker.with_suffix(""))
         time.sleep(3600)
     if mode == "slow":
         time.sleep(float(os.environ.get("EXPORT_CHILD_SLEEP_SECONDS", "6")))

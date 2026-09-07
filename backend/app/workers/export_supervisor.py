@@ -5,7 +5,8 @@ user namespace and empty network namespace with a private data-segment and file-
 ceiling, waits for GO until its identity is recorded, and is monitored through a pidfd
 against the attempt lease and the original wall deadline. When it ends for any reason,
 every process still in its session is terminated and proven gone before the attempt is
-finalized, and its private work directory is removed.
+finalized. An independent guardian watches the coordinator pidfd, ends the same tree
+on coordinator loss, and owns cleanup of its private work directory.
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ from app.workers.export_control import (
     load_manifest,
     record_child_identity,
 )
+from app.workers.export_guardian import GuardedDirectory, guard_attempt, session_members
 from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
 from app.workers.response_control import AttemptRefused
 
@@ -80,26 +82,10 @@ def confine_render_process(*, data_limit_bytes: int) -> None:
         resource.RLIMIT_FSIZE, (REPORT_EXPORT_FILE_MAX_BYTES, REPORT_EXPORT_FILE_MAX_BYTES)
     )
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    # PR_SET_PDEATHSIG: a coordinator that dies takes its render child with it; the
-    # container stopping with the coordinator is what ends the browser tree below it.
+    # PR_SET_PDEATHSIG covers the interval before the independent guardian has
+    # registered this child. Descendants cannot start until registration and GO.
     if ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, int(signal.SIGKILL)) != 0:
         raise OSError(ctypes.get_errno(), "Cannot bind render child to its parent")
-
-
-def session_members(session_id: int) -> list[tuple[int, int]]:
-    """Return ``(pid, start_ticks)`` of every process whose session is ``session_id``."""
-    members = []
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            stat = (entry / "stat").read_text()
-        except (FileNotFoundError, ProcessLookupError, PermissionError):
-            continue
-        fields = stat[stat.rindex(")") + 2 :].split()
-        if int(fields[3]) == session_id:
-            members.append((int(entry.name), int(fields[19])))
-    return members
 
 
 class ExportSupervisor:
@@ -134,14 +120,15 @@ class ExportSupervisor:
         self._data_limit_bytes = data_limit_bytes
         self._build_digests = dict(build_digests or {})
         self.stopping = threading.Event()
-        self._start_ticks = process_start_ticks(os.getpid())
+        self._pid = os.getpid()
+        self._start_ticks = process_start_ticks(self._pid)
         if self._start_ticks is None:
             raise RuntimeError("export supervisor process identity is unavailable")
 
     def _confine(self) -> None:
-        confine_render_process(
-            data_limit_bytes=self._data_limit_bytes
-        )
+        confine_render_process(data_limit_bytes=self._data_limit_bytes)
+        if os.getppid() != self._pid:
+            os.kill(os.getpid(), signal.SIGKILL)
 
     def run_once(self) -> bool:
         """Expire lost leases, then claim and run one export; return whether one was claimed."""
@@ -206,11 +193,8 @@ class ExportSupervisor:
         except AttemptRefused as refused:
             self._finalize(claim, refused.code, exit_confirmed=True)
             return
-        workdir = Path(tempfile.mkdtemp(dir=self._temp_root, prefix=f"export-{claim.attempt_id}-"))
-        try:
-            code = self._render_and_attach(claim, manifest, workdir)
-        finally:
-            shutil.rmtree(workdir, ignore_errors=True)
+        with guard_attempt(self._temp_root, prefix=f"export-{claim.attempt_id}-") as guarded:
+            code = self._render_and_attach(claim, manifest, guarded)
         logger.info("Attempt %s ended with %s", claim.attempt_id, code)
 
     def _child_environment(self, workdir: Path) -> dict[str, str]:
@@ -228,8 +212,9 @@ class ExportSupervisor:
         }
 
     def _render_and_attach(
-        self, claim: ExportClaim, manifest: PublicationManifest, workdir: Path
+        self, claim: ExportClaim, manifest: PublicationManifest, guarded: GuardedDirectory
     ) -> str:
+        workdir = guarded.path
         manifest_path = workdir / "manifest.json"
         manifest_path.write_bytes(manifest.model_dump_json().encode())
         manifest_path.chmod(0o600)
@@ -266,6 +251,7 @@ class ExportSupervisor:
             if handle is None:
                 refusal = "child_start_failed"
             else:
+                guarded.register(handle)
                 report, refusal = self._gate_and_monitor(process, handle, claim)
         finally:
             exited = self._terminate_tree(process, handle)

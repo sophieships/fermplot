@@ -95,3 +95,16 @@ publication row or publication ETag here. This is an unresolved API-contract ite
 exception to the packet: P18 must define the immutable publication's ETag and the export
 route must enforce missing/stale preconditions (428/412) and include it in receipt identity.
 No ETag shape is invented by this worker lane.
+
+
+## Coordinator-loss cleanup — 2026-09-07
+
+An independent guardian owns each attempt directory and watches a coordinator pidfd
+opened before guardian launch. It registers the render session before GO. Coordinator
+death triggers pidfd-verified termination of every remaining session member and removal
+of the private directory without waiting for container shutdown. The direct child's
+parent-death signal and parent identity check cover the interval before registration,
+when GO has not yet permitted descendants to start. Normal completion closes the
+guardian's control pipe only after rendering and attachment have ended, triggering the
+same directory cleanup. The guardian has no database credentials; lease recovery still
+records the lost attempt with unproven database exit status.

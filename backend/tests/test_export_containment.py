@@ -8,7 +8,6 @@ proofs, and a scripted child for the deadline, lease, memory, size and parent-de
 import hashlib
 import json
 import os
-import signal
 import subprocess
 import sys
 from datetime import timedelta
@@ -24,7 +23,8 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest
 from app.workers.export_control import expire_lost_attempts
-from app.workers.export_supervisor import ExportSupervisor, session_members
+from app.workers.export_guardian import session_members
+from app.workers.export_supervisor import ExportSupervisor
 from app.workers.export_runtime import build_digests
 from app.workers.process_identity import ChildHandle, HostIdentity, require_linux_pidfd
 from app.workers.response_control import control_engine
@@ -302,7 +302,7 @@ def test_an_oversized_output_is_refused_without_retry(exports, monkeypatch):  # 
     _no_work_left()
 
 
-def test_a_dead_coordinator_takes_its_render_child_with_it(exports, monkeypatch):  # noqa: F811
+def test_a_dead_coordinator_removes_the_whole_render_tree_and_directory(exports, monkeypatch):  # noqa: F811
     monkeypatch.setenv("EXPORT_CHILD_MODE", "hang")
     export_id = _request(exports)
     parent = subprocess.Popen(
@@ -323,21 +323,35 @@ def test_a_dead_coordinator_takes_its_render_child_with_it(exports, monkeypatch)
         _, attempts, _ = _rows(exports, export_id)
         handle = ChildHandle.open(child_pid, attempts[0].child_start_ticks)
         assert handle is not None
+        workdirs = list(TEMP_ROOT.glob(f"export-{attempts[0].id}-*"))
+        assert len(workdirs) == 1
+        marker = workdirs[0] / "descendant.pid"
+        deadline = monotonic() + 5
+        while not marker.exists() and monotonic() < deadline:
+            sleep(0.05)
+        descendant_pid = int(marker.read_text())
+        descendant = ChildHandle.open(descendant_pid)
+        assert descendant is not None
         parent.kill()
         parent.wait(10)
-        assert handle.wait_exit(5.0), "the render child outlived its coordinator"
-        handle.close()
+        try:
+            assert handle.wait_exit(5.0), "the render child outlived its coordinator"
+            assert descendant.wait_exit(5.0), "the descendant outlived its coordinator"
+        finally:
+            handle.close()
+            descendant.close()
+        deadline = monotonic() + 10
+        while (session_members(child_pid) or workdirs[0].exists()) and monotonic() < deadline:
+            sleep(0.05)
+        assert session_members(child_pid) == []
+        assert not workdirs[0].exists()
+        _no_work_left()
     finally:
         if parent.poll() is None:
             parent.kill()
     request, attempts, files = _rows(exports, export_id)
     assert files == []
     assert request.state == "running" and attempts[0].finished_at is None
-    for pid, ticks in session_members(child_pid):
-        member = ChildHandle.open(pid, ticks)
-        if member is not None:
-            member.send(signal.SIGKILL)
-            member.close()
     with Session(exports.engine) as db:
         db.execute(
             text(
