@@ -47,6 +47,7 @@ LANES: dict[str, Lane] = {
         Lane("ci-integration", deps=("backend-env",), cpu=4, expected=40),
         # The local PostgreSQL lanes run in sequence; containment owns its Docker runtime.
         Lane("ci-response-containment", deps=("ci-integration",), cpu=2, expected=240),
+        Lane("ci-export-containment", deps=("ci-response-containment",), cpu=2, expected=300),
         Lane("ci-docs", deps=("backend-env",), cpu=2, expected=20),
         Lane("ci-frontend-static", deps=("frontend-env",), cpu=2, expected=12),
         Lane("ci-frontend-test", deps=("frontend-env",), cpu=4, expected=28),
@@ -67,7 +68,9 @@ GATES: dict[str, tuple[str, ...]] = {
         name
         for name, lane in LANES.items()
         if not lane.env
-        and name not in {"ci-integration", "ci-security", "ci-response-containment"}
+        and name not in {
+            "ci-integration", "ci-security", "ci-response-containment", "ci-export-containment"
+        }
     ),
 }
 

@@ -1,0 +1,14 @@
+**
+!frontend/package.json
+!frontend/bun.lock
+!frontend/tsconfig.json
+!frontend/src
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/alembic.ini
+!backend/alembic
+!backend/app
+!docker/export/build-manifest.py
+**/__pycache__
+**/*.pyc
+**/__tests__
