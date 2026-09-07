@@ -123,9 +123,12 @@ endif
 backend-env:
 	cd backend && uv sync --locked --no-dev $(BACKEND_GROUPS)
 
-# stdout is the MCP protocol channel: nothing else may print to it while serving.
+# stdout is the MCP protocol channel: nothing else may print to it while serving, so the
+# recipe is silent and the dependency sync (the same groups as every other target, so a
+# shared venv loses nothing) reports on stderr.
 mcp-serve:
-	cd backend && uv sync --locked --no-dev --group mcp && UV_NO_SYNC=1 uv run python -m app.mcp
+	@$(BACKEND_SYNC) 1>&2
+	@cd backend && UV_NO_SYNC=1 uv run python -m app.mcp
 
 mcp-guide:
 	$(BACKEND_SYNC)

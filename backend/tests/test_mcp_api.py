@@ -6,6 +6,11 @@ covered in ``test_mcp_workflow.py``.
 
 from __future__ import annotations
 
+import json
+import os
+import select
+import signal
+import subprocess
 from uuid import UUID, uuid4
 
 import anyio
@@ -19,6 +24,8 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from tests.mcp_fixtures import (
+    BACKEND,
+    adapter_environment,
     adapter_over,
     body,
     call,
@@ -34,6 +41,23 @@ from tests.test_scientific_queries import _seed_metrics, _seed_runs
 pytestmark = pytest.mark.integration
 
 HUMAN = {"X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID)}
+INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {},
+        "clientInfo": {"name": "make-smoke", "version": "0"},
+    },
+}
+INITIALIZED = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+CAPABILITIES_CALL = {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "tools/call",
+    "params": {"name": "get_capabilities", "arguments": {}},
+}
 
 
 class Workbench:
@@ -232,3 +256,56 @@ def test_the_packaged_stdio_server_reads_the_same_science_from_a_live_api(workbe
     assert body(runs) == direct_runs
     assert runs.structured_content["total"] == 2
     assert unknown.is_error and "Unknown tool" in unknown.content[0].text
+
+
+def _send(process: subprocess.Popen, message: dict) -> None:
+    process.stdin.write(json.dumps(message).encode() + b"\n")
+    process.stdin.flush()
+
+
+def _stdout_line(process: subprocess.Popen, timeout: float) -> bytes:
+    ready, _, _ = select.select([process.stdout], [], [], timeout)
+    assert ready, f"no stdout line within {timeout}s; stderr so far is read after exit"
+    return process.stdout.readline()
+
+
+def test_make_mcp_serve_speaks_json_rpc_from_the_first_stdout_byte(workbench):
+    """A host launches the documented target; make and the dependency sync stay off stdout."""
+    with live_api(app) as origin:
+        settings = settings_for(origin, DEVELOPMENT_SANDBOX_ID)
+        process = subprocess.Popen(
+            ["make", "mcp-serve"],
+            cwd=BACKEND.parent,
+            env={**os.environ, **adapter_environment(settings, workbench.secret)},
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+        try:
+            _send(process, INITIALIZE)
+            first = _stdout_line(process, timeout=180)
+            _send(process, INITIALIZED)
+            _send(process, CAPABILITIES_CALL)
+            second = _stdout_line(process, timeout=60)
+            process.stdin.close()
+            process.wait(timeout=30)
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+            stderr = process.stderr.read().decode()
+
+    assert first.startswith(b"{"), (first, stderr)
+    initialized = json.loads(first)
+    assert initialized["id"] == 1
+    assert initialized["result"]["serverInfo"]["name"] == "fermplot-local-mcp"
+    assert initialized["result"]["protocolVersion"] == "2025-11-25"
+    answered = json.loads(second)
+    assert answered["id"] == 2
+    content = answered["result"]["structuredContent"]
+    assert content["adapter"]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
+    assert content["capabilities"]["delegated"]["role_ceiling"] == "viewer"
+    assert process.returncode == 0, stderr
+    assert "uv sync" not in first.decode() + second.decode()
+
