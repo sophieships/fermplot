@@ -65,7 +65,7 @@
                 "event_hours": null,
                 "evidence": {},
                 "instance_id": null,
-                "kind": "none",
+                "kind": "all",
                 "reason": null,
                 "start_hours": null
               }
@@ -169,7 +169,7 @@
                 "event_hours": null,
                 "evidence": {},
                 "instance_id": null,
-                "kind": "none",
+                "kind": "all",
                 "reason": null,
                 "start_hours": null
               }
