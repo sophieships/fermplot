@@ -1,3 +1,4 @@
+import { SessionBoundary } from '@/components/session-boundary';
 import { WorkspaceAppShell } from '@/components/workspace-app-shell';
 
 // The shell lives here, not in the root layout, so the `(auth)` routes render without any
@@ -7,5 +8,9 @@ export default function DashboardLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return <WorkspaceAppShell>{children}</WorkspaceAppShell>;
+  return (
+    <SessionBoundary>
+      <WorkspaceAppShell>{children}</WorkspaceAppShell>
+    </SessionBoundary>
+  );
 }
