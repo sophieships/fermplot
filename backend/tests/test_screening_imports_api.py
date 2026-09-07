@@ -1566,3 +1566,16 @@ def test_screening_two_workers_publish_one_queued_batch_once(screening):
     assert _counts(engine, experiment_id)["runs"] == 2
     with engine.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM screening_import_attempts")).scalar_one() == 1
+
+
+def test_published_screening_item_evidence_is_immutable(screening):
+    client, engine, catalogue = screening
+    _, body = _admit_two_wells(client, engine, catalogue)
+    assert _publish(engine).state == "published"
+    with engine.begin() as connection, pytest.raises(
+        Exception, match="published screening evidence is immutable"
+    ):
+        connection.execute(
+            text("UPDATE screening_import_items SET original_cells = '{}'::jsonb WHERE batch_id = :id"),
+            {"id": body["batch_id"]},
+        )

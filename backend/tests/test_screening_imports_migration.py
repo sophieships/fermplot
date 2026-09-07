@@ -110,6 +110,10 @@ def test_a_populated_upgrade_preserves_rows_and_declares_nothing_it_cannot_know(
         assert acquisition["placement"] is None
         assert samples == 1
         assert batches == 0
+        with engine.connect() as connection:
+            assert connection.execute(text(
+                "SELECT to_regclass('idx_screening_items_batch_row')"
+            )).scalar_one() is None
     finally:
         engine.dispose()
 
