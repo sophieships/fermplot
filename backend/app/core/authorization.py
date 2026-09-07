@@ -22,6 +22,9 @@ WORKSPACE_ROLE_LEVEL = {
     "scientist": 2,
     "admin": 3,
 }
+# The credential kinds that carry their own expiry and must still be current when a
+# command commits, however long the work between admission and publication took.
+EXPIRING_CREDENTIALS = frozenset({"session", "delegated"})
 ModelT = TypeVar("ModelT")
 
 
@@ -256,10 +259,14 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
 
 
 def assert_command_credential_current(principal: Principal) -> None:
-    """Reject a session credential that expired before command publication."""
+    """Reject an expiring credential that ran out before command publication.
+
+    A session and an agent's delegation both carry their own expiry, and deferred work
+    can reach publication long after either ran out.
+    """
     from datetime import datetime, timezone
 
-    if principal.credential_type == "session" and (
+    if principal.credential_type in EXPIRING_CREDENTIALS and (
         principal.credential_expires_at is None
         or principal.credential_expires_at <= datetime.now(timezone.utc)
     ):
