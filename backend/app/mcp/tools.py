@@ -45,6 +45,7 @@ from app.mcp.schemas import (
     RunSearch,
     ScientificQuery,
     TemplateBindings,
+    TemplateKey,
 )
 from app.mcp.settings import AdapterSettings
 
@@ -251,14 +252,14 @@ def build_server(
             response = api.estimate_query(body) if estimate_only else api.run_query(body)
         return response.body
 
-    def preview_evidence(template_key: str, bindings: TemplateBindings) -> dict[str, Any]:
+    def preview_evidence(template_key: TemplateKey, bindings: TemplateBindings) -> dict[str, Any]:
         with _forwarding():
             return api.preview_template(
                 template_key, bindings.model_dump(mode="json", exclude_none=True)
             ).body
 
     def create_draft_evidence(
-        template_key: str, bindings: TemplateBindings, draft_key: DraftKey
+        template_key: TemplateKey, bindings: TemplateBindings, draft_key: DraftKey
     ) -> dict[str, Any]:
         try:
             entry = journal.open(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ import pytest
 from mcp.client._memory import InMemoryTransport
 from mcp.client.session import ClientSession
 
+from app.core.delegated_policy import ALLOWED_OPERATIONS
 from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
 from app.mcp.client import (
     IDEMPOTENCY_KEY_HEADER,
@@ -33,6 +35,8 @@ from app.mcp.guide import (
 )
 from app.mcp.journal import CommandJournal, DraftKeyReused
 from app.mcp.schemas import (
+    TEMPLATE_KEY_MAX,
+    TEMPLATE_KEY_PATTERN,
     ResponsesQuery,
     SeriesQuery,
     TableQuery,
@@ -48,6 +52,7 @@ from app.mcp.settings import (
 )
 from app.mcp.tools import PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
 from app.schemas import scientific_queries as api_queries
+from app.services.artifact_templates import TEMPLATES
 
 BACKEND = Path(__file__).resolve().parents[1]
 FIXTURES = BACKEND.parent / "docs" / "contracts" / "mcp"
@@ -74,6 +79,24 @@ BOARD = {
     "items": [],
 }
 BINDINGS = {"run_ids": [str(uuid4())], "metric_id": str(uuid4()), "title": "T", "narrative": "N"}
+COMPARISON = "run-comparison:v1"
+# Each would steer the request path, query or fragment if the key were an open string;
+# httpx normalises dot segments and splits on ``?`` and ``#`` before sending.
+HOSTILE_TEMPLATE_KEYS = (
+    "../../api/boards#",
+    "../../api/artifacts",
+    "run-comparison:v1/../../boards#",
+    "run-comparison:v1?x=1",
+    "run-comparison:v1#frag",
+    "run-comparison%2Fv1",
+    "run-comparison%3Av1",
+    "run-comparison:v1/",
+    "RUN-COMPARISON:V1",
+    "run-comparison:v01",
+    "run-comparison",
+    "a" * 70 + ":v1",
+    "",
+)
 
 # Packet 05 §3 and §5: the only operations a delegated credential may ever reach through
 # the adapter. Everything else is denied to it whatever its scopes.
@@ -275,11 +298,103 @@ def test_the_server_exposes_exactly_the_eight_packet_tools_and_refuses_any_other
         assert "Unknown tool" in result.content[0].text
 
 
-def test_the_adapter_reaches_only_the_packet_allowances():
+def test_the_route_table_matches_the_packet_and_the_delegated_policy():
     assert {route.operation for route in ROUTES} == PACKET_05_ALLOWANCES
     assert {route.operation for routes in TOOL_ROUTES.values() for route in routes} == (
         PACKET_05_ALLOWANCES
     )
+    for route in ROUTES:
+        allowance = ALLOWED_OPERATIONS[route.operation]
+        assert set(route.scopes) == allowance.scopes, route.operation
+        assert "workspace" in allowance.resource_modes, route.operation
+
+
+def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
+    ok = httpx.Response(200, json={})
+    receipt = httpx.Response(201, json=RECEIPT, headers={RECEIPT_ID_HEADER: str(uuid4())})
+    api, recorder, settings = _api(
+        ok,  # get_capabilities
+        ok,  # find_experiments
+        ok,  # find_runs
+        ok,  # list_templates
+        ok,  # query_science, estimate_only
+        ok,  # query_science
+        ok,  # preview_evidence
+        httpx.ReadTimeout("no response"),  # create_draft_evidence, response lost
+        receipt,  # get_operation replays the command ...
+        httpx.Response(200, json=BOARD),  # ... and reads the board
+        receipt,  # create_draft_evidence under a second key commits ...
+        httpx.Response(200, json=BOARD),  # ... and reads the board
+    )
+    server = build_server(api, settings)
+    query = {"kind": "series", "series_representation": "acquisition-v1", "run_ids": [str(uuid4())]}
+    calls = [
+        ("get_capabilities", {}),
+        ("find_experiments", {}),
+        ("find_runs", {}),
+        ("list_templates", {}),
+        ("query_science", {"query": query, "estimate_only": True}),
+        ("query_science", {"query": query}),
+        ("preview_evidence", {"template_key": COMPARISON, "bindings": BINDINGS}),
+        (
+            "create_draft_evidence",
+            {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0001"},
+        ),
+        ("get_operation", {"operation_id": "draft-0001"}),
+        (
+            "create_draft_evidence",
+            {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0002"},
+        ),
+    ]
+    emitted: dict[str, set[tuple[str, str]]] = {name: set() for name in TOOL_NAMES}
+
+    for name, arguments in calls:
+        before = len(recorder.requests)
+        anyio.run(_call, server, name, arguments)
+        emitted[name] |= {(r.method, r.url.path) for r in recorder.requests[before:]}
+
+    for name, routes in TOOL_ROUTES.items():
+        declared = {
+            (route.method, route.path.format(key=COMPARISON, board_id=BOARD_ID))
+            for route in routes
+        }
+        assert emitted[name] == declared, name
+    assert all(request.url.host == "api.example.test" for request in recorder.requests)
+    assert all(not request.url.query for request in recorder.requests[4:])
+
+
+def test_the_template_key_grammar_admits_every_catalogue_key():
+    grammar = re.compile(TEMPLATE_KEY_PATTERN)
+
+    def admitted(key: str) -> bool:
+        return len(key) <= TEMPLATE_KEY_MAX and grammar.match(key) is not None
+
+    assert [template.key for template in TEMPLATES] == [
+        "run-comparison:v1",
+        "study-response-review:v1",
+        "study-review-document:v1",
+    ]
+    assert all(admitted(template.key) for template in TEMPLATES)
+    assert not any(admitted(key) for key in HOSTILE_TEMPLATE_KEYS)
+
+
+def test_a_template_key_outside_the_grammar_is_refused_before_any_request():
+    api, recorder, settings = _api()
+    server = build_server(api, settings)
+
+    for key in HOSTILE_TEMPLATE_KEYS:
+        preview = anyio.run(
+            _call, server, "preview_evidence", {"template_key": key, "bindings": BINDINGS}
+        )
+        draft = anyio.run(
+            _call,
+            server,
+            "create_draft_evidence",
+            {"template_key": key, "bindings": BINDINGS, "draft_key": "draft-0001"},
+        )
+        assert preview.is_error and draft.is_error, key
+        assert "template_key" in preview.content[0].text, key
+    assert recorder.requests == []
 
 
 def test_tool_inputs_mirror_the_api_query_models():

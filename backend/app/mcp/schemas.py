@@ -29,6 +29,12 @@ NARRATIVE_TEXT_MAX = 2000
 DISCOVERY_PAGE_MAX = 100
 RUN_ID_FILTER_MAX = 200
 IDEMPOTENCY_KEY_PATTERN = r"^[A-Za-z0-9._~:-]{8,128}$"
+# One catalogue key as ``StarterTemplate.key`` spells it in ``app/services/artifact_templates.py``
+# (``run-comparison:v1``): a lowercase hyphenated name, a colon and a version. No character in
+# it is a path, query, fragment or percent-encoding separator, so a key can name a template
+# and nothing else about the request.
+TEMPLATE_KEY_PATTERN = r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$"
+TEMPLATE_KEY_MAX = 64
 
 
 class _Closed(BaseModel):
@@ -140,3 +146,4 @@ class RunSearch(_Closed):
 
 
 DraftKey = Annotated[str, Field(pattern=IDEMPOTENCY_KEY_PATTERN)]
+TemplateKey = Annotated[str, Field(pattern=TEMPLATE_KEY_PATTERN, max_length=TEMPLATE_KEY_MAX)]

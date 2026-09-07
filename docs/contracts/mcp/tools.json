@@ -852,6 +852,8 @@
             "$ref": "#/$defs/TemplateBindings"
           },
           "template_key": {
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$",
             "title": "Template Key",
             "type": "string"
           }
@@ -1003,6 +1005,8 @@
             "type": "string"
           },
           "template_key": {
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$",
             "title": "Template Key",
             "type": "string"
           }
