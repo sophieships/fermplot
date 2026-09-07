@@ -11,6 +11,7 @@ import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import type { PreparedStudy, SortDirection } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { isJobActive, useActivePollInterval } from './use-response-jobs';
 import { isExperimentAccessError } from '../lib/experiment-utils';
 
 export type MatrixSelection = {
@@ -77,12 +78,22 @@ function revisionKey(experiment: Experiment) {
   return `${experiment.record_revision}:${experiment.context_revision}`;
 }
 
+/** True while any cell still names a job that can change the value it shows. */
+function awaitsJobs(study: PreparedStudy | undefined): boolean {
+  return Boolean(
+    study?.rows.some((row) =>
+      row.cells.some((cell) => cell.latest_job !== null && isJobActive(cell.latest_job))
+    )
+  );
+}
+
 export function useStudyMatrix(
   experiment: Experiment,
   selection: MatrixSelection,
   enabled: boolean
 ) {
   const { scopeKey } = useCurrentUser();
+  const interval = useActivePollInterval();
   const params = matrixParams(selection);
   return useQuery({
     queryKey: ['experiment', scopeKey, experiment.id, 'matrix', revisionKey(experiment), params],
@@ -91,6 +102,9 @@ export function useStudyMatrix(
     retry,
     staleTime: 0,
     gcTime: 0,
+    // A queued cell keeps its old value until its job finishes, and nothing else tells the
+    // matrix that it did, so it follows the jobs it is waiting on and stops when they end.
+    refetchInterval: (query) => interval(awaitsJobs(query.state.data)),
   });
 }
 

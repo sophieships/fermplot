@@ -25,7 +25,7 @@ export function isJobActive(job: { state: ResponseJobState }): boolean {
 const retry = (attempt: number, error: unknown) => !isExperimentAccessError(error) && attempt < 1;
 
 /** Polls only while a job can still change, and only in a visible tab. */
-function useActivePollInterval() {
+export function useActivePollInterval() {
   const activeSince = useRef<number | null>(null);
   return useCallback((active: boolean) => {
     if (!active) {

@@ -7,6 +7,7 @@ import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { APIError } from '@/lib/api/errors';
 import type { Freshness, Outcome } from '@/lib/validation/prepared-study.schema';
+import { FAST_POLL_MS } from '../hooks/use-response-jobs';
 import { StudyResults } from '../components/study-results';
 import {
   cell,
@@ -358,6 +359,73 @@ describe('Prepared results matrix', () => {
     expect(screen.queryByRole('checkbox', { name: 'Select run Run A' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Recompute/ })).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Jobs' })).toBeNull();
+  });
+
+  it('follows a queued cell to its finished value without a page reload', async () => {
+    const queued = study({
+      rows: [
+        run({
+          cells: [
+            cell({
+              freshness: 'uncomputed',
+              scalar: null,
+              latest_job: {
+                id: ids.job,
+                spec_version_id: ids.specVersion,
+                state: 'queued',
+                failure_code: null,
+                control_revision: '2',
+                created_at: '2026-09-05T00:00:00Z',
+              },
+            }),
+          ],
+        }),
+      ],
+    });
+    const finished = study({
+      rows: [
+        run({
+          cells: [
+            cell({
+              latest_job: {
+                id: ids.job,
+                spec_version_id: ids.specVersion,
+                state: 'succeeded',
+                failure_code: null,
+                control_revision: '2',
+                created_at: '2026-09-05T00:00:00Z',
+              },
+            }),
+          ],
+        }),
+      ],
+    });
+    matrix.mockResolvedValueOnce(queued).mockResolvedValue(finished);
+    vi.useFakeTimers();
+    try {
+      render();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const queuedRow = screen.getByRole('row', { name: /Run A/ });
+      expect(queuedRow).toHaveTextContent('Queued');
+      expect(queuedRow).not.toHaveTextContent('13.5 frozen g/L');
+
+      // One interval reaches the finished jobs; the next renders them and asks for nothing
+      // more, because no cell still names a job that can change.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FAST_POLL_MS);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FAST_POLL_MS);
+      });
+      const finishedRow = screen.getByRole('row', { name: /Run A/ });
+      expect(finishedRow).toHaveTextContent('Succeeded');
+      expect(finishedRow).toHaveTextContent('13.5 frozen g/L');
+      expect(matrix).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('unmounts the private cohort when the study is no longer visible', async () => {
