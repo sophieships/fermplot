@@ -1,8 +1,9 @@
 """One canonical JSON profile and the backend-owned hashes computed from it.
 
-UTF-8, sorted object keys, stable array order, literal Unicode, finite numbers and a
-normalized negative zero. Every artifact hash is computed here from these bytes; a
-client never hashes reserialized floats and calls the result scientific identity.
+UTF-8, sorted object keys, stable array order, literal Unicode, finite numbers, a
+normalized negative zero and plain digits for a magnitude PostgreSQL would not store in
+exponent form. Every artifact hash is computed here from these bytes; a client never
+hashes reserialized floats and calls the result scientific identity.
 This profile is additive: it does not touch P12's already-published digests or the
 command receipt's own request hash.
 """
@@ -37,7 +38,14 @@ def _normalize(value: Any) -> Any:
             raise CanonicalizationError("Canonical artifact JSON carries finite numbers only")
         # -0.0 and 0.0 are the same quantity but serialize differently, so a payload
         # that only differs by the sign of a zero would otherwise get two hashes.
-        return 0.0 if value == 0.0 else value
+        if value == 0.0:
+            return 0.0
+        # Python writes a magnitude of 1e16 or more in exponent form; PostgreSQL parses
+        # that literal into a numeric and hands the payload back in plain digits. Both
+        # spell one quantity, so the plain digits are the canonical spelling and a stored
+        # payload rehashes to the digest it was published under.
+        text = repr(value)
+        return int(Decimal(text)) if "e+" in text else value
     if isinstance(value, Decimal):
         if not value.is_finite():
             raise CanonicalizationError("Canonical artifact JSON carries finite numbers only")
