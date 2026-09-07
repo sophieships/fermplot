@@ -13,7 +13,7 @@ from sqlalchemy import create_engine, text
 from app.db.test_database import reset_test_database
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-PREVIOUS_REVISION = "job_failure_detail_20260906_01"
+PREVIOUS_REVISION = "delegated_tokens_20260906_01"
 SCREENING_REVISION = "screening_imports_20260906_01"
 
 WORKSPACE = "00000000-0000-4000-8000-000000000099"
