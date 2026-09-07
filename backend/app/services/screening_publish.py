@@ -662,7 +662,7 @@ def publish_batch(
         action=AuditAction.INGEST,
         target_type=TargetType.SCREENING_IMPORT,
         target_id=str(batch.id),
-        before={"state": ScreeningImportState.QUEUED.value},
+        before={"state": ScreeningImportState.RUNNING.value},
         after={
             "state": batch.state,
             "result_digest": batch.result_digest,
