@@ -1,0 +1,17 @@
+import type {
+  DelegatedResourceMode,
+  DelegatedScope,
+} from '@/lib/validation/delegated-credentials.schema';
+
+export const SCOPE_LABELS: Record<DelegatedScope, string> = {
+  'data:read': 'Read runs and measurements',
+  'experiments:read': 'Read studies',
+  'artifacts:read': 'Read artifacts and boards',
+  'artifacts:draft': 'Draft artifacts and boards',
+  'templates:read': 'Read templates',
+};
+
+export const RESOURCE_MODE_LABELS: Record<DelegatedResourceMode, string> = {
+  workspace: 'Whole workspace',
+  runs: 'Fixed runs',
+};

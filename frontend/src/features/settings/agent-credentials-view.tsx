@@ -1,0 +1,247 @@
+'use client';
+
+import { useState } from 'react';
+import { PageContainer } from '@/components/page-container';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import {
+  RESOURCE_MODE_LABELS,
+  SCOPE_LABELS,
+} from './lib/credential-labels';
+import {
+  MAXIMUM_ACTIVE_CREDENTIALS,
+  type DelegatedCredentialCreate,
+  type DelegatedCredentialCreated,
+  type DelegatedCredentialSummary,
+} from '@/lib/validation/delegated-credentials.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { CreateCredentialDialog } from './components/create-credential-dialog';
+import { CredentialSecretDialog } from './components/credential-secret-dialog';
+import {
+  MANAGEMENT_ROLE_REQUIRED,
+  credentialError,
+  useAgentCredentials,
+  useCredentialCommands,
+} from './hooks/use-agent-credentials';
+import { canManageAgentCredentials } from './lib/credential-management';
+
+function when(iso: string | null): string {
+  if (!iso) return 'Never';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
+function StatusBadge({ credential }: { credential: DelegatedCredentialSummary }) {
+  if (credential.status === 'revoked')
+    return <Badge variant="outline">Revoked {when(credential.revoked_at)}</Badge>;
+  if (credential.status === 'expired') return <Badge variant="outline">Expired</Badge>;
+  return <Badge variant="secondary">Active</Badge>;
+}
+
+export default function AgentCredentialsView(): React.ReactElement {
+  const { principal, scopeKey } = useCurrentUser();
+  const workspace = principal?.active_workspace;
+  const manager = canManageAgentCredentials(workspace?.role);
+  const list = useAgentCredentials(manager);
+  const { create, revoke, forgetIdempotencyKey } = useCredentialCommands();
+  const [creating, setCreating] = useState(false);
+  const [minted, setMinted] = useState<DelegatedCredentialCreated | null>(null);
+  const [revoking, setRevoking] = useState<DelegatedCredentialSummary | null>(null);
+
+  const credentials = list.data?.credentials ?? [];
+  const active = credentials.filter((credential) => credential.status === 'active').length;
+
+  function mint(body: DelegatedCredentialCreate) {
+    create.mutate(body, {
+      onSuccess: (result) => {
+        setCreating(false);
+        setMinted(result);
+      },
+    });
+  }
+
+  return (
+    <PageContainer className="flex flex-col gap-6">
+      <PageHeader
+        title="Agent credentials"
+        description="A credential lets one external client read this workspace as you, under a ceiling fixed when it is minted. It is never an identity of its own and can never mint a session."
+        actions={
+          !manager ? null : (
+            <Button
+              variant="cta"
+              disabled={active >= MAXIMUM_ACTIVE_CREDENTIALS}
+              onClick={() => {
+                create.reset();
+                forgetIdempotencyKey();
+                setCreating(true);
+              }}
+            >
+              New credential
+            </Button>
+          )
+        }
+      />
+
+      {!manager ? (
+        <Alert variant="warning">
+          <AlertDescription>{MANAGEMENT_ROLE_REQUIRED}</AlertDescription>
+        </Alert>
+      ) : (
+        <>
+          {active >= MAXIMUM_ACTIVE_CREDENTIALS && (
+            <Alert variant="warning">
+              <AlertDescription>
+                You hold the maximum of {MAXIMUM_ACTIVE_CREDENTIALS} active credentials in this
+                workspace. Revoke one before minting another.
+              </AlertDescription>
+            </Alert>
+          )}
+          {list.error && (
+            <Alert variant="error">
+              <AlertDescription>
+                {credentialError(list.error, 'Your credentials could not be read.')}{' '}
+                <Button variant="outline" size="sm" onClick={() => void list.refetch()}>
+                  Retry
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+          {revoke.error && (
+            <Alert variant="error">
+              <AlertDescription>
+                {credentialError(revoke.error, 'That credential could not be revoked.')}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {list.isPending ? (
+            <p role="status" className="text-muted-foreground text-sm">
+              Loading credentials…
+            </p>
+          ) : credentials.length === 0 ? (
+            <p role="status" className="text-muted-foreground text-sm">
+              No agent credential has been minted for you in this workspace.
+            </p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Fingerprint</TableHead>
+                  <TableHead>Reach</TableHead>
+                  <TableHead>Scopes</TableHead>
+                  <TableHead>Expires</TableHead>
+                  <TableHead>Last used</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {credentials.map((credential) => (
+                  <TableRow key={credential.id}>
+                    <TableCell className="font-medium">{credential.name}</TableCell>
+                    <TableCell className="font-mono text-xs">{credential.fingerprint}</TableCell>
+                    <TableCell>
+                      {RESOURCE_MODE_LABELS[credential.resource_mode]}
+                      {credential.resource_mode === 'runs' && (
+                        <span className="text-muted-foreground block text-xs">
+                          {credential.run_ids.length} runs, never widened by study membership
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {credential.scopes.map((scope) => SCOPE_LABELS[scope]).join(', ')}
+                    </TableCell>
+                    <TableCell className="text-xs">{when(credential.expires_at)}</TableCell>
+                    <TableCell className="text-xs">{when(credential.last_used_at)}</TableCell>
+                    <TableCell>
+                      <StatusBadge credential={credential} />
+                    </TableCell>
+                    <TableCell>
+                      {credential.status === 'active' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={revoke.isPending}
+                          aria-label={`Revoke ${credential.name}`}
+                          onClick={() => setRevoking(credential)}
+                        >
+                          Revoke
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </>
+      )}
+
+      {creating && (
+        <CreateCredentialDialog
+          key={scopeKey}
+          open={creating}
+          busy={create.isPending}
+          error={create.error ? credentialError(create.error, 'The credential was not minted.') : null}
+          workspaceName={workspace?.name ?? 'this workspace'}
+          onOpenChange={setCreating}
+          onSubmit={mint}
+        />
+      )}
+      {minted && (
+        <CredentialSecretDialog
+          minted={minted}
+          onClose={() => {
+            setMinted(null);
+            create.reset();
+          }}
+        />
+      )}
+
+      <AlertDialog open={revoking !== null} onOpenChange={(open) => !open && setRevoking(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Revoke {revoking?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Revocation is immediate and applies to every delegated path at once. Requests already
+              authorized finish; every later one is refused. This cannot be undone — a replacement
+              has to be minted.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (revoking) revoke.mutate(revoking.id);
+                setRevoking(null);
+              }}
+            >
+              Revoke
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </PageContainer>
+  );
+}
