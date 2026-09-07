@@ -722,6 +722,8 @@ def admit_commit(db: Session, context: CommandContext, batch_id: UUID) -> Comman
         )
     _reverify_retained_source(db, batch)
     batch.state = ScreeningImportState.QUEUED.value
+    for name, value in initiating_authority_fields(context.actor).items():
+        setattr(batch, name, value)
     batch.receipt_id = context.receipt_id
     batch.committed_at = datetime.now(timezone.utc)
     batch.expected_record_revision = experiment.record_revision

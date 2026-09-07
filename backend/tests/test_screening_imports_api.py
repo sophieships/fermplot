@@ -35,6 +35,8 @@ from app.models.domain import (
     ScientificStorageReservation,
     ServicePrincipal,
     Unit,
+    User,
+    UserSession,
     WorkspaceMembership,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -1250,3 +1252,47 @@ def test_screening_database_refuses_a_second_published_sample_replicate(screenin
         _publish(engine)
     with engine.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM screening_import_items WHERE published_sample_id IS NOT NULL")).scalar_one() == 1
+
+
+def test_screening_publication_checks_the_committer_not_the_previewer(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
+    body = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue)).json()
+    user_id, session_id = uuid4(), uuid4()
+    with Session(engine) as db:
+        db.add(User(id=user_id, email="committer@example.test", display_name="Committer"))
+        db.flush()
+        role = db.execute(select(Role).where(Role.name == "scientist")).scalar_one()
+        db.add(WorkspaceMembership(workspace_id=WORKSPACE, user_id=user_id, role_id=role.id))
+        db.add(UserSession(id=session_id, user_id=user_id, current_token_id=uuid4().hex))
+        db.commit()
+    actor = Principal(id=user_id, display_name="Committer", principal_type="user", roles=["scientist"],
+                      credential_type="session", session_id=session_id,
+                      credential_expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+                      active_workspace=WorkspaceAccess(id=WORKSPACE, slug="development-sandbox", name="Sandbox", role="scientist"))
+    app.dependency_overrides[require_auth] = lambda: actor
+    assert _commit(client, body).status_code == 202
+    with Session(engine) as db:
+        batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
+        assert (batch.principal_id, batch.session_id) == (user_id, session_id)
+        db.get(UserSession, session_id).revoked_at = datetime.now(timezone.utc)
+        db.commit()
+    assert _publish(engine).failure_code == "authority_revoked"
+    assert _counts(engine, experiment_id)["runs"] == 0
+
+
+def test_screening_rechecks_credential_after_scientific_writes(screening, monkeypatch):
+    client, engine, catalogue = screening
+    experiment_id, _ = _admit_two_wells(client, engine, catalogue)
+    original = screening_publish._publish_culture
+
+    def expire_after_writes(db, batch, *args):
+        result = original(db, batch, *args)
+        batch.credential_kind = "session"
+        batch.session_id = uuid4()
+        batch.credential_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        return result
+
+    monkeypatch.setattr(screening_publish, "_publish_culture", expire_after_writes)
+    assert _publish(engine).failure_code == "authority_revoked"
+    assert _counts(engine, experiment_id)["runs"] == 0

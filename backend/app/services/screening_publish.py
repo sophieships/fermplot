@@ -672,4 +672,5 @@ def publish_batch(
         workspace_id=batch.workspace_id,
     )
     db.flush()
+    _live_authority(db, batch)
     return manifest
