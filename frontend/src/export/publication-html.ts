@@ -20,7 +20,7 @@ import type {
   RenderStatus,
   RenderTable,
 } from '@/lib/render/artifact-rendering';
-import { renderArtifact } from '@/lib/render/render-artifact';
+import { renderStoredPayload } from '@/lib/render/render-artifact';
 import type { NarrativeBlock, NarrativeInline } from '@/lib/validation/artifacts.schema';
 import type { PublicationItem, PublicationManifest } from './publication-manifest.schema';
 
@@ -235,7 +235,12 @@ function itemWarnings(item: PublicationItem): string {
 }
 
 function itemHtml(item: PublicationItem): { html: string; charts: number } {
-  const rendering = renderArtifact(item.payload, item.title, RENDER_OPTIONS);
+  const result = renderStoredPayload(item.payload, item.title, RENDER_OPTIONS, {
+    build: item.captured_renderer_build,
+    profile: item.captured_renderer_profile,
+  });
+  if (!result.supported) throw new Error(result.reason);
+  const rendering = result.rendering;
   const caption = item.caption === null ? '' : `<p class="caption">${text(item.caption)}</p>`;
   const breakBefore = item.layout.page_break_before ? ' break-before' : '';
   const parts = [

@@ -187,3 +187,12 @@ describe('hostile narrative and labels', () => {
     expect(escapeHtml(`<>&"'`)).toBe('&lt;&gt;&amp;&quot;&#39;');
   });
 });
+
+
+it('refuses a fixture captured under an unknown payload build', () => {
+  const manifest = manifestFixture('four-kinds');
+  manifest.items[0].captured_renderer_build = 'unknown-build';
+  expect(() => renderPublicationHtml(manifest, HASH)).toThrow(
+    'payload build unknown-build, which this client has no schema for'
+  );
+});
