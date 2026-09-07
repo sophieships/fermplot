@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Query, Session
 
+from app.db.database import SessionLocal
 from app.models.domain import (
     DelegatedCredential,
     DelegatedCredentialRun,
@@ -113,6 +114,35 @@ def database_now(db: Session) -> datetime:
     reads the same moment.
     """
     return db.execute(text("SELECT now()")).scalar_one()
+
+
+def assert_credential_undisturbed(credential_id: UUID) -> None:
+    """Withhold a produced response whose credential stopped being live while it ran.
+
+    The dispatch guard releases its share lock before the endpoint runs, so a revocation
+    can commit while a long read is still inside its query. Holding that lock for the
+    whole request would park a pool connection behind every slow read; re-reading the
+    credential once the response exists costs one statement and takes no lock, and the
+    endpoint's body is discarded rather than sent.
+
+    Raises:
+        HTTPException: The shared 401 when the credential was revoked, expired or
+            deleted between the dispatch decision and the response.
+    """
+    authority = SessionLocal()
+    try:
+        bound_credential_session(authority)
+        live = authority.execute(
+            text(
+                "SELECT revoked_at IS NULL AND expires_at > now()"
+                " FROM delegated_credentials WHERE id = :credential_id"
+            ),
+            {"credential_id": credential_id},
+        ).scalar()
+    finally:
+        authority.close()
+    if not live:
+        raise invalid_token_error()
 
 
 def load_live_credential(db: Session, secret: str) -> DelegatedCredential:

@@ -95,7 +95,9 @@ app = FastAPI(
     title="FermPlot API",
     version="0.1.0",
     lifespan=lifespan,
-    dependencies=[Depends(enforce_delegated_policy)],
+    # scope="function": the guard's exit re-reads the credential and may refuse, and only
+    # a function-scoped generator exits before FastAPI sends the response it would refuse.
+    dependencies=[Depends(enforce_delegated_policy, scope="function")],
 )
 
 

@@ -22,6 +22,7 @@ from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_credentials import (
     NO_STORE,
     InvalidDelegatedCredential,
+    assert_credential_undisturbed,
     authority_busy_error,
     bound_credential_session,
     invalid_token_error,
@@ -414,7 +415,7 @@ def resolve_delegated_request(request: Request) -> Principal:
 
 
 def enforce_delegated_policy(request: Request) -> Iterator[None]:
-    """Admit only the operation the edge authorized.
+    """Admit only the operation the edge authorized, and withhold a stale response.
 
     ``DelegatedPolicyMiddleware`` authenticates before the body is read and leaves its
     principal on the request; this dependency is the router's own check that the
@@ -422,9 +423,14 @@ def enforce_delegated_policy(request: Request) -> Iterator[None]:
     between the middleware's route match and the router's cannot open anything. Without
     that principal a presented credential is refused: default deny, not a second lookup.
 
+    The credential is read once more after the endpoint has produced its response and
+    before that response is sent. A read that authenticates, parks inside its query while
+    the holder revokes, and then completes therefore answers the shared 401 and no body.
+
     Raises:
         HTTPException: The shared 401 when no edge principal backs the presented
-            credential, 403 when the matched operation is not the authorized one.
+            credential or when that credential stopped being live while the endpoint ran,
+            403 when the matched operation is not the authorized one.
     """
     if not selects_delegated_authentication(request.headers):
         yield
@@ -435,3 +441,4 @@ def enforce_delegated_policy(request: Request) -> Iterator[None]:
     route = request.scope["route"]
     _authorize(f"{request.method} {route.path_format}", principal.delegated)
     yield
+    assert_credential_undisturbed(principal.delegated.credential_id)

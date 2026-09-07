@@ -933,10 +933,10 @@ class DelegatedCredentialRun(Base):
 class DelegatedCredentialUsage(Base):
     """Bounded last-use record, kept off the credential row that every request share-locks.
 
-    A request holds ``FOR SHARE`` on its credential for the whole read so a concurrent
-    revocation serializes against it. Writing last-use to that row would need the same
-    row's exclusive lock and would deadlock two concurrent requests, so it lives here
-    and is written on its own connection at most once per ``DELEGATED_LAST_USE_INTERVAL``.
+    A request holds ``FOR SHARE`` on its credential while it resolves, so a concurrent
+    revocation serializes against that read. Writing last-use to the same row would need
+    its exclusive lock and would deadlock two concurrent requests, so it lives here and is
+    written on its own connection at most once per ``DELEGATED_LAST_USE_INTERVAL``.
 
     Attributes:
         credential_id: The credential that was presented.

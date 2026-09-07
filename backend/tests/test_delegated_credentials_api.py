@@ -931,6 +931,59 @@ def test_another_holders_credential_is_hidden_from_revocation(delegated):
     assert foreign.json()["detail"] == {"code": "not_found"}
 
 
+def test_a_read_in_flight_when_its_credential_is_revoked_returns_no_body(delegated):
+    """Two real requests: one parked inside its query, one revoking and committing."""
+    client, engine = delegated
+    secret, payload = _mint(client)
+    agent = TestClient(app)
+    answers: list = []
+
+    with Session(engine) as blocker:
+        blocker.execute(text("LOCK TABLE runs IN ACCESS EXCLUSIVE MODE"))
+        read = threading.Thread(
+            target=lambda: answers.append(agent.get("/api/runs", headers=_bearer(secret)))
+        )
+        read.start()
+        sleep(0.5)
+        parked_before_the_revocation = not answers
+        revoked = client.post(
+            f"/api/api-tokens/{payload['credential']['id']}/revoke", headers=HUMAN
+        )
+        blocker.rollback()
+    read.join(timeout=10)
+
+    assert parked_before_the_revocation is True
+    assert revoked.status_code == 200, revoked.text
+    [withheld] = answers
+    assert withheld.status_code == 401, withheld.text
+    assert withheld.json() == {"detail": {"code": "invalid_token"}}
+    assert withheld.headers["Cache-Control"] == "private, no-store"
+    assert "granted run" not in withheld.text
+
+
+def test_a_read_in_flight_under_a_live_credential_still_returns_its_body(delegated):
+    client, engine = delegated
+    secret, _ = _mint(client)
+    agent = TestClient(app)
+    answers: list = []
+
+    with Session(engine) as blocker:
+        blocker.execute(text("LOCK TABLE runs IN ACCESS EXCLUSIVE MODE"))
+        read = threading.Thread(
+            target=lambda: answers.append(agent.get("/api/runs", headers=_bearer(secret)))
+        )
+        read.start()
+        sleep(0.5)
+        parked = not answers
+        blocker.rollback()
+    read.join(timeout=10)
+
+    assert parked is True
+    [answered] = answers
+    assert answered.status_code == 200, answered.text
+    assert "granted run" in answered.text
+
+
 def test_revocation_waits_for_a_read_already_holding_the_credential(delegated):
     client, engine = delegated
     secret, payload = _mint(client)

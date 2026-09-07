@@ -25,9 +25,9 @@ create response is recovered by listing and revoking the unused credential and m
 another, never by replaying a retained secret.
 
 Last use lives in `delegated_credential_usage`, not on the credential row. A request holds
-`FOR SHARE` on its credential for the whole read, so writing last use to that row would
-need the same row's exclusive lock and would deadlock two concurrent requests. The usage
-row is written on its own connection, at most once per `DELEGATED_LAST_USE_INTERVAL_SECONDS`
+`FOR SHARE` on its credential while it resolves, so writing last use to that row would need
+the same row's exclusive lock and would deadlock two concurrent requests. The usage row is
+written on its own connection, at most once per `DELEGATED_LAST_USE_INTERVAL_SECONDS`
 (default 3600).
 
 ## Ceilings
@@ -179,10 +179,20 @@ preparation is closed.
 ## Revocation and expiry
 
 Both are checked live on every request; nothing about a credential is cached between
-requests. The guard reads the credential row `FOR SHARE` in its own session — not the
+requests. The edge reads the credential row `FOR SHARE` in its own session — not the
 request session an endpoint may commit — and closes that session before the endpoint runs,
 so neither the lock nor the pool connection outlives the authorization decision. Revocation
-takes the same row `FOR UPDATE`. Both sides set `lock_timeout` and `statement_timeout`, and
+takes the same row `FOR UPDATE`.
+
+Releasing that lock leaves a window: a read can authenticate, park inside its query while
+the holder revokes and commits, and then finish. The response is therefore withheld rather
+than delivered. After the endpoint has produced its response and before that response is
+sent, the credential is read once more, on a short session that takes no lock; a credential
+that is revoked, expired or gone answers the shared `401 invalid_token` and the endpoint's
+body is discarded unsent. Holding the share lock across the endpoint instead would park a
+pool connection behind every slow read, which is why the lock is released and the response
+is re-authorized. The same rule applies to a command whose write already committed: the
+receipt is withheld, because the credential that would fetch it again is revoked. Both sides set `lock_timeout` and `statement_timeout`, and
 a wait past the ceiling is `503 delegated_authority_busy` with `Retry-After` rather than an
 unbounded queue. A delegated command re-reads and re-locks the credential inside its own
 transaction, at the same step of the document-01 lock order where a human session locks its
