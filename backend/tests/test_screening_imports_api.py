@@ -1621,3 +1621,29 @@ def test_screening_source_identity_is_pinned_but_other_metadata_remains_mutable(
         ), {"id": source_id}).scalar_one()
     assert metadata["operator_note"] == "reviewed"
     assert metadata["screening_batch_id"] == published["batch_id"]
+
+
+@pytest.mark.parametrize("table", ["screening_import_batches", "screening_import_items"])
+def test_published_screening_evidence_cannot_be_deleted(screening, table):
+    client, engine, catalogue = screening
+    _, body = _admit_two_wells(client, engine, catalogue)
+    assert _publish(engine).state == "published"
+    key = "id" if table == "screening_import_batches" else "batch_id"
+    with pytest.raises(IntegrityError, match="published screening evidence is immutable"), engine.begin() as connection:
+        connection.execute(text(f"DELETE FROM public.{table} WHERE {key} = :id"),
+                           {"id": body["batch_id"]})
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM public.screening_import_batches")).scalar_one() == 1
+        assert connection.execute(text("SELECT count(*) FROM public.screening_import_items")).scalar_one() == 2
+
+
+def test_previewed_screening_batch_and_items_can_still_be_deleted(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
+    body = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue)).json()
+    with engine.begin() as connection:
+        assert connection.execute(text("SELECT count(*) FROM public.screening_import_items")).scalar_one() == 2
+        assert connection.execute(text("DELETE FROM public.screening_import_batches WHERE id = :id"),
+                                  {"id": body["batch_id"]}).rowcount == 1
+        assert connection.execute(text("SELECT count(*) FROM public.screening_import_batches")).scalar_one() == 0
+        assert connection.execute(text("SELECT count(*) FROM public.screening_import_items")).scalar_one() == 0

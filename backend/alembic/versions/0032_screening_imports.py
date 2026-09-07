@@ -459,16 +459,19 @@ def _publication_guards():
         BEGIN
             IF (to_jsonb(OLD)->>'state' = 'published'
                 OR to_jsonb(OLD)->>'published_run_id' IS NOT NULL)
-                AND NEW IS DISTINCT FROM OLD THEN
+                AND (TG_OP = 'DELETE' OR NEW IS DISTINCT FROM OLD) THEN
                 RAISE EXCEPTION 'published screening evidence is immutable'
                     USING ERRCODE = '23514';
+            END IF;
+            IF TG_OP = 'DELETE' THEN
+                RETURN OLD;
             END IF;
             RETURN NEW;
         END $$
     """)
     for table in ("screening_import_batches", "screening_import_items"):
         op.execute(
-            f"CREATE TRIGGER trg_{table}_immutable BEFORE UPDATE ON public.{table}"
+            f"CREATE TRIGGER trg_{table}_immutable BEFORE UPDATE OR DELETE ON public.{table}"
             " FOR EACH ROW EXECUTE FUNCTION public.fermplot_screening_published_immutable()"
         )
     op.execute("""
