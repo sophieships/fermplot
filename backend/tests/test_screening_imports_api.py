@@ -1497,19 +1497,38 @@ def test_screening_retained_destination_is_a_regular_file_in_its_directory(scree
         assert path.parent.name == str(batch.uploaded_file_id)
 
 
-def test_screening_identity_race_is_a_conflict_and_discards_extra_bytes(screening, monkeypatch):
-    from app.services import screening_imports
+def test_screening_concurrent_first_previews_retain_one_file(screening, tmp_path):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from app.db.database import get_db
 
     client, engine, catalogue = screening
+    _capacity(engine, tmp_path)
     experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
-    first = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue))
-    assert first.status_code == 200
-    monkeypatch.setattr(screening_imports, "_existing_batch", lambda *args, **kwargs: None)
-    second = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue))
-    assert second.status_code == 409
-    assert second.json()["detail"]["code"] == "screening_import_identity_conflict"
-    with engine.connect() as connection:
-        assert connection.execute(text("SELECT count(*) FROM uploaded_files")).scalar_one() == 1
+    ready = threading.Barrier(2)
+    backend_ids = []
+
+    def request_session():
+        with Session(engine) as db:
+            backend_ids.append(db.execute(text("SELECT pg_backend_pid()")).scalar_one())
+            ready.wait(timeout=10)
+            yield db
+
+    app.dependency_overrides[get_db] = request_session
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(_preview, client, experiment_id, TWO_WELL_CSV, _mapping(catalogue))
+                   for _ in range(2)]
+        responses = [future.result(timeout=20) for future in futures]
+    assert len(set(backend_ids)) == 2
+    assert sorted(response.status_code for response in responses) in ([200, 200], [200, 409])
+    assert len({response.json()["batch_id"] for response in responses if response.status_code == 200}) == 1
+    reservations, reserved, files, batches = _storage_ledger(engine)
+    assert (files, batches, reserved) == (1, 1, 0)
+    assert reservations == [("upload", "published", len(TWO_WELL_CSV.encode()), 0, WORKSPACE)]
+    retained = _retained_path(engine)
+    assert retained.read_bytes() == TWO_WELL_CSV.encode()
+    paths = {path.resolve() for path in (tmp_path / "screening-imports").rglob("*") if path.is_file()}
+    assert paths == {retained.resolve()}
 
 
 def test_screening_capability_gate_authenticates_first(screening, monkeypatch):
