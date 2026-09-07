@@ -235,5 +235,15 @@
       "variable_name": "synthetic_artifact_titer"
     }
   ],
-  "series_representation": "acquisition-v1"
+  "series_representation": "acquisition-v1",
+  "sources": [
+    {
+      "data_source_id": "3c7ffd0e-d7c0-4a5a-9e85-ec0e606cda8b",
+      "sha256": "460011fac95b054a58ae72567f58b6f3de85d793a1496827ce88fa17f07f5dc2"
+    },
+    {
+      "data_source_id": "ddcfd537-6ce2-4084-a92a-32e78c6e2c72",
+      "sha256": "f67318a9a52c07f00d1d4b55019cf0e1f3fd3708d2d9e0cad92eba9ee4695f8d"
+    }
+  ]
 }

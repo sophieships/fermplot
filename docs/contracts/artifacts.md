@@ -33,6 +33,11 @@ Parent chains are relational, not advisory.
   satisfied: an acquisition edge names its own run, a response-result edge names the
   execution, that execution's own result, that execution's own retained scalar manifest
   and the exact spec version of its own response in its own study.
+- A `data_source` edge always carries `source_sha256`. The column is nullable because
+  the edge table is one discriminated shape, but the shape check requires the digest for
+  this kind, so a pinned source is always verifiable evidence rather than a bare row
+  reference. Preparation refuses a series over an undigested source with
+  `422 artifact_source_unverified` instead of letting the shape check answer `500`.
 
 Immutability is enforced at the database boundary, not only in the service. Triggers
 refuse every `UPDATE`, `DELETE` and `TRUNCATE` on `artifact_versions`,
@@ -59,7 +64,7 @@ honest typed manifest for the evidence a scalar manifest cannot describe.
 
 | Kind | Definition | Saved evidence |
 | --- | --- | --- |
-| `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label as it stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch |
+| `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch |
 | `response_table:v1` | A `TableQuery` over the prepared study matrix | The frozen `PreparedStudy` page with its complete cohort totals, planned context, retained scalar cells and their execution, result and manifest pins |
 | `kpi:v1` | One approved summary statistic of one response, scoped by declared block and role | The named value, its unit, the cohort denominators and exclusions, and every contributing run's execution, result and retained manifest |
 | `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |

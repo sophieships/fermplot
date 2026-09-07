@@ -84,6 +84,7 @@ _EDGE_SHAPE = (
     "AND data_source_id IS NULL AND experiment_id IS NULL AND analysis_run_id IS NULL "
     "AND materialization_id IS NULL) OR "
     "(edge_kind = 'data_source' AND data_source_id IS NOT NULL "
+    "AND source_sha256 IS NOT NULL "
     "AND run_id IS NULL AND acquisition_id IS NULL AND experiment_id IS NULL "
     "AND analysis_run_id IS NULL AND materialization_id IS NULL) OR "
     "(edge_kind = 'experiment' AND experiment_id IS NOT NULL AND context_revision IS NOT NULL "

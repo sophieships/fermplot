@@ -1,5 +1,6 @@
 """Artifact kinds, immutability across versioning, dedup, races and freshness."""
 
+import hashlib
 from datetime import datetime, timezone
 from threading import Event, Thread
 from time import sleep
@@ -1102,3 +1103,73 @@ def test_a_saved_chart_keeps_the_run_label_it_was_captured_under(study):
         "Renamed run",
         "Artifact run 1",
     }
+
+
+def test_a_saved_chart_pins_the_sha256_its_uploaded_sources_recorded(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    detail = _detail(study, artifact_id)
+    payload = detail["head_materialization"]["payload"]
+    edges = detail["head_materialization"]["input_manifest"]["dependencies"]
+
+    with Session(study.engine) as db:
+        uploaded = dict(
+            db.execute(
+                text(
+                    "SELECT d.id, d.run_id FROM data_sources d"
+                    " JOIN uploaded_files u ON u.id = d.uploaded_file_id"
+                )
+            ).all()
+        )
+    expected = {
+        str(source_id): hashlib.sha256(
+            f"synthetic fixture source for {run_id}\n".encode()
+        ).hexdigest()
+        for source_id, run_id in uploaded.items()
+    }
+    assert expected
+
+    assert {
+        edge["data_source_id"]: edge["source_sha256"]
+        for edge in edges
+        if edge["edge_kind"] == "data_source"
+    } == expected
+    assert {
+        source["data_source_id"]: source["sha256"] for source in payload["sources"]
+    } == expected
+
+
+def test_direct_sql_refuses_a_source_edge_without_its_digest(study):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    detail = _detail(study, artifact_id)
+    edge = next(
+        item
+        for item in detail["head_materialization"]["input_manifest"]["dependencies"]
+        if item["edge_kind"] == "data_source"
+    )
+    # A prepared-study manifest pins no source of its own, so the same edge inserted
+    # there collides with nothing and the refusal below can only be the missing digest.
+    manifest_id = _detail(study, _created_artifact(study, _table_spec(study)))[
+        "head_materialization"
+    ]["input_manifest"]["id"]
+    statement = text(
+        "INSERT INTO artifact_dependencies"
+        " (manifest_id, ordinal, workspace_id, edge_kind, data_source_id, source_sha256)"
+        " VALUES (:manifest_id, 700, :workspace_id, 'data_source', :data_source_id, :digest)"
+    )
+    parameters = {
+        "manifest_id": manifest_id,
+        "workspace_id": str(DEVELOPMENT_SANDBOX_ID),
+        "data_source_id": edge["data_source_id"],
+        "digest": edge["source_sha256"],
+    }
+
+    # Positive control: the same edge carrying its digest is accepted.
+    with Session(study.engine) as db:
+        db.execute(statement, parameters)
+        db.rollback()
+
+    with Session(study.engine) as db:
+        with pytest.raises(IntegrityError) as refusal:
+            db.execute(statement, {**parameters, "digest": None})
+    assert refusal.value.orig.sqlstate == "23514"
+    assert refusal.value.orig.diag.constraint_name == "chk_artifact_dep_shape"

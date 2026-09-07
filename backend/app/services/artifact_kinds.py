@@ -42,6 +42,7 @@ from app.schemas.artifacts import (
     ResponseTableSpec,
     SeriesEvidence,
     SeriesPayload,
+    SourceEvidence,
     TimeseriesSpec,
 )
 from app.schemas.auth import Principal
@@ -137,8 +138,17 @@ def _presentation(spec: ArtifactSpec) -> dict:
     return {"title": spec.title}
 
 
-def _series_edges(db: Session, workspace_id: UUID, result) -> list[dict]:
-    """Pin every consumed run, its acquisitions and the sources those acquisitions parse."""
+def _series_edges(db: Session, workspace_id: UUID, result) -> tuple[list[dict], list[dict]]:
+    """Pin every consumed run, its acquisitions and the sources those acquisitions parse.
+
+    A pinned source always carries its retained checksum: a source-backed series whose
+    source was never digested cannot be published as verified evidence, so preparation
+    refuses it rather than saving an unverifiable pin. Manually entered observations pin
+    no source and carry their own entry identity in the payload instead.
+
+    Raises:
+        ArtifactPreparationError: A consumed source has no retained checksum.
+    """
     edges = [
         {
             "edge_kind": ArtifactEdgeKind.RUN.value,
@@ -164,7 +174,7 @@ def _series_edges(db: Session, workspace_id: UUID, result) -> list[dict]:
         for acquisition_id, run_id in acquisitions
     )
     if not acquisitions:
-        return edges
+        return edges, []
     sources = db.execute(
         select(DataSource.id, DataSource.checksum)
         .join(
@@ -180,6 +190,8 @@ def _series_edges(db: Session, workspace_id: UUID, result) -> list[dict]:
         .distinct()
         .order_by(DataSource.id)
     ).all()
+    if any(checksum is None for _, checksum in sources):
+        raise ArtifactPreparationError("artifact_source_unverified")
     edges.extend(
         {
             "edge_kind": ArtifactEdgeKind.DATA_SOURCE.value,
@@ -188,7 +200,9 @@ def _series_edges(db: Session, workspace_id: UUID, result) -> list[dict]:
         }
         for source_id, checksum in sources
     )
-    return edges
+    return edges, [
+        {"data_source_id": source_id, "sha256": checksum} for source_id, checksum in sources
+    ]
 
 
 def _prepare_timeseries(
@@ -196,7 +210,7 @@ def _prepare_timeseries(
 ) -> tuple[dict, list[dict], dict, dict]:
     workspace_id = active_workspace(actor).id
     result = build_series_result(db, actor, spec.query)
-    edges = _series_edges(db, workspace_id, result)
+    edges, sources = _series_edges(db, workspace_id, result)
     labels = dict(
         db.execute(
             select(Run.id, Run.name).where(
@@ -207,6 +221,7 @@ def _prepare_timeseries(
     )
     payload = SeriesPayload(
         kind="timeseries:v1",
+        sources=[SourceEvidence(**source) for source in sources],
         series_representation=result.series_representation,
         catalog_fingerprint=result.catalog_fingerprint,
         catalogue_epoch=result.catalogue_epoch,

@@ -239,11 +239,24 @@ class SeriesEvidence(_Closed):
         return self
 
 
+class SourceEvidence(_Closed):
+    """One retained source the saved series was parsed from, with its frozen digest.
+
+    Only source-backed observations pin a source. A manually entered point carries its
+    own ``manual_entry`` origin and its entry identity instead, which is the whole of
+    what a manual observation can be verified against.
+    """
+
+    data_source_id: UUID
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class SeriesPayload(_Closed):
     """Exact retained series evidence, as the renderer receives it."""
 
     kind: Literal["timeseries:v1"]
     schema_version: Literal[1] = 1
+    sources: list[SourceEvidence]
     series_representation: SeriesRepresentation
     catalog_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     catalogue_epoch: str
