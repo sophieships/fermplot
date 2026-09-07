@@ -137,3 +137,53 @@ attribution decision than the one recorded at lock:
 signed-in scientist minted, including an in-flight read withheld by a concurrent
 revocation, the `private, no-store` header on every refusal, `409
 idempotency_key_mismatch` on a reused key, and recovery through `get_operation`.
+
+## Review amendments (2026-09-07)
+
+Fixes from the P22 reviews (`handoffs/p22-mcp-review-{fable,codex}-20260906.md`). The nine
+routes and eight tools are unchanged.
+
+- **Template keys are bounded.** `template_key` is `TemplateKey` in `app/mcp/schemas.py`:
+  one catalogue key of the shape `StarterTemplate.key` uses in
+  `app/services/artifact_templates.py` (`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$`,
+  at most 64 characters), refused by the tool schema before any request is built. A value
+  carrying a dot segment, `?`, `#` or a percent-encoded separator sends nothing. A unit
+  test drives every tool and compares the requests it emits with `TOOL_ROUTES`, and holds
+  `ROUTES` to the delegated policy's allowances.
+- **Unsettled draft outcomes stay pending.** After a submission, `409 command_busy`, a
+  gateway `502`/`503`/`504` or a transport failure leaves the journal entry `submitted`
+  with its key and body unchanged; the refusal carries `operation_id`, and
+  `get_operation` repeats the identical command so the API replays its receipt. Only a
+  definitive rejection (any other 4xx, including `409 idempotency_key_mismatch` and
+  `409 inputs_changed`) marks the entry `refused` and releases the key.
+- **Receipt before board.** `create_draft_evidence` and `get_operation` return `status`,
+  `operation_id`, `receipt`, `board_id` and `human_link` from the receipt; the board read
+  that follows is best effort: `board` on success, otherwise `board: null` and the refusal
+  under `board_refusal`. A credential holding `templates:read` and `artifacts:draft`
+  without `artifacts:read` still hands the agent the link.
+- **The credential is discarded after the first 401.** `DelegatedCredential`
+  (`app/mcp/settings.py`) is the secret's only holder: the launcher takes it out of
+  `os.environ` at startup, `AdapterSettings` no longer carries it, and the first
+  `401 invalid_token` discards it for the life of the process. Every later call fails
+  locally with `credential_unusable` and sends nothing; the agent asks the human for a new
+  credential and restarts the adapter.
+- **Top-level arguments are closed.** Every tool's generated argument model forbids
+  extras and publishes `additionalProperties: false`, so an unknown top-level argument is
+  refused before any request, as a nested one already was.
+- **`make mcp-serve` is silent on stdout.** The recipe is not echoed, the dependency sync
+  (the same groups every other target syncs, so a shared venv loses nothing) reports on
+  stderr, and the packaged adapter is the only writer to stdout. The stdio suite launches
+  the target itself and asserts the first stdout bytes are the JSON-RPC initialize result.
+- **Environment and protocol reporting.** The client is built with `trust_env=False`: no
+  proxy or certificate bundle from the scientist's shell shapes the connection.
+  `get_capabilities` reports `sdk_protocol_version` (the SDK's newest, `2026-07-28`) and
+  `protocol_version` (the one this session negotiated). `get_operation` describes itself
+  as replaying the retained receipt for a draft this process issued; after a restart it
+  answers `unknown_operation`. The note above that a future `GET /api/operations/{id}` is
+  "a one-line change in `app/mcp/client.py`" is withdrawn: `tools.py` changes too.
+- **Draft keys.** Receipts are keyed per minting human, so the guide tells the agent to
+  use a fresh UUID and never to share a key prefix between two agent processes acting for
+  the same human.
+- **Not changed.** A delegated draft stays `authorship: "human"` with
+  `credential_kind: "delegated"`, per the candidate's board contract; cross-field
+  validators stay on the API and their refusals are forwarded.
