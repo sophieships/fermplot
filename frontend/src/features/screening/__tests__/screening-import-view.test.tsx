@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
@@ -378,4 +378,33 @@ describe('screening import — recovery', () => {
     expect(within(section).getByText('Acquisitions').nextElementSibling).toHaveTextContent('4');
     expect(screen.getByTestId('assay-no-runs')).toHaveTextContent('creates no run');
   });
+});
+
+
+it('submits file B with B lineage when equal-sized file A finishes reading last', async () => {
+  vi.mocked(screeningImportsAPI.preview).mockResolvedValue(
+    preview({ mode: 'sample_assay:v1', plate: [], row_count: 2 })
+  );
+  const user = userEvent.setup();
+  view();
+  await user.click(screen.getByRole('radio', { name: /Sample assay/i }));
+  await user.click(screen.getByRole('radio', { name: '96 wells' }));
+  let finishA!: (text: string) => void;
+  let finishB!: (text: string) => void;
+  const fileA = new File([ASSAY_CSV], 'A.csv', { type: 'text/csv' });
+  const fileB = new File([ASSAY_CSV], 'B.csv', { type: 'text/csv' });
+  vi.spyOn(fileA, 'text').mockReturnValue(new Promise((resolve) => { finishA = resolve; }));
+  vi.spyOn(fileB, 'text').mockReturnValue(new Promise((resolve) => { finishB = resolve; }));
+  await user.upload(screen.getByLabelText('Plate file (CSV)'), fileA);
+  await user.upload(screen.getByLabelText('Plate file (CSV)'), fileB);
+  expect(screen.getByTestId('screening-preview-submit')).toBeDisabled();
+  await act(async () => finishB(ASSAY_CSV.replaceAll('S-1', 'S-B')));
+  await user.selectOptions(await screen.findByLabelText('Metric for Titre'), ids.metric);
+  await act(async () => finishA(ASSAY_CSV.replaceAll('S-1', 'S-A')));
+  await user.click(screen.getByTestId('screening-preview-submit'));
+  await screen.findByTestId('screening-preview');
+  expect(vi.mocked(screeningImportsAPI.preview).mock.calls[0][1].get('file')).toBe(fileB);
+  expect(screen.getByTestId('plate-cell-AP1-A01')).toHaveAttribute(
+    'data-well-text', 'sample S-B, technical replicate r1'
+  );
 });

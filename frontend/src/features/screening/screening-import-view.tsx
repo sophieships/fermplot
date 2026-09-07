@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -35,7 +35,9 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
   const experiment = useExperiment(experimentId);
   const [draft, setDraft] = useState<MappingDraft>(EMPTY_MAPPING_DRAFT);
   const [file, setFile] = useState<File | null>(null);
-  const [read, setRead] = useState<ScreeningFileRead | null>(null);
+  const [reading, setReading] = useState<{ file: File; read: ScreeningFileRead } | null>(null);
+  const selectionGeneration = useRef(0);
+  const read = reading?.file === file ? reading.read : null;
   const [localError, setLocalError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const importer = useScreeningImport(experimentId, {
@@ -64,8 +66,9 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
   const mayRead = capabilities.can('screening.imports.read');
 
   async function chooseFile(next: File | null) {
+    const generation = ++selectionGeneration.current;
     setFile(next);
-    setRead(null);
+    setReading(null);
     setLocalError(null);
     importer.discardPreview();
     if (next === null) return;
@@ -74,8 +77,10 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
       return;
     }
     try {
-      setRead(readScreeningCsv(await next.text()));
+      const parsed = readScreeningCsv(await next.text());
+      if (generation === selectionGeneration.current) setReading({ file: next, read: parsed });
     } catch (error) {
+      if (generation !== selectionGeneration.current) return;
       logError(error, { operation: 'readScreeningCsv' });
       setLocalError('This file could not be read as text. Export it as UTF-8 CSV.');
     }
@@ -87,7 +92,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
       setLocalError(built.message);
       return;
     }
-    if (file === null) {
+    if (file === null || reading?.file !== file) {
       setLocalError('Choose the plate file to preview.');
       return;
     }
@@ -171,7 +176,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
             )}
             <Button
               type="button"
-              disabled={!mayPreview || importer.busy}
+              disabled={!mayPreview || importer.busy || (file !== null && reading?.file !== file)}
               onClick={() => void submitPreview()}
               data-testid="screening-preview-submit"
             >
@@ -193,7 +198,8 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
             onDiscard={() => {
               importer.discardPreview();
               setFile(null);
-              setRead(null);
+              ++selectionGeneration.current;
+              setReading(null);
             }}
           />
         )}
