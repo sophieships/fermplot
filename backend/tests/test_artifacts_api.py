@@ -8,7 +8,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, delete, event, select, text
+from sqlalchemy import cast, create_engine, delete, event, select, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -34,6 +35,7 @@ from app.models.domain import (
     Unit,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.services.artifact_canonical import canonical_bytes, canonical_object, payload_digest
 from app.services.run_data_revisions import bump_run_data_revisions
 from tests.artifact_fixtures import build_study
 
@@ -1211,3 +1213,114 @@ def test_a_delegated_agent_publishes_an_attributed_definition(study):
         assert version.actor_name == "Developer via agent"
         assert version.session_id is None and version.api_key_fingerprint is None
         assert version.credential_expires_at is not None
+
+
+def test_a_narrative_may_cite_evidence_whose_artifact_is_already_archived(study):
+    """Archiving removes no byte of an immutable payload, so the citation still resolves."""
+    chart_id = _created_artifact(study, _timeseries_spec(study))
+    cited = _detail(study, chart_id)["head_materialization"]["id"]
+    archived = study.client.post(
+        f"/api/artifacts/{chart_id}/archive",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(chart_id)},
+    )
+    assert archived.status_code == 200, archived.text
+
+    narrative_id = _created_artifact(study, _markdown_spec(cited))
+    detail = _detail(study, narrative_id)
+    assert detail["artifact"]["freshness"]["data_state"] == "unavailable"
+    assert detail["artifact"]["freshness"]["reasons"] == ["citation_removed"]
+    assert detail["head_materialization"]["payload"]["citations"][0]["materialization_id"] == cited
+
+
+def test_a_kind_that_prepares_inline_only_refuses_a_durable_request(study):
+    chart_id = _created_artifact(study, _timeseries_spec(study))
+    cited = _detail(study, chart_id)["head_materialization"]["id"]
+    catalogue = study.client.get("/api/artifact-kinds").json()["kinds"]
+    assert {entry["kind"]: entry["supports_async_preparation"] for entry in catalogue}[
+        "markdown:v1"
+    ] is False
+
+    refused = study.client.post(
+        "/api/artifacts",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"spec": _markdown_spec(cited), "preparation": "async"},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "artifact_async_preparation_unsupported"
+    assert refused.headers["Cache-Control"] == "private, no-store"
+
+    narrative_id = _created_artifact(study, _markdown_spec(cited))
+    version = study.client.post(
+        f"/api/artifacts/{narrative_id}/versions",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(narrative_id)},
+        json={"spec": _markdown_spec(cited), "preparation": "async"},
+    )
+    assert version.status_code == 409, version.text
+    assert version.json()["detail"]["code"] == "artifact_async_preparation_unsupported"
+    refresh = study.client.post(
+        f"/api/artifacts/{narrative_id}/refresh",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(narrative_id)},
+        json={"preparation": "async"},
+    )
+    assert refresh.status_code == 409, refresh.text
+    assert refresh.json()["detail"]["code"] == "artifact_async_preparation_unsupported"
+
+
+_INSERT_BARE_ARTIFACT = text(
+    """
+    INSERT INTO artifacts (
+        id, workspace_id, kind, title, version_count, created_at,
+        principal_id, principal_type, actor_name, credential_kind
+    ) VALUES (
+        :id, :workspace_id, 'markdown:v1', :title, 0, :created_at,
+        :principal_id, 'user', 'Synthetic author', 'development'
+    )
+    """
+)
+
+
+def test_a_listing_cursor_keeps_the_rows_that_share_its_timestamp(study):
+    """Rows tied on ``created_at`` are separated by their identity, not dropped."""
+    moment = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    identities = sorted(uuid4() for _ in range(3))
+    with Session(study.engine) as db:
+        for index, identity in enumerate(identities):
+            db.execute(
+                _INSERT_BARE_ARTIFACT,
+                {
+                    "id": identity,
+                    "workspace_id": DEVELOPMENT_SANDBOX_ID,
+                    "title": f"Tied artifact {index}",
+                    "created_at": moment,
+                    "principal_id": DEVELOPER_USER_ID,
+                },
+            )
+        db.commit()
+
+    seen, cursor = [], None
+    for _ in range(3):
+        params = {"limit": 2, **({"cursor": cursor} if cursor else {})}
+        page = study.client.get("/api/artifacts", params=params)
+        assert page.status_code == 200, page.text
+        body = page.json()
+        seen.extend(item["id"] for item in body["items"])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+    assert [str(identity) for identity in reversed(identities)] == [
+        item for item in seen if UUID(item) in set(identities)
+    ]
+
+
+def test_a_stored_payload_still_hashes_to_the_digest_it_was_published_under(study):
+    """PostgreSQL stores jsonb numbers as numeric; the canonical profile spells them its way."""
+    values = [1e20, 1e16, 1.7976931348623157e308, 1e-20, 0.1, 2.0, -0.0, 5e-324]
+    document = canonical_object({"kind": "kpi:v1", "values": values})
+    with Session(study.engine) as db:
+        stored = db.execute(
+            select(cast(text(":document"), JSONB)).params(
+                document=canonical_bytes(document).decode()
+            )
+        ).scalar_one()
+    assert payload_digest(stored) == payload_digest(document)
+    assert canonical_bytes(stored) == canonical_bytes(document)
