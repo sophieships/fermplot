@@ -326,7 +326,7 @@ locked contract; `app/core/delegated_policy.py` holds the runtime route inventor
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| `GET` | `/api/api-tokens` | The caller's own credentials in the active workspace, metadata only |
+| `GET` | `/api/api-tokens` | The caller's own credentials in the active workspace, metadata only; a bounded page of 100, live credentials first |
 | `POST` | `/api/api-tokens` | `{name, scopes, role_ceiling, resource_mode, run_ids?, expires_in_days?}`; requires `Idempotency-Key`; `201` returns the secret once |
 | `POST` | `/api/api-tokens/{id}/revoke` | Idempotent; applies to every delegated path at once |
 
@@ -353,9 +353,13 @@ Every operation is default-denied. `GET /api/capabilities` projects the effectiv
 under `delegated`, including the exact operations the credential reaches. The refusals are
 distinct: `403 delegated_route_denied` for an operation outside the inventory,
 `403 delegated_scope_denied` for a missing scope, `403 delegated_resource_denied` for a
-resource mode the operation does not accept. A run outside a fixed-run grant is hidden as
-the ordinary `404`. Every delegated response carries `Cache-Control: private, no-store`.
-Rate budgets key on the human, so extra credentials add no capacity.
+resource mode the operation does not accept, and `403 delegated_deferred_preparation_denied`
+for `preparation: "async"`, which a queued command cannot reauthorize because nothing it
+stores names the credential. A run outside a fixed-run grant is hidden as the ordinary
+`404`, and a malformed credential request is `422 invalid_credential_request`. Every
+delegated response carries `Cache-Control: private, no-store`, as does every refusal of a
+credential-management request. Rate budgets key on the human, so extra credentials add no
+capacity.
 
 ## Example session
 
