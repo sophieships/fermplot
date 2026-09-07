@@ -78,7 +78,9 @@ def main() -> int:
     def should_stop() -> bool:
         nonlocal screening_exit_reported
         if (
-            not stopping.is_set() and not screening_thread.is_alive() and not screening_exit_reported
+            not stopping.is_set()
+            and not screening_thread.is_alive()
+            and not screening_exit_reported
         ):
             logger.error("Screening import worker stopped unexpectedly")
             screening_exit_reported = True
