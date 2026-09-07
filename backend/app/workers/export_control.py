@@ -16,13 +16,14 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.authorization import (
     assert_command_credential_current,
     assert_live_workspace_authority,
 )
-from app.db.transaction_budget import transaction_budget
+from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import (
     REPORT_EXPORT_FILE_MAX_BYTES,
     AuditAction,
@@ -36,6 +37,7 @@ from app.schemas.auth import Principal
 from app.schemas.report_publication import PublicationManifest, manifest_digest
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.command_receipts import is_bounded_wait_error
 from app.services.initiating_authority import restore_initiating_authority
 from app.services.report_exports import MEDIA_TYPES, download_filename
 from app.services.report_publications import load_publication_manifest
@@ -349,15 +351,30 @@ def load_manifest(db: Session, claim: ExportClaim) -> PublicationManifest:
 
     Raises:
         AttemptRefused: Authority is gone, the publication is hidden, or its manifest no
-            longer hashes to what the request observed.
+            longer hashes to what the request observed, or a bounded database wait expired.
     """
-    reauthorize(db, claim)
-    manifest = load_publication_manifest(db, claim.workspace_id, claim.publication_id)
-    if manifest is None or manifest.workspace_id != claim.workspace_id:
-        raise AttemptRefused("publication_unavailable")
-    if manifest_digest(manifest) != claim.manifest_hash:
-        raise AttemptRefused("publication_changed")
-    return manifest
+    connection = db.connection()
+    remaining_ms = int((claim.wall_deadline_at - _now()).total_seconds() * 1000)
+    if remaining_ms <= 0:
+        raise AttemptRefused("deadline_exceeded")
+    try:
+        with transaction_budget(
+            connection, timeout_ms=remaining_ms, lock_timeout_ms=min(2_000, remaining_ms)
+        ):
+            reauthorize(db, claim)
+            manifest = load_publication_manifest(db, claim.workspace_id, claim.publication_id)
+            if manifest is None or manifest.workspace_id != claim.workspace_id:
+                raise AttemptRefused("publication_unavailable")
+            if manifest_digest(manifest) != claim.manifest_hash:
+                raise AttemptRefused("publication_changed")
+            if db.scalar(select(func.clock_timestamp())) >= claim.wall_deadline_at:
+                raise AttemptRefused("deadline_exceeded")
+            return manifest
+    except (DBAPIError, TransactionBudgetExceeded) as exc:
+        db.rollback()
+        if isinstance(exc, TransactionBudgetExceeded) or is_bounded_wait_error(exc):
+            raise AttemptRefused("busy_contention") from exc
+        raise
 
 
 def attach_output(

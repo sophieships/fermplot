@@ -5,7 +5,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Event
-from time import sleep
+from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
@@ -317,3 +317,37 @@ def test_session_expiring_during_file_write_rolls_back_attachment(exports):
         request = db.get_one(ReportExportRequest, request_id)
         assert request.state == "running" and request.output_id is None
         assert db.get_one(ReportExportAttempt, claim.attempt_id).finished_at is None
+
+
+def test_manifest_authorization_lock_is_bounded_by_attempt_deadline(exports):
+    request_id = _queued(exports)
+    with Session(exports.engine) as db:
+        claim = _claim(db, wall_deadline_seconds=0.5)
+
+    def load():
+        with Session(exports.engine) as db:
+            try:
+                load_manifest(db, claim)
+            except AttemptRefused as exc:
+                return exc.code
+            return "loaded"
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with Session(exports.engine) as blocker:
+            blocker.execute(text("SELECT id FROM users WHERE id = :id FOR UPDATE"),
+                            {"id": exports.technician.id})
+            started = monotonic()
+            future = pool.submit(load)
+            sleep(0.8)
+            completed_in_budget = future.done()
+            blocker.rollback()
+        assert future.result(timeout=5) == "busy_contention"
+        assert completed_in_budget
+        assert monotonic() - started < 1
+    with Session(exports.engine) as db:
+        assert finalize_attempt(
+            db, request_id=request_id, attempt_id=claim.attempt_id, token=claim.token,
+            code="busy_contention", exit_confirmed=True,
+        ) == "queued"
+        db.commit()
+        assert db.query(ReportExportFile).count() == 0
