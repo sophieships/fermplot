@@ -435,7 +435,28 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Drop the board graph; no artifact row references a board."""
+    """Refuse upfront while board history exists, then drop the board graph.
+
+    Dropping the tables would discard every arrangement and citation pin a review was
+    written from, and the audit target types cannot be narrowed while a ``board`` audit
+    row names one. Both are refused before a single object is dropped rather than
+    discovered part way through.
+    """
+    retained = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT (SELECT count(*) FROM boards)"
+                " + (SELECT count(*) FROM audit_logs WHERE target_type = 'board')"
+            )
+        )
+        .scalar_one()
+    )
+    if retained:
+        raise RuntimeError(
+            "Boards and their audit history are retained;"
+            " restore a verified backup instead of downgrading"
+        )
     op.execute("DROP TRIGGER trg_board_items_count ON board_items")
     op.execute("DROP TRIGGER trg_boards_item_count ON boards")
     op.execute("DROP FUNCTION public.fermplot_guard_board_item_count()")

@@ -522,3 +522,64 @@ def test_a_board_records_the_same_credential_kinds_an_artifact_does(populated):
         str(_INSERT_ATTRIBUTED_BOARD),
         {**delegated, "id": uuid4(), "credential_expires_at": None},
     ) == ("23514", "chk_boards_authority")
+
+
+def test_downgrading_a_populated_board_graph_is_refused_upfront(upgraded):
+    """Nothing is dropped while a board or its audit history is still retained."""
+    target, engine = upgraded
+    head = _alembic(target, "upgrade", "head")
+    assert head.returncode == 0, head.stderr
+
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO audit_logs (actor, action, target_type, target_id)"
+                " VALUES ('Synthetic operator', 'create', 'board', :target_id)"
+            ),
+            {"target_id": str(uuid4())},
+        )
+    audited = _alembic(target, "downgrade", PREVIOUS_REVISION)
+    assert audited.returncode != 0
+    assert "restore a verified backup" in audited.stderr, audited.stderr
+    with engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT to_regclass('public.boards')")
+        ).scalar_one() is not None
+
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM audit_logs WHERE target_type = 'board'"))
+        domain = _seed_domain(connection)
+        chart = _write_graph(connection, domain)
+        narrative = Graph(domain.workspace_id, domain.run_id, domain.acquisition_id)
+        narrative.principal_id = chart.principal_id
+        _write_graph(connection, narrative, kind="markdown:v1", dedup_key=OTHER_DIGEST)
+        placement = _place(connection, Placement(chart, narrative))
+    populated = _alembic(target, "downgrade", PREVIOUS_REVISION)
+    assert populated.returncode != 0
+    assert "restore a verified backup" in populated.stderr, populated.stderr
+    with engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM board_items WHERE board_id = :id"),
+            {"id": placement.board_id},
+        ).scalar_one() == 2
+
+
+def test_downgrading_an_unused_board_graph_removes_every_object(upgraded):
+    target, engine = upgraded
+    head = _alembic(target, "upgrade", "head")
+    assert head.returncode == 0, head.stderr
+    cleared = _alembic(target, "downgrade", PREVIOUS_REVISION)
+    assert cleared.returncode == 0, cleared.stderr
+    with engine.connect() as connection:
+        for table in ("boards", "board_items", "board_citations"):
+            assert connection.execute(
+                text("SELECT to_regclass(:name)"), {"name": f"public.{table}"}
+            ).scalar_one() is None
+        assert connection.execute(
+            text(
+                "SELECT count(*) FROM pg_proc"
+                " WHERE proname = 'fermplot_guard_board_item_count'"
+            )
+        ).scalar_one() == 0
+    restored = _alembic(target, "upgrade", "head")
+    assert restored.returncode == 0, restored.stderr
