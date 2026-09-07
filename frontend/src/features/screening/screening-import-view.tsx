@@ -61,7 +61,8 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
     [units.data]
   );
 
-  const batchId = batchFromUrl(new URLSearchParams(searchParams.toString()));
+  const batchId = batchFromUrl(new URLSearchParams(searchParams.toString())) ??
+    (importer.preview?.state !== 'previewed' ? importer.preview?.batch_id : null);
   const mayPreview = capabilities.can('screening.imports.preview');
   const mayRead = capabilities.can('screening.imports.read');
 
@@ -97,15 +98,19 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
       return;
     }
     setLocalError(null);
-    await importer.runPreview({ file, mapping: built.mapping });
+    const preview = await importer.runPreview({ file, mapping: built.mapping });
+    if (preview?.batch_id && preview.state !== 'previewed') showBatch(preview.batch_id);
+  }
+
+  function showBatch(id: string) {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set(BATCH_PARAM, id);
+    router.replace(`${pathname}?${params.toString()}`);
   }
 
   async function commit() {
     const batch = await importer.commit();
-    if (batch === null) return;
-    const params = new URLSearchParams(searchParams.toString());
-    params.set(BATCH_PARAM, batch.id);
-    router.replace(`${pathname}?${params.toString()}`);
+    if (batch !== null) showBatch(batch.id);
   }
 
   if (denied || !mayRead) {

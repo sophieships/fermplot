@@ -118,10 +118,10 @@ export function ScreeningPreviewReview({
         <h2 id="screening-preview-heading" className="text-sm font-medium">
           Preview
         </h2>
-        <p className="text-muted-foreground text-sm">
+        {preview.state === 'previewed' && <p className="text-muted-foreground text-sm">
           Nothing has been written. A preview retains the file and reports everything that
           blocks a commit; the commit itself is all or nothing.
-        </p>
+        </p>}
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Fact label="Mode" value={SCREENING_MODE_LABEL[preview.mode]} />
           <Fact label="Plate format" value={`${preview.plate_format} wells`} />

@@ -465,3 +465,20 @@ it('keeps each column selection visible through disjoint metric searches', async
     { column: 'Titre', measurement_type_id: metricB.id, unit_id: null },
   ]);
 });
+
+
+it.each(['queued', 'running', 'published', 'failed'] as const)(
+  'recovers a repeat preview of a %s batch through its durable URL', async (state) => {
+    vi.mocked(screeningImportsAPI.preview).mockResolvedValue(preview({ state }));
+    vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ state }));
+    vi.mocked(screeningImportsAPI.result).mockResolvedValue(result());
+    view();
+    const { user } = await compose(CULTURE_CSV, 'Culture endpoint');
+    await user.click(screen.getByTestId('screening-preview-submit'));
+    await screen.findByTestId('batch-state-text');
+    expect(mockReplace).toHaveBeenCalledWith(`/experiments/${ids.experiment}/imports?batch=${ids.batch}`);
+    expect(screen.queryByText(/Nothing has been written/)).toBeNull();
+    expect(screen.queryByTestId('screening-commit')).toBeNull();
+    if (state === 'published') expect(await screen.findByText('What this import wrote')).toBeVisible();
+  }
+);
