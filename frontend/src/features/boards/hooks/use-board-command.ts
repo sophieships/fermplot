@@ -18,16 +18,25 @@ type BoardCommandState = {
 
 const IDLE: BoardCommandState = { busy: false, error: null, conflict: false, receipt: null };
 
+/** The command one retained idempotency key belongs to: its route, its target and its body. */
+type Retained = { signature: string; key: string };
+
+function signatureOf(operation: string, body: unknown): string {
+  return JSON.stringify([operation, body]);
+}
+
 /**
  * One board command under the shared receipt conventions: a fresh idempotency key per
  * attempt, `If-Match` on the board revision, and a retry after a lost response that
- * replays the same key rather than issuing a second change. A 412 is reported as a
- * conflict to review, never as a failure to retry blindly.
+ * replays the same key rather than issuing a second change. The retained key belongs to
+ * that one command's route, target and body, so a different command never consumes it and
+ * an edited body never reuses it. A 412 is reported as a conflict to review, never as a
+ * failure to retry blindly.
  */
 export function useBoardCommand(boardId: string | null) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
-  const pending = useRef<string | null>(null);
+  const retained = useRef<Retained | null>(null);
   const mounted = useRef(true);
   const [state, setState] = useState<BoardCommandState>(IDLE);
 
@@ -44,21 +53,24 @@ export function useBoardCommand(boardId: string | null) {
   }, [boardId, client, scopeKey]);
 
   const run = useCallback(
-    async (send: (key: string) => Promise<BoardReceipt>): Promise<BoardReceipt | null> => {
+    async (
+      signature: string,
+      send: (key: string) => Promise<BoardReceipt>
+    ): Promise<BoardReceipt | null> => {
       if (state.busy) return null;
-      const key = pending.current ?? `ui-${crypto.randomUUID()}`;
-      pending.current = key;
+      const replay = retained.current?.signature === signature ? retained.current : null;
+      const key = replay?.key ?? `ui-${crypto.randomUUID()}`;
       setState({ ...IDLE, busy: true });
       try {
         const receipt = await send(key);
-        pending.current = null;
+        if (replay) retained.current = null;
         if (mounted.current) setState({ ...IDLE, receipt });
         await invalidate();
         return receipt;
       } catch (failure) {
         if (!mounted.current) return null;
         if (isAPIError(failure) && failure.status === 412) {
-          pending.current = null;
+          if (replay) retained.current = null;
           setState({
             ...IDLE,
             conflict: true,
@@ -69,7 +81,7 @@ export function useBoardCommand(boardId: string | null) {
           return null;
         }
         if (isAPIError(failure) && failure.status < 500) {
-          pending.current = null;
+          if (replay) retained.current = null;
           setState({
             ...IDLE,
             error: refusalMessage(failure, 'The command was refused and nothing was saved.'),
@@ -77,8 +89,9 @@ export function useBoardCommand(boardId: string | null) {
           await invalidate();
           return null;
         }
-        // The request may have committed, so the same key is replayed rather than reissued.
-        pending.current = key;
+        // The request may have committed, so this exact command replays its own key
+        // rather than issuing a second change; another command never consumes it.
+        retained.current = { signature, key };
         setState({
           ...IDLE,
           error:
@@ -92,12 +105,21 @@ export function useBoardCommand(boardId: string | null) {
 
   return {
     ...state,
-    reset: () => setState(IDLE),
-    create: (document: BoardDocument) => run((key) => boardsAPI.create(document, key)),
+    reset: () => {
+      retained.current = null;
+      setState(IDLE);
+    },
+    create: (document: BoardDocument) =>
+      run(signatureOf('create', document), (key) => boardsAPI.create(document, key)),
     update: (id: string, document: BoardDocument, etag: string) =>
-      run((key) => boardsAPI.update(id, document, key, etag)),
-    archive: (id: string, etag: string) => run((key) => boardsAPI.archive(id, key, etag)),
+      run(signatureOf('update', [id, etag, document]), (key) =>
+        boardsAPI.update(id, document, key, etag)
+      ),
+    archive: (id: string, etag: string) =>
+      run(signatureOf('archive', [id, etag]), (key) => boardsAPI.archive(id, key, etag)),
     instantiate: (templateKey: string, bindings: TemplateBindings) =>
-      run((key) => templatesAPI.instantiate(templateKey, bindings, key)),
+      run(signatureOf('instantiate', [templateKey, bindings]), (key) =>
+        templatesAPI.instantiate(templateKey, bindings, key)
+      ),
   };
 }

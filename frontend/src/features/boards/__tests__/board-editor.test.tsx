@@ -340,6 +340,41 @@ describe('board commands', () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 
+  it('gives a changed arrangement its own key after a lost response', async () => {
+    update.mockRejectedValueOnce(new APIError(503, 'Service Unavailable'));
+    update.mockResolvedValueOnce(boardReceipt());
+    await open();
+
+    const [chart] = screen.getAllByRole('article');
+    await userEvent.click(within(chart).getByRole('button', { name: 'Move down' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText('Title'), ' revised');
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update.mock.calls[1][2]).not.toBe(update.mock.calls[0][2]);
+  });
+
+  it('releases the retained key when the draft is cancelled', async () => {
+    update.mockRejectedValueOnce(new APIError(503, 'Service Unavailable'));
+    update.mockResolvedValueOnce(boardReceipt());
+    await open();
+
+    const [chart] = screen.getAllByRole('article');
+    await userEvent.click(within(chart).getByRole('button', { name: 'Move down' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(
+      within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update.mock.calls[1][2]).not.toBe(update.mock.calls[0][2]);
+  });
+
   it('names the refusal a rejected arrangement reported', async () => {
     update.mockRejectedValue(
       new APIError(422, 'Unprocessable', { detail: { code: 'board_item_evidence_missing' } })

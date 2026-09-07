@@ -225,6 +225,36 @@ describe('artifact commands', () => {
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
   });
 
+  it('keeps a lost command key for that command and no other', async () => {
+    const receipt = {
+      receipt_id: ids.request,
+      operation: 'artifacts.archive' as const,
+      idempotency_key: 'k',
+      status_code: 200,
+      committed_at: '2026-09-02T00:00:00Z',
+      result: { kind: 'artifact' as const, id: ids.artifact, record_revision: '4' },
+    };
+    vi.mocked(artifactsAPI.refresh).mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+    vi.mocked(artifactsAPI.refresh).mockResolvedValueOnce({
+      ...receipt,
+      operation: 'artifacts.refresh',
+    });
+    vi.mocked(artifactsAPI.archive).mockResolvedValue(receipt);
+    const user = userEvent.setup();
+    render();
+
+    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(artifactsAPI.archive).toHaveBeenCalled());
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(artifactsAPI.refresh).toHaveBeenCalledTimes(2));
+
+    const [lost, replayed] = vi.mocked(artifactsAPI.refresh).mock.calls.map((call) => call[2]);
+    expect(replayed).toBe(lost);
+    expect(vi.mocked(artifactsAPI.archive).mock.calls[0][1]).not.toBe(lost);
+  });
+
   it('explains a changed input vector as a refusal, not a partial save', async () => {
     vi.mocked(artifactsAPI.refresh).mockRejectedValue(
       new APIError(409, 'Conflict', { detail: { code: 'inputs_changed' } })
