@@ -1,4 +1,4 @@
-"""Run the durable ingestion queue worker."""
+"""Run the durable ingestion and capability-gated screening import workers."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.workers.engine import create_worker_engine
 from app.workers.ingestion import DEFAULT_LEASE_SECONDS, IngestionWorker
+from app.workers.screening import ScreeningImportWorker
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ def _positive_int(name: str, default: int) -> int:
 
 
 def main() -> int:
-    """Process ingestion jobs until SIGTERM or SIGINT requests shutdown."""
+    """Process durable imports until SIGTERM or SIGINT requests shutdown."""
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -63,6 +64,15 @@ def main() -> int:
     engine = create_worker_engine()
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     db = session_factory()
+    screening_db = session_factory()
+    screening_worker = ScreeningImportWorker(screening_db)
+    screening_thread = threading.Thread(
+        target=screening_worker.run_until_stopped,
+        args=(stopping,),
+        kwargs={"poll_seconds": poll_seconds},
+        name="screening-import-worker",
+    )
+    screening_thread.start()
     try:
         worker = IngestionWorker(
             db,
@@ -77,6 +87,9 @@ def main() -> int:
         )
         logger.info("Ingestion worker stopped")
     finally:
+        stopping.set()
+        screening_thread.join()
+        screening_db.close()
         db.close()
         engine.dispose()
     return 0

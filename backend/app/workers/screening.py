@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.capabilities import configured_capabilities
 from app.models.domain import (
     ScreeningImportAttempt,
     ScreeningImportBatch,
@@ -261,3 +262,17 @@ class ScreeningImportWorker:
         finally:
             stopped.set()
             thread.join()
+
+
+    def run_until_stopped(self, stopping: threading.Event, *, poll_seconds: float = 5.0) -> None:
+        """Reap and publish admitted imports while screening is enabled, until shutdown."""
+        while not stopping.is_set():
+            if configured_capabilities()["screening"]:
+                try:
+                    self.reap_expired_leases()
+                    if self.run_once() is not None:
+                        continue
+                except Exception:
+                    logger.exception("Screening import worker attempt failed")
+                    self._db.rollback()
+            stopping.wait(poll_seconds)

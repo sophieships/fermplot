@@ -139,7 +139,15 @@ def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(worker_main, "create_worker_engine", lambda: fake_engine)
     monkeypatch.setattr(worker_main, "sessionmaker", fake_sessionmaker)
+    class _StubScreeningWorker:
+        def __init__(self, db):
+            built["screening_db"] = db
+
+        def run_until_stopped(self, stopping, *, poll_seconds):
+            built["screening_poll_seconds"] = poll_seconds
+
     monkeypatch.setattr(worker_main, "IngestionWorker", _StubWorker)
+    monkeypatch.setattr(worker_main, "ScreeningImportWorker", _StubScreeningWorker)
 
     assert worker_main.main() == 0
     assert fake_engine.disposed is True
@@ -147,5 +155,25 @@ def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPat
     assert built["autocommit"] is False
     assert built["db"] is sessions[0]
     assert built["db"].closed is True
-    assert built["heartbeat_session_factory"]() is sessions[1]
+    assert built["screening_db"] is sessions[1]
+    assert sessions[1].closed is True
+    assert built["screening_poll_seconds"] == built["poll_seconds"]
+    assert built["heartbeat_session_factory"]() is sessions[2]
     assert built["actor"] == "ingestion-worker"
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_screening_runner_idles_until_its_capability_is_enabled(monkeypatch, enabled):
+    from unittest.mock import Mock
+    from app.workers import screening
+
+    worker = screening.ScreeningImportWorker.__new__(screening.ScreeningImportWorker)
+    stopping = Mock()
+    stopping.is_set.side_effect = [False, True]
+    worker.reap_expired_leases = Mock(return_value=0)
+    worker.run_once = Mock(return_value=None)
+    monkeypatch.setattr(screening, "configured_capabilities", lambda: {"screening": enabled})
+    worker.run_until_stopped(stopping, poll_seconds=2)
+    assert worker.reap_expired_leases.call_count == int(enabled)
+    assert worker.run_once.call_count == int(enabled)
+    stopping.wait.assert_called_once_with(2)
