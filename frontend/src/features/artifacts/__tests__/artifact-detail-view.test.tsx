@@ -139,6 +139,20 @@ describe('artifact evidence', () => {
     expect(screen.getByTestId('chart')).toBeInTheDocument();
   });
 
+  it('says a citation was archived, never that its evidence was deleted', async () => {
+    read.mockResolvedValue(
+      versionedDetail({
+        artifact: artifactRead({
+          freshness: freshness({ data_state: 'unavailable', reasons: ['citation_removed'] }),
+        }),
+      })
+    );
+    render();
+    expect(
+      await screen.findByTitle('Unavailable: the artifact a citation names was archived')
+    ).toBeInTheDocument();
+  });
+
   it('retains an unsupported payload with its hash instead of reinterpreting it', async () => {
     read.mockResolvedValue(
       versionedDetail({

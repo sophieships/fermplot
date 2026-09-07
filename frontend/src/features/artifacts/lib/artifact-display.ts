@@ -50,8 +50,8 @@ export const DATA_STATE_REASON_LABELS: Record<DataStateReason, string> = {
   spec_changed: 'a response specification changed',
   run_archived: 'a consumed run was archived',
   experiment_archived: 'the study was archived',
-  source_removed: 'a consumed source was removed',
-  citation_removed: 'a cited materialization was removed',
+  source_removed: 'a response this evidence pins was retired',
+  citation_removed: 'the artifact a citation names was archived',
 };
 
 export const REQUEST_STATE_LABELS: Record<ArtifactRequestState, string> = {
