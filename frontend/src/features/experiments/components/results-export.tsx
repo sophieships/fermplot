@@ -57,6 +57,9 @@ function MatrixDownload({
   const [message, setMessage] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const mounted = useRef(true);
+  // `busy` reaches this handler only after a render, so a second click delivered in the
+  // same task would start a second identical download. The ref closes that window.
+  const running = useRef(false);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -66,7 +69,8 @@ function MatrixDownload({
   }, []);
 
   async function download() {
-    if (busy) return;
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -85,6 +89,7 @@ function MatrixDownload({
       }
       setError(serverMessage(failure));
     } finally {
+      running.current = false;
       if (mounted.current && !active.signal.aborted) setBusy(false);
     }
   }

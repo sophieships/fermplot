@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
@@ -384,6 +384,7 @@ describe('Matrix export', () => {
     await user.selectOptions(screen.getByLabelText('Export format'), 'json');
     await user.click(screen.getByRole('button', { name: 'Export current matrix' }));
     await screen.findByText(/Downloaded the exact selection/);
+    expect(studyResultsAPI.exportMatrix).toHaveBeenCalledTimes(1);
     expect(vi.mocked(studyResultsAPI.exportMatrix).mock.calls[0][1]).toEqual({
       response_ids: [ids.secondResponse],
       limit: 50,
@@ -392,6 +393,27 @@ describe('Matrix export', () => {
       direction: 'asc',
       format: 'json',
     });
+  });
+
+  it('issues one export request however many clicks land before it resolves', async () => {
+    let release: (file: { blob: Blob; filename: string }) => void = () => {};
+    vi.mocked(studyResultsAPI.exportMatrix).mockReturnValue(
+      new Promise((resolve) => {
+        release = resolve;
+      })
+    );
+    render();
+    await screen.findByRole('row', { name: /Run A/ });
+    const button = screen.getByRole('button', { name: 'Export current matrix' });
+    await act(async () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    expect(studyResultsAPI.exportMatrix).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      release({ blob: new Blob(['run,value\n'], { type: 'text/csv' }), filename: 'matrix.csv' });
+    });
+    await screen.findByText(/Downloaded the exact selection/);
   });
 
   it('shows the server refusal and offers no client-side substitute', async () => {
