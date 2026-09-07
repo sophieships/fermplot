@@ -1207,15 +1207,15 @@ class IngestionWorker:
         unresolved_units = normalize.get("unresolved_units")
         if isinstance(unresolved_units, dict):
             for reason, sentence in _UNIT_NOTICE_SENTENCES.items():
-                columns = [
+                uncurated = [
                     column
                     for column in unresolved_units.get("columns") or []
                     if column.get("reason", "unresolved") == reason
                 ]
-                rows = sum(column.get("row_count") or 0 for column in columns)
+                rows = sum(column.get("row_count") or 0 for column in uncurated)
                 if rows:
                     warnings.append(
-                        f"Left {rows} rows in {len(columns)} columns uncurated: {sentence}"
+                        f"Left {rows} rows in {len(uncurated)} columns uncurated: {sentence}"
                     )
         replay = (
             details.get("curation_replay")

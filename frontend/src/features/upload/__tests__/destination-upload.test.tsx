@@ -277,6 +277,8 @@ describe('Upload into a planned unit', () => {
     const bound = screen.getByTestId('destination-bound');
     expect(bound).toHaveTextContent('data.csv is now a run in Reactor A of Glucose feed screen');
     expect(bound).toHaveTextContent('Study revision 4');
+    expect(bound).toHaveTextContent('Rows Processed:3');
+    expect(bound).toHaveTextContent('Columns Detected:2');
     expect(screen.queryByTestId('upload-destination-review')).toBeNull();
     expect(within(bound).getByRole('link', { name: 'View run' })).toHaveAttribute(
       'href',

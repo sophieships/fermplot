@@ -92,6 +92,12 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
         ],
     }
     assert any("unit symbol matched no unit" in w for w in detail["result"]["warnings"])
+    # The uncurated-column warning must not overwrite the detected columns the job reports.
+    assert detail["result"]["columns_detected"] == [
+        "Time (h)",
+        "Glucose (grams/L)",
+        "OD 600",
+    ]
 
     data = client.get(
         f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
