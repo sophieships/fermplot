@@ -87,24 +87,63 @@ describe('artifacts list', () => {
     expect(await screen.findByText('No evidence yet')).toBeInTheDocument();
   });
 
-  it('asks the server for the archived page and the loaded pages for a kind', async () => {
+  it('asks the server to narrow by state, kind and data freshness', async () => {
+    list.mockResolvedValue(page([artifactRead()]));
+    const user = userEvent.setup();
+    renderWithProviders(<ArtifactsView />);
+    await screen.findByText('Synthetic titer');
+    expect(list.mock.calls[0][0]).toMatchObject({ state: 'active' });
+
+    await user.selectOptions(screen.getByLabelText('State'), 'archived');
+    await waitFor(() => expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ state: 'archived' }));
+
+    await user.selectOptions(screen.getByLabelText('Kind'), 'kpi:v1');
+    await waitFor(() => expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ kind: 'kpi:v1' }));
+
+    await user.selectOptions(screen.getByLabelText('Data freshness'), 'stale');
+    await waitFor(() =>
+      expect(list.mock.calls.at(-1)?.[0]).toMatchObject({
+        state: 'archived',
+        kind: 'kpi:v1',
+        freshness: 'stale',
+      })
+    );
+    expect(
+      screen.getByText(/the server examines a bounded window per request/)
+    ).toBeInTheDocument();
+  });
+
+  it('narrows by definition across the loaded pages and says that is what it did', async () => {
     list.mockResolvedValue(
       page([
         artifactRead(),
-        artifactRead({ id: ids.version, kind: 'kpi:v1', title: 'Mean titer' }),
+        artifactRead({
+          id: ids.version,
+          title: 'Older definition artifact',
+          freshness: freshness({ definition_state: 'older_version' }),
+        }),
       ])
     );
     const user = userEvent.setup();
     renderWithProviders(<ArtifactsView />);
     await screen.findByText('Synthetic titer');
 
-    await user.selectOptions(screen.getByLabelText('State'), 'archived');
-    await waitFor(() => expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ state: 'archived' }));
-
-    await user.selectOptions(screen.getByLabelText('Kind'), 'kpi:v1');
+    await user.selectOptions(screen.getByLabelText('Definition'), 'older_version');
     await waitFor(() => expect(screen.queryByText('Synthetic titer')).not.toBeInTheDocument());
-    expect(screen.getByText('Mean titer')).toBeInTheDocument();
-    expect(screen.getByText(/narrow the 2 artifacts loaded so far/)).toBeInTheDocument();
+    expect(screen.getByText('Older definition artifact')).toBeInTheDocument();
+    expect(list.mock.calls.at(-1)?.[0]).not.toHaveProperty('definition');
+    expect(screen.getByText(/narrows the 2 artifacts loaded so far/)).toBeInTheDocument();
+  });
+
+  it('keeps a short freshness-narrowed page open when the scan offers more', async () => {
+    list.mockResolvedValue(page([], 'scan-2'));
+    const user = userEvent.setup();
+    renderWithProviders(<ArtifactsView />);
+    await user.selectOptions(screen.getByLabelText('Data freshness'), 'unavailable');
+    expect(
+      await screen.findByText('No artifact matched in the pages read so far. Load more to keep looking.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
   });
 
   it('follows the server cursor for the next page', async () => {

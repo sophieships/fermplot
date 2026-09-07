@@ -21,29 +21,36 @@ import type {
   ArtifactKindName,
   ArtifactRead,
   ArtifactState,
+  DataState,
 } from '@/lib/validation/artifacts.schema';
 import { ArtifactAuthoring } from './components/artifact-authoring';
 import { freshnessBadges, KIND_LABELS } from './lib/artifact-display';
 import { useArtifactPages } from './hooks/use-artifacts';
 
-type FreshnessFilter = 'all' | 'fresh' | 'stale' | 'unavailable' | 'older_version' | 'unsupported';
-
-const FRESHNESS_OPTIONS: { value: FreshnessFilter; label: string }[] = [
-  { value: 'all', label: 'Any freshness' },
+const DATA_STATE_OPTIONS: { value: DataState; label: string }[] = [
   { value: 'fresh', label: 'Fresh data' },
   { value: 'stale', label: 'Stale data' },
   { value: 'unavailable', label: 'Unavailable data' },
+];
+
+/**
+ * The two axes the list route does not narrow on. They are applied to the artifacts
+ * already loaded, and the page says so rather than presenting a partial scan as a search.
+ */
+type CaptureFilter = '' | 'older_version' | 'unsupported';
+
+const CAPTURE_OPTIONS: { value: CaptureFilter; label: string }[] = [
+  { value: '', label: 'Any definition' },
   { value: 'older_version', label: 'Older definition' },
   { value: 'unsupported', label: 'Unsupported payload' },
 ];
 
-function matchesFreshness(artifact: ArtifactRead, filter: FreshnessFilter): boolean {
-  if (filter === 'all') return true;
+function matchesCapture(artifact: ArtifactRead, filter: CaptureFilter): boolean {
+  if (filter === '') return true;
   const freshness = artifact.freshness;
   if (!freshness) return false;
   if (filter === 'older_version') return freshness.definition_state === 'older_version';
-  if (filter === 'unsupported') return freshness.render_state === 'unsupported';
-  return freshness.data_state === filter;
+  return freshness.render_state === 'unsupported';
 }
 
 function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
@@ -82,22 +89,23 @@ function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
 export default function ArtifactsView() {
   const [state, setState] = useState<ArtifactState | ''>('active');
   const [kind, setKind] = useState<ArtifactKindName | ''>('');
-  const [freshness, setFreshness] = useState<FreshnessFilter>('all');
-  const query = useArtifactPages(state === '' ? undefined : state);
+  const [freshness, setFreshness] = useState<DataState | ''>('');
+  const [capture, setCapture] = useState<CaptureFilter>('');
+  const query = useArtifactPages({
+    state: state === '' ? undefined : state,
+    kind: kind === '' ? undefined : kind,
+    freshness: freshness === '' ? undefined : freshness,
+  });
 
   const loaded = useMemo(
     () => query.data?.pages.flatMap((page) => page.items) ?? [],
     [query.data]
   );
   const shown = useMemo(
-    () =>
-      loaded.filter(
-        (artifact) =>
-          (kind === '' || artifact.kind === kind) && matchesFreshness(artifact, freshness)
-      ),
-    [freshness, kind, loaded]
+    () => loaded.filter((artifact) => matchesCapture(artifact, capture)),
+    [capture, loaded]
   );
-  const filtered = kind !== '' || freshness !== 'all';
+  const narrowed = state === 'archived' || kind !== '' || freshness !== '' || capture !== '';
 
   return (
     <PageContainer fill>
@@ -150,13 +158,28 @@ export default function ArtifactsView() {
             </select>
           </label>
           <label className="text-sm">
-            <span className="text-muted-foreground mb-1 block text-xs">Freshness</span>
+            <span className="text-muted-foreground mb-1 block text-xs">Data freshness</span>
             <select
               className={designSelectClass}
               value={freshness}
-              onChange={(event) => setFreshness(event.target.value as FreshnessFilter)}
+              onChange={(event) => setFreshness(event.target.value as DataState | '')}
             >
-              {FRESHNESS_OPTIONS.map((option) => (
+              <option value="">Any freshness</option>
+              {DATA_STATE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm">
+            <span className="text-muted-foreground mb-1 block text-xs">Definition</span>
+            <select
+              className={designSelectClass}
+              value={capture}
+              onChange={(event) => setCapture(event.target.value as CaptureFilter)}
+            >
+              {CAPTURE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
@@ -165,10 +188,17 @@ export default function ArtifactsView() {
           </label>
         </div>
 
-        {filtered ? (
+        {capture !== '' ? (
           <p className="text-muted-foreground text-xs">
-            Kind and freshness narrow the {loaded.length} artifacts loaded so far; the server
-            pages by state alone, so load more pages to widen the search.
+            Definition and rendering are not stored columns, so this narrows the{' '}
+            {loaded.length} artifacts loaded so far rather than the whole workspace. Load more
+            pages to widen it.
+          </p>
+        ) : null}
+        {freshness !== '' ? (
+          <p className="text-muted-foreground text-xs">
+            Freshness is computed per artifact, so the server examines a bounded window per
+            request: a short page that still offers more is a scan in progress, not the end.
           </p>
         ) : null}
 
@@ -196,9 +226,11 @@ export default function ArtifactsView() {
             </Table>
             {shown.length === 0 ? (
               <p className="text-muted-foreground py-6 text-sm">
-                {loaded.length === 0
-                  ? 'No artifact has been saved in this workspace yet.'
-                  : 'No loaded artifact matches these filters.'}
+                {query.hasNextPage
+                  ? 'No artifact matched in the pages read so far. Load more to keep looking.'
+                  : narrowed
+                    ? 'No artifact in this workspace matches these filters.'
+                    : 'No artifact has been saved in this workspace yet.'}
               </p>
             ) : null}
           </div>

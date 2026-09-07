@@ -1,6 +1,7 @@
 import {
   type ArtifactDetail,
   ArtifactDetailSchema,
+  type ArtifactKindName,
   type ArtifactKindsRead,
   ArtifactKindsReadSchema,
   type ArtifactMaterializationRead,
@@ -22,16 +23,23 @@ import {
   type ArtifactState,
   type ArtifactVersionPage,
   ArtifactVersionPageSchema,
+  type DataState,
   type PreparationMode,
 } from '@/lib/validation/artifacts.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
 import type { RequestConfig } from '../types';
 
-export type ArtifactListParams = {
+export type ArtifactPageParams = {
   limit?: number;
   cursor?: string;
+};
+
+/** `state` and `kind` narrow the statement; `freshness` narrows the computed data state. */
+export type ArtifactListParams = ArtifactPageParams & {
   state?: ArtifactState;
+  kind?: ArtifactKindName;
+  freshness?: DataState;
 };
 
 export type ArtifactRequestListParams = {
@@ -80,7 +88,7 @@ export const artifactsAPI = {
     return { data: response.data, etag: response.etag };
   },
 
-  versions: (id: string, params: ArtifactListParams = {}, config: RequestConfig = {}) =>
+  versions: (id: string, params: ArtifactPageParams = {}, config: RequestConfig = {}) =>
     apiClient.get<ArtifactVersionPage>(`/artifacts/${encodeURIComponent(id)}/versions`, {
       ...config,
       cache: 'no-store',

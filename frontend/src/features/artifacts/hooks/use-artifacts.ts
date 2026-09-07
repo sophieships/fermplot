@@ -3,26 +3,40 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import type {
+  ArtifactKindName,
   ArtifactPage,
   ArtifactRequestPage,
   ArtifactRequestRead,
   ArtifactRequestState,
   ArtifactState,
+  DataState,
 } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 /** The request states a durable materialization request can still leave. */
 export const OPEN_REQUEST_STATES: readonly ArtifactRequestState[] = ['queued', 'running'];
 
-export function useArtifactPages(state: ArtifactState | undefined) {
+/** The narrowing `GET /api/artifacts` applies itself; a cursor belongs to one selection. */
+export type ArtifactNarrowing = {
+  state?: ArtifactState;
+  kind?: ArtifactKindName;
+  freshness?: DataState;
+};
+
+/**
+ * Server-paged artifacts. Narrowing by freshness scans a bounded window per request, so a
+ * page can come back short of the limit and still carry a cursor to continue from.
+ */
+export function useArtifactPages(narrowing: ArtifactNarrowing) {
   const { scopeKey, isSwitching } = useCurrentUser();
+  const { state, kind, freshness } = narrowing;
   return useInfiniteQuery<ArtifactPage>({
-    queryKey: ['artifacts', scopeKey, state ?? 'all'],
+    queryKey: ['artifacts', scopeKey, state ?? 'all', kind ?? 'all', freshness ?? 'all'],
     enabled: !isSwitching,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
       artifactsAPI.list(
-        { ...(state ? { state } : {}), ...(pageParam ? { cursor: pageParam as string } : {}) },
+        { state, kind, freshness, cursor: (pageParam as string | undefined) ?? undefined },
         { signal }
       ),
     getNextPageParam: (page) => page.next_cursor ?? undefined,
