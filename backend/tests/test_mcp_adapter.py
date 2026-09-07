@@ -25,6 +25,7 @@ from app.mcp.client import (
     ROUTES,
     ApiRefusal,
     FermplotApi,
+    http_client,
 )
 from app.mcp.guide import (
     GUIDE_FILE,
@@ -46,6 +47,7 @@ from app.mcp.settings import (
     API_ORIGIN,
     API_TOKEN,
     APP_ORIGIN,
+    TIMEOUT_SECONDS,
     WORKSPACE_ID,
     AdapterConfigurationError,
     AdapterSettings,
@@ -227,6 +229,19 @@ def test_the_first_401_discards_the_credential_and_later_calls_send_nothing():
     assert draft["code"] == "credential_unusable"
     assert journal.get("draft-0001").status == "refused"
     assert len(recorder.requests) == 1
+
+
+def test_the_launcher_client_takes_no_proxy_or_certificate_from_the_environment(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example.test:3128")
+    monkeypatch.setenv("SSL_CERT_FILE", "/nonexistent/corporate-ca.pem")
+
+    with pytest.raises(OSError):
+        httpx.Client(trust_env=True)
+    with http_client(_settings(**{TIMEOUT_SECONDS: "7.5"})) as client:
+        assert client.trust_env is False
+        assert client.follow_redirects is False
+        assert str(client.base_url) == "https://api.example.test"
+        assert client.timeout.read == 7.5
 
 
 def test_the_adapter_imports_without_a_database_url():

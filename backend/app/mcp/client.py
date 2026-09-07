@@ -59,6 +59,20 @@ ROUTES: tuple[Route, ...] = (
 )
 
 
+def http_client(settings: AdapterSettings) -> httpx.Client:
+    """Return the client for the configured origin, ignoring the process environment.
+
+    No redirect is followed and no proxy or certificate bundle is read from the
+    environment, so only the origin in the settings decides where a request goes.
+    """
+    return httpx.Client(
+        base_url=settings.api_origin,
+        timeout=settings.timeout_seconds,
+        follow_redirects=False,
+        trust_env=False,
+    )
+
+
 class ApiRefusal(Exception):
     """The API answered with a refusal; ``detail`` is its own safe diagnostic shape."""
 

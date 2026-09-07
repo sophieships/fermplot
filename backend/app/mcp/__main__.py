@@ -7,9 +7,8 @@ import os
 import sys
 
 import anyio
-import httpx2 as httpx
 
-from app.mcp.client import FermplotApi
+from app.mcp.client import FermplotApi, http_client
 from app.mcp.settings import (
     AdapterConfigurationError,
     AdapterSettings,
@@ -27,11 +26,7 @@ def main() -> int:
     except AdapterConfigurationError as exc:
         print(f"fermplot mcp: {exc}", file=sys.stderr)
         return 2
-    with httpx.Client(
-        base_url=settings.api_origin,
-        timeout=settings.timeout_seconds,
-        follow_redirects=False,
-    ) as client:
+    with http_client(settings) as client:
         server = build_server(FermplotApi(client, settings, credential), settings)
         anyio.run(server.run_stdio_async)
     return 0
