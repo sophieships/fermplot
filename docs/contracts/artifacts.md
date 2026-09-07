@@ -38,6 +38,25 @@ Parent chains are relational, not advisory.
   this kind, so a pinned source is always verifiable evidence rather than a bare row
   reference. Preparation refuses a series over an undigested source with
   `422 artifact_source_unverified` instead of letting the shape check answer `500`.
+- The shape check also requires every identity column a kind does **not** name to be
+  null, so a `run` edge cannot carry a response, spec version or scalar-manifest identity
+  whose companion columns are null and whose composite foreign key therefore never runs.
+  A dependency read returns only identities its edge's kind actually pins.
+- A `response_result` edge is checked against the execution it names: the pinned
+  execution's `analysis_runs.parameters` must equal the pinned spec version's `spec`, and
+  the pinned scalar manifest must belong to the pinned run and workspace. That is the
+  same pairing `experiment_completion_scalar_pins` enforces, so one response's retained
+  scalar cannot be labelled as another response's evidence.
+- A manifest declares its `edge_count` when it is written and can never gain another
+  edge: a deferred constraint trigger refuses an insert whose `ordinal` is at or above
+  that count, and the ordinals below it are already taken by the edges the manifest was
+  published with. Deferring it leaves the composite foreign keys to answer a malformed
+  edge first.
+- While an artifact pins a `data_source`, that source keeps the exact upload and checksum
+  it was captured from: changing `data_sources.checksum` or `uploaded_file_id`, moving the
+  upload's `file_path`, or deleting the upload (which would null the association) is
+  refused. The existing retention guards recognize only `scientific_manifest_sources`, so
+  a chart over a source with no retained scalar needs this one.
 
 Immutability is enforced at the database boundary, not only in the service. Triggers
 refuse every `UPDATE`, `DELETE` and `TRUNCATE` on `artifact_versions`,
@@ -59,6 +78,12 @@ operator backup enumeration in the same revision.
 `ScientificInputManifest` is untouched: it remains the one-run scalar schema v1, and a
 multi-run reduced series is never coerced into it. `artifact_input_manifests` is the
 honest typed manifest for the evidence a scalar manifest cannot describe.
+
+The revision's downgrade **refuses upfront** while any artifact row or any `artifact` /
+`artifact_request` audit row exists: dropping the tables would discard every saved
+definition and every payload a report cites, and the audit target types cannot be
+narrowed while such a row names one. On a database that never used the capability the
+downgrade removes every table, trigger and function it added.
 
 ## The four kinds (2026-09-06)
 
@@ -97,6 +122,12 @@ One profile, `artifact-canonical-json-1` in `app/services/artifact_canonical.py`
 sorted object keys, stable array order, literal Unicode, finite numbers only, negative
 zero normalized to zero, string keys only, and an explicit schema version inside every
 document. Non-finite numbers and unsupported types are refused rather than encoded.
+
+A magnitude of 1e16 or more is written in plain digits rather than Python's exponent
+form. PostgreSQL parses a JSON number into a `numeric` and hands the payload back
+expanded, so `1e+20` would return as `100000000000000000000`; both spell one quantity,
+and the plain digits are the canonical spelling, so a stored payload rehashes to exactly
+the `payload_hash` it was published under.
 
 The backend owns four digests, all computed from those bytes:
 
@@ -172,11 +203,17 @@ Every mutation is one scoped command with a receipt.
    visibility, capability gate, then receipt replay.
 6. Only on first execution: assert `If-Match` against the artifact's current revision,
    re-read the frozen input vector under share locks taken in canonical identity order —
-   the pinned runs and studies, then each pinned response with its newest spec version,
-   and last the single-row catalogue epoch — and refuse a changed vector with
-   `409 inputs_changed`, publishing nothing. Every identity the comparison reads is
-   locked, so nothing it approved can be retired, re-specified or re-catalogued between
-   the fence and the commit.
+   the pinned studies, then the pinned runs, then each pinned response with its newest
+   spec version, and last the single-row catalogue epoch — and refuse a changed vector
+   with `409 inputs_changed`, publishing nothing. Studies are locked before runs, which
+   is the order `edit_reference` and `admit_recompute` already take them, so an artifact
+   command and a membership edit queue behind each other instead of deadlocking.
+   Every mutable identity the comparison reads is locked, so nothing it approved can be
+   retired, re-specified or re-catalogued between the fence and the commit. A cited
+   materialization is the one exception and is read without a lock: it is an immutable
+   row pinned by its payload digest, so archiving the artifact that owns it removes no
+   evidence and never refuses publication. A narrative may cite already-archived
+   evidence; readers see that on the freshness axis as `citation_removed`.
 7. Insert or reuse the immutable manifest, edges and materialization, advance the heads,
    stage the strict audit row and commit with the receipt.
 
@@ -244,14 +281,25 @@ it may publish evidence for, the head materialization the caller observed, the i
 credential identity (never a bearer secret) and the receipt that admitted it. It fabricates
 no response, spec, job or source row; the control tables are its own.
 
+Only a kind whose catalogue entry says `supports_async_preparation` accepts it;
+`markdown:v1` prepares inline only and answers
+`409 artifact_async_preparation_unsupported`.
+
+An async **create** inserts the artifact and its first definition immediately, so
+`head_version_id` names a version that has no evidence yet while
+`head_materialization_id` is null. That is the shape the counters check requires, and a
+client reading such an artifact sees a head definition with no head materialization until
+the request succeeds.
+
 An async version inserts its definition but does **not** advance the head. Publication
-advances the head version and the head materialization together, under the composite
-foreign key that requires them to match, so a completion that arrives after a newer head
-exists installs nothing. Success can only name a materialization of exactly
+advances the head version, the head materialization and the artifact's title together,
+under the composite foreign key that requires the first two to match, so a completion that
+arrives after a newer head exists installs nothing. Success can only name a materialization of exactly
 `target_version_id`, which the database enforces. A partial unique index allows at most
 one queued or running request per version. Failed, cancelled and stale attempts publish
 no payload, and a queued request that is cancelled ends immediately while a running one
-records the cancellation for its attempt to observe. Pending control state is never
+records the cancellation on both the request and its unreleased attempt, so the watchdog
+selects that attempt at once instead of waiting for its lease to run out. Pending control state is never
 presented as a successful materialization.
 
 **One shared allowance.** A claim takes a slot from the same
@@ -264,7 +312,17 @@ as an occupied slot. The slot is given back only when the attempt is released, w
 requires the child's exit and its backend's absence to be proven; an attempt that recorded
 a child or a backend keeps its admission past the admission's own expiry, exactly as a
 preview does. An admission a materialization attempt consumed is retained with that
-attempt rather than expired, because the attempt is durable control state.
+attempt rather than expired, because the attempt is durable control state. A transient
+failure returns its request to `queued` only once that release has happened, so a
+replacement attempt is never started beside a child whose containment is still unproven.
+
+**Publication fences.** The publication transaction locks the request, then the attempt,
+then the artifact — the order recovery takes them too. It refuses an attempt whose lease
+has run out, reauthorizes the initiating credential under those locks, requires the head
+the request observed to still be the current head, re-fences the input vector, and
+re-checks both the absolute wall deadline and the credential's expiry immediately before
+the commit. Only a refused authorization is `authorization_revoked`; a lock timeout or a
+lost connection stays transient and is retried.
 
 **Recovery.** The preparation snapshot registers its database backend by PID, start time
 and application name, so its identity is provable rather than assumed. `ResponseWatchdog`
