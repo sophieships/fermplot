@@ -396,8 +396,17 @@ def test_revocation_before_during_and_after_the_workflow(workflow):
         )
     )
     workflow.revoke(after["credential"]["id"])
-    hidden = refusal(call(server, "get_operation", {"operation_id": "draft-after-1"}))
-    assert (hidden["code"], hidden["status"]) == ("invalid_token", 401)
+    hidden = body(call(server, "get_operation", {"operation_id": "draft-after-1"}))
+    assert hidden["board_id"] == draft["board_id"]
+    assert hidden["board"] is None
+    assert (hidden["board_refusal"]["code"], hidden["board_refusal"]["status"]) == (
+        "invalid_token",
+        401,
+    )
+    assert workflow.last_response(f"/api/boards/{draft['board_id']}").status_code == 401
+    latched = refusal(call(server, "find_runs", {}))
+    assert latched["code"] == "credential_unusable"
+    assert [r.url.path for r in workflow.requests][-1] == f"/api/boards/{draft['board_id']}"
     assert workflow.human.get(f"/api/boards/{draft['board_id']}").status_code == 200
     assert workflow.board_rows() == (1, 2)
 
