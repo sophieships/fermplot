@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { APIError } from '@/lib/api/errors';
 import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
 import type { SessionCapabilities } from '@/lib/validation/capabilities.schema';
@@ -27,6 +28,7 @@ function payload(enabled = true): SessionCapabilities {
     workspace_id: auth.workspaceId,
     context_required: false,
     limits: {},
+    delegated: null,
     capabilities: {
       planning: { enabled, operations: ['experiments.read', 'experiments.create'] },
       responses: { enabled, operations: enabled ? ['responses.read', 'responses.write'] : [] },
@@ -98,9 +100,39 @@ it('clears writes while switching and rejects capability data for the old worksp
   auth.switching = true;
   rerender();
   expect(result.current.can('experiments.create')).toBe(false);
+  expect(result.current.isLoading).toBe(true);
   auth.workspaceId = 'eeeeeeee-1111-4222-8333-444444444444';
   auth.switching = false;
   rerender();
   await waitFor(() => expect(result.current.isLoading).toBe(false));
   expect(result.current.can('experiments.create')).toBe(false);
+});
+it('reports each capability enabled only as the projection says', async () => {
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(
+    sessionCapabilities({
+      workspaceId: auth.workspaceId,
+      role: 'technician',
+      enabled: ['planning', 'artifacts'],
+    })
+  );
+  const { result } = setup();
+  await waitFor(() => expect(result.current.enabled('artifacts')).toBe(true));
+  expect(result.current.enabled('planning')).toBe(true);
+  expect(result.current.enabled('agent_access')).toBe(false);
+  expect(result.current.can('artifacts.create')).toBe(true);
+  expect(result.current.can('boards.update')).toBe(true);
+  expect(result.current.can('templates.instantiate')).toBe(true);
+  expect(result.current.can('experiments.create')).toBe(false);
+});
+it('keeps the saved graph readable with artifacts disabled and everything else closed', async () => {
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(
+    sessionCapabilities({ workspaceId: auth.workspaceId, role: 'admin', enabled: [] })
+  );
+  const { result } = setup();
+  await waitFor(() => expect(result.current.can('artifacts.read')).toBe(true));
+  expect(result.current.enabled('artifacts')).toBe(false);
+  expect(result.current.can('boards.read')).toBe(true);
+  expect(result.current.can('templates.preview')).toBe(true);
+  expect(result.current.can('artifacts.create')).toBe(false);
+  expect(result.current.can('boards.archive')).toBe(false);
 });

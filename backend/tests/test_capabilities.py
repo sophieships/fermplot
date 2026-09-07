@@ -109,3 +109,28 @@ def test_discovery_is_current_and_not_cacheable(configured):
         assert before.json()["schema_digest"] == after.json()["schema_digest"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_capabilities_human_contract_fixture_matches_endpoint(configured):
+    import json
+    from pathlib import Path
+    from uuid import UUID
+
+    principal = Principal(
+        id=UUID("aaaaaaaa-1111-4222-8333-444444444444"), display_name="Scientist",
+        principal_type="user", roles=[], credential_type="session",
+        active_workspace=WorkspaceAccess(
+            id=UUID("bbbbbbbb-1111-4222-8333-444444444444"),
+            slug="fixture", name="Fixture", role="scientist",
+        ),
+    )
+    app.dependency_overrides[get_authorization_context] = lambda: principal
+    try:
+        response = TestClient(app).get("/api/capabilities")
+        assert response.status_code == 200
+        fixture = Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/capabilities-v1.json"
+        assert fixture.read_bytes() == (
+            json.dumps(response.json(), indent=2, sort_keys=True) + "\n"
+        ).encode()
+    finally:
+        app.dependency_overrides.clear()
