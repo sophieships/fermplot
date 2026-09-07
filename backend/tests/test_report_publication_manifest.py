@@ -180,3 +180,22 @@ def test_the_shared_manifest_fixtures_are_the_builder_output(name, copies):
     manifest = parse_manifest(stored)
     assert manifest_digest(manifest) == manifest_digest(parse_manifest(built))
     assert len(manifest.items) == 4 * copies
+
+
+def test_actual_coordinates_cannot_bypass_the_retained_point_ceiling():
+    payload = fixture_payload("timeseries-v1")
+    series = payload["series"][0]
+    count = 96_001
+    series.update(
+        times=[float(index) for index in range(count)],
+        values=[1.0] * count, timestamps=[None] * count,
+        qualities=["good"] * count, gap_after=[False] * count,
+        observation_origins=[series["observation_origins"][0]] * count,
+        retained_point_count=count, original_point_count=count, excluded_point_count=0,
+    )
+    payload.update(
+        series=[series], retained_point_count=1, original_point_count=1, excluded_point_count=0
+    )
+    document = manifest_document([item(0, payload, title="Undercounted coordinates")])
+    assert document["counts"]["payload_bytes"] < 16 * 1024**2
+    _refused(document, "retained point count must equal its series coordinates")

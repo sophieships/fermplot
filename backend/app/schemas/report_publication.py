@@ -265,10 +265,16 @@ class PublicationManifest(_Closed):
     def _counts_are_the_items(self) -> "PublicationManifest":
         """The accepted totals must be what the frozen items add up to."""
         series = [item.payload for item in self.items if isinstance(item.payload, SeriesPayload)]
+        retained_points = 0
+        for payload in series:
+            actual = sum(len(entry.times) for entry in payload.series)
+            if payload.retained_point_count != actual:
+                raise ValueError("Payload retained point count must equal its series coordinates")
+            retained_points += actual
         derived = PublicationCounts(
             items=len(self.items),
             chart_panels=sum(chart_panels(payload) for payload in series),
-            retained_points=sum(payload.retained_point_count for payload in series),
+            retained_points=retained_points,
             payload_bytes=sum(
                 len(canonical_bytes(item.payload.model_dump(mode="json"))) for item in self.items
             ),
