@@ -7,6 +7,7 @@ import {
 } from '@/__tests__/artifact-fixtures';
 import {
   ArtifactPayloadSchema,
+  ArtifactReadSchema,
   ArtifactSpecSchema,
   KpiPayloadSchema,
   SeriesPayloadSchema,
@@ -54,6 +55,31 @@ describe('shared payload fixtures', () => {
       expect(contributor.analysis_run_id).toMatch(/^[0-9a-f-]{36}$/);
       expect(contributor.input_manifest_id).toMatch(/^[0-9a-f-]{36}$/);
     }
+  });
+});
+
+describe('artifact reads', () => {
+  it('accepts an artifact a delegated credential created', () => {
+    const read = ArtifactReadSchema.parse({
+      id: '11111111-1111-4111-8111-111111111111',
+      kind: 'markdown:v1',
+      title: 'Weekly findings',
+      state: 'active',
+      record_revision: 1,
+      version_count: 1,
+      head_version_id: '22222222-2222-4222-8222-222222222222',
+      head_materialization_id: null,
+      creator: {
+        principal_id: '66666666-6666-4666-8666-666666666666',
+        principal_type: 'service',
+        actor_name: 'Report agent',
+        credential_kind: 'delegated',
+      },
+      created_at: '2026-09-02T00:00:00Z',
+      archived_at: null,
+      freshness: null,
+    });
+    expect(read.creator.credential_kind).toBe('delegated');
   });
 });
 
