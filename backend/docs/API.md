@@ -208,13 +208,31 @@ form field, refused for a service identity) retains the file once under the uplo
 reservation (`409 retained_capacity_exhausted` when the volume has no headroom, `415
 screening_media_type_unsupported` for bytes libmagic does not read as text), reports the
 first 100 problems with their full total and the culture plate map, and writes no
-scientific row.
+scientific row. Empty filenames, `.` and `..` are refused with
+`422 screening_filename_invalid`; retained destinations must be regular files inside
+that import's directory. An identity insertion race answers
+`409 screening_import_identity_conflict`. A row whose original-cell JSON exceeds
+65,536 bytes reports `original_cells_too_large` during preview. Result manifests allow
+1,048,576 bytes, accommodating 500 rows even with worst-case escaped plate keys.
 `POST /api/imports/{batch_id}/commit` (technician, `Idempotency-Key`, body naming the
 mode, manifest digest and both expected experiment revisions) admits one all-or-nothing
 publication and returns a 202 reference-only receipt. `GET /api/imports/{batch_id}` reads
 durable batch state and its control ETag; `GET /api/imports/{batch_id}/result` returns the
 immutable result manifest a published batch produced. All four require
-`FEATURE_SCREENING_ENABLED`, which this build cannot enable.
+`FEATURE_SCREENING_ENABLED`, which this build cannot enable. Authentication precedes
+that capability check. Admission snapshots the committing credential and grants its own
+three-attempt retry budget; re-preview refreshes the manifest digest. Publication checks
+that credential again after writing science and before its final database-wall-time lease
+fence. Published batch identity, results and item evidence are immutable in the database;
+each item's source must belong to its batch and contain its acquisition. Published
+sample/replicate identities are unique across screening batches. Candidate sample runs
+are locked in UUID order before resolving targets and replaying replicate checks.
+
+The existing `python -m app.workers` entry point runs `ScreeningImportWorker` alongside
+ingestion with a separate session. Its claim/reaper loop idles while screening is off;
+active publications renew their five-minute leases every minute through fenced,
+independently committed updates. Reaping, refusal and publication take the batch lock
+before changing the current attempt, so a superseded worker cannot alter a newer claim.
 
 `POST /api/experiments/{id}/responses/preview` (scientist, `FEATURE_RESPONSES_ENABLED`)
 evaluates one unsaved `ScientificSpecV1` against one explicitly selected run and saves
