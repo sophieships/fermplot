@@ -609,6 +609,11 @@ KIND_REGISTRY = (
 )
 
 
+def supports_async_preparation(kind: str) -> bool:
+    """Report whether this kind's evidence may be prepared in a durable request."""
+    return next(entry[4] for entry in KIND_REGISTRY if entry[0] == kind)
+
+
 def _edge_identity(edge: dict) -> dict:
     """Return one edge's ordered identity, dropping the columns its kind leaves null."""
     return {key: value for key, value in sorted(edge.items()) if value is not None}

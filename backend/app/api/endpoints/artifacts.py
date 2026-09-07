@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
@@ -22,7 +23,7 @@ from app.core.commands import (
     versioned_etag,
 )
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db
+from app.db.database import ScientificReadUnavailable, get_db
 from app.models.domain import Artifact, ArtifactVersion
 from app.schemas.artifacts import (
     ArtifactCreate,
@@ -47,7 +48,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.services import artifacts as service
-from app.services.artifact_kinds import kind_catalogue
+from app.services.artifact_kinds import kind_catalogue, supports_async_preparation
 from app.services.artifact_requests import (
     cancel_request,
     enqueue_request,
@@ -55,6 +56,7 @@ from app.services.artifact_requests import (
     read_requests,
 )
 from app.services.audit_context import AuditContext
+from app.services.scientific_queries import QueryRefused
 from app.services.command_receipts import (
     CommandBusyError,
     CommandContext,
@@ -74,12 +76,29 @@ class ArtifactRoute(APIRoute):
     """Keep every artifact response private and unstored, including its refusals."""
 
     def get_route_handler(self):
-        """Apply no-store to results and to every error this router raises."""
+        """Apply no-store to results and to every error this router raises.
+
+        Preparation reads through the same bounded scientific services the typed queries
+        do and refuses in the same two ways, so the refusals are rendered exactly as
+        ``QueryRoute`` renders them rather than escaping as an unhandled ``500``.
+        """
         handler = super().get_route_handler()
 
         async def no_store(request: Request):
             try:
                 response = await handler(request)
+            except RequestValidationError as exc:
+                raise HTTPException(
+                    422, detail={"code": "invalid_artifact_request"}, headers=NO_STORE
+                ) from exc
+            except QueryRefused as exc:
+                raise exc.as_http() from exc
+            except ScientificReadUnavailable as exc:
+                raise HTTPException(
+                    503,
+                    detail={"code": "scientific_read_unavailable"},
+                    headers={**NO_STORE, "Retry-After": "1"},
+                ) from exc
             except HTTPException as exc:
                 exc.headers = {**(exc.headers or {}), **NO_STORE}
                 raise
@@ -118,6 +137,18 @@ def _command_errors() -> Iterator[None]:
                 "etag": exc.etag,
             },
         ) from exc
+
+
+def _assert_preparation_supported(spec: ArtifactSpec, preparation: str) -> None:
+    """Refuse a durable request for a kind the catalogue says prepares inline only.
+
+    Raises:
+        HTTPException: The kind does not support asynchronous preparation (409).
+    """
+    if preparation == "async" and not supports_async_preparation(spec.kind):
+        raise HTTPException(
+            409, detail={"code": "artifact_async_preparation_unsupported"}, headers=NO_STORE
+        )
 
 
 def _artifact_etag(artifact: Artifact) -> str:
@@ -283,6 +314,7 @@ def post_artifact(
     slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Create a draft artifact, its first definition and its first saved evidence."""
+    _assert_preparation_supported(body.spec, body.preparation)
     command = CommandRequest(
         operation="artifacts.create",
         idempotency_key=idempotency_key,
@@ -420,6 +452,7 @@ def post_artifact_version(
     slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Publish a new definition; every earlier payload, hash and pin stays exactly as it was."""
+    _assert_preparation_supported(body.spec, body.preparation)
     artifact = _editable(db, active_workspace(actor).id, artifact_id)
     if artifact.kind != body.spec.kind:
         raise HTTPException(409, detail={"code": "artifact_kind_mismatch"})
@@ -490,6 +523,7 @@ def post_artifact_refresh(
         raise HTTPException(409, detail={"code": "artifact_has_no_definition"})
     version = db.get(ArtifactVersion, artifact.head_version_id)
     spec = _spec_of(version)
+    _assert_preparation_supported(spec, body.preparation)
     command = CommandRequest(
         operation="artifacts.refresh",
         idempotency_key=idempotency_key,
