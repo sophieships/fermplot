@@ -14,7 +14,7 @@ import io
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-BOM = "﻿"
+BOM = "\ufeff"
 
 
 class CsvStructureError(ValueError):
