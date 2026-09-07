@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
+from app.core.delegated_credentials import fingerprint_of
 from app.db.test_database import reset_test_database
 from tests.test_schema_baseline import _alembic
 
@@ -57,7 +58,7 @@ def _mint(connection, workspace_id, user_id, *, credential_id=None):
             "workspace_id": workspace_id,
             "user_id": user_id,
             "secret_hash": digest,
-            "fingerprint": digest[:16],
+            "fingerprint": fingerprint_of(digest),
         },
     )
     connection.execute(
@@ -113,6 +114,43 @@ def test_a_minted_credential_does_not_block_the_downgrade(minted):
     assert surviving == 1
     assert tables == 0
     assert up.returncode == 0, up.stderr
+
+
+def test_direct_sql_refuses_a_fingerprint_that_is_not_its_own_digest(minted):
+    _, engine, workspace_id, user_id, _ = minted
+    digest = uuid4().hex + uuid4().hex
+    row = {
+        "id": uuid4(),
+        "workspace_id": workspace_id,
+        "user_id": user_id,
+        "secret_hash": digest,
+        "fingerprint": fingerprint_of(digest),
+    }
+
+    # Positive control: the derived fingerprint is accepted.
+    with engine.begin() as connection:
+        connection.execute(_INSERT_CREDENTIAL, row)
+
+    with engine.begin() as connection, pytest.raises(DBAPIError) as mislabelled:
+        connection.execute(
+            _INSERT_CREDENTIAL, {**row, "id": uuid4(), "fingerprint": digest[:16]}
+        )
+    not_a_digest = "not a digest".ljust(64, "z")
+    with engine.begin() as connection, pytest.raises(DBAPIError) as unhashed:
+        connection.execute(
+            _INSERT_CREDENTIAL,
+            {
+                **row,
+                "id": uuid4(),
+                "secret_hash": not_a_digest,
+                "fingerprint": fingerprint_of(not_a_digest),
+            },
+        )
+
+    assert (
+        mislabelled.value.orig.diag.constraint_name == "chk_delegated_credentials_fingerprint"
+    )
+    assert unhashed.value.orig.diag.constraint_name == "chk_delegated_credentials_secret_hash"
 
 
 def test_the_narrowed_vocabulary_still_refuses_a_new_delegated_audit_row(minted):

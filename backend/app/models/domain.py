@@ -824,6 +824,14 @@ class DelegatedCredential(Base):
             name="chk_delegated_credentials_role_ceiling",
         ),
         CheckConstraint(
+            "secret_hash ~ '^[0-9a-f]{64}$'",
+            name="chk_delegated_credentials_secret_hash",
+        ),
+        CheckConstraint(
+            "fingerprint = left(encode(sha256(decode(secret_hash, 'escape')), 'hex'), 16)",
+            name="chk_delegated_credentials_fingerprint",
+        ),
+        CheckConstraint(
             "expires_at > issued_at",
             name="chk_delegated_credentials_expiry_after_issue",
         ),
