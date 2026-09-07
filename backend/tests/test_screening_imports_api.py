@@ -1592,3 +1592,32 @@ def test_published_screening_item_evidence_is_immutable(screening):
             text("UPDATE screening_import_items SET original_cells = '{}'::jsonb WHERE batch_id = :id"),
             {"id": body["batch_id"]},
         )
+
+
+@pytest.mark.parametrize("field", ["uploaded_file_id", "screening_batch_id"])
+def test_screening_source_identity_is_pinned_but_other_metadata_remains_mutable(screening, field):
+    client, engine, catalogue = screening
+    _, published = _admit_two_wells(client, engine, catalogue)
+    assert _publish(engine).state == "published"
+    other_study = _study(engine, placements=["P1/A01", "P1/A02"])
+    other = _preview(client, other_study, TWO_WELL_CSV, _mapping(catalogue)).json()
+    with Session(engine) as db:
+        item = db.execute(select(ScreeningImportItem).where(
+            ScreeningImportItem.batch_id == UUID(published["batch_id"])
+        ).order_by(ScreeningImportItem.source_row_number)).scalars().first()
+        source_id = item.published_data_source_id
+        other_upload = db.get(ScreeningImportBatch, UUID(other["batch_id"])).uploaded_file_id
+    assignment = (
+        "uploaded_file_id = :value" if field == "uploaded_file_id" else
+        "metadata = jsonb_set(metadata, '{screening_batch_id}', to_jsonb(CAST(:value AS text)))"
+    )
+    with pytest.raises(IntegrityError, match="published screening source identity is immutable"), engine.begin() as connection:
+        connection.execute(text(f"UPDATE public.data_sources SET {assignment} WHERE id = :id"),
+                           {"id": source_id, "value": other_upload if field == "uploaded_file_id" else other["batch_id"]})
+    with engine.begin() as connection:
+        metadata = connection.execute(text(
+            "UPDATE public.data_sources SET metadata = metadata || '{\"operator_note\": \"reviewed\"}'::jsonb"
+            " WHERE id = :id RETURNING metadata"
+        ), {"id": source_id}).scalar_one()
+    assert metadata["operator_note"] == "reviewed"
+    assert metadata["screening_batch_id"] == published["batch_id"]

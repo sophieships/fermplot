@@ -497,6 +497,29 @@ def _publication_guards():
         " EXECUTE FUNCTION public.fermplot_screening_item_evidence()"
     )
 
+    op.execute("""
+        CREATE FUNCTION public.fermplot_screening_source_identity() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+            IF (NEW.uploaded_file_id IS DISTINCT FROM OLD.uploaded_file_id
+                OR NEW.metadata->>'screening_batch_id'
+                   IS DISTINCT FROM OLD.metadata->>'screening_batch_id')
+                AND EXISTS (
+                    SELECT 1 FROM public.screening_import_items item
+                    WHERE item.published_data_source_id = OLD.id
+                ) THEN
+                RAISE EXCEPTION 'published screening source identity is immutable'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END $$
+    """)
+    op.execute(
+        "CREATE TRIGGER trg_screening_source_identity"
+        " BEFORE UPDATE OF uploaded_file_id, metadata ON public.data_sources"
+        " FOR EACH ROW EXECUTE FUNCTION public.fermplot_screening_source_identity()"
+    )
+
 
 def upgrade() -> None:
     """Add the import tables and the two declarations a screening publication writes."""
@@ -555,6 +578,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Drop the import tables and the two declarations; no scientific row is touched."""
     _replace_audit_target_types(PREVIOUS_TARGET_TYPES, validate=False)
+    op.execute("DROP TRIGGER trg_screening_source_identity ON public.data_sources")
+    op.execute("DROP FUNCTION public.fermplot_screening_source_identity()")
     op.drop_table("screening_import_attempts")
     op.drop_table("screening_import_items")
     op.drop_table("screening_import_batches")
