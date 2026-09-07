@@ -52,8 +52,18 @@ describe('artifacts list', () => {
   it('offers a retry when the list cannot be loaded', async () => {
     list.mockRejectedValue(new APIError(500, 'Server error'));
     renderWithProviders(<ArtifactsView />);
-    expect(await screen.findByText(/Could not load artifacts/)).toBeInTheDocument();
+    expect(await screen.findByText('The artifacts could not be loaded.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('says a stale cursor belongs to another search rather than reporting a failure', async () => {
+    list.mockRejectedValue(
+      new APIError(422, 'Unprocessable', { detail: { code: 'invalid_cursor' } })
+    );
+    renderWithProviders(<ArtifactsView />);
+    expect(
+      await screen.findByText('This page cursor belongs to a different search. Start the listing again.')
+    ).toBeInTheDocument();
   });
 
   it('names each freshness axis in words beside its colour', async () => {

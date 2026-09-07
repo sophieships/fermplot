@@ -25,6 +25,7 @@ import type {
 } from '@/lib/validation/artifacts.schema';
 import { ArtifactAuthoring } from './components/artifact-authoring';
 import { freshnessBadges, KIND_LABELS } from './lib/artifact-display';
+import { refusalMessage } from './lib/artifact-refusals';
 import { useArtifactPages } from './hooks/use-artifacts';
 
 const DATA_STATE_OPTIONS: { value: DataState; label: string }[] = [
@@ -120,8 +121,8 @@ export default function ArtifactsView() {
         {query.error ? (
           <Alert variant="error" className="flex shrink-0 items-center gap-3">
             <AlertDescription className="flex-1">
-              Could not load artifacts:{' '}
-              {query.error instanceof Error ? query.error.message : 'unknown failure'}
+              {refusalMessage(query.error, 'This listing was refused.') ??
+                'The artifacts could not be loaded.'}
             </AlertDescription>
             <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
               Retry
