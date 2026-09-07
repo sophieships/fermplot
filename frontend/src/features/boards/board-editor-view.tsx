@@ -85,8 +85,12 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const patchItem = (itemKey: string, patch: Partial<DraftItem>) =>
     setItems(items.map((item) => (item.itemKey === itemKey ? { ...item, ...patch } : item)));
 
+  // The read this draft was made from; a save against a newer one would overwrite the
+  // revision that moved, because the draft still holds the arrangement it replaced.
+  const moveOutOfDate = loadedRevision !== null && revision !== null && revision !== loadedRevision;
+
   const save = async () => {
-    if (!draft || !etag) return;
+    if (!draft || !etag || moveOutOfDate) return;
     const document = toDocument(draft);
     const parsed = BoardDocumentSchema.safeParse(document);
     if (!parsed.success) {
@@ -130,7 +134,6 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const board = detail.board;
   const archived = board.state === 'archived';
   const dirty = saved !== null && draftChanged(saved, draft);
-  const moveOutOfDate = loadedRevision !== null && revision !== null && revision !== loadedRevision;
 
   return (
     <PageContainer>
@@ -320,7 +323,10 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button disabled={archived || !dirty || command.busy} onClick={() => void save()}>
+          <Button
+            disabled={archived || !dirty || moveOutOfDate || command.busy}
+            onClick={() => void save()}
+          >
             {command.busy ? 'Saving…' : 'Save board'}
           </Button>
           <Button variant="ghost" disabled={!dirty || command.busy} onClick={adopt}>

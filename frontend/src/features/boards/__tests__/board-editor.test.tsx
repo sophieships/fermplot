@@ -13,6 +13,7 @@ import {
   boardReceipt,
   chartItem,
   chartMaterialization,
+  narrativeItem,
   narrativeMaterialization,
   versionedBoard,
 } from './board-test-fixtures';
@@ -315,6 +316,28 @@ describe('board commands', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
     expect(update.mock.calls[0][2]).toBe(update.mock.calls[1][2]);
+  });
+
+  it('refuses a second save against a revision the draft never saw', async () => {
+    get.mockResolvedValueOnce(versionedBoard());
+    get.mockResolvedValue(
+      versionedBoard(boardDetail([chartItem(), narrativeItem()], { record_revision: 5 }))
+    );
+    update.mockRejectedValue(new APIError(412, 'Precondition Failed'));
+    await open();
+
+    await userEvent.click(
+      within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+
+    expect(
+      await screen.findByText(/This board is now at revision 5; these edits were made against 4/)
+    ).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Save board' });
+    expect(save).toBeDisabled();
+    await userEvent.click(save);
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it('names the refusal a rejected arrangement reported', async () => {
