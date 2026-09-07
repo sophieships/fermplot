@@ -122,7 +122,7 @@ def read_csv_document(text: str) -> CsvDocument:
     records: list[tuple[int, list[str]]] = []
     try:
         for cells in reader:
-            if any(cell.strip() for cell in cells):
+            if len(cells) > len(header) or any(cell.strip() for cell in cells):
                 records.append((reader.line_num, cells))
     except csv.Error as exc:
         raise CsvStructureError(

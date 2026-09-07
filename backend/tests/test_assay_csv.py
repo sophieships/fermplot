@@ -416,3 +416,14 @@ def test_duplicate_sample_analyte_is_rejected_with_both_rows(method):
     assert error.value.context["row"] == 3
     assert error.value.context["previous_row"] == 2
     assert "one result per sample/analyte" in str(error.value)
+
+
+def test_assay_csv_rejects_an_overwide_blank_record():
+    path = _write_csv(
+        "sample_code,sample_time_hours,analyte,value\n"
+        "S-1,8,glucose,4.2\n"
+        ",,,,\n"
+    )
+    with pytest.raises(AssayCSVError) as refused:
+        parse_assay_csv(path)
+    assert str(refused.value) == "Row 3: has more columns than the header"
