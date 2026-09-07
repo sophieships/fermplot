@@ -42,7 +42,9 @@ const REFUSAL_MESSAGES: Record<string, string> = {
   invalid_cursor: 'This page cursor belongs to a different search. Start the listing again.',
   scientific_read_unavailable:
     'The scientific read service is busy and answered nothing. Nothing was saved; try again.',
-  not_found: 'This artifact is no longer visible in this workspace.',
+  metric_not_found: 'A metric this selection names is not in the current catalogue.',
+  not_found:
+    'This artifact, or a run or study its selection reads, is no longer visible in this workspace.',
 };
 
 const REFUSAL_LIMITS: Record<string, string> = {

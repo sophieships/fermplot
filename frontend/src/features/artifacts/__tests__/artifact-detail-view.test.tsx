@@ -255,6 +255,32 @@ describe('artifact commands', () => {
     expect(vi.mocked(artifactsAPI.archive).mock.calls[0][1]).not.toBe(lost);
   });
 
+  it('names the artifact and the runs it reads when one is no longer visible', async () => {
+    vi.mocked(artifactsAPI.refresh).mockRejectedValue(
+      new APIError(404, 'Not Found', { detail: { code: 'not_found' } })
+    );
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    expect(
+      await screen.findByText(
+        'This artifact, or a run or study its selection reads, is no longer visible in this workspace.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('names a metric the catalogue no longer carries', async () => {
+    vi.mocked(artifactsAPI.refresh).mockRejectedValue(
+      new APIError(404, 'Not Found', { detail: { code: 'metric_not_found' } })
+    );
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('button', { name: 'Refresh' }));
+    expect(
+      await screen.findByText('A metric this selection names is not in the current catalogue.')
+    ).toBeInTheDocument();
+  });
+
   it('explains a changed input vector as a refusal, not a partial save', async () => {
     vi.mocked(artifactsAPI.refresh).mockRejectedValue(
       new APIError(409, 'Conflict', { detail: { code: 'inputs_changed' } })
