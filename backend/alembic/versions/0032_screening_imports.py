@@ -74,12 +74,13 @@ PREVIOUS_TARGET_TYPES = (
 TARGET_TYPES = tuple(sorted(PREVIOUS_TARGET_TYPES + ("screening_import",)))
 
 
-def _replace_audit_target_types(values):
+def _replace_audit_target_types(values, *, validate=True):
     members = ", ".join(f"('{value}'::character varying)::text" for value in values)
     op.execute("ALTER TABLE audit_logs DROP CONSTRAINT audit_logs_target_type_check")
     op.execute(
         "ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check"
         f" CHECK ((target_type)::text = ANY (ARRAY[{members}]))"
+        + ("" if validate else " NOT VALID")
     )
 
 
@@ -213,7 +214,7 @@ def _batches():
         sa.CheckConstraint(
             "jsonb_typeof(mapping) = 'object' AND octet_length(mapping::text) <= 65536 "
             "AND (result_manifest IS NULL OR (jsonb_typeof(result_manifest) = 'object' "
-            "AND octet_length(result_manifest::text) <= 262144)) "
+            "AND octet_length(result_manifest::text) <= 1048576)) "
             "AND (failure_detail IS NULL OR (failure_code IS NOT NULL "
             "AND jsonb_typeof(failure_detail) = 'object' "
             "AND octet_length(failure_detail::text) <= 4096))",
@@ -393,9 +394,9 @@ def _items():
         ),
     )
     op.create_index(
-        "idx_screening_items_batch_row",
-        "screening_import_items",
-        ["batch_id", "source_row_number"],
+        "uq_screening_items_published_replicate", "screening_import_items",
+        ["published_sample_id", "technical_replicate_id"], unique=True,
+        postgresql_where=sa.text("published_sample_id IS NOT NULL AND technical_replicate_id IS NOT NULL"),
     )
     op.create_index("idx_screening_items_unit_id", "screening_import_items", ["unit_id"])
     op.create_index(
@@ -410,6 +411,7 @@ def _attempts():
         _workspace_owner(),
         sa.Column("batch_id", _UUID, nullable=False),
         sa.Column("attempt_number", sa.Integer, nullable=False),
+        sa.Column("receipt_id", _UUID, nullable=False),
         sa.Column("token", _UUID, nullable=False),
         sa.Column("lease_owner", sa.String(255), nullable=False),
         sa.Column("claimed_at", _TIME, nullable=False, server_default=_NOW),
@@ -419,11 +421,11 @@ def _attempts():
         sa.Column("outcome", sa.String(12), nullable=True),
         sa.Column("failure_code", sa.String(40), nullable=True),
         sa.UniqueConstraint(
-            "batch_id", "attempt_number", name="uq_screening_attempts_batch_number"
+            "batch_id", "receipt_id", "attempt_number", name="uq_screening_attempts_batch_number"
         ),
         sa.UniqueConstraint("token", name="uq_screening_attempts_token"),
         sa.CheckConstraint(
-            "attempt_number BETWEEN 1 AND 3", name="chk_screening_attempts_number"
+            "attempt_number >= 1", name="chk_screening_attempts_number"
         ),
         sa.CheckConstraint(
             "(released_at IS NULL) = (outcome IS NULL) "
@@ -450,6 +452,52 @@ def _attempts():
     )
 
 
+def _publication_guards():
+    op.execute("""
+        CREATE FUNCTION fermplot_screening_published_immutable() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+            IF (to_jsonb(OLD)->>'state' = 'published'
+                OR to_jsonb(OLD)->>'published_run_id' IS NOT NULL)
+                AND NEW IS DISTINCT FROM OLD THEN
+                RAISE EXCEPTION 'published screening evidence is immutable'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END $$
+    """)
+    for table in ("screening_import_batches", "screening_import_items"):
+        op.execute(
+            f"CREATE TRIGGER trg_{table}_immutable BEFORE UPDATE ON {table}"
+            " FOR EACH ROW EXECUTE FUNCTION fermplot_screening_published_immutable()"
+        )
+    op.execute("""
+        CREATE FUNCTION fermplot_screening_item_evidence() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NEW.published_data_source_id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM data_sources source
+                JOIN screening_import_batches batch ON batch.id = NEW.batch_id
+                JOIN acquisition_source_segments segment
+                  ON segment.data_source_id = source.id
+                 AND segment.acquisition_id = NEW.published_acquisition_id
+                WHERE source.id = NEW.published_data_source_id
+                  AND source.uploaded_file_id = batch.uploaded_file_id
+                  AND source.metadata->>'screening_batch_id' = batch.id::text
+            ) THEN
+                RAISE EXCEPTION 'screening item evidence belongs to another source or batch'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END $$
+    """)
+    op.execute(
+        "CREATE TRIGGER trg_screening_item_evidence BEFORE INSERT OR UPDATE"
+        " ON screening_import_items FOR EACH ROW"
+        " EXECUTE FUNCTION fermplot_screening_item_evidence()"
+    )
+
+
 def upgrade() -> None:
     """Add the import tables and the two declarations a screening publication writes."""
     op.add_column(
@@ -469,9 +517,11 @@ def upgrade() -> None:
         "placement IS NULL OR ("
         "jsonb_typeof(placement) = 'object' "
         "AND placement->'schema_version' = '1'::jsonb "
+        "AND jsonb_typeof(placement->'plate_key') = 'string' "
+        "AND jsonb_typeof(placement->'well') = 'string' "
         "AND placement->>'kind' IN ('assay_well', 'culture_well') "
         "AND length(placement->>'plate_key') BETWEEN 1 AND 120 "
-        f"AND placement->>'well' ~ '{_WELL}')",
+        f"AND placement->>'well' ~ '{_WELL}') IS TRUE",
     )
     op.create_check_constraint(
         "chk_acquisitions_placement_replicate",
@@ -498,15 +548,18 @@ def upgrade() -> None:
     _batches()
     _items()
     _attempts()
+    _publication_guards()
     _replace_audit_target_types(TARGET_TYPES)
 
 
 def downgrade() -> None:
     """Drop the import tables and the two declarations; no scientific row is touched."""
-    _replace_audit_target_types(PREVIOUS_TARGET_TYPES)
+    _replace_audit_target_types(PREVIOUS_TARGET_TYPES, validate=False)
     op.drop_table("screening_import_attempts")
     op.drop_table("screening_import_items")
     op.drop_table("screening_import_batches")
+    op.execute("DROP FUNCTION fermplot_screening_item_evidence()")
+    op.execute("DROP FUNCTION fermplot_screening_published_immutable()")
     op.drop_constraint("uq_samples_id_run", "samples", type_="unique")
     _replace_acquisition_immutability(_ACQUISITION_IDENTITY)
     op.drop_index("uq_acquisitions_placed_well", table_name="acquisitions")

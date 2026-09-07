@@ -4301,9 +4301,11 @@ class Acquisition(Base):
             "placement IS NULL OR ("
             "jsonb_typeof(placement) = 'object' "
             "AND placement->'schema_version' = '1'::jsonb "
+            "AND jsonb_typeof(placement->'plate_key') = 'string' "
+            "AND jsonb_typeof(placement->'well') = 'string' "
             "AND placement->>'kind' IN ('assay_well', 'culture_well') "
             "AND length(placement->>'plate_key') BETWEEN 1 AND 120 "
-            "AND placement->>'well' ~ '^[A-P](0[1-9]|1[0-9]|2[0-4])$')",
+            "AND placement->>'well' ~ '^[A-P](0[1-9]|1[0-9]|2[0-4])$') IS TRUE",
             name="chk_acquisitions_placement",
         ),
         CheckConstraint(
@@ -6996,7 +6998,7 @@ class ScreeningImportBatch(Base):
         CheckConstraint(
             "jsonb_typeof(mapping) = 'object' AND octet_length(mapping::text) <= 65536 "
             "AND (result_manifest IS NULL OR (jsonb_typeof(result_manifest) = 'object' "
-            "AND octet_length(result_manifest::text) <= 262144)) "
+            "AND octet_length(result_manifest::text) <= 1048576)) "
             "AND (failure_detail IS NULL OR (failure_code IS NOT NULL "
             "AND jsonb_typeof(failure_detail) = 'object' "
             "AND octet_length(failure_detail::text) <= 4096))",
@@ -7215,7 +7217,13 @@ class ScreeningImportItem(Base):
             name="screening_import_items_published_data_source_id_fkey",
             ondelete="RESTRICT",
         ),
-        Index("idx_screening_items_batch_row", "batch_id", "source_row_number"),
+        Index(
+            "uq_screening_items_published_replicate", "published_sample_id",
+            "technical_replicate_id", unique=True,
+            postgresql_where=text(
+                "published_sample_id IS NOT NULL AND technical_replicate_id IS NOT NULL"
+            ),
+        ),
         Index("idx_screening_items_unit_id", "unit_id"),
         Index("idx_screening_items_target_sample_id", "target_sample_id"),
     )
@@ -7261,7 +7269,8 @@ class ScreeningImportAttempt(Base):
         id: Attempt identity.
         workspace_id: Workspace of the claimed batch.
         batch_id: Claimed batch.
-        attempt_number: Claim ordinal within the batch, from 1.
+        receipt_id: Admission receipt that owns this retry budget.
+        attempt_number: Claim ordinal within the admission, from 1.
         token: Fence token the publishing statement matches.
         lease_owner: Worker identity holding the claim.
         claimed_at: Claim time.
@@ -7275,11 +7284,11 @@ class ScreeningImportAttempt(Base):
     __tablename__ = "screening_import_attempts"
     __table_args__ = (
         UniqueConstraint(
-            "batch_id", "attempt_number", name="uq_screening_attempts_batch_number"
+            "batch_id", "receipt_id", "attempt_number", name="uq_screening_attempts_batch_number"
         ),
         UniqueConstraint("token", name="uq_screening_attempts_token"),
         CheckConstraint(
-            "attempt_number BETWEEN 1 AND 3", name="chk_screening_attempts_number"
+            "attempt_number >= 1", name="chk_screening_attempts_number"
         ),
         CheckConstraint(
             "(released_at IS NULL) = (outcome IS NULL) "
@@ -7307,6 +7316,7 @@ class ScreeningImportAttempt(Base):
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
     batch_id = Column(UUID(as_uuid=True), nullable=False)
+    receipt_id = Column(UUID(as_uuid=True), nullable=False)
     attempt_number = Column(Integer, nullable=False)
     token = Column(UUID(as_uuid=True), nullable=False)
     lease_owner = Column(String(255), nullable=False)

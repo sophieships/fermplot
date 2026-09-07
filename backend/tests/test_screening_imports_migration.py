@@ -207,3 +207,51 @@ def test_the_upgraded_schema_binds_a_placement_to_its_replicate_label(guarded_da
             connection.rollback()
     finally:
         engine.dispose()
+
+
+@pytest.mark.integration
+def test_screening_downgrade_preserves_admission_audit(guarded_database):
+    target = _prepared_target(guarded_database, "screening_down")
+    engine = create_engine(target.migration_database_url)
+    try:
+        up = _alembic(target, "upgrade", SCREENING_REVISION)
+        assert up.returncode == 0, up.stderr
+        with engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO audit_logs (action, target_type, target_id, actor)"
+                " VALUES ('create', 'screening_import', 'screening-downgrade', 'worker')"
+            ))
+        down = _alembic(target, "downgrade", PREVIOUS_REVISION)
+        assert down.returncode == 0, down.stderr
+        with engine.connect() as connection:
+            assert connection.execute(text(
+                "SELECT count(*) FROM audit_logs WHERE target_id = 'screening-downgrade'"
+            )).scalar_one() == 1
+            assert connection.execute(text(
+                "SELECT convalidated FROM pg_constraint WHERE conname = 'audit_logs_target_type_check' AND conrelid = 'audit_logs'::regclass"
+            )).scalar_one() is False
+        up = _alembic(target, "upgrade", SCREENING_REVISION)
+        assert up.returncode == 0, up.stderr
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("placement", ["{}", '{"schema_version": 1, "kind": "culture_well", "plate_key": 123, "well": "A01"}'])
+def test_screening_placement_requires_complete_typed_keys(guarded_database, placement):
+    target = _prepared_target(guarded_database, "screening_placement")
+    engine = create_engine(target.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            _seed(connection)
+        up = _alembic(target, "upgrade", SCREENING_REVISION)
+        assert up.returncode == 0, up.stderr
+        with engine.begin() as connection, pytest.raises(Exception, match="chk_acquisitions_placement"):
+            connection.execute(text(
+                "INSERT INTO acquisitions (workspace_id, run_id, source_kind, native_origin, identity_status, placement)"
+                " VALUES (:workspace, :run, 'assay',"
+                " '{\"schema_version\": 1, \"kind\": \"sample_collection\"}'::jsonb,"
+                " 'recorded', CAST(:placement AS jsonb))"
+            ), {"workspace": WORKSPACE, "run": RUN, "placement": placement})
+    finally:
+        engine.dispose()

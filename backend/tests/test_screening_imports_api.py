@@ -262,13 +262,14 @@ def test_a_96_well_culture_plate_publishes_one_run_per_well(screening):
     }
 
 
-def test_a_384_well_culture_plate_publishes_every_well(screening):
+@pytest.mark.parametrize("plate", ["P1", "😀" * 116])
+def test_a_384_well_culture_plate_publishes_every_well(screening, plate):
     client, engine, catalogue = screening
     wells = _wells(384, 24)
-    experiment_id = _study(engine, placements=[f"P1/{well}" for well in wells])
+    experiment_id = _study(engine, placements=[f"{plate}/{well}" for well in wells])
 
     body = _preview(
-        client, experiment_id, _culture_csv(wells), _mapping(catalogue, plate_format="384")
+        client, experiment_id, _culture_csv(wells, plate=plate), _mapping(catalogue, plate_format="384")
     ).json()
     assert body["problem_total"] == 0
     assert _commit(client, body).status_code == 202
@@ -1166,3 +1167,86 @@ def test_the_routes_are_absent_while_the_capability_is_off(screening, monkeypatc
     )
     assert refused.status_code == 404
     assert refused.json()["detail"]["code"] == "capability_unavailable"
+
+
+@pytest.mark.parametrize("field, value", [("result_manifest", "'{}'::jsonb"),
+                                          ("result_digest", "repeat('a', 64)"),
+                                          ("parser_version", "'changed'")])
+def test_published_screening_identity_and_results_are_immutable(screening, field, value):
+    client, engine, catalogue = screening
+    _, body = _admit_two_wells(client, engine, catalogue)
+    assert _publish(engine).state == "published"
+    with engine.begin() as connection, pytest.raises(Exception, match="published screening evidence is immutable"):
+        connection.execute(text(f"UPDATE screening_import_batches SET {field} = {value} WHERE id = :id"),
+                           {"id": body["batch_id"]})
+
+
+def test_screening_recommit_after_attempts_exhausted_has_a_fresh_budget(screening):
+    client, engine, catalogue = screening
+    experiment_id, body = _admit_two_wells(client, engine, catalogue)
+    for number in range(1, 4):
+        with Session(engine) as db:
+            worker = ScreeningImportWorker(db)
+            _, attempt = worker.claim_next()
+            assert attempt.attempt_number == number
+            db.execute(text("UPDATE screening_import_attempts SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = :id"), {"id": attempt.id})
+            db.commit()
+            assert worker.reap_expired_leases() == 1
+    with Session(engine) as db:
+        batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
+        assert batch.failure_code == "attempts_exhausted"
+    preview = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue)).json()
+    assert _commit(client, preview, key="fresh-admission").status_code == 202
+    assert _publish(engine).state == "published"
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT array_agg(attempt_number ORDER BY claimed_at) FROM screening_import_attempts")).scalar_one() == [1, 2, 3, 1]
+
+
+@pytest.mark.parametrize("own_source", [False, True])
+def test_screening_item_evidence_requires_its_batch_and_source_acquisition(screening, own_source):
+    client, engine, catalogue = screening
+    experiment_id, run_id = _sample_assay_study(engine, wells=["A01"])
+    mapping = _mapping(catalogue, mode="sample_assay:v1")
+    first = _preview(client, experiment_id, _assay_csv([("S-1", "A01", "r1", 1)]), mapping).json()
+    assert _commit(client, first).status_code == 202
+    assert _publish(engine).state == "published"
+    second = _preview(client, experiment_id, _assay_csv([("S-1", "A02", "r2", 2)]), mapping).json()
+    with Session(engine) as db:
+        evidence = db.execute(select(ScreeningImportItem).where(ScreeningImportItem.batch_id == UUID(first["batch_id"]))).scalar_one()
+        source_id = evidence.published_data_source_id
+        if own_source:
+            batch = db.get(ScreeningImportBatch, UUID(second["batch_id"]))
+            source = DataSource(id=uuid4(), workspace_id=WORKSPACE, run_id=run_id,
+                                uploaded_file_id=batch.uploaded_file_id, source_type="screening_import",
+                                source_kind="assay", source_metadata={"screening_batch_id": second["batch_id"]})
+            db.add(source)
+            db.flush()
+            source_id = source.id
+        item = db.execute(select(ScreeningImportItem).where(ScreeningImportItem.batch_id == UUID(second["batch_id"]))).scalar_one()
+        item.published_run_id = run_id
+        item.published_sample_id = evidence.published_sample_id
+        item.published_acquisition_id = evidence.published_acquisition_id
+        item.published_data_source_id = source_id
+        with pytest.raises(Exception, match="screening item evidence belongs to another source or batch"):
+            db.flush()
+        db.rollback()
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM screening_import_items WHERE batch_id = :id AND published_run_id IS NOT NULL"), {"id": second["batch_id"]}).scalar_one() == 0
+
+
+def test_screening_database_refuses_a_second_published_sample_replicate(screening, monkeypatch):
+    from app.services import screening_imports
+
+    client, engine, catalogue = screening
+    experiment_id, _ = _sample_assay_study(engine, wells=["A01"])
+    mapping = _mapping(catalogue, mode="sample_assay:v1")
+    first = _preview(client, experiment_id, _assay_csv([("S-1", "A01", "r1", 1)]), mapping).json()
+    assert _commit(client, first).status_code == 202
+    assert _publish(engine).state == "published"
+    monkeypatch.setattr(screening_imports, "_replay_problems", lambda *args: [])
+    second = _preview(client, experiment_id, _assay_csv([("S-1", "A02", "r1", 2)]), mapping).json()
+    assert _commit(client, second, key="duplicate-replicate").status_code == 202
+    with pytest.raises(Exception, match="uq_screening_items_published_replicate"):
+        _publish(engine)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM screening_import_items WHERE published_sample_id IS NOT NULL")).scalar_one() == 1

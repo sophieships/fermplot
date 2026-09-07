@@ -70,7 +70,8 @@ class ScreeningImportWorker:
         number = (
             self._db.execute(
                 select(func.coalesce(func.max(ScreeningImportAttempt.attempt_number), 0)).where(
-                    ScreeningImportAttempt.batch_id == batch.id
+                    ScreeningImportAttempt.batch_id == batch.id,
+                    ScreeningImportAttempt.receipt_id == batch.receipt_id,
                 )
             ).scalar_one()
             + 1
@@ -85,6 +86,7 @@ class ScreeningImportWorker:
             workspace_id=batch.workspace_id,
             batch_id=batch.id,
             attempt_number=number,
+            receipt_id=batch.receipt_id,
             token=uuid4(),
             lease_owner=self._worker_id,
             claimed_at=now,

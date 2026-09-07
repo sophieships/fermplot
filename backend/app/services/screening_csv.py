@@ -25,6 +25,7 @@ from app.services.csv_reader import CsvDocument, CsvStructureError, read_csv_doc
 SCREENING_PARSER_VERSION = "fermplot_screening_csv_v1"
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 500
+MAX_ORIGINAL_CELLS_BYTES = 65536
 MAX_MAPPED_METRIC_COLUMNS = 12
 REPORTED_PROBLEM_LIMIT = 100
 # A design unit's placement is ``plate_key/well`` in a 120-character column.
@@ -710,6 +711,15 @@ def parse_screening_csv(
             )
             continue
         padded = [*cells, *([""] * (len(columns) - len(cells)))]
+        original_cells = dict(zip(original_columns, padded, strict=True))
+        original_bytes = len(json.dumps(original_cells, ensure_ascii=False).encode("utf-8"))
+        if original_bytes > MAX_ORIGINAL_CELLS_BYTES:
+            problems.add(
+                "original_cells_too_large",
+                f"Row {row_number} original cells exceed {MAX_ORIGINAL_CELLS_BYTES} bytes",
+                row=row_number,
+            )
+            continue
         record = dict(zip(columns, padded, strict=True))
         plate_key = _required_text(
             record, plate_column, row_number=row_number, problems=problems, limit=MAX_PLATE_KEY
@@ -794,7 +804,7 @@ def parse_screening_csv(
                 well_source_text=well_text,
                 observations=observations,
                 source_time=source_time,
-                original_cells=dict(zip(original_columns, padded, strict=True)),
+                original_cells=original_cells,
                 **identity,
             )
         )

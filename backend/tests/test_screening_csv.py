@@ -384,3 +384,11 @@ def test_the_mapping_digest_changes_with_the_mapped_unit():
 def test_an_unusable_mapping_is_refused_before_any_bytes_are_read(columns, message):
     with pytest.raises(ScreeningMappingError, match=message):
         culture_mapping(columns=columns)
+
+
+@pytest.mark.parametrize("cell", ["x" * 70000, "😀" * 17000])
+def test_screening_original_cells_over_storage_bound_are_preview_problems(cell):
+    manifest = parse("plate_key,well,sample_code,od600,note\nP1,A1,S1,1," + cell + "\n")
+    assert codes(manifest) == ["original_cells_too_large"]
+    assert manifest.rows == ()
+    assert manifest.problems[0].row == 2
