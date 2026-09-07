@@ -124,6 +124,12 @@ def delegated(guarded_database, monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "jwt")
     monkeypatch.setenv("JWT_SECRET", "delegated-suite-secret-of-sufficient-length")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
+    monkeypatch.setattr(
+        capabilities,
+        "IMPLEMENTED_CAPABILITIES",
+        frozenset({"planning", "responses", "agent_access"}),
+    )
     # The per-operation probes mint one credential each, well past the minute the auth
     # limiter counts; this module asserts budget identity rather than live throttling.
     monkeypatch.setattr(limiter, "enabled", False)
@@ -861,6 +867,40 @@ def test_a_real_secret_reaches_a_read_through_the_guard_the_clamp_and_the_grant(
     assert str(used) == payload["credential"]["id"]
 
 
+def test_a_live_credential_is_an_unknown_secret_while_agent_access_is_off(
+    delegated, monkeypatch
+):
+    """Switching the capability off closes management and dispatch without a write."""
+    client, engine = delegated
+    secret, payload = _mint(client)
+    monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "false")
+
+    listed = client.get("/api/api-tokens", headers=HUMAN)
+    refused = client.get("/api/runs", headers=_bearer(secret))
+    unknown = client.get("/api/runs", headers=_bearer("fp_" + "z" * 43))
+
+    assert listed.status_code == 404
+    assert listed.json()["detail"] == {
+        "code": "capability_unavailable", "capability": "agent_access"
+    }
+    for answered in (refused, unknown):
+        assert answered.status_code == 401
+        assert answered.json()["detail"] == {"code": "invalid_token"}
+        assert answered.headers["WWW-Authenticate"] == "Bearer"
+        assert answered.headers["Cache-Control"] == "private, no-store"
+        assert "set-cookie" not in answered.headers
+    with Session(engine) as db:
+        assert db.query(DelegatedCredentialUsage).count() == 0
+
+    monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
+    admitted = client.get("/api/runs", headers=_bearer(secret))
+
+    assert admitted.status_code == 200, admitted.text
+    with Session(engine) as db:
+        used = db.query(DelegatedCredentialUsage.credential_id).scalar()
+    assert str(used) == payload["credential"]["id"]
+
+
 def test_a_real_secret_commits_a_board_when_the_artifacts_capability_is_on(
     delegated, monkeypatch
 ):
@@ -870,7 +910,7 @@ def test_a_real_secret_commits_a_board_when_the_artifacts_capability_is_on(
     monkeypatch.setattr(
         capabilities,
         "IMPLEMENTED_CAPABILITIES",
-        frozenset({"planning", "responses", "artifacts"}),
+        frozenset({"planning", "responses", "artifacts", "agent_access"}),
     )
     secret, payload = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="technician")
 

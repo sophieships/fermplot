@@ -12,11 +12,13 @@ from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.api.endpoints.api_tokens import MANAGEMENT_ROLE
-from app.core.authorization import WORKSPACE_ROLE_LEVEL
+from app.api.endpoints.api_tokens import MANAGEMENT_ROLE, require_agent_access
+from app.core import delegated_policy
+from app.core.authorization import WORKSPACE_ROLE_LEVEL, get_authorization_context
 from app.core.delegated_credentials import (
     SECRET_PATTERN,
     fingerprint_of,
@@ -34,13 +36,14 @@ from app.core.delegated_policy import (
     enforce_delegated_policy,
     granted_operations,
     presented_delegated_secret,
+    resolve_delegated_request,
     selects_delegated_authentication,
 )
 from app.core.rate_limit import _request_budget_key, budget_identity
 from app.main import app
 from app.middleware.delegated_policy import DelegatedPolicyMiddleware
 from app.models.domain import DelegatedScope, Experiment, Measurement, Run
-from app.schemas.auth import DelegatedGrant, Principal
+from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from app.schemas.delegated_credentials import (
     DelegatedCredentialCreate,
     DelegatedCredentialSummary,
@@ -55,6 +58,12 @@ CONTRACT_PATH = REPO_ROOT / "docs" / "contracts" / "delegated-credentials.md"
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 EXPIRY = "2026-12-01T00:00:00Z"
 UNGUARDED_PATHS = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
+CREDENTIAL_MANAGEMENT = (
+    "GET /api/api-tokens",
+    "POST /api/api-tokens",
+    "POST /api/api-tokens/{token_id}/revoke",
+)
+CAPABILITY_UNAVAILABLE = {"code": "capability_unavailable", "capability": "agent_access"}
 
 
 def _operations() -> set[str]:
@@ -141,14 +150,100 @@ def test_the_contract_lists_exactly_the_allowed_operations():
 
 def test_credential_management_and_the_session_surface_are_never_delegated():
     for operation in (
-        "GET /api/api-tokens",
-        "POST /api/api-tokens",
-        "POST /api/api-tokens/{token_id}/revoke",
+        *CREDENTIAL_MANAGEMENT,
         "POST /api/auth/login",
         "POST /api/auth/refresh",
         "GET /api/auth/me",
     ):
         assert operation in DENIED_OPERATIONS
+
+
+@pytest.fixture
+def agent_access_off(monkeypatch):
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.delenv("FEATURE_AGENT_ACCESS_ENABLED", raising=False)
+    return monkeypatch
+
+
+def _scientist_session() -> Principal:
+    return Principal(
+        id=uuid4(),
+        display_name="Scientist",
+        principal_type="user",
+        roles=[],
+        credential_type="session",
+        active_workspace=WorkspaceAccess(id=uuid4(), slug="lab", name="Lab", role="scientist"),
+    )
+
+
+def test_every_credential_management_route_runs_the_agent_access_gate():
+    routes = {
+        f"{method} {route.path_format}": route
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in route.methods
+    }
+
+    for operation in CREDENTIAL_MANAGEMENT:
+        assert require_agent_access in _dependency_calls(routes[operation].dependant), operation
+
+
+def test_credential_management_is_unavailable_to_a_scientist_while_agent_access_is_off(
+    agent_access_off,
+):
+    app.dependency_overrides[get_authorization_context] = _scientist_session
+    try:
+        client = TestClient(app)
+        listed = client.get("/api/api-tokens")
+        minted = client.post(
+            "/api/api-tokens",
+            headers={"Idempotency-Key": str(uuid4())},
+            json={
+                "name": "local agent",
+                "scopes": ["data:read"],
+                "role_ceiling": "viewer",
+                "resource_mode": "workspace",
+            },
+        )
+        revoked = client.post(f"/api/api-tokens/{uuid4()}/revoke")
+    finally:
+        app.dependency_overrides.clear()
+
+    for answered in (listed, minted, revoked):
+        assert answered.status_code == 404, answered.text
+        assert answered.json()["detail"] == CAPABILITY_UNAVAILABLE
+        assert answered.headers["Cache-Control"] == "private, no-store"
+
+
+def test_a_presented_secret_is_refused_before_the_credential_table_while_agent_access_is_off(
+    agent_access_off,
+):
+    def no_lookup():
+        raise AssertionError("the credential table was consulted")
+
+    agent_access_off.setattr(delegated_policy, "SessionLocal", no_lookup)
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/runs",
+            "headers": [(b"authorization", b"Bearer fp_" + b"a" * 43)],
+            "query_string": b"",
+            "app": app,
+            "client": ("127.0.0.1", 5000),
+            "state": {},
+        }
+    )
+
+    with pytest.raises(HTTPException) as refused:
+        resolve_delegated_request(request)
+
+    assert refused.value.status_code == 401
+    assert refused.value.detail == {"code": "invalid_token"}
+    assert refused.value.headers == {
+        "WWW-Authenticate": "Bearer",
+        "Cache-Control": "private, no-store",
+    }
 
 
 def test_a_secret_is_prefixed_random_and_stored_only_as_a_digest():

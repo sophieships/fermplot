@@ -368,20 +368,30 @@ def resolve_delegated_request(request: Request) -> Principal:
     not classify — a framework documentation route, an unknown path — is not a credential
     at all and shares the same 401 an unknown secret gets.
 
+    While the ``agent_access`` capability is off, every presented secret is refused before
+    the credential table is read: a live credential minted earlier must leave no last-use
+    mark and take no row lock on a deployment where no scientist has accepted the
+    capability, and refusing ahead of the lookup is what guarantees neither happens.
+
     Authority is resolved on this function's own session, which is closed before it
     returns: the credential row is share-locked only while it is read, so neither the
     lock nor the pool connection outlives the authorization decision.
 
     Raises:
-        HTTPException: 401 on an unusable credential, a conflicting credential pair or
-            an unclassified path, 403 when the operation, scope set or resource mode
-            does not cover it, 404 when the granted workspace is no longer live for this
-            bearer, 503 when the workspace boundary is inactive or the credential row
-            stayed locked past the guard's ceiling.
+        HTTPException: 401 on an unusable credential, a conflicting credential pair, an
+            unclassified path or a disabled ``agent_access`` capability, 403 when the
+            operation, scope set or resource mode does not cover it, 404 when the
+            granted workspace is no longer live for this bearer, 503 when the workspace
+            boundary is inactive or the credential row stayed locked past the guard's
+            ceiling.
     """
+    from app.core.capabilities import configured_capabilities
+
     secret = presented_delegated_secret(request.headers)
     if not workspace_enforcement_enabled():
         raise _refuse(status.HTTP_503_SERVICE_UNAVAILABLE, DELEGATED_UNAVAILABLE_DETAIL)
+    if not configured_capabilities()["agent_access"]:
+        raise invalid_token_error()
     operation = matched_operation(request.scope)
     if operation not in CLASSIFIED_OPERATIONS:
         raise invalid_token_error()

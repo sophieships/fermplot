@@ -72,6 +72,11 @@ ARTIFACT_OPERATIONS = {
     "boards.archive": "technician",
     "templates.instantiate": "technician",
 }
+AGENT_ACCESS_OPERATIONS = {
+    "agent_access.mint": "scientist",
+    "agent_access.list": "scientist",
+    "agent_access.revoke": "scientist",
+}
 
 
 def configured_capabilities() -> dict[CapabilityName, bool]:
@@ -157,10 +162,20 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
                     operation for operation, floor in ARTIFACT_OPERATIONS.items()
                     if level >= WORKSPACE_ROLE_LEVEL[floor]
                 )
+        if name == "agent_access" and enabled:
+            operations.extend(
+                operation for operation, floor in AGENT_ACCESS_OPERATIONS.items()
+                if level >= WORKSPACE_ROLE_LEVEL[floor]
+            )
         states[name] = CapabilityState(enabled=enabled and ready, operations=sorted(operations))
     contract = {
         "schema": SessionCapabilities.model_json_schema(),
-        "operations": {**PLANNING_OPERATIONS, **RESPONSE_OPERATIONS, **ARTIFACT_OPERATIONS},
+        "operations": {
+            **PLANNING_OPERATIONS,
+            **RESPONSE_OPERATIONS,
+            **ARTIFACT_OPERATIONS,
+            **AGENT_ACCESS_OPERATIONS,
+        },
         "limits": {
             "planning": PLANNING_LIMITS,
             "responses": RESPONSE_LIMITS,

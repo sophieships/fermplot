@@ -316,38 +316,6 @@ def execute_response_job_cancellation(
     )
 
 
-def execute_credential_command(
-    db: Session,
-    *,
-    actor: Principal,
-    audit: AuditContext,
-    request: CommandRequest,
-    handler: Callable[[CommandContext], CommandResult],
-) -> CommandOutcome:
-    """Run the credential command that exists independently of every workbench capability.
-
-    Minting a delegated credential is identity work, not workbench work, so it keeps
-    every other gate — scoped key, live scientist authority, receipt replay, deadline and
-    the final credential check — without a capability flag. No other command may use
-    this entry point.
-
-    Raises:
-        ValueError: A caller passed an operation this entry point does not own.
-    """
-    if request.operation != "delegated_credential.create":
-        raise ValueError("only delegated_credential.create may run without a capability gate")
-    return _execute_scoped(
-        db,
-        actor=actor,
-        audit=audit,
-        minimum_role="scientist",
-        request=request,
-        handler=handler,
-        check_visibility=lambda: None,
-        gate=lambda: None,
-    )
-
-
 def _execute_scoped(
     db: Session,
     *,

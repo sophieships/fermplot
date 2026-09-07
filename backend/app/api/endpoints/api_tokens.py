@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import no_store_route
 from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import active_workspace, require_workspace_scientist
+from app.core.capabilities import require_capability_enabled
 from app.core.commands import (
     COMMAND_CACHE_CONTROL,
     RECEIPT_ID_HEADER,
@@ -29,11 +30,7 @@ from app.schemas.delegated_credentials import (
     DelegatedCredentialSummary,
 )
 from app.services.audit_context import AuditContext
-from app.services.command_receipts import (
-    CommandRequest,
-    CommandResult,
-    execute_credential_command,
-)
+from app.services.command_receipts import CommandRequest, CommandResult, execute_command
 from app.services.delegated_credentials import (
     DelegatedCredentialLimitReached,
     create_credential,
@@ -79,17 +76,32 @@ def require_human_session(
     return actor
 
 
+def require_agent_access(actor: Principal = Depends(require_human_session)) -> Principal:
+    """Open the credential surface only while the ``agent_access`` capability is on.
+
+    Authorization runs first, as it does for the artifact command routes, so a caller
+    who could never manage credentials is told so before the capability is consulted;
+    listing is gated with minting and revocation because a deployment that has not
+    accepted agent access holds nothing a scientist may act on.
+
+    Raises:
+        HTTPException: 404 ``capability_unavailable`` while the capability is disabled.
+    """
+    require_capability_enabled("agent_access")
+    return actor
+
+
 @router.get(
     "/api-tokens",
     response_model=DelegatedCredentialList,
     operation_id="list_api_tokens",
-    dependencies=[Depends(require_human_session)],
+    dependencies=[Depends(require_agent_access)],
 )
 @limiter.limit(DATA_LIMIT)
 def get_api_tokens(
     request: Request,
     response: Response,
-    actor: Principal = Depends(require_human_session),
+    actor: Principal = Depends(require_agent_access),
     db: Session = Depends(get_db),
 ) -> DelegatedCredentialList:
     """List the caller's own credentials in the active workspace, with no secret material."""
@@ -106,7 +118,7 @@ def get_api_tokens(
     response_model=DelegatedCredentialCreated,
     status_code=status.HTTP_201_CREATED,
     operation_id="create_api_token",
-    dependencies=[Depends(require_human_session)],
+    dependencies=[Depends(require_agent_access)],
 )
 @limiter.limit(AUTH_LIMIT)
 def post_api_token(
@@ -114,7 +126,7 @@ def post_api_token(
     response: Response,
     body: DelegatedCredentialCreate,
     key: str = Depends(require_idempotency_key),
-    actor: Principal = Depends(require_human_session),
+    actor: Principal = Depends(require_agent_access),
     db: Session = Depends(get_db),
 ) -> DelegatedCredentialCreated:
     """Mint one credential and return its secret once; a replay returns metadata only."""
@@ -139,10 +151,12 @@ def post_api_token(
 
     try:
         with command_http_errors():
-            outcome = execute_credential_command(
+            outcome = execute_command(
                 db,
                 actor=actor,
                 audit=AuditContext.from_request(request, actor),
+                minimum_role=MANAGEMENT_ROLE,
+                capability="agent_access",
                 request=CommandRequest(
                     operation="delegated_credential.create",
                     idempotency_key=key,
@@ -150,6 +164,7 @@ def post_api_token(
                     body=body.model_dump(mode="json"),
                 ),
                 handler=handler,
+                check_visibility=lambda: None,
             )
     except DelegatedCredentialLimitReached as exc:
         raise HTTPException(
@@ -174,14 +189,14 @@ def post_api_token(
     "/api-tokens/{token_id}/revoke",
     response_model=DelegatedCredentialSummary,
     operation_id="revoke_api_token",
-    dependencies=[Depends(require_human_session)],
+    dependencies=[Depends(require_agent_access)],
 )
 @limiter.limit(AUTH_LIMIT)
 def post_api_token_revocation(
     request: Request,
     response: Response,
     token_id: UUID,
-    actor: Principal = Depends(require_human_session),
+    actor: Principal = Depends(require_agent_access),
     db: Session = Depends(get_db),
 ) -> DelegatedCredentialSummary:
     """Revoke one of the caller's credentials; repeating the call changes nothing."""

@@ -330,10 +330,14 @@ locked contract; `app/core/delegated_policy.py` holds the runtime route inventor
 | `POST` | `/api/api-tokens` | `{name, scopes, role_ceiling, resource_mode, run_ids?, expires_in_days?}`; requires `Idempotency-Key`; `201` returns the secret once |
 | `POST` | `/api/api-tokens/{id}/revoke` | Idempotent; applies to every delegated path at once |
 
-All three require a human session holding at least the `scientist` role, and all three are
-denied to delegated credentials, which therefore cannot mint, list or revoke anything. A
-viewer or technician is `403 workspace_permission_denied`; a service key, a delegated
-credential and the development persona are `403 human_session_required`. `artifacts:draft`
+All three sit behind the default-off `agent_access` capability
+(`FEATURE_AGENT_ACCESS_ENABLED`): after authorization, a disabled capability answers
+`404 {"code": "capability_unavailable", "capability": "agent_access"}`, listing included,
+because a deployment that has not accepted agent access holds nothing to list. All three
+require a human session holding at least the `scientist` role, and all three are denied to
+delegated credentials, which therefore cannot mint, list or revoke anything. A viewer or
+technician is `403 workspace_permission_denied`; a service key, a delegated credential and
+the development persona are `403 human_session_required`. `artifacts:draft`
 requires at least a technician ceiling, and `scientist` is the highest ceiling any
 credential may carry. A holder keeps at most 20 active credentials per workspace, each
 living at most 90 days (30 by default).
@@ -347,8 +351,10 @@ Presenting a credential: `Authorization: Bearer fp_…` (or `X-API-Key`) plus
 `X-Workspace-ID`, which stays the sole workspace selector. One refusal,
 `401 {"code": "invalid_token"}` with `WWW-Authenticate: Bearer`, covers every unusable
 credential: unknown, malformed, expired, revoked, inactive, two credential headers that
-differ, and a credential presented on `/docs`, `/openapi.json`, `/redoc` or any path the
-API inventory does not classify. There is no fallback to a cookie, a legacy key or the
+differ, a credential presented on `/docs`, `/openapi.json`, `/redoc` or any path the API
+inventory does not classify, and any credential, live or not, presented while
+`agent_access` is off — refused before the credential table is read, so it leaves no
+last-use mark. There is no fallback to a cookie, a legacy key or the
 anonymous principal. Authentication happens at the edge before the body is decoded, so an
 unusable credential never receives a validation error quoting its own request. With
 `WORKSPACE_ENFORCEMENT_ENABLED` off a presented credential is

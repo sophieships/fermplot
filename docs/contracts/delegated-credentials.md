@@ -247,3 +247,30 @@ Credential creation and revocation each write one workspace-scoped `audit_logs` 
 target type `delegated_credential`. The payload carries the fingerprint, name, ceiling,
 resource mode, scope list, run count, status and expiry. It never carries the secret, the
 stored digest or the fixed run identifiers.
+
+## Capability gate amendment (2026-09-06)
+
+The whole delegated surface is a workbench capability, `agent_access`, and follows the
+delivery rule the other capabilities follow: unreachable on every deployment until a
+scientist accepts it, and absent from `IMPLEMENTED_CAPABILITIES` until the build ships it.
+
+Management — `GET /api/api-tokens`, `POST /api/api-tokens` and
+`POST /api/api-tokens/{token_id}/revoke` — checks the capability after authorization, in
+the order the artifact command routes use: a viewer is still `403 workspace_permission_denied`
+and a service key still `403 human_session_required`; a scientist on a deployment where the
+capability is off is `404 capability_unavailable` with `"capability": "agent_access"`.
+Listing is gated with minting and revocation because nothing a scientist may act on exists
+there until the capability is on. Minting runs through the shared command executor with
+`agent_access` as its capability, so the flag is checked again inside the command
+transaction, after live authority, before the receipt is read or written.
+
+Dispatch consults the same flag before the credential table is read. While `agent_access`
+is off, a presented secret, live or not, is the shared `401 invalid_token` with the `Bearer`
+challenge and `Cache-Control: private, no-store`, indistinguishable from an unknown secret,
+and takes no share lock and writes no last-use mark. Refusing ahead of the lookup, rather
+than after it, is what makes the no-write guarantee structural rather than a matter of
+skipping one statement.
+
+`GET /api/capabilities` projects `agent_access` as an operations-bearing family:
+`agent_access.mint`, `agent_access.list` and `agent_access.revoke`, each with the scientist
+floor, listed only while the capability is enabled for a ready workspace.
