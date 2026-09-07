@@ -90,6 +90,10 @@ class PublicationItem(_Closed):
             raise ValueError("An item's payload hash must match its frozen payload")
         if isinstance(self.payload, SeriesPayload) and not self.payload.series:
             raise ValueError("A timeseries item with no series cannot be published")
+        if isinstance(self.payload, SeriesPayload) and not any(
+            series.times for series in self.payload.series
+        ):
+            raise ValueError("A timeseries item must retain at least one point")
         if isinstance(self.payload, KpiPayload) and (
             self.payload.value is None or self.payload.eligible_count == 0
         ):

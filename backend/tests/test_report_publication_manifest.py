@@ -199,3 +199,17 @@ def test_actual_coordinates_cannot_bypass_the_retained_point_ceiling():
     document = manifest_document([item(0, payload, title="Undercounted coordinates")])
     assert document["counts"]["payload_bytes"] < 16 * 1024**2
     _refused(document, "retained point count must equal its series coordinates")
+
+
+def test_two_series_without_coordinates_block_publication():
+    payload = fixture_payload("timeseries-v1")
+    assert len(payload["series"]) == 2
+    for series in payload["series"]:
+        for key in ("observation_origins", "times", "timestamps", "values", "qualities", "gap_after"):
+            series[key] = []
+        series.update(original_point_count=0, retained_point_count=0, excluded_point_count=0)
+    payload.update(original_point_count=0, retained_point_count=0, excluded_point_count=0)
+    _refused(
+        manifest_document([item(0, payload, title="Empty coordinates")]),
+        "timeseries item must retain at least one point",
+    )
