@@ -65,7 +65,11 @@ _AUTHORITY_CHECK = (
     "AND credential_expires_at IS NULL AND api_key_fingerprint IS NOT NULL "
     "AND api_key_fingerprint ~ '^[0-9a-f]{64}$') OR "
     "(credential_kind = 'development' AND session_id IS NULL "
-    "AND credential_expires_at IS NULL AND api_key_fingerprint IS NULL)"
+    "AND credential_expires_at IS NULL AND api_key_fingerprint IS NULL) OR "
+    # An agent acting under a human's delegation attributes the board to that human
+    # and carries the delegation's own expiry, with no session and no api key.
+    "(credential_kind = 'delegated' AND principal_type = 'user' AND session_id IS NULL "
+    "AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS NULL)"
 )
 _TEMPLATE_PROVENANCE = (
     "num_nulls(template_key, template_version, template_hash) IN (0, 3) "

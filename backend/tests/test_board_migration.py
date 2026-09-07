@@ -1,5 +1,6 @@
 """Populated board upgrade and the arrangement chains only the database can refuse."""
 
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
@@ -398,3 +399,51 @@ def test_removing_an_item_keeps_its_artifact_and_every_pinned_dependency(populat
         "DELETE FROM acquisitions WHERE id = :id",
         {"id": placement.chart.acquisition_id},
     ) == ("23503", "artifact_dependencies_acquisition_fkey")
+
+
+_INSERT_ATTRIBUTED_BOARD = text(
+    """
+    INSERT INTO boards (
+        id, workspace_id, title, mode, item_count,
+        principal_id, principal_type, actor_name, credential_kind,
+        session_id, credential_expires_at, api_key_fingerprint
+    ) VALUES (
+        :id, :workspace_id, 'Delegated board', 'document', 0,
+        :principal_id, :principal_type, 'Bench agent', :credential_kind,
+        :session_id, :credential_expires_at, :api_key_fingerprint
+    )
+    """
+)
+
+
+def test_a_board_records_the_same_credential_kinds_an_artifact_does(populated):
+    """An agent that may publish an artifact under a delegation may also draft a board."""
+    engine, placement = populated
+    delegated = {
+        "id": uuid4(),
+        "workspace_id": placement.workspace_id,
+        "principal_id": placement.principal_id,
+        "principal_type": "user",
+        "credential_kind": "delegated",
+        "session_id": None,
+        "credential_expires_at": datetime(2030, 1, 1, tzinfo=timezone.utc),
+        "api_key_fingerprint": None,
+    }
+    with engine.begin() as connection:
+        connection.execute(_INSERT_ATTRIBUTED_BOARD, delegated)
+    with engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT credential_kind FROM boards WHERE id = :id"), {"id": delegated["id"]}
+        ).scalar_one() == "delegated"
+
+    assert _refused(
+        engine,
+        str(_INSERT_ATTRIBUTED_BOARD),
+        {**delegated, "id": uuid4(), "session_id": uuid4()},
+    ) == ("23514", "chk_boards_authority")
+
+    assert _refused(
+        engine,
+        str(_INSERT_ATTRIBUTED_BOARD),
+        {**delegated, "id": uuid4(), "credential_expires_at": None},
+    ) == ("23514", "chk_boards_authority")
