@@ -8,7 +8,7 @@ its own client, with no cookie and no session of its own.
 from __future__ import annotations
 
 import threading
-from time import sleep
+from time import monotonic, sleep
 from uuid import uuid4
 
 import httpx2 as httpx
@@ -169,6 +169,13 @@ def workflow(guarded_database, monkeypatch, tmp_path):
 
 def _without_capture_time(preview: dict) -> dict:
     return {key: value for key, value in preview.items() if key != "captured_at"}
+
+
+def _a_lock_on_runs_is_waiting(session: Session) -> bool:
+    waiting = session.execute(
+        text("SELECT count(*) FROM pg_locks WHERE relation = 'runs'::regclass AND NOT granted")
+    ).scalar()
+    return waiting > 0
 
 
 def _delegated_by_the_scientist(attribution: dict) -> bool:
@@ -408,13 +415,18 @@ def test_a_read_in_flight_when_its_credential_is_revoked_reaches_the_agent_as_a_
         blocker.execute(text("LOCK TABLE runs IN ACCESS EXCLUSIVE MODE"))
         read = threading.Thread(target=lambda: answers.append(call(server, "find_runs", search)))
         read.start()
-        sleep(0.5)
-        parked_before_the_revocation = not answers
+        # The credential lookup precedes the runs query in the same request, so a lock
+        # request on runs that is not granted means the read authenticated and is parked.
+        deadline = monotonic() + 10
+        while not _a_lock_on_runs_is_waiting(blocker):
+            assert monotonic() < deadline, "the read never reached the runs table"
+            sleep(0.02)
+        assert answers == []
+        assert [r.url.path for r in workflow.requests][-1] == "/api/runs"
         workflow.revoke(minted["credential"]["id"])
         blocker.rollback()
     read.join(timeout=10)
 
-    assert parked_before_the_revocation is True
     [answer] = answers
     withheld = refusal(answer)
     assert (withheld["code"], withheld["status"]) == ("invalid_token", 401)
