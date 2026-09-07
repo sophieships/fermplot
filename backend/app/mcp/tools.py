@@ -165,6 +165,20 @@ def _forwarding() -> Iterator[None]:
         raise _error(_failure_payload(exc)) from None
 
 
+def _close_arguments(server: MCPServer) -> None:
+    """Refuse unknown top-level arguments and publish that in every tool's schema.
+
+    The SDK (``mcp`` 2.1.1) generates each tool's argument model from the function
+    signature with pydantic's default of ignoring extras, so ``_Closed`` on the nested
+    models alone would let ``find_runs({"anything": 1})`` through.
+    """
+    for tool in server._tool_manager.list_tools():
+        model = tool.fn_metadata.arg_model
+        model.model_config["extra"] = "forbid"
+        model.model_rebuild(force=True)
+        tool.parameters = model.model_json_schema(by_alias=True)
+
+
 def _restriction(capabilities: Any) -> str:
     delegated = capabilities.get("delegated") if isinstance(capabilities, dict) else None
     if not isinstance(delegated, dict):
@@ -445,4 +459,5 @@ def build_server(
             open_world_hint=False,
         ),
     )
+    _close_arguments(server)
     return server

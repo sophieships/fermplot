@@ -101,6 +101,7 @@
       },
       "description": "Report the adapter build, the pinned MCP SDK and protocol versions, the API origin and workspace, and the API's live capability projection for this credential: effective operations, limits, expiry and a plain description of its restriction. Never an authorization grant; every command rechecks authority.",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {},
         "title": "get_capabilitiesArguments",
         "type": "object"
@@ -176,6 +177,7 @@
             "type": "object"
           }
         },
+        "additionalProperties": false,
         "properties": {
           "search": {
             "$ref": "#/$defs/ExperimentSearch",
@@ -290,6 +292,7 @@
             "type": "object"
           }
         },
+        "additionalProperties": false,
         "properties": {
           "search": {
             "$ref": "#/$defs/RunSearch",
@@ -321,6 +324,7 @@
       },
       "description": "List the immutable code-owned starter templates: key, version, hash, typed binding slots (name, slot_type, required, minimum, maximum) and the items each generates. Bind every required slot before preview_evidence.",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {},
         "title": "list_templatesArguments",
         "type": "object"
@@ -684,6 +688,7 @@
             "type": "object"
           }
         },
+        "additionalProperties": false,
         "properties": {
           "estimate_only": {
             "default": false,
@@ -847,6 +852,7 @@
             "type": "object"
           }
         },
+        "additionalProperties": false,
         "properties": {
           "bindings": {
             "$ref": "#/$defs/TemplateBindings"
@@ -995,6 +1001,7 @@
             "type": "object"
           }
         },
+        "additionalProperties": false,
         "properties": {
           "bindings": {
             "$ref": "#/$defs/TemplateBindings"
@@ -1036,6 +1043,7 @@
       },
       "description": "Read the durable outcome of a create_draft_evidence call by its draft_key. If the response was lost, the same command is repeated with the same key and the API's retained receipt is returned instead of a second board.",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {
           "operation_id": {
             "pattern": "^[A-Za-z0-9._~:-]{8,128}$",

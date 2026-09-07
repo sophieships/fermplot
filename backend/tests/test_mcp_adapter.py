@@ -340,6 +340,7 @@ def test_the_server_exposes_exactly_the_eight_packet_tools_and_refuses_any_other
         assert tool.annotations.read_only_hint is (
             tool.name not in ("create_draft_evidence", "get_operation")
         )
+        assert tool.input_schema["additionalProperties"] is False, tool.name
     for result in refused:
         assert result.is_error
         assert "Unknown tool" in result.content[0].text
@@ -482,6 +483,32 @@ def test_query_science_forwards_the_validated_query_and_returns_the_api_body():
         "series_representation": "acquisition-v1",
         "run_ids": [run_id],
     }
+
+
+def test_an_unknown_top_level_argument_is_refused_before_any_request_is_sent():
+    api, recorder, settings = _api()
+    server = build_server(api, settings)
+
+    results = [
+        anyio.run(_call, server, "find_runs", {"unexpected_field": "ignored"}),
+        anyio.run(_call, server, "list_templates", {"scope": "all"}),
+        anyio.run(
+            _call,
+            server,
+            "create_draft_evidence",
+            {
+                "template_key": COMPARISON,
+                "bindings": BINDINGS,
+                "draft_key": "draft-0001",
+                "publish": True,
+            },
+        ),
+    ]
+
+    for result in results:
+        assert result.is_error
+        assert "Extra inputs are not permitted" in result.content[0].text
+    assert recorder.requests == []
 
 
 def test_an_unknown_query_field_is_refused_before_any_request_is_sent():
