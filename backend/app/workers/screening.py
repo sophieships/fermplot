@@ -11,7 +11,7 @@ import logging
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, update
@@ -53,10 +53,12 @@ class ScreeningImportWorker:
         self._worker_id = worker_id
         self._heartbeat_session_factory = sessionmaker(bind=db.get_bind())
 
-    def claim_next(self) -> tuple[ScreeningImportBatch, ScreeningImportAttempt] | None:
+    def claim_next(
+        self,
+    ) -> tuple[ScreeningImportBatch, ScreeningImportAttempt] | PublicationOutcome | None:
         """Claim the oldest admitted batch with a fresh token, committing the claim.
 
-        Returns None when nothing is admitted or every admitted batch is already claimed.
+        Return a failure outcome for exhausted work and None only for an empty queue.
         """
         batch = self._db.execute(
             select(ScreeningImportBatch)
@@ -84,8 +86,8 @@ class ScreeningImportWorker:
         if number > MAX_ATTEMPTS:
             self._fail(batch, EXHAUSTED_FAILURE_CODE, {"attempts": MAX_ATTEMPTS})
             self._db.commit()
-            return None
-        now = datetime.now(timezone.utc)
+            return PublicationOutcome(batch.id, batch.state, EXHAUSTED_FAILURE_CODE)
+        now = self._db.scalar(select(func.clock_timestamp()))
         attempt = ScreeningImportAttempt(
             id=uuid4(),
             workspace_id=batch.workspace_id,
@@ -107,8 +109,8 @@ class ScreeningImportWorker:
     def run_once(self) -> PublicationOutcome | None:
         """Publish one admitted batch, or return None when the queue is empty."""
         claimed = self.claim_next()
-        if claimed is None:
-            return None
+        if claimed is None or isinstance(claimed, PublicationOutcome):
+            return claimed
         batch, attempt = claimed
         batch_id, attempt_id, token = batch.id, attempt.id, attempt.token
         try:

@@ -1459,3 +1459,88 @@ def test_screening_sample_assay_spans_two_target_runs(screening):
         assert len({source.uploaded_file_id for source in sources}) == 1
         assert db.execute(select(Run.data_revision).where(Run.id.in_(run_ids))).scalars().all() == [1, 1]
         assert db.execute(select(AssayResult.value_numeric)).scalars().all() == [2, 1]
+
+
+@pytest.mark.parametrize("filename", [".", "..", "", None])
+def test_screening_directory_and_empty_filenames_are_refused(screening, filename):
+    from fastapi import HTTPException
+    from app.api.endpoints.screening_imports import _safe_filename
+
+    _, engine, _ = screening
+    with pytest.raises(HTTPException) as refused:
+        _safe_filename(filename)
+    assert refused.value.status_code == 422
+    assert refused.value.detail == {"code": "screening_filename_invalid"}
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM scientific_storage_reservations")).scalar_one() == 0
+
+
+def test_screening_retained_destination_is_a_regular_file_in_its_directory(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
+    body = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue)).json()
+    path = _retained_path(engine)
+    assert path.is_file() and not path.is_symlink()
+    with Session(engine) as db:
+        batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
+        assert path.parent.name == str(batch.uploaded_file_id)
+
+
+def test_screening_identity_race_is_a_conflict_and_discards_extra_bytes(screening, monkeypatch):
+    from app.services import screening_imports
+
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
+    first = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue))
+    assert first.status_code == 200
+    monkeypatch.setattr(screening_imports, "_existing_batch", lambda *args, **kwargs: None)
+    second = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue))
+    assert second.status_code == 409
+    assert second.json()["detail"]["code"] == "screening_import_identity_conflict"
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM uploaded_files")).scalar_one() == 1
+
+
+def test_screening_capability_gate_authenticates_first(screening, monkeypatch):
+    from fastapi import HTTPException
+
+    client, _, _ = screening
+    monkeypatch.setenv("FEATURE_SCREENING_ENABLED", "false")
+
+    def unauthenticated():
+        raise HTTPException(401, detail="authentication required")
+
+    app.dependency_overrides[require_auth] = unauthenticated
+    response = client.get(f"/api/imports/{uuid4()}")
+    assert response.status_code == 401
+    assert response.json()["detail"] == "authentication required"
+
+
+def test_screening_repreview_refreshes_the_manifest_digest(screening):
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
+    first = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue)).json()
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE screening_import_batches SET manifest_digest = repeat('a', 64)"))
+    second = _preview(client, experiment_id, TWO_WELL_CSV, _mapping(catalogue)).json()
+    with Session(engine) as db:
+        batch = db.get(ScreeningImportBatch, UUID(first["batch_id"]))
+        assert batch.manifest_digest == second["manifest_digest"]
+        assert batch.manifest_digest == first["manifest_digest"]
+    assert _commit(client, second).status_code == 202
+
+
+def test_screening_exhausted_claim_is_distinct_from_an_empty_queue(screening):
+    from app.workers.screening import PublicationOutcome
+
+    client, engine, catalogue = screening
+    _, body = _admit_two_wells(client, engine, catalogue)
+    with Session(engine) as db:
+        worker = ScreeningImportWorker(db)
+        _, attempt = worker.claim_next()
+        db.execute(text("UPDATE screening_import_attempts SET attempt_number = 3, released_at = clock_timestamp(), outcome = 'reclaimed' WHERE id = :id"), {"id": attempt.id})
+        db.execute(text("UPDATE screening_import_batches SET state = 'queued' WHERE id = :id"), {"id": body["batch_id"]})
+        db.commit()
+        outcome = worker.run_once()
+        assert outcome == PublicationOutcome(UUID(body["batch_id"]), "failed", "attempts_exhausted")
+        assert worker.run_once() is None

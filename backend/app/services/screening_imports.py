@@ -665,6 +665,7 @@ def create_preview(
         batch.failure_detail = None
         batch.problem_count = total
         batch.row_count = len(manifest.rows)
+        batch.manifest_digest = manifest.digest
         batch.expires_at = now + PREVIEW_TTL
         batch.control_revision += 1
         db.query(ScreeningImportItem).filter(

@@ -2,7 +2,6 @@
 
 import hashlib
 import logging
-import shutil
 import tempfile
 import uuid
 from dataclasses import dataclass
@@ -20,6 +19,7 @@ from fastapi import (
     UploadFile,
 )
 from pydantic import TypeAdapter, ValidationError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.endpoints.experiments import run_scoped_command
@@ -84,7 +84,7 @@ MAX_FILENAME_LENGTH = 255
 _MAPPING = TypeAdapter(ScreeningMappingInput)
 
 
-def _screening_enabled() -> None:
+def _screening_enabled(actor: Principal = Depends(get_authorization_context)) -> None:
     require_capability_enabled("screening")
 
 
@@ -138,8 +138,11 @@ def _require_text_media(payload: bytes) -> None:
 
 
 def _safe_filename(filename: str | None) -> str:
-    name = filename or "screening.csv"
-    if Path(name).name != name or len(name) > MAX_FILENAME_LENGTH:
+    name = filename
+    if (
+        not name or name in {".", ".."}
+        or Path(name).name != name or len(name) > MAX_FILENAME_LENGTH
+    ):
         raise HTTPException(422, detail={"code": "screening_filename_invalid"})
     return name
 
@@ -272,8 +275,13 @@ def post_preview(
         ) as buffer:
             retained.staged = Path(buffer.name)
             buffer.write(payload)
-        shutil.move(str(retained.staged), str(path))
+        expected_parent = retained.storage_root / relative
+        if path.resolve().parent != expected_parent.resolve():
+            raise ScreeningImportError(422, "screening_filename_invalid")
+        retained.staged.replace(path)
         retained.path = path
+        if not path.is_file() or path.is_symlink():
+            raise ScreeningImportError(422, "screening_filename_invalid")
         uploaded.file_path = f"{relative}/{safe_name}"
         return uploaded.id
 
@@ -295,6 +303,10 @@ def post_preview(
                 retained.discard(db.get_bind())
                 raise
             retained.settle(db.get_bind())
+    except IntegrityError as exc:
+        if exc.orig.diag.constraint_name == "uq_screening_import_batches_identity":
+            raise ScreeningImportError(409, "screening_import_identity_conflict") from exc
+        raise
     except RetainedStorageError as exc:
         raise HTTPException(409, detail={"code": exc.code}) from exc
     return _preview_read(experiment_id, preview, mapping)
