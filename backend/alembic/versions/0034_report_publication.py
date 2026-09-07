@@ -1,7 +1,7 @@
 """Add immutable report publications, their ordered item pins and citation pins.
 
 Revision ID: report_publication_20260906_01
-Revises: artifact_graph_20260906_01
+Revises: report_exports_20260906_01
 Create Date: 2026-09-06
 
 Three additive tables plus the ``report_publication`` audit target type. Nothing
@@ -15,7 +15,7 @@ publisher. Every pin reaches the artifact graph through the materialization's ow
 materialization that belongs to another artifact or definition, and a narrative citation
 can only name the exact materialization the cited item pinned in the same edition.
 Every reference is ``ON DELETE RESTRICT``. Triggers refuse UPDATE, DELETE and TRUNCATE
-on all three tables. The board foreign key waits for the boards revision.
+on all three tables. The board owner is enforced through its composite key.
 """
 
 import sqlalchemy as sa
@@ -23,7 +23,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 revision = "report_publication_20260906_01"
-down_revision = "artifact_graph_20260906_01"
+down_revision = "report_exports_20260906_01"
 branch_labels = None
 depends_on = None
 
@@ -36,8 +36,10 @@ PREVIOUS_TARGET_TYPES = (
     "artifact",
     "artifact_request",
     "assay_result",
+    "board",
     "curation_action",
     "data_source",
+    "delegated_credential",
     "derived_metric",
     "experiment",
     "ingestion_job",
@@ -47,11 +49,13 @@ PREVIOUS_TARGET_TYPES = (
     "metric_mapping",
     "pilot_catalogue_plan",
     "process_phase",
+    "report_export",
     "response_job",
     "retained_storage",
     "run",
     "run_event",
     "sample",
+    "screening_import",
     "upload",
     "user",
 )
@@ -147,6 +151,12 @@ def _create_publications() -> None:
         ),
         sa.Column(
             "created_at", _TIME, nullable=False, server_default=sa.text("CURRENT_TIMESTAMP")
+        ),
+        sa.ForeignKeyConstraint(
+            ["board_id", "workspace_id"],
+            ["boards.id", "boards.workspace_id"],
+            name="report_publications_board_fkey",
+            ondelete="RESTRICT",
         ),
         sa.UniqueConstraint("id", "workspace_id", name="uq_report_publications_id_workspace"),
         sa.UniqueConstraint(

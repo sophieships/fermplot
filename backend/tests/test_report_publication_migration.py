@@ -19,7 +19,7 @@ from tests.test_schema_baseline import _alembic
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "artifact_graph_20260906_01"
+PREVIOUS_REVISION = "report_exports_20260906_01"
 OTHER_DIGEST = "b" * 64
 
 _INSERT_RECEIPT = text(
@@ -89,9 +89,19 @@ class Edition:
 
 
 def _write_edition(connection, graph, *, edition=1, principal_type="user",
-                   credential_kind="development", fingerprint=None, acknowledged_pins=True):
+                   credential_kind="development", fingerprint=None, acknowledged_pins=True,
+                   board_workspace_id=None):
     """Insert one receipt, one edition and its single pin in the caller's transaction."""
     published = Edition(graph)
+    connection.execute(
+        text("""INSERT INTO boards
+            (id, workspace_id, title, mode, state, record_revision, item_count,
+             principal_id, principal_type, actor_name, credential_kind)
+            VALUES (:id, :workspace, 'Synthetic board', 'document', 'active', 3, 0,
+                    :principal, 'user', 'Synthetic publisher', 'development')"""),
+        {"id": published.board_id, "workspace": graph.workspace_id if board_workspace_id is None else board_workspace_id,
+         "principal": graph.principal_id},
+    )
     connection.execute(
         _INSERT_RECEIPT,
         {
@@ -212,7 +222,7 @@ def test_publication_upgrade_preserves_prior_rows_and_admits_its_audit_target(up
     state, constraint = _refused(
         engine,
         "INSERT INTO audit_logs (actor, action, target_type, target_id)"
-        " VALUES ('Synthetic operator', 'create', 'report_export', :target_id)",
+        " VALUES ('Synthetic operator', 'create', 'unknown_report_target', :target_id)",
         {"target_id": str(uuid4())},
     )
     assert (state, constraint) == ("23514", "audit_logs_target_type_check")
@@ -228,6 +238,18 @@ def test_direct_sql_refuses_wrong_pin_chains_and_non_human_publishers(upgraded):
         other.principal_id = graph.principal_id
         _write_graph(connection, other, kind="markdown:v1", dedup_key=OTHER_DIGEST)
         published = _write_edition(connection, graph)
+
+    with engine.begin() as connection:
+        foreign_workspace = connection.execute(
+            text("INSERT INTO workspaces (slug, name) VALUES ('foreign-report', 'Foreign') "
+                 "RETURNING id")
+        ).scalar_one()
+    state, constraint = _refused_write(
+        engine, lambda connection: _write_edition(
+            connection, graph, board_workspace_id=foreign_workspace,
+        ),
+    )
+    assert (state, constraint) == ("23503", "report_publications_board_fkey")
 
     # A pin naming another artifact's materialization has no satisfiable chain.
     state, constraint = _refused(

@@ -7757,6 +7757,12 @@ class ReportPublication(Base):
 
     __tablename__ = "report_publications"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["board_id", "workspace_id"],
+            ["boards.id", "boards.workspace_id"],
+            name="report_publications_board_fkey",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("id", "workspace_id", name="uq_report_publications_id_workspace"),
         UniqueConstraint("board_id", "edition_number", name="uq_report_publications_edition"),
         CheckConstraint(

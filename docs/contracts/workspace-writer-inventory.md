@@ -644,8 +644,8 @@ row — leaves no artifact, no board and no partial item set.
 
 | Source | Writes | Workspace duty |
 | --- | --- | --- |
-| `app/api/endpoints/report_publications.py` | Nothing directly; it parses the board precondition, refuses a non-human publisher and runs the command | The workspace comes from the resolved request context and is the only scope the command handler receives |
-| `app/services/report_publication.py` | `report_publications`, `report_publication_items`, `report_publication_citations`, plus the command receipt and audit rows `execute_command` owns | Every row carries the command's resolved `workspace_id`; every pinned artifact and materialization is resolved through a workspace-scoped query first, and every pin is a composite key that includes the workspace and the materialization's own version and artifact |
+| `app/api/endpoints/report_publications.py` | Nothing directly; it resolves the board, refuses a non-human publisher and runs the command | The workspace comes from the resolved request context and is the only scope the command handler receives |
+| `app/services/report_publication.py` | `report_publications`, `report_publication_items`, `report_publication_citations`, plus the command receipt and audit rows `execute_command` owns | Every row carries the command's resolved `workspace_id`; the board is resolved and share-locked in that workspace; every pinned artifact and materialization is resolved through a workspace-scoped query first, and every pin is a composite key that includes the workspace and the materialization's own version and artifact |
 
 A publication writes no artifact, version, materialization, dependency edge, run,
 study, response, execution, retained manifest or storage row, and it never bumps a

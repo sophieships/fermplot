@@ -665,11 +665,14 @@ default-off `reports` capability, and only a human's own session may run it: a s
 principal or any delegated credential is `403 human_publisher_required` whatever its
 role. It requires `Idempotency-Key` and `If-Match: "board:<board_id>:<revision>"`
 (`428 precondition_required` when absent, `412 precondition_failed` when it names
-another board). The body carries `title`, one to twenty-four item pins — stable
+another board or a stale revision, with the current revision and ETag). The body carries `title`, one to twenty-four item pins — stable
 `item_key`, exact `artifact_id`, `version_id`, `materialization_id`, optional caption,
 layout and, for a narrative, the reviewed `citations` — and `acknowledgements` in which
 `narrative`, `sources_and_quality`, `warnings` and `pins` are each `true`. Nothing is
-prepared or refreshed; the command pins what the publisher reviewed or refuses:
+prepared or refreshed. The board must be active and in document mode. Its locked
+revision supplies the title, item order, captions and citations; request pins must
+match all board bindings. Request layout remains in use pending the layout contract
+reconciliation recorded in the publication contract. The command refuses:
 `409 publication_pin_mismatch`, `publication_artifact_archived`,
 `publication_definition_not_current`, `publication_item_unsupported`,
 `publication_item_empty`, `publication_citation_unresolved`,

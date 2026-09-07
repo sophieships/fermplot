@@ -1,15 +1,16 @@
 """Human board publication and the immutable Reports read API."""
 
-import re
-from contextlib import contextmanager
-from collections.abc import Iterator
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.no_store import NoStoreRoute
-from app.core.authorization import require_workspace_scientist, require_workspace_viewer
+from app.api.command_routes import command_errors, no_store_route
+from app.core.authorization import (
+    active_workspace,
+    require_workspace_scientist,
+    require_workspace_viewer,
+)
 from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key, versioned_etag
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
@@ -24,59 +25,13 @@ from app.schemas.reports import (
 )
 from app.services import report_publication as service
 from app.services.audit_context import AuditContext
+from app.services.boards import visible_board
 from app.services.command_receipts import (
-    CommandBusyError,
     CommandRequest,
-    IdempotencyKeyMismatchError,
-    PreconditionFailedError,
-    PreconditionRequiredError,
     execute_command,
 )
 
-router = APIRouter(route_class=NoStoreRoute)
-_BOARD_PRECONDITION = re.compile(r'^"board:([0-9a-f-]{36}):([1-9][0-9]*)"$')
-
-
-@contextmanager
-def _command_errors() -> Iterator[None]:
-    """Translate typed command outcomes into their stable HTTP responses."""
-    try:
-        yield
-    except CommandBusyError as exc:
-        raise HTTPException(
-            409, detail={"code": "command_busy"}, headers={"Retry-After": "1"}
-        ) from exc
-    except IdempotencyKeyMismatchError as exc:
-        raise HTTPException(409, detail={"code": "idempotency_key_mismatch"}) from exc
-    except PreconditionRequiredError as exc:
-        raise HTTPException(428, detail={"code": "precondition_required"}) from exc
-    except PreconditionFailedError as exc:
-        raise HTTPException(
-            412,
-            detail={
-                "code": "precondition_failed",
-                "current_record_revision": str(exc.current_record_revision),
-                "etag": exc.etag,
-            },
-        ) from exc
-
-
-def board_revision_from_precondition(board_id: UUID, precondition: str | None) -> int:
-    """Return the board revision an ``If-Match`` of ``"board:<id>:<revision>"`` asserts.
-
-    Until the boards revision lands there is no board row to compare against, so the
-    asserted revision is recorded with the edition rather than checked live.
-
-    Raises:
-        PreconditionRequiredError: ``If-Match`` was absent.
-        HTTPException: ``If-Match`` did not name this board's revision (412).
-    """
-    if precondition is None:
-        raise PreconditionRequiredError()
-    match = _BOARD_PRECONDITION.match(precondition)
-    if match is None or match.group(1) != str(board_id):
-        raise HTTPException(412, detail={"code": "precondition_failed"})
-    return int(match.group(2))
+router = APIRouter(route_class=no_store_route("invalid_publication_request"))
 
 
 @router.post(
@@ -99,8 +54,7 @@ def post_board_publish(
 ):
     """Freeze the reviewed pins of a document board as one immutable edition, or nothing."""
     service.assert_human_publisher(actor)
-    with _command_errors():
-        board_revision = board_revision_from_precondition(board_id, if_match)
+    with command_errors():
         outcome = execute_command(
             db,
             capability="reports",
@@ -114,9 +68,9 @@ def post_board_publish(
                 body=body.model_dump(mode="json"),
                 precondition=if_match,
             ),
-            check_visibility=lambda: None,
+            check_visibility=lambda: visible_board(db, active_workspace(actor).id, board_id),
             handler=lambda context: service.publish(
-                db, context, board_id=board_id, board_revision=board_revision, body=body
+                db, context, board_id=board_id, precondition=if_match, body=body
             ),
         )
     receipt = outcome.receipt

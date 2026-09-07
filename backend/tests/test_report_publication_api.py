@@ -16,6 +16,7 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
+    Board,
     ExperimentResponseResult,
     Measurement,
     MeasurementType,
@@ -71,6 +72,10 @@ def study(guarded_database, monkeypatch, tmp_path):
             current_version=1,
         )
         db.add(metric)
+        db.add(Board(id=BOARD, workspace_id=DEVELOPMENT_SANDBOX_ID, title="Titer study",
+                     mode="document", state="active", record_revision=2, item_count=0,
+                     principal_id=DEVELOPER_USER_ID, principal_type="user",
+                     actor_name="Developer", credential_kind="development"))
         db.commit()
         catalogue = dict(unit_id=unit.id, metric_id=metric.id)
     actor = Principal(
@@ -136,9 +141,27 @@ ACKNOWLEDGED = {
 }
 
 
+def _place(study, items, *, mode="document", title="Titer study", binding="pinned"):
+    body = {"title": title, "mode": mode, "items": [
+        {"item_key": item["item_key"], "artifact_id": item["artifact_id"],
+         "binding": binding,
+         "pinned_materialization_id": item["materialization_id"] if binding == "pinned" else None,
+         "caption": item.get("caption"), "citations": item.get("citations", [])}
+        for item in items
+    ]}
+    response = study.client.put(
+        f"/api/boards/{BOARD}", json=body,
+        headers={"Idempotency-Key": str(uuid4()),
+                 "If-Match": study.client.get(f"/api/boards/{BOARD}").headers["ETag"]},
+    )
+    assert response.status_code == 200, response.text
+    return study.client.get(f"/api/boards/{BOARD}").headers["ETag"]
+
+
 def _publish(study, items, *, board=BOARD, key=None, if_match=None, title="Titer study"):
     headers = {"Idempotency-Key": key or str(uuid4())}
-    headers["If-Match"] = f'"board:{board}:3"' if if_match is None else if_match
+    headers["If-Match"] = (study.client.get(f"/api/boards/{board}").headers["ETag"]
+                           if if_match is None else if_match)
     return study.client.post(
         f"/api/boards/{board}/publish",
         headers=headers,
@@ -168,6 +191,7 @@ def _counts(engine):
 
 def test_a_human_scientist_publishes_exact_pins_the_manifest_reproduces(study):
     items = _document(study)
+    _place(study, items)
     published = _published(study, items)
     publication_id = published.json()["result"]["id"]
     assert published.headers["Location"] == f"/api/report-publications/{publication_id}"
@@ -233,6 +257,7 @@ def test_a_human_scientist_publishes_exact_pins_the_manifest_reproduces(study):
 
 def test_later_changes_never_move_old_pins(study):
     items = _document(study)
+    _place(study, items)
     publication_id = _published(study, items).json()["result"]["id"]
     before = _detail(study, publication_id)
 
@@ -284,6 +309,7 @@ def test_later_changes_never_move_old_pins(study):
 @pytest.mark.parametrize("mutation", ["run", "catalogue"])
 def test_a_concurrent_source_change_publishes_nothing(study, monkeypatch, mutation):
     items = _document(study)
+    _place(study, items)
     from app.services import report_publication as service
 
     original = service.resolve_pins
@@ -318,6 +344,7 @@ def test_items_with_different_run_revisions_are_incoherent(study):
         db.commit()
     second, second_head = _artifact(study, {**_timeseries_spec(study), "title": "Later chart"})
 
+    _place(study, [_pin("old", first, first_head), _pin("new", second, second_head)])
     both = _publish(study, [_pin("old", first, first_head), _pin("new", second, second_head)])
     assert both.status_code == 409, both.text
     assert both.json()["detail"] == {
@@ -325,16 +352,19 @@ def test_items_with_different_run_revisions_are_incoherent(study):
         "identities": ["run"],
     }
 
+    _place(study, [_pin("old", first, first_head)])
     stale = _publish(study, [_pin("old", first, first_head)])
     assert stale.status_code == 409, stale.text
     assert stale.json()["detail"]["code"] == "publication_inputs_changed"
     assert stale.json()["detail"]["reasons"] == ["run_changed"]
     assert _counts(study.engine) == (0, 0, 0)
+    _place(study, [_pin("new", second, second_head)])
     assert _publish(study, [_pin("new", second, second_head)]).status_code == 201
 
 
 def test_only_a_human_scientist_may_publish(study):
     items = _document(study)
+    _place(study, items)
     human = app.dependency_overrides[require_auth]()
 
     with Session(study.engine) as db:
@@ -407,6 +437,7 @@ def test_an_empty_series_item_or_a_kpi_without_a_result_blocks_publication(study
         db.commit()
     kpi, kpi_head = _artifact(study, _kpi_spec(study, statistic="eligible_count"))
     assert kpi_head["payload"]["eligible_count"] == 0
+    _place(study, [_pin("kpi", kpi, kpi_head)])
     refused = _publish(study, [_pin("kpi", kpi, kpi_head)])
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == {"code": "publication_item_empty", "item_key": "kpi"}
@@ -415,11 +446,13 @@ def test_an_empty_series_item_or_a_kpi_without_a_result_blocks_publication(study
         study, _timeseries_spec(study, run_ids=[str(study.run_ids[1])])
     )
     assert chart_head["payload"]["retained_point_count"] == 0
+    _place(study, [_pin("chart", chart, chart_head)])
     refused = _publish(study, [_pin("chart", chart, chart_head)])
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == {"code": "publication_item_empty", "item_key": "chart"}
 
     table, table_head = _artifact(study, _table_spec(study))
+    _place(study, [_pin("table", table, table_head)])
     published = _published(study, [_pin("table", table, table_head)])
     manifest = _detail(study, published.json()["result"]["id"])["manifest"]
     assert manifest["items"][0]["coverage"] == {
@@ -442,6 +475,7 @@ def test_pins_must_be_current_correspond_and_be_visible(study):
     )
     assert versioned.status_code == 200, versioned.text
 
+    _place(study, [_pin("chart", chart, old_head)])
     older = _publish(study, [_pin("chart", chart, old_head)])
     assert older.status_code == 409, older.text
     assert older.json()["detail"]["code"] == "publication_definition_not_current"
@@ -463,6 +497,8 @@ def test_a_citation_must_name_the_evidence_the_edition_pins(study):
     narrative, narrative_head = _artifact(study, _markdown_spec(chart_head["id"]))
     cited = {"evidence_item_key": "chart", "materialization_id": chart_head["id"]}
 
+    _place(study, [_pin("chart", chart, chart_head),
+                   _pin("narrative", narrative, narrative_head, citations=[cited])])
     unacknowledged = _publish(
         study, [_pin("chart", chart, chart_head), _pin("narrative", narrative, narrative_head)]
     )
@@ -479,6 +515,8 @@ def test_a_citation_must_name_the_evidence_the_edition_pins(study):
     )
     assert versioned.status_code == 200, versioned.text
     newer = study.client.get(f"/api/artifacts/{chart['id']}").json()
+    _place(study, [_pin("chart", chart, newer["head_materialization"]),
+                   _pin("narrative", narrative, narrative_head, citations=[cited])])
     moved = _publish(
         study,
         [
@@ -509,6 +547,7 @@ def test_a_citation_must_name_the_evidence_the_edition_pins(study):
 
 def test_preconditions_replay_and_the_capability_gate(study, monkeypatch):
     items = _document(study)
+    _place(study, items)
     malformed = _publish(study, items, if_match='"artifact:%s:3"' % BOARD)
     assert malformed.status_code == 412
     absent = study.client.post(
@@ -549,6 +588,7 @@ def test_preconditions_replay_and_the_capability_gate(study, monkeypatch):
 
 def test_reads_are_private_paged_scoped_and_generic(study):
     items = _document(study)
+    _place(study, items)
     published = [_published(study, items).json()["result"]["id"] for _ in range(3)]
     listed = study.client.get("/api/report-publications", params={"limit": 2})
     assert listed.status_code == 200, listed.text
@@ -579,6 +619,7 @@ def test_reads_are_private_paged_scoped_and_generic(study):
 
 def test_strict_audit_failure_publishes_nothing(study, monkeypatch):
     items = _document(study)
+    _place(study, items)
     from app.services import report_publication as service
 
     def refuse(*args, **kwargs):
@@ -588,4 +629,98 @@ def test_strict_audit_failure_publishes_nothing(study, monkeypatch):
     with pytest.raises(RuntimeError):
         _publish(study, items)
     monkeypatch.undo()
+    assert _counts(study.engine) == (0, 0, 0)
+
+
+def test_publication_uses_board_order_and_caption_with_exact_current_pins(study):
+    items = _document(study)
+    _place(study, items, title="Board title", binding="current")
+    reviewed = [dict(item, caption="Request caption") for item in reversed(items)]
+    answer = _published(study, reviewed, title="Request title")
+    manifest = _detail(study, answer.json()["result"]["id"])["manifest"]
+    assert manifest["title"] == "Board title"
+    assert [item["item_key"] for item in manifest["items"]] == [
+        "chart", "table", "kpi", "narrative",
+    ]
+    assert manifest["items"][0]["caption"] == "Titer over time"
+    missing = _publish(study, items[:1])
+    assert missing.status_code == 409, missing.text
+    assert missing.json()["detail"] == {"code": "publication_pin_mismatch"}
+    chart_id = items[0]["artifact_id"]
+    changed = study.client.post(
+        f"/api/artifacts/{chart_id}/versions",
+        headers={"Idempotency-Key": str(uuid4()),
+                 "If-Match": study.client.get(f"/api/artifacts/{chart_id}").headers["ETag"]},
+        json={"spec": _timeseries_spec(study, point_budget=4)},
+    )
+    assert changed.status_code == 200, changed.text
+    refused = _publish(study, items)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "publication_definition_not_current"
+    assert _counts(study.engine) == (1, 4, 1)
+
+
+def test_board_edit_between_visibility_read_and_publish_conflicts(study, monkeypatch):
+    from app.api.endpoints import report_publications as endpoint
+
+    items = _document(study)
+    reviewed_etag = _place(study, items)
+    original = endpoint.visible_board
+    edited = False
+
+    def edit_after_read(db, workspace_id, board_id):
+        nonlocal edited
+        board = original(db, workspace_id, board_id)
+        if not edited:
+            edited = True
+            _place(study, items, title="Edited after review")
+        return board
+
+    monkeypatch.setattr(endpoint, "visible_board", edit_after_read)
+    refused = _publish(study, items, if_match=reviewed_etag)
+    assert refused.status_code == 412, refused.text
+    assert refused.json()["detail"] == {
+        "code": "precondition_failed", "current_record_revision": "4",
+        "etag": f'"board:{BOARD}:4"',
+    }
+    assert _counts(study.engine) == (0, 0, 0)
+    with Session(study.engine) as db:
+        assert db.scalar(text("SELECT count(*) FROM command_receipts "
+                              "WHERE operation = 'reports.publish'")) == 0
+        assert db.scalar(text("SELECT count(*) FROM audit_logs "
+                              "WHERE target_type = 'report_publication'")) == 0
+
+
+@pytest.mark.parametrize("state", ["grid", "archived", "foreign", "absent"])
+def test_publication_requires_a_visible_active_document_board(study, state):
+    items = _document(study)
+    etag = _place(study, items, mode="grid" if state == "grid" else "document")
+    board_id = BOARD
+    if state == "archived":
+        archived = study.client.post(
+            f"/api/boards/{BOARD}/archive",
+            headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
+        )
+        assert archived.status_code == 200, archived.text
+        etag = study.client.get(f"/api/boards/{BOARD}").headers["ETag"]
+    elif state == "foreign":
+        from app.db.seeds.workspaces import COMPANY_HISTORY_ID
+        with Session(study.engine) as db:
+            foreign = Board(id=uuid4(), workspace_id=COMPANY_HISTORY_ID,
+                            title="Hidden", mode="document", state="active",
+                            record_revision=1, item_count=0,
+                            principal_id=DEVELOPER_USER_ID, principal_type="user",
+                            actor_name="Developer", credential_kind="development")
+            db.add(foreign)
+            db.commit()
+            board_id = foreign.id
+    elif state == "absent":
+        board_id = uuid4()
+    refused = _publish(study, items, board=board_id, if_match=etag)
+    expected = {"grid": (409, "publication_board_not_document"),
+                "archived": (409, "board_archived"),
+                "foreign": (404, "not_found"), "absent": (404, "not_found")}
+    status, code = expected[state]
+    assert refused.status_code == status, refused.text
+    assert refused.json()["detail"] == {"code": code}
     assert _counts(study.engine) == (0, 0, 0)

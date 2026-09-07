@@ -11,7 +11,7 @@ in one transaction. A refusal publishes nothing.
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -20,6 +20,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.commands import assert_record_revision
 from app.models.domain import (
     Artifact,
     ArtifactDependency,
@@ -27,6 +28,9 @@ from app.models.domain import (
     ArtifactMaterialization,
     ArtifactVersion,
     AuditAction,
+    Board,
+    BoardCitation,
+    BoardItem,
     ExperimentResponseSpecVersion,
     ReportPublication,
     ReportPublicationCitation,
@@ -64,6 +68,7 @@ from app.schemas.report_publication import (
     manifest_digest,
 )
 from app.schemas.reports import (
+    PublicationCitationPin,
     PublicationItemPin,
     PublicationSourceStatus,
     ReportPublicationDetail,
@@ -434,12 +439,55 @@ def _evidence(db: Session, items: list[PinnedItem], catalogue_epoch: int) -> Pub
     )
 
 
-def _next_edition(db: Session, board_id: UUID) -> int:
-    """Serialize editions of one board and return the next ordinal.
+def _board_pins(db: Session, board: Board, reviewed: list[PinnedItem]) -> list[PinnedItem]:
+    placed = db.scalars(
+        select(BoardItem).where(BoardItem.board_id == board.id).order_by(BoardItem.position)
+    ).all()
+    by_key = {item.pin.item_key: item for item in reviewed}
+    if {item.item_key for item in placed} != set(by_key):
+        raise PublicationRefused(409, "publication_pin_mismatch")
+    citations: dict[UUID, list[PublicationCitationPin]] = defaultdict(list)
+    for citation in db.scalars(
+        select(BoardCitation)
+        .where(BoardCitation.board_id == board.id)
+        .order_by(BoardCitation.item_id, BoardCitation.ordinal)
+    ).all():
+        citations[citation.item_id].append(
+            PublicationCitationPin(
+                evidence_item_key=citation.evidence_item_key,
+                materialization_id=citation.cited_materialization_id,
+            )
+        )
+    ordered = []
+    for placed_item in placed:
+        item = by_key[placed_item.item_key]
+        shown = (
+            placed_item.pinned_materialization_id
+            if placed_item.binding == "pinned"
+            else item.artifact.head_materialization_id
+        )
+        if placed_item.artifact_id != item.pin.artifact_id or shown != item.pin.materialization_id:
+            raise PublicationRefused(409, "publication_pin_mismatch", item_key=item.pin.item_key)
+        saved_citations = citations[placed_item.id]
+        if {(c.evidence_item_key, c.materialization_id) for c in saved_citations} != {
+            (c.evidence_item_key, c.materialization_id) for c in item.pin.citations
+        }:
+            raise PublicationRefused(
+                409, "publication_citation_unresolved", item_key=item.pin.item_key
+            )
+        ordered.append(
+            replace(
+                item,
+                pin=item.pin.model_copy(update={
+                    "caption": placed_item.caption, "citations": saved_citations,
+                }),
+            )
+        )
+    return ordered
 
-    The advisory lock stands in for the board row until the boards revision lands;
-    it is taken before any artifact, run, study or epoch lock.
-    """
+
+def _next_edition(db: Session, board_id: UUID) -> int:
+    """Serialize edition ordinals while publishers share-lock the board revision."""
     db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:board, 0))"),
         {"board": str(board_id)},
@@ -457,14 +505,14 @@ def publish(
     context: CommandContext,
     *,
     board_id: UUID,
-    board_revision: int,
+    precondition: str | None,
     body: ReportPublishRequest,
 ) -> CommandResult:
     """Freeze exactly the reviewed pins as one edition, or write nothing at all.
 
-    Lock order: the board (advisory), the pinned artifacts, then what the shared input
-    vector read share-locks in its own order — runs, studies, responses with their newest
-    spec versions, cited artifacts and finally the catalogue epoch.
+    Lock order: the board row, edition ordinal advisory lock, pinned artifacts, then
+    what the shared input vector read share-locks in its own order — runs, studies,
+    responses with their newest spec versions, cited artifacts and finally the catalogue epoch.
 
     Raises:
         HTTPException: 403 for a non-human publisher; 404 for a hidden pin; 409
@@ -475,8 +523,22 @@ def publish(
     """
     assert_human_publisher(context.actor)
     workspace_id = context.workspace_id
+    board = db.scalar(
+        select(Board)
+        .where(Board.id == board_id, Board.workspace_id == workspace_id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    )
+    if board is None:
+        raise workspace_not_found("Board not found")
+    assert_record_revision("board", board.id, board.record_revision, precondition)
+    if board.state == "archived":
+        raise PublicationRefused(409, "board_archived")
+    if board.mode != "document":
+        raise PublicationRefused(409, "publication_board_not_document")
+    board_revision = board.record_revision
     edition_number = _next_edition(db, board_id)
-    items = resolve_pins(db, workspace_id, body)
+    items = _board_pins(db, board, resolve_pins(db, workspace_id, body))
     by_key = {item.pin.item_key: item for item in items}
     for item in items:
         _assert_conspicuous_outcomes(item)
@@ -524,8 +586,8 @@ def publish(
         board_id=board_id,
         board_revision=board_revision,
         edition=edition_number,
-        title=body.title,
-        mode=body.mode,
+        title=board.title,
+        mode=board.mode,
         items=manifest_items,
         evidence=_evidence(db, items, current.catalogue_epoch),
         counts=PublicationCounts(
@@ -554,8 +616,8 @@ def publish(
         board_id=board_id,
         board_revision=board_revision,
         edition_number=edition_number,
-        title=body.title,
-        mode=body.mode,
+        title=board.title,
+        mode=board.mode,
         item_count=len(items),
         chart_panel_count=panels,
         retained_point_count=retained_points,
