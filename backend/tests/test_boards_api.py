@@ -600,3 +600,13 @@ def test_a_board_listing_cursor_keeps_the_rows_that_share_its_timestamp(study):
     assert [str(identity) for identity in reversed(identities)] == [
         item for item in seen if UUID(item) in set(identities)
     ]
+
+
+def test_a_malformed_board_request_is_refused_privately_and_unstored(study):
+    """Every refusal this router answers is private and unstored, validation included."""
+    refused = study.client.post(
+        "/api/boards", headers={"Idempotency-Key": str(uuid4())}, json={"title": "No mode"}
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == {"code": "invalid_board_request"}
+    assert refused.headers["Cache-Control"] == "private, no-store"

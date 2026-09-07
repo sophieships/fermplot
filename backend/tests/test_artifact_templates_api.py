@@ -15,7 +15,9 @@ from app.models.domain import (
     BoardCitation,
     BoardItem,
 )
+from app.schemas.scientific_queries import QueryRefusal
 from app.services import artifact_templates as templates
+from app.services.scientific_queries import QueryRefused
 from tests.test_artifacts_api import (  # noqa: F401  the shared study fixture
     _timeseries_spec,
     study,
@@ -524,3 +526,22 @@ def test_a_delegated_agent_drafts_a_template_board_and_edits_it(study):
     assert after["board"]["record_revision"] == 2
     assert after["items"][0]["caption"] == "Reviewed by the agent"
     assert after["items"][0]["authorship"] == "agent"
+
+
+def test_a_refused_bounded_read_answers_the_refusal_not_an_internal_error(study, monkeypatch):
+    """A template prepares through the bounded services and refuses the way they do."""
+
+    def refuse(*_args, **_kwargs):
+        raise QueryRefused(
+            [QueryRefusal(limit="series_retained_points", requested=9, allowed=1)], status=422
+        )
+
+    monkeypatch.setattr(templates, "estimate_series", refuse)
+    preview = _preview(study, COMPARISON, _comparison_bindings(study))
+    monkeypatch.undo()
+    assert preview.status_code == 422, preview.text
+    assert preview.json()["detail"]["code"] == "scientific_query_refused"
+    assert preview.json()["detail"]["refusals"] == [
+        {"limit": "series_retained_points", "requested": 9, "allowed": 1}
+    ]
+    assert preview.headers["Cache-Control"] == "private, no-store"
