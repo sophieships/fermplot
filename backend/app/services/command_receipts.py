@@ -326,7 +326,7 @@ def execute_credential_command(
     """Run the credential command that exists independently of every workbench capability.
 
     Minting a delegated credential is identity work, not workbench work, so it keeps
-    every other gate — scoped key, live viewer authority, receipt replay, deadline and
+    every other gate — scoped key, live scientist authority, receipt replay, deadline and
     the final credential check — without a capability flag. No other command may use
     this entry point.
 
@@ -339,7 +339,7 @@ def execute_credential_command(
         db,
         actor=actor,
         audit=audit,
-        minimum_role="viewer",
+        minimum_role="scientist",
         request=request,
         handler=handler,
         check_visibility=lambda: None,

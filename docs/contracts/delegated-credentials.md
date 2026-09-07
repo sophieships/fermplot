@@ -30,6 +30,24 @@ the same row's exclusive lock and would deadlock two concurrent requests. The us
 written on its own connection, at most once per `DELEGATED_LAST_USE_INTERVAL_SECONDS`
 (default 3600).
 
+## Who may mint
+
+Creation, listing and revocation require a human session — `credential_type == "session"` —
+holding at least the `scientist` role in the active workspace. A viewer or technician is
+`403 workspace_permission_denied`; a service key, another delegated credential, and the
+development persona `AUTH_MODE=disabled` resolves are `403 human_session_required`, because
+none of them is a person who can be held to the delegation. Minting is delegating authority,
+not reading it, so it is not a viewer's act.
+
+That boundary also removes the runtime comparison of the requested ceiling against the
+issuer's role: the highest ceiling a credential may carry is `scientist` and the lowest role
+that may mint one is `scientist`, so no reachable request can ask for more than its issuer
+holds. `tests/test_delegated_credentials.py` pins the two vocabularies against each other.
+
+The whole credential surface requires the workspace boundary: with
+`WORKSPACE_ENFORCEMENT_ENABLED` off, management answers `503 delegated_access_unavailable`,
+so no credential is minted that the boundary could not govern.
+
 ## Ceilings
 
 A credential fixes, at issue time: the workspace, a role ceiling of at most `scientist`,

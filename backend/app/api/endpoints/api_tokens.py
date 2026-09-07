@@ -8,13 +8,16 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import no_store_route
-from app.core.authorization import active_workspace, require_workspace_viewer
+from app.core.auth import workspace_enforcement_enabled
+from app.core.authorization import active_workspace, require_workspace_scientist
 from app.core.commands import (
     COMMAND_CACHE_CONTROL,
     RECEIPT_ID_HEADER,
     REPLAYED_HEADER,
     require_idempotency_key,
 )
+from app.core.delegated_credentials import NO_STORE
+from app.core.delegated_policy import DELEGATED_UNAVAILABLE_DETAIL
 from app.core.rate_limit import AUTH_LIMIT, DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import DelegatedCredential
@@ -44,17 +47,31 @@ router = APIRouter(route_class=no_store_route("invalid_credential_request"))
 
 HUMAN_SESSION_REQUIRED_DETAIL = {"code": "human_session_required"}
 CREDENTIAL_LIMIT_DETAIL = {"code": "delegated_credential_limit_reached"}
+MANAGEMENT_ROLE = "scientist"
 
 
 def require_human_session(
-    actor: Principal = Depends(require_workspace_viewer),
+    actor: Principal = Depends(require_workspace_scientist),
 ) -> Principal:
-    """Refuse credential management to anything but a signed-in human.
+    """Admit only a signed-in scientist or admin to the credential surface.
+
+    A credential borrows its holder's live membership, so minting one is delegating
+    authority rather than reading it: a viewer or technician cannot, and neither can a
+    principal that presented no session at all — a service key, another delegated
+    credential, or the development persona ``AUTH_MODE=disabled`` resolves.
 
     Raises:
-        HTTPException: 403 ``human_session_required``.
+        HTTPException: 503 ``delegated_access_unavailable`` when the workspace boundary
+            that would govern the credential is inactive, 403 ``human_session_required``
+            when the caller is not a human session.
     """
-    if actor.principal_type != "user" or actor.credential_type in ("api_key", "delegated"):
+    if not workspace_enforcement_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=DELEGATED_UNAVAILABLE_DETAIL,
+            headers=NO_STORE,
+        )
+    if actor.principal_type != "user" or actor.credential_type != "session":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=HUMAN_SESSION_REQUIRED_DETAIL,
@@ -101,7 +118,6 @@ def post_api_token(
     db: Session = Depends(get_db),
 ) -> DelegatedCredentialCreated:
     """Mint one credential and return its secret once; a replay returns metadata only."""
-    workspace = active_workspace(actor)
     minted: dict[str, str] = {}
 
     def handler(context) -> CommandResult:
@@ -110,7 +126,6 @@ def post_api_token(
             actor=actor,
             audit=context.audit,
             workspace_id=context.workspace_id,
-            actor_role=workspace.role,
             request=body,
         )
         minted["secret"] = secret

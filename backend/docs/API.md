@@ -330,11 +330,13 @@ locked contract; `app/core/delegated_policy.py` holds the runtime route inventor
 | `POST` | `/api/api-tokens` | `{name, scopes, role_ceiling, resource_mode, run_ids?, expires_in_days?}`; requires `Idempotency-Key`; `201` returns the secret once |
 | `POST` | `/api/api-tokens/{id}/revoke` | Idempotent; applies to every delegated path at once |
 
-All three are session-only and denied to delegated credentials, which therefore cannot
-mint, list or revoke anything. A viewer may mint read-only scopes; `artifacts:draft`
-requires at least a technician ceiling and no ceiling above the issuer's live role is
-accepted. A holder keeps at most 20 active credentials per workspace, each living at most
-90 days (30 by default).
+All three require a human session holding at least the `scientist` role, and all three are
+denied to delegated credentials, which therefore cannot mint, list or revoke anything. A
+viewer or technician is `403 workspace_permission_denied`; a service key, a delegated
+credential and the development persona are `403 human_session_required`. `artifacts:draft`
+requires at least a technician ceiling, and `scientist` is the highest ceiling any
+credential may carry. A holder keeps at most 20 active credentials per workspace, each
+living at most 90 days (30 by default).
 
 Creation is the show-once exception to receipt replay: the receipt references the
 credential row and never the secret, so replaying the key answers `secret: null` and
@@ -350,7 +352,7 @@ API inventory does not classify. There is no fallback to a cookie, a legacy key 
 anonymous principal. Authentication happens at the edge before the body is decoded, so an
 unusable credential never receives a validation error quoting its own request. With
 `WORKSPACE_ENFORCEMENT_ENABLED` off a presented credential is
-`503 delegated_access_unavailable`.
+`503 delegated_access_unavailable`, and so is a credential-management request.
 
 Every operation is default-denied. `GET /api/capabilities` projects the effective ceiling
 under `delegated`, including the exact operations the credential reaches. The refusals are

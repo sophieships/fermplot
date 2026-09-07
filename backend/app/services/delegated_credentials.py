@@ -5,11 +5,10 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException, status
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.authorization import WORKSPACE_ROLE_LEVEL, workspace_not_found
+from app.core.authorization import workspace_not_found
 from app.core.delegated_credentials import (
     CREDENTIAL_LIST_LIMIT,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
@@ -132,19 +131,6 @@ def list_credentials(
     return [summarize(db, credential) for credential in credentials]
 
 
-def _assert_ceiling_within_role(request: DelegatedCredentialCreate, actor_role: str) -> None:
-    """Refuse a credential that would carry more authority than its issuer holds.
-
-    Raises:
-        HTTPException: 403 ``workspace_permission_denied``.
-    """
-    if WORKSPACE_ROLE_LEVEL[request.role_ceiling] > WORKSPACE_ROLE_LEVEL[actor_role]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "workspace_permission_denied"},
-        )
-
-
 def _resolve_fixed_runs(db: Session, workspace_id: UUID, run_ids: list[UUID]) -> list[UUID]:
     """Return the requested runs, hiding any that this workspace cannot see.
 
@@ -168,17 +154,14 @@ def create_credential(
     actor: Principal,
     audit: AuditContext,
     workspace_id: UUID,
-    actor_role: str,
     request: DelegatedCredentialCreate,
 ) -> tuple[DelegatedCredential, str]:
     """Stage one credential and return it with the secret the caller must show once.
 
     Raises:
         DelegatedCredentialLimitReached: The bearer is already at the active ceiling.
-        HTTPException: 403 when the ceiling exceeds the issuer's live role, 404 when a
-            requested run is not visible in this workspace.
+        HTTPException: 404 when a requested run is not visible in this workspace.
     """
-    _assert_ceiling_within_role(request, actor_role)
     now = datetime.now(UTC)
     active = (
         db.query(DelegatedCredential)

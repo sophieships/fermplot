@@ -5,7 +5,7 @@
   "GET /api/auth/me": {"scope": "identity", "owner": "principal memberships", "access_path": "principal_context", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_principal"}},
   "GET /api/auth/invite": {"scope": "public", "owner": "none", "access_path": "public", "permission": "public", "hidden_behavior": {"semantics": "public"}},
   "GET /api/auth/password-reset": {"scope": "public", "owner": "none", "access_path": "public", "permission": "public", "hidden_behavior": {"semantics": "public"}},
-  "GET /api/api-tokens": {"scope": "workspace", "owner": "DelegatedCredential.workspace_id and the caller's own user_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
+  "GET /api/api-tokens": {"scope": "workspace", "owner": "DelegatedCredential.workspace_id and the caller's own user_id", "access_path": "workspace_query_filter", "permission": "workspace_scientist", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/access-requests": {"scope": "platform_admin", "owner": "global sign-up queue", "access_path": "platform_admin_global", "permission": "platform_admin", "hidden_behavior": {"semantics": "platform_admin_global"}},
   "GET /api/users": {"scope": "platform_admin", "owner": "global user directory", "access_path": "platform_admin_global", "permission": "platform_admin", "hidden_behavior": {"semantics": "platform_admin_global"}},
   "GET /api/docs/database": {"scope": "global", "owner": "reference documentation", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},

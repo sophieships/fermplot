@@ -15,6 +15,8 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.api.endpoints.api_tokens import MANAGEMENT_ROLE
+from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_credentials import (
     SECRET_PATTERN,
     fingerprint_of,
@@ -42,6 +44,7 @@ from app.schemas.auth import DelegatedGrant, Principal
 from app.schemas.delegated_credentials import (
     DelegatedCredentialCreate,
     DelegatedCredentialSummary,
+    DelegatedRoleCeilingName,
     DelegatedScopeName,
 )
 
@@ -429,3 +432,10 @@ def test_a_websocket_presenting_no_delegated_bearer_reaches_the_application():
     asyncio.run(DelegatedPolicyMiddleware(reachable)(scope, receive, send))
 
     assert reached == [scope]
+
+
+def test_no_ceiling_a_credential_can_carry_exceeds_the_role_that_may_mint_one():
+    """The runtime comparison is gone because the vocabulary makes it unreachable."""
+    ceilings = {WORKSPACE_ROLE_LEVEL[name] for name in get_args(DelegatedRoleCeilingName)}
+
+    assert max(ceilings) == WORKSPACE_ROLE_LEVEL[MANAGEMENT_ROLE]

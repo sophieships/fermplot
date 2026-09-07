@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from functools import cache
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -42,6 +43,7 @@ from app.db.seeds.workspaces import (
     WORKSPACE_ADMIN_USER_ID,
 )
 from app.main import app
+from app.core.passwords import hash_password
 from app.models.domain import (
     AuditLog,
     DelegatedCredential,
@@ -51,8 +53,11 @@ from app.models.domain import (
     CommandReceipt,
     Experiment,
     MeasurementType,
+    Role,
     Run,
     Unit,
+    User,
+    WorkspaceMembership,
 )
 from app.services.audit_context import AuditContext
 from app.services.delegated_credentials import revoke_credential
@@ -62,7 +67,19 @@ from app.schemas.auth import Principal
 pytestmark = pytest.mark.integration
 
 SANDBOX = str(DEVELOPMENT_SANDBOX_ID)
-HUMAN = {"X-Dev-Persona": "developer", "X-Workspace-ID": SANDBOX}
+HUMAN = {"X-Workspace-ID": SANDBOX}
+SUITE_PASSWORD = "delegated-suite-password"
+SCIENTIST = "developer@fermplot.local"
+ADMIN = "workspace-administrator@fermplot.local"
+VIEWER = "sandbox-viewer@fermplot.local"
+TECHNICIAN = "sandbox-technician@fermplot.local"
+VIEWER_USER_ID = UUID("00000000-0000-0000-0000-0000000005f1")
+TECHNICIAN_USER_ID = UUID("00000000-0000-0000-0000-0000000005f2")
+
+
+@cache
+def _suite_password_hash() -> str:
+    return hash_password(SUITE_PASSWORD)
 FIRST_RUN = UUID("00000000-0000-0000-0000-0000000005a1")
 SECOND_RUN = UUID("00000000-0000-0000-0000-0000000005a2")
 STUDY = UUID("00000000-0000-0000-0000-0000000005e1")
@@ -72,11 +89,36 @@ BODY_MARKER = "probe-body-marker"
 MALFORMED_BODY = f'{{"name": "{BODY_MARKER}"'
 
 
+def _sign_in(client, email: str) -> None:
+    answered = client.post(
+        "/api/auth/login", json={"email": email, "password": SUITE_PASSWORD}
+    )
+    assert answered.status_code == 200, answered.text
+
+
+def _seed_member(db, *, user_id: UUID, email: str, name: str, role: str, password: str) -> None:
+    role_id = db.query(Role.id).filter(Role.name == role).scalar()
+    db.add(
+        User(id=user_id, email=email, display_name=name, password_hash=password, is_active=True)
+    )
+    db.flush()
+    db.add(
+        WorkspaceMembership(
+            id=uuid4(),
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            user_id=user_id,
+            role_id=role_id,
+            is_active=True,
+        )
+    )
+
+
 @pytest.fixture
 def delegated(guarded_database, monkeypatch):
-    """Seed one sandbox workspace with two runs and yield a real-dispatch client."""
+    """Seed one sandbox workspace with two runs and yield a signed-in dispatch client."""
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("AUTH_MODE", "jwt")
+    monkeypatch.setenv("JWT_SECRET", "delegated-suite-secret-of-sufficient-length")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     # The per-operation probes mint one credential each, well past the minute the auth
     # limiter counts; this module asserts budget identity rather than live throttling.
@@ -104,8 +146,27 @@ def delegated(guarded_database, monkeypatch):
                 current_version=1,
             )
         )
+        password = _suite_password_hash()
+        db.execute(text("UPDATE users SET password_hash = :hash"), {"hash": password})
+        _seed_member(
+            db,
+            user_id=VIEWER_USER_ID,
+            email=VIEWER,
+            name="Sandbox Viewer",
+            role="viewer",
+            password=password,
+        )
+        _seed_member(
+            db,
+            user_id=TECHNICIAN_USER_ID,
+            email=TECHNICIAN,
+            name="Sandbox Technician",
+            role="technician",
+            password=password,
+        )
         db.commit()
     with TestClient(app) as client:
+        _sign_in(client, SCIENTIST)
         yield client, engine
     engine.dispose()
 
@@ -371,13 +432,10 @@ def test_the_credential_workspace_is_the_only_one_it_can_select(delegated):
 
 def test_a_credential_does_not_resolve_a_missing_workspace_selection(delegated):
     client, engine = delegated
+    _sign_in(client, ADMIN)
     minted = client.post(
         "/api/api-tokens",
-        headers={
-            "X-Dev-Persona": "workspace-administrator",
-            "X-Workspace-ID": SANDBOX,
-            "Idempotency-Key": f"mint-{uuid4()}",
-        },
+        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
         json={
             "name": "multi-membership agent",
             "scopes": ["data:read"],
@@ -424,36 +482,77 @@ def test_the_issue_time_ceiling_clamps_a_higher_live_role(delegated):
     assert delegated_planning == {"experiments.read", "experiments.export"}
 
 
-def test_a_ceiling_above_the_issuer_role_is_refused(delegated):
+@pytest.mark.parametrize("email", [VIEWER, TECHNICIAN])
+def test_below_scientist_no_session_may_manage_a_credential(delegated, email):
     client, _ = delegated
+    _, payload = _mint(client)
+    _sign_in(client, email)
 
-    refused = client.post(
+    listed = client.get("/api/api-tokens", headers=HUMAN)
+    minted = client.post(
         "/api/api-tokens",
         headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
         json={
-            "name": "over-scoped agent",
+            "name": "under-authorized agent",
+            "scopes": ["data:read"],
+            "role_ceiling": "viewer",
+            "resource_mode": "workspace",
+        },
+    )
+    revoked = client.post(
+        f"/api/api-tokens/{payload['credential']['id']}/revoke", headers=HUMAN
+    )
+
+    for refused in (listed, minted, revoked):
+        assert refused.status_code == 403, refused.text
+        assert refused.json()["detail"] == {"code": "workspace_permission_denied"}
+        assert refused.headers["Cache-Control"] == "private, no-store"
+
+
+def test_an_admin_session_may_manage_a_credential(delegated):
+    client, _ = delegated
+    _sign_in(client, ADMIN)
+
+    minted = client.post(
+        "/api/api-tokens",
+        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
+        json={
+            "name": "administrator agent",
             "scopes": ["data:read"],
             "role_ceiling": "scientist",
             "resource_mode": "workspace",
         },
     )
-    assert refused.status_code == 201
 
-    demoted = client.post(
+    assert minted.status_code == 201, minted.text
+    assert minted.json()["credential"]["role_ceiling"] == "scientist"
+
+
+def test_a_principal_that_presented_no_session_may_not_manage_a_credential(
+    delegated, monkeypatch
+):
+    """The development persona resolves a scientist with no credential of any kind."""
+    client, _ = delegated
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+
+    refused = client.post(
         "/api/api-tokens",
         headers={
-            "X-Dev-Persona": "company-scientist",
-            "X-Workspace-ID": str(COMPANY_HISTORY_ID),
+            "X-Dev-Persona": "developer",
+            "X-Workspace-ID": SANDBOX,
             "Idempotency-Key": f"mint-{uuid4()}",
         },
         json={
-            "name": "over-scoped agent",
+            "name": "persona agent",
             "scopes": ["data:read"],
-            "role_ceiling": "scientist",
+            "role_ceiling": "viewer",
             "resource_mode": "workspace",
         },
     )
-    assert demoted.status_code == 201
+
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["detail"] == {"code": "human_session_required"}
+    assert refused.headers["Cache-Control"] == "private, no-store"
 
 
 def test_an_explicit_credential_never_falls_back_to_the_ambient_session(delegated):
@@ -921,10 +1020,10 @@ def test_revocation_is_idempotent_and_immediately_denies_the_credential(delegate
 def test_another_holders_credential_is_hidden_from_revocation(delegated):
     client, _ = delegated
     _, payload = _mint(client)
+    _sign_in(client, ADMIN)
 
     foreign = client.post(
-        f"/api/api-tokens/{payload['credential']['id']}/revoke",
-        headers={"X-Dev-Persona": "workspace-administrator", "X-Workspace-ID": SANDBOX},
+        f"/api/api-tokens/{payload['credential']['id']}/revoke", headers=HUMAN
     )
 
     assert foreign.status_code == 404
@@ -1219,9 +1318,10 @@ def test_a_human_and_the_credentials_it_issued_share_one_budget(delegated):
             )
         return _request_budget_key(request)
 
+    session = "; ".join(f"{name}={value}" for name, value in client.cookies.items())
     from_first = charged(_bearer(first))
     from_second = charged(_bearer(second))
-    from_human = charged(HUMAN)
+    from_human = charged({**HUMAN, "Cookie": session})
 
     assert from_first == from_second == from_human
     assert from_human == budget_identity(DEVELOPER_USER_ID)
@@ -1278,13 +1378,10 @@ def test_the_default_lifetime_is_thirty_days(delegated):
 def test_a_listing_shows_only_the_callers_own_credentials(delegated):
     client, _ = delegated
     _, mine = _mint(client)
+    _sign_in(client, ADMIN)
     client.post(
         "/api/api-tokens",
-        headers={
-            "X-Dev-Persona": "workspace-administrator",
-            "X-Workspace-ID": SANDBOX,
-            "Idempotency-Key": f"mint-{uuid4()}",
-        },
+        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
         json={
             "name": "another holder",
             "scopes": ["data:read"],
@@ -1292,6 +1389,7 @@ def test_a_listing_shows_only_the_callers_own_credentials(delegated):
             "resource_mode": "workspace",
         },
     )
+    _sign_in(client, SCIENTIST)
 
     listed = client.get("/api/api-tokens", headers=HUMAN)
 
@@ -1325,6 +1423,10 @@ def test_a_credential_is_unusable_while_the_workspace_boundary_is_inactive(
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "false")
 
     refused = client.get("/api/runs", headers=_bearer(secret))
+    unmanageable = client.get("/api/api-tokens", headers=HUMAN)
 
     assert refused.status_code == 503
     assert refused.json()["detail"] == {"code": "delegated_access_unavailable"}
+    assert unmanageable.status_code == 503
+    assert unmanageable.json()["detail"] == {"code": "delegated_access_unavailable"}
+    assert unmanageable.headers["Cache-Control"] == "private, no-store"
