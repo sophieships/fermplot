@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core import capabilities
 from app.core.auth import require_auth
+from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -43,6 +44,7 @@ BOARD = UUID("7d5b2a1c-4e3f-4a6b-9c8d-1e2f3a4b5c6d")
 
 @pytest.fixture
 def study(guarded_database, monkeypatch, tmp_path):
+    limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
