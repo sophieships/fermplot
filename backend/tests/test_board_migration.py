@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 
 from app.db.test_database import reset_test_database
 from tests.test_artifact_graph_migration import (
@@ -306,6 +307,52 @@ def test_direct_sql_refuses_citations_that_do_not_name_same_board_evidence(popul
     ) == ("23503", "board_citations_evidence_pin_fkey")
 
 
+def test_direct_sql_refuses_an_item_placed_behind_the_count_a_board_declares(populated):
+    """A board's declared item count is its own, so no item joins it without a revision."""
+    engine, placement = populated
+    other = Graph(placement.workspace_id, placement.chart.run_id, placement.chart.acquisition_id)
+    other.principal_id = placement.principal_id
+    with engine.begin() as connection:
+        _write_graph(connection, other, dedup_key=OTHER_DIGEST)
+
+    late = {
+        "id": uuid4(),
+        "board_id": placement.board_id,
+        "workspace_id": placement.workspace_id,
+        "item_key": "late",
+        "position": 3,
+        "artifact_id": other.artifact_id,
+        "kind": "timeseries:v1",
+        "binding": "current",
+        "pinned_version_id": None,
+        "pinned_materialization_id": None,
+        "principal_id": placement.principal_id,
+    }
+    assert _refused(engine, str(_INSERT_ITEM), late) == ("23514", None)
+
+    with pytest.raises(IntegrityError) as removal:
+        with engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM board_citations WHERE board_id = :id"),
+                {"id": placement.board_id},
+            )
+            connection.execute(
+                text("DELETE FROM board_items WHERE id = :id"),
+                {"id": placement.chart_item_id},
+            )
+    assert removal.value.orig.sqlstate == "23514"
+
+    with engine.begin() as connection:
+        connection.execute(_INSERT_ITEM, late)
+        connection.execute(
+            text(
+                "UPDATE boards SET item_count = 3, record_revision = record_revision + 1"
+                " WHERE id = :id"
+            ),
+            {"id": placement.board_id},
+        )
+
+
 def test_direct_sql_refuses_a_citation_whose_digest_is_not_its_evidence(populated):
     """A citation's frozen digest is the pinned materialization's, not a claim about it."""
     engine, placement = populated
@@ -400,6 +447,13 @@ def test_removing_an_item_keeps_its_artifact_and_every_pinned_dependency(populat
         )
         connection.execute(
             text("DELETE FROM board_items WHERE id = :id"), {"id": placement.chart_item_id}
+        )
+        connection.execute(
+            text(
+                "UPDATE boards SET item_count = 1, record_revision = record_revision + 1"
+                " WHERE id = :id"
+            ),
+            {"id": placement.board_id},
         )
     with engine.connect() as connection:
         assert connection.execute(

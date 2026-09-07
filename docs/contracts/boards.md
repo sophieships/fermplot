@@ -40,6 +40,10 @@ citation row is inserted or removed, never edited: a rebind is a new pin, and th
 it records is checked against the materialization it pins, so a citation cannot claim a
 digest the frozen evidence does not have.
 
+A board's `item_count` is the count of its own items, checked at commit: an item
+cannot join or leave a board except in a command that restates the count, and therefore
+advances the revision the `If-Match` ETag names.
+
 Every reference into the artifact graph is `ON DELETE RESTRICT`, and a board item is an
 ordinary deletable row. Removing an item therefore deletes one row on the board and
 nothing else: the artifact, its versions, its materializations and its dependency edges

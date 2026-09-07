@@ -150,6 +150,34 @@ CREATE TRIGGER trg_board_citations_pin BEFORE INSERT
 ON board_citations FOR EACH ROW EXECUTE FUNCTION fermplot_guard_board_citation_pin();
 """
 
+_ITEM_COUNT_GUARD = """
+CREATE FUNCTION public.fermplot_guard_board_item_count() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE board uuid; declared integer; placed integer;
+BEGIN
+    IF TG_TABLE_NAME = 'boards' THEN
+        board := NEW.id;
+    ELSIF TG_OP = 'DELETE' THEN
+        board := OLD.board_id;
+    ELSE
+        board := NEW.board_id;
+    END IF;
+    SELECT item_count INTO STRICT declared FROM public.boards WHERE id = board;
+    SELECT count(*) INTO placed FROM public.board_items WHERE board_id = board;
+    IF placed <> declared THEN
+        RAISE EXCEPTION 'board % declares % items and holds %', board, declared, placed
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER trg_board_items_count AFTER INSERT OR DELETE
+ON board_items DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+EXECUTE FUNCTION fermplot_guard_board_item_count();
+CREATE CONSTRAINT TRIGGER trg_boards_item_count AFTER INSERT OR UPDATE OF item_count
+ON boards DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+EXECUTE FUNCTION fermplot_guard_board_item_count();
+"""
+
 _CITATION_GUARD = """
 CREATE FUNCTION public.fermplot_guard_board_citation() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -395,6 +423,7 @@ def _create_citations() -> None:
     )
     op.execute(_CITATION_GUARD)
     op.execute(_CITATION_PIN_GUARD)
+    op.execute(_ITEM_COUNT_GUARD)
 
 
 def upgrade() -> None:
@@ -407,6 +436,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Drop the board graph; no artifact row references a board."""
+    op.execute("DROP TRIGGER trg_board_items_count ON board_items")
+    op.execute("DROP TRIGGER trg_boards_item_count ON boards")
+    op.execute("DROP FUNCTION public.fermplot_guard_board_item_count()")
     for trigger, table, function in (
         ("trg_board_citations_pin", "board_citations", "fermplot_guard_board_citation_pin"),
         ("trg_board_citations_guard", "board_citations", "fermplot_guard_board_citation"),
