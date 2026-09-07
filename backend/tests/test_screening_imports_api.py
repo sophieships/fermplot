@@ -1296,3 +1296,93 @@ def test_screening_rechecks_credential_after_scientific_writes(screening, monkey
     monkeypatch.setattr(screening_publish, "_publish_culture", expire_after_writes)
     assert _publish(engine).failure_code == "authority_revoked"
     assert _counts(engine, experiment_id)["runs"] == 0
+
+
+def _reclaim_screening(engine, attempt_id):
+    with Session(engine) as db:
+        db.execute(text("UPDATE screening_import_attempts SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = :id"), {"id": attempt_id})
+        db.commit()
+        worker = ScreeningImportWorker(db, worker_id="replacement")
+        assert worker.reap_expired_leases() == 1
+        _, replacement = worker.claim_next()
+        return replacement.id, replacement.token
+
+
+def test_screening_late_refusal_cannot_fail_a_replacement_attempt(screening):
+    client, engine, catalogue = screening
+    _, body = _admit_two_wells(client, engine, catalogue)
+    with Session(engine) as db:
+        worker = ScreeningImportWorker(db)
+        _, attempt = worker.claim_next()
+        attempt_id, token = attempt.id, attempt.token
+        db.rollback()
+        replacement_id, replacement_token = _reclaim_screening(engine, attempt_id)
+        outcome = worker._record_refusal(UUID(body["batch_id"]), attempt_id, token,
+                                        screening_publish.ScreeningPublicationError("late_failure", "late"))
+        assert outcome.state == "running"
+        assert worker.renew_lease(attempt_id, token) is False
+        assert worker.renew_lease(replacement_id, replacement_token) is True
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT outcome FROM screening_import_attempts WHERE id = :id"), {"id": replacement_id}).scalar_one() is None
+        assert connection.execute(text("SELECT failure_code FROM screening_import_batches WHERE id = :id"), {"id": body["batch_id"]}).scalar_one() is None
+
+
+def test_screening_reclaimed_live_publisher_rolls_back_its_science(screening, monkeypatch):
+    client, engine, catalogue = screening
+    experiment_id, body = _admit_two_wells(client, engine, catalogue)
+    original = screening_publish._publish_culture
+
+    def reclaim_after_writes(db, batch, *args):
+        result = original(db, batch, *args)
+        attempt_id = db.execute(text("SELECT id FROM screening_import_attempts WHERE batch_id = :id AND released_at IS NULL"), {"id": batch.id}).scalar_one()
+        _reclaim_screening(engine, attempt_id)
+        return result
+
+    monkeypatch.setattr(screening_publish, "_publish_culture", reclaim_after_writes)
+    assert _publish(engine).failure_code == "attempt_fenced"
+    assert _counts(engine, experiment_id)["runs"] == 0
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT state FROM screening_import_batches WHERE id = :id"), {"id": body["batch_id"]}).scalar_one() == "running"
+
+
+def test_screening_final_fence_uses_wall_time(screening, monkeypatch):
+    client, engine, catalogue = screening
+    experiment_id, _ = _admit_two_wells(client, engine, catalogue)
+    original = screening_publish._publish_culture
+
+    def expire_after_transaction_start(db, batch, *args):
+        result = original(db, batch, *args)
+        db.execute(text("UPDATE screening_import_attempts SET lease_expires_at = clock_timestamp() WHERE batch_id = :id AND released_at IS NULL"), {"id": batch.id})
+        return result
+
+    monkeypatch.setattr(screening_publish, "_publish_culture", expire_after_transaction_start)
+    assert _publish(engine).failure_code == "attempt_fenced"
+    assert _counts(engine, experiment_id)["runs"] == 0
+
+
+def test_screening_worker_renews_a_live_claim_during_publication(screening, monkeypatch):
+    import threading
+    from app.workers import screening as worker_module
+
+    client, engine, catalogue = screening
+    _admit_two_wells(client, engine, catalogue)
+    monkeypatch.setattr(worker_module, "HEARTBEAT_SECONDS", 0.01)
+    renewed = threading.Event()
+    original_renew = ScreeningImportWorker.renew_lease
+    original_publish = screening_publish._publish_culture
+
+    def renew(worker, attempt_id, token):
+        result = original_renew(worker, attempt_id, token)
+        if result:
+            renewed.set()
+        return result
+
+    def wait_for_renewal(db, batch, *args):
+        assert renewed.wait(5)
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT heartbeat_at > claimed_at FROM screening_import_attempts WHERE batch_id = :id AND released_at IS NULL"), {"id": batch.id}).scalar_one() is True
+        return original_publish(db, batch, *args)
+
+    monkeypatch.setattr(ScreeningImportWorker, "renew_lease", renew)
+    monkeypatch.setattr(screening_publish, "_publish_culture", wait_for_renewal)
+    assert _publish(engine).state == "published"

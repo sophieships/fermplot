@@ -572,7 +572,7 @@ def _release_attempt(db: Session, attempt: ScreeningImportAttempt, now: datetime
             ScreeningImportAttempt.id == attempt.id,
             ScreeningImportAttempt.token == attempt.token,
             ScreeningImportAttempt.released_at.is_(None),
-            ScreeningImportAttempt.lease_expires_at > func.now(),
+            ScreeningImportAttempt.lease_expires_at > func.clock_timestamp(),
         )
         .values(released_at=now, outcome="published")
     )
@@ -650,12 +650,18 @@ def publish_batch(
             for row_number, identities in sorted(published.items())
         ],
     }
+    with db.no_autoflush:
+        state = db.execute(
+            select(ScreeningImportBatch.state).where(ScreeningImportBatch.id == batch.id)
+            .with_for_update()
+        ).scalar_one()
+    if state != ScreeningImportState.RUNNING:
+        raise ScreeningPublicationError("attempt_fenced", "The batch is no longer running")
     batch.state = ScreeningImportState.PUBLISHED.value
     batch.result_manifest = manifest
     batch.result_digest = canonical_digest(manifest)
     batch.published_at = now
     batch.control_revision += 1
-    _release_attempt(db, attempt, now)
     stage_required_audit(
         db,
         ctx=ctx,
@@ -673,4 +679,5 @@ def publish_batch(
     )
     db.flush()
     _live_authority(db, batch)
+    _release_attempt(db, attempt, now)
     return manifest
