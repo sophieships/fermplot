@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TemplateBindingsSchema, TemplateReadSchema } from '../artifact-templates.schema';
-import { BoardDocumentSchema, BoardItemWriteSchema } from '../boards.schema';
+import { BoardDocumentSchema, BoardItemWriteSchema, BoardReadSchema } from '../boards.schema';
 
 const ARTIFACT = '11111111-1111-4111-8111-111111111111';
 const MATERIALIZATION = '33333333-3333-4333-8333-333333333333';
@@ -106,5 +106,31 @@ describe('template bindings', () => {
     expect(bindings.run_ids).toBeNull();
     expect(bindings.experiment_id).toBeNull();
     expect(bindings.narrative).toBeNull();
+  });
+});
+
+describe('board attribution', () => {
+  it('accepts a board an agent created with a delegated credential', () => {
+    const parsed = BoardReadSchema.parse({
+      id: ARTIFACT,
+      title: 'Agent review',
+      mode: 'document',
+      state: 'active',
+      record_revision: 1,
+      item_count: 0,
+      template: null,
+      template_bindings: null,
+      creator: {
+        principal_id: MATERIALIZATION,
+        principal_type: 'service',
+        actor_name: 'Screening agent',
+        credential_kind: 'delegated',
+      },
+      authorship: 'agent',
+      created_at: '2026-09-05T00:00:00Z',
+      archived_at: null,
+    });
+    expect(parsed.creator.credential_kind).toBe('delegated');
+    expect(parsed.authorship).toBe('agent');
   });
 });

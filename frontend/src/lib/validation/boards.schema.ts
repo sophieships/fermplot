@@ -2,7 +2,12 @@ import { z } from 'zod';
 import { DatetimeSchema, UuidSchema } from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 import { DigestSchema } from './prepared-study.schema';
-import { ArtifactFreshnessSchema, ArtifactKindNameSchema } from './artifacts.schema';
+import {
+  ArtifactAttributionSchema,
+  ArtifactFreshnessSchema,
+  ArtifactKindNameSchema,
+  TITLE_MAX,
+} from './artifacts.schema';
 
 /**
  * Mirrors `backend/app/schemas/boards.py`. A board holds arrangement, never evidence:
@@ -11,7 +16,6 @@ import { ArtifactFreshnessSchema, ArtifactKindNameSchema } from './artifacts.sch
 export const BOARD_ITEM_LIMIT = 24;
 export const BOARD_PAGE_DEFAULT = 25;
 export const CAPTION_MAX = 500;
-export const TITLE_MAX = 200;
 const ITEM_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export const BoardModeSchema = z.enum(['grid', 'document']);
@@ -22,15 +26,6 @@ const CitationStateSchema = z.enum(['current', 'older']);
 const AuthorshipSchema = z.enum(['human', 'agent']);
 
 const ItemKeySchema = z.string().regex(ITEM_KEY);
-
-const AttributionSchema = z
-  .object({
-    principal_id: UuidSchema,
-    principal_type: z.enum(['user', 'service']),
-    actor_name: z.string(),
-    credential_kind: z.enum(['session', 'api_key', 'development']),
-  })
-  .strict();
 
 export const BoardItemLayoutSchema = z
   .object({
@@ -126,7 +121,7 @@ export const BoardItemReadSchema = z
     layout: BoardItemLayoutSchema,
     origin: BoardItemOriginSchema,
     template: BoardTemplateProvenanceSchema.nullable(),
-    author: AttributionSchema,
+    author: ArtifactAttributionSchema,
     authorship: AuthorshipSchema,
     freshness: ArtifactFreshnessSchema,
     citations: z.array(BoardCitationReadSchema),
@@ -144,7 +139,7 @@ export const BoardReadSchema = z
     item_count: z.number().int().min(0).max(BOARD_ITEM_LIMIT),
     template: BoardTemplateProvenanceSchema.nullable(),
     template_bindings: z.record(z.unknown()).nullable(),
-    creator: AttributionSchema,
+    creator: ArtifactAttributionSchema,
     authorship: AuthorshipSchema,
     created_at: DatetimeSchema,
     archived_at: DatetimeSchema.nullable(),

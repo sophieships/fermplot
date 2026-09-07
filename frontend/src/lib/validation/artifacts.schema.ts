@@ -33,7 +33,7 @@ export const PAYLOAD_SCHEMA_BUILD = 'artifact-payload-1';
 export const SUPPORTED_PAYLOAD_BUILDS: readonly string[] = [PAYLOAD_SCHEMA_BUILD];
 const NARRATIVE_BYTES = 16 * 1024;
 export const ARTIFACT_PAGE_DEFAULT = 25;
-const TITLE_MAX = 200;
+export const TITLE_MAX = 200;
 
 export const ArtifactKindNameSchema = z.enum([
   'timeseries:v1',
@@ -405,7 +405,7 @@ export const ArtifactKindsReadSchema = z
   .object({ schema_version: z.literal(1), kinds: z.array(ArtifactKindReadSchema) })
   .strict();
 
-const ArtifactAttributionSchema = z
+export const ArtifactAttributionSchema = z
   .object({
     principal_id: UuidSchema,
     principal_type: z.enum(['user', 'service']),

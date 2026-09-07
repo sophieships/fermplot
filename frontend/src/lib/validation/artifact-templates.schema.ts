@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { DatetimeSchema, UuidSchema } from './common.schema';
 import { DigestSchema } from './prepared-study.schema';
-import { ArtifactKindNameSchema } from './artifacts.schema';
-import { BoardModeSchema, TITLE_MAX } from './boards.schema';
+import { ArtifactKindNameSchema, TITLE_MAX } from './artifacts.schema';
+import { BoardModeSchema } from './boards.schema';
 import { SELECTION_MAX_RUNS, SERIES_RUN_LIMIT } from './scientific-queries.schema';
 
 /**
