@@ -1205,8 +1205,8 @@ def test_screening_recommit_after_attempts_exhausted_has_a_fresh_budget(screenin
         assert connection.execute(text("SELECT array_agg(attempt_number ORDER BY claimed_at) FROM screening_import_attempts")).scalar_one() == [1, 2, 3, 1]
 
 
-@pytest.mark.parametrize("own_source", [False, True])
-def test_screening_item_evidence_requires_its_batch_and_source_acquisition(screening, own_source):
+@pytest.mark.parametrize("source_case", ["foreign_batch", "unrelated_acquisition", "shadowed"])
+def test_screening_item_evidence_requires_its_batch_and_source_acquisition(screening, source_case):
     client, engine, catalogue = screening
     experiment_id, run_id = _sample_assay_study(engine, wells=["A01"])
     mapping = _mapping(catalogue, mode="sample_assay:v1")
@@ -1217,7 +1217,7 @@ def test_screening_item_evidence_requires_its_batch_and_source_acquisition(scree
     with Session(engine) as db:
         evidence = db.execute(select(ScreeningImportItem).where(ScreeningImportItem.batch_id == UUID(first["batch_id"]))).scalar_one()
         source_id = evidence.published_data_source_id
-        if own_source:
+        if source_case == "unrelated_acquisition":
             batch = db.get(ScreeningImportBatch, UUID(second["batch_id"]))
             source = DataSource(id=uuid4(), workspace_id=WORKSPACE, run_id=run_id,
                                 uploaded_file_id=batch.uploaded_file_id, source_type="screening_import",
@@ -1226,6 +1226,16 @@ def test_screening_item_evidence_requires_its_batch_and_source_acquisition(scree
             db.flush()
             source_id = source.id
         item = db.execute(select(ScreeningImportItem).where(ScreeningImportItem.batch_id == UUID(second["batch_id"]))).scalar_one()
+        if source_case == "shadowed":
+            batch = db.get(ScreeningImportBatch, UUID(second["batch_id"]))
+            db.execute(text(
+                "CREATE TEMP TABLE data_sources ON COMMIT DROP AS"
+                " SELECT * FROM public.data_sources WHERE id = :id"
+            ), {"id": source_id})
+            db.execute(text(
+                "UPDATE pg_temp.data_sources SET uploaded_file_id = :upload,"
+                " metadata = jsonb_build_object('screening_batch_id', CAST(:batch AS text))"
+            ), {"upload": batch.uploaded_file_id, "batch": second["batch_id"]})
         item.published_run_id = run_id
         item.published_sample_id = evidence.published_sample_id
         item.published_acquisition_id = evidence.published_acquisition_id

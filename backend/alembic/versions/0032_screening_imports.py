@@ -454,7 +454,7 @@ def _attempts():
 
 def _publication_guards():
     op.execute("""
-        CREATE FUNCTION fermplot_screening_published_immutable() RETURNS trigger
+        CREATE FUNCTION public.fermplot_screening_published_immutable() RETURNS trigger
         LANGUAGE plpgsql AS $$
         BEGIN
             IF (to_jsonb(OLD)->>'state' = 'published'
@@ -468,17 +468,17 @@ def _publication_guards():
     """)
     for table in ("screening_import_batches", "screening_import_items"):
         op.execute(
-            f"CREATE TRIGGER trg_{table}_immutable BEFORE UPDATE ON {table}"
-            " FOR EACH ROW EXECUTE FUNCTION fermplot_screening_published_immutable()"
+            f"CREATE TRIGGER trg_{table}_immutable BEFORE UPDATE ON public.{table}"
+            " FOR EACH ROW EXECUTE FUNCTION public.fermplot_screening_published_immutable()"
         )
     op.execute("""
-        CREATE FUNCTION fermplot_screening_item_evidence() RETURNS trigger
+        CREATE FUNCTION public.fermplot_screening_item_evidence() RETURNS trigger
         LANGUAGE plpgsql AS $$
         BEGIN
             IF NEW.published_data_source_id IS NOT NULL AND NOT EXISTS (
-                SELECT 1 FROM data_sources source
-                JOIN screening_import_batches batch ON batch.id = NEW.batch_id
-                JOIN acquisition_source_segments segment
+                SELECT 1 FROM public.data_sources source
+                JOIN public.screening_import_batches batch ON batch.id = NEW.batch_id
+                JOIN public.acquisition_source_segments segment
                   ON segment.data_source_id = source.id
                  AND segment.acquisition_id = NEW.published_acquisition_id
                 WHERE source.id = NEW.published_data_source_id
@@ -493,8 +493,8 @@ def _publication_guards():
     """)
     op.execute(
         "CREATE TRIGGER trg_screening_item_evidence BEFORE INSERT OR UPDATE"
-        " ON screening_import_items FOR EACH ROW"
-        " EXECUTE FUNCTION fermplot_screening_item_evidence()"
+        " ON public.screening_import_items FOR EACH ROW"
+        " EXECUTE FUNCTION public.fermplot_screening_item_evidence()"
     )
 
 
@@ -558,8 +558,8 @@ def downgrade() -> None:
     op.drop_table("screening_import_attempts")
     op.drop_table("screening_import_items")
     op.drop_table("screening_import_batches")
-    op.execute("DROP FUNCTION fermplot_screening_item_evidence()")
-    op.execute("DROP FUNCTION fermplot_screening_published_immutable()")
+    op.execute("DROP FUNCTION public.fermplot_screening_item_evidence()")
+    op.execute("DROP FUNCTION public.fermplot_screening_published_immutable()")
     op.drop_constraint("uq_samples_id_run", "samples", type_="unique")
     _replace_acquisition_immutability(_ACQUISITION_IDENTITY)
     op.drop_index("uq_acquisitions_placed_well", table_name="acquisitions")
