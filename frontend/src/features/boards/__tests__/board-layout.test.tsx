@@ -34,8 +34,6 @@ vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
 }));
 
-const VIEWPORTS = [1440, 1024, 375];
-
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard());
@@ -49,14 +47,10 @@ beforeEach(() => {
   );
 });
 
-function setViewport(width: number) {
-  Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: width });
-  window.dispatchEvent(new Event('resize'));
-}
-
-describe.each(VIEWPORTS)('board editor at %ipx', (width) => {
+// The board's arrangement is CSS, which jsdom does not apply, so these cases assert the
+// classes and containers the layout depends on rather than a rendered width.
+describe('board editor layout', () => {
   it('keeps every item, its evidence and its controls reachable in document mode', async () => {
-    setViewport(width);
     renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
 
     await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
@@ -66,7 +60,6 @@ describe.each(VIEWPORTS)('board editor at %ipx', (width) => {
   });
 
   it('lays a grid board out over twelve columns without scrolling the page sideways', async () => {
-    setViewport(width);
     vi.mocked(boardsAPI.get).mockResolvedValue(
       versionedBoard(boardDetail([chartItem(), narrativeItem()], { mode: 'grid' }))
     );
@@ -81,7 +74,6 @@ describe.each(VIEWPORTS)('board editor at %ipx', (width) => {
   });
 
   it('scrolls a wide retained-point table inside its own container', async () => {
-    setViewport(width);
     renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     await screen.findByTestId('chart');
 
