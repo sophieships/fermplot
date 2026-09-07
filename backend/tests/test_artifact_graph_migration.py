@@ -479,3 +479,223 @@ def test_direct_sql_refuses_truncating_the_immutable_artifact_tables(upgraded):
             text("SELECT count(*) FROM artifact_materializations WHERE id = :id"),
             {"id": graph.materialization_id},
         ).scalar_one() == 1
+
+
+def test_direct_sql_refuses_an_edge_a_published_manifest_never_declared(upgraded):
+    """A manifest's edge set is exactly the count it published; it can never grow."""
+    target, engine = upgraded
+    head = _alembic(target, "upgrade", "head")
+    assert head.returncode == 0, head.stderr
+    with engine.begin() as connection:
+        graph = _write_graph(connection, _seed_domain(connection))
+
+    other_run = uuid4()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runs (id, workspace_id, name)"
+                " VALUES (:id, :workspace_id, 'Late run')"
+            ),
+            {"id": other_run, "workspace_id": graph.workspace_id},
+        )
+    state, _ = _refused(
+        engine,
+        "INSERT INTO artifact_dependencies"
+        " (manifest_id, ordinal, workspace_id, edge_kind, run_id, data_revision)"
+        " VALUES (:manifest_id, 2, :workspace_id, 'run', :run_id, 0)",
+        {
+            "manifest_id": graph.manifest_id,
+            "workspace_id": graph.workspace_id,
+            "run_id": other_run,
+        },
+    )
+    assert state == "23514"
+    state, _ = _refused(
+        engine,
+        "INSERT INTO artifact_dependencies"
+        " (manifest_id, ordinal, workspace_id, edge_kind, run_id, data_revision)"
+        " VALUES (:manifest_id, 0, :workspace_id, 'run', :run_id, 0)",
+        {
+            "manifest_id": graph.manifest_id,
+            "workspace_id": graph.workspace_id,
+            "run_id": other_run,
+        },
+    )
+    assert state == "23505"
+    with engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM artifact_dependencies WHERE manifest_id = :id"),
+            {"id": graph.manifest_id},
+        ).scalar_one() == 2
+
+
+def test_direct_sql_refuses_an_edge_carrying_an_identity_its_kind_never_pins(upgraded):
+    """A run edge cannot smuggle a response identity past its composite foreign keys."""
+    target, engine = upgraded
+    head = _alembic(target, "upgrade", "head")
+    assert head.returncode == 0, head.stderr
+    with engine.begin() as connection:
+        graph = _write_graph(connection, _seed_domain(connection))
+
+    for column, value in (
+        ("response_id", str(uuid4())),
+        ("spec_version_id", str(uuid4())),
+        ("analysis_result_id", str(uuid4())),
+        ("scientific_input_manifest_id", str(uuid4())),
+        ("source_sha256", OTHER_DIGEST),
+        ("digest", OTHER_DIGEST),
+    ):
+        state, constraint = _refused(
+            engine,
+            "INSERT INTO artifact_dependencies"
+            f" (manifest_id, ordinal, workspace_id, edge_kind, run_id, data_revision, {column})"
+            " VALUES (:manifest_id, 1, :workspace_id, 'run', :run_id, 0, :value)",
+            {
+                "manifest_id": graph.manifest_id,
+                "workspace_id": graph.workspace_id,
+                "run_id": graph.run_id,
+                "value": value,
+            },
+        )
+        assert (state, constraint) == ("23514", "chk_artifact_dep_shape"), column
+
+
+def test_direct_sql_refuses_changing_an_upload_a_saved_artifact_pinned(upgraded):
+    """A chart's pinned source keeps the exact upload and checksum it was captured from."""
+    target, engine = upgraded
+    head = _alembic(target, "upgrade", "head")
+    assert head.returncode == 0, head.stderr
+    with engine.begin() as connection:
+        graph = _write_graph(connection, _seed_domain(connection))
+        upload_id = connection.execute(
+            text(
+                "INSERT INTO uploaded_files"
+                " (workspace_id, filename, file_path, file_size, status)"
+                " VALUES (:workspace_id, 'pinned.csv', 'runs/pinned.csv', 12, 'completed')"
+                " RETURNING id"
+            ),
+            {"workspace_id": graph.workspace_id},
+        ).scalar_one()
+        source_id = connection.execute(
+            text(
+                "INSERT INTO data_sources"
+                " (workspace_id, run_id, uploaded_file_id, source_type, checksum)"
+                " VALUES (:workspace_id, :run_id, :upload_id, 'upload', :checksum)"
+                " RETURNING id"
+            ),
+            {
+                "workspace_id": graph.workspace_id,
+                "run_id": graph.run_id,
+                "upload_id": upload_id,
+                "checksum": DIGEST,
+            },
+        ).scalar_one()
+
+    pinned = Graph(graph.workspace_id, graph.run_id, graph.acquisition_id)
+    with engine.begin() as connection:
+        connection.execute(
+            _INSERT_MANIFEST,
+            {
+                "id": pinned.manifest_id,
+                "workspace_id": graph.workspace_id,
+                "manifest_kind": "series_selection:v1",
+                "root_sha256": OTHER_DIGEST,
+                "selection": '{"schema_version": 1}',
+                "edge_count": 1,
+            },
+        )
+        connection.execute(
+            text(
+                "INSERT INTO artifact_dependencies"
+                " (manifest_id, ordinal, workspace_id, edge_kind, data_source_id, source_sha256)"
+                " VALUES (:manifest_id, 0, :workspace_id, 'data_source', :source_id, :checksum)"
+            ),
+            {
+                "manifest_id": pinned.manifest_id,
+                "workspace_id": graph.workspace_id,
+                "source_id": source_id,
+                "checksum": DIGEST,
+            },
+        )
+
+    for statement, parameters in (
+        (
+            "UPDATE data_sources SET checksum = :checksum WHERE id = :id",
+            {"checksum": OTHER_DIGEST, "id": source_id},
+        ),
+        (
+            "UPDATE data_sources SET uploaded_file_id = NULL WHERE id = :id",
+            {"id": source_id},
+        ),
+        ("DELETE FROM uploaded_files WHERE id = :id", {"id": upload_id}),
+        (
+            "UPDATE uploaded_files SET file_path = 'runs/moved.csv' WHERE id = :id",
+            {"id": upload_id},
+        ),
+    ):
+        state, _ = _refused(engine, statement, parameters)
+        assert state == "23514", statement
+
+    with engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT checksum FROM data_sources WHERE id = :id"), {"id": source_id}
+        ).scalar_one() == DIGEST
+
+
+def test_downgrading_a_populated_artifact_graph_is_refused_upfront(upgraded):
+    """Nothing is dropped while a saved artifact or its audit history is still retained."""
+    target, engine = upgraded
+    head = _alembic(target, "upgrade", "head")
+    assert head.returncode == 0, head.stderr
+
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO audit_logs (actor, action, target_type, target_id)"
+                " VALUES ('Synthetic operator', 'create', 'artifact', :target_id)"
+            ),
+            {"target_id": str(uuid4())},
+        )
+    audited = _alembic(target, "downgrade", PREVIOUS_REVISION)
+    assert audited.returncode != 0
+    assert "restore a verified backup" in audited.stderr, audited.stderr
+    with engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT to_regclass('public.artifacts')")
+        ).scalar_one() is not None
+
+    with engine.begin() as connection:
+        connection.execute(
+            text("DELETE FROM audit_logs WHERE target_type IN ('artifact', 'artifact_request')")
+        )
+        graph = _write_graph(connection, _seed_domain(connection))
+    populated = _alembic(target, "downgrade", PREVIOUS_REVISION)
+    assert populated.returncode != 0
+    assert "restore a verified backup" in populated.stderr, populated.stderr
+    with engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM artifact_materializations WHERE id = :id"),
+            {"id": graph.materialization_id},
+        ).scalar_one() == 1
+
+
+def test_downgrading_an_unused_artifact_graph_removes_every_object(upgraded):
+    target, engine = upgraded
+    head = _alembic(target, "upgrade", "head")
+    assert head.returncode == 0, head.stderr
+    cleared = _alembic(target, "downgrade", PREVIOUS_REVISION)
+    assert cleared.returncode == 0, cleared.stderr
+    with engine.connect() as connection:
+        for table in ("artifacts", "artifact_versions", "artifact_dependencies"):
+            assert connection.execute(
+                text("SELECT to_regclass(:name)"), {"name": f"public.{table}"}
+            ).scalar_one() is None
+        assert connection.execute(
+            text(
+                "SELECT count(*) FROM pg_trigger"
+                " WHERE tgname IN ('trg_artifact_pinned_source_guard',"
+                " 'trg_artifact_pinned_upload_guard')"
+            )
+        ).scalar_one() == 0
+    restored = _alembic(target, "upgrade", "head")
+    assert restored.returncode == 0, restored.stderr

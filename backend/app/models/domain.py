@@ -5436,7 +5436,71 @@ class ArtifactRequestState(StrEnum):
 
 
 ARTIFACT_PAYLOAD_BYTES = 5 * 1024 * 1024
+# ``payload_bytes`` is the canonical encoding preparation measured and refuses above.
+# PostgreSQL renders jsonb back with a space after every ``:`` and ``,``, which is fewer
+# than one extra byte per canonical byte, so twice the canonical ceiling is a backstop a
+# payload preparation accepted can never reach and the 413 stays the binding refusal.
+ARTIFACT_PAYLOAD_TEXT_BYTES = 2 * ARTIFACT_PAYLOAD_BYTES
 ARTIFACT_SPEC_BYTES = 256 * 1024
+# Each edge kind names exactly the identity columns it is defined by; every other
+# identity column is required to stay null, so one composite foreign key per kind is the
+# only chain that can be satisfied and a dependency read can never return an identity
+# this edge's kind does not pin.
+_ARTIFACT_EDGE_IDENTITY_COLUMNS = (
+    "run_id",
+    "acquisition_id",
+    "data_source_id",
+    "source_sha256",
+    "experiment_id",
+    "response_id",
+    "spec_version_id",
+    "analysis_run_id",
+    "analysis_result_id",
+    "scientific_input_manifest_id",
+    "materialization_id",
+    "data_revision",
+    "context_revision",
+    "catalogue_epoch",
+    "digest",
+)
+_ARTIFACT_EDGE_KIND_COLUMNS = {
+    "run": (("run_id", "data_revision"), ("catalogue_epoch",)),
+    "acquisition": (("run_id", "acquisition_id"), ()),
+    "data_source": (("data_source_id", "source_sha256"), ()),
+    "experiment": (("experiment_id", "context_revision"), ("catalogue_epoch",)),
+    "response_result": (
+        (
+            "experiment_id",
+            "response_id",
+            "spec_version_id",
+            "analysis_run_id",
+            "analysis_result_id",
+            "scientific_input_manifest_id",
+            "run_id",
+            "data_revision",
+        ),
+        ("catalogue_epoch",),
+    ),
+    "materialization": (("materialization_id", "digest"), ()),
+}
+
+
+def _artifact_edge_shape() -> str:
+    """Render the one-shape-per-kind check the artifact graph migration installs."""
+    branches = []
+    for kind, (required, permitted) in _ARTIFACT_EDGE_KIND_COLUMNS.items():
+        terms = [f"edge_kind = '{kind}'"]
+        terms.extend(f"{column} IS NOT NULL" for column in required)
+        terms.extend(
+            f"{column} IS NULL"
+            for column in _ARTIFACT_EDGE_IDENTITY_COLUMNS
+            if column not in required and column not in permitted
+        )
+        branches.append("(" + " AND ".join(terms) + ")")
+    return " OR ".join(branches)
+
+
+_ARTIFACT_EDGE_SHAPE = _artifact_edge_shape()
 _ARTIFACT_AUTHORITY = (
     "(credential_kind = 'session' AND principal_type = 'user' AND session_id IS NOT NULL "
     "AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS NULL) OR "
@@ -5753,7 +5817,7 @@ class ArtifactMaterialization(Base):
         CheckConstraint(
             "jsonb_typeof(payload) = 'object' "
             f"AND payload_bytes BETWEEN 1 AND {ARTIFACT_PAYLOAD_BYTES} "
-            f"AND octet_length(payload::text) <= {ARTIFACT_PAYLOAD_BYTES}",
+            f"AND octet_length(payload::text) <= {ARTIFACT_PAYLOAD_TEXT_BYTES}",
             name="chk_artifact_mat_payload",
         ),
         CheckConstraint(
@@ -5842,34 +5906,7 @@ class ArtifactDependency(Base):
             vocabulary_check("edge_kind", ArtifactEdgeKind), name="chk_artifact_dep_kind"
         ),
         CheckConstraint("ordinal BETWEEN 0 AND 4095", name="chk_artifact_dep_ordinal"),
-        CheckConstraint(
-            "(edge_kind = 'run' AND run_id IS NOT NULL AND data_revision IS NOT NULL "
-            "AND acquisition_id IS NULL AND data_source_id IS NULL AND experiment_id IS NULL "
-            "AND analysis_run_id IS NULL AND materialization_id IS NULL) OR "
-            "(edge_kind = 'acquisition' AND run_id IS NOT NULL AND acquisition_id IS NOT NULL "
-            "AND data_source_id IS NULL AND experiment_id IS NULL AND analysis_run_id IS NULL "
-            "AND materialization_id IS NULL) OR "
-            "(edge_kind = 'data_source' AND data_source_id IS NOT NULL "
-            "AND source_sha256 IS NOT NULL "
-            "AND run_id IS NULL AND acquisition_id IS NULL AND experiment_id IS NULL "
-            "AND analysis_run_id IS NULL AND materialization_id IS NULL) OR "
-            "(edge_kind = 'experiment' AND experiment_id IS NOT NULL "
-            "AND context_revision IS NOT NULL "
-            "AND run_id IS NULL AND acquisition_id IS NULL AND data_source_id IS NULL "
-            "AND analysis_run_id IS NULL AND materialization_id IS NULL) OR "
-            "(edge_kind = 'response_result' AND experiment_id IS NOT NULL "
-            "AND response_id IS NOT NULL AND spec_version_id IS NOT NULL "
-            "AND analysis_run_id IS NOT NULL AND analysis_result_id IS NOT NULL "
-            "AND scientific_input_manifest_id IS NOT NULL "
-            "AND run_id IS NOT NULL AND data_revision IS NOT NULL "
-            "AND acquisition_id IS NULL AND data_source_id IS NULL "
-            "AND materialization_id IS NULL) OR "
-            "(edge_kind = 'materialization' AND materialization_id IS NOT NULL "
-            "AND digest IS NOT NULL "
-            "AND run_id IS NULL AND acquisition_id IS NULL AND data_source_id IS NULL "
-            "AND experiment_id IS NULL AND analysis_run_id IS NULL)",
-            name="chk_artifact_dep_shape",
-        ),
+        CheckConstraint(_ARTIFACT_EDGE_SHAPE, name="chk_artifact_dep_shape"),
         CheckConstraint(
             "(source_sha256 IS NULL OR source_sha256 ~ '^[0-9a-f]{64}$') "
             "AND (digest IS NULL OR digest ~ '^[0-9a-f]{64}$') "
@@ -5942,6 +5979,11 @@ class ArtifactDependency(Base):
             ["artifact_materializations.id", "artifact_materializations.workspace_id"],
             name="artifact_dependencies_materialization_fkey",
             ondelete="RESTRICT",
+        ),
+        Index(
+            "idx_artifact_dependencies_data_source",
+            "data_source_id",
+            postgresql_where=text("data_source_id IS NOT NULL"),
         ),
         Index(
             "uq_artifact_dependencies_identity",

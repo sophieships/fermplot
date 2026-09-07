@@ -61,6 +61,11 @@ EDGE_KINDS = (
     "('run','acquisition','data_source','experiment','response_result','materialization')"
 )
 PAYLOAD_BYTES = 5 * 1024 * 1024
+# ``payload_bytes`` is the canonical encoding preparation measured and refuses above.
+# PostgreSQL renders jsonb back with a space after every ``:`` and ``,``, which is fewer
+# than one extra byte per canonical byte, so twice the canonical ceiling is a backstop a
+# payload preparation accepted can never reach and the 413 stays the binding refusal.
+PAYLOAD_TEXT_BYTES = 2 * PAYLOAD_BYTES
 SPEC_BYTES = 256 * 1024
 
 _AUTHORITY_CHECK = (
@@ -78,31 +83,64 @@ _AUTHORITY_CHECK = (
 )
 
 # Each edge kind names exactly the identity columns it is defined by; every other
-# identity column stays null, so one composite foreign key per kind is the only chain
-# that can be satisfied.
-_EDGE_SHAPE = (
-    "(edge_kind = 'run' AND run_id IS NOT NULL AND data_revision IS NOT NULL "
-    "AND acquisition_id IS NULL AND data_source_id IS NULL AND experiment_id IS NULL "
-    "AND analysis_run_id IS NULL AND materialization_id IS NULL) OR "
-    "(edge_kind = 'acquisition' AND run_id IS NOT NULL AND acquisition_id IS NOT NULL "
-    "AND data_source_id IS NULL AND experiment_id IS NULL AND analysis_run_id IS NULL "
-    "AND materialization_id IS NULL) OR "
-    "(edge_kind = 'data_source' AND data_source_id IS NOT NULL "
-    "AND source_sha256 IS NOT NULL "
-    "AND run_id IS NULL AND acquisition_id IS NULL AND experiment_id IS NULL "
-    "AND analysis_run_id IS NULL AND materialization_id IS NULL) OR "
-    "(edge_kind = 'experiment' AND experiment_id IS NOT NULL AND context_revision IS NOT NULL "
-    "AND run_id IS NULL AND acquisition_id IS NULL AND data_source_id IS NULL "
-    "AND analysis_run_id IS NULL AND materialization_id IS NULL) OR "
-    "(edge_kind = 'response_result' AND experiment_id IS NOT NULL AND response_id IS NOT NULL "
-    "AND spec_version_id IS NOT NULL AND analysis_run_id IS NOT NULL "
-    "AND analysis_result_id IS NOT NULL AND scientific_input_manifest_id IS NOT NULL "
-    "AND run_id IS NOT NULL AND data_revision IS NOT NULL "
-    "AND acquisition_id IS NULL AND data_source_id IS NULL AND materialization_id IS NULL) OR "
-    "(edge_kind = 'materialization' AND materialization_id IS NOT NULL AND digest IS NOT NULL "
-    "AND run_id IS NULL AND acquisition_id IS NULL AND data_source_id IS NULL "
-    "AND experiment_id IS NULL AND analysis_run_id IS NULL)"
+# identity column is required to stay null, so one composite foreign key per kind is the
+# only chain that can be satisfied and a dependency read can never return an identity
+# this edge's kind does not pin.
+_EDGE_IDENTITY_COLUMNS = (
+    "run_id",
+    "acquisition_id",
+    "data_source_id",
+    "source_sha256",
+    "experiment_id",
+    "response_id",
+    "spec_version_id",
+    "analysis_run_id",
+    "analysis_result_id",
+    "scientific_input_manifest_id",
+    "materialization_id",
+    "data_revision",
+    "context_revision",
+    "catalogue_epoch",
+    "digest",
 )
+# kind -> (columns it must carry, columns it may carry)
+_EDGE_KIND_COLUMNS = {
+    "run": (("run_id", "data_revision"), ("catalogue_epoch",)),
+    "acquisition": (("run_id", "acquisition_id"), ()),
+    "data_source": (("data_source_id", "source_sha256"), ()),
+    "experiment": (("experiment_id", "context_revision"), ("catalogue_epoch",)),
+    "response_result": (
+        (
+            "experiment_id",
+            "response_id",
+            "spec_version_id",
+            "analysis_run_id",
+            "analysis_result_id",
+            "scientific_input_manifest_id",
+            "run_id",
+            "data_revision",
+        ),
+        ("catalogue_epoch",),
+    ),
+    "materialization": (("materialization_id", "digest"), ()),
+}
+
+
+def _edge_shape() -> str:
+    branches = []
+    for kind, (required, permitted) in _EDGE_KIND_COLUMNS.items():
+        terms = [f"edge_kind = '{kind}'"]
+        terms.extend(f"{column} IS NOT NULL" for column in required)
+        terms.extend(
+            f"{column} IS NULL"
+            for column in _EDGE_IDENTITY_COLUMNS
+            if column not in required and column not in permitted
+        )
+        branches.append("(" + " AND ".join(terms) + ")")
+    return " OR ".join(branches)
+
+
+_EDGE_SHAPE = _edge_shape()
 
 _REQUEST_OUTCOME = (
     "(state IN ('succeeded','failed','cancelled')) = (finished_at IS NOT NULL) "
@@ -257,6 +295,63 @@ END $$;
 CREATE TRIGGER trg_artifact_materialization_attempts_guard BEFORE UPDATE OR DELETE
 ON artifact_materialization_attempts
 FOR EACH ROW EXECUTE FUNCTION fermplot_guard_artifact_attempt();
+"""
+
+
+_DEPENDENCY_INSERT_GUARD = """
+CREATE FUNCTION public.fermplot_guard_artifact_dependency_insert() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE declared integer;
+BEGIN
+    SELECT edge_count INTO STRICT declared FROM public.artifact_input_manifests
+        WHERE id = NEW.manifest_id;
+    IF NEW.ordinal >= declared THEN
+        RAISE EXCEPTION 'artifact manifest % is complete at % edges', NEW.manifest_id, declared
+            USING ERRCODE = '23514';
+    END IF;
+    IF NEW.edge_kind = 'response_result' AND NOT EXISTS (
+        SELECT 1 FROM public.analysis_runs a
+        JOIN public.experiment_response_spec_versions v ON v.id = NEW.spec_version_id
+        JOIN public.scientific_input_manifests m ON m.id = NEW.scientific_input_manifest_id
+        WHERE a.id = NEW.analysis_run_id
+          AND a.parameters IS NOT DISTINCT FROM v.spec
+          AND m.run_id = NEW.run_id AND m.workspace_id = NEW.workspace_id
+    ) THEN
+        RAISE EXCEPTION 'artifact response edge does not match its execution specification'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE CONSTRAINT TRIGGER trg_artifact_dependencies_insert AFTER INSERT
+ON artifact_dependencies DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+EXECUTE FUNCTION fermplot_guard_artifact_dependency_insert();
+"""
+
+_PINNED_SOURCE_GUARD = """
+CREATE FUNCTION public.fermplot_guard_artifact_pinned_source() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'data_sources' THEN
+        IF ROW(NEW.checksum, NEW.uploaded_file_id)
+           IS DISTINCT FROM ROW(OLD.checksum, OLD.uploaded_file_id)
+           AND EXISTS (SELECT 1 FROM public.artifact_dependencies
+                       WHERE data_source_id = OLD.id) THEN
+            RAISE EXCEPTION 'source % is pinned by saved artifact evidence', OLD.id
+                USING ERRCODE = '23514';
+        END IF;
+    ELSIF NEW.file_path IS DISTINCT FROM OLD.file_path
+        AND EXISTS (SELECT 1 FROM public.artifact_dependencies d
+                    JOIN public.data_sources s ON s.id = d.data_source_id
+                    WHERE s.uploaded_file_id = OLD.id) THEN
+        RAISE EXCEPTION 'upload % is pinned by saved artifact evidence', OLD.id
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_artifact_pinned_source_guard BEFORE UPDATE ON data_sources
+FOR EACH ROW EXECUTE FUNCTION fermplot_guard_artifact_pinned_source();
+CREATE TRIGGER trg_artifact_pinned_upload_guard BEFORE UPDATE ON uploaded_files
+FOR EACH ROW EXECUTE FUNCTION fermplot_guard_artifact_pinned_source();
 """
 
 
@@ -494,7 +589,7 @@ def _create_materializations() -> None:
         sa.CheckConstraint(
             "jsonb_typeof(payload) = 'object' "
             f"AND payload_bytes BETWEEN 1 AND {PAYLOAD_BYTES} "
-            f"AND octet_length(payload::text) <= {PAYLOAD_BYTES}",
+            f"AND octet_length(payload::text) <= {PAYLOAD_TEXT_BYTES}",
             name="chk_artifact_mat_payload",
         ),
         sa.CheckConstraint(
@@ -641,6 +736,12 @@ def _create_dependencies() -> None:
         "(manifest_id, edge_kind, run_id, acquisition_id, data_source_id, experiment_id, "
         "response_id, analysis_result_id, materialization_id) NULLS NOT DISTINCT"
     )
+    op.create_index(
+        "idx_artifact_dependencies_data_source",
+        "artifact_dependencies",
+        ["data_source_id"],
+        postgresql_where=sa.text("data_source_id IS NOT NULL"),
+    )
     op.execute(
         _immutable_row_guard(
             "artifact_dependencies",
@@ -648,6 +749,12 @@ def _create_dependencies() -> None:
             "artifact dependency edges are immutable",
         )
     )
+    # A published manifest declares its edge count once and can never gain another edge:
+    # every ordinal below that count is already taken by the edges the manifest was
+    # written with, and every ordinal at or above it is refused here. The check is
+    # deferred so the composite foreign keys still answer a malformed edge first.
+    op.execute(_DEPENDENCY_INSERT_GUARD)
+    op.execute(_PINNED_SOURCE_GUARD)
 
 
 def _attach_head_pointers() -> None:
@@ -846,7 +953,34 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Drop the artifact graph; no other table stores an artifact identity."""
+    """Refuse upfront while artifact history exists, then drop the graph.
+
+    Dropping the tables would discard every saved definition and every payload a report
+    cites, and the audit target types cannot be narrowed while an ``artifact`` audit row
+    names one. Both are refused before a single object is dropped rather than discovered
+    part way through.
+    """
+    retained = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT (SELECT count(*) FROM artifacts)"
+                " + (SELECT count(*) FROM audit_logs"
+                "    WHERE target_type IN ('artifact', 'artifact_request'))"
+            )
+        )
+        .scalar_one()
+    )
+    if retained:
+        raise RuntimeError(
+            "Saved artifacts and their audit history are retained;"
+            " restore a verified backup instead of downgrading"
+        )
+    op.execute("DROP TRIGGER trg_artifact_pinned_upload_guard ON uploaded_files")
+    op.execute("DROP TRIGGER trg_artifact_pinned_source_guard ON data_sources")
+    op.execute("DROP FUNCTION public.fermplot_guard_artifact_pinned_source()")
+    op.execute("DROP TRIGGER trg_artifact_dependencies_insert ON artifact_dependencies")
+    op.execute("DROP FUNCTION public.fermplot_guard_artifact_dependency_insert()")
     for table in (
         "artifact_dependencies",
         "artifact_materializations",
