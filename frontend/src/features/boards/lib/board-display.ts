@@ -90,7 +90,7 @@ const BOARD_REFUSALS: Record<string, string> = {
   board_citation_evidence_mismatch:
     'A narrative citation names evidence that belongs to another artifact than the item it cites.',
   board_citation_label_mismatch:
-    'Two items on this board show the same artifact, and this citation names evidence the narrative did not label for either of them. Rebind the narrative before saving.',
+    'Two items on this board show the same artifact, so a citation of it is read by the label the narrative froze, and that label has to be the item key. Rebind the narrative with the item key as the citation label before saving.',
   board_citation_mismatch:
     'The citation pins on this board disagree with the ones frozen into the narrative’s own saved evidence. Rebind the narrative before saving.',
   board_citations_not_narrative: 'Only a narrative item can hold citations.',

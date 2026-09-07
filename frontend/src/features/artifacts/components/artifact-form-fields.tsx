@@ -344,7 +344,10 @@ function CiteEvidence({
           </select>
         )}
       </Field>
-      <Field label="Citation label">
+      <Field
+        label="Citation label"
+        hint="Where two board items show one artifact, the label is what names the item, so use that item's key."
+      >
         <Input value={label} onChange={(event) => setLabel(event.target.value)} />
       </Field>
       <div className="sm:col-span-2">
