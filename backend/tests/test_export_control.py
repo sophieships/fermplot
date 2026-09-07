@@ -2,11 +2,14 @@
 
 import hashlib
 import os
-from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from threading import Event
+from time import sleep
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
 from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest
@@ -246,3 +249,39 @@ def test_finalizing_a_stale_attempt_leaves_the_new_owner_running(exports):
         assert request.state == "running" and request.control_revision == 4
         assert heartbeat_attempt(db, current) is True
         assert db.query(ReportExportFile).count() == 0
+
+
+@pytest.mark.parametrize("operation", ["heartbeat", "record_child"])
+def test_lock_wait_cannot_revive_an_expired_attempt(exports, operation):
+    _queued(exports)
+    with Session(exports.engine) as db:
+        claim = _claim(db, lease_seconds=1)
+    waiting = Event()
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        if "report_export_attempts" in statement:
+            waiting.set()
+
+    def renew():
+        with Session(exports.engine) as db:
+            event.listen(db.connection(), "before_cursor_execute", capture)
+            if operation == "heartbeat":
+                return heartbeat_attempt(db, claim)
+            return record_child_identity(db, claim, child_pid=4242, child_start_ticks=99)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with Session(exports.engine) as blocker:
+            expiry = blocker.scalar(select(ReportExportAttempt.lease_expires_at).where(
+                ReportExportAttempt.id == claim.attempt_id
+            ).with_for_update())
+            future = pool.submit(renew)
+            assert waiting.wait(2)
+            sleep(max(0, (expiry - datetime.now(timezone.utc)).total_seconds()) + 0.2)
+            assert not future.done()
+            blocker.rollback()
+        assert future.result(timeout=5) is False
+    with Session(exports.engine) as db:
+        attempt = db.get_one(ReportExportAttempt, claim.attempt_id)
+        assert attempt.lease_expires_at == expiry
+        assert attempt.child_pid is None
+        assert attempt_refused(db, claim) == "lease_expired"

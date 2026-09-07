@@ -244,20 +244,26 @@ def claim_next_request(
 
 
 def _fenced_attempt_update(db: Session, claim: ExportClaim, values: dict) -> bool:
-    result = db.execute(
-        update(ReportExportAttempt)
+    attempt = db.execute(
+        select(ReportExportAttempt)
         .where(
             ReportExportAttempt.id == claim.attempt_id,
             ReportExportAttempt.request_id == claim.request_id,
             ReportExportAttempt.token == claim.token,
             ReportExportAttempt.finished_at.is_(None),
-            ReportExportAttempt.lease_expires_at > func.clock_timestamp(),
-            ReportExportAttempt.wall_deadline_at > func.clock_timestamp(),
         )
-        .values(**values)
-        .execution_options(synchronize_session=False)
-    )
-    return result.rowcount == 1
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if attempt is None:
+        return False
+    moment = db.scalar(select(func.clock_timestamp()))
+    if attempt.lease_expires_at <= moment or attempt.wall_deadline_at <= moment:
+        return False
+    for name, value in values.items():
+        setattr(attempt, name, value)
+    db.flush()
+    return True
 
 
 def record_child_identity(
