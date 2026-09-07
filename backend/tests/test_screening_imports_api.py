@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import capabilities
@@ -1538,6 +1539,8 @@ def test_screening_exhausted_claim_is_distinct_from_an_empty_queue(screening):
     with Session(engine) as db:
         worker = ScreeningImportWorker(db)
         _, attempt = worker.claim_next()
+        with pytest.raises(IntegrityError, match="chk_screening_attempts_number"), db.begin_nested():
+            db.execute(text("UPDATE screening_import_attempts SET attempt_number = 4 WHERE id = :id"), {"id": attempt.id})
         db.execute(text("UPDATE screening_import_attempts SET attempt_number = 3, released_at = clock_timestamp(), outcome = 'reclaimed' WHERE id = :id"), {"id": attempt.id})
         db.execute(text("UPDATE screening_import_batches SET state = 'queued' WHERE id = :id"), {"id": body["batch_id"]})
         db.commit()

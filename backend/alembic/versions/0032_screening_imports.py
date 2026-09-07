@@ -425,7 +425,7 @@ def _attempts():
         ),
         sa.UniqueConstraint("token", name="uq_screening_attempts_token"),
         sa.CheckConstraint(
-            "attempt_number >= 1", name="chk_screening_attempts_number"
+            "attempt_number BETWEEN 1 AND 3", name="chk_screening_attempts_number"
         ),
         sa.CheckConstraint(
             "(released_at IS NULL) = (outcome IS NULL) "

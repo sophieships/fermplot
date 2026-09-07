@@ -163,9 +163,7 @@ class ScreeningImportWorker:
         attempt.released_at = now
         attempt.outcome = "failed"
         attempt.failure_code = error.code
-        retryable = not error.permanent and attempt is not None and (
-            attempt.attempt_number < MAX_ATTEMPTS
-        )
+        retryable = not error.permanent and attempt.attempt_number < MAX_ATTEMPTS
         if retryable:
             batch.state = ScreeningImportState.QUEUED.value
             batch.available_at = now + timedelta(seconds=RETRY_BACKOFF_SECONDS)
