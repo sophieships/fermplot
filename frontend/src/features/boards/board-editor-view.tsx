@@ -20,7 +20,12 @@ import { cn } from '@/lib/utils';
 import { BoardAddItem } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
 import { BoardNarrativeComposer } from './components/board-narrative-composer';
-import { AUTHORSHIP_LABELS, MODE_DESCRIPTIONS, MODE_LABELS } from './lib/board-display';
+import {
+  authorshipLabel,
+  authorshipNote,
+  MODE_DESCRIPTIONS,
+  MODE_LABELS,
+} from './lib/board-display';
 import {
   type BoardDraft,
   type DraftItem,
@@ -143,6 +148,11 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   return (
     <PageContainer>
       <div className="space-y-5">
+        {authorshipNote(board.creator) && (
+          <p data-testid="agent-draft" className="text-muted-foreground text-sm">
+            {authorshipNote(board.creator)}
+          </p>
+        )}
         <PageHeader
           title={board.title}
           description={`${MODE_LABELS[board.mode]} · revision ${board.record_revision} · ${board.item_count} item${board.item_count === 1 ? '' : 's'}`}
@@ -184,7 +194,9 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
         >
           <div className="mt-2 flex flex-wrap gap-1">
             {archived ? <Badge variant="outline">Archived</Badge> : null}
-            <Badge variant="outline">{AUTHORSHIP_LABELS[board.authorship]}</Badge>
+            <Badge variant="outline" title={authorshipNote(board.creator)}>
+              {authorshipLabel(board.authorship, board.creator)}
+            </Badge>
             {board.template ? (
               <Badge variant="outline">
                 From {board.template.key} v{board.template.version}

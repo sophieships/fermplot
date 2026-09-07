@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { isAPIError } from '@/lib/api/errors';
 import { refusalMessage as artifactRefusalMessage } from '@/features/artifacts/lib/artifact-refusals';
 import type { StatusMeta } from '@/lib/status';
+import type { ArtifactAttribution } from '@/lib/validation/artifacts.schema';
 import type {
   Authorship,
   BoardItemBinding,
@@ -42,6 +43,17 @@ export const AUTHORSHIP_LABELS: Record<Authorship, string> = {
   human: 'Written by a person',
   agent: 'Written by an agent',
 };
+
+export function authorshipLabel(authorship: Authorship, author: ArtifactAttribution): string {
+  return author.credential_kind === 'delegated'
+    ? 'Drafted by an agent credential'
+    : AUTHORSHIP_LABELS[authorship];
+}
+
+export function authorshipNote(author: ArtifactAttribution): string | undefined {
+  if (author.credential_kind !== 'delegated') return undefined;
+  return `Drafted under an agent credential held by ${author.actor_name}. It stays a draft until a person has reviewed it; publishing or archiving it is that person's decision, never the agent's.`;
+}
 
 export const CITATION_STATE_LABELS: Record<CitationState, string> = {
   current: 'Cites current evidence',

@@ -19,7 +19,8 @@ import type {
 } from '@/lib/validation/boards.schema';
 import { cn } from '@/lib/utils';
 import {
-  AUTHORSHIP_LABELS,
+  authorshipLabel,
+  authorshipNote,
   BINDING_DESCRIPTIONS,
   BINDING_LABELS,
   ORIGIN_LABELS,
@@ -124,7 +125,9 @@ export function BoardItemCard({
           <StatusMetaBadge meta={bindingMeta(item.binding)} title={BINDING_DESCRIPTIONS[item.binding]} />
           {shown ? <Badge variant="outline">{ORIGIN_LABELS[shown.origin]}</Badge> : null}
           {narrative && shown ? (
-            <Badge variant="outline">{AUTHORSHIP_LABELS[shown.authorship]}</Badge>
+            <Badge variant="outline" title={authorshipNote(shown.author)}>
+              {authorshipLabel(shown.authorship, shown.author)}
+            </Badge>
           ) : null}
         </div>
         <p className="text-muted-foreground text-xs break-all">

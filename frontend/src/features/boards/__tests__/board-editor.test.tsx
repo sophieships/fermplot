@@ -438,3 +438,28 @@ describe('board commands', () => {
     expect(vi.mocked(boardsAPI.archive).mock.calls[0][2]).toBe(`"board:${boardIds.board}:4"`);
   });
 });
+
+describe('agent drafts', () => {
+  it('says whose credential drafted the board and that moving it on is a person\'s act', async () => {
+    get.mockResolvedValue(
+      versionedBoard(
+        boardDetail([chartItem(), narrativeItem({ authorship: 'human', author: { principal_id: '00000000-0000-0000-0000-000000000200', principal_type: 'user', actor_name: 'Developer', credential_kind: 'delegated' } })], {
+          authorship: 'human',
+          creator: {
+            principal_id: '00000000-0000-0000-0000-000000000200',
+            principal_type: 'user',
+            actor_name: 'Developer',
+            credential_kind: 'delegated',
+          },
+        })
+      )
+    );
+    await open();
+
+    expect(screen.getByTestId('agent-draft')).toHaveTextContent(
+      'Drafted under an agent credential held by Developer. It stays a draft until a person has reviewed it; publishing or archiving it is that person\'s decision, never the agent\'s.'
+    );
+    expect(screen.getAllByText('Drafted by an agent credential')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Save board' })).toBeInTheDocument();
+  });
+});

@@ -28,7 +28,12 @@ import {
 } from '@/components/ui/table';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import type { BoardMode, BoardRead, BoardState } from '@/lib/validation/boards.schema';
-import { AUTHORSHIP_LABELS, MODE_DESCRIPTIONS, MODE_LABELS } from './lib/board-display';
+import {
+  authorshipLabel,
+  authorshipNote,
+  MODE_DESCRIPTIONS,
+  MODE_LABELS,
+} from './lib/board-display';
 import { useBoardPages } from './hooks/use-boards';
 import { useBoardCommand } from './hooks/use-board-command';
 
@@ -114,7 +119,9 @@ function BoardRow({ board }: { board: BoardRead }) {
       <TableCell className="align-top">
         <span className="flex flex-wrap gap-1">
           {board.state === 'archived' ? <Badge variant="outline">Archived</Badge> : null}
-          <Badge variant="outline">{AUTHORSHIP_LABELS[board.authorship]}</Badge>
+          <Badge variant="outline" title={authorshipNote(board.creator)}>
+              {authorshipLabel(board.authorship, board.creator)}
+            </Badge>
           {board.template ? (
             <Badge variant="outline">
               {board.template.key} v{board.template.version}

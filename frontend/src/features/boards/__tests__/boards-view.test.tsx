@@ -56,7 +56,8 @@ describe('boards list', () => {
         boardRead({
           mode: 'grid',
           item_count: 3,
-          authorship: 'agent',
+          authorship: 'human',
+          creator: { principal_id: '00000000-0000-0000-0000-000000000200', principal_type: 'user', actor_name: 'Developer', credential_kind: 'delegated' },
           template: { key: 'run-comparison:v1', version: 1, hash: 'c'.repeat(64), slot: null },
         }),
       ])
@@ -66,8 +67,20 @@ describe('boards list', () => {
     const row = within(await screen.findByRole('table')).getAllByRole('row')[1];
     expect(within(row).getByText('Grid')).toBeInTheDocument();
     expect(within(row).getByText('3')).toBeInTheDocument();
-    expect(within(row).getByText('Written by an agent')).toBeInTheDocument();
+    const draft = within(row).getByText('Drafted by an agent credential');
+    expect(draft).toHaveAttribute(
+      'title',
+      'Drafted under an agent credential held by Developer. It stays a draft until a person has reviewed it; publishing or archiving it is that person\'s decision, never the agent\'s.'
+    );
     expect(within(row).getByText('run-comparison:v1 v1')).toBeInTheDocument();
+  });
+
+  it('carries no handoff note on a board a person wrote', async () => {
+    list.mockResolvedValue(boardPage([boardRead()]));
+    renderWithProviders(<BoardsView />);
+
+    const row = within(await screen.findByRole('table')).getAllByRole('row')[1];
+    expect(within(row).getByText('Written by a person')).not.toHaveAttribute('title');
   });
 
   it('marks an archived board and keeps it reachable', async () => {
@@ -123,4 +136,11 @@ describe('boards list', () => {
     expect(screen.getByRole('button', { name: 'Create board' })).toBeDisabled();
     expect(boardsAPI.create).not.toHaveBeenCalled();
   });
+});
+
+it('keeps the service API-key label distinct from a delegated human draft', async () => {
+  list.mockResolvedValue(boardPage([boardRead({ authorship: 'agent', creator: { principal_id: boardIds.principal, principal_type: 'service', actor_name: 'Bench agent', credential_kind: 'api_key' } })]));
+  renderWithProviders(<BoardsView />);
+  expect(await screen.findByText('Written by an agent')).not.toHaveAttribute('title');
+  expect(screen.queryByText('Drafted by an agent credential')).toBeNull();
 });
