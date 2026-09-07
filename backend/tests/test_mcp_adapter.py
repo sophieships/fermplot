@@ -51,6 +51,7 @@ from app.mcp.settings import (
     AdapterSettings,
 )
 from app.mcp.tools import PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
+from app.schemas import artifact_templates as api_templates
 from app.schemas import scientific_queries as api_queries
 from app.services.artifact_templates import TEMPLATES
 
@@ -408,14 +409,9 @@ def test_tool_inputs_mirror_the_api_query_models():
         ), adapter_model.__name__
 
 
-def test_template_bindings_mirror_the_api_model_when_it_exists():
-    templates = pytest.importorskip(
-        "app.schemas.artifact_templates",
-        reason="runs at integration once feat/templates-and-boards lands",
-    )
-
+def test_template_bindings_mirror_the_api_model():
     assert _strip_descriptions(TemplateBindings.model_json_schema()) == _strip_descriptions(
-        templates.TemplateBindings.model_json_schema()
+        api_templates.TemplateBindings.model_json_schema()
     )
 
 
