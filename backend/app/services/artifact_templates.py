@@ -31,7 +31,6 @@ from app.schemas.artifact_templates import (
 )
 from app.schemas.artifacts import (
     ArtifactSpec,
-    NARRATIVE_BYTES,
     PAYLOAD_SCHEMA_BUILD,
     RENDERER_PROFILE,
     TimeseriesSpec,
@@ -536,9 +535,9 @@ def prepare_template(
 ) -> PreparedTemplate:
     """Prepare every evidence item under one snapshot, one allowance and one deadline.
 
-    Every item is projected against what the items before it leave before any of them is
-    prepared, so a template whose whole set is unaffordable refuses without extracting a
-    single observation for the items it could have afforded.
+    Every series item is projected against what the items before it leave before any of
+    them is prepared, so a template whose projected reads are unaffordable refuses without
+    extracting a single observation for the items it could have afforded.
 
     Raises:
         HTTPException: A binding names a hidden or absent object, a kind refuses the
@@ -564,7 +563,7 @@ def prepare_template(
             )
             allowance.spend("payload_bytes", result.payload_bytes, item_key=item_key)
             prepared[item_key] = result
-    narrative_bytes = min(len(values["narrative"].encode()), NARRATIVE_BYTES)
+    narrative_bytes = len(values["narrative"].encode())
     for item in template.items:
         if item.kind == _NARRATIVE_KIND:
             allowance.spend("payload_bytes", narrative_bytes, item_key=item.item_key)
