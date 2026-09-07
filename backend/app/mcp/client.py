@@ -13,7 +13,7 @@ from uuid import UUID
 
 import httpx2 as httpx
 
-from app.mcp.settings import AdapterSettings
+from app.mcp.settings import AdapterSettings, DelegatedCredential
 
 IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
 RECEIPT_ID_HEADER = "Command-Receipt-ID"
@@ -88,11 +88,15 @@ class FermplotApi:
 
     The client never sends a cookie, never follows a redirect and never fetches a URL a
     response named: every request is built from a ``Route`` and the configured origin.
+    The first ``401 invalid_token`` discards the credential, so no later call sends it.
     """
 
-    def __init__(self, client: httpx.Client, settings: AdapterSettings) -> None:
+    def __init__(
+        self, client: httpx.Client, settings: AdapterSettings, credential: DelegatedCredential
+    ) -> None:
         self._client = client
         self._settings = settings
+        self._credential = credential
 
     def _send(
         self,
@@ -103,13 +107,22 @@ class FermplotApi:
         body: Any = None,
         headers: dict[str, str] | None = None,
     ) -> ApiResponse:
+        """Send one route and return its response.
+
+        Raises:
+            CredentialUnusable: The credential was discarded after an earlier 401; no
+                request is built.
+            ApiUnreachable: No response arrived.
+            ApiRefusal: The API answered outside 2xx.
+        """
+        authorization = self._credential.authorization()
         request = self._client.build_request(
             route.method,
             route.path.format(**(path or {})),
             params=params,
             content=json.dumps(body).encode() if body is not None else None,
             headers={
-                "Authorization": f"Bearer {self._settings.credential}",
+                "Authorization": authorization,
                 "X-Workspace-ID": str(self._settings.workspace_id),
                 "Accept": "application/json",
                 **({"Content-Type": "application/json"} if body is not None else {}),
@@ -128,7 +141,10 @@ class FermplotApi:
             payload = None
         if not 200 <= response.status_code < 300:
             detail = payload.get("detail") if isinstance(payload, dict) else None
-            raise ApiRefusal(response.status_code, detail)
+            refusal = ApiRefusal(response.status_code, detail)
+            if response.status_code == 401 and refusal.code == "invalid_token":
+                self._credential.discard()
+            raise refusal
         return ApiResponse(
             status_code=response.status_code,
             body=payload,

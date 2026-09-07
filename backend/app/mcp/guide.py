@@ -17,7 +17,7 @@ import httpx2 as httpx
 
 from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
 from app.mcp.client import ROUTES, FermplotApi
-from app.mcp.settings import AdapterSettings
+from app.mcp.settings import AdapterSettings, DelegatedCredential
 from app.mcp.tools import (
     PROTOCOL_VERSION,
     REPAIR_HINTS,
@@ -30,7 +30,6 @@ GUIDE_FILE = "agent-guide.md"
 TOOLS_FILE = "tools.json"
 PLACEHOLDER = AdapterSettings(
     api_origin="http://localhost:8000",
-    credential="fp_" + "0" * 43,
     workspace_id=UUID(int=0),
     app_origin="http://localhost:3000",
 )
@@ -38,7 +37,8 @@ PLACEHOLDER = AdapterSettings(
 
 def _tool_definitions() -> list[dict[str, Any]]:
     client = httpx.Client(base_url=PLACEHOLDER.api_origin)
-    server = build_server(FermplotApi(client, PLACEHOLDER), PLACEHOLDER)
+    credential = DelegatedCredential("fp_" + "0" * 43)
+    server = build_server(FermplotApi(client, PLACEHOLDER, credential), PLACEHOLDER)
     tools = anyio.run(server.list_tools)
     return [
         tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in tools
@@ -149,7 +149,9 @@ def render_guide(manifest: dict[str, Any]) -> str:
     lines += [
         "",
         "Adapter-side codes: `response_lost` (call `get_operation`), `unknown_operation`,",
-        "`draft_key_reused`, `api_unreachable`.",
+        "`draft_key_reused`, `api_unreachable`, and `credential_unusable` once the API has",
+        "answered `401 invalid_token`: the adapter discards the credential for the rest of",
+        "its process and sends nothing further, so restart it with a new one.",
         "",
     ]
     return "\n".join(lines)

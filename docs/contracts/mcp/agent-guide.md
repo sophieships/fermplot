@@ -159,4 +159,6 @@ Every refusal is `is_error` with a JSON text body `{code, status, detail, repair
 | `inputs_changed` | The data changed while the draft was prepared; preview again and retry with the same draft_key. |
 
 Adapter-side codes: `response_lost` (call `get_operation`), `unknown_operation`,
-`draft_key_reused`, `api_unreachable`.
+`draft_key_reused`, `api_unreachable`, and `credential_unusable` once the API has
+answered `401 invalid_token`: the adapter discards the credential for the rest of
+its process and sends nothing further, so restart it with a new one.

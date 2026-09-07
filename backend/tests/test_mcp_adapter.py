@@ -49,6 +49,8 @@ from app.mcp.settings import (
     WORKSPACE_ID,
     AdapterConfigurationError,
     AdapterSettings,
+    CredentialUnusable,
+    DelegatedCredential,
 )
 from app.mcp.tools import PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
 from app.schemas import artifact_templates as api_templates
@@ -137,7 +139,7 @@ def _api(*responses, settings: AdapterSettings | None = None):
     recorder = RecordingApi(responses)
     settings = settings or _settings()
     client = httpx.Client(transport=httpx.MockTransport(recorder), base_url=settings.api_origin)
-    return FermplotApi(client, settings), recorder, settings
+    return FermplotApi(client, settings, DelegatedCredential(SECRET)), recorder, settings
 
 
 def _refusal(result) -> dict:
@@ -176,7 +178,7 @@ def test_settings_require_a_delegated_secret_and_bare_origins():
 
     for token in ("eyJhbGciOiJIUzI1NiJ9.session.jwt", "fermplot_access=abc", "fp_short", ""):
         with pytest.raises(AdapterConfigurationError, match=API_TOKEN):
-            _settings(**{API_TOKEN: token})
+            DelegatedCredential.from_environment({**ENVIRONMENT, API_TOKEN: token})
     for origin in ("api.example.test", "https://api.example.test/api", "https://u:p@api.test"):
         with pytest.raises(AdapterConfigurationError, match=API_ORIGIN):
             _settings(**{API_ORIGIN: origin})
@@ -184,6 +186,47 @@ def test_settings_require_a_delegated_secret_and_bare_origins():
         _settings(**{WORKSPACE_ID: "not-a-uuid"})
     with pytest.raises(AdapterConfigurationError, match=f"missing environment: {API_ORIGIN}"):
         AdapterSettings.from_environment({API_TOKEN: SECRET, WORKSPACE_ID: str(WORKSPACE)})
+
+
+def test_the_credential_leaves_the_environment_and_never_appears_in_a_repr():
+    environ = dict(ENVIRONMENT)
+
+    credential = DelegatedCredential.from_environment(environ)
+
+    assert API_TOKEN not in environ
+    assert credential.usable is True
+    assert credential.authorization() == f"Bearer {SECRET}"
+    assert SECRET not in repr(credential)
+    assert SECRET not in repr(_settings())
+    assert not hasattr(_settings(), "credential")
+
+
+def test_the_first_401_discards_the_credential_and_later_calls_send_nothing():
+    api, recorder, settings = _api(
+        httpx.Response(
+            401, json={"detail": {"code": "invalid_token"}}, headers={"WWW-Authenticate": "Bearer"}
+        ),
+    )
+    journal = CommandJournal()
+    server = build_server(api, settings, journal)
+
+    denied = _refusal(anyio.run(_call, server, "get_capabilities", {}))
+    later = _refusal(anyio.run(_call, server, "find_runs", {}))
+    draft = _refusal(
+        anyio.run(
+            _call,
+            server,
+            "create_draft_evidence",
+            {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0001"},
+        )
+    )
+
+    assert (denied["code"], denied["status"]) == ("invalid_token", 401)
+    assert later["code"] == "credential_unusable"
+    assert "new credential" in later["repair"]
+    assert draft["code"] == "credential_unusable"
+    assert journal.get("draft-0001").status == "refused"
+    assert len(recorder.requests) == 1
 
 
 def test_the_adapter_imports_without_a_database_url():
@@ -232,32 +275,35 @@ def test_a_redirect_is_a_refusal_rather_than_a_fetch_of_the_named_location():
 
 
 def test_a_refusal_keeps_the_api_code_and_detail():
-    api, _, _ = _api(
+    api, recorder, _ = _api(
         httpx.Response(
             422,
             json={"detail": {"code": "template_binding_incomplete", "slots": ["metric_id"]}},
         ),
-        httpx.Response(401, json={"detail": {"code": "invalid_token"}}),
         httpx.Response(500, text="boom"),
+        httpx.Response(401, json={"detail": {"code": "invalid_token"}}),
     )
 
     with pytest.raises(ApiRefusal) as incomplete:
         api.preview_template("run-comparison:v1", {"title": "T"})
+    with pytest.raises(ApiRefusal) as crashed:
+        api.capabilities()
     with pytest.raises(ApiRefusal) as invalid:
         api.capabilities()
-    with pytest.raises(ApiRefusal) as crashed:
+    with pytest.raises(CredentialUnusable):
         api.capabilities()
 
     assert (incomplete.value.code, incomplete.value.detail["slots"]) == (
         "template_binding_incomplete",
         ["metric_id"],
     )
-    assert invalid.value.code == "invalid_token"
     assert (crashed.value.status_code, crashed.value.code, crashed.value.detail) == (
         500,
         None,
         None,
     )
+    assert invalid.value.code == "invalid_token"
+    assert len(recorder.requests) == 3
 
 
 def test_the_server_exposes_exactly_the_eight_packet_tools_and_refuses_any_other():

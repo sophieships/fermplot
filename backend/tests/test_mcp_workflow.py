@@ -91,11 +91,8 @@ class Workflow:
         assert response.status_code == 200, response.text
 
     def adapter(self, secret: str, journal: CommandJournal | None = None):
-        return adapter_over(
-            self.agent_http,
-            settings_for("http://testserver", DEVELOPMENT_SANDBOX_ID, secret),
-            journal,
-        )
+        settings = settings_for("http://testserver", DEVELOPMENT_SANDBOX_ID)
+        return adapter_over(self.agent_http, settings, secret, journal)
 
     def bindings(self, **overrides) -> dict:
         return {

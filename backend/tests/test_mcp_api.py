@@ -46,8 +46,8 @@ class Workbench:
         self.metric_ids = metric_ids
         self.experiment_id = experiment_id
         self.secret = secret
-        self.settings = settings_for("http://testserver", DEVELOPMENT_SANDBOX_ID, secret)
-        self.server = adapter_over(TestClient(app), self.settings)
+        self.settings = settings_for("http://testserver", DEVELOPMENT_SANDBOX_ID)
+        self.server = adapter_over(TestClient(app), self.settings, secret)
 
     def series_query(self, **overrides):
         return {
@@ -212,8 +212,8 @@ def test_the_packaged_stdio_server_reads_the_same_science_from_a_live_api(workbe
     ).json()
 
     async def scenario(origin):
-        settings = settings_for(origin, DEVELOPMENT_SANDBOX_ID, workbench.secret)
-        async with stdio_session(settings) as session:
+        settings = settings_for(origin, DEVELOPMENT_SANDBOX_ID)
+        async with stdio_session(settings, workbench.secret) as session:
             init = session.initialize_result
             tools = await session.list_tools()
             queried = await session.call_tool("query_science", {"query": query})

@@ -28,6 +28,7 @@ from app.mcp.settings import (
     APP_ORIGIN,
     WORKSPACE_ID,
     AdapterSettings,
+    DelegatedCredential,
 )
 from app.mcp.tools import build_server
 
@@ -57,21 +58,19 @@ def sign_in(client, email: str = SCIENTIST_EMAIL) -> None:
     assert answered.status_code == 200, answered.text
 
 
-def settings_for(api_origin: str, workspace_id: UUID, credential: str) -> AdapterSettings:
+def settings_for(api_origin: str, workspace_id: UUID) -> AdapterSettings:
     """Build adapter settings the way the environment would supply them."""
     return AdapterSettings.from_environment(
-        {
-            API_ORIGIN: api_origin,
-            API_TOKEN: credential,
-            WORKSPACE_ID: str(workspace_id),
-            APP_ORIGIN: APP_ORIGIN_URL,
-        }
+        {API_ORIGIN: api_origin, WORKSPACE_ID: str(workspace_id), APP_ORIGIN: APP_ORIGIN_URL}
     )
 
 
-def adapter_over(http_client, settings: AdapterSettings, journal: CommandJournal | None = None):
+def adapter_over(
+    http_client, settings: AdapterSettings, secret: str, journal: CommandJournal | None = None
+):
     """Return an in-process MCP server whose API client is the given httpx client."""
-    return build_server(FermplotApi(http_client, settings), settings, journal)
+    api = FermplotApi(http_client, settings, DelegatedCredential(secret))
+    return build_server(api, settings, journal)
 
 
 def call(server, name: str, arguments: dict):
@@ -129,19 +128,24 @@ def live_api(app):
         thread.join(timeout=10)
 
 
+def adapter_environment(settings: AdapterSettings, secret: str) -> dict[str, str]:
+    """Return the environment a launcher hands the packaged adapter."""
+    return {
+        **{key: value for key, value in os.environ.items() if key.startswith("FERMPLOT_")},
+        API_ORIGIN: settings.api_origin,
+        API_TOKEN: secret,
+        WORKSPACE_ID: str(settings.workspace_id),
+        APP_ORIGIN: settings.app_origin,
+    }
+
+
 @asynccontextmanager
-async def stdio_session(settings: AdapterSettings):
+async def stdio_session(settings: AdapterSettings, secret: str):
     """Spawn ``python -m app.mcp`` as the packaged stdio server and yield a client session."""
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "app.mcp"],
-        env={
-            **{key: value for key, value in os.environ.items() if key.startswith("FERMPLOT_")},
-            API_ORIGIN: settings.api_origin,
-            API_TOKEN: settings.credential,
-            WORKSPACE_ID: str(settings.workspace_id),
-            APP_ORIGIN: settings.app_origin,
-        },
+        env=adapter_environment(settings, secret),
         cwd=str(BACKEND),
     )
     async with stdio_client(params) as (read, write):
