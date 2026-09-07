@@ -185,9 +185,15 @@ def get_scoped_object_or_404(
 
 
 def assert_live_workspace_authority(db: Session, principal: Principal, minimum_role: str) -> None:
-    """Protect live workspace, identity, credential and membership authority until commit."""
+    """Protect live workspace, identity, credential and membership authority until commit.
+
+    A delegated credential locks its own row where a human session locks its session row,
+    so the command holds the same three-step order and a revocation racing a command waits
+    for the commit rather than landing inside it.
+    """
     from app.core.auth import AuthMode, get_auth_mode
     from app.models.domain import (
+        DelegatedCredential,
         Role,
         ServicePrincipal,
         User,
@@ -239,6 +245,25 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
             or identity.api_key_hash != principal.api_key_hash
         ):
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    elif principal.credential_type == "delegated":
+        grant = principal.delegated
+        if principal.principal_type != "user" or grant is None:
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+        credential = (
+            db.query(DelegatedCredential)
+            .filter(DelegatedCredential.id == grant.credential_id)
+            .populate_existing()
+            .with_for_update(read=True)
+            .first()
+        )
+        if (
+            credential is None
+            or credential.user_id != principal.id
+            or credential.workspace_id != workspace_id
+            or credential.revoked_at is not None
+        ):
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+        assert_command_credential_current(principal)
     elif get_auth_mode() != AuthMode.DISABLED or not principal.registered:
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     principal_column = (
@@ -257,7 +282,6 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
         raise workspace_not_found("Workspace not found")
     if WORKSPACE_ROLE_LEVEL.get(membership.name, -1) < WORKSPACE_ROLE_LEVEL[minimum_role]:
         raise HTTPException(status_code=403, detail={"code": "workspace_permission_denied"})
-
 
 
 def assert_command_credential_current(principal: Principal) -> None:
