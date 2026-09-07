@@ -21,6 +21,7 @@ from app.core.commands import (
     require_idempotency_key,
     versioned_etag,
 )
+from app.core.delegated_credentials import assert_inline_preparation
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import Artifact, ArtifactVersion
@@ -68,16 +69,20 @@ _SPECS = TypeAdapter(ArtifactSpec)
 router = APIRouter(route_class=no_store_route("invalid_artifact_request"))
 
 
-def _assert_preparation_supported(spec: ArtifactSpec, preparation: str) -> None:
-    """Refuse a durable request for a kind the catalogue says prepares inline only.
+def _assert_preparation_admitted(
+    actor: Principal, spec: ArtifactSpec, preparation: str
+) -> None:
+    """Refuse a durable request this kind or this credential cannot carry to publication.
 
     Raises:
-        HTTPException: The kind does not support asynchronous preparation (409).
+        HTTPException: The kind prepares inline only (409), or the caller holds a
+            delegated credential a queued command cannot re-read at publication (403).
     """
     if preparation == "async" and not supports_async_preparation(spec.kind):
         raise HTTPException(
             409, detail={"code": "artifact_async_preparation_unsupported"}, headers=NO_STORE
         )
+    assert_inline_preparation(actor, preparation)
 
 
 def _receipt(
@@ -214,7 +219,7 @@ def post_artifact(
     slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Create a draft artifact, its first definition and its first saved evidence."""
-    _assert_preparation_supported(body.spec, body.preparation)
+    _assert_preparation_admitted(actor, body.spec, body.preparation)
     command = CommandRequest(
         operation="artifacts.create",
         idempotency_key=idempotency_key,
@@ -352,7 +357,7 @@ def post_artifact_version(
     slot: PreparationSlot = Depends(admitted_preparation),
 ):
     """Publish a new definition; every earlier payload, hash and pin stays exactly as it was."""
-    _assert_preparation_supported(body.spec, body.preparation)
+    _assert_preparation_admitted(actor, body.spec, body.preparation)
     artifact = _editable(db, active_workspace(actor).id, artifact_id)
     if artifact.kind != body.spec.kind:
         raise HTTPException(409, detail={"code": "artifact_kind_mismatch"})
@@ -423,7 +428,7 @@ def post_artifact_refresh(
         raise HTTPException(409, detail={"code": "artifact_has_no_definition"})
     version = db.get(ArtifactVersion, artifact.head_version_id)
     spec = _spec_of(version)
-    _assert_preparation_supported(spec, body.preparation)
+    _assert_preparation_admitted(actor, spec, body.preparation)
     command = CommandRequest(
         operation="artifacts.refresh",
         idempotency_key=idempotency_key,

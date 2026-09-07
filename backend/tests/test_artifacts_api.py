@@ -28,13 +28,14 @@ from app.models.domain import (
     ArtifactDependency,
     ArtifactMaterialization,
     ArtifactVersion,
+    DelegatedCredential,
     ExperimentResponseResult,
     MeasurementType,
     Run,
     ScientificPreparationAdmission,
     Unit,
 )
-from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from app.services.artifact_canonical import canonical_bytes, canonical_object, payload_digest
 from app.services.run_data_revisions import bump_run_data_revisions
 from tests.artifact_fixtures import build_study
@@ -1179,13 +1180,40 @@ def test_direct_sql_refuses_a_source_edge_without_its_digest(study):
 
 def test_a_delegated_agent_publishes_an_attributed_definition(study):
     artifact_id = _created_artifact(study, _timeseries_spec(study))
+    expiry = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    credential_id = uuid4()
+    with Session(study.engine) as db:
+        db.add(
+            DelegatedCredential(
+                id=credential_id,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                user_id=DEVELOPER_USER_ID,
+                name="bench agent",
+                secret_hash="d" * 64,
+                fingerprint="0123456789abcdef",
+                role_ceiling="scientist",
+                resource_mode="workspace",
+                expires_at=expiry,
+            )
+        )
+        db.commit()
     delegated = Principal(
         id=DEVELOPER_USER_ID,
         display_name="Developer via agent",
         principal_type="user",
         roles=["scientist"],
         credential_type="delegated",
-        credential_expires_at=datetime(2030, 1, 1, tzinfo=timezone.utc),
+        credential_expires_at=expiry,
+        delegated=DelegatedGrant(
+            credential_id=credential_id,
+            fingerprint="0123456789abcdef",
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            role_ceiling="scientist",
+            resource_mode="workspace",
+            scopes=frozenset({"artifacts:draft"}),
+            run_ids=frozenset(),
+            expires_at=expiry,
+        ),
         active_workspace=WorkspaceAccess(
             id=DEVELOPMENT_SANDBOX_ID,
             slug="development-sandbox",

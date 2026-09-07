@@ -83,6 +83,19 @@ These are the only operations open to a delegated credential:
 
 | Operation | Scopes | Resource modes |
 | --- | --- | --- |
+| `GET /api/artifact-kinds` | — | workspace, runs |
+| `GET /api/artifact-materializations/{materialization_id}` | `artifacts:read` | workspace |
+| `GET /api/artifacts` | `artifacts:read` | workspace |
+| `POST /api/artifacts` | `artifacts:draft` | workspace |
+| `POST /api/artifacts/preview` | `artifacts:draft` | workspace |
+| `GET /api/artifacts/{artifact_id}` | `artifacts:read` | workspace |
+| `POST /api/artifacts/{artifact_id}/refresh` | `artifacts:draft` | workspace |
+| `GET /api/artifacts/{artifact_id}/versions` | `artifacts:read` | workspace |
+| `POST /api/artifacts/{artifact_id}/versions` | `artifacts:draft` | workspace |
+| `GET /api/boards` | `artifacts:read` | workspace |
+| `POST /api/boards` | `artifacts:draft` | workspace |
+| `GET /api/boards/{board_id}` | `artifacts:read` | workspace |
+| `PUT /api/boards/{board_id}` | `artifacts:draft` | workspace |
 | `GET /api/capabilities` | — | workspace, runs |
 | `GET /api/experiments` | `experiments:read` | workspace |
 | `GET /api/experiments/{experiment_id}` | `experiments:read` | workspace |
@@ -94,6 +107,10 @@ These are the only operations open to a delegated credential:
 | `GET /api/runs/{run_id}` | `data:read` | workspace, runs |
 | `POST /api/scientific-queries` | `data:read` | workspace, runs |
 | `POST /api/scientific-queries/estimate` | `data:read` | workspace, runs |
+| `GET /api/templates` | `templates:read` | workspace, runs |
+| `GET /api/templates/{key}` | `templates:read` | workspace, runs |
+| `POST /api/templates/{key}/instantiate` | `artifacts:draft`, `templates:read` | workspace |
+| `POST /api/templates/{key}/preview` | `templates:read` | workspace |
 
 The study modes of a scientific query resolve their selection from experiment membership,
 which a fixed-run grant is defined never to follow, so a fixed-run credential receives
@@ -105,15 +122,51 @@ denied to every delegated credential, whatever its scopes. A delegated credentia
 mint a session: the whole `/api/auth` surface is denied, so no credential can exchange
 itself for a cookie.
 
+## Draft evidence
+
+The artifact kind catalogue is a build constant: it names no workspace row and reads the
+same for every credential, so `GET /api/artifact-kinds` needs no scope and either resource
+mode, as `GET /api/capabilities` does. Template discovery is code-owned in the same way,
+so `GET /api/templates` and `GET /api/templates/{key}` are open to either mode under
+`templates:read`.
+
+Everything that touches a workspace row is workspace mode only. A fixed-run grant is
+defined never to follow study membership, and neither an artifact's frozen input vector
+nor a board's dependency chain is expressed as a run allow-list: an artifact binds runs
+through its kind's preparation and a board is authorized whole or hidden whole. A fixed-run
+credential therefore receives `403 delegated_resource_denied` for every artifact, board and
+template command and for every saved-evidence read.
+
+`artifacts:read` opens the saved graph for reading: the artifact list and detail, its
+version list, and one materialization's payload. `artifacts:draft` opens the drafting loop:
+preview an unsaved definition, create an artifact, publish a further version, refresh the
+head against current inputs, instantiate a starter template, and create or edit a board.
+Its ceiling is at least `technician`, so a viewer's credential cannot hold it.
+
+Deferred preparation is closed to a delegated credential. `preparation: "async"` on create,
+version or refresh is `403 delegated_deferred_preparation_denied`, because the initiating
+authority a queued command stores carries the credential kind and its expiry but no
+credential identity: `restore_initiating_authority` cannot hand the worker back the grant
+publication must still hold, so every deferred publication under a delegation would report
+`authorization_revoked` however live the credential is. A delegated draft is prepared and
+committed inside the request that presented the secret.
+
+Archive stays session-only, for artifacts and for boards. So do a materialization request's
+status reads and its cancellation, which no delegated credential can own while deferred
+preparation is closed.
+
 ## Revocation and expiry
 
 Both are checked live on every request; nothing about a credential is cached between
-requests. The check reads the credential row `FOR SHARE` in the guard's own session, which
-is not the request session an endpoint may commit, and holds it until the response is
-built. Revocation takes the same row `FOR UPDATE`, so the two orders are decided by the
-database: a request whose authority check completed before the revocation committed is a
-legitimate earlier operation and finishes, and every request after it is `401 invalid_token`.
-Revocation is idempotent and applies to every delegated path at once.
+requests. The guard reads the credential row `FOR SHARE` in its own session — not the
+request session an endpoint may commit — and closes that session before the endpoint runs,
+so neither the lock nor the pool connection outlives the authorization decision. Revocation
+takes the same row `FOR UPDATE`. Both sides set `lock_timeout` and `statement_timeout`, and
+a wait past the ceiling is `503 delegated_authority_busy` with `Retry-After` rather than an
+unbounded queue. A delegated command re-reads and re-locks the credential inside its own
+transaction, at the same step of the document-01 lock order where a human session locks its
+session row, so a revocation racing a command waits for that commit instead of landing
+inside it. Revocation is idempotent and applies to every delegated path at once.
 
 ## Budgets
 

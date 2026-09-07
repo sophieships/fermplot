@@ -76,6 +76,43 @@ ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
     "GET /api/experiments/{experiment_id}/summary": DelegatedAllowance(
         frozenset({"experiments:read"}), WORKSPACE_MODE
     ),
+    "GET /api/templates": DelegatedAllowance(frozenset({"templates:read"}), EITHER_MODE),
+    "GET /api/templates/{key}": DelegatedAllowance(frozenset({"templates:read"}), EITHER_MODE),
+    "POST /api/templates/{key}/preview": DelegatedAllowance(
+        frozenset({"templates:read"}), WORKSPACE_MODE
+    ),
+    "POST /api/templates/{key}/instantiate": DelegatedAllowance(
+        frozenset({"templates:read", "artifacts:draft"}), WORKSPACE_MODE
+    ),
+    "GET /api/artifact-kinds": DelegatedAllowance(frozenset(), EITHER_MODE),
+    "GET /api/artifacts": DelegatedAllowance(frozenset({"artifacts:read"}), WORKSPACE_MODE),
+    "GET /api/artifacts/{artifact_id}": DelegatedAllowance(
+        frozenset({"artifacts:read"}), WORKSPACE_MODE
+    ),
+    "GET /api/artifacts/{artifact_id}/versions": DelegatedAllowance(
+        frozenset({"artifacts:read"}), WORKSPACE_MODE
+    ),
+    "GET /api/artifact-materializations/{materialization_id}": DelegatedAllowance(
+        frozenset({"artifacts:read"}), WORKSPACE_MODE
+    ),
+    "POST /api/artifacts/preview": DelegatedAllowance(
+        frozenset({"artifacts:draft"}), WORKSPACE_MODE
+    ),
+    "POST /api/artifacts": DelegatedAllowance(frozenset({"artifacts:draft"}), WORKSPACE_MODE),
+    "POST /api/artifacts/{artifact_id}/versions": DelegatedAllowance(
+        frozenset({"artifacts:draft"}), WORKSPACE_MODE
+    ),
+    "POST /api/artifacts/{artifact_id}/refresh": DelegatedAllowance(
+        frozenset({"artifacts:draft"}), WORKSPACE_MODE
+    ),
+    "GET /api/boards": DelegatedAllowance(frozenset({"artifacts:read"}), WORKSPACE_MODE),
+    "GET /api/boards/{board_id}": DelegatedAllowance(
+        frozenset({"artifacts:read"}), WORKSPACE_MODE
+    ),
+    "POST /api/boards": DelegatedAllowance(frozenset({"artifacts:draft"}), WORKSPACE_MODE),
+    "PUT /api/boards/{board_id}": DelegatedAllowance(
+        frozenset({"artifacts:draft"}), WORKSPACE_MODE
+    ),
 }
 
 DENIED_OPERATIONS: frozenset[str] = frozenset(
@@ -93,23 +130,10 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/api-tokens",
         "POST /api/api-tokens",
         "POST /api/api-tokens/{token_id}/revoke",
-        "GET /api/artifact-kinds",
         "GET /api/artifact-materialization-requests",
         "GET /api/artifact-materialization-requests/{request_id}",
         "POST /api/artifact-materialization-requests/{request_id}/cancel",
-        "GET /api/artifact-materializations/{materialization_id}",
-        "GET /api/artifacts",
-        "POST /api/artifacts",
-        "POST /api/artifacts/preview",
-        "GET /api/artifacts/{artifact_id}",
         "POST /api/artifacts/{artifact_id}/archive",
-        "POST /api/artifacts/{artifact_id}/refresh",
-        "GET /api/artifacts/{artifact_id}/versions",
-        "POST /api/artifacts/{artifact_id}/versions",
-        "GET /api/boards",
-        "POST /api/boards",
-        "GET /api/boards/{board_id}",
-        "PUT /api/boards/{board_id}",
         "POST /api/boards/{board_id}/archive",
         "GET /api/audit-logs",
         "GET /api/audit-logs/verify",
@@ -215,10 +239,6 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/settings/timezone/default",
         "GET /api/settings/{key}",
         "PUT /api/settings/{key}",
-        "GET /api/templates",
-        "GET /api/templates/{key}",
-        "POST /api/templates/{key}/instantiate",
-        "POST /api/templates/{key}/preview",
         "GET /api/units",
         "GET /api/units/{unit_id}",
         "PUT /api/units/{unit_id}",

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from time import monotonic, sleep
 from uuid import UUID, uuid4
@@ -16,6 +18,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.authorization import assert_live_workspace_authority
 from app.core.delegated_credentials import (
     DEFAULT_TTL_DAYS,
     LOCK_TIMEOUT_MS,
@@ -25,7 +28,7 @@ from app.core.delegated_credentials import (
     secret_digest,
 )
 from app.core.delegated_policy import ALLOWED_OPERATIONS, enforce_delegated_policy
-from app.core.rate_limit import _request_budget_key, budget_identity
+from app.core.rate_limit import _request_budget_key, budget_identity, limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -48,6 +51,7 @@ from app.models.domain import (
 )
 from app.services.audit_context import AuditContext
 from app.services.delegated_credentials import revoke_credential
+from app.services.initiating_authority import restore_initiating_authority
 from app.schemas.auth import Principal
 
 pytestmark = pytest.mark.integration
@@ -67,6 +71,9 @@ def delegated(guarded_database, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    # The per-operation probes mint one credential each, well past the minute the auth
+    # limiter counts; this module asserts budget identity rather than live throttling.
+    monkeypatch.setattr(limiter, "enabled", False)
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:
         seed_development(db)
@@ -394,6 +401,7 @@ def test_the_issue_time_ceiling_clamps_a_higher_live_role(delegated):
     assert projected.json()["delegated"]["role_ceiling"] == "viewer"
     assert projected.json()["delegated"]["resource_mode"] == "workspace"
     assert projected.json()["delegated"]["operations"] == [
+        "GET /api/artifact-kinds",
         "GET /api/capabilities",
         "GET /api/metrics",
         "GET /api/metrics/{code}",
@@ -511,31 +519,129 @@ def _series_query() -> dict:
     }
 
 
+def _markdown_spec() -> dict:
+    return {
+        "kind": "markdown:v1",
+        "title": "Interpretation",
+        "blocks": [
+            {"type": "paragraph", "content": [{"type": "text", "value": "Higher titre."}]}
+        ],
+    }
+
+
+def _timeseries_spec() -> dict:
+    return {"kind": "timeseries:v1", "title": "Titre over time", "query": _series_query()}
+
+
+def _artifact_body() -> dict:
+    return {"spec": _markdown_spec()}
+
+
+def _template_body() -> dict:
+    return {
+        "bindings": {
+            "run_ids": [str(FIRST_RUN), str(SECOND_RUN)],
+            "metric_id": str(METRIC),
+            "title": "Titre review",
+            "narrative": "The treatment block ran higher.",
+        }
+    }
+
+
+def _board_body() -> dict:
+    return {"title": "Draft", "mode": "document", "items": []}
+
+
+ABSENT = UUID("00000000-0000-0000-0000-00000000dead")
+TEMPLATE = "run-comparison:v1"
+DRAFT_SCOPES = [
+    "data:read",
+    "experiments:read",
+    "artifacts:read",
+    "artifacts:draft",
+    "templates:read",
+]
+
+
+@dataclass(frozen=True)
+class Probe:
+    """One request that proves the guard admits an allowed operation to the endpoint."""
+
+    method: str
+    path: str
+    status: int
+    body: Callable[[], dict] | None = None
+    keyed: bool = False
+
+
 ALLOWED_REQUESTS = {
-    "GET /api/capabilities": ("get", "/api/capabilities", None),
-    "GET /api/metrics": ("get", "/api/metrics", None),
-    "GET /api/metrics/{code}": ("get", f"/api/metrics/{METRIC_CODE}", None),
-    "GET /api/runs": ("get", "/api/runs", None),
-    "GET /api/runs/{run_id}": ("get", f"/api/runs/{FIRST_RUN}", None),
-    "POST /api/scientific-queries": ("post", "/api/scientific-queries", _series_query),
-    "POST /api/scientific-queries/estimate": (
-        "post",
-        "/api/scientific-queries/estimate",
-        _series_query,
+    "GET /api/capabilities": Probe("get", "/api/capabilities", 200),
+    "GET /api/metrics": Probe("get", "/api/metrics", 200),
+    "GET /api/metrics/{code}": Probe("get", f"/api/metrics/{METRIC_CODE}", 200),
+    "GET /api/runs": Probe("get", "/api/runs", 200),
+    "GET /api/runs/{run_id}": Probe("get", f"/api/runs/{FIRST_RUN}", 200),
+    "POST /api/scientific-queries": Probe("post", "/api/scientific-queries", 200, _series_query),
+    "POST /api/scientific-queries/estimate": Probe(
+        "post", "/api/scientific-queries/estimate", 200, _series_query
     ),
-    "GET /api/experiments": ("get", "/api/experiments", None),
-    "GET /api/experiments/{experiment_id}": ("get", f"/api/experiments/{STUDY}", None),
-    "GET /api/experiments/{experiment_id}/matrix": (
-        "get",
-        f"/api/experiments/{STUDY}/matrix",
-        None,
+    "GET /api/experiments": Probe("get", "/api/experiments", 200),
+    "GET /api/experiments/{experiment_id}": Probe("get", f"/api/experiments/{STUDY}", 200),
+    "GET /api/experiments/{experiment_id}/matrix": Probe(
+        "get", f"/api/experiments/{STUDY}/matrix", 200
     ),
-    "GET /api/experiments/{experiment_id}/summary": (
-        "get",
-        f"/api/experiments/{STUDY}/summary",
-        None,
+    "GET /api/experiments/{experiment_id}/summary": Probe(
+        "get", f"/api/experiments/{STUDY}/summary", 200
+    ),
+    "GET /api/artifact-kinds": Probe("get", "/api/artifact-kinds", 200),
+    "GET /api/artifacts": Probe("get", "/api/artifacts", 200),
+    "GET /api/artifacts/{artifact_id}": Probe("get", f"/api/artifacts/{ABSENT}", 404),
+    "GET /api/artifacts/{artifact_id}/versions": Probe(
+        "get", f"/api/artifacts/{ABSENT}/versions", 404
+    ),
+    "GET /api/artifact-materializations/{materialization_id}": Probe(
+        "get", f"/api/artifact-materializations/{ABSENT}", 404
+    ),
+    "POST /api/artifacts/preview": Probe("post", "/api/artifacts/preview", 200, _artifact_body),
+    "POST /api/artifacts": Probe("post", "/api/artifacts", 404, _artifact_body, keyed=True),
+    "POST /api/artifacts/{artifact_id}/versions": Probe(
+        "post", f"/api/artifacts/{ABSENT}/versions", 404, _artifact_body, keyed=True
+    ),
+    "POST /api/artifacts/{artifact_id}/refresh": Probe(
+        "post", f"/api/artifacts/{ABSENT}/refresh", 404, dict, keyed=True
+    ),
+    "GET /api/boards": Probe("get", "/api/boards", 200),
+    "GET /api/boards/{board_id}": Probe("get", f"/api/boards/{ABSENT}", 404),
+    "POST /api/boards": Probe("post", "/api/boards", 404, _board_body, keyed=True),
+    "PUT /api/boards/{board_id}": Probe(
+        "put", f"/api/boards/{ABSENT}", 404, _board_body, keyed=True
+    ),
+    "GET /api/templates": Probe("get", "/api/templates", 200),
+    "GET /api/templates/{key}": Probe("get", f"/api/templates/{TEMPLATE}", 200),
+    "POST /api/templates/{key}/preview": Probe(
+        "post", f"/api/templates/{TEMPLATE}/preview", 200, _template_body
+    ),
+    "POST /api/templates/{key}/instantiate": Probe(
+        "post", f"/api/templates/{TEMPLATE}/instantiate", 404, _template_body, keyed=True
     ),
 }
+
+DELEGATED_REFUSALS = {
+    "invalid_token",
+    "delegated_route_denied",
+    "delegated_scope_denied",
+    "delegated_resource_denied",
+    "delegated_deferred_preparation_denied",
+}
+
+
+def _detail_code(answered) -> str | None:
+    if answered.status_code >= 400 and answered.headers.get("content-type", "").startswith(
+        "application/json"
+    ):
+        detail = answered.json().get("detail")
+        if isinstance(detail, dict):
+            return detail.get("code")
+    return None
 
 
 def test_every_allowed_operation_has_a_probe():
@@ -543,17 +649,112 @@ def test_every_allowed_operation_has_a_probe():
 
 
 @pytest.mark.parametrize("operation", sorted(ALLOWED_REQUESTS))
-def test_every_allowed_operation_answers_no_store(delegated, operation):
-    client, _ = delegated
-    secret, _ = _mint(client, scopes=["data:read", "experiments:read"])
-    method, path, body = ALLOWED_REQUESTS[operation]
+def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated, operation):
+    """A probe proves the guard admits the operation; the status is the endpoint's own answer.
 
-    answered = getattr(client, method)(
-        path, headers=_bearer(secret), **({"json": body()} if body else {})
+    A draft command answers `404 capability_unavailable` while `artifacts` is off and a
+    read of an absent object answers the generic 404, but neither is a delegated refusal.
+    """
+    client, _ = delegated
+    secret, _ = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
+    probe = ALLOWED_REQUESTS[operation]
+    headers = dict(_bearer(secret))
+    if probe.keyed:
+        headers["Idempotency-Key"] = str(uuid4())
+
+    answered = getattr(client, probe.method)(
+        probe.path, headers=headers, **({"json": probe.body()} if probe.body else {})
     )
 
-    assert answered.status_code == 200, answered.text
+    assert answered.status_code == probe.status, answered.text
+    assert _detail_code(answered) not in DELEGATED_REFUSALS
     assert answered.headers["Cache-Control"] == "private, no-store"
+
+
+def test_a_draft_command_is_refused_to_a_credential_without_the_draft_scope(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client, scopes=["artifacts:read"], role_ceiling="scientist")
+
+    read = client.get("/api/artifacts", headers=_bearer(secret))
+    drafted = client.post(
+        "/api/artifacts",
+        headers={**_bearer(secret), "Idempotency-Key": str(uuid4())},
+        json=_artifact_body(),
+    )
+
+    assert read.status_code == 200
+    assert drafted.status_code == 403
+    assert drafted.json()["detail"] == {"code": "delegated_scope_denied"}
+
+
+def test_a_fixed_run_credential_reaches_no_saved_evidence(delegated):
+    client, _ = delegated
+    secret, _ = _mint(
+        client,
+        scopes=["data:read", "artifacts:read", "templates:read"],
+        resource_mode="runs",
+        run_ids=[str(FIRST_RUN)],
+    )
+
+    listed = client.get("/api/artifacts", headers=_bearer(secret))
+    boards = client.get("/api/boards", headers=_bearer(secret))
+    templates = client.get("/api/templates", headers=_bearer(secret))
+
+    assert listed.status_code == 403
+    assert listed.json()["detail"] == {"code": "delegated_resource_denied"}
+    assert boards.status_code == 403
+    assert boards.json()["detail"] == {"code": "delegated_resource_denied"}
+    assert templates.status_code == 200
+
+
+def test_deferred_preparation_is_refused_to_a_delegated_credential(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
+    body = {"spec": _timeseries_spec(), "preparation": "async"}
+
+    delegated_answer = client.post(
+        "/api/artifacts",
+        headers={**_bearer(secret), "Idempotency-Key": str(uuid4())},
+        json=body,
+    )
+    human_answer = client.post(
+        "/api/artifacts", headers={**HUMAN, "Idempotency-Key": str(uuid4())}, json=body
+    )
+
+    assert delegated_answer.status_code == 403
+    assert delegated_answer.json()["detail"] == {
+        "code": "delegated_deferred_preparation_denied"
+    }
+    assert delegated_answer.headers["Cache-Control"] == "private, no-store"
+    assert human_answer.status_code == 404
+    assert human_answer.json()["detail"]["code"] == "capability_unavailable"
+
+
+def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):
+    """restore_initiating_authority cannot name the credential, so publication refuses."""
+    client, engine = delegated
+    secret, payload = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
+    assert client.get("/api/artifacts", headers=_bearer(secret)).status_code == 200
+    restored = restore_initiating_authority(
+        Session(engine),
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        fields={
+            "principal_id": DEVELOPER_USER_ID,
+            "principal_type": "user",
+            "actor_name": "Developer",
+            "credential_kind": "delegated",
+            "session_id": None,
+            "credential_expires_at": datetime.now(UTC) + timedelta(days=1),
+            "api_key_fingerprint": None,
+        },
+    )
+
+    assert restored.credential_type == "delegated"
+    assert restored.delegated is None
+    with Session(engine) as db, pytest.raises(HTTPException) as refused:
+        assert_live_workspace_authority(db, restored, "technician")
+    assert refused.value.detail == {"code": "credential_revoked"}
+    assert payload["credential"]["status"] == "active"
 
 
 def test_a_conditional_run_read_stays_no_store_on_its_304(delegated):
@@ -724,8 +925,8 @@ def test_a_bearer_deactivated_after_issue_loses_the_credential(delegated):
 @pytest.mark.parametrize("operation", sorted(ALLOWED_REQUESTS))
 def test_a_membership_revoked_after_issue_hides_every_allowed_operation(delegated, operation):
     client, engine = delegated
-    secret, _ = _mint(client, scopes=["data:read", "experiments:read"])
-    method, path, body = ALLOWED_REQUESTS[operation]
+    secret, _ = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
+    probe = ALLOWED_REQUESTS[operation]
     with Session(engine) as db:
         db.execute(
             text(
@@ -736,8 +937,10 @@ def test_a_membership_revoked_after_issue_hides_every_allowed_operation(delegate
         )
         db.commit()
 
-    after = getattr(client, method)(
-        path, headers=_bearer(secret), **({"json": body()} if body else {})
+    after = getattr(client, probe.method)(
+        probe.path,
+        headers={**_bearer(secret), "Idempotency-Key": str(uuid4())},
+        **({"json": probe.body()} if probe.body else {}),
     )
 
     assert after.status_code == 404, after.text
@@ -749,13 +952,16 @@ def test_a_foreign_workspace_selection_is_refused_on_every_allowed_operation(
     delegated, operation
 ):
     client, _ = delegated
-    secret, _ = _mint(client, scopes=["data:read", "experiments:read"])
-    method, path, body = ALLOWED_REQUESTS[operation]
+    secret, _ = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
+    probe = ALLOWED_REQUESTS[operation]
 
-    elsewhere = getattr(client, method)(
-        path,
-        headers=_bearer(secret, str(COMPANY_HISTORY_ID)),
-        **({"json": body()} if body else {}),
+    elsewhere = getattr(client, probe.method)(
+        probe.path,
+        headers={
+            **_bearer(secret, str(COMPANY_HISTORY_ID)),
+            "Idempotency-Key": str(uuid4()),
+        },
+        **({"json": probe.body()} if probe.body else {}),
     )
 
     assert elsewhere.status_code == 404, elsewhere.text

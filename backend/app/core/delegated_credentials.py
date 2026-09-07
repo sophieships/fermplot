@@ -40,6 +40,7 @@ NO_STORE = {"Cache-Control": "private, no-store"}
 DELEGATED_CHALLENGE = {"WWW-Authenticate": "Bearer", **NO_STORE}
 AUTHORITY_BUSY_HEADERS = {"Retry-After": "1", **NO_STORE}
 RESOURCE_DENIED_DETAIL = {"code": "delegated_resource_denied"}
+DEFERRED_DENIED_DETAIL = {"code": "delegated_deferred_preparation_denied"}
 
 
 class InvalidDelegatedCredential(Exception):
@@ -227,6 +228,27 @@ def restrict_delegated_resources(
     if run_column is None:
         raise resource_denied_error()
     return query.filter(run_column.in_(grant.run_ids))
+
+
+def assert_inline_preparation(principal: Principal, preparation: str) -> None:
+    """Refuse deferred preparation to a delegated credential.
+
+    ``initiating_authority_fields`` stores the credential kind and its expiry but no
+    credential identity, so ``restore_initiating_authority`` cannot hand the worker back
+    the grant that publication must still hold, and every deferred publication under a
+    delegation would report ``authorization_revoked`` however live the credential is.
+    Inline preparation authorizes, prepares and commits inside the request that presented
+    the secret.
+
+    Raises:
+        HTTPException: 403 ``delegated_deferred_preparation_denied``.
+    """
+    if preparation == "async" and principal.delegated is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=DEFERRED_DENIED_DETAIL,
+            headers=NO_STORE,
+        )
 
 
 def assert_workspace_resource_mode(principal: Principal) -> None:
