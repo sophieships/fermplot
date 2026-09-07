@@ -167,7 +167,8 @@ faster than beta) and the disk growth above.
 5. **EBS snapshot** of `vol-0160b910217317e1a`. It covers `pgdata`, `uploads`, the
    corpus and the deploy directory in one crash-consistent image and lives off the
    volume. Duration unmeasured; the volume stays usable while it runs.
-6. **Record the resident set** of the six-container prototype (see "Memory").
+6. **Resident set of the six-container prototype**: measured, see "Memory". Nothing to
+   do here unless the instance is resized.
 
 ### In the drained window
 
@@ -297,12 +298,31 @@ does not apply while the archive shares the volume.
 ### Before the window
 
 Items 3, 4 and 5 of strategy A apply unchanged (pinned images, rollback tags and deploy
-copy, EBS snapshot). The rehearsal is different and is already scheduled as the M1
-prototype deployment on the runner host: a fresh database migrated from empty by the
-entrypoint, then the corpus loaded through `app.db.load_demo_corpus`. Record the
-entrypoint's migration time from empty, the loader's per-run rate and total, `docker
-stats` for the six containers, and the database size after the load. Those four numbers
-are the ones this strategy is missing.
+copy, EBS snapshot). The rehearsal is different and was run as the M1 prototype
+deployment on the runner host: a fresh database migrated from empty by the entrypoint,
+then representative data loaded through the supported upload API and ingestion worker.
+Of the four numbers this strategy was missing, three are now measured and one is not.
+
+| Number | Value | Where it came from |
+| --- | --- | --- |
+| Entrypoint migration time from an empty database | **41 s** for all 28 revisions, then the application role repair, the catalogue seed (43 metrics) and the development personas | `docker compose ... up -d --wait` on the the runner host prototype, acceptance ledger entry of 2026-09-06 16:05 PT; 6 cores, 31 GiB, NVMe |
+| `docker stats` for the six containers | 662 MiB idle, 821 MiB peak | "Memory" below, measured at `e980546f` |
+| Database size after the load | **66 MB** (69,205,015 bytes) for 10 runs and 20,201 measurements | `pg_database_size` on the prototype, 2026-09-07 00:20 UTC |
+| Loader per-run rate and total for `company-full` | **not measured** | see below |
+
+Two cautions about those figures. The prototype's 41 s is a lower bound for beta: a
+t4g.medium has two slower cores and a network-attached volume, and this host has six
+cores and local NVMe. And the 66 MB database size is for the ten-run QA corpus, not the
+1,000-run company-history corpus this strategy reloads; it is not a substitute for the
+12-13 GB estimate in "Space" above, only evidence that the schema itself costs little.
+
+The loader rate is **not measured on this prototype**. The prototype loaded ten QA CSVs
+through `POST /api/upload` and the ingestion worker, because
+`seed_demo_corpus --profile qa` signs in over `/api/auth/login`, which does not exist
+while the prototype runs with authentication disabled. That path is not
+`seed_demo_corpus --profile company-full` and its ten-file timing says nothing useful
+about 1,000 runs. The 10.9 s per run measured on an M-series Mac and the 5-9 h budget
+for a t4g.medium in step 14 remain the only figures, and both are unmeasured on beta.
 
 Check one thing on the prototype that this plan could not: whether the corpus in
 `/srv/fermplot/corpus/company_history_1k/` (generated for `7b170d3`) still matches what
@@ -338,32 +358,63 @@ checksum and S3 copy, upload checksums and state record) apply unchanged. Then:
     `app.db.app_role` (the `fermplot_app` role does not exist yet, which is why
     `REPAIR_APP_DB_ROLE=1` is on in production), seeds the metric catalogue and runs the
     readiness probe. `make ci-integration` does this on every run in well under a
-    minute on a developer machine; unmeasured on a t4g.medium. Confirm
-    `alembic_version` = `job_failure_detail_20260906_01` and `docker logs fermplot-backend`
-    shows the catalogue row count.
-11. **First administrator.** `dcp exec backend python -m app.db.bootstrap_admin` over
+    minute on a developer machine, and took 41 s on the the runner host prototype;
+    unmeasured on a t4g.medium. Confirm `alembic_version` =
+    `job_failure_detail_20260906_01` and `docker logs fermplot-backend` shows the
+    catalogue row count.
+11. **Apply the canonical-unit plan. Mandatory, not optional.** The metric catalogue
+    the entrypoint seeds carries no canonical unit on any of its 43 metrics
+    (`MeasurementType.default_unit_id` is null). Pilot catalogue plan registration
+    compares each approval's `canonical_unit_id` against that column and refuses the
+    whole plan with `canonical_target_mismatch` when it is null, so on a fresh database
+    no pilot plan can be registered and no response can be computed until this runs.
+    Run all three parts, in this order, with the reviewed plan mounted read-only and the
+    one-off command shape of
+    [the canonical-unit procedure](scientific-data-rollout-20260905.md):
+
+    1. Preview: the `run --rm --no-deps` invocation of
+       `python -m app.db.adopt_canonical_units --plan /run/canonical-unit-plan.json
+       --actor <name>` with
+       `/srv/fermplot/deploy/canonical-unit-plan-20260905.json` bind-mounted read-only
+       at `/run/canonical-unit-plan.json`, and no `--apply`. Read what it proposes
+       before going on. The runner image carries no `docs/` tree, so the plan has to be
+       mounted; it is not inside the image.
+    2. Apply: the same command with `--apply`.
+    3. Replay: the same `--apply` command again. It must report zero catalogue changes
+       and zero changed runs; anything else means the apply did not settle and the
+       window stops here.
+
+    Measured on the the runner host prototype on 2026-09-06, on images from `d7894c77`,
+    against a database migrated from empty by this same entrypoint: 39 catalogue
+    changes, 0 changed runs, replay 0/0. Neither the plan file nor
+    `app.db.adopt_canonical_units` changed between `d7894c77` and the current candidate.
+    On an empty database the command touches the catalogue only — there are no assay
+    rows to convert — so it is fast and carries no data risk. The order matters: run it
+    before the corpus reload and before any pilot plan registration.
+12. **First administrator.** `dcp exec backend python -m app.db.bootstrap_admin` over
     `ssh -t`, run by Sophie, with the project address (`sophie@fermplot.com`); then
     `python -m app.db.ensure_demo_workspace` for `demo-lab`, per
     [deployment](deploy-production.md) (e) and (o). Interactive; a few minutes.
-12. **Start the rest.** `dcp up -d worker response-runtime frontend nginx`; health
+13. **Start the rest.** `dcp up -d worker response-runtime frontend nginx`; health
     checks; reopen traffic. The site is up with an empty Demo Lab.
 
 ### After the window
 
-13. **Reload the corpus** from the Mac: `uv run python -m app.db.seed_demo_corpus --profile company-full`
+14. **Reload the corpus** from the Mac: `uv run python -m app.db.seed_demo_corpus --profile company-full`
     (or the in-container `load_demo_corpus --manifest /corpus/company_history_1k/manifest.jsonl --workspace demo-lab --actor <name>`
     when the staging copy is confirmed current). It runs detached on the box, writes
     `/srv/fermplot/corpus/load-company_history_1k.log`, and resumes from its ledger if
     interrupted. Measured 10.9 s per run on an M-series Mac, about 3 h for 1,000 runs;
     the deployment doc budgets 5–9 h on a t4g.medium; unmeasured there. The load runs
     while the site is open; it is ordinary ingestion.
-14. **Canonical units.** The reviewed plan of 2026-09-05 was written against the old
-    database, whose corpus was loaded before unit resolution existed. Reloaded assays
-    carry reported units from the current ingestion path, so the plan's counts will not
-    match. Run the preview (`adopt_canonical_units --plan ... ` without `--apply`) and
-    review what it proposes before applying anything; whether any adoption is needed on
-    a reloaded database was not verified here.
-15. **Recreate the accounts.** Invite the two remaining users and recreate the four
+15. **Re-run the canonical-unit replay after the reload.** The catalogue was already
+    adopted in step 11; this is a check, not a second adoption. The reviewed plan of
+    2026-09-05 was written against the old database, whose corpus was loaded before unit
+    resolution existed, so the assay counts it quotes will not match a reloaded
+    database. Run `adopt_canonical_units --plan ... --apply` once more and confirm zero
+    catalogue changes and zero changed runs. A non-zero count means the reload wrote
+    assays whose units the plan still converts; read the report before accepting it.
+16. **Recreate the accounts.** Invite the two remaining users and recreate the four
     workspaces other than Demo Lab through the normal access-request and invite flow.
     Their identifiers change; nothing links them to the archive.
 
@@ -490,14 +541,64 @@ counted. Address space is not resident memory, and the caps are ceilings, not us
 this arithmetic says only that the host cannot be assumed to fit. The current
 four-container stack uses 928 MiB with 2,555 MiB available.
 
-The resident-set figure comes from the the runner host prototype: run the six containers
-from the exact candidate, drive one recompute with two concurrent attempts and one
-preview, and record `docker stats --no-stream` at the peak for every container. Write
-the numbers into this section before the window. With no swap, a host that runs short
-of memory has the kernel kill a container rather than slow down; if the prototype's sum
-does not fit 3.7 GiB with margin, lower `ACTIVE_LIMIT_PER_WORKSPACE` or the caps and
-record why, or size the instance up before the window (a stop and start, which the
+### Measured resident set
+
+Measured 2026-09-07 00:12-00:18 UTC on the the runner host prototype (6 cores, 31.27 GiB,
+NVMe) running the six containers from `fermplot-backend:m1-e980546f` and
+`fermplot-frontend:m1-e980546f`, both labelled
+`org.opencontainers.image.revision=e980546ffaa1ac99b9cfe6840d5f105c70ba9111`. The
+sampler ran `docker stats --no-stream --format "{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}"`
+over the six container names every two seconds; the load was two
+`POST /api/experiments/{id}/responses/recompute` batches (3 runs x 2 spec versions and
+2 runs x 2 spec versions, both accepted 202) issued back to back while a thread posted
+`POST /api/experiments/{id}/responses/preview` one at a time, paced one second apart.
+All 26 response jobs finished `succeeded` in 31 seconds. Full method, per-sample files
+and the command text: state directory
+`evidence/m1/prototype-e980546f/memory-peak.md`.
+
+`MemUsage` is the container's resident set as the kernel accounts it, not address space.
+
+| Container | Idle (36 samples, 21 s) | Peak under load (114 samples, 37 s) |
+| --- | ---: | ---: |
+| `db` | 85.6 MiB | 93.8 MiB |
+| `backend` | 199.7 MiB | 201.7 MiB |
+| `worker` | 98.4 MiB | 98.6 MiB |
+| `response-runtime` | 213.0 MiB | 358.1 MiB |
+| `frontend` | 62.7 MiB | 62.7 MiB |
+| `nginx` | 2.5 MiB | 3.2 MiB |
+| **Total** | **662 MiB** | **818 MiB** |
+
+The rise under load is 156 MiB, almost all of it in `response-runtime`. A second sampler
+that ran continuously across a longer window, including a first attempt whose previews
+were rejected by the rate limiter, saw 821 MiB; take **821 MiB as the measured peak**.
+Idle after the burst was 666 MiB: the compute children are separate processes that exit,
+so nothing is retained. Against beta's 2,555 MiB available, the 821 MiB peak is 32 % of
+what is free and leaves 1,734 MiB of headroom. The six-container stack fits the
+t4g.medium on this workload.
+
+Two things the figures do not cover. The prototype holds 10 runs and 20,201
+measurements, so PostgreSQL's working set is small and each response child reads little;
+a study over a corpus-sized run set has not been measured. And beta has no swap, so an
+overshoot is an OOM kill, not a slowdown — if a later measurement on production-sized
+data lands near the limit, lower `ACTIVE_LIMIT_PER_WORKSPACE` or the address-space caps
+and record why, or size the instance up before the window (a stop and start, which the
 Elastic IP survives only if it is attached first).
+
+### What the caps mean on one runtime container
+
+The 2 GiB arithmetic above is a ceiling on address space, and on a deployment with one
+`response-runtime` container it is not reachable. `docker top` during the burst showed at
+most five processes in that container — the runtime parent, the response supervisor, the
+preview supervisor, **one** `response_child` and **one** `preview_child` — never two
+response children. `ResponseSupervisor.run_until_stopped` calls `run_once`, which claims
+and runs exactly one attempt before looping
+(`backend/app/workers/response_supervisor.py`), and the compose files define a single
+`response-runtime` service with no replicas.
+`ACTIVE_LIMIT_PER_WORKSPACE = 2` is an admission ceiling on active attempts per
+workspace, not a runtime concurrency setting: the second attempt it admits waits in the
+queue. The resident cost of compute on this topology is therefore one response child
+plus one preview child — the 156 MiB rise measured above — not two response children
+plus a preview.
 
 ## Readiness checklist
 
@@ -515,13 +616,16 @@ Technical, done by the operator or the verification lanes:
 - [ ] Prototype on the runner host deployed from the exact commit: fresh database
       migrated from empty by the entrypoint, representative data through the supported
       upload API and worker, checkpoints named.
-- [ ] Resident-set measurement of the six containers recorded in "Memory".
+- [x] Resident-set measurement of the six containers recorded in "Memory":
+      662 MiB idle, 821 MiB peak, measured at `e980546f` on the runner host
+      2026-09-07 00:12-00:18 UTC.
 - [ ] Strategy A only: timed rehearsal of all five migration stages against the
       restored beta dump on the runner host, with per-stage wall time, peak database size,
       peak WAL and minimum free space recorded.
-- [ ] Strategy B only: entrypoint migration time from empty and corpus load rate and
-      total recorded from the prototype; corpus staging copy confirmed current for
-      `d7894c77`.
+- [ ] Strategy B only: entrypoint migration time from empty recorded (41 s, done);
+      corpus load rate and total for `company-full` recorded (NOT measured on the
+      prototype); corpus staging copy confirmed current for the candidate commit
+      (not checked).
 - [ ] Pinned `sha-d7894c77` backend and frontend images exist in GHCR.
 - [ ] Rollback images tagged locally on the box and the `7b170d3` deploy directory
       copied to `/srv/fermplot/archive/`.
