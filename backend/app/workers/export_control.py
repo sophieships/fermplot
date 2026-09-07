@@ -390,7 +390,7 @@ def attach_output(
                 select(ReportExportAttempt)
                 .where(
                     ReportExportAttempt.id == claim.attempt_id,
-            ReportExportAttempt.request_id == claim.request_id,
+                    ReportExportAttempt.request_id == claim.request_id,
                     ReportExportAttempt.token == claim.token,
                     ReportExportAttempt.finished_at.is_(None),
                     ReportExportAttempt.lease_expires_at > func.clock_timestamp(),

@@ -20,6 +20,7 @@ from app.models.domain import (
     ReportExportRequest,
     ReportExportWorker,
     Role,
+    ServicePrincipal,
     User,
     WorkspaceMembership,
 )
@@ -354,7 +355,20 @@ def test_stored_files_refuse_every_change(exports):
 
 
 def test_export_enqueue_refuses_service_identity(exports):
-    exports.act_as(exports.technician.model_copy(update={"principal_type": "service"}))
+    service_id = uuid4()
+    with Session(exports.engine) as db:
+        db.add(ServicePrincipal(id=service_id, name="Export service", api_key_hash="c" * 64))
+        db.flush()
+        db.add(WorkspaceMembership(
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            service_principal_id=service_id,
+            role_id=db.scalar(select(Role.id).where(Role.name == "technician")),
+        ))
+        db.commit()
+    exports.act_as(Principal(
+        id=service_id, display_name="Export service", principal_type="service",
+        credential_type="api_key", api_key_hash="c" * 64, roles=["technician"],
+    ))
     response = exports.request()
     assert response.status_code == 403
     assert response.json()["detail"] == {"code": "export_human_session_required"}

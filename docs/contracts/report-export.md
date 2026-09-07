@@ -85,3 +85,13 @@ target host before deployment; this change activates no capability or service.
 `make ci-export-containment` builds a UUID-tagged image, runs one Linux pytest worker
 against the explicit disposable test database and removes its own container/image and
 that target's test siblings. It never manages the compose database container.
+
+
+## Unresolved publication precondition — 2026-09-07
+
+Packet 04 section 3 requires `If-Match` for export enqueue. The current endpoint has
+idempotency receipts but does not yet implement that precondition. P18 has not defined a
+publication row or publication ETag here. This is an unresolved API-contract item, not an
+exception to the packet: P18 must define the immutable publication's ETag and the export
+route must enforce missing/stale preconditions (428/412) and include it in receipt identity.
+No ETag shape is invented by this worker lane.
