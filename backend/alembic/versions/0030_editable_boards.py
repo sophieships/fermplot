@@ -133,6 +133,23 @@ CREATE TRIGGER trg_board_items_guard BEFORE UPDATE
 ON board_items FOR EACH ROW EXECUTE FUNCTION fermplot_guard_board_item();
 """
 
+_CITATION_PIN_GUARD = """
+CREATE FUNCTION public.fermplot_guard_board_citation_pin() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE frozen character varying(64);
+BEGIN
+    SELECT payload_hash INTO STRICT frozen FROM public.artifact_materializations
+        WHERE id = NEW.cited_materialization_id;
+    IF frozen <> NEW.cited_payload_hash THEN
+        RAISE EXCEPTION 'board citation % does not carry the digest of the evidence it pins',
+            NEW.id USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_board_citations_pin BEFORE INSERT
+ON board_citations FOR EACH ROW EXECUTE FUNCTION fermplot_guard_board_citation_pin();
+"""
+
 _CITATION_GUARD = """
 CREATE FUNCTION public.fermplot_guard_board_citation() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -377,6 +394,7 @@ def _create_citations() -> None:
         ),
     )
     op.execute(_CITATION_GUARD)
+    op.execute(_CITATION_PIN_GUARD)
 
 
 def upgrade() -> None:
@@ -390,6 +408,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Drop the board graph; no artifact row references a board."""
     for trigger, table, function in (
+        ("trg_board_citations_pin", "board_citations", "fermplot_guard_board_citation_pin"),
         ("trg_board_citations_guard", "board_citations", "fermplot_guard_board_citation"),
         ("trg_board_items_guard", "board_items", "fermplot_guard_board_item"),
         ("trg_boards_guard", "boards", "fermplot_guard_board"),

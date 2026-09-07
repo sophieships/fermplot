@@ -36,7 +36,9 @@ identity, creator attribution and template provenance are frozen; every update m
 advance `record_revision`, which is the `If-Match` ETag; and an archived board refuses
 every further edit. A board item's identity, artifact, kind and template provenance are
 frozen once placed, and its `origin` may only ever move from `template` to `detached`. A
-citation row is inserted or removed, never edited: a rebind is a new pin.
+citation row is inserted or removed, never edited: a rebind is a new pin, and the digest
+it records is checked against the materialization it pins, so a citation cannot claim a
+digest the frozen evidence does not have.
 
 Every reference into the artifact graph is `ON DELETE RESTRICT`, and a board item is an
 ordinary deletable row. Removing an item therefore deletes one row on the board and

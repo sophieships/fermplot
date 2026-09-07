@@ -306,6 +306,27 @@ def test_direct_sql_refuses_citations_that_do_not_name_same_board_evidence(popul
     ) == ("23503", "board_citations_evidence_pin_fkey")
 
 
+def test_direct_sql_refuses_a_citation_whose_digest_is_not_its_evidence(populated):
+    """A citation's frozen digest is the pinned materialization's, not a claim about it."""
+    engine, placement = populated
+    assert _refused(
+        engine,
+        str(_INSERT_CITATION),
+        {
+            "id": uuid4(),
+            "board_id": placement.board_id,
+            "workspace_id": placement.workspace_id,
+            "item_id": placement.narrative_item_id,
+            "ordinal": 1,
+            "evidence_item_key": "chart",
+            "cited_artifact_id": placement.chart.artifact_id,
+            "cited_version_id": placement.chart.version_id,
+            "cited_materialization_id": placement.chart.materialization_id,
+            "cited_payload_hash": OTHER_DIGEST,
+        },
+    ) == ("23514", None)
+
+
 def test_direct_sql_refuses_editing_a_board_outside_its_revision_rules(populated):
     engine, placement = populated
 
