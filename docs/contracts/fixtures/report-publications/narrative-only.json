@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "manifest_kind": "publication:v1",
+  "publication_id": "a3936ea5-a4b5-584d-9e5c-d41825dcab76",
+  "workspace_id": "00000000-0000-0000-0000-000000000100",
+  "board_id": "6b9aefc1-3e31-5888-b0a2-d19f572165ca",
+  "board_revision": 3,
+  "edition": 1,
+  "title": "Titer study, edition 1",
+  "items": [
+    {
+      "position": 0,
+      "item_key": "narrative",
+      "artifact_id": "ca51ad19-efb1-572e-a793-392b723b7140",
+      "version_id": "143cabf5-47b8-52a4-bec3-f2aa1e39a70e",
+      "materialization_id": "0aaa92f5-78be-5084-ba30-e376a8bd98a0",
+      "kind": "markdown:v1",
+      "title": "Narrative",
+      "caption": null,
+      "layout": {
+        "width": "full",
+        "page_break_before": false
+      },
+      "definition_hash": "8da4e03e227a3008239d83764ccb3779b802fe31cca83d16b681f05e02b581fe",
+      "payload_hash": "aa998f91bccd710dea155ac37dc984a62479f3136cbd4b79f6a92d9068c6269c",
+      "presentation_hash": "9a47c62b8ab55ef93a85104c466ceb784095fb18b01c9f8bf3d48a1098f696af",
+      "input_vector_hash": "a1b461eae7c0e52c5b8dc1e425385283786eef1444b8b05db1757840fdc900cf",
+      "payload": {
+        "blocks": [
+          {
+            "content": [
+              {
+                "type": "text",
+                "value": "Findings"
+              }
+            ],
+            "level": 2,
+            "type": "heading"
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "value": "The treatment block ran higher."
+              },
+              {
+                "label": "Fig 1",
+                "materialization_id": "65233dd0-dc78-4c75-80c9-ea700a55d59c",
+                "type": "citation"
+              }
+            ],
+            "type": "paragraph"
+          }
+        ],
+        "citations": [],
+        "kind": "markdown:v1",
+        "narrative_bytes": 264,
+        "schema_version": 1
+      },
+      "warnings": [],
+      "captured_renderer_profile": "interactive-v1",
+      "captured_renderer_build": "artifact-payload-1",
+      "captured_at": "2026-09-06T11:00:00Z"
+    }
+  ],
+  "evidence": {
+    "runs": [],
+    "catalogue_epoch": "45",
+    "catalog_fingerprint": "f66fed0f9a8383835d02c1e6baa8ba21c660fb28c3f2f839daeb377fe87a285c",
+    "experiments": [],
+    "conditions": [],
+    "specs": [],
+    "sources": []
+  },
+  "counts": {
+    "items": 1,
+    "chart_panels": 0,
+    "retained_points": 0,
+    "payload_bytes": 352,
+    "warnings": 0
+  },
+  "warnings": [],
+  "acknowledgements": [
+    {
+      "subject": "narrative",
+      "acknowledged_by": {
+        "principal_id": "00000000-0000-0000-0000-000000000200",
+        "principal_type": "user",
+        "actor_name": "Developer",
+        "credential_kind": "development"
+      },
+      "acknowledged_at": "2026-09-06T11:30:00Z"
+    },
+    {
+      "subject": "sources_and_quality",
+      "acknowledged_by": {
+        "principal_id": "00000000-0000-0000-0000-000000000200",
+        "principal_type": "user",
+        "actor_name": "Developer",
+        "credential_kind": "development"
+      },
+      "acknowledged_at": "2026-09-06T11:30:00Z"
+    },
+    {
+      "subject": "warnings",
+      "acknowledged_by": {
+        "principal_id": "00000000-0000-0000-0000-000000000200",
+        "principal_type": "user",
+        "actor_name": "Developer",
+        "credential_kind": "development"
+      },
+      "acknowledged_at": "2026-09-06T11:30:00Z"
+    },
+    {
+      "subject": "pins",
+      "acknowledged_by": {
+        "principal_id": "00000000-0000-0000-0000-000000000200",
+        "principal_type": "user",
+        "actor_name": "Developer",
+        "credential_kind": "development"
+      },
+      "acknowledged_at": "2026-09-06T11:30:00Z"
+    }
+  ],
+  "authors": [
+    {
+      "principal_id": "00000000-0000-0000-0000-000000000200",
+      "principal_type": "user",
+      "actor_name": "Developer",
+      "credential_kind": "development"
+    }
+  ],
+  "publisher": {
+    "principal_id": "00000000-0000-0000-0000-000000000200",
+    "principal_type": "user",
+    "actor_name": "Developer",
+    "credential_kind": "development"
+  },
+  "published_at": "2026-09-06T12:00:00+00:00",
+  "renderer_profile": "publication-v1"
+}

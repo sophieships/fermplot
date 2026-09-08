@@ -137,9 +137,6 @@ def test_item_order_and_identity_are_enforced():
     items = four_kind_items()
     items[1]["item_key"] = items[0]["item_key"]
     _refused(manifest_document(items), "Item keys must be unique")
-    items = four_kind_items()
-    items[1]["materialization_id"] = items[0]["materialization_id"]
-    _refused(manifest_document(items), "pinned at most once")
 
 
 def test_a_document_warning_may_only_name_an_item_of_the_document():
@@ -228,3 +225,14 @@ def test_publication_service_rejects_an_inconsistent_series_total(declared):
     with pytest.raises(PublicationRefused) as failure:
         _assert_conspicuous_outcomes(pin)
     assert failure.value.detail["code"] == "publication_item_unsupported"
+
+
+@pytest.mark.parametrize("name", ["narrative-only", "repeated-materialization"])
+def test_shared_valid_board_shape_fixtures(name):
+    manifest = parse_manifest(json.loads((FIXTURES / f"{name}.json").read_text()))
+    if name == "narrative-only":
+        assert manifest.evidence.runs == []
+        assert manifest.items[0].kind == "markdown:v1"
+    else:
+        assert manifest.items[0].materialization_id == manifest.items[1].materialization_id
+        assert manifest.items[0].item_key != manifest.items[1].item_key

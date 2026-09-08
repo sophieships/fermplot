@@ -726,3 +726,18 @@ def test_publication_requires_a_visible_active_document_board(study, state):
     assert refused.status_code == status, refused.text
     assert refused.json()["detail"] == {"code": code}
     assert _counts(study.engine) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("shape", ["repeated", "narrative"])
+def test_valid_document_shapes_publish(study, shape):
+    spec = _timeseries_spec(study) if shape == "repeated" else _markdown_spec()
+    artifact, head = _artifact(study, spec)
+    items = [_pin("first", artifact, head)]
+    if shape == "repeated":
+        items.append(_pin("second", artifact, head))
+    _place(study, items)
+    result = _published(study, items)
+    manifest = _detail(study, result.json()["result"]["id"])["manifest"]
+    assert len(manifest["items"]) == len(items)
+    if shape == "narrative":
+        assert manifest["evidence"]["runs"] == []

@@ -160,7 +160,7 @@ class SourcePin(_Closed):
 class PublicationEvidence(_Closed):
     """The resolved cohort, context, conditions, methods and sources shared by every item."""
 
-    runs: list[QueryRevision] = Field(min_length=1, max_length=512)
+    runs: list[QueryRevision] = Field(max_length=512)
     catalogue_epoch: Revision
     catalog_fingerprint: Digest
     experiments: list[ContextPin] = Field(max_length=12)
@@ -237,15 +237,12 @@ class PublicationManifest(_Closed):
 
     @model_validator(mode="after")
     def _items_are_ordered_and_distinct(self) -> "PublicationManifest":
-        """Positions run 0..n-1 in order; keys and materializations appear once."""
+        """Positions run 0..n-1 in order and item keys appear once."""
         if [item.position for item in self.items] != list(range(len(self.items))):
             raise ValueError("Items must be ordered by position from zero without gaps")
         keys = [item.item_key for item in self.items]
         if len(set(keys)) != len(keys):
             raise ValueError("Item keys must be unique")
-        pins = [item.materialization_id for item in self.items]
-        if len(set(pins)) != len(pins):
-            raise ValueError("A materialization is pinned at most once")
         item_keys = set(keys)
         for warning in self.warnings:
             if warning.item_key is not None and warning.item_key not in item_keys:
