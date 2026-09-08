@@ -14,8 +14,8 @@ Rendering never fetches current artifact heads or recomputes scientific values.
 
 Publication storage is a separate delivery. `report_publications.load_publication_manifest`
 currently returns no publication through its `manifest_source` boundary. P18 must supply
-the immutable row lookup with complete same-workspace dependency authorization and add
-the publication foreign key in a new migration. Until then every production enqueue
+the immutable row lookup with complete same-workspace dependency authorization.
+The publication migration enforces the same-workspace publication foreign key on export requests. Until then every production enqueue
 returns generic 404. Tests supply closed fixture manifests at this boundary, while
 commands, database claims, attachment and rendering use the real implementation.
 

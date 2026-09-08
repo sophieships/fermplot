@@ -324,7 +324,7 @@ def test_direct_sql_cannot_alter_remove_or_truncate_an_edition(upgraded):
         "DELETE FROM report_publications WHERE id = :id",
         "UPDATE report_publication_items SET payload_hash = :other WHERE publication_id = :id",
         "DELETE FROM report_publication_items WHERE publication_id = :id",
-        "TRUNCATE report_publications, report_publication_items, report_publication_citations",
+        "TRUNCATE report_publications, report_publication_items, report_publication_citations CASCADE",
         "TRUNCATE report_publication_items CASCADE",
         "TRUNCATE report_publications CASCADE",
     ):
@@ -388,3 +388,37 @@ def test_publication_downgrade_preserves_retained_history(upgraded, retained):
         assert "Cannot downgrade retained report publication history" in result.stderr
         with engine.connect() as connection:
             assert connection.execute(text("SELECT to_regclass('public.report_publications')")).scalar()
+
+
+
+def test_export_requests_require_a_same_workspace_publication(upgraded):
+    target, engine = upgraded
+    assert _alembic(target, "upgrade", "head").returncode == 0
+    with engine.begin() as connection:
+        graph = _write_graph(connection, _seed_domain(connection))
+        published = _write_edition(connection, graph)
+        foreign = connection.execute(text(
+            "INSERT INTO workspaces (slug, name) VALUES ('export-foreign', 'Foreign') RETURNING id"
+        )).scalar_one()
+
+    def request(connection, publication_id, workspace_id):
+        receipt_id = uuid4()
+        connection.execute(_INSERT_RECEIPT, {
+            "id": receipt_id, "workspace_id": workspace_id, "principal_id": graph.principal_id,
+            "key": uuid4().hex, "request_hash": DIGEST, "publication_id": publication_id,
+        })
+        connection.execute(text(
+            "INSERT INTO report_export_requests (workspace_id, publication_id, manifest_hash, "
+            "format, renderer_profile, receipt_id, principal_id, principal_type, actor_name, "
+            "credential_kind) VALUES (:workspace, :publication, :digest, 'html', 'publication-v1', "
+            ":receipt, :principal, 'user', 'Synthetic publisher', 'development')"
+        ), {"workspace": workspace_id, "publication": publication_id, "digest": DIGEST,
+            "receipt": receipt_id, "principal": graph.principal_id})
+
+    for publication_id, workspace_id in ((uuid4(), graph.workspace_id), (published.id, foreign)):
+        state, constraint = _refused_write(
+            engine, lambda connection: request(connection, publication_id, workspace_id)
+        )
+        assert (state, constraint) == ("23503", "report_export_requests_publication_fkey")
+    with engine.begin() as connection:
+        request(connection, published.id, graph.workspace_id)

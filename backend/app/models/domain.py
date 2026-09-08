@@ -7366,8 +7366,8 @@ class ReportExportRequest(Base):
     renderer profile, plus the initiating credential identity without any secret. A
     database trigger freezes that identity, requires ``control_revision`` to advance and
     refuses any change once terminal. Success can only name a file of this request,
-    which the composite foreign key enforces. ``publication_id`` carries no foreign key
-    until the publication rows exist.
+    which the composite foreign key enforces. The publication foreign key requires
+    an immutable edition in the same workspace.
 
     Attributes:
         id: Request identity.
@@ -7418,6 +7418,12 @@ class ReportExportRequest(Base):
             name="chk_report_export_requests_principal",
         ),
         CheckConstraint(_REPORT_EXPORT_AUTHORITY, name="chk_report_export_requests_authority"),
+        ForeignKeyConstraint(
+            ["publication_id", "workspace_id"],
+            ["report_publications.id", "report_publications.workspace_id"],
+            name="report_export_requests_publication_fkey",
+            ondelete="RESTRICT",
+        ),
         ForeignKeyConstraint(
             ["receipt_id", "workspace_id"],
             ["command_receipts.id", "command_receipts.workspace_id"],

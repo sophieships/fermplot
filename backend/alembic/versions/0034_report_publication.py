@@ -380,6 +380,10 @@ def upgrade() -> None:
     _create_publications()
     _create_items()
     _create_citations()
+    op.create_foreign_key(
+        "report_export_requests_publication_fkey", "report_export_requests", "report_publications",
+        ["publication_id", "workspace_id"], ["id", "workspace_id"], ondelete="RESTRICT",
+    )
     op.execute(_INSERT_GUARDS)
     for table in ("report_publication_items", "report_publication_citations"):
         op.execute(
@@ -396,6 +400,9 @@ def downgrade() -> None:
     )).scalar_one()
     if retained:
         raise RuntimeError("Cannot downgrade retained report publication history")
+    op.drop_constraint(
+        "report_export_requests_publication_fkey", "report_export_requests", type_="foreignkey",
+    )
     for table in (
         "report_publication_citations",
         "report_publication_items",
