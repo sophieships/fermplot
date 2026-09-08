@@ -16,6 +16,7 @@ from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
     AuditLog,
+    CommandReceipt,
     ReportExportFile,
     ReportExportRequest,
     ReportExportWorker,
@@ -52,12 +53,19 @@ class Exports:
     def act_as(self, principal: Principal) -> None:
         self.actor = principal
 
-    def request(self, publication_id=None, *, key=None, body=None):
+    def request(self, publication_id=None, *, key=None, body=None, headers=None):
         publication_id = publication_id or self.manifest.publication_id
         return self.client.post(
             f"/api/report-publications/{publication_id}/exports",
             json=body or {"format": "pdf"},
-            headers={"Idempotency-Key": key or f"export-{uuid4()}"},
+            headers={
+                "Idempotency-Key": key or f"export-{uuid4()}",
+                **(
+                    {"If-Match": f'"report_publication:{publication_id}:1"'}
+                    if headers is None
+                    else headers
+                ),
+            },
         )
 
 
@@ -260,6 +268,58 @@ def test_a_fresh_compatible_worker_accepts_the_command_and_pins_the_manifest(exp
     assert mismatch.json()["detail"] == {"code": "idempotency_key_mismatch"}
     with Session(exports.engine) as db:
         assert db.query(ReportExportRequest).count() == 1
+
+
+@pytest.mark.parametrize(
+    "precondition",
+    [None, "malformed", "*", 'W/"weak"', '"report_publication:wrong:1"', "stale"],
+)
+def test_enqueue_requires_the_exact_publication_precondition(exports, precondition):
+    etag = f'"report_publication:{exports.manifest.publication_id}:1"'
+    if precondition == "stale":
+        precondition = f'"report_publication:{exports.manifest.publication_id}:2"'
+    headers = {} if precondition is None else {"If-Match": precondition}
+    response = exports.request(headers=headers)
+    assert response.status_code == (428 if precondition is None else 412)
+    assert response.json()["detail"] == (
+        {"code": "precondition_required"}
+        if precondition is None
+        else {
+            "code": "precondition_failed",
+            "current_record_revision": "1",
+            "etag": etag,
+        }
+    )
+    assert response.headers["Cache-Control"] == "private, no-store"
+    with Session(exports.engine) as db:
+        assert db.query(ReportExportRequest).count() == 0
+        assert db.query(CommandReceipt).count() == 0
+        assert db.query(AuditLog).filter(AuditLog.target_type == "report_export").count() == 0
+
+
+@pytest.mark.parametrize("headers", [{}, {"If-Match": "changed"}])
+def test_receipt_identity_includes_the_publication_precondition(exports, headers):
+    register_worker(exports.engine)
+    accepted = exports.request(key="export-precondition")
+    assert accepted.status_code == 202
+    changed = exports.request(key="export-precondition", headers=headers)
+    assert changed.status_code == 409
+    assert changed.json()["detail"] == {"code": "idempotency_key_mismatch"}
+    with Session(exports.engine) as db:
+        assert db.query(ReportExportRequest).count() == 1
+        assert db.query(CommandReceipt).count() == 1
+
+
+@pytest.mark.parametrize("headers", [{}, {"If-Match": "malformed"}])
+def test_authorization_precedes_export_precondition(exports, headers):
+    hidden = exports.request(uuid4(), headers=headers)
+    assert hidden.status_code == 404
+    assert hidden.json()["detail"]["code"] == "not_found"
+    assert "etag" not in hidden.json()["detail"]
+    exports.act_as(exports.viewer)
+    denied = exports.request(headers=headers)
+    assert denied.status_code == 403
+    assert denied.json()["detail"]["code"] == "workspace_permission_denied"
 
 
 def test_an_unknown_publication_is_a_generic_not_found(exports):

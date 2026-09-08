@@ -87,14 +87,16 @@ against the explicit disposable test database and removes its own container/imag
 that target's test siblings. It never manages the compose database container.
 
 
-## Unresolved publication precondition — 2026-09-07
+## Publication precondition — 2026-09-08
 
-Packet 04 section 3 requires `If-Match` for export enqueue. The current endpoint has
-idempotency receipts but does not yet implement that precondition. P18 has not defined a
-publication row or publication ETag here. This is an unresolved API-contract item, not an
-exception to the packet: P18 must define the immutable publication's ETag and the export
-route must enforce missing/stale preconditions (428/412) and include it in receipt identity.
-No ETag shape is invented by this worker lane.
+Packet 04 section 3's enqueue precondition is enforced against the immutable publication
+ETag `"report_publication:<publication_id>:1"`, as exposed by P18's publication detail
+read. Missing `If-Match` returns 428 `precondition_required`; malformed, weak, wildcard,
+foreign or stale values return 412 `precondition_failed` with current revision `"1"`
+and the exact ETag. Live authority, visibility and capability checks precede the
+precondition check. Receipt identity includes the precondition: an exact replay returns
+the same request; changing the header under a committed key returns 409
+`idempotency_key_mismatch`. Refusals create no request, receipt or export audit.
 
 
 ## Coordinator-loss cleanup — 2026-09-07

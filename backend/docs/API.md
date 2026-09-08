@@ -679,10 +679,14 @@ available. These reads do not evaluate observations or create scientific jobs.
 ## Report exports
 
 `POST /api/report-publications/{publication_id}/exports` accepts a human technician's
-`Idempotency-Key` command with `{"format":"html","renderer_profile":"publication-v1"}`
+`Idempotency-Key` command with `If-Match: "report_publication:<publication_id>:1"`
+and `{"format":"html","renderer_profile":"publication-v1"}`
 (or `pdf`) and returns a reference-only 202 receipt. A fresh compatible export worker
 heartbeat is required; otherwise it returns 503 `export_unavailable` with
-`Retry-After: 30`. Service and delegated identities cannot enqueue.
+`Retry-After: 30`. Missing `If-Match` returns 428 `precondition_required`; any other
+ETag returns 412 `precondition_failed`. The precondition participates in receipt identity,
+so a changed precondition under a committed key returns 409 `idempotency_key_mismatch`.
+Authorization precedes precondition checks. Service and delegated identities cannot enqueue.
 
 `GET /api/report-exports/{export_id}` returns viewer-authorized durable status and output
 metadata. `GET /api/report-exports/{export_id}/content` separately authorizes the viewer

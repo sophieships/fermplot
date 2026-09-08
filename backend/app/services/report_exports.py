@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer
 
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.commands import assert_record_revision
 from app.models.domain import (
     AuditAction,
     ReportExportFile,
@@ -88,8 +89,13 @@ def enqueue_export(
     """Record the export request and queue it for a compatible worker.
 
     Raises:
+        PreconditionRequiredError: The publication precondition is absent.
+        PreconditionFailedError: The publication precondition does not match.
         HTTPException: No worker serving the profile has a fresh heartbeat (503).
     """
+    assert_record_revision(
+        "report_publication", manifest.publication_id, 1, context.request.precondition
+    )
     if not compatible_worker_present(db, body.renderer_profile):
         raise HTTPException(
             503,

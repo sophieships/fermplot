@@ -3,10 +3,11 @@
 import base64
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
+from app.api.command_routes import command_errors
 from app.core.authorization import (
     active_workspace,
     require_workspace_technician,
@@ -25,9 +26,7 @@ from app.schemas.report_exports import (
 from app.services import report_exports as service
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
-    CommandBusyError,
     CommandRequest,
-    IdempotencyKeyMismatchError,
     execute_command,
 )
 
@@ -71,6 +70,7 @@ def post_report_export(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
+    if_match: str | None = Header(None, alias="If-Match"),
 ):
     """Queue one HTML or PDF rendering of a frozen publication, or refuse the whole command."""
     if actor.principal_type != "user" or actor.credential_type in {"api_key", "delegated"}:
@@ -82,8 +82,9 @@ def post_report_export(
         idempotency_key=idempotency_key,
         path={"publication_id": str(publication_id)},
         body=body.model_dump(mode="json"),
+        precondition=if_match,
     )
-    try:
+    with command_errors():
         outcome = execute_command(
             db,
             capability="reports",
@@ -96,12 +97,6 @@ def post_report_export(
                 db, context, manifest=manifest, body=body
             ),
         )
-    except CommandBusyError as exc:
-        raise HTTPException(
-            409, detail={"code": "command_busy"}, headers={"Retry-After": "1"}
-        ) from exc
-    except IdempotencyKeyMismatchError as exc:
-        raise HTTPException(409, detail={"code": "idempotency_key_mismatch"}) from exc
     receipt = outcome.receipt
     response.status_code = receipt.status_code
     response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
