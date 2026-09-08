@@ -87,6 +87,32 @@ END $$;
 """
 
 
+_INSERT_GUARDS = """
+CREATE FUNCTION public.fermplot_record_report_publication_transaction() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.publishing_transaction_id := txid_current();
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_report_publications_transaction BEFORE INSERT ON public.report_publications
+FOR EACH ROW EXECUTE FUNCTION public.fermplot_record_report_publication_transaction();
+
+CREATE FUNCTION public.fermplot_guard_report_publication_insert() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM public.report_publications
+        WHERE id = NEW.publication_id AND workspace_id = NEW.workspace_id
+          AND publishing_transaction_id = txid_current()
+    ) THEN
+        RAISE EXCEPTION 'report publication pins are closed after publishing'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+"""
+
+
 def _replace_audit_target_types(values: tuple[str, ...]) -> None:
     members = ", ".join(f"('{value}'::character varying)::text" for value in values)
     op.execute("ALTER TABLE audit_logs DROP CONSTRAINT audit_logs_target_type_check")
@@ -354,6 +380,12 @@ def upgrade() -> None:
     _create_publications()
     _create_items()
     _create_citations()
+    op.execute(_INSERT_GUARDS)
+    for table in ("report_publication_items", "report_publication_citations"):
+        op.execute(
+            f"CREATE TRIGGER trg_{table}_insert BEFORE INSERT ON public.{table} "
+            "FOR EACH ROW EXECUTE FUNCTION public.fermplot_guard_report_publication_insert()"
+        )
 
 
 def downgrade() -> None:
@@ -366,5 +398,7 @@ def downgrade() -> None:
         op.execute(f"DROP TRIGGER trg_{table}_no_truncate ON {table}")
         op.execute(f"DROP TRIGGER trg_{table}_immutable ON {table}")
         op.drop_table(table)
+    op.execute("DROP FUNCTION public.fermplot_guard_report_publication_insert()")
+    op.execute("DROP FUNCTION public.fermplot_record_report_publication_transaction()")
     op.execute("DROP FUNCTION public.fermplot_guard_report_publication()")
     _replace_audit_target_types(PREVIOUS_TARGET_TYPES)

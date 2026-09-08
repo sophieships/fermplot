@@ -10,8 +10,6 @@ from app.db.test_database import reset_test_database
 from tests.test_artifact_graph_migration import (
     DIGEST,
     Graph,
-    _INSERT_MATERIALIZATION,
-    _INSERT_VERSION,
     _seed_domain,
     _write_graph,
 )
@@ -251,124 +249,38 @@ def test_direct_sql_refuses_wrong_pin_chains_and_non_human_publishers(upgraded):
     )
     assert (state, constraint) == ("23503", "report_publications_board_fkey")
 
-    # A pin naming another artifact's materialization has no satisfiable chain.
-    state, constraint = _refused(
-        engine,
-        str(_INSERT_ITEM.text),
-        {
-            "publication_id": published.id,
-            "ordinal": 1,
-            "workspace_id": graph.workspace_id,
-            "item_key": "borrowed",
-            "artifact_id": graph.artifact_id,
-            "version_id": graph.version_id,
+    with engine.begin() as connection:
+        current = _write_edition(connection, graph)
+        parameters = {
+            "publication_id": current.id, "ordinal": 1,
+            "workspace_id": graph.workspace_id, "item_key": "narrative",
+            "artifact_id": other.artifact_id, "version_id": other.version_id,
             "materialization_id": other.materialization_id,
-            "manifest_id": graph.manifest_id,
-            "kind": "timeseries:v1",
-            "digest": DIGEST,
-        },
-    )
-    assert (state, constraint) == ("23503", "report_items_materialization_fkey")
-
-    # A pin naming a version that is not the materialization's own definition.
-    second_version = uuid4()
-    with engine.begin() as connection:
-        connection.execute(
-            _INSERT_VERSION,
-            {
-                "id": second_version,
-                "artifact_id": graph.artifact_id,
-                "workspace_id": graph.workspace_id,
-                "kind": "timeseries:v1",
-                "version_number": 2,
-                "title": "Second definition",
-                "spec": '{"schema_version": 1}',
-                "definition_hash": OTHER_DIGEST,
-                "principal_id": graph.principal_id,
-            },
-        )
-    state, constraint = _refused(
-        engine,
-        str(_INSERT_ITEM.text),
-        {
-            "publication_id": published.id,
-            "ordinal": 1,
-            "workspace_id": graph.workspace_id,
-            "item_key": "moved",
-            "artifact_id": graph.artifact_id,
-            "version_id": second_version,
-            "materialization_id": graph.materialization_id,
-            "manifest_id": graph.manifest_id,
-            "kind": "timeseries:v1",
-            "digest": DIGEST,
-        },
-    )
-    assert (state, constraint) == ("23503", "report_items_materialization_fkey")
-
-    # A citation must name exactly the materialization the cited item pinned.
-    with engine.begin() as connection:
-        connection.execute(
-            _INSERT_ITEM,
-            {
-                "publication_id": published.id,
-                "ordinal": 1,
-                "workspace_id": graph.workspace_id,
-                "item_key": "narrative",
-                "artifact_id": other.artifact_id,
-                "version_id": other.version_id,
-                "materialization_id": other.materialization_id,
-                "manifest_id": other.manifest_id,
-                "kind": "markdown:v1",
-                "digest": DIGEST,
-            },
-        )
-    newer_materialization = uuid4()
-    with engine.begin() as connection:
-        connection.execute(
-            _INSERT_MATERIALIZATION,
-            {
-                "id": newer_materialization,
-                "artifact_id": graph.artifact_id,
-                "version_id": graph.version_id,
-                "workspace_id": graph.workspace_id,
-                "input_manifest_id": graph.manifest_id,
-                "payload": '{"schema_version": 1, "series": []}',
-                "bytes": 34,
-                "payload_hash": OTHER_DIGEST,
-                "presentation_hash": DIGEST,
-                "input_vector_hash": DIGEST,
-                "dedup_key": OTHER_DIGEST,
-            },
-        )
-    state, constraint = _refused(
-        engine,
-        str(_INSERT_CITATION.text),
-        {
-            "publication_id": published.id,
-            "narrative_key": "narrative",
-            "workspace_id": graph.workspace_id,
-            "evidence_key": "chart",
-            "artifact_id": graph.artifact_id,
-            "version_id": graph.version_id,
-            "materialization_id": newer_materialization,
-            "digest": DIGEST,
-        },
-    )
-    assert (state, constraint) == ("23503", "report_citations_evidence_fkey")
-    with engine.begin() as connection:
-        connection.execute(
-            _INSERT_CITATION,
-            {
-                "publication_id": published.id,
-                "narrative_key": "narrative",
-                "workspace_id": graph.workspace_id,
-                "evidence_key": "chart",
-                "artifact_id": graph.artifact_id,
-                "version_id": graph.version_id,
-                "materialization_id": graph.materialization_id,
-                "digest": DIGEST,
-            },
-        )
+            "manifest_id": other.manifest_id, "kind": "markdown:v1", "digest": DIGEST,
+        }
+        for changes in (
+            {"artifact_id": graph.artifact_id, "kind": "timeseries:v1"},
+            {"version_id": graph.version_id},
+        ):
+            with pytest.raises(IntegrityError) as refused:
+                with connection.begin_nested():
+                    connection.execute(_INSERT_ITEM, {**parameters, **changes})
+            assert refused.value.orig.diag.constraint_name == "report_items_materialization_fkey"
+        connection.execute(_INSERT_ITEM, parameters)
+        citation = {
+            "publication_id": current.id, "narrative_key": "narrative",
+            "workspace_id": graph.workspace_id, "evidence_key": "chart",
+            "artifact_id": graph.artifact_id, "version_id": graph.version_id,
+            "materialization_id": graph.materialization_id, "digest": DIGEST,
+        }
+        with pytest.raises(IntegrityError) as refused:
+            with connection.begin_nested():
+                connection.execute(_INSERT_CITATION, {
+                    **citation, "materialization_id": other.materialization_id,
+                    "artifact_id": other.artifact_id, "version_id": other.version_id,
+                })
+        assert refused.value.orig.diag.constraint_name == "report_citations_evidence_fkey"
+        connection.execute(_INSERT_CITATION, citation)
 
     # Only a human publishes: a service API key and an unacknowledged review are refused.
     state, constraint = _refused_write(
@@ -427,3 +339,30 @@ def test_direct_sql_cannot_alter_remove_or_truncate_an_edition(upgraded):
             text("SELECT count(*) FROM report_publication_items WHERE publication_id = :id"),
             {"id": published.id},
         ).scalar_one() == 1
+
+
+@pytest.mark.parametrize("child", ["item", "citation"])
+def test_committed_publication_refuses_later_child_inserts(upgraded, child):
+    target, engine = upgraded
+    assert _alembic(target, "upgrade", "head").returncode == 0
+    with engine.begin() as connection:
+        graph = _write_graph(connection, _seed_domain(connection))
+        published = _write_edition(connection, graph)
+        connection.execute(_INSERT_ITEM, {
+            "publication_id": published.id, "ordinal": 1,
+            "workspace_id": graph.workspace_id, "item_key": "narrative",
+            "artifact_id": graph.artifact_id, "version_id": graph.version_id,
+            "materialization_id": graph.materialization_id, "manifest_id": graph.manifest_id,
+            "kind": "timeseries:v1", "digest": DIGEST,
+        })
+    parameters = {
+        "publication_id": published.id, "ordinal": 2,
+        "workspace_id": graph.workspace_id, "item_key": "later",
+        "artifact_id": graph.artifact_id, "version_id": graph.version_id,
+        "materialization_id": graph.materialization_id, "manifest_id": graph.manifest_id,
+        "kind": "timeseries:v1", "digest": DIGEST,
+        "narrative_key": "narrative", "evidence_key": "chart",
+    }
+    statement = _INSERT_ITEM if child == "item" else _INSERT_CITATION
+    state, _ = _refused(engine, str(statement), parameters)
+    assert state == "23514"
