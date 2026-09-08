@@ -44,9 +44,6 @@ from uuid import uuid4
 from app.workers.export_supervisor import ExportSupervisor
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import control_engine
-from app.services import report_publications
-from tests.report_fixtures import build_manifest
-report_publications.manifest_source = lambda db, workspace_id, publication_id: build_manifest()
 engine = control_engine(os.environ["DATABASE_URL"], "export-containment-parent")
 supervisor = ExportSupervisor(
     engine, host=HostIdentity.local(uuid4()), service_instance_id=uuid4(),
@@ -129,7 +126,7 @@ def test_the_real_renderer_publishes_a_pdf_that_downloads_byte_identically(expor
         item["title"] = "Long scientific label " * 7
         item["caption"] = "Reviewed source and quality context. " * 10
     manifest = build_manifest(items)
-    exports.publish(manifest)
+    manifest = exports.publish(manifest)
     export_id = _request(exports, "pdf", manifest.publication_id)
     supervisor = _supervisor(exports, REAL_RENDERER)
     assert supervisor.run_once() is True
@@ -172,7 +169,7 @@ def test_the_real_renderer_html_carries_the_numbers_and_escapes_hostile_text(exp
 
     items[3]["payload_hash"] = payload_digest(items[3]["payload"])
     manifest = build_manifest(items, title="Hostile <b>title</b>")
-    exports.publish(manifest)
+    manifest = exports.publish(manifest)
     export_id = _request(exports, "html", manifest.publication_id)
     assert _supervisor(exports, REAL_RENDERER).run_once() is True
     request, _, files = _rows(exports, export_id)

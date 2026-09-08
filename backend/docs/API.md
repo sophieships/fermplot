@@ -733,8 +733,9 @@ it returns 409 `export_not_ready`. Repeated downloads return identical bytes, fi
 length and checksum. Every route uses the request workspace and private/no-store; hidden
 objects return generic 404.
 
-The export worker renders a closed frozen manifest, never live app pages. Publication
-storage has not landed: the manifest row lookup returns no publication until P18 supplies
-it, so production enqueue currently returns generic 404. See
+The export worker reads and validates the immutable publication manifest in the request
+workspace. Retained dependency ownership follows the publication and artifact composite
+foreign keys; later source archival or revisions do not change or refuse the frozen
+edition. It renders the frozen manifest, never live app pages. See
 [the report export contract](../../docs/contracts/report-export.md) for limits, immutable
-BYTEA storage, process isolation and the publication foreign-key follow-up.
+BYTEA storage and process isolation.

@@ -12,12 +12,11 @@ It accepts 1–24 items, at most 24 chart panels, 96,000 retained points and 16 
 frozen payload. Payload hashes, ordering, shared revisions and counts are validated.
 Rendering never fetches current artifact heads or recomputes scientific values.
 
-Publication storage is a separate delivery. `report_publications.load_publication_manifest`
-currently returns no publication through its `manifest_source` boundary. P18 must supply
-the immutable row lookup with complete same-workspace dependency authorization.
-The publication migration enforces the same-workspace publication foreign key on export requests. Until then every production enqueue
-returns generic 404. Tests supply closed fixture manifests at this boundary, while
-commands, database claims, attachment and rendering use the real implementation.
+`report_publications.load_publication_manifest` reads the immutable publication row in
+its owning workspace and validates its stored manifest. The publication's ordered item
+pins and the artifact graph enforce complete dependency ownership through composite
+foreign keys. Archived or newer source evidence does not change the stored edition or
+prevent its export. Unknown and foreign publication identities remain generic 404s.
 
 ## Requests and downloads
 
@@ -55,8 +54,8 @@ inserts at most 64 MiB of immutable BYTEA and commits success plus audit atomica
 It stores byte length, media type, SHA-256, manifest identity, ordered payload-hash
 identity and renderer/browser/font/Node/image/profile metadata. A failed or stale
 attempt publishes no file. Output rows reject update, delete and truncate. Cross-owner
-request/attempt/file relationships use composite foreign keys. Publication IDs remain
-UUID columns without foreign keys until P18.
+request/attempt/file relationships use composite foreign keys. Publication request
+ownership is constrained by the publication revision’s same-workspace foreign key.
 
 ## Rendering and containment
 

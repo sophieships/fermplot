@@ -16,10 +16,12 @@ from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
     AuditLog,
+    Board,
     CommandReceipt,
     ReportExportFile,
     ReportExportRequest,
     ReportExportWorker,
+    ReportPublication,
     Role,
     ServicePrincipal,
     User,
@@ -27,7 +29,8 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.report_publication import manifest_digest
-from app.services import report_publications
+from app.services import report_exports
+from app.services.artifact_canonical import canonical_bytes
 from tests.report_fixtures import build_manifest
 
 pytestmark = pytest.mark.integration
@@ -37,18 +40,85 @@ NOW = datetime.now(timezone.utc)
 
 
 class Exports:
-    def __init__(self, client, engine, manifest, technician, viewer, published, database_url):
+    def __init__(self, client, engine, manifest, technician, viewer, database_url):
         self.client = client
         self.engine = engine
         self.manifest = manifest
         self.technician = technician
         self.viewer = viewer
         self.actor = technician
-        self.published = published
         self.database_url = database_url
 
-    def publish(self, manifest) -> None:
-        self.published[(manifest.workspace_id, manifest.publication_id)] = manifest
+    def publish(self, manifest):
+        with Session(self.engine) as db:
+            edition = db.query(ReportPublication).filter_by(board_id=manifest.board_id).count() + 1
+            manifest = manifest.model_copy(update={"publication_id": uuid4(), "edition": edition})
+            if db.get(Board, manifest.board_id) is None:
+                db.add(
+                    Board(
+                        id=manifest.board_id,
+                        workspace_id=manifest.workspace_id,
+                        title=manifest.title,
+                        mode="document",
+                        state="active",
+                        record_revision=manifest.board_revision,
+                        item_count=0,
+                        principal_id=self.technician.id,
+                        principal_type="user",
+                        actor_name="Developer",
+                        credential_kind="development",
+                    )
+                )
+                db.flush()
+            receipt_id = uuid4()
+            digest = manifest_digest(manifest)
+            db.add(
+                CommandReceipt(
+                    id=receipt_id,
+                    workspace_id=manifest.workspace_id,
+                    principal_id=self.technician.id,
+                    principal_type="user",
+                    operation="reports.publish",
+                    idempotency_key=str(uuid4()),
+                    request_hash=digest,
+                    status_code=201,
+                    result_kind="report_publication",
+                    result_id=manifest.publication_id,
+                    result_record_revision=1,
+                )
+            )
+            document = manifest.model_dump(mode="json")
+            db.add(
+                ReportPublication(
+                    id=manifest.publication_id,
+                    workspace_id=manifest.workspace_id,
+                    board_id=manifest.board_id,
+                    board_revision=manifest.board_revision,
+                    edition_number=manifest.edition,
+                    title=manifest.title,
+                    mode="document",
+                    item_count=manifest.counts.items,
+                    chart_panel_count=manifest.counts.chart_panels,
+                    retained_point_count=manifest.counts.retained_points,
+                    catalogue_epoch=int(manifest.evidence.catalogue_epoch),
+                    manifest=document,
+                    manifest_bytes=len(canonical_bytes(document)),
+                    manifest_hash=digest,
+                    renderer_profile=manifest.renderer_profile,
+                    acknowledged_narrative=True,
+                    acknowledged_sources=True,
+                    acknowledged_warnings=True,
+                    acknowledged_pins=True,
+                    principal_id=self.technician.id,
+                    principal_type="user",
+                    actor_name="Developer",
+                    credential_kind="development",
+                    receipt_id=receipt_id,
+                    published_at=manifest.published_at,
+                )
+            )
+            db.commit()
+            return manifest
 
     def act_as(self, principal: Principal) -> None:
         self.actor = principal
@@ -99,12 +169,6 @@ def exports(guarded_database, monkeypatch):
     monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "5000")
     engine = create_engine(guarded_database.database_url)
     manifest = build_manifest()
-    published = {(manifest.workspace_id, manifest.publication_id): manifest}
-    monkeypatch.setattr(
-        report_publications,
-        "manifest_source",
-        lambda db, workspace_id, publication_id: published.get((workspace_id, publication_id)),
-    )
     with Session(engine) as db:
         seed_development(db)
         viewer_user = User(email="viewer@example.test", display_name="Viewer")
@@ -139,9 +203,10 @@ def exports(guarded_database, monkeypatch):
     try:
         with TestClient(app) as client:
             state = Exports(
-                client, engine, manifest, technician, viewer, published,
+                client, engine, manifest, technician, viewer,
                 guarded_database.database_url,
             )
+            state.manifest = state.publish(manifest)
             yield state
     finally:
         app.dependency_overrides.clear()
@@ -293,7 +358,7 @@ def test_enqueue_requires_the_exact_publication_precondition(exports, preconditi
     assert response.headers["Cache-Control"] == "private, no-store"
     with Session(exports.engine) as db:
         assert db.query(ReportExportRequest).count() == 0
-        assert db.query(CommandReceipt).count() == 0
+        assert db.query(CommandReceipt).filter_by(operation="report_exports.create").count() == 0
         assert db.query(AuditLog).filter(AuditLog.target_type == "report_export").count() == 0
 
 
@@ -307,7 +372,7 @@ def test_receipt_identity_includes_the_publication_precondition(exports, headers
     assert changed.json()["detail"] == {"code": "idempotency_key_mismatch"}
     with Session(exports.engine) as db:
         assert db.query(ReportExportRequest).count() == 1
-        assert db.query(CommandReceipt).count() == 1
+        assert db.query(CommandReceipt).filter_by(operation="report_exports.create").count() == 1
 
 
 @pytest.mark.parametrize("headers", [{}, {"If-Match": "malformed"}])
@@ -386,7 +451,7 @@ def test_a_hidden_publication_hides_its_exports_and_bytes(exports, monkeypatch):
     register_worker(exports.engine)
     export_id = UUID(exports.request().json()["result"]["id"])
     _attach_file(exports, export_id, b"%PDF-1.7 hidden")
-    monkeypatch.setattr(report_publications, "manifest_source", lambda *args: None)
+    monkeypatch.setattr(report_exports, "load_publication_manifest", lambda *args: None)
     assert exports.client.get(f"/api/report-exports/{export_id}").status_code == 404
     content = exports.client.get(f"/api/report-exports/{export_id}/content")
     assert content.status_code == 404

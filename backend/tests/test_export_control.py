@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest, UserSession
 from app.services.report_exports import read_content, read_export
+from app.workers import export_control
 from app.workers.export_control import (
     ExportClaim,
     attach_output,
@@ -27,7 +28,6 @@ from app.workers.export_control import (
 )
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused
-from tests.report_fixtures import build_manifest
 from tests.test_report_exports_api import exports, register_worker  # noqa: F401
 
 pytestmark = pytest.mark.integration
@@ -156,17 +156,18 @@ def test_a_changed_or_hidden_publication_is_refused_before_rendering(exports, mo
     _queued(exports)
     with Session(exports.engine) as db:
         claim = _claim(db)
-        changed = build_manifest(title="Titer study, edition 1 (revised)")
-        exports.publish(changed)
+        original_loader = export_control.load_publication_manifest
+        changed = exports.manifest.model_copy(update={"title": "Changed edition"})
+        monkeypatch.setattr(export_control, "load_publication_manifest", lambda *args: changed)
         with pytest.raises(AttemptRefused, match="publication_changed"):
             load_manifest(db, claim)
-        exports.published.clear()
+        monkeypatch.setattr(export_control, "load_publication_manifest", lambda *args: None)
         with pytest.raises(AttemptRefused, match="publication_unavailable"):
             load_manifest(db, claim)
         with pytest.raises(AttemptRefused, match="publication_unavailable"):
             _attach(db, claim, exports.manifest)
         assert db.query(ReportExportFile).count() == 0
-        exports.publish(exports.manifest)
+        monkeypatch.setattr(export_control, "load_publication_manifest", original_loader)
         assert load_manifest(db, claim).publication_id == claim.publication_id
 
 
