@@ -202,3 +202,50 @@ def test_refresh_rotation_serializes_stale_session_reads(auth_engine):
         db.commit()
     with Session(auth_engine) as db:
         assert db.get(UserSession, family_id).revoked_reason == sessions.REASON_REUSE
+
+
+def test_concurrent_admin_deactivation_preserves_a_password_capable_admin(auth_engine):
+    from app.models.domain import Role, UserRole
+
+    user_ids = [_account(auth_engine)[0] for _ in range(2)]
+    pids = Queue()
+    with Session(auth_engine) as db:
+        admin_role = db.query(Role).filter(Role.name == "admin").one()
+        passwordless = User(email="passwordless-admin@example.com", display_name="Seed persona", is_active=True, password_hash=None)
+        db.add(passwordless)
+        db.flush()
+        for user_id in [*user_ids, passwordless.id]:
+            db.add(UserRole(user_id=user_id, role_id=admin_role.id))
+        for user_id in user_ids:
+            sessions.start_session(db, db.get(User, user_id), request=None)
+        db.commit()
+        db.query(Role).filter(Role.id == admin_role.id).with_for_update().one()
+
+        def deactivate(user_id):
+            with Session(auth_engine) as contender:
+                cached_users = [contender.get(User, account_id) for account_id in user_ids]
+                pids.put(contender.connection().connection.driver_connection.info.backend_pid)
+                user = next(user for user in cached_users if user.id == user_id)
+                try:
+                    users.update_user(contender, user, is_active=False)
+                except users.LastPlatformAdminError:
+                    return None
+                sessions.revoke_all_sessions_for_user(contender, user_id, reason=sessions.REASON_DEACTIVATED)
+                contender.commit()
+                return user_id
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            attempts = [pool.submit(deactivate, user_id) for user_id in user_ids]
+            try:
+                for _ in attempts:
+                    _wait_for_database_lock(auth_engine, pids.get(timeout=10))
+            finally:
+                db.commit()
+            deactivated = [result for attempt in attempts if (result := attempt.result(timeout=15)) is not None]
+    assert len(deactivated) == 1
+    with Session(auth_engine) as db:
+        for user_id in user_ids:
+            user = db.get(User, user_id)
+            assert user.is_active is (user_id not in deactivated)
+            family = db.query(UserSession).filter(UserSession.user_id == user_id).one()
+            assert (family.revoked_reason == sessions.REASON_DEACTIVATED) is (user_id in deactivated)

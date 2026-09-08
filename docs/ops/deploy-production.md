@@ -393,7 +393,13 @@ administrator; `--force-add` is the override, because a colliding address would
 otherwise silently promote an ordinary user.
 
 Once the stack is up, `/forgot-password` is the self-service reset, and an admin can set
-a password through `PATCH /api/users/{id}`.
+a password through `PATCH /api/users/{id}`. That endpoint refuses to deactivate the
+last active platform administrator with a password (`409 last_platform_admin`);
+passwordless seeded administrators and workspace-only admins do not count as recovery
+accounts. Create another platform administrator with a password before deactivating
+the current one. Platform-role changes are not exposed by the account update API.
+For operator recovery when no administrator can sign in, run the bootstrap command
+with a new administrator address and `--force-add`; it never resets an existing password.
 
 **Demo corpus.** Production seeds no development data: `docker-entrypoint.sh` runs the
 development personas and `DEV_DATA_PROFILE` only when `ENV=development`, and refuses
