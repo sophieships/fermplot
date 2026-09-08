@@ -23,7 +23,9 @@
     },
     "reports": {
       "enabled": false,
-      "operations": []
+      "operations": [
+        "reports.read"
+      ]
     },
     "responses": {
       "enabled": false,
@@ -47,6 +49,11 @@
     "planning.planned_units": 500,
     "planning.read_page": 200,
     "planning.reference_runs": 12,
+    "reports.chart_panels": 24,
+    "reports.items": 24,
+    "reports.list_page": 100,
+    "reports.manifest_bytes": 16777216,
+    "reports.retained_points": 96000,
     "responses.active_jobs": 2,
     "responses.queued_jobs": 500,
     "responses.recompute_pairs": 6144,
@@ -58,7 +65,7 @@
     "screening.reported_problems": 100,
     "screening.rows": 500
   },
-  "schema_digest": "ba8c682a2f30e35436a42013b009b8e8c2cabfbe677cd23d1253def6eb1f40d0",
+  "schema_digest": "fbdd584c56ac0822948e4036d2360f683a589589b72e5478af4f9e7760935d36",
   "schema_version": 1,
   "workspace_id": "bbbbbbbb-1111-4222-8333-444444444444"
 }
