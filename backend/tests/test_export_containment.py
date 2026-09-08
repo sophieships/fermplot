@@ -15,13 +15,14 @@ from html.parser import HTMLParser
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest
+from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest, Run
 from app.workers.export_control import expire_lost_attempts
 from app.workers.export_guardian import session_members
 from app.workers.export_supervisor import ExportSupervisor
@@ -30,6 +31,7 @@ from app.workers.process_identity import ChildHandle, HostIdentity, require_linu
 from app.workers.response_control import control_engine
 from tests.report_fixtures import build_manifest, fixture_payload, four_kind_items
 from tests.test_report_exports_api import exports, register_worker  # noqa: F401
+from tests.test_report_publication_api import _document, _place, _published, study  # noqa: F401
 
 pytestmark = [pytest.mark.integration, pytest.mark.export_containment]
 RENDER_ROOT = Path(os.environ.get("EXPORT_RENDER_ROOT", "/opt/fermplot-export"))
@@ -118,6 +120,71 @@ class _NumericCells(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "section":
             self.section = None
+
+
+@pytest.mark.parametrize("export_format", ["html", "pdf"])
+def test_http_publication_renders_and_retains_real_export_bytes(study, export_format):
+    items = _document(study)
+    _place(study, items)
+    publication_id = _published(study, items).json()["result"]["id"]
+    detail = study.client.get(f"/api/report-publications/{publication_id}")
+    assert detail.status_code == 200
+    manifest = detail.json()["manifest"]
+    register_worker(study.engine)
+    queued = study.client.post(
+        f"/api/report-publications/{publication_id}/exports",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": detail.headers["ETag"]},
+        json={"format": export_format},
+    )
+    assert queued.status_code == 202, queued.text
+    export_id = UUID(queued.json()["result"]["id"])
+    context = SimpleNamespace(
+        engine=study.engine,
+        database_url=study.engine.url.render_as_string(hide_password=False),
+    )
+    assert _supervisor(context, REAL_RENDERER).run_once() is True
+    request, attempts, files = _rows(context, export_id)
+    assert request.state == "succeeded", request.failure_code
+    (attempt,) = attempts
+    assert attempt.terminal_reason == "rendered"
+    assert attempt.child_pid and attempt.exit_confirmed_at and attempt.released_at
+    (stored,) = files
+    content = bytes(stored.content)
+    assert stored.sha256 == hashlib.sha256(content).hexdigest()
+    assert stored.byte_length == len(content)
+    assert stored.digests["renderer"] == BUILD["renderer_sha256"]
+    if export_format == "html":
+        assert stored.digests["browser"] == "none"
+        html = content.decode()
+        parser = _NumericCells()
+        parser.feed(html)
+        assert sorted(parser.values["chart"]) == sorted([0, 1, 1, 3, 2, 5, 0, 2, 1, 6, 2, 10])
+        assert sorted(parser.values["table"]) == [3, 6]
+        assert sorted(parser.values["kpi"]) == [3, 6]
+        assert 'class="kpi-value" data-value="4.5"' in html
+        assert "g/L-report" in html
+        assert "<svg" in html
+    else:
+        assert stored.digests["browser"].startswith("Chromium ")
+        assert content.startswith(b"%PDF-")
+        assert len(content) > 10_000
+        assert b"/Type /Page" in content
+    first = study.client.get(f"/api/report-exports/{export_id}/content")
+    assert first.status_code == 200
+    assert first.content == content
+    assert first.headers["ETag"] == f'"{stored.sha256}"'
+    with Session(study.engine) as db:
+        db.get_one(Run, study.run_ids[0]).status = "archived"
+        db.commit()
+    unchanged = study.client.get(f"/api/report-publications/{publication_id}")
+    assert unchanged.status_code == 200
+    assert unchanged.json()["manifest"] == manifest
+    assert unchanged.headers["ETag"] == detail.headers["ETag"]
+    second = study.client.get(f"/api/report-exports/{export_id}/content")
+    assert second.status_code == 200
+    assert second.content == first.content
+    assert second.headers["ETag"] == first.headers["ETag"]
+    _no_work_left()
 
 
 def test_the_real_renderer_publishes_a_pdf_that_downloads_byte_identically(exports):  # noqa: F811
