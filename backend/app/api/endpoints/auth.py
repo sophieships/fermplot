@@ -75,6 +75,7 @@ from app.schemas.password_reset import (
 from app.services.access_requests import (
     InvalidInviteError,
     resolve_invite,
+    redeem_invite,
     submit_access_request,
 )
 from app.services.audit_context import AuditContext
@@ -83,6 +84,7 @@ from app.services.password_reset import (
     InvalidPasswordResetError,
     issue_password_reset,
     resolve_password_reset,
+    redeem_password_reset,
 )
 from app.services.sessions import (
     REASON_LOGOUT,
@@ -499,14 +501,13 @@ def accept_invite(
     """
     _require_session_mode()
     try:
-        user = resolve_invite(db, payload.token)
+        user = redeem_invite(db, payload.token)
     except InvalidInviteError as exc:
         logger.warning("Invite refused from %s (%s)", _get_client_ip(request), exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=INVALID_INVITE_DETAIL,
         ) from None
-    user = lock_user(db, user.id)
     try:
         user.password_hash = hash_password(payload.password)
     except PasswordPolicyError as exc:
@@ -622,14 +623,13 @@ def reset_password(
     """
     _require_session_mode()
     try:
-        user = resolve_password_reset(db, payload.token)
+        user = redeem_password_reset(db, payload.token)
     except InvalidPasswordResetError as exc:
         logger.warning("Password reset refused from %s (%s)", _get_client_ip(request), exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=INVALID_PASSWORD_RESET_DETAIL,
         ) from None
-    user = lock_user(db, user.id)
     try:
         user.password_hash = hash_password(payload.password)
     except PasswordPolicyError as exc:

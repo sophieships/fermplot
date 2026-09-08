@@ -3,18 +3,22 @@
 import inspect
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from queue import Queue
+from time import monotonic
 from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException, Response
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import auth
 from app.core.passwords import hash_password, verify_password
 from app.models.domain import User, UserSession
 from app.schemas.auth_credentials import LoginRequest
-from app.services import sessions, users
+from app.schemas.access_requests import AcceptInviteRequest
+from app.schemas.password_reset import PasswordResetRequest
+from app.services import access_requests, password_reset, sessions, users
 from tests.test_auth_api import _make_request
 
 pytestmark = pytest.mark.integration
@@ -44,6 +48,7 @@ def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_
     user_id, email = _account(auth_engine)
     reached = Event()
     proceed = Event()
+    replacement_pid = Queue()
     monkeypatch.setattr(auth, "needs_rehash", lambda _: True)
     original = auth.verify_password if replacement_first else auth.start_session
 
@@ -67,6 +72,7 @@ def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_
     def replace():
         with Session(auth_engine) as db:
             user = db.get(User, user_id)
+            replacement_pid.put(db.connection().connection.driver_connection.info.backend_pid)
             users.update_user(db, user, password=NEW_PASSWORD)
             sessions.revoke_all_sessions_for_user(db, user_id, reason=sessions.REASON_PASSWORD_CHANGED)
             db.commit()
@@ -79,6 +85,7 @@ def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_
                 replace()
             else:
                 replacement = pool.submit(replace)
+                _wait_for_database_lock(auth_engine, replacement_pid.get(timeout=10))
         finally:
             proceed.set()
         assert signing_in.result(timeout=15) is not replacement_first
@@ -89,3 +96,58 @@ def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_
         families = db.query(UserSession).filter(UserSession.user_id == user_id).all()
         assert len(families) == (0 if replacement_first else 1)
         assert all(family.revoked_reason == sessions.REASON_PASSWORD_CHANGED for family in families)
+
+
+def _wait_for_database_lock(engine, pid):
+    deadline = monotonic() + 10
+    with engine.connect() as connection:
+        while monotonic() < deadline:
+            if connection.scalar(text("SELECT cardinality(pg_blocking_pids(:pid))"), {"pid": pid}):
+                return
+            Event().wait(0.01)
+    pytest.fail(f"PostgreSQL session {pid} did not wait for the transaction fence")
+
+
+@pytest.mark.parametrize("kind", ["invite", "password_reset"])
+def test_recovery_link_has_one_winner(auth_engine, kind):
+    user_id, _ = _account(auth_engine)
+    endpoint = inspect.unwrap(auth.accept_invite if kind == "invite" else auth.reset_password)
+    payload_type = AcceptInviteRequest if kind == "invite" else PasswordResetRequest
+    pids = Queue()
+    with Session(auth_engine) as db:
+        user = users.lock_user(db, user_id)
+        issue = access_requests.issue_invite if kind == "invite" else password_reset.issue_password_reset
+        token = issue(user).token
+        old_family, _ = sessions.start_session(db, user, request=None)
+        old_family_id = old_family.id
+        db.commit()
+        users.lock_user(db, user_id)
+
+        def redeem(index):
+            with Session(auth_engine) as contender:
+                cached_user = contender.get(User, user_id)
+                pids.put(contender.connection().connection.driver_connection.info.backend_pid)
+                try:
+                    endpoint(request=_make_request(), response=Response(), payload=payload_type(token=token, password=f"{NEW_PASSWORD}-{index}"), db=contender)
+                except HTTPException as exc:
+                    assert exc.status_code == 400
+                    assert exc.detail == {"code": f"invalid_{kind}"}
+                    return None
+                assert cached_user.id == user_id
+                return index
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            attempts = [pool.submit(redeem, index) for index in range(2)]
+            try:
+                for _ in attempts:
+                    _wait_for_database_lock(auth_engine, pids.get(timeout=10))
+            finally:
+                db.commit()
+            winners = [result for attempt in attempts if (result := attempt.result(timeout=15)) is not None]
+    assert len(winners) == 1
+    with Session(auth_engine) as db:
+        assert verify_password(f"{NEW_PASSWORD}-{winners[0]}", db.get(User, user_id).password_hash)
+        families = db.query(UserSession).filter(UserSession.user_id == user_id).all()
+        assert len(families) == 2
+        assert db.get(UserSession, old_family_id).revoked_reason == sessions.REASON_PASSWORD_CHANGED
+        assert sum(family.revoked_at is None for family in families) == 1
