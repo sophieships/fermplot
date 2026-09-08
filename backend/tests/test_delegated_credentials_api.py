@@ -1700,3 +1700,17 @@ def test_a_credential_is_unusable_while_the_workspace_boundary_is_inactive(
     assert unmanageable.status_code == 503
     assert unmanageable.json()["detail"] == {"code": "delegated_access_unavailable"}
     assert unmanageable.headers["Cache-Control"] == "private, no-store"
+
+
+
+def test_a_real_delegated_token_cannot_publish_a_report(delegated, monkeypatch):
+    client, _ = delegated
+    monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
+    monkeypatch.setattr(capabilities, "IMPLEMENTED_CAPABILITIES",
+                        capabilities.IMPLEMENTED_CAPABILITIES | {"reports"})
+    secret, _ = _mint(client, role_ceiling="scientist")
+    headers = _bearer(secret)
+    assert client.get("/api/runs", headers=headers).status_code == 200
+    refused = client.post(f"/api/boards/{uuid4()}/publish", headers=headers, json={})
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == {"code": "delegated_route_denied"}

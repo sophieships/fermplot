@@ -408,9 +408,9 @@ def test_only_a_human_scientist_may_publish(study):
         active_workspace=human.active_workspace,
     )
     app.dependency_overrides[require_auth] = lambda: agent
-    delegated = _publish(study, items)
-    assert delegated.status_code == 403, delegated.text
-    assert delegated.json()["detail"]["code"] == "human_publisher_required"
+    service_response = _publish(study, items)
+    assert service_response.status_code == 403, service_response.text
+    assert service_response.json()["detail"]["code"] == "human_publisher_required"
     assert study.client.get("/api/report-publications").status_code == 200
     assert _counts(study.engine) == (0, 0, 0)
 
@@ -759,3 +759,46 @@ def test_publication_cursor_keeps_equal_timestamps(study, monkeypatch):
     }).json()
     assert {entry["id"] for page in (first, second) for entry in page["items"]} == ids
     assert second["next_cursor"] is None
+
+
+
+def test_viewer_can_read_but_cannot_publish_an_edition(study):
+    artifact, head = _artifact(study, _timeseries_spec(study))
+    items = [_pin("chart", artifact, head)]
+    _place(study, items)
+    identity = _published(study, items).json()["result"]["id"]
+    human = app.dependency_overrides[require_auth]()
+    with Session(study.engine) as db:
+        membership = db.scalar(select(WorkspaceMembership).where(
+            WorkspaceMembership.user_id == human.id,
+            WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
+        ))
+        membership.role_id = db.query(Role.id).filter_by(name="viewer").scalar()
+        db.commit()
+    assert study.client.get("/api/report-publications").status_code == 200
+    assert study.client.get(f"/api/report-publications/{identity}").status_code == 200
+    assert _publish(study, items).status_code == 403
+
+
+def test_revoked_membership_after_route_authorization_prevents_publication(study, monkeypatch):
+    from app.api.endpoints import report_publications as endpoint
+
+    artifact, head = _artifact(study, _timeseries_spec(study))
+    items = [_pin("chart", artifact, head)]
+    _place(study, items)
+    original = endpoint.execute_command
+
+    def revoke_then_execute(*args, **kwargs):
+        with Session(study.engine) as db:
+            membership = db.scalar(select(WorkspaceMembership).where(
+                WorkspaceMembership.user_id == DEVELOPER_USER_ID,
+                WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
+            ))
+            membership.is_active = False
+            db.commit()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(endpoint, "execute_command", revoke_then_execute)
+    refused = _publish(study, items)
+    assert refused.status_code == 404, refused.text
+    assert _counts(study.engine) == (0, 0, 0)
