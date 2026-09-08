@@ -150,6 +150,20 @@ def get_user(db: Session, user_id: UUID) -> User:
     return user
 
 
+
+def lock_user(db: Session, user_id: UUID) -> User | None:
+    """Freshly load and lock an account until the caller ends its transaction.
+
+    Credential writers lock User before UserSession so a login cannot escape revocation.
+    """
+    return (
+        db.query(User)
+        .filter(User.id == user_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+
 def _address_taken(db: Session, email: str) -> bool:
     """Return whether an account already holds this address."""
     return db.query(User).filter(User.email == email).first() is not None
@@ -206,6 +220,9 @@ def update_user(
     password: str | None = None,
 ) -> User:
     """Apply the non-``None`` account fields an admin may change, including a password set."""
+    user = lock_user(db, user.id)
+    if user is None:
+        raise UserNotFoundError("Account no longer exists")
     if display_name is not None:
         user.display_name = display_name
     if is_active is not None:

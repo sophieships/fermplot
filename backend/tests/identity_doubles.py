@@ -115,6 +115,14 @@ class FakeQuery:
     def order_by(self, *_args):
         return self
 
+    def populate_existing(self):
+        # This double has no identity-map cache; concurrency is tested in PostgreSQL.
+        return self
+
+    def with_for_update(self):
+        # Sequential unit cases share one in-memory row; PostgreSQL tests prove locking.
+        return self
+
     def all(self):
         return list(self._rows)
 
