@@ -12,6 +12,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { authorshipLabel, authorshipNote } from '@/features/boards/lib/board-display';
 import { BoardItemEvidence } from '@/features/boards/components/board-item-evidence';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
@@ -96,6 +97,7 @@ function PublicationReview({
           {review.data.items.map((item, index) => {
             const materialization = review.materials[index];
             const conflicts = coherence[index];
+            const author = review.narrativeVersions[index]?.author;
             const freshness = materialization.freshness;
             const sources = materialization.input_manifest.dependencies.filter(
               (edge) => edge.edge_kind === 'data_source'
@@ -109,6 +111,18 @@ function PublicationReview({
                 <h3 className="font-medium">
                   {index + 1}. {item.title}
                 </h3>
+                {author ? (
+                  <div className="text-sm">
+                    <p>
+                      {author.actor_name} ·{' '}
+                      {authorshipLabel(
+                        author.principal_type === 'user' ? 'human' : 'agent',
+                        author
+                      )}
+                    </p>
+                    {authorshipNote(author) ? <p>{authorshipNote(author)}</p> : null}
+                  </div>
+                ) : null}
                 <p className="text-sm">
                   Data: {freshness.data_state} · definition: {freshness.definition_state} ·
                   renderer: {freshness.render_state}

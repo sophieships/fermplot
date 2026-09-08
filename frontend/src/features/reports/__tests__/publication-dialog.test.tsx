@@ -13,11 +13,14 @@ import {
   narrativeMaterialization,
   versionedBoard,
 } from '@/features/boards/__tests__/board-test-fixtures';
+import { versionRead } from '@/features/artifacts/__tests__/artifact-test-fixtures';
 import { PublicationDialog } from '../components/publication-dialog';
 import { publishReceipt } from './report-test-fixtures';
 
 vi.mock('@/lib/api/endpoints/boards', () => ({ boardsAPI: { get: vi.fn() } }));
-vi.mock('@/lib/api/endpoints/artifacts', () => ({ artifactsAPI: { materialization: vi.fn() } }));
+vi.mock('@/lib/api/endpoints/artifacts', () => ({
+  artifactsAPI: { materialization: vi.fn(), versions: vi.fn() },
+}));
 vi.mock('@/lib/api/endpoints/reports', () => ({ reportsAPI: { publish: vi.fn() } }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
@@ -42,6 +45,13 @@ beforeEach(() => {
   vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
     id === boardIds.chart ? chartMaterialization() : narrativeMaterialization()
   );
+  vi.mocked(artifactsAPI.versions).mockResolvedValue({
+    schema_version: 1,
+    items: [
+      versionRead({ id: boardIds.narrativeVersion, artifact_id: boardIds.narrativeArtifact }),
+    ],
+    next_cursor: null,
+  });
   vi.mocked(reportsAPI.publish).mockResolvedValue(publishReceipt());
 });
 async function openReview() {
@@ -103,6 +113,57 @@ describe('publication review', () => {
       expect.stringMatching(/^ui-/),
       `"board:${boardIds.board}:4"`
     );
+  });
+
+  it.each([
+    'api_key',
+    'delegated',
+  ] as const)('shows the exact reviewed narrative author before acknowledgment for %s', async (credential) => {
+    const reviewed = versionRead({
+      id: boardIds.narrativeVersion,
+      artifact_id: boardIds.narrativeArtifact,
+    });
+    reviewed.author = {
+      ...reviewed.author,
+      actor_name: 'Analysis Assistant',
+      principal_type: credential === 'delegated' ? 'user' : 'service',
+      credential_kind: credential,
+    };
+    vi.mocked(artifactsAPI.versions)
+      .mockResolvedValueOnce({
+        schema_version: 1,
+        items: [versionRead()],
+        next_cursor: 'older-page',
+      })
+      .mockResolvedValueOnce({ schema_version: 1, items: [reviewed], next_cursor: null });
+    await openReview();
+    const attribution = screen.getByText(/^Analysis Assistant/);
+    expect(attribution).toHaveTextContent(
+      credential === 'delegated' ? 'Drafted by an agent credential' : 'Written by an agent'
+    );
+    expect(
+      attribution.compareDocumentPosition(
+        screen.getByRole('checkbox', { name: /reviewed the narrative/ })
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(artifactsAPI.versions).toHaveBeenLastCalledWith(
+      boardIds.narrativeArtifact,
+      { cursor: 'older-page' },
+      { signal: expect.any(AbortSignal) }
+    );
+  });
+
+  it('withholds acknowledgment when the exact narrative version cannot be found', async () => {
+    vi.mocked(artifactsAPI.versions).mockResolvedValue({
+      schema_version: 1,
+      items: [versionRead()],
+      next_cursor: null,
+    });
+    renderWithProviders(<PublicationDialog boardId={boardIds.board} disabled={false} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('review could not be loaded');
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish edition' })).toBeDisabled();
   });
 
   it('shows freshness, coherence, older citations, unverified sources and captured warnings for review', async () => {
