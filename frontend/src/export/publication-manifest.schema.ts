@@ -64,7 +64,6 @@ const PublicationEvidenceSchema = z
   .object({
     runs: z
       .array(z.object({ run_id: UuidSchema, data_revision: z.string() }).strict())
-      .min(1)
       .max(512),
     catalogue_epoch: z.string(),
     catalog_fingerprint: DigestSchema,

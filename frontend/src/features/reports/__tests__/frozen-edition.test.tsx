@@ -16,10 +16,19 @@ vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: { get: vi.fn(), materialization: vi.fn() },
 }));
 vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    isSwitching: false,
+    principal: { principal_type: 'user', active_workspace: { role: 'technician' } },
+  }),
 }));
 vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({ enabled: () => true, error: null, isLoading: false }),
+  useSessionCapabilities: () => ({
+    enabled: () => true,
+    error: null,
+    isLoading: false,
+    data: { delegated: null },
+  }),
 }));
 vi.mock('next/dynamic', () => ({
   default: () => () => <div data-testid="chart">Frozen chart</div>,
@@ -117,4 +126,15 @@ it('accepts the current manifest fields recorded by the backend publication test
     'href',
     '#item-timeseries-v1-1'
   );
+});
+
+it.each([
+  'narrative-only',
+  'repeated-materialization',
+])('loads and renders the shared %s manifest', (name) => {
+  const manifest = manifestFixture(name);
+  renderWithProviders(<FrozenEdition manifest={manifest} />);
+  expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(manifest.items.length);
+  if (name === 'narrative-only') expect(manifest.evidence.runs).toEqual([]);
+  else expect(manifest.items[0].materialization_id).toBe(manifest.items[1].materialization_id);
 });

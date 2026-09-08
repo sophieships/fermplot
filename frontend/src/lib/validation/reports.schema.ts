@@ -212,7 +212,7 @@ const SourcePinSchema = z
 
 const PublicationEvidenceSchema = z
   .object({
-    runs: z.array(RunDataRevisionSchema).min(1).max(512),
+    runs: z.array(RunDataRevisionSchema).max(512),
     catalogue_epoch: RevisionSchema,
     catalog_fingerprint: DigestSchema,
     experiments: z.array(ContextPinSchema).max(12),

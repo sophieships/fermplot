@@ -8,7 +8,10 @@ import {
   PUBLICATION_PROFILE,
   renderPublicationHtml,
 } from '../publication-html';
-import { type PublicationManifest, PublicationManifestSchema } from '../publication-manifest.schema';
+import {
+  type PublicationManifest,
+  PublicationManifestSchema,
+} from '../publication-manifest.schema';
 
 const FIXTURES = path.resolve(__dirname, '../../../../docs/contracts/fixtures/report-publications');
 const HASH = 'a'.repeat(64);
@@ -34,6 +37,18 @@ describe('publication manifest mirror', () => {
     expect(PublicationManifestSchema.safeParse(loose).success).toBe(false);
   });
 
+  it.each([
+    'narrative-only',
+    'repeated-materialization',
+  ])('accepts and renders the shared %s fixture', (name) => {
+    const manifest = manifestFixture(name);
+    const rendered = renderPublicationHtml(manifest, HASH);
+    for (const item of manifest.items)
+      expect(rendered.html).toContain(`data-item-key="${item.item_key}"`);
+    if (name === 'narrative-only') expect(manifest.evidence.runs).toEqual([]);
+    else expect(manifest.items[0].materialization_id).toBe(manifest.items[1].materialization_id);
+  });
+
   it('accepts the publication API additions without dropping its frozen payloads', () => {
     const fixture = manifestFixture('four-kinds');
     const document = {
@@ -47,7 +62,14 @@ describe('publication manifest mirror', () => {
         authorship: 'human',
         citations: [],
         coverage: null,
-        warnings: [{ code: 'reviewed_warning', message: 'Reviewed source warning', item_key: item.item_key, detail: { source: 'retained' } }],
+        warnings: [
+          {
+            code: 'reviewed_warning',
+            message: 'Reviewed source warning',
+            item_key: item.item_key,
+            detail: { source: 'retained' },
+          },
+        ],
       })),
     };
     const manifest = PublicationManifestSchema.parse(document);
@@ -56,7 +78,6 @@ describe('publication manifest mirror', () => {
     expect(manifest.items[0].warnings[0].detail).toEqual({ source: 'retained' });
     expect(renderPublicationHtml(manifest, HASH).chartCount).toBe(1);
   });
-
 });
 
 describe('static publication HTML', () => {
@@ -103,7 +124,9 @@ describe('static publication HTML', () => {
       expect(points).toHaveLength(3);
       points.forEach((point, index) => {
         expect(Number(point[1])).toBeCloseTo(44 + payload.series[seriesIndex].times[index] * 486);
-        expect(Number(point[2])).toBeCloseTo(302 - payload.series[seriesIndex].values[index] * 24.5);
+        expect(Number(point[2])).toBeCloseTo(
+          302 - payload.series[seriesIndex].values[index] * 24.5
+        );
       });
     });
     expect(svg).not.toContain('font-family:"');
@@ -124,7 +147,9 @@ describe('static publication HTML', () => {
     const payload = artifactFixture('response-table-v1') as {
       matrix: {
         responses: { id: string }[];
-        rows: { cells: { response_id: string; scalar: { outcome: string; value?: number } | null }[] }[];
+        rows: {
+          cells: { response_id: string; scalar: { outcome: string; value?: number } | null }[];
+        }[];
       };
     };
     const stored = payload.matrix.rows.flatMap((row) =>
