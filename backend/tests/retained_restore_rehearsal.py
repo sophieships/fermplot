@@ -81,6 +81,7 @@ from app.services.retained_execution import replay_retained_scalar
 from app.services.report_publications import load_publication_manifest
 from app.services.screening_imports import read_retained_source
 from app.services.artifact_canonical import payload_digest
+from app.services.initiating_authority import initiating_authority_fields
 from app.workers.export_control import load_manifest, finalize_attempt
 from app.services.retained_restore import restore_files
 from app.services.retained_storage import (
@@ -190,8 +191,7 @@ def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
             db.add(Board(
                 id=BOARD, workspace_id=WORKSPACE, title="Synthetic restore edition",
                 mode="document", state="active", record_revision=1, item_count=0,
-                principal_id=DEVELOPER_USER_ID, principal_type="user",
-                actor_name="Synthetic restore rehearsal", credential_kind="session",
+                **initiating_authority_fields(authenticated_actor(engine, token)),
             ))
             db.commit()
         assay_csv = _assay_csv([
