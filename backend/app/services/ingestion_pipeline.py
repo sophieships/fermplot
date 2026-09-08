@@ -71,7 +71,7 @@ from app.services.curation_replay import load_replay_actions, replay_curation_ac
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import publish_run_time_frame
-from app.services.sample_writes import create_assay_result, create_sample
+from app.services.sample_writes import create_assay_result, create_sample, project_sample_hours
 from app.services.source_kinds import is_assay_source
 from app.services.unit_conversion import (
     NonFiniteValueError,
@@ -1750,6 +1750,7 @@ class IngestionPipeline:
             sample.sample_ts_raw = metadata.sample_ts_raw
         if sample.timezone is None:
             sample.timezone = metadata.timestamp_timezone
+        project_sample_hours(self._db, sample)
         after = {field: getattr(sample, field) for field in snapshot_fields}
         if before != after:
             log_event(

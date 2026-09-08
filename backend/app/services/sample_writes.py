@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -23,6 +23,23 @@ from app.services.audit import log_event, warn_if_audit_not_staged
 from app.services.audit_context import AuditContext
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import UnitResolver, assay_canonical_value
+
+
+def project_sample_hours(db: Session, sample: Sample) -> None:
+    """Fill absent elapsed hours against the locked owning run's current origin."""
+    run = (
+        db.query(Run).filter(Run.id == sample.run_id)
+        .populate_existing().with_for_update().one()
+    )
+    if (
+        sample.sample_time_hours is None
+        and sample.sample_ts_utc is not None
+        and run.origin_ts_utc is not None
+    ):
+        timestamp = sample.sample_ts_utc
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        sample.sample_time_hours = (timestamp - run.origin_ts_utc).total_seconds() / 3600.0
 
 
 def create_sample(
@@ -62,6 +79,7 @@ def create_sample(
         phase_label=phase_label,
         sample_metadata=metadata,
     )
+    project_sample_hours(db, sample)
     db.add(sample)
     db.flush()
     audit_written = log_event(

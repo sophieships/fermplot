@@ -1406,3 +1406,44 @@ def _refuse_after_one_chunk():
         return original(self, record)
 
     return append
+
+
+@pytest.mark.integration
+def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fixture):
+    from app.services.audit_context import AuditContext
+    from app.services.run_data_revisions import bump_run_data_revisions
+    from app.services.run_temporal_boundaries import declare_run_origin
+    from app.services.sample_writes import create_assay_result, create_sample
+    from app.services.unit_resolution import load_unit_resolver
+
+    fixture = scalar_fixture
+    with Session(fixture.engine) as db:
+        run = db.get(Run, fixture.run_id)
+        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
+        unit = db.get(Unit, metric.default_unit_id)
+        ctx = AuditContext(actor_name="sample timing test", source="system")
+        sample = create_sample(
+            db, ctx=ctx, workspace_id=run.workspace_id, run_id=run.id,
+            sample_code="timestamp-only", sample_ts_utc=run.origin_ts_utc + timedelta(hours=2),
+        )
+        create_assay_result(
+            db, ctx=ctx, workspace_id=run.workspace_id, sample=sample, metric=metric,
+            unit=unit, resolver=load_unit_resolver(db),
+            catalogue_fingerprint=scientific_catalog_fingerprint(db), value_numeric=7,
+        )
+        bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
+        assert sample.sample_time_hours == 2.0
+        db.commit()
+    payload = fixture.spec.model_dump(mode="json")
+    payload["input"] = {"metric_id": str(fixture.spec.input.metric_id), "source_kind": "assay_results"}
+    payload["calculation"]["method"] = "last:v1"
+    fixture.spec = ScientificSpecV1.model_validate(payload)
+    before = retained(fixture)
+    assert before.context.result.value == 7
+    with Session(fixture.engine) as db:
+        run = db.get(Run, fixture.run_id)
+        result = declare_run_origin(db, run, run.origin_ts_utc)
+        assert not result.changed and result.rows_rebased == 0
+        db.commit()
+    after = retained(fixture)
+    assert after.context.result == before.context.result
