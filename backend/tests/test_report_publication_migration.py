@@ -366,3 +366,25 @@ def test_committed_publication_refuses_later_child_inserts(upgraded, child):
     statement = _INSERT_ITEM if child == "item" else _INSERT_CITATION
     state, _ = _refused(engine, str(statement), parameters)
     assert state == "23514"
+
+
+@pytest.mark.parametrize("retained", ["edition", "audit", "unused"])
+def test_publication_downgrade_preserves_retained_history(upgraded, retained):
+    target, engine = upgraded
+    assert _alembic(target, "upgrade", "head").returncode == 0
+    with engine.begin() as connection:
+        if retained == "edition":
+            _write_edition(connection, _write_graph(connection, _seed_domain(connection)))
+        elif retained == "audit":
+            connection.execute(text(
+                "INSERT INTO audit_logs (actor, action, target_type, target_id) "
+                "VALUES ('Synthetic operator', 'create', 'report_publication', :id)"
+            ), {"id": str(uuid4())})
+    result = _alembic(target, "downgrade", PREVIOUS_REVISION)
+    if retained == "unused":
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0
+        assert "Cannot downgrade retained report publication history" in result.stderr
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT to_regclass('public.report_publications')")).scalar()

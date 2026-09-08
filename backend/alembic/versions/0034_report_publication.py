@@ -389,7 +389,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Drop the publication tables; no other table references an edition."""
+    """Remove an unused publication schema without destroying editions or audit history."""
+    retained = op.get_bind().execute(sa.text(
+        "SELECT EXISTS (SELECT 1 FROM public.report_publications) OR EXISTS "
+        "(SELECT 1 FROM public.audit_logs WHERE target_type = 'report_publication')"
+    )).scalar_one()
+    if retained:
+        raise RuntimeError("Cannot downgrade retained report publication history")
     for table in (
         "report_publication_citations",
         "report_publication_items",
