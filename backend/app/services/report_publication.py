@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
@@ -832,7 +832,7 @@ def read_publications(
     if cursor is not None:
         moment, identity = decode_cursor(scope, cursor)
         statement = statement.where(
-            (ReportPublication.published_at, ReportPublication.id) < (moment, identity)
+            tuple_(ReportPublication.published_at, ReportPublication.id) < (moment, identity)
         )
     rows = list(
         db.scalars(

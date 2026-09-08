@@ -741,3 +741,21 @@ def test_valid_document_shapes_publish(study, shape):
     assert len(manifest["items"]) == len(items)
     if shape == "narrative":
         assert manifest["evidence"]["runs"] == []
+
+
+def test_publication_cursor_keeps_equal_timestamps(study, monkeypatch):
+    from app.services import report_publication as service
+    from sqlalchemy import literal
+
+    moment = datetime(2026, 9, 7, tzinfo=timezone.utc)
+    monkeypatch.setattr(service.func, "now", lambda: literal(moment))
+    artifact, head = _artifact(study, _timeseries_spec(study))
+    items = [_pin("chart", artifact, head)]
+    _place(study, items)
+    ids = {_published(study, items).json()["result"]["id"] for _ in range(2)}
+    first = study.client.get("/api/report-publications", params={"limit": 1}).json()
+    second = study.client.get("/api/report-publications", params={
+        "limit": 1, "cursor": first["next_cursor"],
+    }).json()
+    assert {entry["id"] for page in (first, second) for entry in page["items"]} == ids
+    assert second["next_cursor"] is None
