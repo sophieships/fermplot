@@ -501,3 +501,19 @@ def test_timestamp_only_sample_uses_known_run_origin(_revision_bump, known_origi
     assert response.status_code == 201, response.text
     assert response.json()["sample_time_hours"] == (2.0 if known_origin else None)
     assert _revision_bump == [(run.workspace_id, [run.id])]
+
+
+@pytest.mark.parametrize("hours,timestamp", [(2.0, "2025-01-01T02:00:00+00:00"), (None, None)])
+def test_sample_projection_skips_rows_without_missing_coordinates(hours, timestamp):
+    from unittest.mock import Mock
+
+    from app.services.sample_writes import project_sample_hours
+
+    db = Mock()
+    sample = Sample(
+        run_id=uuid4(), sample_code="no-projection", sample_time_hours=hours,
+        sample_ts_utc=datetime.fromisoformat(timestamp) if timestamp else None,
+    )
+    project_sample_hours(db, sample)
+    assert sample.sample_time_hours == hours
+    db.query.assert_not_called()

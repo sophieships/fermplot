@@ -27,15 +27,13 @@ from app.services.unit_resolution import UnitResolver, assay_canonical_value
 
 def project_sample_hours(db: Session, sample: Sample) -> None:
     """Fill absent elapsed hours against the locked owning run's current origin."""
+    if sample.sample_time_hours is not None or sample.sample_ts_utc is None:
+        return
     run = (
         db.query(Run).filter(Run.id == sample.run_id)
         .populate_existing().with_for_update().one()
     )
-    if (
-        sample.sample_time_hours is None
-        and sample.sample_ts_utc is not None
-        and run.origin_ts_utc is not None
-    ):
+    if run.origin_ts_utc is not None:
         timestamp = sample.sample_ts_utc
         if timestamp.tzinfo is None:
             timestamp = timestamp.replace(tzinfo=timezone.utc)
