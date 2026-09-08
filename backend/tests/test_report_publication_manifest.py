@@ -213,3 +213,18 @@ def test_two_series_without_coordinates_block_publication():
         manifest_document([item(0, payload, title="Empty coordinates")]),
         "timeseries item must retain at least one point",
     )
+
+
+@pytest.mark.parametrize("declared", [0, 1, 999])
+def test_publication_service_rejects_an_inconsistent_series_total(declared):
+    from types import SimpleNamespace
+
+    from app.schemas.artifacts import SeriesPayload
+    from app.services.report_publication import PublicationRefused, _assert_conspicuous_outcomes
+
+    payload = SeriesPayload.model_validate_json(json.dumps(fixture_payload("timeseries-v1")))
+    payload = payload.model_copy(update={"retained_point_count": declared})
+    pin = SimpleNamespace(payload=payload, pin=SimpleNamespace(item_key="chart"))
+    with pytest.raises(PublicationRefused) as failure:
+        _assert_conspicuous_outcomes(pin)
+    assert failure.value.detail["code"] == "publication_item_unsupported"

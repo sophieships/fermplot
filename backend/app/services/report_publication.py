@@ -212,7 +212,7 @@ def resolve_pins(db: Session, workspace_id: UUID, body: ReportPublishRequest) ->
 
 def _retained_points(item: PinnedItem) -> int:
     if isinstance(item.payload, SeriesPayload):
-        return item.payload.retained_point_count
+        return sum(len(series.times) for series in item.payload.series)
     return 0
 
 
@@ -234,9 +234,14 @@ def _assert_conspicuous_outcomes(item: PinnedItem) -> None:
             retained point or a KPI with no eligible result.
     """
     payload = item.payload
+    if (
+        isinstance(payload, SeriesPayload)
+        and payload.retained_point_count != _retained_points(item)
+    ):
+        raise PublicationRefused(409, "publication_item_unsupported", item_key=item.pin.item_key)
     empty = (
         isinstance(payload, SeriesPayload)
-        and (payload.retained_point_count == 0 or not payload.series)
+        and (_retained_points(item) == 0 or not payload.series)
     ) or (
         isinstance(payload, KpiPayload)
         and (payload.value is None or payload.eligible_count == 0 or not payload.contributors)
@@ -545,7 +550,7 @@ def publish(
     citations = {item.pin.item_key: _citations(item, by_key) for item in items}
     series = [item.payload for item in items if isinstance(item.payload, SeriesPayload)]
     panels = sum(chart_panels(payload) for payload in series)
-    retained_points = sum(payload.retained_point_count for payload in series)
+    retained_points = sum(_retained_points(item) for item in items)
     payload_bytes = sum(item.materialization.payload_bytes for item in items)
     for budget, used, limit in (
         ("chart_panels", panels, CHART_PANEL_MAX),
