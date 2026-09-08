@@ -132,6 +132,13 @@ describe('static publication HTML', () => {
     expect(svg).not.toContain('font-family:"');
   });
 
+  it('labels fractional elapsed ticks without rounding them to adjacent integers', () => {
+    const svg = rendered.html.match(/<svg [\s\S]*?<\/svg>/)?.[0] ?? '';
+    const labels = [...svg.matchAll(/<text[^>]*>([^<]+)<\/text>/g)].map((match) => match[1]);
+    expect(labels).toContain('0.5');
+    expect(labels).toContain('1.5');
+  });
+
   it('carries the KPI value and every contributor scalar exactly', () => {
     const payload = artifactFixture('kpi-v1') as {
       value: number;

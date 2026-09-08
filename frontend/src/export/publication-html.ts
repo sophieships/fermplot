@@ -9,6 +9,7 @@ import {
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import type { ChartTheme } from '@/lib/chart-theme';
+import { formatMeasurementValue } from '@/lib/format-measurement';
 import { artifactChartOption } from '@/lib/render/artifact-chart-option';
 import type {
   ArtifactRendering,
@@ -116,6 +117,9 @@ export function chartSvg(chart: RenderChart): string {
   });
   try {
     instance.setOption({ ...artifactChartOption(chart, RENDER_OPTIONS), animation: false });
+    if (chart.xMode === 'relative') {
+      instance.setOption({ xAxis: { axisLabel: { formatter: formatMeasurementValue } } });
+    }
     return instance.renderToSVGString();
   } finally {
     instance.dispose();
@@ -150,7 +154,7 @@ function tableHtml(table: RenderTable): string {
       return `<tr>${cells}</tr>`;
     })
     .join('');
-  return `<table><caption>${text(table.caption)}</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  return `<table class="evidence-table"><caption>${text(table.caption)}</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
 function factsHtml(rendering: ArtifactRendering): string {
@@ -312,7 +316,7 @@ const STYLE = `
 @page { size: ${PUBLICATION_PROFILE.pageSize}; margin: ${PUBLICATION_PROFILE.pageMarginMm}mm; }
 * { animation: none !important; transition: none !important; box-sizing: border-box; }
 html { color-scheme: light; }
-body { margin: 0; color: ${PUBLICATION_CHART_THEME.foreground}; background: ${PUBLICATION_CHART_THEME.card}; font: 10.5pt/1.4 ${PUBLICATION_PROFILE.fontFamily}; }
+body { overflow-wrap: anywhere; margin: 0; color: ${PUBLICATION_CHART_THEME.foreground}; background: ${PUBLICATION_CHART_THEME.card}; font: 10.5pt/1.4 ${PUBLICATION_PROFILE.fontFamily}; }
 code, .pins dd, .lineage td, cite { font-family: ${PUBLICATION_PROFILE.monoFontFamily}; font-size: 8.5pt; overflow-wrap: anywhere; }
 header { border-bottom: 1px solid ${PUBLICATION_CHART_THEME.border}; padding-bottom: 6mm; margin-bottom: 6mm; }
 h1 { font-size: 20pt; margin: 0 0 2mm; } h2 { font-size: 14pt; margin: 8mm 0 3mm; break-after: avoid; } h3 { font-size: 11pt; margin: 5mm 0 2mm; break-after: avoid; }
@@ -324,16 +328,25 @@ figure.chart svg { display: block; width: 100%; height: auto; }
 figcaption, .caption { color: ${PUBLICATION_CHART_THEME.mutedForeground}; font-size: 9pt; }
 table { width: 100%; border-collapse: collapse; margin: 3mm 0; font-size: 8.5pt; }
 caption { text-align: left; font-weight: 600; margin-bottom: 1mm; }
+.evidence-table { table-layout: fixed; }
 thead { display: table-header-group; }
 tr { break-inside: avoid; }
-th, td { border: 1px solid ${PUBLICATION_CHART_THEME.border}; padding: 1mm 1.5mm; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+th, td { border: 1px solid ${PUBLICATION_CHART_THEME.border}; padding: 1mm 1.5mm; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+td small { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 th.numeric, td.numeric { text-align: right; font-variant-numeric: tabular-nums; }
-.facts, .pins { display: grid; grid-template-columns: max-content 1fr; gap: 0.5mm 3mm; margin: 2mm 0; font-size: 8.5pt; }
+.facts, .pins { display: grid; grid-template-columns: 34mm minmax(0, 1fr); gap: 0.5mm 3mm; margin: 2mm 0; font-size: 8.5pt; }
+dt, dd { min-width: 0; overflow-wrap: anywhere; }
 dt { color: ${PUBLICATION_CHART_THEME.mutedForeground}; } dd { margin: 0; }
 .kpi { font-size: 12pt; margin: 2mm 0; } .kpi-value { font-size: 22pt; font-weight: 700; }
 .notices, .warnings { padding-left: 5mm; margin: 2mm 0; }
 .status .glyph { font-weight: 700; } .tone-caution { color: #92400e; } .tone-blocked { color: #991b1b; }
-footer { margin-top: 8mm; border-top: 1px solid ${PUBLICATION_CHART_THEME.border}; padding-top: 3mm; color: ${PUBLICATION_CHART_THEME.mutedForeground}; font-size: 8.5pt; }
+.lineage { font-size: 9pt; }
+.lineage h3 { margin-top: 3mm; }
+.lineage ul, .citations { padding-left: 5mm; margin: 2mm 0; }
+.lineage li, .citations li { margin-bottom: 1.5mm; break-inside: avoid; }
+.lineage > :last-child { break-after: avoid; }
+footer { break-before: avoid; break-inside: avoid; margin-top: 4mm; border-top: 1px solid ${PUBLICATION_CHART_THEME.border}; padding-top: 3mm; color: ${PUBLICATION_CHART_THEME.mutedForeground}; font-size: 8pt; }
+footer p { margin: 0; }
 `;
 
 /**
