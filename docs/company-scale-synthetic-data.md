@@ -108,8 +108,10 @@ python -m app.db.adapt_demo_studies \
 The credentials file contains `email` and `password`. The response file maps `default` and optional
 company `model_key` values to lists of validated response definitions. These must use actual metric
 and unit IDs covered by the deployment's reviewed, active pilot plan. Specify one observation source
-per response; synthetic assays use `source_kind: assay_results` and `assay_method: synthetic_csv`.
-Do not combine their mirrored measurement projections or infer a conversion from a label.
+per response. For CSV synthetic assays, select the original Measurement rows with
+`source_kind: measurements` and omit the assay-method filter. Retained computations withhold the
+duplicate AssayResult projections of those CSV observations; do not count both representations.
+Do not infer a conversion from a label.
 
 Review the emitted plan, then repeat with `--apply --journal /private/operator/study-journal.json`.
 Keep that same journal for every restart: it retains each exact command body, idempotency key,
@@ -119,6 +121,10 @@ It saves representative preview evidence before authoring responses, refreshes a
 bounded recompute batch, and awaits terminal jobs before logging out. A timeout leaves the session
 unrevoked for the remaining jobs and requires operator inspection. A failed job remains a failure;
 the adapter does not rewrite observations or scientific eligibility rules to fill a cell.
+
+Sequential fast previews can hit the preparation concurrency limit while released previews await
+the 10-second admission TTL ([#745](https://github.com/sophieships/fermplot-redesign/issues/745)). If confirmed,
+wait for expiry and resume with the exact same journal; do not alter admission limits or state.
 
 After the new studies, it recomputes the existing four M1 runs against their three retained response
 definitions so an expanded pilot plan does not leave their cells stale. Run adaptation after the
