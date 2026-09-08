@@ -4,9 +4,9 @@ Revision ID: report_publication_20260906_01
 Revises: report_exports_20260906_01
 Create Date: 2026-09-06
 
-Three additive tables plus the ``report_publication`` audit target type. Nothing
-existing is altered and no row is seeded; the only touched pre-existing object is the
-``audit_logs`` target-type check, replaced the way 0016/0023/0024/0029 replace it.
+Three additive tables, the ``report_publication`` audit target type, and a
+same-workspace foreign key from export requests to their immutable publication.
+No existing row is rewritten or seeded.
 
 A publication is an edition of a document board frozen at one transaction: its board
 identity and asserted revision, its ordered item pins, the complete manifest and the
@@ -381,8 +381,12 @@ def upgrade() -> None:
     _create_items()
     _create_citations()
     op.create_foreign_key(
-        "report_export_requests_publication_fkey", "report_export_requests", "report_publications",
-        ["publication_id", "workspace_id"], ["id", "workspace_id"], ondelete="RESTRICT",
+        "report_export_requests_publication_fkey",
+        "report_export_requests",
+        "report_publications",
+        ["publication_id", "workspace_id"],
+        ["id", "workspace_id"],
+        ondelete="RESTRICT",
     )
     op.execute(_INSERT_GUARDS)
     for table in ("report_publication_items", "report_publication_citations"):
@@ -394,14 +398,18 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Remove an unused publication schema without destroying editions or audit history."""
-    retained = op.get_bind().execute(sa.text(
-        "SELECT EXISTS (SELECT 1 FROM public.report_publications) OR EXISTS "
-        "(SELECT 1 FROM public.audit_logs WHERE target_type = 'report_publication')"
-    )).scalar_one()
+    retained = op.get_bind().execute(
+        sa.text(
+            "SELECT EXISTS (SELECT 1 FROM public.report_publications) OR EXISTS "
+            "(SELECT 1 FROM public.audit_logs WHERE target_type = 'report_publication')"
+        )
+    ).scalar_one()
     if retained:
         raise RuntimeError("Cannot downgrade retained report publication history")
     op.drop_constraint(
-        "report_export_requests_publication_fkey", "report_export_requests", type_="foreignkey",
+        "report_export_requests_publication_fkey",
+        "report_export_requests",
+        type_="foreignkey",
     )
     for table in (
         "report_publication_citations",
