@@ -209,7 +209,7 @@ ci-integration: test-db-check
 ci-fault-injection: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py -m "integration and fault_injection"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py tests/test_screening_import_fault_injection.py -m "integration and fault_injection"
 
 ci-response-containment:
 	$(BACKEND_SYNC)
