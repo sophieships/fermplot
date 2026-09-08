@@ -151,3 +151,54 @@ def test_recovery_link_has_one_winner(auth_engine, kind):
         assert len(families) == 2
         assert db.get(UserSession, old_family_id).revoked_reason == sessions.REASON_PASSWORD_CHANGED
         assert sum(family.revoked_at is None for family in families) == 1
+
+
+def test_refresh_rotation_serializes_stale_session_reads(auth_engine):
+    from datetime import timedelta
+
+    from app.core.tokens import TokenType, decode_token
+
+    user_id, _ = _account(auth_engine)
+    pids = Queue()
+    with Session(auth_engine) as db:
+        family, token = sessions.start_session(db, db.get(User, user_id), request=None)
+        family_id = family.id
+        db.commit()
+        sessions._load_session(db, family_id)
+        claims = decode_token(token, TokenType.REFRESH)
+
+        def rotate():
+            with Session(auth_engine) as contender:
+                cached_family = contender.get(UserSession, family_id)
+                pids.put(contender.connection().connection.driver_connection.info.backend_pid)
+                successor = sessions.rotate_session(contender, claims)
+                contender.commit()
+                assert cached_family.id == family_id
+                return decode_token(successor, TokenType.REFRESH)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            attempts = [pool.submit(rotate) for _ in range(2)]
+            try:
+                for _ in attempts:
+                    _wait_for_database_lock(auth_engine, pids.get(timeout=10))
+            finally:
+                db.commit()
+            successors = [attempt.result(timeout=15) for attempt in attempts]
+    with Session(auth_engine) as db:
+        family = db.get(UserSession, family_id)
+        assert {successor.token_id for successor in successors} == {family.current_token_id}
+        assert decode_token(sessions.rotate_session(db, claims), TokenType.REFRESH).token_id == family.current_token_id
+        db.commit()
+        following = []
+        for successor in successors:
+            following.append(decode_token(sessions.rotate_session(db, successor), TokenType.REFRESH).token_id)
+            db.commit()
+        assert following[0] == following[1]
+        assert family.revoked_at is None
+        family.last_rotated_at = sessions._now() - sessions.ROTATION_GRACE - timedelta(seconds=1)
+        db.commit()
+        with pytest.raises(sessions.SessionReuseError):
+            sessions.rotate_session(db, successors[0])
+        db.commit()
+    with Session(auth_engine) as db:
+        assert db.get(UserSession, family_id).revoked_reason == sessions.REASON_REUSE
