@@ -88,7 +88,8 @@ from tests.test_report_publication_api import BOARD, _artifact, _pin, _place, _p
 from tests.test_report_exports_api import register_worker
 from tests.test_export_control import _claim, _attach
 from tests.test_screening_imports_api import (
-    _study, _mapping, _preview, _commit, _culture_csv, _publish as publish_screening,
+    _study, _mapping, _preview, _commit, _culture_csv, _assay_csv,
+    _counts as screening_counts, _publish as publish_screening,
 )
 from app.services.retained_restore import restore_files
 from app.services.retained_storage import (
@@ -181,6 +182,9 @@ def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
             upload = db.get_one(UploadedFile, batch.uploaded_file_id)
             assert (root / upload.file_path).read_bytes() == csv_bytes
             assert batch.file_sha256 == hashlib.sha256(csv_bytes).hexdigest()
+            culture_sample_id = items[0].published_sample_id
+            culture_run_id = items[0].published_run_id
+            culture_acquisition_id = items[0].published_acquisition_id
             db.add(Board(
                 id=BOARD, workspace_id=WORKSPACE, title="Synthetic restore edition",
                 mode="document", state="active", record_revision=1, item_count=0,
@@ -188,6 +192,45 @@ def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
                 actor_name="Synthetic restore rehearsal", credential_kind="session",
             ))
             db.commit()
+        assay_csv = _assay_csv([
+            ("S-0", "A01", "restore-r1", "0.21"),
+            ("S-0", "A02", "restore-r2", "0.23"),
+        ])
+        assay_preview = _preview(
+            client, experiment_id, assay_csv, _mapping(catalogue, mode="sample_assay:v1")
+        )
+        assert assay_preview.status_code == 200, assay_preview.text
+        assay_body = assay_preview.json()
+        assert (assay_body["problem_total"], assay_body["row_count"]) == (0, 2), assay_body
+        assay_accepted = _commit(client, assay_body, key="restore-assay-commit")
+        assert assay_accepted.status_code == 202, assay_accepted.text
+        assert publish_screening(engine).state == "published"
+        assay_batch_id = UUID(assay_body["batch_id"])
+        assert dict(screening_counts(engine, experiment_id)) == {
+            "runs": 2, "samples": 2, "results": 4, "acquisitions": 4,
+            "sources": 3, "bindings": 2,
+        }
+        with Session(engine) as db:
+            assay_items = list(db.scalars(select(ScreeningImportItem).where(
+                ScreeningImportItem.batch_id == assay_batch_id
+            ).order_by(ScreeningImportItem.source_row_number)))
+            assert {item.published_sample_id for item in assay_items} == {
+                culture_sample_id
+            }
+            assert {item.published_run_id for item in assay_items} == {culture_run_id}
+            assert len({item.published_acquisition_id for item in assay_items}) == 2
+            assert culture_acquisition_id not in {
+                item.published_acquisition_id for item in assay_items
+            }
+            for item, value, replicate in zip(
+                assay_items, (0.21, 0.23), ("restore-r1", "restore-r2"), strict=True
+            ):
+                result = db.scalars(select(AssayResult).where(
+                    AssayResult.acquisition_id == item.published_acquisition_id
+                )).one()
+                acquisition = db.get_one(Acquisition, item.published_acquisition_id)
+                assert result.value_numeric == value
+                assert acquisition.technical_replicate_label == replicate
         study = SimpleNamespace(client=client, run_ids=[run_id], catalogue=catalogue)
         artifact, head = _artifact(study, _timeseries_spec(study))
         assert head["payload"]["retained_point_count"] == 2
@@ -200,33 +243,41 @@ def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
         publication = _published(study, pins)
         publication_id = UUID(publication.json()["result"]["id"])
         register_worker(engine)
-        enqueued = client.post(
-            f"/api/report-publications/{publication_id}/exports",
-            headers={"Idempotency-Key": str(uuid4()), "If-Match": publication.headers["ETag"]},
-            json={"format": "html"},
-        )
-        assert enqueued.status_code == 202, enqueued.text
-        export_id = UUID(enqueued.json()["result"]["id"])
-        with Session(engine) as db:
-            claim = _claim(db)
-            assert claim is not None and claim.request_id == export_id
-            manifest = load_manifest(db, claim)
-            # Restore proves stored bytes; Chromium rendering has its own containment gate.
-            content = (
-                "<!doctype html><title>Synthetic restore byte fixture</title><pre>"
-                + manifest.model_dump_json() + "</pre>"
-            ).encode()
-            _attach(db, claim, manifest, content)
-            assert finalize_attempt(
-                db, request_id=export_id, attempt_id=claim.attempt_id, token=claim.token,
-                code="rendered", exit_confirmed=True,
-            ) == "succeeded"
-            db.commit()
-        for _ in range(2):
-            download = client.get(f"/api/report-exports/{export_id}/content")
-            assert download.status_code == 200, download.text
-            assert download.content == content
-    return release_evidence(engine, root, publication_id, export_id, batch_id)
+        export_ids = []
+        for export_format in ("html", "pdf"):
+            enqueued = client.post(
+                f"/api/report-publications/{publication_id}/exports",
+                headers={"Idempotency-Key": str(uuid4()), "If-Match": publication.headers["ETag"]},
+                json={"format": export_format},
+            )
+            assert enqueued.status_code == 202, enqueued.text
+            export_id = UUID(enqueued.json()["result"]["id"])
+            export_ids.append(export_id)
+            with Session(engine) as db:
+                claim = _claim(db)
+                assert claim is not None and claim.request_id == export_id
+                manifest = load_manifest(db, claim)
+                # Restore proves stored bytes; Chromium rendering has its own containment gate.
+                content = (
+                    "<!doctype html><title>Synthetic restore byte fixture</title><pre>"
+                    + manifest.model_dump_json() + "</pre>"
+                ).encode()
+                if export_format == "pdf":
+                    content = b"%PDF-1.7\n% Synthetic restore attachment, not renderer output\n" + content
+                _attach(db, claim, manifest, content)
+                assert finalize_attempt(
+                    db, request_id=export_id, attempt_id=claim.attempt_id, token=claim.token,
+                    code="rendered", exit_confirmed=True,
+                ) == "succeeded"
+                db.commit()
+            for _ in range(2):
+                download = client.get(f"/api/report-exports/{export_id}/content")
+                assert download.status_code == 200, download.text
+                assert download.content == content
+    return [
+        release_evidence(engine, root, publication_id, export_id, retained_batch_id)
+        for export_id, retained_batch_id in zip(export_ids, (batch_id, assay_batch_id), strict=True)
+    ]
 
 
 def release_evidence(engine, root, publication_id, export_id, batch_id):
@@ -272,7 +323,7 @@ def release_evidence(engine, root, publication_id, export_id, batch_id):
             sample = db.get_one(Sample, item.published_sample_id)
             acquisition = db.get_one(Acquisition, item.published_acquisition_id)
             result = db.scalars(select(AssayResult).where(
-                AssayResult.run_id == run.id
+                AssayResult.acquisition_id == acquisition.id
             )).one()
             assert item.workspace_id == run.workspace_id == source.workspace_id == WORKSPACE
             assert acquisition.workspace_id == WORKSPACE
@@ -295,7 +346,7 @@ def release_evidence(engine, root, publication_id, export_id, batch_id):
             "export": {column.name: getattr(output, column.name)
                        for column in ReportExportFile.__table__.columns if column.name != "content"},
             "export_content_hex": output.content.hex(),
-            "export_fixture": "synthetic attached HTML bytes; not Chromium rendering evidence",
+            "export_fixture": "synthetic attached HTML/PDF bytes; not Chromium rendering evidence",
             "batch": {column.name: getattr(batch, column.name)
                       for column in ScreeningImportBatch.__table__.columns},
             "screening_source_hex": source_bytes.hex(), "screening_rows": rows,
@@ -626,18 +677,20 @@ def restore_phase(window: int) -> None:
     try:
         token = (EVIDENCE / "session-token").read_text()
         actor = authenticated_actor(engine, token)
-        release = expected["release_evidence"]
-        assert release_evidence(
-            engine, root, UUID(release["publication_id"]), UUID(release["export_id"]),
-            UUID(release["batch_id"]),
-        ) == release
+        releases = expected["release_evidence"]
+        for release in releases:
+            assert release_evidence(
+                engine, root, UUID(release["publication_id"]), UUID(release["export_id"]),
+                UUID(release["batch_id"]),
+            ) == release
         with TestClient(app, headers={
             "Authorization": f"Bearer {token}", "X-Workspace-ID": str(WORKSPACE)
         }) as client:
-            for _ in range(2):
-                download = client.get(f"/api/report-exports/{release['export_id']}/content")
-                assert download.status_code == 200, download.text
-                assert download.content.hex() == release["export_content_hex"]
+            for release in releases:
+                for _ in range(2):
+                    download = client.get(f"/api/report-exports/{release['export_id']}/content")
+                    assert download.status_code == 200, download.text
+                    assert download.content.hex() == release["export_content_hex"]
         execution_id = UUID(expected["execution_id"])
         with Session(engine) as db:
             assert (
@@ -737,8 +790,8 @@ def restore_phase(window: int) -> None:
             {
                 "release_evidence_exact": True,
                 "release_export_fixture": release["export_fixture"],
-                "restored_export_downloads": 2,
-                "restored_screening_rows": 2,
+                "restored_export_downloads": 4,
+                "restored_screening_rows": 4,
                 "replay": "exact typed outcome",
                 "live_scientific_queries": 0,
                 "authority_queries": len(statements),
