@@ -73,6 +73,58 @@ results. Re-running the same corpus is idempotent; changed bytes under a stable 
 For the complete guarded acceptance, reset/rebuild, persona-review, inventory, orphan-recovery, and
 baseline-rebuild procedure, use [`workspace-demo-runbook.md`](workspace-demo-runbook.md).
 
+## Retrospective alpha studies
+
+The alpha demonstration uses 72 existing company-history runs: six per fictional program,
+selected deterministically for site, working-volume and simulation-profile coverage. The subset
+copies the original CSV and truth bytes, verifies their checksums, retains the original run keys,
+and gives the smaller manifest its own corpus identity. It does not simulate new observations.
+
+From a configured backend environment, create an operator-owned output directory outside git:
+
+```bash
+python -m scripts.synth_data.select_demo_corpus \
+  --manifest generated-data/company_history_1k/manifest.jsonl \
+  --out /private/operator/company_history_alpha_72
+```
+
+Load that manifest with the existing `app.db.load_demo_corpus` command, first using `--dry-run`.
+The study adapter then works through authenticated HTTP commands in the existing owning workspace.
+It groups seven unhomed v2 fixtures into two studies and the subset into twelve program studies.
+It preserves run IDs, measurements, existing homes and the M1 study's definitions. New design units
+are explicitly retrospective synthetic process executions; replication remains unspecified and
+source metadata becomes recorded conditions, not invented planned operating conditions.
+
+```bash
+python -m app.db.adapt_demo_studies \
+  --base-url https://alpha.fermplot.com \
+  --credentials /private/operator/admin-login.json \
+  --workspace development-sandbox \
+  --manifest /private/operator/company_history_alpha_72/manifest.jsonl \
+  --responses /private/operator/alpha-response-definitions.json \
+  --output /private/operator/study-plan.json
+```
+
+The credentials file contains `email` and `password`. The response file maps `default` and optional
+company `model_key` values to lists of validated response definitions. These must use actual metric
+and unit IDs covered by the deployment's reviewed, active pilot plan. Specify one observation source
+per response; synthetic assays use `source_kind: assay_results` and `assay_method: synthetic_csv`.
+Do not combine their mirrored measurement projections or infer a conversion from a label.
+
+Review the emitted plan, then repeat with `--apply --journal /private/operator/study-journal.json`.
+Keep that same journal for every restart: it retains each exact command body, idempotency key,
+original If-Match and receipt before the next command runs. The adapter refuses a different plan,
+principal, deployment, foreign run home, or an existing target study without its journal.
+It saves representative preview evidence before authoring responses, refreshes access before each
+bounded recompute batch, and awaits terminal jobs before logging out. A timeout leaves the session
+unrevoked for the remaining jobs and requires operator inspection. A failed job remains a failure;
+the adapter does not rewrite observations or scientific eligibility rules to fill a cell.
+
+After the new studies, it recomputes the existing four M1 runs against their three retained response
+definitions so an expanded pilot plan does not leave their cells stale. Run adaptation after the
+final deployment/migrations, then inspect matrix freshness and result reasons. Keep credentials,
+generated files, plans, preview evidence and journals out of commits.
+
 ## Production Load
 
 The loading half of this toolchain ships in the backend image; the generating half does not.
