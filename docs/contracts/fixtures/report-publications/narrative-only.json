@@ -22,7 +22,7 @@
         "page_break_before": false
       },
       "definition_hash": "8da4e03e227a3008239d83764ccb3779b802fe31cca83d16b681f05e02b581fe",
-      "payload_hash": "aa998f91bccd710dea155ac37dc984a62479f3136cbd4b79f6a92d9068c6269c",
+      "payload_hash": "606a2cda8e459fea46cd871e5ecedf0ac22bc6466401728694b291783d74b771",
       "presentation_hash": "9a47c62b8ab55ef93a85104c466ceb784095fb18b01c9f8bf3d48a1098f696af",
       "input_vector_hash": "a1b461eae7c0e52c5b8dc1e425385283786eef1444b8b05db1757840fdc900cf",
       "payload": {
@@ -42,11 +42,6 @@
               {
                 "type": "text",
                 "value": "The treatment block ran higher."
-              },
-              {
-                "label": "Fig 1",
-                "materialization_id": "65233dd0-dc78-4c75-80c9-ea700a55d59c",
-                "type": "citation"
               }
             ],
             "type": "paragraph"
@@ -54,7 +49,7 @@
         ],
         "citations": [],
         "kind": "markdown:v1",
-        "narrative_bytes": 264,
+        "narrative_bytes": 168,
         "schema_version": 1
       },
       "warnings": [],
@@ -76,7 +71,7 @@
     "items": 1,
     "chart_panels": 0,
     "retained_points": 0,
-    "payload_bytes": 352,
+    "payload_bytes": 256,
     "warnings": 0
   },
   "warnings": [],
