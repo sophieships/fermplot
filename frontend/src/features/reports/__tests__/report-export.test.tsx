@@ -10,15 +10,28 @@ import { exportRead, exportReceipt, EXPORT_ID, versionedReport } from './report-
 vi.mock('@/lib/api/endpoints/reports', () => ({
   reportExportsAPI: { create: vi.fn(), get: vi.fn(), content: vi.fn() },
 }));
+const auth = vi.hoisted(() => ({ role: 'technician', principalType: 'user', delegated: false }));
 vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    isSwitching: false,
+    principal: { principal_type: auth.principalType, active_workspace: { role: auth.role } },
+  }),
 }));
 vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({ enabled: () => true, isLoading: false, error: null }),
+  useSessionCapabilities: () => ({
+    enabled: () => true,
+    isLoading: false,
+    error: null,
+    data: { delegated: auth.delegated ? {} : null },
+  }),
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  auth.role = 'technician';
+  auth.principalType = 'user';
+  auth.delegated = false;
   vi.mocked(reportExportsAPI.create).mockResolvedValue(exportReceipt());
 });
 function renderExport() {
@@ -80,4 +93,18 @@ it('stops on failed status and offers a fresh request without a download', async
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Export failed.'));
   expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Download PDF' })).not.toBeInTheDocument();
+});
+
+it.each([
+  ['viewer', 'user', false],
+  ['technician', 'service', false],
+  ['scientist', 'user', true],
+])('prevents export requests for %s %s delegated=%s', async (role, principalType, delegated) => {
+  Object.assign(auth, { role, principalType, delegated });
+  renderExport();
+  const request = screen.getByRole('button', { name: 'Request export' });
+  expect(request).toBeDisabled();
+  expect(screen.getByText(/technician, scientist, or admin session/)).toBeInTheDocument();
+  await userEvent.setup().click(request);
+  expect(reportExportsAPI.create).not.toHaveBeenCalled();
 });

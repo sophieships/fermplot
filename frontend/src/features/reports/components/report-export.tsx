@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { reportExportsAPI } from '@/lib/api/endpoints/reports';
 import type { ReportExportCreate } from '@/lib/validation/report-exports.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { humanizeCode } from '@/lib/status';
 import { useReportCommand } from '../hooks/use-report-command';
 import { useReportExport } from '../hooks/use-reports';
@@ -18,11 +19,20 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
   const command = useReportCommand();
   const query = useReportExport(exportId);
   const capabilities = useSessionCapabilities();
+  const { principal, isSwitching } = useCurrentUser();
+  const humanTechnician =
+    !isSwitching &&
+    principal?.principal_type === 'user' &&
+    ['technician', 'scientist', 'admin'].includes(principal.active_workspace?.role ?? '') &&
+    capabilities.data?.delegated === null;
   const waiting =
     exportId !== null &&
     (!query.data || query.data.state === 'queued' || query.data.state === 'running');
   const permitted =
-    !capabilities.isLoading && !capabilities.error && capabilities.enabled('reports');
+    humanTechnician &&
+    !capabilities.isLoading &&
+    !capabilities.error &&
+    capabilities.enabled('reports');
   const output = !query.error && query.data?.state === 'succeeded' ? query.data.output : null;
 
   async function download() {
@@ -84,7 +94,9 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
         ) : null}
       </div>
       {!permitted ? (
-        <p className="text-sm">Reports export is not available in this workspace.</p>
+        <p className="text-sm">
+          Requesting an export requires a technician, scientist, or admin session.
+        </p>
       ) : null}
       {command.error ? <p role="alert">{command.error}</p> : null}
       {command.receipt ? (
