@@ -31,7 +31,6 @@ from starlette.requests import Request
 from app.core import capabilities
 from app.core.auth import get_current_actor, resolve_workspace_context
 from app.core.tokens import issue_access_token
-from app.main import app
 from app.db import retained_backup, retained_storage
 from app.db.retained_linux import ROOT, run_linux, translated_url
 from app.db.retained_restore import database_address, restore_bundle, write_destination_measurement
@@ -83,14 +82,6 @@ from app.services.report_publications import load_publication_manifest
 from app.services.screening_imports import read_retained_source
 from app.services.artifact_canonical import payload_digest
 from app.workers.export_control import load_manifest, finalize_attempt
-from tests.test_artifacts_api import _timeseries_spec
-from tests.test_report_publication_api import BOARD, _artifact, _pin, _place, _published
-from tests.test_report_exports_api import register_worker
-from tests.test_export_control import _claim, _attach
-from tests.test_screening_imports_api import (
-    _study, _mapping, _preview, _commit, _culture_csv, _assay_csv,
-    _counts as screening_counts, _publish as publish_screening,
-)
 from app.services.retained_restore import restore_files
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -146,6 +137,17 @@ def lock_identity(root: Path) -> dict:
 
 
 def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
+    # HTTP route imports create the upload root; the initializer must first prove it empty.
+    from app.main import app
+    from tests.test_artifacts_api import _timeseries_spec
+    from tests.test_report_publication_api import BOARD, _artifact, _pin, _place, _published
+    from tests.test_report_exports_api import register_worker
+    from tests.test_export_control import _claim, _attach
+    from tests.test_screening_imports_api import (
+        _study, _mapping, _preview, _commit, _culture_csv, _assay_csv,
+        _counts as screening_counts, _publish as publish_screening,
+    )
+
     for capability in ("planning", "artifacts", "reports", "screening"):
         os.environ[f"FEATURE_{capability.upper()}_ENABLED"] = "true"
     capabilities.IMPLEMENTED_CAPABILITIES |= frozenset(
@@ -677,6 +679,8 @@ def restore_phase(window: int) -> None:
     try:
         token = (EVIDENCE / "session-token").read_text()
         actor = authenticated_actor(engine, token)
+        from app.main import app
+
         releases = expected["release_evidence"]
         for release in releases:
             assert release_evidence(
