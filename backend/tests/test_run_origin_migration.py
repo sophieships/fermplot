@@ -531,3 +531,57 @@ def test_run_origin_migration_keeps_the_repaired_corpus_coherent(guarded_databas
             ).one() == (0, 75)
     finally:
         engine.dispose()
+
+
+@pytest.mark.integration
+def test_sample_hours_migration_only_repairs_missing_known_coordinates(guarded_database):
+    target = guarded_database.for_sibling_database(
+        f"{guarded_database.target.database}_sample_hours"
+    )
+    reset_test_database(target)
+    previous = _alembic(target, "upgrade", "screening_imports_20260906_01")
+    assert previous.returncode == 0, previous.stderr
+    engine = create_engine(target.migration_database_url)
+    runs = [uuid4(), uuid4(), uuid4()]
+    workspace = "00000000-0000-4000-8000-000000000099"
+    try:
+        with engine.begin() as connection:
+            for index, run_id in enumerate(runs):
+                connection.execute(text(
+                    "INSERT INTO runs (id, workspace_id, name, origin_ts_utc, origin_kind, data_revision) "
+                    "VALUES (:id, :workspace, 'sample migration', :origin, :kind, 10)"
+                ), {"id": run_id, "workspace": workspace,
+                    "origin": None if index == 2 else datetime(2025, 1, 1, tzinfo=timezone.utc),
+                    "kind": None if index == 2 else "declared"})
+            for run_index, code, hours, timestamp in [
+                (0, "repair-one", None, "2025-01-01T02:00:00Z"),
+                (0, "repair-two", None, "2024-12-31T23:00:00Z"),
+                (0, "explicit", 9.0, "2025-01-01T02:00:00Z"),
+                (0, "relative", 4.0, None),
+                (1, "untimed", None, None),
+                (2, "no-origin", None, "2025-01-01T02:00:00Z"),
+            ]:
+                connection.execute(text(
+                    "INSERT INTO samples (run_id, sample_code, sample_time_hours, sample_ts_utc) "
+                    "VALUES (:run, :code, :hours, :timestamp)"
+                ), {"run": runs[run_index], "code": code, "hours": hours, "timestamp": timestamp})
+            before = connection.execute(text(
+                "SELECT id, run_id, sample_code, sample_ts_utc FROM samples ORDER BY id"
+            )).all()
+        upgrade = _alembic(target, "upgrade", "sample_hours_20260908_01")
+        assert upgrade.returncode == 0, upgrade.stderr
+        with engine.connect() as connection:
+            assert dict(connection.execute(text(
+                "SELECT sample_code, sample_time_hours FROM samples"
+            )).all()) == {
+                "repair-one": 2.0, "repair-two": -1.0, "explicit": 9.0,
+                "relative": 4.0, "untimed": None, "no-origin": None,
+            }
+            assert dict(connection.execute(text("SELECT id, data_revision FROM runs")).all()) == {
+                runs[0]: 11, runs[1]: 10, runs[2]: 10,
+            }
+            assert connection.execute(text(
+                "SELECT id, run_id, sample_code, sample_ts_utc FROM samples ORDER BY id"
+            )).all() == before
+    finally:
+        engine.dispose()
