@@ -38,8 +38,8 @@ and closed format extension. Formula-leading exported text is escaped.
 
 ## Durable control and final storage
 
-`0033_report_exports.py`, revision `report_exports_20260906_01`, revises
-`screening_imports_20260906_01`. It adds requests, attempts, files and worker heartbeats.
+`0034_report_exports.py`, revision `report_exports_20260906_01`, revises
+`sample_hours_20260908_01`. It adds requests, attempts, files and worker heartbeats.
 Requests freeze publication/hash/profile/format, receipt and safe initiating credential
 identity. No bearer credential is stored. Attempts claim with a fresh UUID token,
 30-second lease and 5-second heartbeat. The absolute render deadline is 120 seconds.

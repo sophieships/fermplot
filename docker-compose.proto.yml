@@ -37,6 +37,11 @@ services:
     volumes:
       - ${FERMPLOT_DATA_ROOT:?prototype data root}/storage:/app/storage
 
+  export-worker:
+    image: fermplot-export:${IMAGE_TAG:?prototype image tag}
+    pull_policy: never
+    container_name: fermplot-proto-export-worker
+
   frontend:
     image: fermplot-frontend:${IMAGE_TAG:?prototype image tag}
     pull_policy: never

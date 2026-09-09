@@ -135,9 +135,7 @@ services:
     environment:
       - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
       - FEATURE_REPORTS_ENABLED=${FEATURE_REPORTS_ENABLED:-false}
-      - WORKSPACE_ENFORCEMENT_ENABLED=true
     command: ["python", "-m", "app.workers.export_runtime"]
-    restart: unless-stopped
 
   frontend:
     build:

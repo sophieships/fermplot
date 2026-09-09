@@ -101,6 +101,7 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - ENV=${ENV:-production}
       - WORKSPACE_ENFORCEMENT_ENABLED=${WORKSPACE_ENFORCEMENT_ENABLED:-true}
+    restart: unless-stopped
 
   frontend:
     # NEXT_PUBLIC_* values were compiled in by `make publish-images`; nothing under

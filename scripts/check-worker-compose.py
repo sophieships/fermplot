@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Validate the rendered API, ingestion-worker and response-runtime deployment."""
+"""Validate API and worker deployments across environments and export profiles."""
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -20,9 +21,12 @@ STORAGE_PARENT = "/app/storage"
 
 
 def _render_compose(
-    overlay: str,
+    overlays: tuple[str, ...],
     env_file: str | None = None,
     compose_command: tuple[str, ...] = ("docker", "compose"),
+    *,
+    exports: bool = False,
+    environment: dict[str, str] | None = None,
 ) -> dict[str, object]:
     # Compose 2.38 validates service env_file paths even when values are not resolved.
     override = """services:
@@ -40,14 +44,15 @@ def _render_compose(
     with tempfile.TemporaryDirectory() as temporary_directory:
         override_path = Path(temporary_directory) / "compose-structural-check.yml"
         override_path.write_text(override, encoding="utf-8")
-        command = [*compose_command, "--profile", "exports"]
+        command = [*compose_command]
+        if exports:
+            command += ["--profile", "exports"]
         if env_file is not None:
             command += ["--env-file", env_file]
+        command += ["-f", "docker-compose.base.yml"]
+        for overlay in overlays:
+            command += ["-f", overlay]
         command += [
-            "-f",
-            "docker-compose.base.yml",
-            "-f",
-            overlay,
             "-f",
             str(override_path),
             "config",
@@ -58,6 +63,7 @@ def _render_compose(
         completed = subprocess.run(
             command,
             cwd=ROOT,
+            env=os.environ | {"COMPOSE_PROFILES": ""} | (environment or {}),
             check=True,
             capture_output=True,
             text=True,
@@ -116,8 +122,8 @@ def verify_shared_storage(config: dict[str, object]) -> str:
     return shared
 
 
-def verify(config: dict[str, object]) -> str:
-    """Check a rendered production config and return the connection-budget summary.
+def verify(config: dict[str, object], *, production: bool = True) -> str:
+    """Check worker configuration and storage, including production connection budgets.
 
     Raises:
         AssertionError: A service, its shared storage mount or the budget has drifted.
@@ -137,16 +143,23 @@ def verify(config: dict[str, object]) -> str:
     assert runtime.get("command") == ["python", "-m", "app.workers.response_runtime"]
     assert runtime.get("restart") == "unless-stopped"
 
-    export = config["services"]["export-worker"]
-    assert export["command"] == ["python", "-m", "app.workers.export_runtime"]
-    assert export["image"] != backend["image"]
-    assert int(export["mem_limit"]) == int(export["memswap_limit"]) == 1024**3
-    assert export["init"] is True
-    assert export["profiles"] == ["exports"]
-    assert export["security_opt"] == ["seccomp=./docker/export/seccomp.json"]
-    assert export["tmpfs"] == ["/tmp/fermplot-export:rw,nosuid,nodev,size=256m,mode=1777"]
-    assert not export.get("volumes")
+    export = config["services"].get("export-worker")
+    if export is not None:
+        assert export["command"] == ["python", "-m", "app.workers.export_runtime"]
+        assert export["image"] != backend["image"]
+        assert int(export["mem_limit"]) == int(export["memswap_limit"]) == 1024**3
+        assert export["init"] is True
+        assert export["profiles"] == ["exports"]
+        assert export["security_opt"] == ["seccomp=./docker/export/seccomp.json"]
+        assert export["tmpfs"] == ["/tmp/fermplot-export:rw,nosuid,nodev,size=256m,mode=1777"]
+        assert not export.get("volumes")
+        assert export["restart"] == "unless-stopped"
+        assert _environment(export)["WORKSPACE_ENFORCEMENT_ENABLED"] == (
+            _environment(backend)["WORKSPACE_ENFORCEMENT_ENABLED"]
+        )
     shared = verify_shared_storage(config)
+    if not production:
+        return f"Development compose workers verified: storage parent={shared}."
     api_env = _environment(backend)
     worker_env = _environment(worker)
     api_ceiling = int(api_env["POOL_SIZE"]) + int(api_env["POOL_MAX_OVERFLOW"])
@@ -154,7 +167,10 @@ def verify(config: dict[str, object]) -> str:
         worker_env["POOL_MAX_OVERFLOW"]
     )
     projected = (
-        api_ceiling + worker_ceiling + RESPONSE_RUNTIME_CONNECTIONS + EXPORT_WORKER_CONNECTIONS
+        api_ceiling
+        + worker_ceiling
+        + RESPONSE_RUNTIME_CONNECTIONS
+        + (EXPORT_WORKER_CONNECTIONS if export is not None else 0)
     )
     available = SERVER_CONNECTIONS - RESERVED_CONNECTIONS
     assert projected <= available, (
@@ -165,16 +181,44 @@ def verify(config: dict[str, object]) -> str:
         "Production compose worker verified: "
         f"storage parent={shared}, API={api_ceiling}, worker={worker_ceiling}, "
         f"response-runtime={RESPONSE_RUNTIME_CONNECTIONS}, "
-        f"export-worker={EXPORT_WORKER_CONNECTIONS}, projected={projected}, "
+        f"export-worker={EXPORT_WORKER_CONNECTIONS if export is not None else 0}, "
+        f"projected={projected}, "
         f"server headroom={SERVER_CONNECTIONS - projected}."
     )
 
 
 def main() -> int:
     """Render compose and fail when the worker, storage or connection budget drifts."""
-    print(verify(_render_compose("docker-compose.prod.yml", ".env.prod.example")))
-    development = verify_shared_storage(_render_compose("docker-compose.dev.yml"))
-    print(f"Development compose storage parent verified: {development}.")
+    environments = {
+        "development": (("docker-compose.dev.yml",), None, {}),
+        "production": (("docker-compose.prod.yml",), ".env.prod.example", {}),
+        "prototype": (
+            ("docker-compose.prod.yml", "docker-compose.proto.yml"),
+            ".env.prod.example",
+            {
+                "IMAGE_TAG": "compose-check",
+                "FERMPLOT_DATA_ROOT": "/srv/fermplot-proto",
+                "FERMPLOT_CORPUS_ROOT": "/srv/fermplot-proto/corpus",
+            },
+        ),
+    }
+    for name, (overlays, env_file, environment) in environments.items():
+        for exports in (False, True):
+            config = _render_compose(
+                overlays, env_file, exports=exports, environment=environment
+            )
+            assert ("export-worker" in config["services"]) == exports
+            if name == "prototype":
+                for service in ("backend", "worker", "response-runtime", "frontend") + (
+                    ("export-worker",) if exports else ()
+                ):
+                    rendered = config["services"][service]
+                    image = "export" if service == "export-worker" else (
+                        "frontend" if service == "frontend" else "backend"
+                    )
+                    assert rendered["image"] == f"fermplot-{image}:compose-check"
+                    assert rendered["pull_policy"] == "never"
+            print(f"{name}, exports={exports}: {verify(config, production=name != 'development')}")
     return 0
 
 
