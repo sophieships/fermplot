@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
@@ -22,8 +23,31 @@ import type {
   RenderTable,
 } from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
-import type { NarrativeBlock, NarrativeInline } from '@/lib/validation/artifacts.schema';
-import type { PublicationItem, PublicationManifest } from './publication-manifest.schema';
+import {
+  ArtifactPayloadSchema,
+  type NarrativeBlock,
+  type NarrativeInline,
+} from '@/lib/validation/artifacts.schema';
+import {
+  PublicationManifestSchema,
+  PUBLICATION_RENDER_OPTIONS,
+  PUBLICATION_ITEM_MAX,
+} from '@/lib/validation/reports.schema';
+
+const ExportPublicationItemSchema = PublicationManifestSchema.shape.items.element
+  .extend({ payload: ArtifactPayloadSchema })
+  .refine((item) => item.payload.kind === item.kind, {
+    message: "An item's payload must be of the item's kind",
+  });
+
+export const ExportPublicationManifestSchema = PublicationManifestSchema.extend({
+  items: z.array(ExportPublicationItemSchema).min(1).max(PUBLICATION_ITEM_MAX),
+}).refine((manifest) => manifest.items.every((item, index) => item.position === index), {
+  message: 'Items must be ordered by position from zero without gaps',
+});
+
+type PublicationManifest = z.infer<typeof ExportPublicationManifestSchema>;
+type PublicationItem = z.infer<typeof ExportPublicationItemSchema>;
 
 echarts.use([
   TooltipComponent,
@@ -38,11 +62,11 @@ echarts.use([
 
 /** Everything `publication-v1` pins; the PDF stage reads the page geometry from here too. */
 export const PUBLICATION_PROFILE = {
-  name: 'publication-v1',
-  chartWidth: 1024,
-  chartHeight: 320,
-  locale: 'en-US',
-  timeZone: 'UTC',
+  name: PUBLICATION_RENDER_OPTIONS.profile,
+  chartWidth: PUBLICATION_RENDER_OPTIONS.width,
+  chartHeight: PUBLICATION_RENDER_OPTIONS.height,
+  locale: PUBLICATION_RENDER_OPTIONS.locale,
+  timeZone: PUBLICATION_RENDER_OPTIONS.timeZone,
   pageSize: 'A4 portrait',
   pageMarginMm: 18,
   deviceScaleFactor: 1,
@@ -67,12 +91,8 @@ export const PUBLICATION_CHART_THEME: ChartTheme = {
 };
 
 const RENDER_OPTIONS: RenderOptions = {
-  width: PUBLICATION_PROFILE.chartWidth,
-  height: PUBLICATION_PROFILE.chartHeight,
+  ...PUBLICATION_RENDER_OPTIONS,
   theme: PUBLICATION_CHART_THEME,
-  locale: PUBLICATION_PROFILE.locale,
-  timeZone: PUBLICATION_PROFILE.timeZone,
-  profile: PUBLICATION_PROFILE.name,
 };
 
 // Mirrors backend/app/services/csv_safety.py: TAB and CR trigger because a reader that

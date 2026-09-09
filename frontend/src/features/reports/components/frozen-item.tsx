@@ -3,22 +3,14 @@
 import { ArtifactEvidence } from '@/features/artifacts/components/artifact-evidence';
 import { useChartTheme } from '@/lib/chart-theme';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
-import type { PublicationItem } from '@/lib/validation/reports.schema';
-
-const RENDER = {
-  width: 1024,
-  height: 320,
-  locale: 'en-US',
-  timeZone: 'UTC',
-  profile: 'publication-v1',
-};
+import { PUBLICATION_RENDER_OPTIONS, type PublicationItem } from '@/lib/validation/reports.schema';
 
 export function FrozenItem({ item }: { item: PublicationItem }) {
   const theme = useChartTheme();
   const rendered = renderStoredPayload(
     item.payload,
     item.title,
-    { ...RENDER, theme },
+    { ...PUBLICATION_RENDER_OPTIONS, theme },
     {
       profile: item.captured_renderer_profile,
       build: item.captured_renderer_build,
@@ -41,7 +33,7 @@ export function FrozenItem({ item }: { item: PublicationItem }) {
         </p>
       ) : null}
       {rendered.supported ? (
-        <ArtifactEvidence rendering={rendered.rendering} render={RENDER} />
+        <ArtifactEvidence rendering={rendered.rendering} render={PUBLICATION_RENDER_OPTIONS} />
       ) : (
         <p role="alert">{rendered.reason} The frozen evidence is retained.</p>
       )}

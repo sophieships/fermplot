@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import {
   PUBLICATION_PAGE_DEFAULT,
   type ReportPublicationDetail,
@@ -18,7 +17,8 @@ import {
   type ReportExportRead,
   type ReportExportReceipt,
 } from '@/lib/validation/report-exports.schema';
-import { UnsentRequestError, ValidationError } from '../errors';
+import { ValidationError } from '../errors';
+import { checked } from '../checked';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
@@ -61,13 +61,6 @@ export const reportsAPI = {
       }
     ),
 };
-
-function checked<S extends z.ZodTypeAny>(schema: S, value: z.input<S>): z.output<S> {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success)
-    throw new UnsentRequestError('This review is not one the server accepts.', parsed.error.issues);
-  return parsed.data;
-}
 
 export const reportExportsAPI = {
   create: async (

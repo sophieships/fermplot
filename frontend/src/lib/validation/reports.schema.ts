@@ -19,6 +19,13 @@ export const RETAINED_POINT_MAX = 96_000;
 export const PAYLOAD_BYTES_MAX = 16 * 1024 * 1024;
 export const PUBLICATION_PAGE_DEFAULT = 25;
 export const PUBLICATION_RENDERER_PROFILE = 'publication-v1';
+export const PUBLICATION_RENDER_OPTIONS = {
+  width: 1024,
+  height: 320,
+  locale: 'en-US',
+  timeZone: 'UTC',
+  profile: PUBLICATION_RENDERER_PROFILE,
+} as const;
 export const CAPTION_MAX = 500;
 const TITLE_MAX = 200;
 
