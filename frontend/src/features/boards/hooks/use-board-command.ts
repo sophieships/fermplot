@@ -37,6 +37,7 @@ export function useBoardCommand(boardId: string | null) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
   const retained = useRef<Retained | null>(null);
+  const running = useRef(false);
   const mounted = useRef(true);
   const [state, setState] = useState<BoardCommandState>(IDLE);
 
@@ -57,7 +58,8 @@ export function useBoardCommand(boardId: string | null) {
       signature: string,
       send: (key: string) => Promise<BoardReceipt>
     ): Promise<BoardReceipt | null> => {
-      if (state.busy) return null;
+      if (running.current) return null;
+      running.current = true;
       const replay = retained.current?.signature === signature ? retained.current : null;
       const key = replay?.key ?? `ui-${crypto.randomUUID()}`;
       setState({ ...IDLE, busy: true });
@@ -105,9 +107,11 @@ export function useBoardCommand(boardId: string | null) {
             'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.',
         });
         return null;
+      } finally {
+        running.current = false;
       }
     },
-    [invalidate, state.busy]
+    [invalidate]
   );
 
   return {

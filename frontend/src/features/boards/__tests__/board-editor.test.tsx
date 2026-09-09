@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
@@ -6,6 +7,7 @@ import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
+import { useBoardCommand } from '../hooks/use-board-command';
 import BoardEditorView from '../board-editor-view';
 import {
   boardDetail,
@@ -274,6 +276,35 @@ describe('board arrangement', () => {
 });
 
 describe('board commands', () => {
+  it('sends one command when the same render submits twice', async () => {
+    const receipt = boardReceipt();
+    let resolve!: (value: typeof receipt) => void;
+    update.mockImplementationOnce(
+      () => new Promise((done) => {
+        resolve = done;
+      })
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useBoardCommand(boardIds.board), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    const submit = result.current.update;
+    const document: BoardDocument = { title: 'Board', mode: 'grid', items: [] };
+    let submission!: Promise<unknown>;
+    act(() => {
+      submission = submit(boardIds.board, document, 'revision');
+      void submit(boardIds.board, document, 'revision');
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolve(receipt);
+      await submission;
+    });
+    expect(result.current.busy).toBe(false);
+  });
+
   it('sends the whole document with the revision the read reported', async () => {
     update.mockResolvedValue(boardReceipt());
     await open();

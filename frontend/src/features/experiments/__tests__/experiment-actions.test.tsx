@@ -1,4 +1,5 @@
-import { screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
@@ -21,6 +22,7 @@ import { ExperimentDuplicate } from '../components/experiment-duplicate';
 import { ExperimentReferences } from '../components/experiment-references';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { CompletionEvidence } from '../components/experiment-completions';
+import { useExperimentAction } from '../hooks/use-experiment-action';
 import { transitionAvailable } from '../lib/lifecycle';
 import { bindingDraft } from '../lib/binding-drafts';
 import { prepareMoves, type MoveDraft } from '../lib/move-drafts';
@@ -492,4 +494,34 @@ it('shows completion names and exact pinned condition decimals from retained evi
   expect(screen.getByText('Pinned feed concentration')).toBeInTheDocument();
   expect(screen.getByText('9007199254740993.123456789012345678')).toBeInTheDocument();
   expect(experimentsAPI.get).not.toHaveBeenCalled();
+});
+
+it('sends one action when the same render submits twice', async () => {
+  let resolve!: (value: typeof receipt) => void;
+  const write = vi.fn(
+    () => new Promise<typeof receipt>((done) => {
+      resolve = done;
+    })
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { result } = renderHook(
+    () => useExperimentAction({ allowed: true, write, onDenied: vi.fn() }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    }
+  );
+  const submit = result.current.submit;
+  let submission!: Promise<unknown>;
+  act(() => {
+    submission = submit({ action: 'complete' }, { [id]: '1' });
+    void submit({ action: 'complete' }, { [id]: '1' });
+  });
+  expect(write).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    resolve(receipt);
+    await submission;
+  });
+  expect(result.current.busy).toBe(false);
 });
