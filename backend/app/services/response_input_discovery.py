@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import Text, and_, case, cast, func, literal, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.http import NO_STORE
 from app.models.domain import (
     Acquisition,
     Experiment,
@@ -38,7 +39,7 @@ METADATA_BYTES = 256 * 1024
 
 def _refuse(code, status=422):
     raise HTTPException(
-        status, detail={"code": code}, headers={"Cache-Control": "private, no-store"}
+        status, detail={"code": code}, headers=NO_STORE
     )
 
 

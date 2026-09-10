@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.endpoints.experiment_design import DesignRoute
+from app.api.command_routes import batch_validation_route
 from app.api.endpoints.experiments import _command_response
 from app.core.authorization import (
     active_workspace,
@@ -25,7 +25,7 @@ from app.services.experiment_membership import (
     unassign_execution,
 )
 
-router = APIRouter(route_class=DesignRoute)
+router = APIRouter(route_class=batch_validation_route())
 
 
 def _binding_visibility(

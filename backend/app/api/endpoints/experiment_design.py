@@ -3,11 +3,10 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.api.command_routes import batch_validation_route
 from app.api.endpoints.experiments import _command_response
 from app.core.authorization import (
     active_workspace,
@@ -15,7 +14,8 @@ from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key, versioned_etag
+from app.core.commands import require_idempotency_key, versioned_etag
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.models.domain import (
@@ -49,56 +49,7 @@ from app.services.experiment_design import (
 from app.services.experiments import visible_experiment
 
 
-class DesignRoute(APIRoute):
-    """Bound request bytes before parsing and return compact batch diagnostics."""
-
-    error_code = "design_validation_failed"
-    union_members = frozenset(
-        {"FactorUpsert", "RetireDesignItem", "UnitUpsert", "ConditionValue", "ConditionClear"}
-    )
-
-    def get_route_handler(self):
-        """Enforce design payload and diagnostic limits before the response is sent."""
-        handler = super().get_route_handler()
-
-        async def bounded_handler(request: Request):
-            if request.method in {"PUT", "POST"}:
-                chunks = []
-                size = 0
-                async for chunk in request.stream():
-                    size += len(chunk)
-                    if size > 4 * 1024 * 1024:
-                        raise HTTPException(413, detail={"code": "command_body_too_large"})
-                    chunks.append(chunk)
-                request._body = b"".join(chunks)
-            try:
-                return await handler(request)
-            except RequestValidationError as exc:
-                errors = exc.errors()
-                raise HTTPException(
-                    422,
-                    detail={
-                        "code": self.error_code,
-                        "errors": [
-                            {
-                                "pointer": "/"
-                                + "/".join(
-                                    str(part).replace("~", "~0").replace("/", "~1")
-                                    for part in error["loc"]
-                                    if part != "body" and part not in self.union_members
-                                ),
-                                "code": error["type"],
-                            }
-                            for error in errors[:100]
-                        ],
-                        "error_total": len(errors),
-                    },
-                ) from exc
-
-        return bounded_handler
-
-
-router = APIRouter(route_class=DesignRoute)
+router = APIRouter(route_class=batch_validation_route())
 
 
 def _factor_visibility(
@@ -266,7 +217,7 @@ def put_conditions(
 def _read_headers(db, actor, experiment_id, response):
     workspace_id = active_workspace(actor).id
     experiment = visible_experiment(db, workspace_id, experiment_id)
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers["ETag"] = versioned_etag(
         "experiment", experiment_id, experiment.record_revision
     )

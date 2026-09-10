@@ -31,7 +31,8 @@ from app.core.authorization import (
     require_workspace_viewer,
 )
 from app.core.capabilities import require_capability_enabled
-from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key, versioned_etag
+from app.core.commands import require_idempotency_key, versioned_etag
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -385,7 +386,7 @@ def post_commit(
     )
     committed = visible_batch(db, workspace_id, batch_id)
     response.status_code = outcome.receipt.status_code
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers["Command-Receipt-ID"] = str(outcome.receipt.id)
     response.headers["ETag"] = batch_etag(committed)
     return _batch_read(committed)
@@ -434,7 +435,7 @@ def get_batch(
 ) -> ScreeningBatchRead:
     """Report one batch's durable state and the digest of any result it published."""
     batch = visible_batch(db, active_workspace(actor).id, batch_id)
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers["ETag"] = batch_etag(batch)
     return _batch_read(batch)
 

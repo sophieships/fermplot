@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.commands import assert_record_revision
+from app.core.http import NO_STORE
 from app.models.domain import (
     Artifact,
     ArtifactDependency,
@@ -79,7 +80,6 @@ from app.schemas.reports import (
 from app.schemas.scientific_queries import QueryRevision
 from app.services.artifact_canonical import canonical_bytes
 from app.services.artifacts import (
-    NO_STORE,
     compare_input_vector,
     decode_cursor,
     encode_cursor,

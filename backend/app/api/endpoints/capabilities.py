@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from app.core.authorization import get_authorization_context
 from app.core.capabilities import session_capabilities
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.schemas.auth import Principal
 from app.schemas.capabilities import SessionCapabilities
@@ -18,5 +19,5 @@ def get_capabilities(
     actor: Principal = Depends(get_authorization_context),
 ) -> SessionCapabilities:
     """Return live effective operations; commands independently recheck their authority."""
-    response.headers["Cache-Control"] = "private, no-store"
+    response.headers.update(NO_STORE)
     return session_capabilities(actor)

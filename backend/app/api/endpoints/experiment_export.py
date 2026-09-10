@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, require_workspace_viewer
-from app.core.commands import COMMAND_CACHE_CONTROL
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
 from app.schemas.auth import Principal
@@ -81,7 +81,7 @@ def get_export(
             content = json.dumps(manifest.model_dump(mode="json"), sort_keys=True).encode()
             media_type = "application/json"
     except HTTPException as exc:
-        exc.headers = {**(exc.headers or {}), "Cache-Control": COMMAND_CACHE_CONTROL}
+        exc.headers = {**(exc.headers or {}), **NO_STORE}
         if exc.status_code == 404:
             exc.detail = {"code": "not_found"}
         raise
@@ -89,7 +89,7 @@ def get_export(
         content=content,
         media_type=media_type,
         headers={
-            "Cache-Control": COMMAND_CACHE_CONTROL,
+            **NO_STORE,
             "Content-Disposition": f'attachment; filename="experiment-{experiment_id}.{format}"',
             "X-Experiment-Record-Revision": manifest.source.record_revision,
             "X-Experiment-Context-Revision": manifest.source.context_revision,

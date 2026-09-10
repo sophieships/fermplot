@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session, load_only
 from pydantic import TypeAdapter
 
-from app.api.endpoints.experiment_design import DesignRoute, _read_headers
+from app.api.command_routes import batch_validation_route
+from app.api.endpoints.experiment_design import _read_headers
 from app.api.endpoints.experiments import _command_response
 from app.core.authorization import (
     active_workspace,
@@ -36,7 +37,7 @@ from app.services.command_receipts import CommandRequest
 from app.services.experiment_lifecycle import ADMIN_TRANSITIONS, transition_experiment
 from app.services.experiments import visible_experiment
 
-router = APIRouter(route_class=DesignRoute)
+router = APIRouter(route_class=batch_validation_route())
 
 
 def _transition_visibility(

@@ -10,6 +10,7 @@ from sqlalchemy import Connection, Engine, create_engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.http import NO_STORE
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 
 SCIENTIFIC_READ_TIMEOUT_MS = 10_000
@@ -100,5 +101,5 @@ def get_scientific_db() -> Iterator[Session]:
         raise HTTPException(
             status_code=503,
             detail={"code": "scientific_read_unavailable"},
-            headers={"Cache-Control": "private, no-store", "Retry-After": "1"},
+            headers={**NO_STORE, "Retry-After": "1"},
         ) from exc

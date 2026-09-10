@@ -35,8 +35,9 @@ from app.core.authorization import (
     require_workspace_technician,
     workspace_not_found,
 )
-from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key
+from app.core.commands import require_idempotency_key
 from app.core.csv_processor import CSVProcessor
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.source_interpretation import (
     SourceInterpretation,
@@ -776,7 +777,7 @@ def _queue_destination_upload(
         committed = not outcome.replayed
         receipt = outcome.receipt
         response.status_code = receipt.status_code
-        response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+        response.headers.update(NO_STORE)
         response.headers["Command-Receipt-ID"] = str(receipt.id)
         if outcome.replayed:
             response.headers["Command-Replayed"] = "true"

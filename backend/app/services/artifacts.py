@@ -21,6 +21,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.http import NO_STORE
 from app.db.database import engine, scientific_read_session
 from app.models.domain import (
     Artifact,
@@ -60,7 +61,6 @@ from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 
-NO_STORE = {"Cache-Control": "private, no-store"}
 # A freshness filter is computed, not indexed, so one request examines a bounded
 # number of artifacts and hands back a cursor rather than scanning the workspace.
 FRESHNESS_SCAN_LIMIT = 500

@@ -1,13 +1,13 @@
 """Typed bounded scientific queries over series, retained responses and study tables."""
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
+from app.api.command_routes import no_store_route, query_errors
 from app.api.admission import PreparationSlot, admitted_preparation
 from app.core.authorization import require_workspace_viewer
 from app.core.delegated_credentials import assert_workspace_resource_mode
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
 from app.schemas.auth import Principal
@@ -18,40 +18,10 @@ from app.schemas.scientific_queries import (
     ScientificQuery,
     ScientificQueryResult,
 )
-from app.services.scientific_queries import (
-    NO_STORE,
-    QueryRefused,
-    estimate_query,
-    run_query,
-)
+from app.services.scientific_queries import estimate_query, run_query
 
 
-class QueryRoute(APIRoute):
-    """Keep every typed query response private and refuse an oversized request body."""
-
-    def get_route_handler(self):
-        """Apply no-store to results and structured refusals to malformed queries."""
-        handler = super().get_route_handler()
-
-        async def no_store(request: Request):
-            try:
-                response = await handler(request)
-            except RequestValidationError as exc:
-                raise HTTPException(
-                    422, detail={"code": "invalid_scientific_query"}, headers=NO_STORE
-                ) from exc
-            except QueryRefused as exc:
-                raise exc.as_http() from exc
-            except HTTPException as exc:
-                exc.headers = {**(exc.headers or {}), **NO_STORE}
-                raise
-            response.headers["Cache-Control"] = "private, no-store"
-            return response
-
-        return no_store
-
-
-router = APIRouter(route_class=QueryRoute)
+router = APIRouter(route_class=no_store_route("invalid_scientific_query", refusals=query_errors))
 
 
 def require_bounded_request(request: Request) -> None:

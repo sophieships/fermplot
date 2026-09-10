@@ -4,16 +4,16 @@ import base64
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import command_errors
+from app.api.command_routes import command_errors, no_store_route
 from app.core.authorization import (
     active_workspace,
     require_workspace_technician,
     require_workspace_viewer,
 )
-from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key, versioned_etag
+from app.core.commands import require_idempotency_key, versioned_etag
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
@@ -30,29 +30,8 @@ from app.services.command_receipts import (
     execute_command,
 )
 
-NO_STORE = "private, no-store"
 
-
-class ReportExportRoute(APIRoute):
-    """Keep every export response private and unstored, including refusals."""
-
-    def get_route_handler(self):
-        """Apply no-store to results and to every error this router raises."""
-        handler = super().get_route_handler()
-
-        async def no_store(request: Request):
-            try:
-                response = await handler(request)
-            except HTTPException as exc:
-                exc.headers = {**(exc.headers or {}), "Cache-Control": NO_STORE}
-                raise
-            response.headers["Cache-Control"] = NO_STORE
-            return response
-
-        return no_store
-
-
-router = APIRouter(route_class=ReportExportRoute)
+router = APIRouter(route_class=no_store_route(None))
 
 
 @router.post(
@@ -99,7 +78,7 @@ def post_report_export(
         )
     receipt = outcome.receipt
     response.status_code = receipt.status_code
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers["Command-Receipt-ID"] = str(receipt.id)
     response.headers["ETag"] = versioned_etag(
         receipt.result_kind, receipt.result_id, receipt.result_record_revision

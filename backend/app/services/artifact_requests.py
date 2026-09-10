@@ -17,6 +17,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.http import NO_STORE
 from app.models.domain import (
     Artifact,
     ArtifactMaterializationAttempt,
@@ -37,7 +38,6 @@ from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
 
-NO_STORE = {"Cache-Control": "private, no-store"}
 LIVE_STATES = ("queued", "running")
 
 
