@@ -1,4 +1,4 @@
-"""Linux-only P20a rehearsal phases, invoked by the guarded retained restore Make target."""
+"""Linux-only retained restore rehearsal phases, invoked by the guarded retained restore Make target."""
 
 import argparse
 import hashlib
@@ -449,7 +449,7 @@ def source_phase(window: int) -> None:
         template.update(
             minimum_free_bytes=1024**2,
             retained_limit_bytes=fixture_allowance,
-            rationale="Synthetic two-row restore fixture; 32 MiB includes full P12 metadata",
+            rationale="Synthetic two-row restore fixture; 32 MiB includes full retained-input metadata",
         )
         storage_plan = RetainedStoragePlan.model_validate_json(json.dumps(template))
         plan_path = EVIDENCE / "approved-synthetic-capacity.json"

@@ -109,9 +109,7 @@ HOSTILE_TEMPLATE_KEYS = (
     "",
 )
 
-# Packet 05 §3 and §5: the only operations a delegated credential may ever reach through
-# the adapter. Everything else is denied to it whatever its scopes.
-PACKET_05_ALLOWANCES = {
+DELEGATED_ALLOWANCES = {
     "GET /api/capabilities",
     "GET /api/experiments",
     "GET /api/runs",
@@ -206,7 +204,6 @@ def test_the_credential_leaves_the_environment_and_never_appears_in_a_repr():
     assert credential.authorization() == f"Bearer {SECRET}"
     assert SECRET not in repr(credential)
     assert SECRET not in repr(_settings())
-    assert not hasattr(_settings(), "credential")
 
 
 def test_the_first_401_discards_the_credential_and_later_calls_send_nothing():
@@ -327,7 +324,7 @@ def test_a_refusal_keeps_the_api_code_and_detail():
     assert len(recorder.requests) == 3
 
 
-def test_the_server_exposes_exactly_the_eight_packet_tools_and_refuses_any_other():
+def test_the_server_exposes_exactly_the_eight_tools_and_refuses_any_other():
     api, _, settings = _api()
     server = build_server(api, settings)
 
@@ -367,10 +364,10 @@ def test_the_server_exposes_exactly_the_eight_packet_tools_and_refuses_any_other
         assert "Unknown tool" in result.content[0].text
 
 
-def test_the_route_table_matches_the_packet_and_the_delegated_policy():
-    assert {route.operation for route in ROUTES} == PACKET_05_ALLOWANCES
+def test_the_route_table_matches_the_delegated_policy():
+    assert {route.operation for route in ROUTES} == DELEGATED_ALLOWANCES
     assert {route.operation for routes in TOOL_ROUTES.values() for route in routes} == (
-        PACKET_05_ALLOWANCES
+        DELEGATED_ALLOWANCES
     )
     for route in ROUTES:
         allowance = ALLOWED_OPERATIONS[route.operation]

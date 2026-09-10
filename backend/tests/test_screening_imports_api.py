@@ -228,6 +228,7 @@ def test_a_96_well_culture_plate_publishes_one_run_per_well(screening):
 
     outcome = _publish(engine)
     assert outcome.state == "published", outcome
+    assert _publish(engine) is None
 
     counts = _counts(engine, experiment_id)
     assert dict(counts) == {
@@ -470,7 +471,7 @@ def test_a_relative_culture_row_records_the_declared_origin_on_its_run(screening
     }
 
 
-def _sample_assay_study(engine, *, wells, samples=("S-1",)):
+def _sample_assay_study(engine, *, samples=("S-1",)):
     experiment_id = _study(engine, placements=[])
     with Session(engine) as db:
         run = Run(
@@ -500,7 +501,7 @@ def _assay_csv(rows, plate="AP1"):
 
 def test_several_technical_wells_of_one_sample_share_it_and_add_no_run(screening):
     client, engine, catalogue = screening
-    experiment_id, run_id = _sample_assay_study(engine, wells=3)
+    experiment_id, run_id = _sample_assay_study(engine)
     mapping = _mapping(catalogue, mode="sample_assay:v1", plate_format="384")
 
     body = _preview(
@@ -550,7 +551,7 @@ def test_several_technical_wells_of_one_sample_share_it_and_add_no_run(screening
 
 def test_a_target_sample_outside_the_batch_workspace_is_a_named_permanent_failure(screening):
     client, engine, catalogue = screening
-    experiment_id, run_id = _sample_assay_study(engine, wells=1)
+    experiment_id, run_id = _sample_assay_study(engine)
     body = _preview(
         client,
         experiment_id,
@@ -595,7 +596,7 @@ def test_a_target_sample_outside_the_batch_workspace_is_a_named_permanent_failur
 
 def test_an_acquisition_instant_is_kept_on_the_acquisition_not_the_sample(screening):
     client, engine, catalogue = screening
-    experiment_id, run_id = _sample_assay_study(engine, wells=1)
+    experiment_id, run_id = _sample_assay_study(engine)
 
     body = _preview(
         client,
@@ -626,7 +627,7 @@ def test_an_acquisition_instant_is_kept_on_the_acquisition_not_the_sample(screen
 
 def test_a_second_acquisition_of_the_same_sample_appends_and_never_overwrites(screening):
     client, engine, catalogue = screening
-    experiment_id, run_id = _sample_assay_study(engine, wells=1)
+    experiment_id, run_id = _sample_assay_study(engine)
     mapping = _mapping(catalogue, mode="sample_assay:v1", plate_format="384")
 
     for plate, replicate, key in (("AP1", "r1", "first"), ("AP2", "r2", "second")):
@@ -653,7 +654,7 @@ def test_a_second_acquisition_of_the_same_sample_appends_and_never_overwrites(sc
 
 def test_repeating_a_replicate_identity_is_a_conflict_not_a_new_replicate(screening):
     client, engine, catalogue = screening
-    experiment_id, _ = _sample_assay_study(engine, wells=1)
+    experiment_id, _ = _sample_assay_study(engine)
     mapping = _mapping(catalogue, mode="sample_assay:v1", plate_format="384")
 
     first = _preview(
@@ -674,7 +675,7 @@ def test_repeating_a_replicate_identity_is_a_conflict_not_a_new_replicate(screen
 
 def test_one_replicate_identity_in_two_wells_is_refused_in_the_file(screening):
     client, engine, catalogue = screening
-    experiment_id, _ = _sample_assay_study(engine, wells=1)
+    experiment_id, _ = _sample_assay_study(engine)
 
     body = _preview(
         client,
@@ -691,7 +692,7 @@ def test_one_replicate_identity_in_two_wells_is_refused_in_the_file(screening):
 
 def test_a_published_replicate_identity_cannot_return_in_another_well(screening):
     client, engine, catalogue = screening
-    experiment_id, run_id = _sample_assay_study(engine, wells=1)
+    experiment_id, run_id = _sample_assay_study(engine)
     mapping = _mapping(catalogue, mode="sample_assay:v1", plate_format="384")
 
     first = _preview(
@@ -718,7 +719,7 @@ def test_a_published_replicate_identity_cannot_return_in_another_well(screening)
 
 def test_an_unknown_sample_reference_names_itself(screening):
     client, engine, catalogue = screening
-    experiment_id, _ = _sample_assay_study(engine, wells=1)
+    experiment_id, _ = _sample_assay_study(engine)
 
     body = _preview(
         client,
@@ -1108,22 +1109,6 @@ def test_a_crash_before_publication_returns_the_batch_to_the_queue(screening):
     assert _counts(engine, experiment_id)["runs"] == 1
 
 
-def test_a_crash_after_publication_recovers_the_manifest_without_appending(screening):
-    client, engine, catalogue = screening
-    experiment_id = _study(engine, placements=["P1/A01"])
-    body = _preview(
-        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
-    ).json()
-    assert _commit(client, body).status_code == 202
-    assert _publish(engine).state == "published"
-
-    assert _publish(engine) is None
-    assert _counts(engine, experiment_id)["runs"] == 1
-    with Session(engine) as db:
-        batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
-    assert batch.result_manifest["counts"]["runs_created"] == 1
-
-
 def test_a_service_identity_cannot_preview_a_screening_file(screening):
     client, engine, catalogue = screening
     experiment_id = _study(engine, placements=["P1/A01"])
@@ -1211,7 +1196,7 @@ def test_screening_recommit_after_attempts_exhausted_has_a_fresh_budget(screenin
 @pytest.mark.parametrize("source_case", ["foreign_batch", "unrelated_acquisition", "shadowed"])
 def test_screening_item_evidence_requires_its_batch_and_source_acquisition(screening, source_case):
     client, engine, catalogue = screening
-    experiment_id, run_id = _sample_assay_study(engine, wells=["A01"])
+    experiment_id, run_id = _sample_assay_study(engine)
     mapping = _mapping(catalogue, mode="sample_assay:v1")
     first = _preview(client, experiment_id, _assay_csv([("S-1", "A01", "r1", 1)]), mapping).json()
     assert _commit(client, first).status_code == 202
@@ -1254,7 +1239,7 @@ def test_screening_database_refuses_a_second_published_sample_replicate(screenin
     from app.services import screening_imports
 
     client, engine, catalogue = screening
-    experiment_id, _ = _sample_assay_study(engine, wells=["A01"])
+    experiment_id, _ = _sample_assay_study(engine)
     mapping = _mapping(catalogue, mode="sample_assay:v1")
     first = _preview(client, experiment_id, _assay_csv([("S-1", "A01", "r1", 1)]), mapping).json()
     assert _commit(client, first).status_code == 202
@@ -1408,7 +1393,7 @@ def test_screening_concurrent_studies_recheck_replicates_under_the_run_lock(scre
     from sqlalchemy import event
 
     client, engine, catalogue = screening
-    first_study, run_id = _sample_assay_study(engine, wells=["A01"])
+    first_study, run_id = _sample_assay_study(engine)
     second_study = _study(engine)
     response = client.post(
         f"/api/experiments/{second_study}/reference-runs",
@@ -1453,7 +1438,7 @@ def test_screening_concurrent_studies_recheck_replicates_under_the_run_lock(scre
 
 def test_screening_sample_assay_spans_two_target_runs(screening):
     client, engine, catalogue = screening
-    experiment_id, first_run = _sample_assay_study(engine, wells=["A01"])
+    experiment_id, first_run = _sample_assay_study(engine)
     with Session(engine) as db:
         second_run = Run(id=uuid4(), workspace_id=WORKSPACE, experiment_id=experiment_id,
                          name="Second", status="completed")

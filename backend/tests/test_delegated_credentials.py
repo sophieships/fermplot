@@ -455,11 +455,9 @@ def test_no_admin_ceiling_can_be_requested():
         DelegatedCredentialCreate(**_create_body(role_ceiling="admin"))
 
 
-def test_the_settings_dto_has_no_field_that_could_carry_a_secret():
+def test_the_settings_dto_exposes_exactly_the_public_credential_fields():
     fields = set(DelegatedCredentialSummary.model_fields)
 
-    assert "secret" not in fields
-    assert "secret_hash" not in fields
     assert fields == {
         "id",
         "name",
@@ -530,7 +528,7 @@ def test_a_websocket_presenting_no_delegated_bearer_reaches_the_application():
 
 
 def test_no_ceiling_a_credential_can_carry_exceeds_the_role_that_may_mint_one():
-    """The runtime comparison is gone because the vocabulary makes it unreachable."""
+    """Every credential role ceiling is within the role required to manage credentials."""
     ceilings = {WORKSPACE_ROLE_LEVEL[name] for name in get_args(DelegatedRoleCeilingName)}
 
     assert max(ceilings) == WORKSPACE_ROLE_LEVEL[MANAGEMENT_ROLE]

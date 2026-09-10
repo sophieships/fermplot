@@ -1,9 +1,4 @@
-"""Publication manifests built from the shared artifact payload fixtures.
-
-P18 has not landed, so no publication row exists to read a manifest from. These builders
-produce the frozen documents the export worker renders, from the same payload fixtures
-the artifact schemas validate, with the shared evidence derived from the payloads.
-"""
+"""Synthetic renderer manifests and evidence derived from shared artifact payload fixtures."""
 
 import json
 from datetime import datetime, timezone

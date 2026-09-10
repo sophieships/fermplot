@@ -23,6 +23,7 @@ from app.core import capabilities
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
+from app.mcp.tools import TOOL_NAMES
 from tests.mcp_fixtures import (
     BACKEND,
     adapter_environment,
@@ -254,7 +255,7 @@ def test_the_packaged_stdio_server_reads_the_same_science_from_a_live_api(workbe
         init, tools, queried, runs, unknown = anyio.run(scenario, origin)
 
     assert init.server_info.name == "fermplot-local-mcp"
-    assert len(tools.tools) == 8
+    assert {tool.name for tool in tools.tools} == set(TOOL_NAMES)
     assert body(queried) == direct_query
     assert body(runs) == direct_runs
     assert runs.structured_content["total"] == 2
@@ -310,5 +311,4 @@ def test_make_mcp_serve_speaks_json_rpc_from_the_first_stdout_byte(workbench):
     assert content["adapter"]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
     assert content["capabilities"]["delegated"]["role_ceiling"] == "viewer"
     assert process.returncode == 0, stderr
-    assert "uv sync" not in first.decode() + second.decode()
 

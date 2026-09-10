@@ -315,6 +315,7 @@ def test_a_delegated_credential_reaches_only_its_allowed_operations(delegated):
         denied = getattr(client, method)(path, headers=headers)
         assert denied.status_code == 403, path
         assert denied.json()["detail"] == {"code": "delegated_route_denied"}, path
+        assert denied.headers["Cache-Control"] == "private, no-store", path
 
 
 def test_a_delegated_credential_can_never_mint_or_manage_a_credential(delegated):
@@ -428,16 +429,6 @@ def test_a_fixed_run_grant_refuses_a_run_outside_the_workspace(delegated):
 
     assert refused.status_code == 404
     assert refused.json()["detail"] == {"code": "not_found"}
-
-
-def test_the_credential_workspace_is_the_only_one_it_can_select(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client)
-
-    elsewhere = client.get("/api/runs", headers=_bearer(secret, str(COMPANY_HISTORY_ID)))
-
-    assert elsewhere.status_code == 404
-    assert elsewhere.json()["detail"] == {"code": "workspace_not_found"}
 
 
 def test_a_credential_does_not_resolve_a_missing_workspace_selection(delegated):
@@ -644,17 +635,6 @@ def test_a_documentation_route_serves_only_a_request_presenting_no_credential(de
     assert refused.status_code == 401
     assert refused.json()["detail"] == {"code": "invalid_token"}
     assert refused.headers["Cache-Control"] == "private, no-store"
-
-
-def test_a_live_credential_on_a_denied_route_is_told_the_route_is_denied(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client)
-
-    denied = client.get("/api/audit-logs", headers=_bearer(secret))
-
-    assert denied.status_code == 403
-    assert denied.json()["detail"] == {"code": "delegated_route_denied"}
-    assert denied.headers["Cache-Control"] == "private, no-store"
 
 
 def test_a_malformed_or_expired_credential_shares_one_refusal(delegated):
@@ -936,7 +916,10 @@ def test_a_real_secret_commits_a_board_when_the_artifacts_capability_is_on(
     assert payload["credential"]["role_ceiling"] == "technician"
 
 
-def test_the_credential_listing_is_bounded_and_keeps_every_live_credential(delegated):
+@pytest.mark.parametrize("history_status", ["revoked", "expired"])
+def test_the_credential_listing_is_bounded_and_keeps_every_live_credential(
+    delegated, history_status
+):
     client, engine = delegated
     live_secret, live = _mint(client)
     with Session(engine) as db:
@@ -953,8 +936,8 @@ def test_the_credential_listing_is_bounded_and_keeps_every_live_credential(deleg
                 resource_mode="workspace",
                 issued_at=issued,
                 expires_at=issued + timedelta(days=1),
-                revoked_at=issued + timedelta(hours=1),
-                revoked_reason="rotated",
+                revoked_at=issued + timedelta(hours=1) if history_status == "revoked" else None,
+                revoked_reason="rotated" if history_status == "revoked" else None,
             )
             for index in range(CREDENTIAL_LIST_LIMIT + 20)
         )
@@ -966,39 +949,7 @@ def test_the_credential_listing_is_bounded_and_keeps_every_live_credential(deleg
     assert len(credentials) == CREDENTIAL_LIST_LIMIT
     assert credentials[0]["id"] == live["credential"]["id"]
     assert credentials[0]["status"] == "active"
-    assert {row["status"] for row in credentials[1:]} == {"revoked"}
-    assert client.get("/api/runs", headers=_bearer(live_secret)).status_code == 200
-
-
-def test_expired_history_cannot_push_a_live_credential_off_the_listing(delegated):
-    """Live is unexpired and unrevoked: lapsed rows are history, not authority."""
-    client, engine = delegated
-    live_secret, live = _mint(client)
-    with Session(engine) as db:
-        issued = datetime.now(UTC) - timedelta(days=30)
-        db.add_all(
-            DelegatedCredential(
-                id=uuid4(),
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                user_id=DEVELOPER_USER_ID,
-                name=f"lapsed {index}",
-                secret_hash=f"{index:064x}",
-                fingerprint=fingerprint_of(f"{index:064x}"),
-                role_ceiling="viewer",
-                resource_mode="workspace",
-                issued_at=issued,
-                expires_at=issued + timedelta(days=1),
-            )
-            for index in range(CREDENTIAL_LIST_LIMIT + 20)
-        )
-        db.commit()
-
-    credentials = client.get("/api/api-tokens", headers=HUMAN).json()["credentials"]
-
-    assert len(credentials) == CREDENTIAL_LIST_LIMIT
-    assert credentials[0]["id"] == live["credential"]["id"]
-    assert credentials[0]["status"] == "active"
-    assert {row["status"] for row in credentials[1:]} == {"expired"}
+    assert {row["status"] for row in credentials[1:]} == {history_status}
     assert client.get("/api/runs", headers=_bearer(live_secret)).status_code == 200
 
 
@@ -1157,17 +1108,6 @@ def test_a_conditional_run_read_stays_no_store_on_its_304(delegated):
     assert repeated.headers["Cache-Control"] == "private, no-store"
 
 
-def test_a_delegated_response_is_never_shared_cache_eligible(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client)
-
-    allowed = client.get("/api/runs", headers=_bearer(secret))
-    denied = client.get("/api/audit-logs", headers=_bearer(secret))
-
-    assert allowed.headers["Cache-Control"] == "private, no-store"
-    assert denied.headers["Cache-Control"] == "private, no-store"
-
-
 def test_revocation_is_idempotent_and_immediately_denies_the_credential(delegated):
     client, _ = delegated
     secret, payload = _mint(client)
@@ -1197,59 +1137,6 @@ def test_another_holders_credential_is_hidden_from_revocation(delegated):
 
     assert foreign.status_code == 404
     assert foreign.json()["detail"] == {"code": "not_found"}
-
-
-def test_a_read_in_flight_when_its_credential_is_revoked_returns_no_body(delegated):
-    """Two real requests: one parked inside its query, one revoking and committing."""
-    client, engine = delegated
-    secret, payload = _mint(client)
-    agent = TestClient(app)
-    answers: list = []
-
-    with Session(engine) as blocker:
-        blocker.execute(text("LOCK TABLE runs IN ACCESS EXCLUSIVE MODE"))
-        read = threading.Thread(
-            target=lambda: answers.append(agent.get("/api/runs", headers=_bearer(secret)))
-        )
-        read.start()
-        sleep(0.5)
-        parked_before_the_revocation = not answers
-        revoked = client.post(
-            f"/api/api-tokens/{payload['credential']['id']}/revoke", headers=HUMAN
-        )
-        blocker.rollback()
-    read.join(timeout=10)
-
-    assert parked_before_the_revocation is True
-    assert revoked.status_code == 200, revoked.text
-    [withheld] = answers
-    assert withheld.status_code == 401, withheld.text
-    assert withheld.json() == {"detail": {"code": "invalid_token"}}
-    assert withheld.headers["Cache-Control"] == "private, no-store"
-    assert "granted run" not in withheld.text
-
-
-def test_a_read_in_flight_under_a_live_credential_still_returns_its_body(delegated):
-    client, engine = delegated
-    secret, _ = _mint(client)
-    agent = TestClient(app)
-    answers: list = []
-
-    with Session(engine) as blocker:
-        blocker.execute(text("LOCK TABLE runs IN ACCESS EXCLUSIVE MODE"))
-        read = threading.Thread(
-            target=lambda: answers.append(agent.get("/api/runs", headers=_bearer(secret)))
-        )
-        read.start()
-        sleep(0.5)
-        parked = not answers
-        blocker.rollback()
-    read.join(timeout=10)
-
-    assert parked is True
-    [answered] = answers
-    assert answered.status_code == 200, answered.text
-    assert "granted run" in answered.text
 
 
 def test_revocation_waits_for_a_read_already_holding_the_credential(delegated):

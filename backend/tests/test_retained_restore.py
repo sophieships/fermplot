@@ -93,7 +93,6 @@ def test_restore_commands_keep_triggers_and_hide_the_password():
         "postgresql://fermplot@localhost:5532/fermplot_test_fs",
         "/bundle/database.dump",
     ]
-    assert "--disable-triggers" not in command
     assert list_command("/bundle/database.dump") == [
         "pg_restore",
         "--list",
