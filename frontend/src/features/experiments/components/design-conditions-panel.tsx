@@ -134,11 +134,13 @@ function ConditionTable({
   );
 }
 function ConditionPaste({
+  unitId,
   drafts,
   kind,
   disabled,
   onApply,
 }: {
+  unitId: string;
   drafts: ConditionDraft[];
   kind: ConditionKind;
   disabled: boolean;
@@ -170,7 +172,7 @@ function ConditionPaste({
       match.provenance = provenance.trim();
       match.reason = reason.trim();
     });
-    const prepared = prepareConditions('00000000-0000-4000-8000-000000000001', kind, next);
+    const prepared = prepareConditions(unitId, kind, next);
     if (!prepared.ok) failures.push(...prepared.errors);
     setErrors(failures);
     setPreview(failures.length ? null : next);
@@ -599,6 +601,7 @@ export function DesignConditionsPanel({
                       </fieldset>
                     ))}
                     <ConditionPaste
+                      unitId={unitId}
                       drafts={drafts}
                       kind={kind}
                       disabled={command.busy || Boolean(command.pending)}
