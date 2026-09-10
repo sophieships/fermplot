@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from app.schemas.artifacts import (
     TITLE_MAX,
@@ -22,7 +22,8 @@ from app.schemas.artifacts import (
     ResponseTablePayload,
     SeriesPayload,
 )
-from app.schemas.prepared_study import Digest, Revision, SampleRole
+from app.schemas.common import Closed, Digest, Revision
+from app.schemas.prepared_study import SampleRole
 from app.schemas.scientific_queries import QueryRevision
 from app.services.artifact_canonical import canonical_bytes, canonical_digest, payload_digest
 
@@ -40,11 +41,7 @@ REQUIRED_ACKNOWLEDGEMENTS: frozenset[str] = frozenset(
 )
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class ManifestWarning(_Closed):
+class ManifestWarning(Closed):
     """One warning the publisher saw and acknowledged, kept beside the evidence."""
 
     code: str = Field(min_length=1, max_length=64)
@@ -53,7 +50,7 @@ class ManifestWarning(_Closed):
     detail: dict = Field(default_factory=dict)
 
 
-class ManifestCitation(_Closed):
+class ManifestCitation(Closed):
     """One narrative citation resolved to the exact evidence the same edition pinned."""
 
     evidence_item_key: str = Field(pattern=ITEM_KEY_PATTERN)
@@ -64,7 +61,7 @@ class ManifestCitation(_Closed):
     label: str | None = Field(default=None, min_length=1, max_length=120)
 
 
-class ManifestCoverage(_Closed):
+class ManifestCoverage(Closed):
     """How many response-table cells carry a retained result and how many are missing."""
 
     cells: int = Field(ge=0)
@@ -72,14 +69,14 @@ class ManifestCoverage(_Closed):
     cells_missing: int = Field(ge=0)
 
 
-class PublicationLayout(_Closed):
+class PublicationLayout(Closed):
     """Where an item sits in the printed document."""
 
     width: Literal["full", "half"] = "full"
     page_break_before: bool = False
 
 
-class PublicationItem(_Closed):
+class PublicationItem(Closed):
     """One ordered pin to an exact materialization, with the frozen payload it carries."""
 
     position: int = Field(ge=0, lt=PUBLICATION_ITEM_MAX)
@@ -126,14 +123,14 @@ class PublicationItem(_Closed):
         return self
 
 
-class ContextPin(_Closed):
+class ContextPin(Closed):
     """One study whose context every consuming item read at this revision."""
 
     experiment_id: UUID
     context_revision: Revision
 
 
-class ConditionPin(_Closed):
+class ConditionPin(Closed):
     """The declared condition of one run at publication time."""
 
     run_id: UUID
@@ -141,7 +138,7 @@ class ConditionPin(_Closed):
     block_label: str | None = Field(default=None, min_length=1, max_length=120)
 
 
-class SpecPin(_Closed):
+class SpecPin(Closed):
     """One response specification version the scalar evidence was computed under."""
 
     response_id: UUID
@@ -150,14 +147,14 @@ class SpecPin(_Closed):
     method: str = Field(min_length=1, max_length=64)
 
 
-class SourcePin(_Closed):
+class SourcePin(Closed):
     """One retained source the series evidence was read from, by safe identity and digest."""
 
     data_source_id: UUID
     source_sha256: Digest
 
 
-class PublicationEvidence(_Closed):
+class PublicationEvidence(Closed):
     """The resolved cohort, context, conditions, methods and sources shared by every item."""
 
     runs: list[QueryRevision] = Field(max_length=512)
@@ -190,7 +187,7 @@ class PublicationEvidence(_Closed):
         return None
 
 
-class PublicationCounts(_Closed):
+class PublicationCounts(Closed):
     """Document totals the publisher accepted, re-derived from the items on read."""
 
     items: int = Field(ge=1, le=PUBLICATION_ITEM_MAX)
@@ -200,7 +197,7 @@ class PublicationCounts(_Closed):
     warnings: int = Field(ge=0)
 
 
-class Acknowledgement(_Closed):
+class Acknowledgement(Closed):
     """One explicit human review of a subject the publication contract requires."""
 
     subject: AcknowledgementSubject
@@ -213,7 +210,7 @@ def chart_panels(payload: SeriesPayload) -> int:
     return len({(series.variable_name, series.unit) for series in payload.series})
 
 
-class PublicationManifest(_Closed):
+class PublicationManifest(Closed):
     """One immutable edition of a document-mode board, frozen for rendering."""
 
     schema_version: Literal[1] = 1

@@ -4,7 +4,9 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
+
+from app.schemas.common import Digest
 
 CapabilityName = Literal[
     "planning", "responses", "artifacts", "reports", "agent_access", "screening"
@@ -37,7 +39,7 @@ class SessionCapabilities(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
     schema_version: Literal[1] = 1
-    schema_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    schema_digest: Digest
     workspace_id: UUID | None
     context_required: bool
     capabilities: dict[CapabilityName, CapabilityState]

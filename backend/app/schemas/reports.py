@@ -4,9 +4,10 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from app.schemas.artifacts import TITLE_MAX, ArtifactAttribution, DataStateReason
+from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
 from app.schemas.report_publication import (
     CAPTION_MAX,
     PUBLICATION_ITEM_MAX,
@@ -19,18 +20,14 @@ SourceState = Literal["current", "newer", "unavailable"]
 PinState = Literal["current", "newer"]
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class PublicationCitationPin(_Closed):
+class PublicationCitationPin(Closed):
     """One narrative citation the publisher reviewed: evidence key and exact materialization."""
 
     evidence_item_key: str = Field(pattern=BOARD_ITEM_KEY_PATTERN)
     materialization_id: UUID
 
 
-class PublicationItemPin(_Closed):
+class PublicationItemPin(Closed):
     """One item the publisher is pinning, with the exact chain it was reviewed under."""
 
     item_key: str = Field(pattern=BOARD_ITEM_KEY_PATTERN)
@@ -52,7 +49,7 @@ class PublicationItemPin(_Closed):
         return self
 
 
-class PublicationAcknowledgements(_Closed):
+class PublicationAcknowledgements(Closed):
     """Explicit human review of what the edition will freeze; every field must be true."""
 
     narrative: Literal[True]
@@ -61,7 +58,7 @@ class PublicationAcknowledgements(_Closed):
     pins: Literal[True]
 
 
-class ReportPublishRequest(_Closed):
+class ReportPublishRequest(Closed):
     """Publish one document board as an immutable edition of exactly these pins."""
 
     title: str = Field(min_length=1, max_length=TITLE_MAX)
@@ -83,7 +80,7 @@ class ReportPublishRequest(_Closed):
         return self
 
 
-class PublicationSourceStatus(_Closed):
+class PublicationSourceStatus(Closed):
     """Whether current science has moved past the edition, from bounded counters only."""
 
     source_state: SourceState
@@ -92,7 +89,7 @@ class PublicationSourceStatus(_Closed):
     reasons: list[DataStateReason] = Field(default_factory=list)
 
 
-class ReportPublicationRead(_Closed):
+class ReportPublicationRead(Closed):
     """One immutable edition and, separately, how current sources compare to it."""
 
     id: UUID
@@ -106,14 +103,14 @@ class ReportPublicationRead(_Closed):
     retained_point_count: int = Field(ge=0)
     catalogue_epoch: int = Field(ge=0)
     manifest_bytes: int = Field(ge=1)
-    manifest_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    manifest_hash: Digest
     renderer_profile: str
     publisher: ArtifactAttribution
     published_at: datetime
     source_status: PublicationSourceStatus
 
 
-class ReportPublicationDetail(_Closed):
+class ReportPublicationDetail(Closed):
     """One edition with its complete frozen manifest exactly as stored."""
 
     schema_version: Literal[1] = 1
@@ -121,7 +118,7 @@ class ReportPublicationDetail(_Closed):
     manifest: dict
 
 
-class ReportPublicationPage(_Closed):
+class ReportPublicationPage(Closed):
     """One page of editions newest first with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1
@@ -129,20 +126,13 @@ class ReportPublicationPage(_Closed):
     next_cursor: str | None
 
 
-class ReportPublicationResultRead(_Closed):
+class ReportPublicationResultRead(Closed):
     """Stable reference to the committed edition."""
 
     kind: Literal["report_publication"]
     id: UUID
-    record_revision: str = Field(pattern=r"^(0|[1-9][0-9]*)$")
+    record_revision: Revision
 
 
-class ReportPublicationReceiptRead(_Closed):
+class ReportPublicationReceiptRead(CommandReceiptRead[ReportPublicationResultRead], Closed):
     """Reference-only receipt shared by first execution and retained replay."""
-
-    receipt_id: UUID
-    operation: str
-    idempotency_key: str
-    status_code: int
-    committed_at: datetime
-    result: ReportPublicationResultRead

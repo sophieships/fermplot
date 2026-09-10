@@ -4,10 +4,11 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from app.schemas.artifacts import ArtifactKindName, TITLE_MAX
 from app.schemas.boards import BoardMode
+from app.schemas.common import Closed, Digest
 from app.schemas.scientific_queries import SELECTION_MAX_RUNS, SERIES_RUN_LIMIT
 
 TemplateSlotType = Literal[
@@ -16,11 +17,7 @@ TemplateSlotType = Literal[
 NARRATIVE_TEXT_MAX = 2000
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class TemplateSlotRead(_Closed):
+class TemplateSlotRead(Closed):
     """One typed binding slot a starter template requires before it can be prepared."""
 
     name: str
@@ -30,7 +27,7 @@ class TemplateSlotRead(_Closed):
     maximum: int | None
 
 
-class TemplateItemRead(_Closed):
+class TemplateItemRead(Closed):
     """One artifact a starter template generates and the sibling items it cites."""
 
     item_key: str
@@ -40,12 +37,12 @@ class TemplateItemRead(_Closed):
     cites: list[str]
 
 
-class TemplateRead(_Closed):
+class TemplateRead(Closed):
     """One immutable code-owned starter template and its complete binding contract."""
 
     key: str
     version: int = Field(ge=1)
-    hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    hash: Digest
     title: str
     description: str
     mode: BoardMode
@@ -53,14 +50,14 @@ class TemplateRead(_Closed):
     items: list[TemplateItemRead]
 
 
-class TemplatesRead(_Closed):
+class TemplatesRead(Closed):
     """Every starter template this build ships."""
 
     schema_version: Literal[1] = 1
     templates: list[TemplateRead]
 
 
-class TemplateBindings(_Closed):
+class TemplateBindings(Closed):
     """Complete typed bindings for one template; ids and bounded text, never a spec.
 
     Every slot a template can declare is a field here, so a binding carries no free-form
@@ -78,13 +75,13 @@ class TemplateBindings(_Closed):
     narrative: str | None = Field(default=None, min_length=1, max_length=NARRATIVE_TEXT_MAX)
 
 
-class TemplateRequest(_Closed):
+class TemplateRequest(Closed):
     """Prepare or instantiate one starter template under complete bindings."""
 
     bindings: TemplateBindings
 
 
-class TemplatePreviewItem(_Closed):
+class TemplatePreviewItem(Closed):
     """One prepared template item; a narrative reports the keys it will cite instead."""
 
     item_key: str
@@ -92,13 +89,13 @@ class TemplatePreviewItem(_Closed):
     title: str
     payload: dict | None
     payload_bytes: int = Field(ge=1)
-    definition_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    input_vector_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    definition_hash: Digest | None = None
+    input_vector_hash: Digest | None = None
     warnings: list[dict]
     cites: list[str]
 
 
-class TemplatePreviewRead(_Closed):
+class TemplatePreviewRead(Closed):
     """Ephemeral evidence for a complete binding; no artifact, board or domain row exists.
 
     A narrative item carries no payload or definition hash because its citations resolve
@@ -108,7 +105,7 @@ class TemplatePreviewRead(_Closed):
     schema_version: Literal[1] = 1
     key: str
     version: int = Field(ge=1)
-    hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    hash: Digest
     mode: BoardMode
     items: list[TemplatePreviewItem]
     total_payload_bytes: int = Field(ge=1)

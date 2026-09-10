@@ -5,8 +5,9 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from pydantic import Field, computed_field, model_validator
 
+from app.schemas.common import Closed, Digest
 from app.schemas.prepared_study import (
     PreparedCell,
     PreparedResponse,
@@ -72,11 +73,7 @@ RefusedLimit = Literal[
 ]
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class SeriesQuery(_Closed):
+class SeriesQuery(Closed):
     """Explicit ordered runs, metric UUIDs and optional acquisition bindings."""
 
     kind: Literal["series"]
@@ -112,7 +109,7 @@ class SeriesQuery(_Closed):
         return self
 
 
-class PreparedQuery(_Closed):
+class PreparedQuery(Closed):
     """Explicit study, response and run selection shared by response and table reads."""
 
     experiment_id: UUID
@@ -155,7 +152,7 @@ ScientificQuery = Annotated[
 ]
 
 
-class QueryRefusal(_Closed):
+class QueryRefusal(Closed):
     """One exceeded ceiling, with the requested amount and the effective allowance."""
 
     limit: RefusedLimit
@@ -163,7 +160,7 @@ class QueryRefusal(_Closed):
     allowed: int
 
 
-class QueryLimits(_Closed):
+class QueryLimits(Closed):
     """The effective ceilings this query kind is admitted under."""
 
     request_bytes: int = REQUEST_BYTES
@@ -182,7 +179,7 @@ class QueryLimits(_Closed):
     page_limit: int | None = None
 
 
-class SeriesEstimate(_Closed):
+class SeriesEstimate(Closed):
     """Bounded discovery counts taken without extracting a single observation.
 
     ``metrics`` is the number of requested metric UUIDs, or ``None`` when the query did
@@ -200,7 +197,7 @@ class SeriesEstimate(_Closed):
     projected_retained_points: int | None
 
 
-class PreparedEstimate(_Closed):
+class PreparedEstimate(Closed):
     """Complete selected-cohort counts taken before any page is projected."""
 
     home_runs: int
@@ -209,7 +206,7 @@ class PreparedEstimate(_Closed):
     page_limit: int
 
 
-class QueryEstimateResponse(_Closed):
+class QueryEstimateResponse(Closed):
     """Effective limits, bounded counts and every refusal the query would raise."""
 
     schema_version: Literal[1] = 1
@@ -228,7 +225,7 @@ class QueryEstimateResponse(_Closed):
         return self
 
 
-class QuerySeries(_Closed):
+class QuerySeries(Closed):
     """Sparse ordered observations of one native series with equal-length coordinates."""
 
     descriptor: SeriesDescriptor
@@ -276,7 +273,7 @@ class QuerySeries(_Closed):
         return self
 
 
-class QueryMissingSeries(_Closed):
+class QueryMissingSeries(Closed):
     """One discovered or requested run/metric pair the response does not carry, and why."""
 
     run_id: UUID
@@ -285,7 +282,7 @@ class QueryMissingSeries(_Closed):
     reason: RunComparisonMissingReason
 
 
-class QueryDiagnostic(_Closed):
+class QueryDiagnostic(Closed):
     """One structured selection or compatibility fact about the prepared series."""
 
     code: str
@@ -293,14 +290,14 @@ class QueryDiagnostic(_Closed):
     detail: dict = Field(default_factory=dict)
 
 
-class QueryRevision(_Closed):
+class QueryRevision(Closed):
     """One consumed run and its canonical scientific revision."""
 
     run_id: UUID
     data_revision: str
 
 
-class QueryRunContext(_Closed):
+class QueryRunContext(Closed):
     """One consumed run and the exact coordinate view its series were read in."""
 
     run_id: UUID
@@ -309,7 +306,7 @@ class QueryRunContext(_Closed):
     view: SeriesView
 
 
-class SeriesQueryResult(_Closed):
+class SeriesQueryResult(Closed):
     """Closed detached series payload with the exact inputs it consumed."""
 
     schema_version: Literal[1] = 1
@@ -317,7 +314,7 @@ class SeriesQueryResult(_Closed):
     series_representation: SeriesRepresentation
     query: SeriesQuery
     limits: QueryLimits
-    catalog_fingerprint: str = Field(pattern="^[0-9a-f]{64}$")
+    catalog_fingerprint: Digest
     catalogue_epoch: str
     input_revisions: list[QueryRevision]
     runs: list[QueryRunContext]
@@ -336,7 +333,7 @@ class SeriesQueryResult(_Closed):
     phases: dict[UUID, list[ProcessPhaseRead]] | None = None
 
 
-class RecomputeCommand(_Closed):
+class RecomputeCommand(Closed):
     """The explicit scientist command that would refresh every uncomputed or stale cell."""
 
     operation: Literal["experiment.responses.recompute"] = "experiment.responses.recompute"
@@ -347,7 +344,7 @@ class RecomputeCommand(_Closed):
     spec_version_ids: list[UUID]
 
 
-class ResponsesRow(_Closed):
+class ResponsesRow(Closed):
     """One consumed run and its retained cells, without planned design context."""
 
     id: UUID
@@ -359,7 +356,7 @@ class ResponsesRow(_Closed):
     cells: list[PreparedCell]
 
 
-class ResponsesQueryResult(_Closed):
+class ResponsesQueryResult(Closed):
     """Retained scalar cells only; a miss is reported, never computed or queued."""
 
     schema_version: Literal[1] = 1
@@ -382,7 +379,7 @@ class ResponsesQueryResult(_Closed):
     recompute: RecomputeCommand | None = None
 
 
-class TableQueryResult(_Closed):
+class TableQueryResult(Closed):
     """One approved matrix page and the command that would refresh its misses."""
 
     schema_version: Literal[1] = 1

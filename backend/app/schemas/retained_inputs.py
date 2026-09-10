@@ -9,14 +9,14 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
+from pydantic import BaseModel, Field, JsonValue, field_validator, model_validator
 
 from app.schemas.catalogue_readiness import PilotMetricApproval
+from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
 from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.scientific_methods import Outcome, ReasonCode, ScalarResult
 
-Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 ResolverReason = Literal[
     "acquisition_unresolved",
     "metric_identity_unresolved",
@@ -41,8 +41,8 @@ ResolverReason = Literal[
 ]
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+class _RetainedModel(ClosedStrict):
+    """Require integer schema versions in immutable retained evidence."""
 
     @field_validator("schema_version", mode="before", check_fields=False)
     @classmethod
@@ -52,7 +52,7 @@ class _Closed(BaseModel):
         return value
 
 
-class RetainedNumber(_Closed):
+class RetainedNumber(_RetainedModel):
     """An exact binary64 value or an explicit absent/non-finite storage marker."""
 
     kind: Literal["finite", "null", "nan", "positive_infinity", "negative_infinity", "overflow"]
@@ -96,7 +96,7 @@ class RetainedNumber(_Closed):
         }[self.kind]
 
 
-class RetainedObservation(_Closed):
+class RetainedObservation(_RetainedModel):
     """One complete selected-domain observation, including primary exclusion evidence."""
 
     schema_version: Literal[1] = 1
@@ -138,7 +138,7 @@ class RetainedObservation(_Closed):
         return self
 
 
-class RetainedProvenance(_Closed):
+class RetainedProvenance(_RetainedModel):
     """A bounded captured source, curation or manual evidence record."""
 
     schema_version: Literal[1] = 1
@@ -148,7 +148,7 @@ class RetainedProvenance(_Closed):
     facts: dict[str, JsonValue]
 
 
-class RetainedChunkReference(_Closed):
+class RetainedChunkReference(_RetainedModel):
     """A registered immutable blob in contiguous manifest order."""
 
     ordinal: int = Field(ge=0, lt=512)
@@ -160,7 +160,7 @@ class RetainedChunkReference(_Closed):
     kind: Literal["observations", "provenance"]
 
 
-class RetainedSourceReference(_Closed):
+class RetainedSourceReference(_RetainedModel):
     """A verified original upload or synthetic truth artifact in the private root."""
 
     data_source_id: UUID
@@ -173,7 +173,7 @@ class RetainedSourceReference(_Closed):
     provenance_chunk_ordinal: int = Field(ge=0, lt=512)
 
 
-class RetainedWindow(_Closed):
+class RetainedWindow(_RetainedModel):
     """The window actually applied: its kind, its coordinates or its unresolved reason."""
 
     kind: Literal["all", "interval", "phase", "event", "unresolved"]
@@ -222,7 +222,7 @@ class RetainedWindow(_Closed):
         return self
 
 
-class RetainedUnit(_Closed):
+class RetainedUnit(_RetainedModel):
     """Exact catalogue chain facts consumed by approval or output conversion."""
 
     id: UUID
@@ -234,7 +234,7 @@ class RetainedUnit(_Closed):
     offset_denominator: int | None
 
 
-class RetainedPlanIdentity(_Closed):
+class RetainedPlanIdentity(_RetainedModel):
     """Trusted operator approval identity, never a client-supplied authority grant."""
 
     schema_version: Literal[1]
@@ -245,7 +245,7 @@ class RetainedPlanIdentity(_Closed):
     consumed_approval: PilotMetricApproval
 
 
-class RetainedAccounting(_Closed):
+class RetainedAccounting(_RetainedModel):
     """Each evaluator-consumed observation occupies exactly one primary bucket."""
 
     quality_excluded: int = Field(ge=0)
@@ -256,7 +256,7 @@ class RetainedAccounting(_Closed):
     included: int = Field(ge=0)
 
 
-class RetainedScalarResult(_Closed):
+class RetainedScalarResult(_RetainedModel):
     """The scalar evaluator outcome stored in existing AnalysisResult history."""
 
     run_id: UUID
@@ -279,13 +279,13 @@ class RetainedScalarResult(_Closed):
         return cls.model_validate(asdict(result))
 
 
-class ScalarSnapshotContext(_Closed):
+class ScalarSnapshotContext(_RetainedModel):
     """Detached scientific identities, interpretation and result from one input snapshot."""
 
     schema_version: Literal[1] = 1
     workspace_id: UUID
     run_id: UUID
-    run_revision: Annotated[str, Field(pattern=r"^(0|[1-9][0-9]*)$")]
+    run_revision: Revision
     run_origin_ts_utc: datetime | None
     run_origin_kind: Literal["declared", "derived"] | None
     catalogue_fingerprint: Digest
@@ -313,7 +313,7 @@ class RetainedManifestContext(ScalarSnapshotContext):
     reservation_id: UUID
 
 
-class ScalarSourceEvidence(_Closed):
+class ScalarSourceEvidence(_RetainedModel):
     """The real source artifact identities and checksums verified during preparation."""
 
     data_source_id: UUID

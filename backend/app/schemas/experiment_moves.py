@@ -1,14 +1,13 @@
 """Atomic multi-experiment moves with explicit homes, destinations and revisions."""
 
-from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from app.schemas.common import CommandReceiptRead, Revision
 from app.schemas.experiment_lifecycle import Reason
 from app.schemas.experiment_membership import ExecutionBinding
-from app.schemas.experiments import Revision
 
 
 class ExecutionMove(ExecutionBinding):
@@ -46,12 +45,5 @@ class MoveResultRead(BaseModel):
     experiments: list[MoveExperimentReference]
 
 
-class MoveCommandReceiptRead(BaseModel):
+class MoveCommandReceiptRead(CommandReceiptRead[MoveResultRead]):
     """Reference-only move receipt shared by the first response and authorized replay."""
-
-    receipt_id: UUID
-    operation: str
-    idempotency_key: str
-    status_code: int
-    committed_at: datetime
-    result: MoveResultRead

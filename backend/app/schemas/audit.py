@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.domain import AuditAction, TargetType
+from app.schemas.common import Digest
 
 
 class AuditLogEntry(BaseModel):
@@ -29,8 +30,8 @@ class AuditLogEntry(BaseModel):
     user_agent: str | None = None
     workspace_id: UUID | None = None
     hash_version: int = Field(default=2, ge=2, le=2)
-    row_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    prev_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    row_hash: Digest
+    prev_hash: Digest | None = None
 
 
 class AuditLogListResponse(BaseModel):
@@ -49,8 +50,8 @@ class AuditLogVerifyResponse(BaseModel):
     first_id: int | None = Field(default=None, ge=1)
     last_id: int | None = Field(default=None, ge=1)
     broken_at_id: int | None = Field(default=None, ge=1)
-    expected_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    actual_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    expected_hash: Digest | None = None
+    actual_hash: Digest | None = None
 
     @model_validator(mode="after")
     def _validate_consistency(self) -> "AuditLogVerifyResponse":

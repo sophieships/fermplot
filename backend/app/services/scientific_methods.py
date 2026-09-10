@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Literal, Protocol, get_args
 from uuid import UUID
 
-from app.schemas import scientific_specs
+from app.schemas import common, scientific_specs
 from app.schemas.scientific_specs import (
     EmptyParameters,
     EventSelection,
@@ -33,7 +33,13 @@ from app.schemas.scientific_specs import (
 EVALUATOR_VERSION = 1
 ORIGIN_SAMPLE_LIMIT = 8
 IMPLEMENTATION_DIGEST = hashlib.sha256(
-    b"\0".join((Path(__file__).read_bytes(), Path(scientific_specs.__file__).read_bytes()))
+    b"\0".join(
+        (
+            Path(__file__).read_bytes(),
+            Path(scientific_specs.__file__).read_bytes(),
+            Path(common.__file__).read_bytes(),
+        )
+    )
 ).hexdigest()
 
 ObservationQuality = Literal["good", "suspect", "bad"]

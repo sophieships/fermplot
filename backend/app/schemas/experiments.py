@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
+from app.schemas.common import CommandReceiptRead as CommonCommandReceiptRead, Revision
+
 ExperimentStatusFilter = Literal["planned", "active", "completed", "archived", "legacy"]
 ExperimentTypeInput = Literal[
     "process_development", "optimization", "characterization", "comparison", "other"
@@ -23,7 +25,6 @@ def _nullable_trim(value: Any) -> Any:
 Name = Annotated[str, Field(min_length=1, max_length=255), BeforeValidator(_trim)]
 LongText = Annotated[str | None, Field(max_length=10000), BeforeValidator(_nullable_trim)]
 Program = Annotated[str | None, Field(max_length=120), BeforeValidator(_nullable_trim)]
-Revision = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]*)$")]
 
 
 class ExperimentCreate(BaseModel):
@@ -158,15 +159,8 @@ class CommandResultRead(BaseModel):
     context_revision: Revision
 
 
-class CommandReceiptRead(BaseModel):
+class CommandReceiptRead(CommonCommandReceiptRead[CommandResultRead]):
     """Uniform success representation for first execution and retained replay."""
-
-    receipt_id: UUID
-    operation: str
-    idempotency_key: str
-    status_code: int
-    committed_at: datetime
-    result: CommandResultRead
 
 
 class ExperimentOwnerOption(BaseModel):

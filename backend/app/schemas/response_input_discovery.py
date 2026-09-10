@@ -4,18 +4,14 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-from app.schemas.experiments import Revision
+from app.schemas.common import ClosedStrict, Revision
 from app.schemas.metrics import MeasurementCategoryType
 from app.schemas.series import NativeOrigin
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-
-
-class DiscoverySelection(_Closed):
+class DiscoverySelection(ClosedStrict):
     """A bounded page or ordered complete selection of metadata identities."""
 
     ids: list[UUID] | None = Field(None, min_length=1, max_length=200)
@@ -33,7 +29,7 @@ class DiscoverySelection(_Closed):
         return self
 
 
-class ResponseInputStudy(_Closed):
+class ResponseInputStudy(ClosedStrict):
     """Study context identity consumed by one metadata discovery snapshot."""
 
     experiment_id: UUID
@@ -41,7 +37,7 @@ class ResponseInputStudy(_Closed):
     context_revision: Revision
 
 
-class ResponseInputRun(_Closed):
+class ResponseInputRun(ClosedStrict):
     """A current member's labels and revisions without scientific aggregates."""
 
     id: UUID
@@ -53,14 +49,14 @@ class ResponseInputRun(_Closed):
     reference_label: str | None = Field(max_length=120)
 
 
-class ResponseInputContext(_Closed):
+class ResponseInputContext(ClosedStrict):
     """One current home or explicitly selected current reference in study context."""
 
     study: ResponseInputStudy
     run: ResponseInputRun
 
 
-class _Page(_Closed):
+class _Page(ClosedStrict):
     total: int = Field(ge=0)
     limit: int = Field(ge=1, le=200)
     offset: int = Field(ge=0)
@@ -74,7 +70,7 @@ class ResponseInputRunPage(_Page):
     runs: list[ResponseInputRun] = Field(max_length=200)
 
 
-class ResponseAcquisition(_Closed):
+class ResponseAcquisition(ClosedStrict):
     """Recorded stream metadata that makes no metric or quality eligibility claim."""
 
     id: UUID
@@ -94,7 +90,7 @@ class ResponseAcquisitionPage(_Page):
     acquisitions: list[ResponseAcquisition] = Field(max_length=200)
 
 
-class ResponseEvent(_Closed):
+class ResponseEvent(ClosedStrict):
     """Recorded event identity and timestamp, including explicitly untimed events."""
 
     id: UUID
@@ -110,7 +106,7 @@ class ResponseEventPage(_Page):
     events: list[ResponseEvent] = Field(max_length=200)
 
 
-class ResponsePhase(_Closed):
+class ResponsePhase(ClosedStrict):
     """Recorded phase bounds without resolving anchors or synthesizing coordinates."""
 
     id: UUID
@@ -130,7 +126,7 @@ class ResponsePhasePage(_Page):
     phases: list[ResponsePhase] = Field(max_length=200)
 
 
-class SelectedMetric(_Closed):
+class SelectedMetric(ClosedStrict):
     """A selected global metric's current label and state, without approval inference."""
 
     id: UUID
@@ -148,7 +144,7 @@ class SelectedMetric(_Closed):
     updated_at: datetime
 
 
-class SelectedMetricsRead(_Closed):
+class SelectedMetricsRead(ClosedStrict):
     """All requested metric identities in supplied order from one catalogue snapshot."""
 
     metrics: list[SelectedMetric] = Field(min_length=1, max_length=12)

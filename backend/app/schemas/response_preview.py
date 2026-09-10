@@ -4,10 +4,11 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
+from app.schemas.common import Closed, ClosedStrict, Digest
 from app.schemas.response_input_discovery import ResponseInputStudy
-from app.schemas.retained_inputs import Digest, ScalarSnapshotContext, ScalarSourceEvidence
+from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvidence
 from app.schemas.scientific_specs import ScientificSpecV1
 
 PREVIEW_REQUEST_BYTES = 64 * 1024
@@ -30,20 +31,14 @@ PreviewFailureCode = Literal[
 ]
 
 
-class ResponsePreviewRequest(BaseModel):
+class ResponsePreviewRequest(Closed):
     """One explicitly selected run and an unsaved effective scientific specification."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
     run_id: UUID
     spec: ScientificSpecV1
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-
-class ResponsePreview(_Closed):
+class ResponsePreview(ClosedStrict):
     """Uncommitted scalar evidence with real input identities and no domain result IDs.
 
     Attributes:
@@ -68,7 +63,7 @@ class ResponsePreview(_Closed):
     sources: tuple[ScalarSourceEvidence, ...] = Field(max_length=1024)
 
 
-class PreviewClaim(_Closed):
+class PreviewClaim(ClosedStrict):
     """The sole real admission identity and original deadline sent to a contained child.
 
     Attributes:
@@ -90,7 +85,7 @@ class PreviewClaim(_Closed):
     deadline_at: datetime
 
 
-class PreviewDescriptor(_Closed):
+class PreviewDescriptor(ClosedStrict):
     """Bounded supervisor-to-child startup data, independent of durable response jobs."""
 
     claim: PreviewClaim
@@ -98,21 +93,21 @@ class PreviewDescriptor(_Closed):
     address_space_bytes: int = Field(gt=0)
 
 
-class PreviewChildIdentity(_Closed):
+class PreviewChildIdentity(ClosedStrict):
     """Kernel process identity verified before the supervisor sends GO."""
 
     pid: int = Field(gt=0)
     start_ticks: int = Field(ge=0)
 
 
-class PreviewChildSuccess(_Closed):
+class PreviewChildSuccess(ClosedStrict):
     """A detached child result that still requires containment and authority fencing."""
 
     outcome: Literal["prepared"] = "prepared"
     preview: ResponsePreview
 
 
-class PreviewChildFailure(_Closed):
+class PreviewChildFailure(ClosedStrict):
     """A closed refusal that carries no private scientific payload."""
 
     outcome: Literal["refused"] = "refused"

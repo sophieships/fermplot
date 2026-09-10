@@ -6,7 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool
 
-from app.schemas.experiments import Revision, _trim
+from app.schemas.common import Closed, Revision
+from app.schemas.experiments import _trim
 from app.schemas.prepared_study import PreparedStudy
 
 Reason = Annotated[str, Field(min_length=1, max_length=2000), BeforeValidator(_trim)]
@@ -83,10 +84,9 @@ class CompletionSnapshotRead(BaseModel):
     created_at: datetime
 
 
-class CompletionUnavailableManifest(BaseModel):
+class CompletionUnavailableManifest(Closed):
     """The original unavailable response manifest retained by R1 milestones."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     schema_version: Literal[1] = 1
     availability: Literal["responses_unavailable"] = "responses_unavailable"
     responses: list[None] = Field(default_factory=list, max_length=0)
@@ -98,10 +98,9 @@ CompletionIncompleteReason = Literal[
 ]
 
 
-class CompletionPreparedManifest(BaseModel):
+class CompletionPreparedManifest(Closed):
     """Complete frozen study context and exact retained outcomes at completion."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     schema_version: Literal[2] = 2
     availability: Literal["prepared"] = "prepared"
     acknowledge_incomplete: bool

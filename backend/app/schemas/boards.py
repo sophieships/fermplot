@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from app.models.domain import BOARD_ITEM_LIMIT
 from app.schemas.artifacts import (
@@ -13,6 +13,8 @@ from app.schemas.artifacts import (
     ArtifactKindName,
     TITLE_MAX,
 )
+
+from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
 
 BoardMode = Literal["grid", "document"]
 BoardState = Literal["active", "archived"]
@@ -24,25 +26,21 @@ CAPTION_MAX = 500
 ITEM_KEY_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class BoardItemLayout(_Closed):
+class BoardItemLayout(Closed):
     """Bounded placement of one item within its board's arrangement."""
 
     column_span: int = Field(default=12, ge=1, le=12)
     row_span: int = Field(default=1, ge=1, le=4)
 
 
-class BoardCitationWrite(_Closed):
+class BoardCitationWrite(Closed):
     """One narrative citation: a same-board evidence key and the exact evidence pinned."""
 
     evidence_item_key: str = Field(pattern=ITEM_KEY_PATTERN)
     materialization_id: UUID
 
 
-class BoardItemWrite(_Closed):
+class BoardItemWrite(Closed):
     """One placed artifact; its position is its ordinal in the submitted item list."""
 
     item_key: str = Field(pattern=ITEM_KEY_PATTERN)
@@ -65,7 +63,7 @@ class BoardItemWrite(_Closed):
         return self
 
 
-class BoardDocument(_Closed):
+class BoardDocument(Closed):
     """The editable part of a board: its title, arrangement and ordered items."""
 
     title: str = Field(min_length=1, max_length=TITLE_MAX)
@@ -89,27 +87,27 @@ class BoardUpdate(BoardDocument):
     """Replace a board's title, arrangement and complete ordered item list."""
 
 
-class BoardTemplateProvenance(_Closed):
+class BoardTemplateProvenance(Closed):
     """The starter template an instantiation used, retained after an explicit detach."""
 
     key: str
     version: int = Field(ge=1)
-    hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    hash: Digest
     slot: str | None = None
 
 
-class BoardCitationRead(_Closed):
+class BoardCitationRead(Closed):
     """One citation and whether its pinned evidence is still what its item shows."""
 
     evidence_item_key: str
     artifact_id: UUID
     version_id: UUID
     materialization_id: UUID
-    payload_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    payload_hash: Digest
     state: CitationState
 
 
-class BoardItemRead(_Closed):
+class BoardItemRead(Closed):
     """One placed artifact, the evidence it currently shows and its citation pins."""
 
     id: UUID
@@ -132,7 +130,7 @@ class BoardItemRead(_Closed):
     created_at: datetime
 
 
-class BoardRead(_Closed):
+class BoardRead(Closed):
     """One board identity, its arrangement and its template provenance."""
 
     id: UUID
@@ -149,7 +147,7 @@ class BoardRead(_Closed):
     archived_at: datetime | None
 
 
-class BoardDetail(_Closed):
+class BoardDetail(Closed):
     """One board with every placed item, its evidence and its citation state."""
 
     schema_version: Literal[1] = 1
@@ -157,7 +155,7 @@ class BoardDetail(_Closed):
     items: list[BoardItemRead]
 
 
-class BoardPage(_Closed):
+class BoardPage(Closed):
     """One page of boards with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1
@@ -165,20 +163,13 @@ class BoardPage(_Closed):
     next_cursor: str | None
 
 
-class BoardResultRead(_Closed):
+class BoardResultRead(Closed):
     """Stable reference to the committed board at the original commit."""
 
     kind: Literal["board"]
     id: UUID
-    record_revision: str = Field(pattern=r"^(0|[1-9][0-9]*)$")
+    record_revision: Revision
 
 
-class BoardReceiptRead(_Closed):
+class BoardReceiptRead(CommandReceiptRead[BoardResultRead], Closed):
     """Reference-only receipt shared by first execution and retained replay."""
-
-    receipt_id: UUID
-    operation: str
-    idempotency_key: str
-    status_code: int
-    committed_at: datetime
-    result: BoardResultRead

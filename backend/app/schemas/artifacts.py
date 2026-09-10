@@ -4,8 +4,9 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
+from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
 from app.schemas.prepared_study import PreparedStudy, SampleRole
 from app.schemas.runs import MeasurementQuality, ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
@@ -61,18 +62,14 @@ TITLE_MAX = 200
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class TextNode(_Closed):
+class TextNode(Closed):
     """Literal narrative text; never markup, a URL or an expression."""
 
     type: Literal["text"]
     value: str = Field(min_length=1, max_length=2000)
 
 
-class EmphasisNode(_Closed):
+class EmphasisNode(Closed):
     """Emphasised literal text, rendered as emphasis or strong emphasis."""
 
     type: Literal["emphasis"]
@@ -80,14 +77,14 @@ class EmphasisNode(_Closed):
     value: str = Field(min_length=1, max_length=2000)
 
 
-class CodeNode(_Closed):
+class CodeNode(Closed):
     """Inline literal code, rendered verbatim and never evaluated."""
 
     type: Literal["code"]
     value: str = Field(min_length=1, max_length=2000)
 
 
-class CitationNode(_Closed):
+class CitationNode(Closed):
     """A citation to one frozen materialization the author wrote this text against."""
 
     type: Literal["citation"]
@@ -100,7 +97,7 @@ NarrativeInline = Annotated[
 ]
 
 
-class HeadingNode(_Closed):
+class HeadingNode(Closed):
     """One section heading of bounded depth."""
 
     type: Literal["heading"]
@@ -108,14 +105,14 @@ class HeadingNode(_Closed):
     content: list[NarrativeInline] = Field(min_length=1, max_length=64)
 
 
-class ParagraphNode(_Closed):
+class ParagraphNode(Closed):
     """One paragraph of literal inline content."""
 
     type: Literal["paragraph"]
     content: list[NarrativeInline] = Field(min_length=1, max_length=256)
 
 
-class ListNode(_Closed):
+class ListNode(Closed):
     """One ordered or unordered list of literal inline items."""
 
     type: Literal["list"]
@@ -128,7 +125,7 @@ NarrativeBlock = Annotated[
 ]
 
 
-class TimeseriesSpec(_Closed):
+class TimeseriesSpec(Closed):
     """A saved bounded series selection and the presentation it is captured under."""
 
     kind: Literal["timeseries:v1"]
@@ -137,7 +134,7 @@ class TimeseriesSpec(_Closed):
     query: SeriesQuery
 
 
-class ResponseTableSpec(_Closed):
+class ResponseTableSpec(Closed):
     """A saved prepared matrix selection and the page it is captured under."""
 
     kind: Literal["response_table:v1"]
@@ -146,7 +143,7 @@ class ResponseTableSpec(_Closed):
     query: TableQuery
 
 
-class KpiSpec(_Closed):
+class KpiSpec(Closed):
     """One approved summary statistic of one response, scoped by block and role.
 
     ``statistic`` names a value the prepared study summary already computes. There is no
@@ -175,7 +172,7 @@ class KpiSpec(_Closed):
         return self
 
 
-class MarkdownSpec(_Closed):
+class MarkdownSpec(Closed):
     """A sanitized declarative narrative and the evidence its citations name."""
 
     kind: Literal["markdown:v1"]
@@ -189,7 +186,7 @@ ArtifactSpec = Annotated[
 ]
 
 
-class SeriesEvidence(_Closed):
+class SeriesEvidence(Closed):
     """One frozen sparse series with equal-length coordinates and its own counts.
 
     ``series_id`` is stored rather than derived, so a saved payload validates on read
@@ -239,7 +236,7 @@ class SeriesEvidence(_Closed):
         return self
 
 
-class SourceEvidence(_Closed):
+class SourceEvidence(Closed):
     """One retained source the saved series was parsed from, with its frozen digest.
 
     Only source-backed observations pin a source. A manually entered point carries its
@@ -248,17 +245,17 @@ class SourceEvidence(_Closed):
     """
 
     data_source_id: UUID
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    sha256: Digest
 
 
-class SeriesPayload(_Closed):
+class SeriesPayload(Closed):
     """Exact retained series evidence, as the renderer receives it."""
 
     kind: Literal["timeseries:v1"]
     schema_version: Literal[1] = 1
     sources: list[SourceEvidence]
     series_representation: SeriesRepresentation
-    catalog_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    catalog_fingerprint: Digest
     catalogue_epoch: str
     input_revisions: list[QueryRevision]
     runs: list[QueryRunContext]
@@ -276,7 +273,7 @@ class SeriesPayload(_Closed):
     phases: dict[UUID, list[ProcessPhaseRead]] | None = None
 
 
-class ResponseTablePayload(_Closed):
+class ResponseTablePayload(Closed):
     """Exact frozen prepared matrix page, its cohort totals and its scalar pins."""
 
     kind: Literal["response_table:v1"]
@@ -284,7 +281,7 @@ class ResponseTablePayload(_Closed):
     matrix: PreparedStudy
 
 
-class KpiContributor(_Closed):
+class KpiContributor(Closed):
     """One eligible run whose retained scalar contributed to the reported value."""
 
     run_id: UUID
@@ -294,7 +291,7 @@ class KpiContributor(_Closed):
     input_manifest_id: UUID
 
 
-class KpiPayload(_Closed):
+class KpiPayload(Closed):
     """One named statistic, its declared scope, denominators and contributing pins."""
 
     kind: Literal["kpi:v1"]
@@ -313,17 +310,17 @@ class KpiPayload(_Closed):
     contributors: list[KpiContributor]
 
 
-class ResolvedCitation(_Closed):
+class ResolvedCitation(Closed):
     """One citation resolved to the frozen evidence it was written against."""
 
     materialization_id: UUID
     artifact_id: UUID
     version_id: UUID
     label: str | None
-    payload_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    payload_hash: Digest
 
 
-class MarkdownPayload(_Closed):
+class MarkdownPayload(Closed):
     """Sanitized narrative with every citation frozen to an exact materialization."""
 
     kind: Literal["markdown:v1"]
@@ -339,7 +336,7 @@ ArtifactPayload = Annotated[
 ]
 
 
-class ArtifactFreshness(_Closed):
+class ArtifactFreshness(Closed):
     """Three independent axes; reasons are only reported after full authorization."""
 
     data_state: DataState
@@ -348,7 +345,7 @@ class ArtifactFreshness(_Closed):
     reasons: list[DataStateReason] = Field(default_factory=list)
 
 
-class ArtifactKindRead(_Closed):
+class ArtifactKindRead(Closed):
     """Immutable code-owned discovery of one artifact kind."""
 
     kind: ArtifactKindName
@@ -362,14 +359,14 @@ class ArtifactKindRead(_Closed):
     payload_schema: dict
 
 
-class ArtifactKindsRead(_Closed):
+class ArtifactKindsRead(Closed):
     """Every artifact kind this build implements."""
 
     schema_version: Literal[1] = 1
     kinds: list[ArtifactKindRead]
 
 
-class ArtifactAttribution(_Closed):
+class ArtifactAttribution(Closed):
     """Safe identity of whoever authored a definition, never a credential."""
 
     principal_id: UUID
@@ -378,7 +375,7 @@ class ArtifactAttribution(_Closed):
     credential_kind: Literal["session", "api_key", "development", "delegated"]
 
 
-class ArtifactVersionRead(_Closed):
+class ArtifactVersionRead(Closed):
     """One immutable definition of an artifact."""
 
     id: UUID
@@ -386,13 +383,13 @@ class ArtifactVersionRead(_Closed):
     kind: ArtifactKindName
     version_number: int = Field(ge=1)
     title: str
-    definition_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    definition_hash: Digest
     spec: ArtifactSpec
     author: ArtifactAttribution
     created_at: datetime
 
 
-class ArtifactDependencyRead(_Closed):
+class ArtifactDependencyRead(Closed):
     """One normalized dependency edge, exposed as safe identities and digests."""
 
     edge_kind: Literal[
@@ -415,13 +412,13 @@ class ArtifactDependencyRead(_Closed):
     digest: str | None = None
 
 
-class ArtifactManifestRead(_Closed):
+class ArtifactManifestRead(Closed):
     """Frozen input identity of one materialization and its ordered edges."""
 
     id: UUID
     manifest_kind: Literal["series_selection:v1", "prepared_study:v1", "citations:v1"]
     schema_version: Literal[1] = 1
-    root_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    root_sha256: Digest
     selection: dict
     catalog_fingerprint: str | None
     catalogue_epoch: int | None
@@ -433,7 +430,7 @@ class ArtifactManifestRead(_Closed):
     dependencies: list[ArtifactDependencyRead]
 
 
-class ArtifactMaterializationRead(_Closed):
+class ArtifactMaterializationRead(Closed):
     """Exact saved evidence, its hashes and the inputs it was captured from."""
 
     id: UUID
@@ -441,9 +438,9 @@ class ArtifactMaterializationRead(_Closed):
     version_id: UUID
     payload: dict
     payload_bytes: int = Field(ge=1)
-    payload_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    presentation_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    input_vector_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    payload_hash: Digest
+    presentation_hash: Digest
+    input_vector_hash: Digest
     warnings: list[dict]
     renderer_profile: str
     renderer_build: str
@@ -453,7 +450,7 @@ class ArtifactMaterializationRead(_Closed):
     freshness: ArtifactFreshness
 
 
-class ArtifactRead(_Closed):
+class ArtifactRead(Closed):
     """One artifact identity with its current definition and evidence pointers."""
 
     id: UUID
@@ -470,7 +467,7 @@ class ArtifactRead(_Closed):
     freshness: ArtifactFreshness | None
 
 
-class ArtifactPage(_Closed):
+class ArtifactPage(Closed):
     """One page of artifacts with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1
@@ -478,7 +475,7 @@ class ArtifactPage(_Closed):
     next_cursor: str | None
 
 
-class ArtifactVersionPage(_Closed):
+class ArtifactVersionPage(Closed):
     """One page of an artifact's definition history with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1
@@ -486,7 +483,7 @@ class ArtifactVersionPage(_Closed):
     next_cursor: str | None
 
 
-class ArtifactDetail(_Closed):
+class ArtifactDetail(Closed):
     """One artifact with its head definition and head evidence resolved."""
 
     schema_version: Literal[1] = 1
@@ -495,19 +492,19 @@ class ArtifactDetail(_Closed):
     head_materialization: ArtifactMaterializationRead | None
 
 
-class ArtifactPreviewRequest(_Closed):
+class ArtifactPreviewRequest(Closed):
     """Prepare bounded ephemeral evidence for an unsaved definition."""
 
     spec: ArtifactSpec
 
 
-class ArtifactPreviewRead(_Closed):
+class ArtifactPreviewRead(Closed):
     """Ephemeral evidence and diagnostics; no artifact, version or domain row exists."""
 
     schema_version: Literal[1] = 1
     kind: ArtifactKindName
-    definition_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    input_vector_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    definition_hash: Digest
+    input_vector_hash: Digest
     payload: dict
     payload_bytes: int = Field(ge=1)
     warnings: list[dict]
@@ -516,27 +513,27 @@ class ArtifactPreviewRead(_Closed):
     captured_at: datetime
 
 
-class ArtifactCreate(_Closed):
+class ArtifactCreate(Closed):
     """Create a draft artifact and its first definition."""
 
     spec: ArtifactSpec
     preparation: PreparationMode = "inline"
 
 
-class ArtifactVersionCreate(_Closed):
+class ArtifactVersionCreate(Closed):
     """Publish a new definition of an existing artifact."""
 
     spec: ArtifactSpec
     preparation: PreparationMode = "inline"
 
 
-class ArtifactRefresh(_Closed):
+class ArtifactRefresh(Closed):
     """Re-materialize the current definition against current inputs."""
 
     preparation: PreparationMode = "inline"
 
 
-class ArtifactRequestRead(_Closed):
+class ArtifactRequestRead(Closed):
     """One durable asynchronous materialization request and its terminal outcome."""
 
     id: UUID
@@ -553,7 +550,7 @@ class ArtifactRequestRead(_Closed):
     finished_at: datetime | None
 
 
-class ArtifactRequestPage(_Closed):
+class ArtifactRequestPage(Closed):
     """One page of materialization requests with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1
@@ -561,20 +558,13 @@ class ArtifactRequestPage(_Closed):
     next_cursor: str | None
 
 
-class ArtifactResultRead(_Closed):
+class ArtifactResultRead(Closed):
     """Stable reference to the committed result at the original commit."""
 
     kind: Literal["artifact", "artifact_request"]
     id: UUID
-    record_revision: str = Field(pattern=r"^(0|[1-9][0-9]*)$")
+    record_revision: Revision
 
 
-class ArtifactReceiptRead(_Closed):
+class ArtifactReceiptRead(CommandReceiptRead[ArtifactResultRead], Closed):
     """Reference-only receipt shared by first execution and retained replay."""
-
-    receipt_id: UUID
-    operation: str
-    idempotency_key: str
-    status_code: int
-    committed_at: datetime
-    result: ArtifactResultRead
