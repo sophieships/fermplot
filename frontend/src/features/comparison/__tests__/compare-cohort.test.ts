@@ -1,3 +1,8 @@
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import {
@@ -23,6 +28,7 @@ function series(
       value: number;
       ts_utc?: string | null;
       quality?: 'good' | 'suspect' | 'bad';
+      observation_origin?: ReturnType<typeof fixtureOrigin>;
     }[];
     original?: number;
     downsampled?: boolean;
@@ -36,12 +42,17 @@ function series(
     { time_hours: 12, value: 5 },
   ];
   return {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(runId, {
+      unit_symbol: overrides.unit === undefined ? 'g/L' : overrides.unit,
+    }),
     series_id: overrides.variable ?? 'titer',
     run_id: runId,
     variable_name: overrides.variable ?? 'titer',
     variable_display_name: 'Titer (g/L)',
     unit: overrides.unit === undefined ? 'g/L' : overrides.unit,
     points: points.map((point) => ({
+      observation_origin: fixtureOrigin(),
       time_hours: point.time_hours,
       ts_utc: point.ts_utc ?? null,
       value: point.value,
@@ -57,6 +68,7 @@ function series(
 
 function comparisonOf(entries: ReturnType<typeof series>[]): RunComparisonResponse {
   return {
+    eligibility_exclusions: [],
     request: {
       run_ids: [...new Set(entries.map((entry) => entry.run_id))],
       alignment: 'relative',
@@ -273,8 +285,18 @@ describe('cohortPanels — flagged points', () => {
       series(RUN_A, {
         points: [
           { time_hours: 0, value: 1 },
-          { time_hours: 6, value: 4, quality: 'suspect' },
-          { time_hours: 12, value: 5, quality: 'bad' },
+          {
+            observation_origin: fixtureOrigin(),
+            time_hours: 6,
+            value: 4,
+            quality: 'suspect',
+          },
+          {
+            observation_origin: fixtureOrigin(),
+            time_hours: 12,
+            value: 5,
+            quality: 'bad',
+          },
         ],
       }),
     ]);
@@ -290,10 +312,18 @@ describe('cohortPanels — flagged points', () => {
       series(RUN_A, {
         points: [
           { time_hours: 0, value: 1 },
-          { time_hours: 6, value: 4, quality: 'suspect' },
+          {
+            observation_origin: fixtureOrigin(),
+            time_hours: 6,
+            value: 4,
+            quality: 'suspect',
+          },
         ],
       }),
     ];
+    entries.forEach((entry) => {
+      entry.descriptor.acquisition.source_kind = 'assay';
+    });
     const [panel] = cohortPanels({
       comparison: comparisonOf(entries),
       metricCodes: ['titer'],

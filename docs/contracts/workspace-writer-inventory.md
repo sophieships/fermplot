@@ -24,6 +24,9 @@ Paths in the tables are relative to `backend/`.
 | `app/api/endpoints/units.py` | Global unit definitions | Platform-admin gate |
 | `app/api/endpoints/settings.py` | Global system settings | Platform-admin gate |
 | `app/api/endpoints/docs.py` | Generated schema documentation artifacts | No workspace owner; platform-admin gate for build |
+| `app/api/endpoints/api_tokens.py` | Delegated credentials, their scope rows and fixed-run grants | Bind every credential to the active workspace and the calling human; a fixed-run grant carries the same workspace through composite foreign keys |
+| `app/api/endpoints/screening_imports.py` | Retained screening file, import batch and its normalized items | Resolve the request workspace once and stamp it on the uploaded file, the batch and every item |
+| `app/api/endpoints/report_exports.py` | Report export requests (through `app/services/report_exports.py`) | Resolve the request workspace once, require the publication to be visible in it, refuse without a fresh compatible worker heartbeat; downloads reauthorize workspace and publication on every call |
 
 ## Service and Worker Writers
 
@@ -32,10 +35,15 @@ Paths in the tables are relative to `backend/`.
 | `app/services/ingestion_pipeline.py` | Jobs, mappings, raw/normalized/curated rows | Accept one immutable workspace ID; never infer from names |
 | `app/workers/ingestion.py` | Job claim/retry state and pipeline execution | Claim the source workspace snapshot and preserve it across retry |
 | `app/services/sample_writes.py` | Sample/assay persistence | Require a run-derived workspace |
+| `app/services/screening_imports.py` | Import batch, items and admission state | Take the workspace from the resolved request context; every target composite key repeats it |
+| `app/services/screening_publish.py` | Screening runs, bindings, sources, acquisitions, samples, assay results and the result manifest | Take the workspace from the batch and revalidate live membership before the publishing transaction commits |
+| `app/workers/screening.py` | Import claim, attempt and failure state | Claim the batch's workspace snapshot and never write science outside `screening_publish` |
 | `app/services/correction_service.py` | Measurements and curation actions | Require workspace-scoped selections and reversal lineage |
 | `app/services/curation/remap_handler.py` | Mapping updates and reprocessed measurements | Require the source workspace |
 | `app/services/analysis_results.py` | Analysis run and results | Require workspace context and validate selected inputs |
 | `app/services/derived_metrics.py` | Materialized derived metrics | Derive from run plus analysis lineage |
+| `app/services/delegated_credentials.py` | Delegated credential creation, revocation and their audit rows | Require the active workspace, refuse a ceiling above the issuer's live role, and hide a run the workspace cannot see |
+| `app/workers/export_control.py` | Export attempts, terminal request state, immutable output bytes and audit; global worker heartbeats | Preserve the request workspace through composite keys; restore live requester authority before manifest load and attachment; fence every attempt write by token and expiry |
 | `app/services/audit.py` | Append-only audit rows | Write hash-v2 rows with nullable global/workspace scope |
 | `app/db/seeds/runner.py` | Global metric catalog | Remains platform-admin/operator-only; it never receives a workspace |
 
@@ -278,3 +286,375 @@ legacy corpus writer's explicit stored header, bumps each changed run once, and 
 under the same workspace. Catalog history and catalog audit remain global. Dry-run
 changes nothing, and a failure rolls back the catalog, assays, revisions and audits.
 Cross-workspace positive and failure coverage is in `test_canonical_unit_rollout.py`.
+
+## Planned experiment authoring (2026-09-05)
+
+`app/api/endpoints/experiments.py` owns `POST /api/experiments` and
+`PATCH /api/experiments/{experiment_id}`. `app/services/experiments.py` stages
+workspace-derived experiments and immutable `experiment_changes`; the shared
+`app/services/command_receipts.py` owns the transaction and retained reference-only
+receipt. Scientist authority, workspace and body-reference visibility are checked
+before publication and on receipt replay. Identity, session and membership locks
+protect live authority; experiment locks protect revisions. Changed domain rows,
+change evidence, strict audit and receipt commit together. No-op edits retain only
+a receipt. These metadata fields change only record_revision; new experiments start
+both counters at one. No Run.data_revision changes here.
+
+The planning tables enforce same-experiment, same-workspace lineage through composite
+foreign keys. Migration backfill preserves one unclassified design unit and an
+unknown-time binding per existing home run.
+
+### Design authoring writers (2026-09-05)
+
+`app/api/endpoints/experiment_design.py` owns the scientist-only factor, design-unit,
+and condition PUT batches. `app/services/experiment_design.py` derives ownership
+from the resolved workspace, scopes every supplied child identity before permission
+checks and replay, locks the parent experiment and checks its revision before editing.
+Each command atomically publishes its receipt, change, audit, record revision and
+context revision. Factor versions remain immutable; condition replacements retain
+the previous assignment and definition pin. Planned units require explicit sample roles.
+No design writer updates execution identity or run data revisions.
+
+## Acquisition writer amendment (2026-09-05)
+
+The timeseries pipeline records one acquisition per parser channel through
+`services.acquisitions.ensure_source_segment`, then propagates the mapping through
+normalization, validation, curation, and replacement generations. The assay pipeline
+uses the same service for its source's long-assay channel; `sample_writes` requires
+that mapping for imports and creates one source-free acquisition for each manual
+assay entry. The corpus loader reuses its parsed channel mapping and records the
+actual source-cell origin on synthetic assay observations. No writer infers a
+shared stream from run, sample, metric, or timestamp equality. Explicit segment
+association requires an existing acquisition in the same run/workspace/source
+kind and the caller's matching native-origin declaration.
+
+## Execution membership writers (2026-09-05)
+
+`app/api/endpoints/experiment_membership.py` owns scientist-only existing execution
+binding and reasoned unassignment commands. `app/services/experiment_membership.py`
+scopes all run and unit IDs before permission checks and receipt replay, locks the
+experiment then runs and units, and publishes Run home, current unit pointer, retained
+binding interval, parent revisions, authored change, strict audit and receipt together.
+New inline units explicitly declare sample role; existing unclassified roles stay
+unchanged. Binding an execution activates a planned study. Unassign preserves unit
+roles, conditions, placement and scientific execution data; it never changes
+Run.data_revision. Correspondence between current pointers and open intervals is
+enforced by deferred database triggers in addition to existing run/home guards.
+
+## Lifecycle and reference writers (2026-09-05)
+
+`app/api/endpoints/experiment_lifecycle.py` derives the study from the selected workspace
+and delegates archive, restore and legacy classification to current admin authority;
+start, complete and reopen require scientist authority. The service locks the experiment,
+checks its revision, and publishes lifecycle state, change, audit, receipt and completion
+snapshot together. Lifecycle changes leave context_revision and Run.data_revision unchanged.
+Completion freezes bounded authored context, Run revisions and native unit definitions
+with the final shared catalogue epoch fence. Unavailable responses require acknowledgment
+and reason. Historical classification never fabricates a completion milestone.
+
+`app/api/endpoints/experiment_references.py` and `app/services/experiment_references.py`
+check both visible parents before permission and replay, lock experiment then Run, and
+retain labeled reference intervals. Add/remove changes both experiment revisions without
+changing Run home or data_revision. Database guards reject active home/reference overlap
+from either writer side and retain immutable added evidence after removal.
+
+`app/services/command_receipts.py` retains per-experiment result associations for single
+and multi-parent commands. Original multi-parent identities remain on the immutable receipt
+after parent deletion so receipt access cannot become a partial replay. The confirmed
+workspace reset removes remaining group receipts after deleting workspace experiments.
+
+### Historical scientific unit review (2026-09-05)
+
+`services.scientific_readiness.apply_readiness_batch` is an operator-only writer.
+Its explicit workspace and run revision pin every selected measurement or run-owned
+assay. Source rows are locked in UUID order before the run; pending/running source
+jobs block apply. The service re-inventories the exact evidence and reviewed catalogue,
+then writes owned review metadata without changing values, quality or mappings. It
+advances the run data revision once and stages strict audit in the caller's bounded
+transaction, with the catalogue epoch fenced last. Optional repairs use the existing
+workspace-scoped enqueue/reprocess writer. Orphan inventories are not writable.
+
+### Atomic execution moves (2026-09-05)
+
+`app/api/endpoints/experiment_moves.py` and `app/services/experiment_moves.py` own
+reasoned scientist moves across an exact set of revision-checked workspace parents.
+They lock experiments, runs, and design units in UUID order; retain source slots and
+closed binding intervals; and remove a destination reference only on explicit
+acknowledgement. Each changed parent receives one authored/context revision and
+change/audit row tied to the grouped receipt. Execution scientific rows and data
+revisions remain unchanged. Replays require the complete original visible parent set.
+
+### Selected planned follow-ups (2026-09-05)
+
+`app/api/endpoints/experiment_duplicate.py` and `app/services/experiment_duplicate.py`
+create a new planned predecessor-linked experiment at a checked source revision.
+Selected active design units, active factors and exact planned-assignment versions
+receive new identities; no recorded conditions, executions, bindings or conclusions
+are copied. Unknown study classification and unclassified source sample roles require
+explicit authoring inputs. Reference intervals copy only by explicit choice, with fresh
+identities. Source visibility and selected/override unit ownership are rechecked before
+replay. All result rows, initial history, audit and receipt publish atomically.
+
+`app/api/endpoints/experiment_export.py` is read-only and uses the shared scientific
+snapshot session for current selections; completion exports select only from the
+retained context. Both JSON and formula-safe CSV disclose complete cohort counts and
+exact selection/page metadata. Native unit definitions and planned/recorded value
+versions stay tied to the exported context.
+
+## Retained scientific inputs amendment (2026-09-05)
+
+The private retained-input service adds workspace-owned storage allowances,
+reservations, blob ledger rows, input manifests, ordered chunk references and original
+source pins. Every new owner column is non-null and included in startup readiness.
+Composite foreign keys enforce the manifest/run/acquisition/source/upload/blob owner
+chain. The volume capacity control remains global because all workspace writers share
+one physical retained volume. New scalar execution history remains in AnalysisRun and
+AnalysisResult; its manifest fixes the run/workspace identity and is immutable. Private
+storage keys do not grant read authority.
+
+### Upload into an existing planned unit (2026-09-05)
+
+`app/api/endpoints/upload.py` accepts an optional closed destination containing an
+experiment and existing unit. This technician command requires current planning
+capability, an idempotency key, and the parent's exact authored revision. It creates
+only a new unhomed execution, retained source, queue job, private immutable destination
+intent, strict upload audit and reference-only receipt. Queueing never binds the unit
+or advances experiment revisions. The intent derives workspace and credential identity
+from verified server context; it retains no bearer token or API-key verifier.
+
+`app/services/upload_destination.py` rechecks initiating identity, original credential,
+active membership and capability at execution. The worker locks authority, experiment,
+source and uploaded file, new Run and unit before its job and science locks. An editable parent, unchanged
+revision, active empty unit, unhomed Run and available home capacity are required.
+Binding, activation, both parent revisions, interval/change/audit evidence, scientific
+rows, terminal result and one Run data revision commit together only after nonempty
+successful ingestion and the final lease/capability/credential fence. Failed attempts
+retain the queue receipt and source but publish no partial binding or science. Existing
+uploads without a destination and replacement ingestion of a bound Run keep their
+existing behavior.
+
+## Scientific response jobs amendment (2026-09-05)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/experiment_responses.py` with `app/services/experiment_responses.py` | Response definitions, immutable spec versions, experiment revisions, change/audit/receipt | Parent experiment scoped before role and replay; same-experiment composite FKs; scientist floor |
+| `app/api/endpoints/experiment_responses.py` with `app/services/response_jobs.py` | Batches, jobs, workspace control row, strict `response_job` audit | Selected runs and versions scoped before permission; workspace from the resolved context; the initiating credential identity comes from the shared authority helper |
+| `app/services/response_jobs.py` (`cancel_job`) | Job cancellation state, attempt cancel marker, strict audit | Job scoped by workspace; runs with the responses capability disabled |
+| `app/workers/response_control.py`, `response_supervisor.py`, `response_watchdog.py`, `response_child.py` | Attempts, job state transitions, current result pointers, strict `response_job` audit | Every write is token-fenced; workspace inherits from the claimed job; the child restores and rechecks the initiating authority before science and again before commit |
+| `app/services/pilot_catalogue_plans.py` via `app/db/pilot_catalogue.py` | Global plan registrations, the active-plan control row, strict global audit | Operator-only host command; no workspace and no HTTP writer |
+
+Required writer rules stay in force. `scientific_workspace_control` and
+`scientific_preparation_admissions` are control rows created lazily under the workspace
+control lock; they hold no scientific evidence. The guarded workspace reset already deletes
+experiments first, which cascades batches, jobs, attempts, definitions, versions and pointers;
+retained execution evidence referenced by a pointer is refused earlier by the retained
+evidence inspection, so reset cannot orphan a published result.
+
+## Prepared matrix read amendment (2026-09-05)
+
+`GET /api/experiments/{experiment_id}/matrix` and `services.prepared_study` are
+read-only consumers, with no new writer. The independent scientific snapshot scopes
+Experiment, home Runs, explicit labeled references, response definitions/current
+pointers, compact retained evidence and jobs to the selected workspace. Hidden or mixed
+selection is a generic 404. No observation read, retained-file access, evaluator,
+implicit job or audit write occurs on this path.
+
+## Response-input discovery read amendment (2026-09-05)
+
+`endpoints.response_input_discovery` and `services.response_input_discovery` add no
+writer. Study/run/acquisition metadata is selected through the resolved workspace,
+current home or explicitly selected current labeled reference, and per-run event/
+phase ancestry. The selected metric UUID resolver reads global catalogue metadata.
+Every new route is classified in the route and read-scope inventories. These reads
+never calculate run durations, query observations, load metadata blobs, enqueue work,
+write receipts/audits, or activate the responses capability.
+
+
+
+### Prepared descriptive summary (2026-09-05)
+
+`GET /experiments/{experiment_id}/summary` has no writer. It resolves an explicitly
+workspace-scoped study/factor/cohort in one read-only scientific snapshot and derives
+bounded descriptive summaries from retained scalar projections. It creates no jobs,
+receipts, scalar results or retained files.
+
+## Completion scalar lineage amendment (2026-09-05)
+
+`services.completion_responses` extends the existing scientist complete transition with
+same-workspace immutable `ExperimentCompletionScalarPin` children. The locked parent
+Experiment owns every response/specification; the execution/run/workspace, result and
+manifest relationships are database-enforced. Pins are accepted only in the server-owned
+snapshot publication transaction and must exactly match every retained scalar cell in
+the frozen response manifest. No mutable current-pointer identity is pinned. Snapshot,
+pins, lifecycle change, audit and command receipt share the existing atomic transaction.
+The snapshot detail reader filters both snapshot and pin rows by workspace and experiment;
+its `pin_limit` (50, maximum 200) and `pin_offset` page only relational evidence discovery.
+
+### Prepared study export (2026-09-05)
+
+The existing study export's matrix representation is a viewer read in one scientific
+snapshot. It consumes prepared current data or the explicitly scoped completion's
+frozen response manifest. It adds no writer, job, evaluator or observation read.
+
+## Contained response preview amendment (2026-09-05)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/response_preview.py` with `app/services/response_preview.py` | One `scientific_preparation_admissions` row, the workspace control row and one `scientific_preview_attempts` row | Study, requested run and every explicitly bound acquisition, phase and event are resolved in the workspace before the scientist role check; the workspace comes from the resolved context and the initiating credential identity from the shared authority helper |
+| `app/workers/preview_control.py`, `preview_supervisor.py`, `preview_child.py` | Claim, child identity, backend triple, terminal reason and the bounded ephemeral payload on that one row | Every write is token-fenced; the workspace inherits from the claimed preview; the child restores and rechecks the initiating authority, capability and plan before reading science |
+
+`scientific_preview_attempts` holds no scientific evidence beyond one bounded ephemeral
+payload the route releases once and then clears. The preview path writes no response
+definition, spec version, `AnalysisRun`, `AnalysisResult`, manifest, chunk, blob, storage
+reservation, job, batch, current pointer, receipt or audit row. It reads observations
+through the same streaming evaluator core the durable path uses, with no chunk writer
+attached, so nothing is retained on disk.
+
+Occupancy needs something physical to prove. `admit_preparation` counts an admission as
+active while its preview is claimed, recorded a child or a backend, and has not been
+released, and that holds past the logical expiry. `expire_preparations` deletes an
+admission only when no such preview remains, so cleanup can never erase an unconfirmed
+process identity, and a request no consumer ever claimed is deleted with its admission
+rather than pinning a slot for good.
+
+`ResponseWatchdog` recovers previews as well as durable attempts: on the claiming host
+and PID namespace it terminates the child through its verified pidfd, cancels then
+terminates the registered backend by exact identity, and releases the slot only once exit
+and absence are both proven. It leaves a preview whose own supervisor is still alive.
+
+`trg_scientific_preview_attempts_guard` enforces in the database what the service treats
+as assign-once: admission, workspace, principal and credential identity, token, request
+and its digests, plan, deadline and creation time never change; claim, child and
+cancellation identities are write-once; a finished preview cannot gain a payload or a new
+backend; and a released preview may only have its ephemeral payload cleared.
+
+`POST /api/experiments/{experiment_id}/responses/preview` is classified in both the route
+permission and the read-scope inventories. It is a `POST` because the selection is a
+body, not because it writes: it is a workspace read guarded by its parent study, its
+hidden behaviour is the same generic 404 as the surrounding study reads, and its scientist
+floor is recorded as such rather than relaxed to viewer.
+
+### Typed scientific queries (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/scientific_queries.py` | One ephemeral `scientific_preparation_admissions` row and the workspace control row it locks, through the shared `admit_preparation`; nothing else | The workspace comes from the resolved request context, and the admission is taken and released on a control session separate from the read-only scientific snapshot |
+| `app/services/scientific_queries.py`, `app/services/series_queries.py`, `app/services/assay_reads.py` | Nothing | Series reads resolve every requested run through the workspace-scoped run query; response and table reads go through the existing prepared study reader; both refuse a hidden or mixed selection as a generic 404 before any count |
+
+`POST /api/scientific-queries` takes its slot in a short control transaction that commits
+before the scientific snapshot opens, and releases it in a second short transaction
+whether the query succeeded, refused or raised. That row is interactive control state, not
+domain evidence: it carries no scientific value, expires on its own, and both operations
+remain classified as workspace reads in the route and read-scope inventories.
+`POST /api/scientific-queries/estimate` writes nothing at all.
+
+Neither route evaluates a method, scans observations for prepared results, or creates a
+job, receipt, audit row, retained file, response definition, spec version, execution,
+result, manifest or current pointer. Metric UUIDs resolve against the global catalogue.
+`services.assay_reads` moves the existing sample and assay projections out of the samples
+endpoint without changing what they read.
+
+### Immutable artifacts (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/artifacts.py` | One ephemeral `scientific_preparation_admissions` row and the workspace control row it locks, through the shared `admit_preparation`; nothing else directly | The workspace comes from the resolved request context; the admission is taken and released on short control transactions of its own, separate from the request session, the read-only preparation snapshot and the command transaction, and the route gives the slot back the moment its snapshot closes rather than after the command commits |
+| `app/services/artifacts.py` | `artifacts`, `artifact_versions`, `artifact_input_manifests`, `artifact_dependencies`, `artifact_materializations`, plus the command receipt and audit rows `execute_command` owns | Every row carries the command's resolved `workspace_id`; the artifact is resolved through the workspace-scoped query first, and every parent chain is a composite key that includes the workspace |
+| `app/services/artifact_requests.py` | `artifact_materialization_requests`, and the `artifacts`/`artifact_versions` rows an asynchronous create or version needs | Same resolved workspace; the request's target version is reached through the same composite key, and cancellation locks the request row inside the command transaction |
+| `app/services/artifact_kinds.py`, `app/services/artifact_canonical.py` | Nothing | Preparation reads through the same bounded series and prepared-study services the typed queries use, which resolve visibility before any count |
+
+`GET /api/artifact-kinds` returns only code-owned JSON Schemas. It carries no workspace
+row, is identical for every caller, and is classified `global`/`authenticated_global`
+rather than workspace-scoped. `POST /api/artifacts/preview` is a `POST` because the
+selection is a body, not because it writes: it is a workspace read guarded like the typed
+queries, and it creates no artifact, version, materialization or domain row.
+
+The artifact dependency edges pin `runs`, `acquisitions`, `data_sources`, `experiments`,
+`analysis_runs`, `analysis_results` and `scientific_input_manifests` with
+`ON DELETE RESTRICT`. They introduce **no storage key of their own**: retention runs edge
+→ `data_sources`/`uploaded_files` row → path, so `retained_storage`'s
+`assert_retained_paths_unpinned` and the `retained_cleanup_referenced` check still cover
+every retained storage key, and the operator backup enumeration is unchanged. A later kind
+that pins a blob or storage key directly must extend those guards, this inventory and the
+backup enumeration in the same revision.
+
+Nothing in this lane writes a measurement, response definition, spec version,
+`AnalysisRun`, `AnalysisResult`, retained manifest, chunk, blob, storage reservation,
+response job or current response pointer. A refresh never bumps `Run.data_revision`.
+
+#### Asynchronous materialization runtime (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/workers/artifact_control.py` | `artifact_materialization_requests` state, counters and outcome, `artifact_materialization_attempts`, and on publication the manifest, edges, materialization, artifact heads and audit row | Every write names the attempt token, so a superseded owner matches zero rows; publication reconstructs the initiating credential from the request and then actually authorizes it against live workspace membership before a row is inserted |
+| `app/workers/artifact_child.py` | Nothing directly; it prepares in a read-only scientific snapshot and calls the control publication | The reconstructed identity is authorized before preparation and again inside the publication transaction |
+| `app/workers/artifact_supervisor.py` | Claim, child identity, heartbeat and the terminal attempt row | A third typed consumer on the response runtime, with its own claim fences, heartbeat and 1 GiB address-space cap |
+
+The request's foreign key to its command receipt is deferred, because the receipt is
+written by the command machinery after the handler that inserts the request returns, in
+the same transaction. Success can only name a materialization of exactly
+`target_version_id`, and the publication refuses when the head the request observed is no
+longer the current head, so an old completion installs nothing. Failed, cancelled and
+stale attempts publish no payload.
+
+A claim also writes one `scientific_preparation_admissions` row through the shared
+`admit_preparation`, charged to the request's own principal, and the attempt names it.
+That is the same pool the typed queries, the response preview and the artifact preview
+draw on, so materialization cannot add capacity beside them. `finalize_attempt` finishes
+that admission only when it releases the attempt, and `expire_preparations` never removes
+an admission a materialization attempt references.
+
+`ResponseWatchdog` now recovers artifact attempts as well as scalar attempts and previews:
+same host and PID namespace, same pidfd-verified child termination, same cancel-then-
+terminate of the registered scientific backend by exact identity, and the slot released
+only once exit and absence are both proven. `app/services/retained_storage_operations.py`
+reports `artifact_payload_count` and `artifact_payload_bytes` per volume and per workspace
+in its measurement; it charges nothing, and the deferred accounting decision is recorded
+in `docs/contracts/artifacts.md`.
+
+### Editable boards (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/boards.py` | Nothing directly | The workspace comes from the resolved request context; every board is resolved through the workspace-scoped query before a command runs |
+| `app/services/boards.py` | `boards`, `board_items`, `board_citations`, plus the command receipt and audit rows `execute_command` owns | Every row carries the command's resolved `workspace_id`; each artifact, materialization and cited item is resolved through a workspace-scoped query first, and every parent chain is a composite key that includes the workspace |
+
+Board writes touch no artifact, version, materialization, manifest, dependency edge or
+scientific row. Removing a board item deletes one `board_items` row; the artifact it
+showed and every dependency that artifact pins are `ON DELETE RESTRICT` and survive
+untouched. A board read evaluates no observation table.
+
+### Code-owned starter templates (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/artifact_templates.py` | One ephemeral `scientific_preparation_admissions` row and the workspace control row it locks, through the shared `admit_preparation`; nothing else directly | The workspace comes from the resolved request context; the admission is taken and released on a control session separate from both the read-only preparation snapshot and the command transaction |
+| `app/services/artifact_templates.py` | Through `services.artifacts` and `services.boards` only: the artifacts, versions, manifests, edges, materializations, board, items and citations of one instantiation | Every row carries the command's resolved `workspace_id`; preparation reads through the same bounded services the typed queries use, and the board document is re-resolved against workspace-scoped queries before a single row is written |
+
+`GET /api/templates` and `GET /api/templates/{key}` return only code-owned definitions.
+They carry no workspace row, are identical for every caller, and are classified
+`global`/`authenticated_global`. `POST /api/templates/{key}/preview` is a `POST` because
+the bindings are a body, not because it writes: it is a workspace read guarded like the
+typed queries, and it creates no artifact, board, version, materialization or domain row.
+
+One instantiation is one command transaction. A failure anywhere in it — a binding that
+resolves to nothing, a changed input vector, a refused citation set or an unstaged audit
+row — leaves no artifact, no board and no partial item set.
+### Report publication (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/report_publications.py` | Nothing directly; it resolves the board, refuses a non-human publisher and runs the command | The workspace comes from the resolved request context and is the only scope the command handler receives |
+| `app/services/report_publication.py` | `report_publications`, `report_publication_items`, `report_publication_citations`, plus the command receipt and audit rows `execute_command` owns | Every row carries the command's resolved `workspace_id`; the board is resolved and share-locked in that workspace; every pinned artifact and materialization is resolved through a workspace-scoped query first, and every pin is a composite key that includes the workspace and the materialization's own version and artifact |
+
+A publication writes no artifact, version, materialization, dependency edge, run,
+study, response, execution, retained manifest or storage row, and it never bumps a
+`Run.data_revision`, an `Experiment.context_revision` or the catalogue epoch; it takes
+share locks on those rows and refuses when they moved. Its pins reference the artifact
+graph `ON DELETE RESTRICT`, so an edition keeps every materialization, version, input
+manifest and, through the artifact dependency edges, every run, acquisition, source and
+execution it froze. It introduces no storage key of its own: the retention chain is
+still edge → `data_sources`/`uploaded_files` row → path, and `retained_storage`'s
+guards are unchanged. Only a human session or the registered development identity can
+publish; the `report_publications` check constraint refuses a service principal's API
+key even if an application path ever reached the insert.

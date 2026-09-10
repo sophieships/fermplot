@@ -1,0 +1,337 @@
+"""Discover bounded recorded response-input metadata without observation reads."""
+
+import json
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import Text, and_, case, cast, func, literal, or_, select
+from sqlalchemy.orm import Session
+
+from app.models.domain import (
+    Acquisition,
+    Experiment,
+    ExperimentReferenceRun,
+    MeasurementType,
+    ProcessPhase,
+    Run,
+    RunEvent,
+)
+from app.schemas.response_input_discovery import (
+    DiscoverySelection,
+    ResponseAcquisition,
+    ResponseAcquisitionPage,
+    ResponseEvent,
+    ResponseEventPage,
+    ResponseInputContext,
+    ResponseInputRun,
+    ResponseInputRunPage,
+    ResponseInputStudy,
+    ResponsePhase,
+    ResponsePhasePage,
+    SelectedMetric,
+    SelectedMetricsRead,
+)
+from app.services.scientific_catalog import read_catalog_epoch
+
+METADATA_BYTES = 256 * 1024
+
+
+def _refuse(code, status=422):
+    raise HTTPException(
+        status, detail={"code": code}, headers={"Cache-Control": "private, no-store"}
+    )
+
+
+def _study(db, workspace_id, experiment_id):
+    row = (
+        db.execute(
+            select(
+                Experiment.id.label("experiment_id"),
+                cast(Experiment.record_revision, Text).label("record_revision"),
+                cast(Experiment.context_revision, Text).label("context_revision"),
+            ).where(Experiment.workspace_id == workspace_id, Experiment.id == experiment_id)
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        _refuse("not_found", 404)
+    return ResponseInputStudy.model_validate(dict(row))
+
+
+def _run_query(workspace_id, experiment_id):
+    reference = ExperimentReferenceRun
+    return (
+        select(
+            Run.id,
+            Run.name,
+            cast(Run.data_revision, Text).label("data_revision"),
+            Run.status,
+            case(
+                (Run.experiment_id == experiment_id, literal("home")), else_=literal("reference")
+            ).label("membership"),
+            reference.id.label("reference_id"),
+            reference.label.label("reference_label"),
+        )
+        .outerjoin(
+            reference,
+            and_(
+                reference.workspace_id == workspace_id,
+                reference.experiment_id == experiment_id,
+                reference.run_id == Run.id,
+                reference.removed_at.is_(None),
+            ),
+        )
+        .where(Run.workspace_id == workspace_id)
+    )
+
+
+def _context(db, workspace_id, experiment_id, run_id, as_reference):
+    study = _study(db, workspace_id, experiment_id)
+    query = _run_query(workspace_id, experiment_id).where(Run.id == run_id)
+    if as_reference:
+        query = query.where(ExperimentReferenceRun.id.is_not(None))
+    else:
+        query = query.where(Run.experiment_id == experiment_id)
+    row = db.execute(query).mappings().first()
+    if row is None:
+        _refuse("not_found", 404)
+    return ResponseInputContext(study=study, run=ResponseInputRun.model_validate(dict(row)))
+
+
+def _bounded_records(db, statement, *, overhead, expected_count=None, missing_code="not_found"):
+    projected = statement.subquery()
+    count, size = db.execute(
+        select(
+            func.count(),
+            func.coalesce(
+                func.sum(func.octet_length(cast(func.to_jsonb(projected.table_valued()), Text))), 0
+            ),
+        ).select_from(projected)
+    ).one()
+    if expected_count is not None and count != expected_count:
+        _refuse(missing_code, 404)
+    if size + overhead + max(count - 1, 0) > METADATA_BYTES:
+        _refuse("response_input_metadata_too_large", 413)
+    return [dict(row) for row in db.execute(statement).mappings()]
+
+
+def _page(db, query, identity, selection, context):
+    total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
+    fields = dict(
+        total=total, limit=selection.limit, offset=selection.offset, selection_mode="page"
+    )
+    if selection.ids is not None:
+        query = query.where(identity.in_(selection.ids))
+        fields.update(limit=len(selection.ids), offset=0, selection_mode="explicit")
+    else:
+        query = query.offset(selection.offset).limit(selection.limit)
+    # Reserve the actual envelope plus the longest concrete row-family key before hydration.
+    overhead = len(
+        json.dumps(
+            {**fields, "context": context.model_dump(mode="json"), "acquisitions": []}
+        ).encode()
+    )
+    rows = _bounded_records(
+        db,
+        query,
+        overhead=overhead,
+        expected_count=len(selection.ids) if selection.ids is not None else None,
+    )
+    if selection.ids is not None:
+        by_id = {row["id"]: row for row in rows}
+        rows = [by_id[identity] for identity in selection.ids]
+    return fields, rows
+
+
+def _finish(payload):
+    if len(payload.model_dump_json().encode()) > METADATA_BYTES:
+        _refuse("response_input_metadata_too_large", 413)
+    return payload
+
+
+def _search(query, value, columns):
+    if value is None:
+        return query
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return query.where(or_(*(column.ilike(f"%{escaped}%", escape="\\") for column in columns)))
+
+
+def list_input_runs(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    selection: DiscoverySelection,
+    *,
+    include_references: bool = False,
+    include_archived: bool = False,
+    search: str | None = None,
+) -> ResponseInputRunPage:
+    """List current member labels without calculating missing run durations."""
+    study = _study(db, workspace_id, experiment_id)
+    query = _run_query(workspace_id, experiment_id)
+    scope = Run.experiment_id == experiment_id
+    if include_references:
+        scope = or_(scope, ExperimentReferenceRun.id.is_not(None))
+    query = query.where(scope)
+    if not include_archived:
+        query = query.where(Run.status != "archived")
+    query = _search(query, search, (Run.name,)).order_by(Run.name, Run.id)
+    page, rows = _page(db, query, Run.id, selection, study)
+    return _finish(
+        ResponseInputRunPage(
+            study=study,
+            runs=[ResponseInputRun.model_validate(row) for row in rows],
+            **page,
+        )
+    )
+
+
+def list_input_acquisitions(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    run_id: UUID,
+    selection: DiscoverySelection,
+    *,
+    as_reference: bool = False,
+    source_kind: str | None = None,
+    search: str | None = None,
+) -> ResponseAcquisitionPage:
+    """List recorded streams by source kind without inferring metric or quality eligibility."""
+    context = _context(db, workspace_id, experiment_id, run_id, as_reference)
+    native = Acquisition.native_origin
+    common = ("schema_version", native["schema_version"], "kind", native["kind"])
+    origin = case(
+        (
+            native["kind"].astext == "source_relative",
+            func.jsonb_build_object(*common, "data_source_id", native["data_source_id"]),
+        ),
+        (
+            native["kind"].astext == "manual_entry",
+            func.jsonb_build_object(*common, "entry_id", native["entry_id"]),
+        ),
+        else_=func.jsonb_build_object(*common),
+    )
+    query = select(
+        Acquisition.id,
+        Acquisition.run_id,
+        Acquisition.source_kind,
+        Acquisition.identity_status,
+        origin.label("native_origin"),
+        Acquisition.instrument_label,
+        Acquisition.channel_label,
+        Acquisition.technical_replicate_label,
+    ).where(Acquisition.workspace_id == workspace_id, Acquisition.run_id == run_id)
+    if source_kind is not None:
+        query = query.where(Acquisition.source_kind == source_kind)
+    query = _search(
+        query,
+        search,
+        (
+            Acquisition.instrument_label,
+            Acquisition.channel_label,
+            Acquisition.technical_replicate_label,
+        ),
+    ).order_by(Acquisition.id)
+    page, rows = _page(db, query, Acquisition.id, selection, context)
+    return _finish(
+        ResponseAcquisitionPage(
+            context=context,
+            acquisitions=[ResponseAcquisition.model_validate(row) for row in rows],
+            **page,
+        )
+    )
+
+
+def list_input_events(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    run_id: UUID,
+    selection: DiscoverySelection,
+    *,
+    as_reference: bool = False,
+    event_type: str | None = None,
+) -> ResponseEventPage:
+    """List recorded event timestamps and untimed identities without loading descriptions."""
+    context = _context(db, workspace_id, experiment_id, run_id, as_reference)
+    query = select(
+        RunEvent.id, RunEvent.event_type, RunEvent.event_ts_utc, RunEvent.time_source
+    ).where(RunEvent.run_id == run_id)
+    if event_type is not None:
+        query = query.where(RunEvent.event_type == event_type)
+    query = query.order_by(RunEvent.event_ts_utc.asc().nullslast(), RunEvent.id)
+    page, rows = _page(db, query, RunEvent.id, selection, context)
+    return _finish(
+        ResponseEventPage(
+            context=context,
+            events=[ResponseEvent.model_validate(row) for row in rows],
+            **page,
+        )
+    )
+
+
+def list_input_phases(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    run_id: UUID,
+    selection: DiscoverySelection,
+    *,
+    as_reference: bool = False,
+    phase_type: str | None = None,
+) -> ResponsePhasePage:
+    """List recorded phase bounds without resolving events or filling absent coordinates."""
+    context = _context(db, workspace_id, experiment_id, run_id, as_reference)
+    query = select(
+        ProcessPhase.id,
+        ProcessPhase.phase_type,
+        ProcessPhase.start_event_id,
+        ProcessPhase.end_event_id,
+        ProcessPhase.start_ts_utc,
+        ProcessPhase.end_ts_utc,
+        ProcessPhase.start_time_hours,
+        ProcessPhase.end_time_hours,
+    ).where(ProcessPhase.run_id == run_id)
+    if phase_type is not None:
+        query = query.where(ProcessPhase.phase_type == phase_type)
+    query = query.order_by(ProcessPhase.id)
+    page, rows = _page(db, query, ProcessPhase.id, selection, context)
+    return _finish(
+        ResponsePhasePage(
+            context=context,
+            phases=[ResponsePhase.model_validate(row) for row in rows],
+            **page,
+        )
+    )
+
+
+def selected_metrics(db: Session, ids: list[UUID]) -> SelectedMetricsRead:
+    """Resolve every selected UUID regardless of activity/review browse filters."""
+    if not 1 <= len(ids) <= 12 or len(set(ids)) != len(ids):
+        _refuse("invalid_metric_selection")
+    epoch = str(read_catalog_epoch(db))
+    query = select(
+        MeasurementType.id,
+        MeasurementType.code,
+        MeasurementType.name.label("display_name"),
+        MeasurementType.measurement_category,
+        MeasurementType.default_unit_id,
+        MeasurementType.method,
+        MeasurementType.basis,
+        MeasurementType.wavelength,
+        MeasurementType.assay_type,
+        MeasurementType.is_timeseries,
+        MeasurementType.is_active,
+        MeasurementType.is_reviewed,
+        MeasurementType.updated_at,
+    ).where(MeasurementType.id.in_(ids))
+    overhead = len(json.dumps({"metrics": [], "catalogue_epoch": epoch}).encode())
+    rows = _bounded_records(
+        db, query, overhead=overhead, expected_count=len(ids), missing_code="metric_not_found"
+    )
+    by_id = {row["id"]: SelectedMetric.model_validate(row) for row in rows}
+    return _finish(
+        SelectedMetricsRead(metrics=[by_id[identity] for identity in ids], catalogue_epoch=epoch)
+    )

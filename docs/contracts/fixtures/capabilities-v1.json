@@ -1,0 +1,71 @@
+{
+  "capabilities": {
+    "agent_access": {
+      "enabled": false,
+      "operations": []
+    },
+    "artifacts": {
+      "enabled": false,
+      "operations": [
+        "artifacts.preview",
+        "artifacts.read",
+        "boards.read",
+        "templates.preview",
+        "templates.read"
+      ]
+    },
+    "planning": {
+      "enabled": false,
+      "operations": [
+        "experiments.export",
+        "experiments.read"
+      ]
+    },
+    "reports": {
+      "enabled": false,
+      "operations": [
+        "reports.read"
+      ]
+    },
+    "responses": {
+      "enabled": false,
+      "operations": []
+    },
+    "screening": {
+      "enabled": false,
+      "operations": []
+    }
+  },
+  "context_required": false,
+  "delegated": null,
+  "limits": {
+    "artifacts.list_page": 100,
+    "artifacts.narrative_bytes": 16384,
+    "artifacts.payload_bytes": 5242880,
+    "artifacts.spec_bytes": 262144,
+    "planning.command_bytes": 4194304,
+    "planning.factors": 20,
+    "planning.home_runs": 500,
+    "planning.planned_units": 500,
+    "planning.read_page": 200,
+    "planning.reference_runs": 12,
+    "reports.chart_panels": 24,
+    "reports.items": 24,
+    "reports.list_page": 100,
+    "reports.manifest_bytes": 16777216,
+    "reports.retained_points": 96000,
+    "responses.active_jobs": 2,
+    "responses.queued_jobs": 500,
+    "responses.recompute_pairs": 6144,
+    "responses.responses": 12,
+    "screening.culture_positions": 500,
+    "screening.file_bytes": 16777216,
+    "screening.mapped_metrics": 12,
+    "screening.preview_ttl_hours": 24,
+    "screening.reported_problems": 100,
+    "screening.rows": 500
+  },
+  "schema_digest": "fbdd584c56ac0822948e4036d2360f683a589589b72e5478af4f9e7760935d36",
+  "schema_version": 1,
+  "workspace_id": "bbbbbbbb-1111-4222-8333-444444444444"
+}

@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
@@ -26,19 +26,23 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.samples import (
     AssayResultCreateRequest,
-    CanonicalStatus,
     AssayResultListResponse,
     AssayResultMutationResponse,
-    AssayResultRead,
     SampleCreateRequest,
     SampleListResponse,
     SampleMutationResponse,
     SampleRead,
 )
+from app.services.assay_reads import assay_result_query, assay_result_read, sample_read
 from app.services.audit_context import AuditContext
 from app.services.sample_writes import (
     create_assay_result as create_assay_result_record,
     create_sample as create_sample_record,
+)
+from app.services.scientific_catalog import (
+    CatalogueEpochChanged,
+    read_catalog_epoch,
+    scientific_catalog_fingerprint,
 )
 from app.services.unit_resolution import (
     AssayUnitIncompatibleError,
@@ -105,9 +109,7 @@ def _resolve_measurement_type(db: Session, code: str) -> MeasurementType:
     return metric
 
 
-def _resolve_unit(
-    db: Session, payload: AssayResultCreateRequest, resolver: UnitResolver
-) -> Unit:
+def _resolve_unit(db: Session, payload: AssayResultCreateRequest, resolver: UnitResolver) -> Unit:
     if payload.unit_id is not None:
         unit = db.get(Unit, payload.unit_id)
     else:
@@ -115,88 +117,6 @@ def _resolve_unit(
     if unit is None:
         raise HTTPException(status_code=422, detail="Unknown unit")
     return unit
-
-
-def _assay_result_query(db: Session):
-    """Read assay results with their metric, reported unit, and canonical unit."""
-    CanonicalUnit = aliased(Unit)
-    return (
-        db.query(AssayResult, MeasurementType, Unit, CanonicalUnit)
-        .join(MeasurementType, AssayResult.measurement_type_id == MeasurementType.id)
-        .outerjoin(Unit, AssayResult.unit_id == Unit.id)
-        .outerjoin(CanonicalUnit, AssayResult.canonical_unit_id == CanonicalUnit.id)
-    )
-
-
-def _sample_read(sample: Sample) -> SampleRead:
-    return SampleRead(
-        id=sample.id,
-        run_id=sample.run_id,
-        data_source_id=sample.data_source_id,
-        sample_code=sample.sample_code,
-        sample_name=sample.sample_name,
-        sample_time_hours=sample.sample_time_hours,
-        sample_ts_utc=sample.sample_ts_utc,
-        sample_ts_raw=sample.sample_ts_raw,
-        timezone=sample.timezone,
-        time_source=sample.time_source,
-        source_type=sample.source_type,
-        run_event_id=sample.run_event_id,
-        phase_label=sample.phase_label,
-        metadata=sample.sample_metadata,
-        created_at=sample.created_at,
-        updated_at=sample.updated_at,
-    )
-
-
-def _canonical_status(result: AssayResult, metric: MeasurementType) -> CanonicalStatus:
-    """Say why a result does or does not carry a canonical value.
-
-    An analyte with no ``default_unit_id`` defines no canonical unit and a result with no
-    numeric value has nothing to convert, so nothing was expected of either row; the
-    reader must not read those as a failed conversion.
-    """
-    if result.value_numeric is None:
-        return "no_value"
-    if result.canonical_value_numeric is not None:
-        return "converted"
-    return "no_canonical_unit" if metric.default_unit_id is None else "unconvertible"
-
-
-def _assay_result_read(
-    result: AssayResult,
-    metric: MeasurementType,
-    unit: Unit | None,
-    canonical_unit: Unit | None,
-) -> AssayResultRead:
-    return AssayResultRead(
-        id=result.id,
-        sample_id=result.sample_id,
-        run_id=result.run_id,
-        data_source_id=result.data_source_id,
-        measurement_type_id=result.measurement_type_id,
-        metric_code=metric.code,
-        metric_display_name=metric.name,
-        measurement_type_version=result.measurement_type_version,
-        unit_id=result.unit_id,
-        unit_symbol=unit.symbol if unit else None,
-        canonical_unit_id=result.canonical_unit_id,
-        canonical_unit_symbol=canonical_unit.symbol if canonical_unit else None,
-        canonical_status=_canonical_status(result, metric),
-        measurement_id=result.measurement_id,
-        value_numeric=result.value_numeric,
-        canonical_value_numeric=result.canonical_value_numeric,
-        value_text=result.value_text,
-        value_json=result.value_json,
-        method=result.method,
-        preparation=result.preparation,
-        dilution_factor=result.dilution_factor,
-        quality=result.quality,
-        validation_flags=result.validation_flags,
-        metadata=result.result_metadata,
-        created_at=result.created_at,
-        updated_at=result.updated_at,
-    )
 
 
 def _assay_results_response(
@@ -208,7 +128,7 @@ def _assay_results_response(
     total = query.count()
     rows = query.offset(offset).limit(limit).all()
     return AssayResultListResponse(
-        assay_results=[_assay_result_read(*row) for row in rows],
+        assay_results=[assay_result_read(*row) for row in rows],
         total=total,
         limit=limit,
         offset=offset,
@@ -246,7 +166,7 @@ def list_run_samples(
         has_more = len(page) > limit
         samples = page[:limit]
         return SampleListResponse(
-            samples=[_sample_read(sample) for sample in samples],
+            samples=[sample_read(sample) for sample in samples],
             total=total,
             limit=limit,
             offset=0,
@@ -265,7 +185,7 @@ def list_run_samples(
         .all()
     )
     return SampleListResponse(
-        samples=[_sample_read(sample) for sample in samples],
+        samples=[sample_read(sample) for sample in samples],
         total=total,
         limit=limit,
         offset=offset,
@@ -315,7 +235,7 @@ def create_run_sample(
             run_ids=[run.id],
         )
         response = SampleMutationResponse(
-            **_sample_read(sample).model_dump(by_alias=True),
+            **sample_read(sample).model_dump(by_alias=True),
             data_revision=revision.data_revision,
         )
         db.commit()
@@ -345,7 +265,7 @@ def get_sample(
     db: Session = Depends(get_db),
 ):
     """Return one sample by id."""
-    return _sample_read(_get_scoped_sample_or_404(db, sample_id, principal))
+    return sample_read(_get_scoped_sample_or_404(db, sample_id, principal))
 
 
 @router.get(
@@ -374,7 +294,7 @@ def list_run_assay_results(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    query = _assay_result_query(db).filter(AssayResult.run_id == run_id)
+    query = assay_result_query(db).filter(AssayResult.run_id == run_id)
     if sample_id is not None:
         query = query.filter(AssayResult.sample_id == sample_id)
     if metric_code:
@@ -392,7 +312,7 @@ def list_run_assay_results(
         has_more = len(page) > limit
         rows = page[:limit]
         return AssayResultListResponse(
-            assay_results=[_assay_result_read(*row) for row in rows],
+            assay_results=[assay_result_read(*row) for row in rows],
             total=total,
             limit=limit,
             offset=0,
@@ -424,7 +344,7 @@ def list_sample_assay_results(
     """List assay results for a single sample."""
     _get_scoped_sample_or_404(db, sample_id, principal)
     query = (
-        _assay_result_query(db)
+        assay_result_query(db)
         .filter(AssayResult.sample_id == sample_id)
         .order_by(AssayResult.created_at, AssayResult.id)
     )
@@ -448,6 +368,7 @@ def create_assay_result(
     """Create one offline assay result for a sample and record an audit event."""
     sample = _get_scoped_sample_or_404(db, sample_id, actor)
     run = _get_scoped_run_or_404(db, sample.run_id, actor)
+    catalogue_epoch = read_catalog_epoch(db)
     metric = _resolve_measurement_type(db, payload.measurement_type_code)
     resolver = load_unit_resolver(db)
     unit = _resolve_unit(db, payload, resolver)
@@ -466,6 +387,7 @@ def create_assay_result(
             metric=metric,
             unit=unit,
             resolver=resolver,
+            catalogue_fingerprint=scientific_catalog_fingerprint(db),
             measurement_type_version=payload.measurement_type_version,
             value_numeric=payload.value_numeric,
             value_text=payload.value_text,
@@ -477,23 +399,27 @@ def create_assay_result(
             result_metadata=result_metadata or None,
             operation="create_assay_result",
         )
+        if read_catalog_epoch(db) != catalogue_epoch:
+            raise CatalogueEpochChanged("Scientific catalogue changed during assay conversion")
         (revision,) = bump_run_data_revisions(
             db,
             workspace_id=run.workspace_id,
             run_ids=[run.id],
         )
         canonical_unit = (
-            db.get(Unit, result.canonical_unit_id)
-            if result.canonical_unit_id is not None
-            else None
+            db.get(Unit, result.canonical_unit_id) if result.canonical_unit_id is not None else None
         )
         response = AssayResultMutationResponse(
-            **_assay_result_read(result, metric, unit, canonical_unit).model_dump(
-                by_alias=True
-            ),
+            **assay_result_read(result, metric, unit, canonical_unit).model_dump(by_alias=True),
             data_revision=revision.data_revision,
         )
         db.commit()
+    except CatalogueEpochChanged as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "scientific_catalogue_changed", "message": str(exc)},
+        ) from exc
     except AssayUnitIncompatibleError as exc:
         db.rollback()
         raise HTTPException(

@@ -40,9 +40,25 @@ from app.models.domain import (
     Workspace,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.acquisitions import ensure_source_segment, source_cell_origin
 from app.services.metric_resolver import MetricResolver
+from app.services.retained_storage import (
+    RetainedStorageError,
+    abandon_retained_upload,
+    assert_retained_paths_unpinned,
+    finish_retained_upload,
+    reserve_retained_upload,
+    retained_file_exclusion,
+)
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.scientific_catalog import (
+    CatalogueEpochChanged,
+    read_catalog_epoch,
+    scientific_catalog_fingerprint,
+)
+from app.services.scientific_eligibility import record_assay_unit_evidence
+from app.services.unit_resolution import assay_canonical_value, load_unit_resolver
 from app.services.upload_storage import (
     build_durable_upload_path,
     resolve_upload_path,
@@ -64,6 +80,7 @@ class CorpusLoadSummary:
     skipped: int = 0
     failed: int = 0
     errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -113,6 +130,7 @@ class MetricCatalogNotReadyError(RuntimeError):
         )
 
 
+SOURCE_IDENTITY_MARKER = ".fermplot-source.json"
 FaultHook = Callable[[str, str], None]
 # Called after each manifest entry with (completed_entries, selected_entries, summary).
 ProgressHook = Callable[[int, int, "CorpusLoadSummary"], None]
@@ -232,8 +250,12 @@ def _resolve_manifest_artifact(base_dir: Path, relative_path: str) -> Path:
     return resolved
 
 
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def _require_checksum(path: Path, expected: str) -> None:
-    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    actual = _file_sha256(path)
     if actual != expected:
         raise ValueError(
             f"artifact checksum mismatch for {path.name}: expected {expected}, got {actual}"
@@ -301,7 +323,10 @@ def load_corpus(
         return summary
     resolved_storage_root = (storage_root or resolve_upload_storage_dir()).resolve()
 
-    with workspace_corpus_lock(db, workspace.id):
+    with (
+        retained_file_exclusion(resolved_storage_root),
+        workspace_corpus_lock(db, workspace.id),
+    ):
         _remove_orphaned_retained_sources(
             db,
             workspace.id,
@@ -445,24 +470,21 @@ def _load_or_resume_entry(
     if item.status == "completed" and item.run_id is not None and completed_run is not None:
         try:
             _validate_adopted_run(db, completed_run, entry)
-            _reconcile_retained_artifacts(
-                db,
-                completed_run,
-                base_dir,
-                entry,
-                storage_root=storage_root,
+            write = _adopt_retained_source(
+                db, completed_run, base_dir, entry, storage_root=storage_root
             )
-            db.commit()
-            summary.skipped += 1
-            return
         except Exception as exc:
             db.rollback()
             _record_failed_item(db, ledger_id, key, exc)
             summary.failed += 1
             summary.errors.append(f"{key}: {exc}")
             return
+        summary.skipped += 1
+        _settle_source_write(db, write, storage_root=storage_root, summary=summary, key=key)
+        return
     if fault_hook is not None:
         fault_hook("before_entry", key)
+    write: _SourceWrite | None = None
     try:
         item.status = "running"
         item.attempt_count = (item.attempt_count or 0) + 1
@@ -470,47 +492,54 @@ def _load_or_resume_entry(
         item.error_message = None
         existing_run = _find_corpus_run(db, workspace.id, key)
         if existing_run is None:
-            run, _, _ = _load_entry(
-                db,
-                base_dir,
-                entry,
-                timezone_name,
-                actor,
-                workspace,
-                run_start=timeline.run_start(entry),
-                storage_root=storage_root,
+            csv_path, truth_path = _entry_artifacts(base_dir, entry)
+            write = _planned_source_write(
+                uuid4(), workspace.id, csv_path, truth_path, storage_root=storage_root
             )
-            disposition = "created"
+            with retained_file_exclusion(storage_root, (write.directory,)):
+                if write.directory.exists():
+                    raise RuntimeError(
+                        f"retained source directory {write.directory.name} already exists"
+                    )
+                try:
+                    _reserve_source_write(db, write, workspace.id, storage_root=storage_root)
+                    run, _, _ = _load_entry(
+                        db,
+                        csv_path,
+                        truth_path,
+                        entry,
+                        timezone_name,
+                        actor,
+                        workspace,
+                        run_start=timeline.run_start(entry),
+                        write=write,
+                        storage_root=storage_root,
+                    )
+                    _complete_item(item, run, "created")
+                    if fault_hook is not None:
+                        fault_hook("before_entry_commit", key)
+                    bump_run_data_revisions(db, workspace_id=workspace.id, run_ids=[run.id])
+                except Exception:
+                    db.rollback()
+                    shutil.rmtree(write.directory, ignore_errors=True)
+                    raise
+                _commit_created_entry(db, item=item, run=run, write=write, summary=summary, key=key)
+            summary.created += 1
         else:
             _validate_adopted_run(db, existing_run, entry)
-            _reconcile_retained_artifacts(
+            write = _adopt_retained_source(
                 db,
                 existing_run,
                 base_dir,
                 entry,
                 storage_root=storage_root,
+                before_commit=lambda: _complete_item(item, existing_run, "adopted"),
             )
-            run = existing_run
-            disposition = "adopted"
-        item.run_id = run.id
-        item.status = "completed"
-        item.disposition = disposition
-        item.completed_at = datetime.now(timezone.utc)
-        if fault_hook is not None:
-            fault_hook("before_entry_commit", key)
-        if disposition == "created":
-            bump_run_data_revisions(
-                db,
-                workspace_id=workspace.id,
-                run_ids=[run.id],
-            )
-        db.commit()
-        if disposition == "created":
-            summary.created += 1
-        else:
             summary.adopted += 1
     except Exception as exc:
         db.rollback()
+        if write is not None:
+            _release_failed_write(db, write, storage_root=storage_root, summary=summary, key=key)
         _remove_orphaned_retained_sources(
             db,
             workspace.id,
@@ -520,8 +549,154 @@ def _load_or_resume_entry(
         summary.failed += 1
         summary.errors.append(f"{key}: {exc}")
         return
+    _settle_source_write(db, write, storage_root=storage_root, summary=summary, key=key)
     if fault_hook is not None:
         fault_hook("after_entry_commit", key)
+
+
+def _commit_created_entry(
+    db: Session,
+    *,
+    item: CorpusLoadItem,
+    run: Run,
+    write: _SourceWrite,
+    summary: CorpusLoadSummary,
+    key: str,
+) -> None:
+    """Commit the entry; a lost acknowledgement is settled by re-reading the ledger.
+
+    Only bytes the ledger proves unpublished are removed. When the ledger cannot be
+    re-read the bytes and their charge stay for reconciliation and the error propagates.
+    """
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        db.refresh(item)
+        if item.status != "completed" or item.run_id != run.id:
+            shutil.rmtree(write.directory, ignore_errors=True)
+            raise
+        summary.warnings.append(
+            f"{key}: commit acknowledgement lost; the ledger shows the entry published: {exc}"
+        )
+
+
+def _complete_item(item: CorpusLoadItem, run: Run, disposition: str) -> None:
+    item.run_id = run.id
+    item.status = "completed"
+    item.disposition = disposition
+    item.completed_at = datetime.now(timezone.utc)
+
+
+def _entry_artifacts(base_dir: Path, entry: dict[str, Any]) -> tuple[Path, Path | None]:
+    csv_path = _resolve_manifest_artifact(base_dir, entry["csv_path"])
+    truth_path_value = entry.get("truth_path")
+    truth_path = (
+        _resolve_manifest_artifact(base_dir, truth_path_value)
+        if truth_path_value is not None
+        else None
+    )
+    return csv_path, truth_path
+
+
+@dataclass
+class _SourceWrite:
+    """The retained artifacts one entry writes into a source directory under one admission."""
+
+    source_id: UUID
+    directory: Path
+    paths: tuple[Path, ...]
+    max_bytes: int
+    reservation_id: UUID | None = None
+
+
+def _source_identity(data_source_id, workspace_id) -> bytes:
+    return (
+        json.dumps(
+            {"data_source_id": str(data_source_id), "workspace_id": str(workspace_id)},
+            sort_keys=True,
+        )
+        + "\n"
+    ).encode()
+
+
+def _planned_source_write(
+    source_id: UUID,
+    workspace_id,
+    csv_path: Path,
+    truth_path: Path | None,
+    *,
+    storage_root: Path,
+) -> _SourceWrite:
+    directory = resolve_upload_path(str(source_id), storage_root=storage_root)
+    artifacts = [csv_path] if truth_path is None else [csv_path, truth_path]
+    paths = [
+        build_durable_upload_path(
+            str(source_id), artifact.name, storage_root=storage_root, create=False
+        )
+        for artifact in artifacts
+    ]
+    identity = _source_identity(source_id, workspace_id)
+    return _SourceWrite(
+        source_id=source_id,
+        directory=directory,
+        paths=(*paths, directory / SOURCE_IDENTITY_MARKER),
+        max_bytes=sum(artifact.stat().st_size for artifact in artifacts) + len(identity),
+    )
+
+
+def _reserve_source_write(
+    db: Session, write: _SourceWrite, workspace_id, *, storage_root: Path
+) -> None:
+    write.reservation_id = reserve_retained_upload(
+        db.get_bind(),
+        workspace_id=workspace_id,
+        request_id=uuid4(),
+        max_bytes=write.max_bytes,
+        storage_root=storage_root,
+    )
+
+
+def _settle_source_write(
+    db: Session,
+    write: _SourceWrite | None,
+    *,
+    storage_root: Path,
+    summary: CorpusLoadSummary,
+    key: str,
+) -> None:
+    """Release the admission of committed bytes; a bookkeeping failure is only a warning."""
+    if write is None:
+        return
+    try:
+        finish_retained_upload(
+            db.get_bind(),
+            write.reservation_id,
+            retained_paths=write.paths,
+            storage_root=storage_root,
+        )
+    except Exception as exc:
+        summary.warnings.append(f"{key}: retained byte accounting needs reconciliation: {exc}")
+
+
+def _release_failed_write(
+    db: Session,
+    write: _SourceWrite,
+    *,
+    storage_root: Path,
+    summary: CorpusLoadSummary,
+    key: str,
+) -> None:
+    cleaned_paths = None if write.directory.exists() else write.paths
+    try:
+        abandon_retained_upload(
+            db.get_bind(),
+            write.reservation_id,
+            cleaned_paths=cleaned_paths,
+            storage_root=storage_root,
+        )
+    except Exception as exc:
+        summary.warnings.append(f"{key}: retained byte reservation kept for reconciliation: {exc}")
 
 
 def _record_failed_item(db: Session, ledger_id, key: str, exc: Exception) -> None:
@@ -614,28 +789,18 @@ def _finalize_load_ledger(db: Session, ledger_id, *, expected: int) -> None:
 
 def _load_entry(
     db: Session,
-    base_dir: Path,
+    csv_path: Path,
+    truth_path: Path | None,
     entry: dict[str, Any],
     timezone_name: str,
     actor: str,
     workspace: Workspace,
     *,
     run_start: datetime,
-    storage_root: Path | None = None,
+    write: _SourceWrite,
+    storage_root: Path,
 ) -> tuple[Run, DataSource, UploadedFile]:
-    csv_path = _resolve_manifest_artifact(base_dir, entry["csv_path"])
-    truth_path_value = entry.get("truth_path")
-    truth_path = (
-        _resolve_manifest_artifact(base_dir, truth_path_value)
-        if truth_path_value is not None
-        else None
-    )
-    checksum = entry["csv_sha256"]
-    retained_root = (storage_root or resolve_upload_storage_dir()).resolve()
-    source_id = uuid4()
-    retained_dir = resolve_upload_path(str(source_id), storage_root=retained_root)
-    retained_dir_preexisted = retained_dir.exists()
-
+    """Write one entry's source, rows and assays; the caller holds the source exclusion."""
     run = Run(
         id=uuid4(),
         workspace_id=workspace.id,
@@ -660,13 +825,13 @@ def _load_entry(
         },
     )
     source = DataSource(
-        id=source_id,
+        id=write.source_id,
         workspace_id=workspace.id,
         run_id=run.id,
         uploaded_file_id=uploaded.id,
         source_type="csv_upload",
         source_name=entry["run_name"],
-        checksum=checksum,
+        checksum=entry["csv_sha256"],
         ingested_at=datetime.now(timezone.utc),
         source_metadata={"synthetic": True, "manifest": entry},
     )
@@ -678,61 +843,44 @@ def _load_entry(
     db.flush()
     declare_run_origin(db, run, run_start)
 
-    try:
-        retained_dir.mkdir(parents=True, exist_ok=True)
-        _write_retained_source_identity(
-            source.id,
-            workspace.id,
-            storage_root=retained_root,
-        )
-        retained_csv = _copy_retained_artifact(
-            csv_path,
-            source.id,
-            storage_root=retained_root,
-        )
-        retained_truth = (
-            _copy_retained_artifact(
-                truth_path,
-                source.id,
-                storage_root=retained_root,
-            )
-            if truth_path is not None
-            else None
-        )
-        uploaded.file_path = f"{source.id}/{retained_csv.name}"
-        uploaded.file_size = retained_csv.stat().st_size
-        upload_metadata = dict(uploaded.upload_metadata or {})
-        upload_metadata["synthetic_truth_path"] = (
-            f"{source.id}/{retained_truth.name}" if retained_truth is not None else None
-        )
-        uploaded.upload_metadata = upload_metadata
+    write.directory.mkdir(parents=True)
+    _write_retained_source_identity(source.id, workspace.id, storage_root=storage_root)
+    retained_csv = _copy_retained_artifact(csv_path, source.id, storage_root=storage_root)
+    retained_truth = (
+        _copy_retained_artifact(truth_path, source.id, storage_root=storage_root)
+        if truth_path is not None
+        else None
+    )
+    uploaded.file_path = f"{source.id}/{retained_csv.name}"
+    uploaded.file_size = retained_csv.stat().st_size
+    upload_metadata = dict(uploaded.upload_metadata or {})
+    upload_metadata["synthetic_truth_path"] = (
+        f"{source.id}/{retained_truth.name}" if retained_truth is not None else None
+    )
+    uploaded.upload_metadata = upload_metadata
 
-        job = IngestionPipeline(db).run(
-            file_path=str(retained_csv),
-            data_source_id=str(source.id),
-            run_id=str(run.id),
-            timezone=timezone_name,
-            actor=actor,
-            workspace_id=workspace.id,
+    job = IngestionPipeline(db).run(
+        file_path=str(retained_csv),
+        data_source_id=str(source.id),
+        run_id=str(run.id),
+        timezone=timezone_name,
+        actor=actor,
+        workspace_id=workspace.id,
+    )
+    uploaded.status = "completed" if job.status == "completed" else "failed"
+    if job.status != "completed":
+        raise RuntimeError(f"ingestion failed for {entry['corpus_run_key']}")
+    _create_events_and_phases(db, run, entry, timezone_name, run_start, actor)
+    if retained_truth is not None:
+        _create_samples_and_assays(
+            db,
+            run,
+            source,
+            retained_csv,
+            retained_truth,
+            actor,
         )
-        uploaded.status = "completed" if job.status == "completed" else "failed"
-        if job.status != "completed":
-            raise RuntimeError(f"ingestion failed for {entry['corpus_run_key']}")
-        _create_events_and_phases(db, run, entry, timezone_name, run_start, actor)
-        if retained_truth is not None:
-            _create_samples_and_assays(
-                db,
-                run,
-                source,
-                retained_csv,
-                retained_truth,
-                actor,
-            )
-        return run, source, uploaded
-    except Exception:
-        if not retained_dir_preexisted:
-            shutil.rmtree(retained_dir, ignore_errors=True)
-        raise
+    return run, source, uploaded
 
 
 def _copy_retained_artifact(
@@ -752,42 +900,88 @@ def _copy_retained_artifact(
     return destination
 
 
-def _reconcile_retained_artifacts(
+def _adopt_retained_source(
     db: Session,
     run: Run,
     base_dir: Path,
     entry: dict[str, Any],
     *,
     storage_root: Path,
-) -> None:
+    before_commit: Callable[[], None] = lambda: None,
+) -> _SourceWrite | None:
+    """Bring an adopted run's retained artifacts up to the manifest and commit.
+
+    Artifacts whose retained bytes already match are left on their inode. Differing bytes
+    are refused while a manifest pins them and otherwise replaced under a byte admission;
+    that admission is returned unreleased, and stays charged if the commit fails.
+    """
     source = db.query(DataSource).filter(DataSource.run_id == run.id).one()
     uploaded = db.get(UploadedFile, source.uploaded_file_id)
     if uploaded is None:
         raise RuntimeError(f"adopted run {run.id} has no uploaded file")
-    csv_path = _resolve_manifest_artifact(base_dir, entry["csv_path"])
-    retained_csv = _copy_retained_artifact(
-        csv_path,
-        source.id,
-        storage_root=storage_root,
-    )
-    _write_retained_source_identity(
-        source.id,
-        run.workspace_id,
-        storage_root=storage_root,
-    )
-    uploaded.file_path = f"{source.id}/{retained_csv.name}"
-    uploaded.file_size = retained_csv.stat().st_size
-    truth_path_value = entry.get("truth_path")
-    upload_metadata = dict(uploaded.upload_metadata or {})
-    if truth_path_value is not None:
-        truth_path = _resolve_manifest_artifact(base_dir, truth_path_value)
-        retained_truth = _copy_retained_artifact(
-            truth_path,
-            source.id,
-            storage_root=storage_root,
+    csv_path, truth_path = _entry_artifacts(base_dir, entry)
+    directory = resolve_upload_path(str(source.id), storage_root=storage_root)
+    with retained_file_exclusion(storage_root, (directory,)):
+        db.refresh(source)
+        db.refresh(uploaded)
+        write = _changed_artifacts(
+            source.id, run.workspace_id, csv_path, truth_path, entry, storage_root=storage_root
         )
-        upload_metadata["synthetic_truth_path"] = f"{source.id}/{retained_truth.name}"
-    uploaded.upload_metadata = upload_metadata
+        if write is not None:
+            assert_retained_paths_unpinned(db, storage_root=storage_root, paths=write.paths)
+            _reserve_source_write(db, write, run.workspace_id, storage_root=storage_root)
+            directory.mkdir(parents=True, exist_ok=True)
+            for artifact in (csv_path, truth_path):
+                if artifact is not None and directory / artifact.name in write.paths:
+                    _copy_retained_artifact(artifact, source.id, storage_root=storage_root)
+            if directory / SOURCE_IDENTITY_MARKER in write.paths:
+                _write_retained_source_identity(
+                    source.id, run.workspace_id, storage_root=storage_root
+                )
+        uploaded.file_path = f"{source.id}/{csv_path.name}"
+        uploaded.file_size = csv_path.stat().st_size
+        upload_metadata = dict(uploaded.upload_metadata or {})
+        if truth_path is not None:
+            upload_metadata["synthetic_truth_path"] = f"{source.id}/{truth_path.name}"
+        uploaded.upload_metadata = upload_metadata
+        before_commit()
+        db.commit()
+    return write
+
+
+def _changed_artifacts(
+    source_id,
+    workspace_id,
+    csv_path: Path,
+    truth_path: Path | None,
+    entry: dict[str, Any],
+    *,
+    storage_root: Path,
+) -> _SourceWrite | None:
+    """Plan the retained artifacts whose bytes differ from the manifest; None when none do."""
+    directory = resolve_upload_path(str(source_id), storage_root=storage_root)
+    identity = _source_identity(source_id, workspace_id)
+    expected = [(csv_path, entry["csv_sha256"])]
+    if truth_path is not None:
+        expected.append((truth_path, entry["truth_sha256"]))
+    changed: list[tuple[Path, int]] = []
+    for artifact, digest in expected:
+        retained = build_durable_upload_path(
+            str(source_id), artifact.name, storage_root=storage_root, create=False
+        )
+        if not (retained.is_file() and _file_sha256(retained) == digest):
+            changed.append((retained, artifact.stat().st_size))
+    marker = directory / SOURCE_IDENTITY_MARKER
+    if not (marker.is_file() and marker.read_bytes() == identity):
+        changed.append((marker, len(identity)))
+    if not changed:
+        return None
+    return _SourceWrite(
+        source_id=source_id,
+        directory=directory,
+        paths=tuple(path for path, _ in changed),
+        max_bytes=sum(size for _, size in changed),
+    )
 
 
 def _write_retained_source_identity(
@@ -798,19 +992,30 @@ def _write_retained_source_identity(
 ) -> None:
     """Leave enough identity to reconcile files after a database-first reset."""
     directory = resolve_upload_path(str(data_source_id), storage_root=storage_root)
-    identity_path = directory / ".fermplot-source.json"
+    identity_path = directory / SOURCE_IDENTITY_MARKER
     temporary = identity_path.with_suffix(".tmp")
-    temporary.write_text(
-        json.dumps(
-            {
-                "data_source_id": str(data_source_id),
-                "workspace_id": str(workspace_id),
-            },
-            sort_keys=True,
-        )
-        + "\n"
-    )
+    temporary.write_bytes(_source_identity(data_source_id, workspace_id))
     temporary.replace(identity_path)
+
+
+def _marked_orphan_source(directory: Path, workspace_id) -> UUID | None:
+    """The data source a marker names, when it belongs to this workspace and directory."""
+    try:
+        identity = json.loads((directory / SOURCE_IDENTITY_MARKER).read_text())
+        identity_workspace_id = UUID(identity["workspace_id"])
+        data_source_id = UUID(identity["data_source_id"])
+    except (
+        FileNotFoundError,
+        KeyError,
+        OSError,
+        TypeError,
+        ValueError,
+        json.JSONDecodeError,
+    ):
+        return None
+    if identity_workspace_id != workspace_id or directory.name != str(data_source_id):
+        return None
+    return data_source_id
 
 
 def _remove_orphaned_retained_sources(
@@ -819,34 +1024,23 @@ def _remove_orphaned_retained_sources(
     *,
     storage_root: Path,
 ) -> None:
-    """Remove identity-marked source directories with no committed DB row."""
+    """Remove identity-marked source directories with no committed DB row.
+
+    A directory another writer holds, or one a manifest pins, is left in place.
+    """
     if not storage_root.is_dir():
         return
     for directory in storage_root.iterdir():
-        if not directory.is_dir():
+        if not directory.is_dir() or _marked_orphan_source(directory, workspace_id) is None:
             continue
-        identity_path = directory / ".fermplot-source.json"
         try:
-            identity = json.loads(identity_path.read_text())
-            identity_workspace_id = UUID(identity["workspace_id"])
-            data_source_id = UUID(identity["data_source_id"])
-        except (
-            FileNotFoundError,
-            KeyError,
-            OSError,
-            TypeError,
-            ValueError,
-            json.JSONDecodeError,
-        ):
-            continue
-        if identity_workspace_id != workspace_id:
-            continue
-        if directory.name != str(data_source_id):
-            continue
-        data_source = db.get(DataSource, data_source_id)
-        if data_source is None:
-            shutil.rmtree(directory)
-        elif data_source.workspace_id != workspace_id:
+            with retained_file_exclusion(storage_root, (directory,)):
+                data_source_id = _marked_orphan_source(directory, workspace_id)
+                if data_source_id is None or db.get(DataSource, data_source_id) is not None:
+                    continue
+                assert_retained_paths_unpinned(db, storage_root=storage_root, paths=(directory,))
+                shutil.rmtree(directory)
+        except RetainedStorageError:
             continue
 
 
@@ -941,6 +1135,7 @@ def _create_samples_and_assays(
     assay_metrics = _assay_metrics(truth)
     if not assay_metrics:
         return
+    catalogue_epoch = read_catalog_epoch(db)
     parsed = CSVProcessor(db=db, require_db=False).parse_to_raw(str(csv_path))
     if not parsed.get("success"):
         # The CSV already ingested; continuing would commit the run with measurements but no assays.
@@ -950,7 +1145,10 @@ def _create_samples_and_assays(
         column_name: resolver.resolve(column_name).metric
         for column_name in sorted(assay_metrics)
     }
+    unit_resolver = load_unit_resolver(db)
+    catalogue_fingerprint = scientific_catalog_fingerprint(db)
     sample_by_time: dict[float, Sample] = {}
+    segments = {}
     assay_results: list[AssayResult] = []
     for record in parsed["raw_records"]:
         if record["column_name"] not in assay_metrics:
@@ -974,19 +1172,47 @@ def _create_samples_and_assays(
         if metric is None:
             print(f"warning: unresolved assay metric {record['column_name']!r} for run {run.name}")
             continue
-        assay_results.append(
-            AssayResult(
-                id=uuid4(),
-                sample_id=sample.id,
-                run_id=run.id,
-                data_source_id=source.id,
-                measurement_type_id=metric.id,
-                value_numeric=record["value_numeric"],
-                method="synthetic_csv",
-                quality="good",
-                result_metadata={"synthetic": True, "column_name": record["column_name"]},
+        channel = record["column_name"]
+        if channel not in segments:
+            segments[channel] = ensure_source_segment(
+                db, source, channel_key=channel, channel_kind="parser_column",
+                coordinate_frame=record["coordinate_frame"],
+                column_position=record["column_position"],
+                time_column_position=record["time_column_position"],
             )
+        segment = segments[channel]
+        unit = unit_resolver.resolve(record.get("unit_raw")).unit
+        canonical_unit = unit_resolver.canonical_unit(metric)
+        canonical_value = assay_canonical_value(
+            metric, canonical_unit, unit, record["value_numeric"]
         )
+        result = AssayResult(
+            id=uuid4(),
+            sample_id=sample.id,
+            run_id=run.id,
+            data_source_id=source.id,
+            acquisition_id=segment.acquisition_id,
+            acquisition_source_segment_id=segment.id,
+            observation_origin=source_cell_origin(source.id, record["row_index"], channel),
+            measurement_type_id=metric.id,
+            measurement_type_version=metric.current_version,
+            unit_id=unit.id if unit is not None else None,
+            canonical_unit_id=canonical_unit.id if canonical_value is not None else None,
+            canonical_value_numeric=canonical_value,
+            value_numeric=record["value_numeric"],
+            method="synthetic_csv",
+            quality="good",
+            result_metadata={
+                "synthetic": True, "column_name": channel,
+                "source_row_index": record["row_index"],
+            },
+        )
+        record_assay_unit_evidence(
+            result, metric, unit, canonical_unit, catalogue_fingerprint=catalogue_fingerprint
+        )
+        assay_results.append(result)
+    if read_catalog_epoch(db) != catalogue_epoch:
+        raise CatalogueEpochChanged("Scientific catalogue changed during corpus assay conversion")
     insert_models_in_batches(db, list(sample_by_time.values()))
     insert_models_in_batches(db, assay_results)
 

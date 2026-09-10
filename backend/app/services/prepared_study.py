@@ -1,0 +1,712 @@
+"""Read bounded detached study responses without evaluating or replaying observations."""
+
+import json
+from dataclasses import dataclass
+from uuid import UUID
+
+from fastapi import HTTPException
+from pydantic import JsonValue, ValidationError
+from sqlalchemy import Text, and_, case, cast, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import JSONPATH
+from sqlalchemy.orm import Session
+
+from app.core.authorization import workspace_not_found
+from app.models.domain import (
+    ActivePilotCataloguePlan,
+    AnalysisResult,
+    ConditionAssignment,
+    ExperimentDesignUnit,
+    ExperimentReferenceRun,
+    ExperimentResponseDefinition,
+    ExperimentResponseResult,
+    ExperimentResponseSpecVersion,
+    FactorDefinitionVersion,
+    PilotCatalogueRegistration,
+    ResponseJob,
+    ResponseObjective,
+    Run,
+    ScientificInputManifest,
+)
+from app.schemas.prepared_study import (
+    PreparedCell,
+    PreparedCondition,
+    PreparedEvidence,
+    PreparedGroupCount,
+    PreparedJob,
+    PreparedResponse,
+    PreparedRun,
+    PreparedSelection,
+    PreparedSpec,
+    PreparedStudy,
+    PreparedTotals,
+    PreparedUnit,
+)
+from app.schemas.retained_inputs import RetainedScalarResult
+from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.experiments import visible_experiment
+from app.services.scientific_catalog import read_catalog_epoch
+from app.services.scientific_methods import IMPLEMENTATION_DIGEST, REASON_OUTCOME, Outcome
+
+PREPARED_BYTES = 5 * 1024**2
+HOME_LIMIT = 500
+
+
+@dataclass(frozen=True)
+class RetainedProjection:
+    """Selected retained payload and correspondence fields for one current pointer."""
+
+    pointer: ExperimentResponseResult
+    scalar: JsonValue
+    evidence: JsonValue
+    manifest_run_id: str | None
+    manifest_revision: str | None
+    manifest_epoch: str | None
+    manifest_plan: str | None
+
+
+def _refuse(code: str, status: int = 422):
+    raise HTTPException(
+        status, detail={"code": code}, headers={"Cache-Control": "private, no-store"}
+    )
+
+
+def _decimal(value):
+    return None if value is None else format(value, "f")
+
+
+def _budget(payload) -> int:
+    size = len(payload.model_dump_json().encode())
+    if size > PREPARED_BYTES:
+        _refuse("prepared_payload_too_large", 413)
+    return size
+
+
+def _bounded_rows(db, statement):
+    projected = statement.subquery()
+    size = db.scalar(
+        select(
+            func.coalesce(
+                func.sum(func.octet_length(cast(func.to_jsonb(projected.table_valued()), Text))), 0
+            )
+        ).select_from(projected)
+    )
+    if size > PREPARED_BYTES:
+        _refuse("prepared_payload_too_large", 413)
+    return db.execute(statement)
+
+
+def _spec(row) -> PreparedSpec:
+    return PreparedSpec(
+        id=row.id,
+        response_id=row.response_id,
+        version=row.version,
+        spec_digest=row.spec_digest,
+        spec=ScientificSpecV1.model_validate_json(json.dumps(row.spec)),
+    )
+
+
+def _responses(db, workspace_id, experiment_id, selected):
+    scope = (
+        ExperimentResponseDefinition.workspace_id == workspace_id,
+        ExperimentResponseDefinition.experiment_id == experiment_id,
+        ExperimentResponseDefinition.retired_at.is_(None),
+    )
+    total = db.scalar(select(func.count()).select_from(ExperimentResponseDefinition).where(*scope))
+    query = select(ExperimentResponseDefinition).where(*scope)
+    if selected is not None:
+        query = query.where(ExperimentResponseDefinition.id.in_(selected))
+    definitions = db.scalars(
+        query.order_by(
+            ExperimentResponseDefinition.position, ExperimentResponseDefinition.id
+        ).limit(12 if selected is not None else 4)
+    ).all()
+    if selected is not None:
+        by_id = {row.id: row for row in definitions}
+        if set(selected) != set(by_id):
+            raise workspace_not_found("Response not found")
+        definitions = [by_id[identity] for identity in selected]
+    versions = db.scalars(
+        select(ExperimentResponseSpecVersion)
+        .where(
+            ExperimentResponseSpecVersion.workspace_id == workspace_id,
+            ExperimentResponseSpecVersion.experiment_id == experiment_id,
+            ExperimentResponseSpecVersion.response_id.in_([row.id for row in definitions]),
+        )
+        .distinct(ExperimentResponseSpecVersion.response_id)
+        .order_by(
+            ExperimentResponseSpecVersion.response_id, ExperimentResponseSpecVersion.version.desc()
+        )
+    ).all()
+    by_response = {row.response_id: _spec(row) for row in versions}
+    responses = [
+        PreparedResponse(
+            id=row.id,
+            label=row.label,
+            position=row.position,
+            objective=ResponseObjective(row.objective),
+            target_value=_decimal(row.target_value),
+            range_low=_decimal(row.range_low),
+            range_high=_decimal(row.range_high),
+            is_primary=row.is_primary,
+            spec_version_id=by_response[row.id].id,
+        )
+        for row in definitions
+    ]
+    return total, responses, by_response
+
+
+def _cohort(db, workspace_id, experiment_id, selection):
+    references = db.execute(
+        select(
+            ExperimentReferenceRun.run_id,
+            ExperimentReferenceRun.label,
+            ExperimentReferenceRun.removed_at,
+        )
+        .where(
+            ExperimentReferenceRun.workspace_id == workspace_id,
+            ExperimentReferenceRun.experiment_id == experiment_id,
+            ExperimentReferenceRun.run_id.in_(selection.reference_run_ids),
+        )
+        .distinct(ExperimentReferenceRun.run_id)
+        .order_by(
+            ExperimentReferenceRun.run_id,
+            ExperimentReferenceRun.added_at.desc(),
+            ExperimentReferenceRun.id.desc(),
+        )
+    ).all()
+    if {row.run_id for row in references} != set(selection.reference_run_ids):
+        raise workspace_not_found("Reference run not found")
+    reference_ids = [row.run_id for row in references]
+    unit = ExperimentDesignUnit
+    query = (
+        select(
+            Run.id,
+            Run.name,
+            Run.data_revision,
+            (Run.status == "archived").label("archived"),
+            case(
+                (Run.experiment_id == experiment_id, literal("home")), else_=literal("reference")
+            ).label("membership"),
+            unit.id.label("unit_id"),
+            unit.label,
+            unit.position,
+            unit.sample_role,
+            unit.design_role,
+            unit.block_label,
+            unit.replicate_group,
+            unit.replicate_kind,
+            unit.placement,
+        )
+        .outerjoin(
+            unit,
+            and_(
+                unit.workspace_id == workspace_id,
+                unit.experiment_id == experiment_id,
+                unit.current_run_id == Run.id,
+                unit.retired_at.is_(None),
+            ),
+        )
+        .where(
+            Run.workspace_id == workspace_id,
+            or_(Run.experiment_id == experiment_id, Run.id.in_(reference_ids)),
+        )
+    )
+    if selection.run_ids is not None:
+        query = query.where(Run.id.in_(selection.run_ids))
+        count = db.scalar(select(func.count()).select_from(query.subquery()))
+        if count != len(selection.run_ids):
+            raise workspace_not_found("Run not found")
+    return query, {row.run_id: row for row in references}
+
+
+def _totals(db, query, workspace_id, experiment_id, response_total):
+    cohort = query.subquery()
+    columns = (cohort.c.membership, cohort.c.archived, cohort.c.sample_role, cohort.c.block_label)
+    groups = [
+        PreparedGroupCount(**dict(row))
+        for row in _bounded_rows(
+            db,
+            select(*columns, func.count().label("count"))
+            .group_by(*columns)
+            .order_by(
+                cohort.c.membership, cohort.c.archived, cohort.c.sample_role, cohort.c.block_label
+            ),
+        ).mappings()
+    ]
+    home = sum(group.count for group in groups if group.membership == "home")
+    references = sum(group.count for group in groups if group.membership == "reference")
+    unexecuted = db.scalar(
+        select(func.count())
+        .select_from(ExperimentDesignUnit)
+        .where(
+            ExperimentDesignUnit.workspace_id == workspace_id,
+            ExperimentDesignUnit.experiment_id == experiment_id,
+            ExperimentDesignUnit.retired_at.is_(None),
+            ExperimentDesignUnit.current_run_id.is_(None),
+        )
+    )
+    return PreparedTotals(
+        home_runs=home,
+        references=references,
+        runs=home + references,
+        active_responses=response_total,
+        unexecuted_units=unexecuted,
+        groups=groups,
+    )
+
+
+def _conditions(db, workspace_id, experiment_id, unit_ids):
+    assignment, version = ConditionAssignment, FactorDefinitionVersion
+    query = (
+        select(
+            assignment.id,
+            assignment.unit_id,
+            assignment.factor_id,
+            assignment.factor_version_id,
+            version.name.label("factor_name"),
+            assignment.kind,
+            assignment.value_numeric,
+            assignment.value_categorical,
+            version.unit_id.label("output_unit_id"),
+            version.dimensionless,
+            assignment.provenance,
+            assignment.reason,
+        )
+        .join(version, version.id == assignment.factor_version_id)
+        .where(
+            assignment.workspace_id == workspace_id,
+            assignment.experiment_id == experiment_id,
+            assignment.unit_id.in_(unit_ids),
+            assignment.superseded_at.is_(None),
+        )
+        .order_by(assignment.unit_id, assignment.factor_id, assignment.kind, assignment.id)
+    )
+    grouped, size = {}, 0
+    for row in _bounded_rows(db, query).mappings():
+        payload = PreparedCondition(
+            id=row["id"],
+            factor_id=row["factor_id"],
+            factor_version_id=row["factor_version_id"],
+            factor_name=row["factor_name"],
+            kind=row["kind"],
+            value_numeric=_decimal(row["value_numeric"]),
+            value_categorical=row["value_categorical"],
+            unit_id=row["output_unit_id"],
+            dimensionless=row["dimensionless"],
+            provenance=row["provenance"],
+            reason=row["reason"],
+        )
+        size += _budget(payload)
+        if size > PREPARED_BYTES:
+            _refuse("prepared_payload_too_large", 413)
+        grouped.setdefault(row["unit_id"], []).append(payload)
+    return grouped
+
+
+def _project(context, key, fields):
+    return func.jsonb_build_object(
+        *[item for field in fields for item in (field, context[key][field])]
+    )
+
+
+def _retained(db, workspace_id, experiment_id, run_ids, response_ids):
+    pointer, manifest = ExperimentResponseResult, ScientificInputManifest
+    context = manifest.context
+    output_unit = func.jsonb_path_query_first(
+        context,
+        cast("$.units[*] ? (@.id == $unit)", JSONPATH),
+        func.jsonb_build_object("unit", context["spec"]["output"]["unit_id"]),
+    )
+    acquisition = case(
+        (
+            context["acquisition"]["id"].astext.is_not(None),
+            _project(
+                context,
+                "acquisition",
+                (
+                    "id",
+                    "source_kind",
+                    "instrument_label",
+                    "channel_label",
+                    "technical_replicate_label",
+                ),
+            ),
+        ),
+        else_=None,
+    )
+    evidence = func.jsonb_build_object(
+        "output",
+        context["spec"]["output"],
+        "output_unit",
+        output_unit,
+        "acquisition",
+        acquisition,
+        "metric_id",
+        context["metric"]["id"],
+        "metric_name",
+        context["metric"]["name"],
+        "window",
+        _project(
+            context,
+            "window",
+            ("kind", "instance_id", "start_hours", "end_hours", "event_hours", "reason"),
+        ),
+        "selected_count",
+        context["selected_count"],
+        "resolver_exclusions",
+        context["resolver_exclusions"],
+    )
+    query = (
+        select(
+            pointer,
+            AnalysisResult.scalar_outputs.label("scalar"),
+            evidence.label("evidence"),
+            context["run_id"].astext.label("manifest_run_id"),
+            context["run_revision"].astext.label("manifest_revision"),
+            context["catalogue_epoch"].astext.label("manifest_epoch"),
+            context["plan"]["plan_digest"].astext.label("manifest_plan"),
+        )
+        .outerjoin(
+            AnalysisResult,
+            and_(
+                AnalysisResult.id == pointer.analysis_result_id,
+                AnalysisResult.analysis_run_id == pointer.analysis_run_id,
+            ),
+        )
+        .outerjoin(
+            manifest,
+            and_(
+                manifest.id == pointer.input_manifest_id,
+                manifest.workspace_id == workspace_id,
+                manifest.run_id == pointer.run_id,
+            ),
+        )
+        .where(
+            pointer.workspace_id == workspace_id,
+            pointer.experiment_id == experiment_id,
+            pointer.run_id.in_(run_ids),
+            pointer.response_id.in_(response_ids),
+        )
+    )
+    return {
+        (
+            row.ExperimentResponseResult.run_id,
+            row.ExperimentResponseResult.response_id,
+        ): RetainedProjection(
+            pointer=row.ExperimentResponseResult,
+            scalar=row.scalar,
+            evidence=row.evidence,
+            manifest_run_id=row.manifest_run_id,
+            manifest_revision=row.manifest_revision,
+            manifest_epoch=row.manifest_epoch,
+            manifest_plan=row.manifest_plan,
+        )
+        for row in _bounded_rows(db, query)
+    }
+
+
+def _jobs(db, workspace_id, experiment_id, run_ids, response_ids):
+    job = ResponseJob
+    query = (
+        select(
+            job.run_id,
+            job.response_id,
+            job.id,
+            job.spec_version_id,
+            job.state,
+            job.failure_code,
+            job.control_revision,
+            job.created_at,
+        )
+        .where(
+            job.workspace_id == workspace_id,
+            job.experiment_id == experiment_id,
+            job.run_id.in_(run_ids),
+            job.response_id.in_(response_ids),
+        )
+        .distinct(job.run_id, job.response_id)
+        .order_by(job.run_id, job.response_id, job.created_at.desc(), job.id.desc())
+    )
+    return {
+        (row.run_id, row.response_id): PreparedJob(
+            id=row.id,
+            spec_version_id=row.spec_version_id,
+            state=row.state,
+            failure_code=row.failure_code,
+            control_revision=str(row.control_revision),
+            created_at=row.created_at,
+        )
+        for row in db.execute(query)
+    }
+
+
+def prepared_cell(
+    response: PreparedResponse,
+    active_spec: PreparedSpec,
+    consumed_spec: PreparedSpec | None,
+    run_revision: int,
+    epoch: int,
+    plan_id: UUID | None,
+    plan_digest: str | None,
+    retained: RetainedProjection | None,
+    job: PreparedJob | None,
+) -> PreparedCell:
+    """Classify stored evidence without conflating scientific outcome and job failure."""
+    if retained is None:
+        return PreparedCell(response_id=response.id, freshness="uncomputed", latest_job=job)
+    pointer = retained.pointer
+    identities = dict(
+        response_id=response.id,
+        spec_version_id=pointer.spec_version_id,
+        analysis_run_id=pointer.analysis_run_id,
+        analysis_result_id=pointer.analysis_result_id,
+        input_manifest_id=pointer.input_manifest_id,
+        method=pointer.method,
+        implementation_digest=pointer.implementation_digest,
+        run_data_revision=str(pointer.run_data_revision),
+        catalogue_epoch=str(pointer.catalogue_epoch),
+        plan_registration_id=pointer.plan_registration_id,
+        plan_digest=pointer.plan_digest,
+        latest_job=job,
+    )
+    reasons = []
+    if pointer.spec_version_id != active_spec.id or pointer.spec_version != active_spec.version:
+        reasons.append("spec_changed")
+    if (
+        pointer.method != active_spec.spec.calculation.method
+        or pointer.implementation_digest != IMPLEMENTATION_DIGEST
+    ):
+        reasons.append("method_changed")
+    if pointer.run_data_revision != run_revision:
+        reasons.append("run_changed")
+    if pointer.catalogue_epoch != epoch:
+        reasons.append("catalogue_changed")
+    if pointer.plan_registration_id != plan_id or pointer.plan_digest != plan_digest:
+        reasons.append("plan_changed")
+    try:
+        scalar = RetainedScalarResult.model_validate_json(json.dumps(retained.scalar))
+        evidence = PreparedEvidence.model_validate_json(json.dumps(retained.evidence))
+        if (
+            scalar.run_id != pointer.run_id
+            or scalar.method != pointer.method
+            or scalar.implementation_digest != pointer.implementation_digest
+            or (scalar.outcome == Outcome.VALUE) != (scalar.value is not None)
+            or (scalar.outcome == Outcome.VALUE) != (scalar.reason is None)
+            or (scalar.reason is not None and REASON_OUTCOME[scalar.reason] != scalar.outcome)
+            or consumed_spec is None
+            or consumed_spec.response_id != response.id
+            or consumed_spec.spec.calculation.method != pointer.method
+            or evidence.output != consumed_spec.spec.output
+            or evidence.metric_id != consumed_spec.spec.input.metric_id
+            or (
+                evidence.output_unit is not None
+                and evidence.output_unit.id != evidence.output.unit_id
+            )
+            or (not evidence.output.dimensionless and evidence.output_unit is None)
+            or retained.manifest_run_id != str(pointer.run_id)
+            or retained.manifest_revision != str(pointer.run_data_revision)
+            or retained.manifest_epoch != str(pointer.catalogue_epoch)
+            or retained.manifest_plan != pointer.plan_digest
+            or sum(scalar.accounting.model_dump().values())
+            + sum(evidence.resolver_exclusions.values())
+            != evidence.selected_count
+        ):
+            raise ValueError("Retained scalar correspondence is invalid")
+    except (ValidationError, ValueError, TypeError):
+        return PreparedCell(
+            **identities,
+            freshness="unavailable",
+            freshness_reasons=reasons,
+            unavailable_reason="retained_payload_unavailable",
+        )
+    return PreparedCell(
+        **identities,
+        freshness="stale" if reasons else "current",
+        freshness_reasons=reasons,
+        scalar=scalar,
+        evidence=evidence,
+    )
+
+
+def current_value(cell: PreparedCell) -> float | None:
+    """Return only a current finite scalar for presentation ordering or eligibility."""
+    if (
+        cell.freshness == "current"
+        and cell.scalar is not None
+        and cell.scalar.outcome == Outcome.VALUE
+    ):
+        return cell.scalar.value
+    return None
+
+
+def order_runs(rows: list[PreparedRun], selection: PreparedSelection) -> list[PreparedRun]:
+    """Sort current scalar values with nulls last and stable UUID ties."""
+    if selection.sort_response_id is not None:
+
+        def key(row):
+            cell = next(
+                cell for cell in row.cells if cell.response_id == selection.sort_response_id
+            )
+            value = current_value(cell)
+            return (
+                value is None,
+                (value if selection.direction == "asc" else -value) if value is not None else 0,
+                row.id,
+            )
+
+        return sorted(rows, key=key)
+    if selection.run_ids is not None:
+        positions = {identity: index for index, identity in enumerate(selection.run_ids)}
+        return sorted(rows, key=lambda row: positions[row.id])
+    return sorted(rows, key=lambda row: row.id)
+
+
+def prepare_study(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    selection: PreparedSelection,
+    *,
+    require_complete: bool = True,
+) -> PreparedStudy:
+    """Read a complete supported cohort, or an explicitly incomplete bounded legacy page.
+
+    The caller owns a scientific read-only snapshot, or the completion command's fenced
+    transaction. Complete operations never silently accept a truncated cohort.
+    """
+    experiment = visible_experiment(db, workspace_id, experiment_id)
+    total_responses, responses, active_specs = _responses(
+        db, workspace_id, experiment_id, selection.response_ids
+    )
+    response_ids = [response.id for response in responses]
+    if selection.sort_response_id is not None and selection.sort_response_id not in response_ids:
+        _refuse("matrix_sort_response_not_selected")
+    epoch = read_catalog_epoch(db)
+    plan = db.execute(
+        select(PilotCatalogueRegistration.id, PilotCatalogueRegistration.plan_digest)
+        .join(
+            ActivePilotCataloguePlan,
+            ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
+        )
+        .where(ActivePilotCataloguePlan.id == 1)
+    ).first()
+    plan_id, plan_digest = (plan.id, plan.plan_digest) if plan is not None else (None, None)
+    query, references = _cohort(db, workspace_id, experiment_id, selection)
+    totals = _totals(db, query, workspace_id, experiment_id, total_responses)
+    over_capacity = totals.home_runs > HOME_LIMIT
+    if over_capacity and (require_complete or selection.sort_response_id is not None):
+        _refuse("prepared_cohort_over_capacity", 409)
+    if over_capacity:
+        query = query.order_by(Run.id).offset(selection.offset).limit(selection.limit)
+    else:
+        query = query.order_by(Run.id).limit(HOME_LIMIT + 12)
+    run_rows = db.execute(query).mappings().all()
+    run_ids = [row["id"] for row in run_rows]
+    conditions = _conditions(
+        db,
+        workspace_id,
+        experiment_id,
+        [row["unit_id"] for row in run_rows if row["unit_id"] is not None],
+    )
+    retained = _retained(db, workspace_id, experiment_id, run_ids, response_ids)
+    jobs = _jobs(db, workspace_id, experiment_id, run_ids, response_ids)
+    specs = {spec.id: spec for spec in active_specs.values()}
+    old_ids = {row.pointer.spec_version_id for row in retained.values()} - specs.keys()
+    for version in _bounded_rows(
+        db,
+        select(ExperimentResponseSpecVersion).where(
+            ExperimentResponseSpecVersion.workspace_id == workspace_id,
+            ExperimentResponseSpecVersion.experiment_id == experiment_id,
+            ExperimentResponseSpecVersion.id.in_(old_ids),
+        ),
+    ).scalars():
+        specs[version.id] = _spec(version)
+    rows, size = [], 0
+    for row in run_rows:
+        unit = None
+        if row["unit_id"] is not None:
+            unit = PreparedUnit(
+                id=row["unit_id"],
+                conditions=conditions.get(row["unit_id"], []),
+                **{
+                    key: row[key]
+                    for key in (
+                        "label",
+                        "position",
+                        "sample_role",
+                        "design_role",
+                        "block_label",
+                        "replicate_group",
+                        "replicate_kind",
+                        "placement",
+                    )
+                },
+            )
+        cells = []
+        for response in responses:
+            found = retained.get((row["id"], response.id))
+            consumed = specs.get(found.pointer.spec_version_id) if found else None
+            cells.append(
+                prepared_cell(
+                    response,
+                    active_specs[response.id],
+                    consumed,
+                    row["data_revision"],
+                    epoch,
+                    plan_id,
+                    plan_digest,
+                    found,
+                    jobs.get((row["id"], response.id)),
+                )
+            )
+        reference = references.get(row["id"]) if row["membership"] == "reference" else None
+        prepared = PreparedRun(
+            id=row["id"],
+            name=row["name"],
+            data_revision=str(row["data_revision"]),
+            archived=row["archived"],
+            membership=row["membership"],
+            unit=unit,
+            cells=cells,
+            reference_label=reference.label if reference else None,
+            reference_removed_at=reference.removed_at if reference else None,
+        )
+        size += _budget(prepared)
+        if size > PREPARED_BYTES:
+            _refuse("prepared_payload_too_large", 413)
+        rows.append(prepared)
+    rows = order_runs(rows, selection)
+    result = PreparedStudy(
+        experiment_id=experiment.id,
+        experiment_name=experiment.name,
+        record_revision=str(experiment.record_revision),
+        context_revision=str(experiment.context_revision),
+        catalogue_epoch=str(epoch),
+        active_plan_id=plan_id,
+        active_plan_digest=plan_digest,
+        selection=selection,
+        resolved_run_ids=[row.id for row in rows],
+        cohort_complete=not over_capacity,
+        over_capacity=over_capacity,
+        totals=totals,
+        responses=responses,
+        specs=sorted(specs.values(), key=lambda spec: (spec.response_id, spec.version)),
+        rows=rows,
+    )
+    _budget(result)
+    return result
+
+
+def read_study_matrix(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    selection: PreparedSelection,
+) -> PreparedStudy:
+    """Return a bounded matrix page with complete scope identities and totals."""
+    prepared = prepare_study(db, workspace_id, experiment_id, selection, require_complete=False)
+    if not prepared.cohort_complete:
+        return prepared
+    return prepared.model_copy(
+        update={"rows": prepared.rows[selection.offset : selection.offset + selection.limit]}
+    )

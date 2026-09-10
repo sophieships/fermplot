@@ -1,6 +1,7 @@
 'use client';
 
 import { IconDownload, IconPlus } from '@tabler/icons-react';
+import type * as React from 'react';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
@@ -17,6 +18,7 @@ interface CompareHeaderProps {
   onExportLongCsv: () => void;
   onShare: () => void;
   exportDisabled: boolean;
+  saveEvidence?: React.ReactNode;
 }
 
 export function CompareHeader({
@@ -30,6 +32,7 @@ export function CompareHeader({
   onExportLongCsv,
   onShare,
   exportDisabled,
+  saveEvidence,
 }: CompareHeaderProps) {
   return (
     <PageHeader
@@ -52,6 +55,7 @@ export function CompareHeader({
             <IconDownload aria-hidden="true" />
             CSV (long)
           </Button>
+          {saveEvidence}
         </div>
       }
     >

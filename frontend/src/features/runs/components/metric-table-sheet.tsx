@@ -12,6 +12,8 @@ import {
 } from '@/components/ui/sheet';
 import type { MetricPanelSpec } from '@/features/runs/components/metric-panel-grid';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { observationOriginLabel } from '@/lib/series-identity';
+import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
@@ -19,6 +21,7 @@ import type { Quality } from '@/lib/validation/common.schema';
 const MAX_TABLE_ROWS = 500;
 
 interface MetricTableRow {
+  observationOrigin: ObservationOrigin;
   hours: number;
   value: number | null;
   quality?: Quality;
@@ -37,12 +40,14 @@ interface MetricTableSheetProps {
 function tableRows(panel: MetricPanelSpec): MetricTableRow[] {
   if (panel.points.length > 0) {
     return panel.points.map(([hours, value], index) => ({
+      observationOrigin: panel.observationOrigins[index],
       hours,
       value,
       quality: panel.qualities[index],
     }));
   }
-  return panel.assayPoints.map((point) => ({
+  return panel.assayPoints.map((point, index) => ({
+    observationOrigin: panel.observationOrigins[index],
     hours: point.hours,
     value: point.value,
     quality: point.quality,
@@ -64,67 +69,74 @@ export function MetricTableSheet({ panel, clockOriginMs, onOpenChange }: MetricT
   const columns = useMemo(
     () =>
       helper.columns([
-      helper.accessor('hours', {
-        id: 't',
-        header: () => <span className="font-mono">t h</span>,
-        cell: ({ getValue }) => getValue().toFixed(1),
-      }),
-      ...(clockOriginMs !== null
-        ? [
-            helper.accessor('hours', {
-              id: 'clock',
-              header: 'Clock time',
-              cell: ({ getValue }) => clockLabel(getValue(), clockOriginMs),
-            }),
-          ]
-        : []),
-      helper.accessor('value', {
-        id: 'value',
-        header: () => (
-          <>
-            {panel?.name ?? 'Value'}
-            {unit && <span className="ml-1 font-mono font-normal">{unit}</span>}
-          </>
-        ),
-        cell: ({ getValue }) => formatMeasurementValue(getValue()),
-      }),
-      ...(showReported
-        ? [
-            helper.accessor('reported', {
-              id: 'reported',
-              header: 'Reported',
-              cell: ({ getValue }) => {
-                const reported = getValue();
-                if (!reported) return NO_VALUE;
-                const reportedUnit = formatUnitSymbol(reported.unit);
-                return `${formatMeasurementValue(reported.value)}${
-                  reportedUnit ? ` ${reportedUnit}` : ''
-                }`;
-              },
-            }),
-          ]
-        : []),
-      ...(showQuality
-        ? [
-            helper.accessor('quality', {
-              id: 'quality',
-              header: 'Quality',
-              cell: ({ getValue }) => {
-                const quality = getValue();
-                if (!quality) return NO_VALUE;
-                const meta = QUALITY_META[quality];
-                return (
-                  <span className={meta.textClass}>
-                    <span aria-hidden="true" className="font-mono font-bold">
-                      {meta.glyph}
-                    </span>{' '}
-                    {meta.label}
-                  </span>
-                );
-              },
-            }),
-          ]
-        : []),
+        helper.accessor('hours', {
+          id: 't',
+          header: () => <span className="font-mono">t h</span>,
+          cell: ({ getValue }) => getValue().toFixed(1),
+        }),
+        ...(clockOriginMs !== null
+          ? [
+              helper.accessor('hours', {
+                id: 'clock',
+                header: 'Clock time',
+                cell: ({ getValue }) => clockLabel(getValue(), clockOriginMs),
+              }),
+            ]
+          : []),
+        helper.accessor('value', {
+          id: 'value',
+          header: () => (
+            <>
+              {panel?.name ?? 'Value'}
+              {unit && <span className="ml-1 font-mono font-normal">{unit}</span>}
+            </>
+          ),
+          cell: ({ getValue }) => formatMeasurementValue(getValue()),
+        }),
+        ...(showReported
+          ? [
+              helper.accessor('reported', {
+                id: 'reported',
+                header: 'Reported',
+                cell: ({ getValue }) => {
+                  const reported = getValue();
+                  if (!reported) return NO_VALUE;
+                  const reportedUnit = formatUnitSymbol(reported.unit);
+                  return `${formatMeasurementValue(reported.value)}${
+                    reportedUnit ? ` ${reportedUnit}` : ''
+                  }`;
+                },
+              }),
+            ]
+          : []),
+        helper.accessor('observationOrigin', {
+          id: 'origin',
+          header: 'Observation origin',
+          cell: ({ getValue }) => (
+            <span title={JSON.stringify(getValue())}>{observationOriginLabel(getValue())}</span>
+          ),
+        }),
+        ...(showQuality
+          ? [
+              helper.accessor('quality', {
+                id: 'quality',
+                header: 'Quality',
+                cell: ({ getValue }) => {
+                  const quality = getValue();
+                  if (!quality) return NO_VALUE;
+                  const meta = QUALITY_META[quality];
+                  return (
+                    <span className={meta.textClass}>
+                      <span aria-hidden="true" className="font-mono font-bold">
+                        {meta.glyph}
+                      </span>{' '}
+                      {meta.label}
+                    </span>
+                  );
+                },
+              }),
+            ]
+          : []),
       ]),
     [panel?.name, unit, clockOriginMs, showQuality, showReported]
   );
@@ -133,7 +145,10 @@ export function MetricTableSheet({ panel, clockOriginMs, onOpenChange }: MetricT
 
   return (
     <Sheet open={panel !== null} onOpenChange={onOpenChange}>
-      <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg" data-testid="metric-table-sheet">
+      <SheetContent
+        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl"
+        data-testid="metric-table-sheet"
+      >
         <SheetHeader>
           <SheetTitle>{panel?.name}</SheetTitle>
           <SheetDescription>
@@ -143,6 +158,19 @@ export function MetricTableSheet({ panel, clockOriginMs, onOpenChange }: MetricT
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
+          <details className="mb-3 text-xs">
+            <summary className="cursor-pointer">Series identity and coordinate evidence</summary>
+            <pre className="mt-2 max-w-full overflow-x-auto rounded border p-2">
+              {JSON.stringify(
+                {
+                  series_id: panel?.code.startsWith('acquisition-v1:') ? panel.code : null,
+                  descriptor: panel?.descriptor,
+                },
+                null,
+                2
+              )}
+            </pre>
+          </details>
           <table className="w-full border-collapse text-sm">
             <thead>
               {table.getHeaderGroups().map((headerGroup) => (

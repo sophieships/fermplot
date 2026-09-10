@@ -16,6 +16,7 @@ from app.models.domain import (
     AnalysisRun,
     AssayResult,
     AuditLog,
+    CommandReceipt,
     CorpusLoad,
     CorpusLoadItem,
     CurationAction,
@@ -36,6 +37,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
+from app.services.retained_storage import assert_no_retained_evidence, retained_file_exclusion
 from app.services.upload_storage import resolve_upload_storage_dir
 from scripts.synth_data.workspace_lock import workspace_corpus_lock
 
@@ -149,14 +151,25 @@ def reset_workspace(
     dry_run: bool = False,
     storage_root: Path | None = None,
 ) -> ResetInventory:
-    """Delete workspace content while preserving identity, access, and audit rows."""
-    with workspace_corpus_lock(db, workspace.id):
+    """Delete workspace content while preserving identity, access, and audit rows.
+
+    Raises:
+        RetainedStorageError: A published scientific manifest or an uncertain scalar
+            reservation still pins this workspace's sources; nothing is deleted.
+    """
+    if dry_run:
+        with workspace_corpus_lock(db, workspace.id):
+            return inventory_workspace(db, workspace)
+    retained_root = (storage_root or resolve_upload_storage_dir()).resolve()
+    with (
+        retained_file_exclusion(retained_root, whole_volume=True),
+        workspace_corpus_lock(db, workspace.id),
+    ):
         inventory = inventory_workspace(db, workspace)
-        if dry_run:
-            return inventory
         expected = f"RESET {workspace.slug}"
         if confirmation != expected:
             raise ValueError(f"typed confirmation must exactly equal {expected!r}")
+        assert_no_retained_evidence(db, workspace_id=workspace.id)
 
         run_ids = select(Run.id).where(Run.workspace_id == workspace.id)
         db.execute(delete(CorpusLoadItem).where(CorpusLoadItem.workspace_id == workspace.id))
@@ -166,12 +179,17 @@ def reset_workspace(
         db.execute(delete(AnalysisRun).where(AnalysisRun.workspace_id == workspace.id))
         db.execute(delete(AssayResult).where(AssayResult.run_id.in_(run_ids)))
         db.execute(delete(Measurement).where(Measurement.workspace_id == workspace.id))
-        db.execute(delete(Run).where(Run.workspace_id == workspace.id))
         db.execute(delete(Experiment).where(Experiment.workspace_id == workspace.id))
+        db.execute(
+            delete(CommandReceipt).where(
+                CommandReceipt.workspace_id == workspace.id,
+                CommandReceipt.result_kind == "experiment_move",
+            )
+        )
+        db.execute(delete(Run).where(Run.workspace_id == workspace.id))
         db.execute(delete(UploadedFile).where(UploadedFile.workspace_id == workspace.id))
         db.commit()
 
-        retained_root = (storage_root or resolve_upload_storage_dir()).resolve()
         directories = {
             retained_root / str(source_id)
             for source_id in inventory.retained_source_ids

@@ -25,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libgraphviz-dev \
     libmagic1 \
+    procps \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
 
@@ -37,7 +38,7 @@ ENV PATH="/opt/fermplot-venv/bin:$PATH"
 
 RUN chmod +x docker-entrypoint.sh
 
-RUN mkdir -p uploads /opt/fermplot-venv \
+RUN mkdir -p uploads storage/uploads /opt/fermplot-venv \
   && groupadd --system appgroup \
   && useradd --system --create-home --no-log-init -g appgroup appuser \
   && chown -R appuser:appgroup /app /app/uploads /opt/fermplot-venv

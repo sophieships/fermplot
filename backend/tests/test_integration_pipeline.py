@@ -37,6 +37,7 @@ class TestFullPipelineFlow:
             workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             source_type="csv_upload",
+            source_kind="timeseries",
             source_name="test.csv",
             checksum="unique_checksum_123",
             ingested_at=datetime.now(timezone.utc),
@@ -55,6 +56,7 @@ class TestFullPipelineFlow:
         }.get(model)
 
         db.query.return_value.filter.return_value.first.return_value = None
+        db.scalar.return_value = None
 
         def track_add(obj):
             added_objects.append(obj)
@@ -97,6 +99,7 @@ class TestFullPipelineFlow:
             workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             source_type="csv_upload",
+            source_kind="timeseries",
             checksum="same_checksum",
         )
 
@@ -132,6 +135,7 @@ class TestFullPipelineFlow:
             workspace_id=LEGACY_QUARANTINE_ID,
             run_id=run_id,
             source_type="csv_upload",
+            source_kind="timeseries",
             checksum="unique_fail_test",
         )
 
@@ -145,6 +149,7 @@ class TestFullPipelineFlow:
             ),
         }.get(model)
         db.query.return_value.filter.return_value.first.return_value = None
+        db.scalar.return_value = None
 
         pipeline = IngestionPipeline(db)
 
@@ -184,7 +189,11 @@ class TestParseToRawIntegration:
     def test_parse_produces_expected_raw_fields(self):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+        source = DataSource(id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID, run_id=uuid4(),
+                            source_type="csv_upload", source_kind="timeseries")
+        db.get.side_effect = lambda model, id_: {DataSource: source, Run: Run(id=source.run_id, workspace_id=source.workspace_id, name="Parse run")}.get(model)
+        db.scalar.return_value = None
+        job = IngestionJob(id=uuid4(), data_source_id=source.id, status="running", step_details={})
 
         df = pd.DataFrame(
             {
@@ -199,7 +208,7 @@ class TestParseToRawIntegration:
             "app.services.ingestion_pipeline.insert_models_in_batches",
             side_effect=lambda _db, rows: batches.append(list(rows)),
         ):
-            pipeline._step_parse(job, file_path, str(uuid4()))
+            pipeline._step_parse(job, file_path, str(source.id))
 
         assert len(batches) == 1
         assert len(batches[0]) == 3

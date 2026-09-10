@@ -145,3 +145,14 @@ This contract amends the pre-workspace auto-creation rule in
 `metric-identity.md`: ordinary workspace ingestion must not create a global
 `MeasurementType` for an unknown private CSV column. It records an unresolved
 workspace mapping until a platform admin promotes the definition.
+
+## Acquisition ownership amendment (2026-09-05)
+
+Acquisitions and acquisition source segments are private run-owned product data.
+Both record a non-null workspace and run. Composite foreign keys enforce the
+acquisition's run owner and the segment's acquisition/source owners; database
+lineage guards reject source-kind, run, source-channel, and observation-origin
+contradictions. Recorded identities and segment assignments are immutable.
+Observation rows propagate these links across raw, normalized, curated, and assay
+storage. Unresolved historical NULL links remain unresolved evidence rather than
+an implicit cross-source acquisition. Global metric and unit ownership is unchanged.

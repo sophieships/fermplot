@@ -1,10 +1,13 @@
 """Assay unit dimensions and canonical values through the real write paths (#637)."""
 
 import pytest
+from sqlalchemy import select, text
 
 from app.db.database import SessionLocal
-from app.models.domain import AssayResult, IngestionJob, Sample
+from app.models.domain import AssayResult, IngestionJob, Measurement, Sample
 from app.services.ingestion_pipeline import AssayRowResolutionError
+from app.services.scientific_catalog import CatalogueEpochChanged, scientific_catalog_fingerprint
+from app.services.scientific_eligibility import assay_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     create_run,
@@ -44,6 +47,11 @@ def test_assay_csv_stores_the_canonical_value_exactly(ingest_env, client):
     with SessionLocal() as db:
         stored = db.query(AssayResult).filter(AssayResult.run_id == run_id).one()
         assert stored.canonical_value_numeric == 1.0
+        reason = assay_ineligibility_reason(
+            AssayResult, catalogue_fingerprint=scientific_catalog_fingerprint(db)
+        )
+        assert db.scalar(select(reason).where(AssayResult.id == stored.id)) is None
+
 
 @pytest.mark.integration
 def test_assay_csv_with_a_wrong_dimension_unit_writes_nothing(ingest_env, client):
@@ -80,6 +88,7 @@ def test_assay_csv_with_a_wrong_dimension_unit_writes_nothing(ingest_env, client
         assert job.error_detail["unit"] == "RPM"
         assert job.error_detail["canonical_unit"] == "g/L"
         assert job.error_detail["row"] == 3
+
 
 @pytest.mark.integration
 def test_manual_assay_result_refuses_a_wrong_dimension_unit(ingest_env, client):
@@ -120,3 +129,181 @@ def test_manual_assay_result_refuses_a_wrong_dimension_unit(ingest_env, client):
     assert accepted.json()["canonical_unit_symbol"] == "g/L"
     with SessionLocal() as db:
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 1
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("change", ["text", "bad_quality", "catalogue", "identity", "legacy"])
+def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client, change):
+    run_id = create_run(f"assay-evidence-{change}")
+    headers = {"X-Api-Key": ingest_env}
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 8}, headers=headers,
+    )
+    assert sample.status_code == 201, sample.text
+    payload = {"measurement_type_code": "glucose", "unit_symbol": "mg/L"}
+    payload.update({"value_text": "Below detection"} if change == "text" else {"value_numeric": 1000})
+    if change == "bad_quality":
+        payload["quality"] = "bad"
+    response = client.post(
+        f"/api/samples/{sample.json()['id']}/assay-results", json=payload, headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    with SessionLocal() as db:
+        result = db.query(AssayResult).filter(AssayResult.run_id == run_id).one()
+        fingerprint = scientific_catalog_fingerprint(db)
+        if change == "catalogue":
+            fingerprint = "0" * 64
+        elif change == "identity":
+            result.measurement_type_version += 1
+        elif change == "legacy":
+            result.result_metadata = {}
+        db.flush()
+        reason = db.scalar(select(assay_ineligibility_reason(
+            AssayResult, catalogue_fingerprint=fingerprint
+        )).where(AssayResult.id == result.id))
+        assert reason == (None if change in {"text", "bad_quality"} else "unit_evidence_unreviewed")
+        if change == "text":
+            assert result.canonical_value_numeric is None
+
+
+@pytest.mark.parametrize("key", ["scientific_unit_evidence", "scientific_unit_review"])
+def test_assay_client_cannot_supply_scientific_unit_evidence(key):
+    from pydantic import ValidationError
+    from app.schemas.samples import AssayResultCreateRequest
+
+    with pytest.raises(ValidationError, match="server-owned"):
+        AssayResultCreateRequest(
+            measurement_type_code="glucose", unit_symbol="g/L", value_numeric=1,
+            metadata={key: {"decision": "safe"}},
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("kind", ["timeseries", "assay"])
+def test_catalogue_change_during_unit_evidence_rolls_back_the_generation(
+    ingest_env, client, monkeypatch, kind,
+):
+    from app.services import ingestion_pipeline, sample_writes
+
+    run_id = create_run(f"catalogue-race-{kind}")
+    content = (
+        "Time (h),Glucose (mg/L)\n0,1000\n"
+        if kind == "timeseries"
+        else "sample_code,sample_time_hours,analyte,value,unit\nS-1,0,glucose,1000,mg/L\n"
+    )
+    uploaded = upload(client, ingest_env, f"{kind}.csv", content, run_id, file_kind=kind)
+    assert uploaded.status_code == 202, uploaded.text
+    module = ingestion_pipeline if kind == "timeseries" else sample_writes
+    name = "record_normalization_unit_evidence" if kind == "timeseries" else "record_assay_unit_evidence"
+    original = getattr(module, name)
+
+    def concurrent_catalogue_write(*args, **kwargs):
+        original(*args, **kwargs)
+        with SessionLocal() as writer:
+            writer.execute(text("UPDATE unit_aliases SET alias=alias WHERE false"))
+            writer.commit()
+
+    monkeypatch.setattr(module, name, concurrent_catalogue_write)
+    with SessionLocal() as db:
+        with pytest.raises(CatalogueEpochChanged):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+    detail = client.get(
+        f"/api/ingestions/{uploaded.json()['job_id']}", headers={"X-Api-Key": ingest_env},
+    ).json()
+    assert detail["error_code"] == "scientific_catalogue_changed"
+    with SessionLocal() as db:
+        assert db.query(Measurement).filter(Measurement.run_id == run_id).count() == 0
+        assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 0
+
+
+@pytest.mark.integration
+def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env, client):
+    import csv
+    import io
+    import json
+    import zipfile
+    from uuid import uuid4
+    from app.models.domain import MeasurementType, Unit
+
+    run_id = create_run("distinct-assay-observations")
+    headers = {"X-Api-Key": ingest_env}
+    ingestion = ingest(
+        client, ingest_env, "glucose-probe.csv", "Time (h),Glucose (g/L)\n0,1\n1,2\n", run_id
+    )
+    assert ingestion["status"] == "completed", ingestion
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 0},
+        headers=headers,
+    )
+    assert sample.status_code == 201, sample.text
+    sample_id = sample.json()["id"]
+    for value in (
+        {"value_numeric": 1.0},
+        {"value_numeric": 100.0, "quality": "bad"},
+        {"value_text": "below detection"},
+    ):
+        written = client.post(
+            f"/api/samples/{sample_id}/assay-results",
+            json={"measurement_type_code": "glucose", "unit_symbol": "g/L", **value},
+            headers=headers,
+        )
+        assert written.status_code == 201, written.text
+    with SessionLocal() as db:
+        measurement = db.scalars(
+            select(Measurement).where(Measurement.run_id == run_id).order_by(Measurement.time_hours)
+        ).first()
+        metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
+        unit = db.scalar(select(Unit).where(Unit.symbol == "g/L"))
+        db.add(
+            AssayResult(
+                id=uuid4(),
+                sample_id=sample_id,
+                run_id=run_id,
+                measurement_type_id=metric.id,
+                measurement_type_version=1,
+                unit_id=unit.id,
+                value_numeric=1,
+                quality="good",
+                measurement_id=measurement.id,
+                acquisition_id=measurement.acquisition_id,
+                acquisition_source_segment_id=measurement.acquisition_source_segment_id,
+                observation_origin=measurement.observation_origin,
+                data_source_id=measurement.observation_origin["data_source_id"],
+            )
+        )
+        db.add(
+            AssayResult(
+                id=uuid4(),
+                sample_id=sample_id,
+                run_id=run_id,
+                measurement_type_id=metric.id,
+                unit_id=unit.id,
+                value_numeric=9,
+                quality="good",
+            )
+        )
+        db.commit()
+    response = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    science = response.json()
+    assert len(science["variables"]) == 1
+    assert science["variables"][0]["values"] == [1, 2]
+    assert science["assay_result_total"] == len(science["assay_results"]) == 2
+    assert science["assay_projection_count"] == 1
+    assert science["assay_quality_exclusions"][0]["count"] == 1
+    assert science["assay_eligibility_exclusions"][0]["count"] == 1
+    assert {row["descriptor"]["unit_symbol"] for row in science["assay_results"]} == {"g/L"}
+    assert len({row["acquisition_id"] for row in science["assay_results"]}) == 2
+    exported = client.get(f"/api/runs/{run_id}/export?include=timeseries,assays", headers=headers)
+    assert exported.status_code == 200, exported.text
+    archive = zipfile.ZipFile(io.BytesIO(exported.content))
+    assays = list(csv.DictReader(io.StringIO(archive.read("assays.csv").decode())))
+    assert len(assays) == 4
+    assert sum(bool(row["ineligibility_reason"]) for row in assays) == 1
+    assert json.loads(archive.read("manifest.json"))["assay_projection_count"] == 1

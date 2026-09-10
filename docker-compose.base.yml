@@ -33,7 +33,15 @@ services:
     environment:
       - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
       - UPLOAD_STORAGE_DIR=/app/storage/uploads
+      - FEATURE_PLANNING_ENABLED=${FEATURE_PLANNING_ENABLED:-false}
+      - FEATURE_RESPONSES_ENABLED=${FEATURE_RESPONSES_ENABLED:-false}
+      - FEATURE_ARTIFACTS_ENABLED=${FEATURE_ARTIFACTS_ENABLED:-false}
+      - FEATURE_REPORTS_ENABLED=${FEATURE_REPORTS_ENABLED:-false}
+      - FEATURE_AGENT_ACCESS_ENABLED=${FEATURE_AGENT_ACCESS_ENABLED:-false}
+      - FEATURE_SCREENING_ENABLED=${FEATURE_SCREENING_ENABLED:-false}
       - PERFORMANCE_TIMING_ENABLED=${PERFORMANCE_TIMING_ENABLED:-false}
+    volumes:
+      - fermplot_storage:/app/storage
     entrypoint: ["/app/docker-entrypoint.sh"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys;\nimport json;\n\ntry:\n    with urllib.request.urlopen('http://localhost:8000/health', timeout=5) as r:\n        sys.exit(0 if r.status==200 else 1)\nexcept Exception:\n    sys.exit(1)"]
@@ -56,15 +64,78 @@ services:
     environment:
       - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
       - UPLOAD_STORAGE_DIR=/app/storage/uploads
+      - FEATURE_PLANNING_ENABLED=${FEATURE_PLANNING_ENABLED:-false}
+      - FEATURE_RESPONSES_ENABLED=${FEATURE_RESPONSES_ENABLED:-false}
+      - FEATURE_ARTIFACTS_ENABLED=${FEATURE_ARTIFACTS_ENABLED:-false}
+      - FEATURE_REPORTS_ENABLED=${FEATURE_REPORTS_ENABLED:-false}
+      - FEATURE_AGENT_ACCESS_ENABLED=${FEATURE_AGENT_ACCESS_ENABLED:-false}
+      - FEATURE_SCREENING_ENABLED=${FEATURE_SCREENING_ENABLED:-false}
       - POOL_SIZE=${WORKER_DB_POOL_SIZE:-2}
       - POOL_MAX_OVERFLOW=${WORKER_DB_POOL_MAX_OVERFLOW:-1}
       - POOL_TIMEOUT=${WORKER_DB_POOL_TIMEOUT:-30}
       - INGESTION_WORKER_POLL_SECONDS=${INGESTION_WORKER_POLL_SECONDS:-5}
       - INGESTION_WORKER_LEASE_SECONDS=${INGESTION_WORKER_LEASE_SECONDS:-60}
     volumes:
-      - fermplot_uploads:/app/storage/uploads
+      - fermplot_storage:/app/storage
     entrypoint: []
     command: ["python", "-m", "app.workers"]
+
+  # Linux only: the supervisor and watchdog prove child identity through pidfd, /proc
+  # start ticks and the kernel boot id, and refuse to start anywhere else. It mounts the
+  # same /app/storage parent as the API and worker: capacity is keyed on that mount's
+  # device identity, and the retained-file exclusion locks are siblings of uploads.
+  response-runtime:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend/Dockerfile
+    image: fermplot-backend:${IMAGE_TAG:-0.0.0}
+    container_name: fermplot-response-runtime
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - fermplot_network
+    environment:
+      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
+      - UPLOAD_STORAGE_DIR=/app/storage/uploads
+      - FEATURE_PLANNING_ENABLED=${FEATURE_PLANNING_ENABLED:-false}
+      - FEATURE_RESPONSES_ENABLED=${FEATURE_RESPONSES_ENABLED:-false}
+      - FEATURE_ARTIFACTS_ENABLED=${FEATURE_ARTIFACTS_ENABLED:-false}
+      - FEATURE_REPORTS_ENABLED=${FEATURE_REPORTS_ENABLED:-false}
+      - FEATURE_AGENT_ACCESS_ENABLED=${FEATURE_AGENT_ACCESS_ENABLED:-false}
+      - FEATURE_SCREENING_ENABLED=${FEATURE_SCREENING_ENABLED:-false}
+      - RESPONSE_SUPERVISOR_POLL_SECONDS=${RESPONSE_SUPERVISOR_POLL_SECONDS:-5}
+      - RESPONSE_ATTEMPT_LEASE_SECONDS=${RESPONSE_ATTEMPT_LEASE_SECONDS:-120}
+      - RESPONSE_HEARTBEAT_SECONDS=${RESPONSE_HEARTBEAT_SECONDS:-20}
+      - RESPONSE_WATCHDOG_INTERVAL_SECONDS=${RESPONSE_WATCHDOG_INTERVAL_SECONDS:-5}
+    volumes:
+      - fermplot_storage:/app/storage
+    entrypoint: []
+    command: ["python", "-m", "app.workers.response_runtime"]
+
+  export-worker:
+    profiles: [exports]
+    build:
+      context: .
+      dockerfile: docker/export/Dockerfile
+      target: runner
+    image: fermplot-export:${IMAGE_TAG:-0.0.0}
+    init: true
+    mem_limit: 1g
+    memswap_limit: 1g
+    security_opt:
+      - seccomp=./docker/export/seccomp.json
+    tmpfs:
+      - /tmp/fermplot-export:rw,nosuid,nodev,size=256m,mode=1777
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - fermplot_network
+    environment:
+      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
+      - FEATURE_REPORTS_ENABLED=${FEATURE_REPORTS_ENABLED:-false}
+    command: ["python", "-m", "app.workers.export_runtime"]
 
   frontend:
     build:
@@ -90,7 +161,10 @@ services:
 volumes:
   fermplot_data:
     driver: local
-  fermplot_uploads:
+  # The storage parent, not `uploads`: the retained-file exclusion locks are created
+  # beside `uploads`, so a service mounting only `uploads` gets its own private locks
+  # and cannot exclude the others (docs/ops/retained-storage.md).
+  fermplot_storage:
     driver: local
   fermplot_pgdata:
     driver: local

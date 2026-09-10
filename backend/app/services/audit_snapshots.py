@@ -180,6 +180,7 @@ class AnalysisWarningCode(StrEnum):
     MISSING_RELATIVE_TIME = "missing_relative_time"
     NON_NUMERIC_SKIPPED = "non_numeric_skipped"
     NO_CURATED_MEASUREMENTS = "no_curated_measurements"
+    RESOLVER_EXCLUSION = "resolver_exclusion"
 
 
 class AnalysisWarning(TypedDict):

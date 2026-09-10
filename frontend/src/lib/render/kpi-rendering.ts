@@ -1,0 +1,127 @@
+import { SAMPLE_ROLE_LABELS } from '@/features/experiments/lib/results-display';
+import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { humanizeCode } from '@/lib/status';
+import { formatUnitSymbol } from '@/lib/units';
+import type { KpiPayload, KpiStatistic } from '@/lib/validation/artifacts.schema';
+import type { RenderFact, RenderKpi, RenderNotice, RenderTable } from './artifact-rendering';
+import { blockedStatus, cautionStatus, neutralStatus } from './render-status';
+
+export const KPI_STATISTIC_LABELS: Record<KpiStatistic, string> = {
+  run_count: 'Run count',
+  minimum: 'Minimum',
+  median: 'Median',
+  maximum: 'Maximum',
+  mean: 'Mean',
+  eligible_count: 'Eligible runs',
+  candidate_count: 'Candidate runs',
+  below_range_count: 'Runs below range',
+  within_range_count: 'Runs within range',
+  above_range_count: 'Runs above range',
+};
+
+/** Counts are plain integers; only the descriptive statistics carry the response's unit. */
+const COUNTING_STATISTICS: readonly KpiStatistic[] = [
+  'run_count',
+  'eligible_count',
+  'candidate_count',
+  'below_range_count',
+  'within_range_count',
+  'above_range_count',
+];
+
+export function kpiScope(payload: KpiPayload): string {
+  return [
+    payload.response_label,
+    payload.block_label === null ? 'all blocks' : `block ${payload.block_label}`,
+    payload.sample_role === null ? 'all roles' : SAMPLE_ROLE_LABELS[payload.sample_role],
+  ].join(' - ');
+}
+
+export function kpiValue(payload: KpiPayload): RenderKpi {
+  const unit = COUNTING_STATISTICS.includes(payload.statistic)
+    ? null
+    : formatUnitSymbol(payload.unit_symbol);
+  const text =
+    payload.value === null
+      ? NO_VALUE
+      : unit === null
+        ? formatMeasurementValue(payload.value)
+        : formatMeasurement(payload.value, unit);
+  return {
+    value: payload.value,
+    text,
+    unitSymbol: unit,
+    statistic: KPI_STATISTIC_LABELS[payload.statistic],
+    scope: kpiScope(payload),
+    status:
+      payload.value === null
+        ? blockedStatus('No eligible result', 'no run contributed an eligible scalar')
+        : neutralStatus('Computed', `${payload.eligible_count} of ${payload.candidate_count} runs`),
+  };
+}
+
+export function kpiContributorTable(payload: KpiPayload): RenderTable {
+  const unit = formatUnitSymbol(payload.unit_symbol);
+  return {
+    caption: `Contributing runs: ${KPI_STATISTIC_LABELS[payload.statistic]}`,
+    columns: [
+      { key: 'run', label: 'Run', unit: null, numeric: false },
+      { key: 'value', label: 'Retained scalar', unit, numeric: true },
+      { key: 'execution', label: 'Execution', unit: null, numeric: false },
+      { key: 'result', label: 'Result', unit: null, numeric: false },
+      { key: 'manifest', label: 'Input manifest', unit: null, numeric: false },
+    ],
+    rows: payload.contributors.map((contributor) => ({
+      key: contributor.analysis_result_id,
+      cells: [
+        { text: contributor.run_id, value: null, detail: null, status: null },
+        {
+          text: formatMeasurementValue(contributor.value),
+          value: contributor.value,
+          detail: null,
+          status: null,
+        },
+        { text: contributor.analysis_run_id, value: null, detail: null, status: null },
+        { text: contributor.analysis_result_id, value: null, detail: null, status: null },
+        { text: contributor.input_manifest_id, value: null, detail: null, status: null },
+      ],
+    })),
+  };
+}
+
+export function kpiFacts(payload: KpiPayload): RenderFact[] {
+  const exclusions = Object.entries(payload.exclusions)
+    .map(([reason, count]) => `${humanizeCode(reason)}: ${count}`)
+    .join('; ');
+  return [
+    { label: 'Response', value: `${payload.response_label} (${payload.response_id})` },
+    { label: 'Objective', value: humanizeCode(payload.objective) },
+    { label: 'Statistic', value: KPI_STATISTIC_LABELS[payload.statistic] },
+    { label: 'Scope', value: kpiScope(payload) },
+    { label: 'Unit', value: formatUnitSymbol(payload.unit_symbol) ?? 'none' },
+    {
+      label: 'Denominators',
+      value: `${payload.eligible_count} eligible of ${payload.candidate_count} candidates`,
+    },
+    { label: 'Exclusions', value: exclusions || 'none' },
+  ];
+}
+
+export function kpiNotices(payload: KpiPayload): RenderNotice[] {
+  const notices: RenderNotice[] = [];
+  if (payload.value === null || payload.eligible_count === 0) {
+    notices.push({
+      code: 'no_eligible_result',
+      status: blockedStatus('No eligible result'),
+      message: 'No run in the declared scope contributed an eligible scalar.',
+    });
+  }
+  if (payload.eligible_count < payload.candidate_count) {
+    notices.push({
+      code: 'excluded_candidates',
+      status: cautionStatus('Excluded'),
+      message: `${payload.candidate_count - payload.eligible_count} of ${payload.candidate_count} candidate runs were excluded from this statistic.`,
+    });
+  }
+  return notices;
+}

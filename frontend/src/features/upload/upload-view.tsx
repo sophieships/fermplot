@@ -1,9 +1,10 @@
 'use client';
 
 import { IconUpload } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useCallback, useState } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { IngestionStatus } from '@/features/upload/components/ingestion-status';
@@ -15,7 +16,11 @@ import { useIngestionJobs } from '@/features/data-library/hooks/use-ingestion-jo
 import { JobOutput } from './components/job-output';
 import { StatusUnavailable } from './components/status-unavailable';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { UuidSchema } from '@/lib/validation/common.schema';
+import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import type { DestinationSelection } from './components/upload-destination-picker';
 
 const RECENT_UPLOAD_COUNT = 5;
 
@@ -95,8 +100,22 @@ function RecentUploads({
   );
 }
 
+// A study page links here with its unit preselected; anything malformed is ignored rather
+// than sent, since the server would 422 it.
+function initialDestinationFromUrl(params: URLSearchParams): DestinationSelection | null {
+  const experimentId = params.get('experiment_id');
+  const unitId = params.get('unit_id');
+  if (!UuidSchema.safeParse(experimentId).success || !UuidSchema.safeParse(unitId).success)
+    return null;
+  return { experimentId, unitId };
+}
+
 export default function UploadView() {
   const { scopeKey } = useCurrentUser();
+  const queryClient = useQueryClient();
+  const capabilities = useSessionCapabilities();
+  const searchParams = useSearchParams();
+  const [initialDestination] = useState(() => initialDestinationFromUrl(searchParams));
   // Bumped when queue state or a terminal outcome changes so this durable list stays live.
   const [uploadChanges, setUploadChanges] = useState(0);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
@@ -104,6 +123,26 @@ export default function UploadView() {
   function refreshRecentUploads(): void {
     setUploadChanges((count) => count + 1);
   }
+
+  const destinationAccess = {
+    retained: capabilities.retains('experiments.upload_destination'),
+    verified: capabilities.can('experiments.upload_destination'),
+    reason: capabilities.can('experiments.upload_destination')
+      ? null
+      : capabilities.writeUnavailableReason,
+  };
+
+  const destinationBound = useCallback(
+    (destination: BoundUploadDestination) => {
+      void queryClient.invalidateQueries({
+        queryKey: ['experiment', scopeKey, destination.experiment_id],
+      });
+      void queryClient.invalidateQueries({ queryKey: ['experiments', scopeKey] });
+      void queryClient.invalidateQueries({ queryKey: ['binding-runs', scopeKey] });
+      void queryClient.invalidateQueries({ queryKey: ['upload-destination', scopeKey] });
+    },
+    [queryClient, scopeKey]
+  );
 
   return (
     <PageContainer className="space-y-6">
@@ -131,10 +170,13 @@ export default function UploadView() {
             onUploadQueued={refreshRecentUploads}
             onUploadComplete={refreshRecentUploads}
             onStatusUnavailableChange={setStatusUnavailable}
+            destinationAccess={destinationAccess}
+            initialDestination={initialDestination}
+            onDestinationBound={destinationBound}
           />
         </div>
 
-        <Card>
+        <Card id="recent-uploads">
           <CardHeader>
             <CardTitle>Recent uploads</CardTitle>
             <CardDescription>

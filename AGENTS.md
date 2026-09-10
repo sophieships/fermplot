@@ -31,6 +31,14 @@ index is `docs/README.md`.
   `make ci` once before the final push, then mark the PR ready. Hosted CI starts on
   `ready_for_review` and reruns after later pushes to a ready PR; avoid using repeated
   pushes or manual dispatches as the inner test loop because every job rounds up.
+- `make ci-response-containment` — the Linux response runtime suite (`@pytest.mark.containment`):
+  pidfd child identity, parent loss, cancellation, deadlines and slot retention. Part of
+  `make ci` and of the hosted gate; excluded from `make ci-fast` because it needs Docker.
+  Each invocation owns a UUID-named image, container, upload volume and
+  `_containment_<uuid>` test database. The guarded launcher preserves both explicit DSNs'
+  credentials and query parameters, translates loopback to the container host gateway,
+  and removes only its own resources. Native integration excludes this marker;
+  a skipped native case is not containment evidence.
 - `make acceptance` — guarded local acceptance, runs twice. Needs Bun plus both test DSNs.
 - Run Makefile targets, not the commands they wrap (`make help` lists them); do not
   hand-roll `cd frontend && ...` chains.

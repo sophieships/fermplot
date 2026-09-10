@@ -1,3 +1,9 @@
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
@@ -21,6 +27,9 @@ import { RunOverlayChart } from '../run-overlay-chart';
 
 function variable(name: string, unit: string | null): RunDataVariable {
   return {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(undefined, { unit_symbol: unit }),
+    observation_origins: [0, 6].map((_, index) => fixtureOrigin(index)),
     series_id: name,
     variable_name: name,
     variable_display_name: name.toUpperCase(),
@@ -37,6 +46,7 @@ const slotColor = (slot: number) => `rgb(${slot}, 0, 0)`;
 
 function renderOverlay(variables: RunDataVariable[]) {
   const data: RunDataResponse = {
+    ...fixtureRunReadFields,
     run_id: 'run-1',
     catalog_fingerprint: 'a'.repeat(64),
     data_revision: '0',

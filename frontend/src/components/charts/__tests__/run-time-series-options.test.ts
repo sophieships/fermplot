@@ -1,5 +1,11 @@
+import {
+  fixtureRunReadFields,
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
-import { assayPointsByMetric } from '@/features/runs/lib/run-panel-data';
+import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
 import type { RunDataResponse } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
@@ -17,6 +23,7 @@ function layoutFor(data: RunDataResponse) {
 }
 
 const runData: RunDataResponse = {
+  ...fixtureRunReadFields,
   run_id: 'run-1',
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
@@ -32,6 +39,9 @@ const runData: RunDataResponse = {
   unified_time: [0, 1, 2],
   variables: [
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(undefined, { unit_symbol: 'AU' }),
+      observation_origins: [0, 2].map((_, index) => fixtureOrigin(index)),
       series_id: 'OD600',
       variable_name: 'OD600',
       variable_display_name: 'OD600',
@@ -44,7 +54,7 @@ const runData: RunDataResponse = {
     },
   ],
   quality_filter: ['good', 'suspect'],
-    quality_exclusions: [],
+  quality_exclusions: [],
   warnings: [],
 };
 
@@ -65,6 +75,10 @@ function makeSample(overrides: Partial<SampleRead> = {}): SampleRead {
 
 function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
   return {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    acquisition_source_segment_id: null,
+    observation_origin: fixtureOrigin(),
+    descriptor: fixtureDescriptor('run-1', { unit_symbol: 'AU' }),
     id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
     sample_id: SAMPLE_ID,
     run_id: 'run-1',
@@ -97,6 +111,9 @@ describe('run time-series chart options', () => {
       ...runData,
       variables: [
         {
+          acquisition_id: FIXTURE_ACQUISITION_ID,
+          descriptor: fixtureDescriptor(undefined, { unit_symbol: 'RPM' }),
+          observation_origins: [0, 2].map((_, index) => fixtureOrigin(index)),
           series_id: 'AGITATION',
           variable_name: 'AGITATION',
           variable_display_name: 'Agitation (RPM)',
@@ -111,7 +128,7 @@ describe('run time-series chart options', () => {
     };
     const [series] = buildRunTimeSeriesSeries(doubled, TEST_CHART_THEME, layoutFor(doubled));
 
-    expect(series.name).toBe('Agitation (RPM)');
+    expect(series.name).toBe('Agitation (RPM) · Acquisition · 123e4567');
   });
 
   it('detects when variables exist but contain no chartable points', () => {
@@ -181,11 +198,7 @@ describe('run time-series chart options', () => {
       ],
     };
 
-    const [series] = buildRunTimeSeriesSeries(
-      continuous,
-      TEST_CHART_THEME,
-      layoutFor(continuous)
-    );
+    const [series] = buildRunTimeSeriesSeries(continuous, TEST_CHART_THEME, layoutFor(continuous));
 
     expect(series.data).not.toContainEqual([expect.any(Number), null]);
     expect('markArea' in series).toBe(false);
@@ -193,127 +206,90 @@ describe('run time-series chart options', () => {
 });
 
 describe('assay scatter overlay', () => {
-  it('shares canonical values and unit exclusions with Panels', () => {
-    const data = { ...runData, variables: [{ ...runData.variables[0], unit: 'g/L' }] };
-    const results = [
-      makeAssay({ value_numeric: 1000, unit_symbol: 'mg/L', canonical_status: 'converted', canonical_value_numeric: 1, canonical_unit_symbol: 'g/L' }),
-      makeAssay({ value_numeric: 37, unit_symbol: '°C', canonical_status: 'unconvertible' }),
-      makeAssay({ value_numeric: 2, unit_symbol: 'mg/L' }),
-    ];
-    const samples = [makeSample()];
-    const panels = assayPointsByMetric(results, samples, [{ code: 'OD600', unit: 'g/L' }]);
-    const overlay = buildRunAssayScatterSeries(data, TEST_CHART_THEME, layoutFor(data), { results, samples });
-    expect(overlay).toHaveLength(1);
-    expect(overlay[0].data).toEqual(panels.pointsByMetric.get('OD600')?.map(({ hours, value }) => [hours, value]));
-    expect(overlay[0].data).toEqual([[1, 1]]);
-    expect(panels.excluded.map(({ reason }) => reason)).toEqual(['axis_unit_mismatch', 'unconvertible']);
-  });
+  function explicitLayout(results: AssayResultRead[], samples: SampleRead[]) {
+    const groups = assaySeriesForSnapshot(results, samples).series;
+    return {
+      axes: [
+        { id: 1 as const, unit: 'AU', variables: [runData.variables[0].series_id] },
+        ...groups.map((group) => ({ id: 2 as const, unit: group.unit, variables: [group.key] })),
+      ],
+      hidden: [],
+    };
+  }
 
-  it('builds a scatter series for analytes matching a continuous variable', () => {
-    const series = buildRunAssayScatterSeries(runData, TEST_CHART_THEME, layoutFor(runData), {
-      results: [makeAssay({ value_numeric: 0.5 })],
-      samples: [makeSample({ sample_time_hours: 1 })],
-    });
-
+  it('requires its own acquisition key and does not infer an overlay from a matching metric', () => {
+    const overlay = { results: [makeAssay()], samples: [makeSample()] };
+    expect(
+      buildRunAssayScatterSeries(runData, TEST_CHART_THEME, layoutFor(runData), overlay)
+    ).toEqual([]);
+    const series = buildRunAssayScatterSeries(
+      runData,
+      TEST_CHART_THEME,
+      explicitLayout(overlay.results, overlay.samples),
+      overlay
+    );
     expect(series).toHaveLength(1);
-    expect(series[0].type).toBe('scatter');
-    expect(series[0].data).toEqual([[1, 0.5]]);
+    expect(series[0]).toMatchObject({ type: 'scatter', yAxisIndex: 1, data: [[1, 0.5]] });
   });
 
-  it('excludes analytes with no continuous counterpart', () => {
-    const series = buildRunAssayScatterSeries(runData, TEST_CHART_THEME, layoutFor(runData), {
-      results: [makeAssay({ metric_code: 'lactate', metric_display_name: 'Lactate' })],
-      samples: [makeSample()],
-    });
-
-    expect(series).toHaveLength(0);
-  });
-
-  it('skips assay points whose sample has no time anchor', () => {
-    const series = buildRunAssayScatterSeries(runData, TEST_CHART_THEME, layoutFor(runData), {
-      results: [makeAssay()],
-      samples: [makeSample({ sample_time_hours: null })],
-    });
-
-    expect(series).toHaveLength(0);
-  });
-
-  it('appends scatter series after line series when an overlay is provided', () => {
-    const series = buildRunTimeSeriesSeries(runData, TEST_CHART_THEME, layoutFor(runData), {
-      results: [makeAssay()],
-      samples: [makeSample()],
-    });
-
-    expect(series.map((s) => s.type)).toEqual(['line', 'scatter']);
-  });
-
-  it('excludes matching results that carry no numeric value', () => {
-    const series = buildRunAssayScatterSeries(runData, TEST_CHART_THEME, layoutFor(runData), {
-      results: [makeAssay({ value_numeric: null, value_text: 'trace' })],
-      samples: [makeSample()],
-    });
-
-    expect(series).toHaveLength(0);
-  });
-
-  it('sorts scatter points chronologically by sample time', () => {
-    const series = buildRunAssayScatterSeries(runData, TEST_CHART_THEME, layoutFor(runData), {
+  it('plots independent assays with no continuous counterpart and retains repeated times', () => {
+    const overlay = {
       results: [
-        makeAssay({ id: 'late', sample_id: 'late', value_numeric: 0.9 }),
-        makeAssay({ id: 'early', sample_id: 'early', value_numeric: 0.2 }),
+        makeAssay({ metric_code: 'other' }),
+        makeAssay({ id: 'second', metric_code: 'other', value_numeric: 2 }),
       ],
-      samples: [
-        makeSample({ id: 'late', sample_time_hours: 5 }),
-        makeSample({ id: 'early', sample_time_hours: 1 }),
-      ],
-    });
-
-    expect(series[0].data).toEqual([
-      [1, 0.2],
-      [5, 0.9],
+      samples: [makeSample()],
+    };
+    const series = buildRunTimeSeriesSeries(
+      runData,
+      TEST_CHART_THEME,
+      explicitLayout(overlay.results, overlay.samples),
+      overlay
+    );
+    expect(series.map((entry) => entry.type)).toEqual(['line', 'scatter']);
+    expect(series[1].data).toEqual([
+      [1, 0.5],
+      [1, 2],
     ]);
   });
 
-  it('names and colors scatter to match the second variable it overlays', () => {
-    const twoVariableData: RunDataResponse = {
-      ...runData,
-      variables: [
-        {
-          series_id: 'OD600',
-          variable_name: 'OD600',
-          variable_display_name: 'OD600',
-          times: [0],
-          values: [0.1],
-          qualities: ['good'],
-          median_interval_hours: null,
-          gap_after: [false],
-        },
-        {
-          series_id: 'pH',
-          variable_name: 'pH',
-          variable_display_name: 'pH',
-          times: [0],
-          values: [7],
-          qualities: ['good'],
-          median_interval_hours: null,
-          gap_after: [false],
-        },
+  it('uses canonical values and leaves unconvertible results out', () => {
+    const overlay = {
+      results: [
+        makeAssay({
+          canonical_status: 'converted',
+          value_numeric: 1000,
+          canonical_value_numeric: 1,
+        }),
+        makeAssay({ canonical_status: 'unconvertible' }),
       ],
+      samples: [makeSample()],
     };
-
     const series = buildRunAssayScatterSeries(
-      twoVariableData,
+      runData,
       TEST_CHART_THEME,
-      layoutFor(twoVariableData),
-      {
-        results: [makeAssay({ metric_code: 'pH', metric_display_name: 'pH', unit_symbol: null })],
-        samples: [makeSample()],
-      }
+      explicitLayout(overlay.results, overlay.samples),
+      overlay
     );
+    expect(series[0].data).toEqual([[1, 1]]);
+    expect(
+      assaySeriesForSnapshot(overlay.results, overlay.samples).excluded.map(({ reason }) => reason)
+    ).toEqual(['unconvertible']);
+  });
 
-    expect(series).toHaveLength(1);
-    expect(series[0].name).toBe('pH (assay)');
-    expect(series[0]).toMatchObject({ itemStyle: { color: TEST_CHART_THEME.series[1] } });
+  it('does not plot an untimed or nonnumeric assay', () => {
+    const overlay = {
+      results: [makeAssay({ value_numeric: null })],
+      samples: [makeSample({ sample_time_hours: null })],
+    };
+    expect(
+      buildRunAssayScatterSeries(
+        runData,
+        TEST_CHART_THEME,
+        explicitLayout(overlay.results, overlay.samples),
+        overlay
+      )
+    ).toEqual([]);
   });
 });
 
@@ -367,6 +343,11 @@ describe('axis assignment', () => {
       unified_time: Array.from({ length: 60 }, (_, index) => index),
       variables: [
         {
+          acquisition_id: FIXTURE_ACQUISITION_ID,
+          descriptor: fixtureDescriptor(undefined, { unit_symbol: 'AU' }),
+          observation_origins: Array.from({ length: 60 }, (_, index) => index).map((_, index) =>
+            fixtureOrigin(index)
+          ),
           series_id: 'OD600',
           variable_name: 'OD600',
           variable_display_name: 'OD600',
@@ -386,16 +367,6 @@ describe('axis assignment', () => {
     expect('showSymbol' in series && series.showSymbol).toBe(true);
   });
 
-  it('anchors an assay overlay to the axis of the variable it overlays', () => {
-    const layout = layoutFor(fourUnitRun);
-    const series = buildRunAssayScatterSeries(fourUnitRun, TEST_CHART_THEME, layout, {
-      results: [makeAssay({ metric_code: 'OD600', metric_display_name: 'OD600' })],
-      samples: [makeSample()],
-    });
-
-    expect(series[0].yAxisIndex).toBe(2);
-  });
-
   it('leaves hidden variables and their overlay out of the chart', () => {
     const layout = { ...layoutFor(fourUnitRun), hidden: ['OD600'] };
     const series = buildRunTimeSeriesSeries(fourUnitRun, TEST_CHART_THEME, layout, {
@@ -404,13 +375,12 @@ describe('axis assignment', () => {
     });
 
     expect(series.map((entry) => entry.name)).toEqual([
-      'Dissolved Oxygen (%)',
-      'pH (pH)',
-      'Temperature (°C)',
+      'Dissolved Oxygen (%) · Acquisition · 123e4567',
+      'pH (pH) · Acquisition · 123e4567',
+      'Temperature (°C) · Acquisition · 123e4567',
     ]);
   });
 });
-
 
 describe('buildRunFlaggedScatterSeries', () => {
   function withQualities(qualities: ('good' | 'suspect' | 'bad')[]): RunDataResponse {
@@ -463,21 +433,50 @@ describe('buildRunFlaggedScatterSeries', () => {
   });
 });
 
-
 describe('mixed-unit series', () => {
   it('keeps one metric on distinct unit axes and overlays only matching assay units', () => {
-    const data: RunDataResponse = { ...runData, variables: [
-      { ...runData.variables[0], series_id: 'od-g', unit: 'g/L', times: [0], values: [1], qualities: ['good'], gap_after: [false] },
-      { ...runData.variables[0], series_id: 'od-mg', unit: 'mg/L', times: [0], values: [1000], qualities: ['good'], gap_after: [false] },
-    ] };
+    const data: RunDataResponse = {
+      ...runData,
+      variables: [
+        {
+          ...runData.variables[0],
+          series_id: 'od-g',
+          unit: 'g/L',
+          times: [0],
+          values: [1],
+          qualities: ['good'],
+          gap_after: [false],
+        },
+        {
+          ...runData.variables[0],
+          series_id: 'od-mg',
+          unit: 'mg/L',
+          times: [0],
+          values: [1000],
+          qualities: ['good'],
+          gap_after: [false],
+        },
+      ],
+    };
     const layout = layoutFor(data);
     const all = buildRunTimeSeriesSeries(data, TEST_CHART_THEME, layout, {
-      results: [makeAssay({ value_numeric: 1000, unit_symbol: 'mg/L', canonical_status: 'converted', canonical_value_numeric: 1, canonical_unit_symbol: 'g/L' })],
+      results: [
+        makeAssay({
+          value_numeric: 1000,
+          unit_symbol: 'mg/L',
+          canonical_status: 'converted',
+          canonical_value_numeric: 1,
+          canonical_unit_symbol: 'g/L',
+        }),
+      ],
       samples: [makeSample()],
     });
-    expect(all.map((entry) => entry.yAxisIndex)).toEqual([0, 1, 0]);
-    expect(all.map((entry) => entry.data)).toEqual([[[0, 1]], [[0, 1000]], [[1, 1]]]);
-    const hidden = buildRunTimeSeriesSeries(data, TEST_CHART_THEME, { ...layout, hidden: ['od-mg'] });
+    expect(all.map((entry) => entry.yAxisIndex)).toEqual([0, 1]);
+    expect(all.map((entry) => entry.data)).toEqual([[[0, 1]], [[0, 1000]]]);
+    const hidden = buildRunTimeSeriesSeries(data, TEST_CHART_THEME, {
+      ...layout,
+      hidden: ['od-mg'],
+    });
     expect(hidden).toHaveLength(1);
     expect(hidden[0].data).toEqual([[0, 1]]);
   });

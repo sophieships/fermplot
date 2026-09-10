@@ -1,3 +1,8 @@
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+  fixtureDescriptor,
+} from '@/lib/validation/__tests__/series-fixtures';
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
@@ -39,6 +44,10 @@ const sampleRead = {
 };
 
 const assayResultRead = {
+  acquisition_id: FIXTURE_ACQUISITION_ID,
+  acquisition_source_segment_id: null,
+  observation_origin: fixtureOrigin(),
+  descriptor: fixtureDescriptor(RUN_ID, { unit_symbol: 'g/L' }),
   id: RESULT_ID,
   sample_id: SAMPLE_ID,
   run_id: RUN_ID,
@@ -151,9 +160,9 @@ describe('samplesAPI / assayResultsAPI', () => {
   });
 
   it('validates sample create payloads before sending them', async () => {
-    await expect(
-      samplesAPI.create(RUN_ID, { sample_code: 'S-001' })
-    ).rejects.toThrow(ValidationError);
+    await expect(samplesAPI.create(RUN_ID, { sample_code: 'S-001' })).rejects.toThrow(
+      ValidationError
+    );
     expect(mockFetch).not.toHaveBeenCalled();
   });
 

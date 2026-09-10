@@ -63,7 +63,7 @@ backend/data/
 backend/backups/
 backend/generated-data/
 backend/uploads/
-backend/storage/uploads/
+backend/storage/
 backend/venv/
 
 # Sphinx documentation builds  

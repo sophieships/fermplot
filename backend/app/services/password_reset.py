@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.tokens import (
     InvalidToken,
+    TokenClaims,
     TokenType,
     decode_token,
     issue_password_reset_token,
@@ -19,6 +20,7 @@ from app.core.tokens import (
     password_reset_ttl,
 )
 from app.models.domain import User
+from app.services.users import lock_user
 
 
 class InvalidPasswordResetError(Exception):
@@ -44,21 +46,40 @@ def issue_password_reset(user: User) -> IssuedReset:
     return IssuedReset(token=token, expires_at=datetime.now(UTC) + ttl)
 
 
-def resolve_password_reset(db: Session, token: str) -> User:
-    """Return the account a reset token can still set a password for.
-
-    Raises:
-        InvalidPasswordResetError: If the token is not a valid reset, names no
-            active account, or was issued against a credential that has since
-            changed. Callers must not distinguish these to the client.
-    """
+def _decode_password_reset(token: str) -> TokenClaims:
     try:
-        claims = decode_token(token, TokenType.PASSWORD_RESET)
+        return decode_token(token, TokenType.PASSWORD_RESET)
     except InvalidToken as exc:
         raise InvalidPasswordResetError(str(exc)) from exc
-    user = db.query(User).filter(User.id == claims.subject).first()
+
+
+def _validate_password_reset(user: User | None, claims: TokenClaims) -> User:
     if user is None or not user.is_active:
         raise InvalidPasswordResetError("Reset names no active account")
     if claims.password_fingerprint != password_fingerprint(user.password_hash):
         raise InvalidPasswordResetError("Reset was already used or superseded")
     return user
+
+
+def resolve_password_reset(db: Session, token: str) -> User:
+    """Preview the active account whose current credential still matches the link.
+
+    Raises:
+        InvalidPasswordResetError: If the link is invalid, expired, superseded, or used.
+    """
+    claims = _decode_password_reset(token)
+    user = db.query(User).filter(User.id == claims.subject).first()
+    return _validate_password_reset(user, claims)
+
+
+def redeem_password_reset(db: Session, token: str) -> User:
+    """Lock and validate the account before replacing its credential in this transaction.
+
+    The caller holds the lock through password replacement and session creation to commit.
+
+    Raises:
+        InvalidPasswordResetError: If the link is invalid, expired, superseded, or used.
+    """
+    claims = _decode_password_reset(token)
+    user = lock_user(db, claims.subject)
+    return _validate_password_reset(user, claims)

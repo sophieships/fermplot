@@ -1,0 +1,236 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
+import { StudyResults } from '../components/study-results';
+import { experiment, ids, preparedResponse, study, summary } from './study-results-fixtures';
+
+vi.mock('@/lib/api/endpoints/study-results', () => ({
+  studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), exportMatrix: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
+  experimentResponsesAPI: {
+    list: vi.fn(),
+    jobs: vi.fn(),
+    job: vi.fn(),
+    cancelJob: vi.fn(),
+    recompute: vi.fn(),
+  },
+}));
+vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
+  experimentActionsAPI: { references: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/experiment-design', () => ({
+  experimentDesignAPI: { factors: vi.fn() },
+}));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    can: () => true,
+    retains: () => true,
+    writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
+  }),
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { id: 'w', role: 'scientist' } },
+  }),
+}));
+
+const summaryRead = vi.mocked(studyResultsAPI.summary);
+const lastParams = () => summaryRead.mock.calls.at(-1)![1];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(studyResultsAPI.matrix).mockResolvedValue(study());
+  summaryRead.mockResolvedValue(summary());
+  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+    data: { responses: [], total: 0, limit: 20, offset: 0 },
+    etag: `"experiment:${ids.experiment}:7"`,
+  });
+  vi.mocked(experimentResponsesAPI.jobs).mockResolvedValue({
+    jobs: [],
+    total: 0,
+    limit: 50,
+    offset: 0,
+  });
+  vi.mocked(experimentActionsAPI.references).mockResolvedValue({
+    data: { references: [], total: 0, limit: 20, offset: 0 },
+    etag: `"experiment:${ids.experiment}:7"`,
+  });
+  vi.mocked(experimentDesignAPI.factors).mockResolvedValue({
+    data: {
+      factors: [
+        {
+          id: ids.factor,
+          name: 'Feed rate',
+          kind: 'numeric',
+          position: 1,
+          retired_at: null,
+          active_version: {
+            id: ids.factorVersion,
+            version: 1,
+            name: 'Feed rate',
+            kind: 'numeric',
+            unit_id: ids.unit,
+            dimensionless: false,
+            levels: null,
+          },
+        },
+      ],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    },
+    etag: `"experiment:${ids.experiment}:7"`,
+  });
+});
+
+async function openSummary() {
+  const user = userEvent.setup();
+  renderWithProviders(<StudyResults experiment={experiment} active />);
+  await screen.findByRole('row', { name: /Run A/ });
+  await user.click(screen.getByRole('tab', { name: 'Summary' }));
+  await screen.findByRole('region', { name: /Eligible runs for Peak titer/ });
+  return user;
+}
+
+describe('Descriptive study summary', () => {
+  it('reads the same selection without a sort and reports every denominator', async () => {
+    await openSummary();
+    expect(lastParams()).toEqual({ limit: 50, offset: 0 });
+    const panel = screen.getByRole('region', { name: 'Summary of Peak titer' });
+    expect(panel).toHaveTextContent('2 eligible of 5 candidates');
+    expect(panel).toHaveTextContent('Reference runs: 1');
+    expect(panel).toHaveTextContent('Archived runs: 1');
+    expect(panel).toHaveTextContent('Stale values: 1');
+  });
+
+  it('shows block statistics and within-block role means as the server computed them', async () => {
+    await openSummary();
+    const block = screen.getByRole('region', { name: 'Block Block A' });
+    expect(block).toHaveTextContent('13.5 frozen g/L');
+    expect(block).toHaveTextContent('Treatment');
+    expect(block).toHaveTextContent('Control');
+    expect(within(block).getAllByText('Median').length).toBe(3);
+  });
+
+  it('marks equal dense ranks as tied', async () => {
+    await openSummary();
+    const table = screen.getByRole('region', { name: /Eligible runs for Peak titer/ });
+    expect(within(table).getAllByText('tied')).toHaveLength(2);
+    expect(within(table).getByRole('row', { name: /Run A/ })).toHaveTextContent('13.5');
+  });
+
+  it('sends a factor and its condition source together, and neither when cleared', async () => {
+    const user = await openSummary();
+    await user.selectOptions(screen.getByLabelText('Group by factor'), ids.factor);
+    await waitFor(() =>
+      expect(lastParams()).toMatchObject({ factor_id: ids.factor, condition_kind: 'planned' })
+    );
+    await user.selectOptions(screen.getByLabelText('Condition values'), 'recorded');
+    await waitFor(() => expect(lastParams().condition_kind).toBe('recorded'));
+    await user.selectOptions(screen.getByLabelText('Group by factor'), '');
+    await waitFor(() => expect(lastParams()).toEqual({ limit: 50, offset: 0 }));
+  });
+
+  it('counts eligible runs with no recorded condition instead of inferring one', async () => {
+    const base = summary();
+    summaryRead.mockResolvedValue({
+      ...base,
+      options: { factor_id: ids.factor, condition_kind: 'recorded' },
+      responses: [
+        {
+          ...base.responses[0],
+          factor: {
+            factor_id: ids.factor,
+            condition_kind: 'recorded',
+            missing_condition_count: 3,
+            groups: [
+              {
+                block_label: 'Block A',
+                factor_version_id: ids.factorVersion,
+                factor_name: 'Feed rate',
+                value_numeric: '1.50',
+                value_categorical: null,
+                unit_id: ids.unit,
+                dimensionless: false,
+                statistics: {
+                  run_count: 1,
+                  minimum: 13.5,
+                  median: 13.5,
+                  maximum: 13.5,
+                  mean: 13.5,
+                },
+                roles: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    await openSummary();
+    expect(
+      screen.getByText(/Groups by recorded condition · 3 eligible runs have no recorded value/)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Factor value 1.50' })).toHaveTextContent(
+      'Feed rate: 1.50'
+    );
+  });
+
+  it('states that a descriptive response is not ranked', async () => {
+    const base = summary();
+    summaryRead.mockResolvedValue({
+      ...base,
+      responses: [
+        {
+          ...base.responses[0],
+          response: { ...preparedResponse, objective: 'descriptive' },
+          members: base.responses[0].members.map((member) => ({
+            ...member,
+            rank: null,
+            score: null,
+          })),
+        },
+      ],
+    });
+    await openSummary();
+    expect(screen.getByText('A descriptive response is not ranked.')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Rank' })).toBeNull();
+  });
+
+  it('reports inclusive range counts and names no best run for a within-range objective', async () => {
+    const base = summary();
+    summaryRead.mockResolvedValue({
+      ...base,
+      responses: [
+        {
+          ...base.responses[0],
+          response: {
+            ...preparedResponse,
+            objective: 'within_range',
+            range_low: '10',
+            range_high: '14',
+          },
+          blocks: [
+            { ...base.responses[0].blocks[0], range_counts: { below: 1, within: 2, above: 0 } },
+          ],
+          members: base.responses[0].members.map((member) => ({
+            ...member,
+            rank: null,
+            score: null,
+          })),
+        },
+      ],
+    });
+    await openSummary();
+    expect(screen.getByText('Within range 2 · below 1 · above 0')).toBeInTheDocument();
+    expect(
+      screen.getByText('A within-range response counts membership; it names no best run.')
+    ).toBeInTheDocument();
+  });
+});

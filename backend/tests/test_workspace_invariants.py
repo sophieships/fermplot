@@ -1409,10 +1409,9 @@ def test_measurement_insert_pins_its_parent_without_blocking_progress(guarded_da
                 ),
                 {"source_id": ids["source_b"], "job_id": ids["job_a"]},
             )
-        assert exc_info.value.orig.sqlstate == "23514", (
-            "moving a job to another source while its lineage insert is open must be "
-            "refused outright by trg_ingestion_jobs_immutable_source, not merely "
-            f"delayed: the UPDATE ended with {exc_info.value.orig.sqlstate}"
+        assert exc_info.value.orig.sqlstate == "55P03", (
+            "the job/source foreign-key identity must remain pinned while its lineage "
+            f"insert is open: the UPDATE ended with {exc_info.value.orig.sqlstate}"
         )
         mutating.rollback()
         mutating.begin()
@@ -1425,6 +1424,18 @@ def test_measurement_insert_pins_its_parent_without_blocking_progress(guarded_da
         assert progress == 1, (
             "a separate session must be able to commit lease and progress writes while "
             "the scientific transaction is still inserting lineage rows (#639)"
+        )
+        mutating.rollback()
+        inserting.commit()
+
+        with pytest.raises(DBAPIError) as exc_info:
+            mutating.execute(
+                text("UPDATE ingestion_jobs SET data_source_id = :source_id WHERE id = :job_id"),
+                {"source_id": ids["source_b"], "job_id": ids["job_a"]},
+            )
+        assert exc_info.value.orig.sqlstate == "23514", (
+            "the immutable-source trigger must refuse reassignment after the lineage "
+            "transaction releases its parent lock"
         )
         mutating.rollback()
     engine.dispose()

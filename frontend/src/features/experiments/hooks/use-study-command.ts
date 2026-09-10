@@ -1,0 +1,298 @@
+'use client';
+
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { z } from 'zod';
+import type { VersionedDesign } from '@/lib/api/endpoints/experiment-design';
+import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { isAPIError } from '@/lib/api/errors';
+import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { designFieldLabels } from '../lib/design-utils';
+
+const ErrorDetailSchema = z.object({
+  detail: z.object({
+    code: z.string(),
+    errors: z
+      .array(z.object({ pointer: z.string(), code: z.string() }))
+      .max(100)
+      .optional(),
+    error_total: z.number().int().nonnegative().optional(),
+  }),
+});
+const diagnosticMessages: Record<string, string> = {
+  run_home_conflict: 'This run is already assigned to another experiment.',
+  run_already_bound: 'This run is already assigned to a planned unit.',
+  run_archived: 'Archived runs cannot be assigned.',
+  run_not_assignable: 'Running or archived runs cannot be unassigned.',
+  duplicate_run: 'Choose each run only once.',
+  duplicate_unit: 'Choose each planned unit only once.',
+  position_required: 'Enter an order for the new unit.',
+  numeric_unit_required: 'Choose a canonical unit or explicitly choose dimensionless.',
+  canonical_unit_required: 'Choose a canonical unit.',
+  categorical_levels_required: 'Declare at least one categorical level.',
+  duplicate_name: 'Factor names must be unique.',
+  factor_kind_immutable: 'An existing factor cannot change type.',
+  factor_retired: 'This factor has been retired.',
+  unit_retired: 'This unit has been retired.',
+  unit_bound: 'Unassign the execution before retiring this unit.',
+  duplicate_placement: 'Active units must have distinct placements.',
+  duplicate_id: 'An item appears more than once in this batch.',
+  duplicate_cell: 'A condition appears more than once in this batch.',
+  design_item_retired: 'This unit or factor has been retired.',
+  numeric_value_required: 'Enter a numeric value.',
+  undeclared_level: 'Choose a level from the current factor definition.',
+  correction_reason_required: 'Explain this correction to the recorded value.',
+  response_retired: 'This response has been retired. Load the current responses.',
+  duplicate_label: 'Response labels must be unique.',
+  primary_response_required: 'Choose one primary response.',
+  multiple_primary_responses:
+    'Only one response can be primary. Edit all active responses to change it.',
+  target_value_objective_mismatch: 'Use a target value only with the target objective.',
+  range_required: 'Enter both bounds for the range objective.',
+  range_order: 'The lower bound must not exceed the upper bound.',
+  range_objective_mismatch: 'Use bounds only with the within-range objective.',
+  metric_unknown: 'Choose a metric from the current catalogue.',
+  unit_unknown: 'Choose a unit from the current catalogue.',
+};
+
+type PendingCommand<TBody> = {
+  body: TBody;
+  key: string;
+  etag: string;
+  labels: string[];
+  committed: boolean;
+};
+export function useStudyCommand<T, TBody extends object = DesignBatch>({
+  experimentId,
+  write,
+  readLatest,
+  onDenied,
+  subject = 'design',
+}: {
+  experimentId: string;
+  write: (body: TBody, key: string, etag: string, signal: AbortSignal) => Promise<unknown>;
+  readLatest: (signal: AbortSignal) => Promise<VersionedDesign<T>>;
+  onDenied: () => void;
+  subject?: 'design' | 'responses';
+}) {
+  const { scopeKey } = useCurrentUser();
+  const client = useQueryClient();
+  const [pending, setPendingState] = useState<PendingCommand<TBody> | null>(null);
+  const pendingRef = useRef<PendingCommand<TBody> | null>(null);
+  const setPending = useCallback((value: PendingCommand<TBody> | null) => {
+    pendingRef.current = value;
+    setPendingState(value);
+  }, []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<string[]>([]);
+  const [conflict, setConflict] = useState(false);
+  const [latest, setLatest] = useState<VersionedDesign<T> | null>(null);
+  const [reviewedEtag, setReviewedEtag] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      controller.current?.abort();
+    };
+  }, []);
+  const clear = useCallback(() => {
+    controller.current?.abort();
+    controller.current = null;
+    setPending(null);
+    setBusy(false);
+    setError(null);
+    setDiagnostics([]);
+    setConflict(false);
+    setLatest(null);
+    setReviewedEtag(null);
+    setSaved(false);
+  }, [setPending]);
+  function deny() {
+    clear();
+    onDenied();
+    void client.resetQueries({ queryKey: ['experiment', scopeKey, experimentId] });
+    void client.resetQueries({ queryKey: ['experiments', scopeKey] });
+  }
+  async function submit(
+    body: TBody,
+    etag: string,
+    labels: string[]
+  ): Promise<VersionedDesign<T> | null> {
+    if (controller.current) return null;
+    if (
+      !pendingRef.current &&
+      new TextEncoder().encode(JSON.stringify(body)).byteLength > 4 * 1024 * 1024
+    ) {
+      setError('This batch exceeds 4 MiB. Submit fewer rows.');
+      return null;
+    }
+    let command = pendingRef.current ?? {
+      body,
+      key: `ui-${crypto.randomUUID()}`,
+      etag: reviewedEtag ?? etag,
+      labels,
+      committed: false,
+    };
+    setPending(command);
+    setBusy(true);
+    setError(null);
+    setDiagnostics([]);
+    setSaved(false);
+    const request = new AbortController();
+    controller.current = request;
+    try {
+      if (!command.committed) {
+        await write(command.body, command.key, command.etag, request.signal);
+        if (!mounted.current || request.signal.aborted) return null;
+        command = { ...command, committed: true };
+        setPending(command);
+      }
+      const current = await experimentsAPI.get(experimentId, { signal: request.signal });
+      const fresh = await readLatest(request.signal);
+      if (fresh.etag !== `"experiment:${experimentId}:${current.record_revision}"`)
+        throw new Error('Study changed while loading.');
+      if (!mounted.current || request.signal.aborted) return null;
+      client.setQueryData(['experiment', scopeKey, experimentId], current);
+      await client.invalidateQueries({
+        queryKey: ['experiment', scopeKey, experimentId, 'design'],
+      });
+      await client.invalidateQueries({
+        queryKey: ['experiment', scopeKey, experimentId, 'activity'],
+      });
+      await client.invalidateQueries({ queryKey: ['experiments', scopeKey] });
+      await client.invalidateQueries({ queryKey: ['experiment', scopeKey, experimentId, 'runs'] });
+      await client.invalidateQueries({
+        queryKey: ['experiment', scopeKey, experimentId, 'responses'],
+      });
+      await client.invalidateQueries({ queryKey: ['binding-runs', scopeKey] });
+      await client.invalidateQueries({
+        queryKey: ['experiment', scopeKey, experimentId, 'response-input-runs'],
+      });
+      await client.invalidateQueries({
+        queryKey: ['experiment', scopeKey, experimentId, 'response-input-instances'],
+      });
+      if (!mounted.current || request.signal.aborted) return null;
+      setPending(null);
+      setReviewedEtag(null);
+      setConflict(false);
+      setLatest(null);
+      setSaved(true);
+      return fresh;
+    } catch (failure) {
+      if (!mounted.current || request.signal.aborted) return null;
+      if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) {
+        deny();
+        return null;
+      }
+      if (command.committed) {
+        setError(
+          `The batch was saved. Retry to load the current ${subject} without submitting another change.`
+        );
+        return null;
+      }
+      const parsed = isAPIError(failure) ? ErrorDetailSchema.safeParse(failure.body) : null;
+      const detail = parsed?.success ? parsed.data.detail : null;
+      if (isAPIError(failure) && failure.status === 412) {
+        setPending(null);
+        setConflict(true);
+        setError(
+          `This study changed. Your draft is preserved. Load the latest ${subject} and review it before saving.`
+        );
+      } else if (isAPIError(failure) && failure.status < 500 && detail?.code !== 'command_busy') {
+        setPending(null);
+        setError(
+          detail?.code === 'experiment_capacity_exceeded'
+            ? 'The batch would increase the study beyond its active capacity. Retire items or reduce the new rows.'
+            : detail?.code === 'command_body_too_large' ||
+                detail?.code === 'context_snapshot_too_large'
+              ? 'This batch is too large. Submit fewer rows.'
+              : detail?.code && diagnosticMessages[detail.code]
+                ? diagnosticMessages[detail.code]
+                : 'No changes were saved. Review the batch and try again.'
+        );
+        const messages = (detail?.errors ?? []).map((item) => {
+          const [, index, field] = /^\/[^/]+\/(\d+)(?:\/([^/]+))?/.exec(item.pointer) ?? [];
+          const label =
+            index === undefined
+              ? 'Batch'
+              : (command.labels[Number(index)] ?? `Row ${Number(index) + 1}`);
+          return `${label}${field && designFieldLabels[field] ? ` — ${designFieldLabels[field]}` : ''}: ${diagnosticMessages[item.code] ?? 'Review this value.'}`;
+        });
+        if (detail?.error_total && detail.error_total > messages.length)
+          messages.push(`${detail.error_total - messages.length} additional errors are not shown.`);
+        setDiagnostics(messages);
+      } else
+        setError(
+          'The result could not be confirmed. Retry the saved batch safely, or close the editor and recover it later.'
+        );
+      return null;
+    } finally {
+      if (controller.current === request) {
+        controller.current = null;
+        if (mounted.current) setBusy(false);
+      }
+    }
+  }
+  async function loadLatest() {
+    if (controller.current) return;
+    setBusy(true);
+    const request = new AbortController();
+    controller.current = request;
+    try {
+      const current = await experimentsAPI.get(experimentId, { signal: request.signal });
+      const fresh = await readLatest(request.signal);
+      if (fresh.etag !== `"experiment:${experimentId}:${current.record_revision}"`)
+        throw new Error('Study changed while loading.');
+      if (mounted.current && !request.signal.aborted) {
+        client.setQueryData(['experiment', scopeKey, experimentId], current);
+        setLatest(fresh);
+        void client.invalidateQueries({
+          queryKey: ['experiment', scopeKey, experimentId, 'design'],
+        });
+      }
+    } catch (failure) {
+      if (!mounted.current || request.signal.aborted) return;
+      if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) deny();
+      else setError(`Could not load the latest ${subject}. Your draft is preserved.`);
+    } finally {
+      if (controller.current === request) {
+        controller.current = null;
+        if (mounted.current) setBusy(false);
+      }
+    }
+  }
+  return {
+    pending,
+    busy,
+    error,
+    diagnostics,
+    conflict,
+    latest,
+    saved,
+    submit,
+    loadLatest,
+    close: () => {
+      controller.current?.abort();
+      controller.current = null;
+      setBusy(false);
+      if (!pendingRef.current) clear();
+    },
+    reset: clear,
+    acceptLatest: () => {
+      if (latest) {
+        setReviewedEtag(latest.etag);
+        setConflict(false);
+        setError(null);
+      }
+    },
+    localErrors: (messages: string[]) => {
+      setError('Review the highlighted batch details before saving.');
+      setDiagnostics(messages);
+    },
+  };
+}

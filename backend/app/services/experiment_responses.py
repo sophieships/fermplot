@@ -1,0 +1,253 @@
+"""Atomic response definition authoring with immutable spec versions."""
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.domain import (
+    ExperimentResponseDefinition,
+    ExperimentResponseSpecVersion,
+    MeasurementType,
+    Unit,
+)
+from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.command_receipts import CommandContext, CommandResult
+from app.services.experiment_design import (
+    _batch_error,
+    _capacity,
+    _json_value,
+    _locked_experiment,
+    _unique_ids,
+    _visible_rows,
+)
+from app.services.experiments import record_experiment_change, visible_experiment
+
+RESPONSE_LIMIT = 12
+DEFINITION_FIELDS = (
+    "label",
+    "position",
+    "objective",
+    "target_value",
+    "range_low",
+    "range_high",
+    "is_primary",
+)
+CONTEXT_FIELDS = frozenset({"objective", "target_value", "range_low", "range_high", "is_primary"})
+_NEW_DEFAULTS = {
+    "objective": "descriptive",
+    "target_value": None,
+    "range_low": None,
+    "range_high": None,
+    "is_primary": False,
+}
+
+
+def canonical_spec_digest(spec: dict) -> str:
+    """Return the SHA-256 of an effective spec's canonical JSON."""
+    encoded = json.dumps(spec, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def latest_spec_version(db: Session, response_id: UUID) -> ExperimentResponseSpecVersion:
+    """Return the response's active (highest) spec version."""
+    return db.execute(
+        select(ExperimentResponseSpecVersion)
+        .where(ExperimentResponseSpecVersion.response_id == response_id)
+        .order_by(ExperimentResponseSpecVersion.version.desc())
+        .limit(1)
+    ).scalar_one()
+
+
+def check_response_visibility(
+    db: Session, workspace_id: UUID, experiment_id: UUID, body: dict
+) -> None:
+    """Hide foreign or unknown response identities before role checks and replay."""
+    visible_experiment(db, workspace_id, experiment_id)
+    ids = {item["id"] for item in body.get("responses", ()) if item.get("id") is not None}
+    _visible_rows(db, ExperimentResponseDefinition, workspace_id, experiment_id, ids)
+
+
+def _definition_content(row: ExperimentResponseDefinition) -> dict:
+    return {field: _json_value(getattr(row, field)) for field in DEFINITION_FIELDS}
+
+
+def _validate_objective(index: int, content: dict) -> None:
+    objective = content["objective"]
+    has_target = content["target_value"] is not None
+    has_range = content["range_low"] is not None or content["range_high"] is not None
+    if (objective == "target") != has_target:
+        _batch_error(f"/responses/{index}/target_value", "target_value_objective_mismatch")
+    if objective == "within_range":
+        if content["range_low"] is None or content["range_high"] is None:
+            _batch_error(f"/responses/{index}/range_low", "range_required")
+        if Decimal(content["range_low"]) > Decimal(content["range_high"]):
+            _batch_error(f"/responses/{index}/range_high", "range_order")
+    elif has_range:
+        _batch_error(f"/responses/{index}/range_low", "range_objective_mismatch")
+
+
+def _validate_spec_references(db: Session, index: int, spec: dict) -> None:
+    metric_id = UUID(spec["input"]["metric_id"])
+    if db.get(MeasurementType, metric_id) is None:
+        _batch_error(f"/responses/{index}/spec/input/metric_id", "metric_unknown")
+    unit_id = spec["output"]["unit_id"]
+    if unit_id is not None and db.get(Unit, UUID(unit_id)) is None:
+        _batch_error(f"/responses/{index}/spec/output/unit_id", "unit_unknown")
+
+
+def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
+    """Apply explicit response upserts and retirements as one atomic authored change."""
+    experiment = _locked_experiment(db, context, experiment_id)
+    items = context.request.body["responses"]
+    _unique_ids(items, "responses")
+    rows = _visible_rows(
+        db,
+        ExperimentResponseDefinition,
+        context.workspace_id,
+        experiment_id,
+        {item["id"] for item in items if item.get("id") is not None},
+    )
+    before, after, changes = {}, {}, []
+    added = retired = 0
+    context_changed = False
+    for index, item in enumerate(items):
+        row = rows.get(item.get("id"))
+        if item.get("retire"):
+            if row.retired_at is None:
+                before[str(row.id)] = {"retired_at": None, "is_primary": row.is_primary}
+                changes.append((row, None, None, None))
+                retired += 1
+                context_changed = True
+            continue
+        if row is not None and row.retired_at is not None:
+            _batch_error(f"/responses/{index}/id", "response_retired", status=409)
+        previous = latest_spec_version(db, row.id) if row is not None else None
+        content = _definition_content(row) if row is not None else dict(_NEW_DEFAULTS)
+        content.update({field: item[field] for field in DEFINITION_FIELDS if field in item})
+        _validate_objective(index, content)
+        # The command body is the unset-excluded request; the stored spec is the effective
+        # specification with every default applied.
+        spec = (
+            ScientificSpecV1.model_validate(item["spec"]).model_dump(mode="json")
+            if item.get("spec") is not None
+            else previous.spec
+        )
+        _validate_spec_references(db, index, spec)
+        digest = canonical_spec_digest(spec)
+        if row is None:
+            row = ExperimentResponseDefinition(
+                id=uuid4(), workspace_id=context.workspace_id, experiment_id=experiment_id
+            )
+            added += 1
+            before[str(row.id)] = None
+            context_changed = True
+        else:
+            old = _definition_content(row)
+            if old == content and previous.spec_digest == digest:
+                continue
+            before[str(row.id)] = {
+                **old,
+                "spec_version_id": str(previous.id),
+                "spec_digest": previous.spec_digest,
+            }
+            if previous.spec_digest != digest or any(
+                old[field] != content[field] for field in CONTEXT_FIELDS
+            ):
+                context_changed = True
+        changes.append((row, content, spec, digest))
+    _capacity(db, ExperimentResponseDefinition, experiment, added, retired, RESPONSE_LIMIT)
+    changed_ids = {row.id for row, *_ in changes}
+    untouched = [
+        definition
+        for definition in db.execute(
+            select(ExperimentResponseDefinition).where(
+                ExperimentResponseDefinition.experiment_id == experiment_id,
+                ExperimentResponseDefinition.workspace_id == context.workspace_id,
+                ExperimentResponseDefinition.retired_at.is_(None),
+            )
+        ).scalars()
+        if definition.id not in changed_ids
+    ]
+    labels = [row.label for row in untouched] + [
+        content["label"] for _, content, *_ in changes if content is not None
+    ]
+    if len(labels) != len(set(labels)):
+        _batch_error("/responses", "duplicate_label")
+    primaries = sum(row.is_primary for row in untouched) + sum(
+        content["is_primary"] for _, content, *_ in changes if content is not None
+    )
+    active = len(untouched) + sum(content is not None for _, content, *_ in changes)
+    if active and primaries != 1:
+        _batch_error(
+            "/responses",
+            "primary_response_required" if not primaries else "multiple_primary_responses",
+        )
+    change_id = uuid4()
+    now = datetime.now(timezone.utc)
+    # The partial label and primary indexes are immediate; temporarily retiring the rows
+    # being rewritten lets one batch swap labels or move the primary flag atomically.
+    for row, *_ in changes:
+        if row in db:
+            row.retired_at, row.is_primary = now, False
+    db.flush()
+    for row, content, spec, digest in changes:
+        if content is None:
+            after[str(row.id)] = {"retired_at": now.isoformat(), "is_primary": False}
+            continue
+        previous = latest_spec_version(db, row.id) if row in db else None
+        row.retired_at = None
+        for field, value in content.items():
+            setattr(row, field, value)
+        db.add(row)
+        db.flush()
+        version = previous
+        if previous is None or previous.spec_digest != digest:
+            version = ExperimentResponseSpecVersion(
+                id=uuid4(),
+                workspace_id=context.workspace_id,
+                experiment_id=experiment_id,
+                response_id=row.id,
+                version=previous.version + 1 if previous is not None else 1,
+                spec=spec,
+                spec_digest=digest,
+                method=spec["calculation"]["method"],
+                metric_id=UUID(spec["input"]["metric_id"]),
+                output_unit_id=(
+                    UUID(spec["output"]["unit_id"]) if spec["output"]["unit_id"] else None
+                ),
+                output_dimensionless=spec["output"]["dimensionless"],
+                change_id=change_id,
+            )
+            db.add(version)
+            db.flush()
+        after[str(row.id)] = {
+            **content,
+            "spec_version_id": str(version.id),
+            "spec_digest": version.spec_digest,
+        }
+    if after:
+        experiment.record_revision += 1
+        if context_changed:
+            experiment.context_revision += 1
+        db.flush()
+        record_experiment_change(
+            db,
+            context,
+            experiment,
+            {"responses": before},
+            {"responses": after},
+            change_id=change_id,
+        )
+    return CommandResult(
+        200,
+        "experiment",
+        experiment.id,
+        experiment.record_revision,
+        experiment.context_revision,
+        experiment.id,
+    )

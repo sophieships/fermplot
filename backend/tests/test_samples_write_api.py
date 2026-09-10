@@ -20,6 +20,10 @@ from app.services.run_data_revisions import RunDataRevision
 @pytest.fixture(autouse=True)
 def _revision_bump(monkeypatch):
     calls = []
+    monkeypatch.setattr(
+        "app.api.endpoints.samples.scientific_catalog_fingerprint", lambda db: "a" * 64
+    )
+    monkeypatch.setattr("app.api.endpoints.samples.read_catalog_epoch", lambda db: 0)
 
     def fake_bump(db, *, workspace_id, run_ids):
         ids = list(run_ids)
@@ -51,6 +55,16 @@ class FakeResolveQuery:
 
     def filter(self, *args, **kwargs):
         return self
+
+    def populate_existing(self):
+        return self
+
+    def with_for_update(self):
+        return self
+
+    def one(self):
+        assert self.model is Run
+        return self.db.run
 
     def first(self):
         if self.model is MeasurementType:
@@ -246,10 +260,11 @@ def test_create_assay_result_round_trips_method_prep_dilution():
     assert body["preparation"] == "filtered supernatant"
     assert body["dilution_factor"] == 5.0
     assert body["value_numeric"] == 4.2
-    assert body["metadata"] == {"instrument": "hplc-01", "note": "diluted before assay"}
+    assert body["metadata"]["instrument"] == "hplc-01"
+    assert body["metadata"]["note"] == "diluted before assay"
     assert db.committed is True
     assert db.audit_target_types == ["assay_result"]
-    assert isinstance(db.added[0], AssayResult)
+    assert len([row for row in db.added if isinstance(row, AssayResult)]) == 1
 
 
 def test_create_assay_result_404_for_missing_sample():
@@ -465,3 +480,40 @@ def test_create_assay_result_422_for_infinite_dilution():
         app.dependency_overrides.clear()
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("known_origin", [True, False])
+@pytest.mark.parametrize("timestamp", ["2025-01-01T02:00:00Z", "2025-01-01T02:00:00"])
+def test_timestamp_only_sample_uses_known_run_origin(_revision_bump, known_origin, timestamp):
+    origin = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    run = SimpleNamespace(
+        id=uuid4(), workspace_id=uuid4(), origin_ts_utc=origin if known_origin else None
+    )
+    db = FakeWriteDB(run=run)
+    try:
+        with _client(db) as client:
+            response = client.post(
+                f"/api/runs/{run.id}/samples",
+                json={"sample_code": "timestamp-only", "sample_ts_utc": timestamp},
+            )
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 201, response.text
+    assert response.json()["sample_time_hours"] == (2.0 if known_origin else None)
+    assert _revision_bump == [(run.workspace_id, [run.id])]
+
+
+@pytest.mark.parametrize("hours,timestamp", [(2.0, "2025-01-01T02:00:00+00:00"), (None, None)])
+def test_sample_projection_skips_rows_without_missing_coordinates(hours, timestamp):
+    from unittest.mock import Mock
+
+    from app.services.sample_writes import project_sample_hours
+
+    db = Mock()
+    sample = Sample(
+        run_id=uuid4(), sample_code="no-projection", sample_time_hours=hours,
+        sample_ts_utc=datetime.fromisoformat(timestamp) if timestamp else None,
+    )
+    project_sample_hours(db, sample)
+    assert sample.sample_time_hours == hours
+    db.query.assert_not_called()

@@ -1,3 +1,8 @@
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/validation/runs.schema';
 import {
@@ -11,6 +16,7 @@ const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
 function buildComparison(overrides: Partial<RunComparisonResponse> = {}): RunComparisonResponse {
   return {
+    eligibility_exclusions: [],
     request: { run_ids: [runAId, runBId], compatibility_mode: 'warn' },
     alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
     runs: [
@@ -37,12 +43,22 @@ describe('comparisonEmptyState', () => {
       ],
       series: [
         {
+          acquisition_id: FIXTURE_ACQUISITION_ID,
+          descriptor: fixtureDescriptor(runAId, { unit_symbol: null }),
           series_id: 'od_600',
           run_id: runAId,
           variable_name: 'od_600',
           variable_display_name: 'OD 600',
           unit: null,
-          points: [{ time_hours: 0, ts_utc: null, value: 1, quality: 'good' }],
+          points: [
+            {
+              observation_origin: fixtureOrigin(),
+              time_hours: 0,
+              ts_utc: null,
+              value: 1,
+              quality: 'good',
+            },
+          ],
           point_count: 1,
           downsampled: false,
         },

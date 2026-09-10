@@ -1,18 +1,8 @@
 import { redirectToLogin, refreshSession, shouldAttemptRefresh } from './auth-session';
+import { strongEntityTag } from './entity-tag';
 import { APIError, NetworkError, TimeoutError, ValidationError } from './errors';
 import { interceptors } from './interceptors';
 import type { RequestConfig } from './types';
-
-function mergeHeaders(...sources: Array<HeadersInit | undefined>): Headers {
-  const merged = new Headers();
-  for (const source of sources) {
-    if (!source) continue;
-    new Headers(source).forEach((value, name) => {
-      merged.set(name, value);
-    });
-  }
-  return merged;
-}
 
 function combineSignals(
   ...signals: Array<AbortSignal | null | undefined>
@@ -80,7 +70,6 @@ function waitForRetry(delay: number, signal?: AbortSignal): Promise<void> {
 
 class APIClient {
   private baseURL: string;
-  private defaultHeaders: HeadersInit;
   private defaultTimeout: number;
   private activeWorkspaceId: string | null = null;
   private workspaceRequests = new Map<string, Set<AbortController>>();
@@ -88,7 +77,6 @@ class APIClient {
   constructor(baseURL?: string, defaultTimeout: number = 30000) {
     this.baseURL = baseURL || process.env.NEXT_PUBLIC_API_URL || '/api';
     this.defaultTimeout = defaultTimeout;
-    this.defaultHeaders = { 'Content-Type': 'application/json' };
   }
 
   setActiveWorkspace(workspaceId: string | null): void {
@@ -200,7 +188,6 @@ class APIClient {
         fetch(interceptedConfig.url, {
           ...interceptedConfig,
           signal: combineSignals(controller.signal, interceptedConfig.signal),
-          headers: mergeHeaders(this.defaultHeaders, interceptedConfig.headers),
         }),
         timeoutPromise,
       ]);
@@ -398,7 +385,7 @@ class APIClient {
       endpoint,
       { ...rest, method: 'GET' },
       async (response) => {
-        const etag = response.headers.get('etag');
+        const etag = strongEntityTag(response.headers.get('etag'));
         if (response.status === 304) return { notModified: true, etag };
         const contentType = response.headers.get('content-type');
         const data: unknown = contentType?.includes('application/json')
@@ -416,53 +403,44 @@ class APIClient {
     );
   }
 
-  post<T = unknown>(endpoint: string, body?: unknown, config?: RequestConfig): Promise<T> {
+  /**
+   * The Content-Type follows the body: a serialized JSON body declares itself, and a
+   * FormData body leaves the header to the browser, which adds the multipart boundary.
+   */
+  private json<T>(
+    endpoint: string,
+    method: 'POST' | 'PUT' | 'PATCH',
+    body: unknown,
+    config?: RequestConfig
+  ): Promise<T> {
+    const headers = new Headers(config?.headers);
+    if (body) headers.set('Content-Type', 'application/json');
     return this.request<T>(endpoint, {
       ...config,
-      method: 'POST',
+      method,
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
+  }
+
+  post<T = unknown>(endpoint: string, body?: unknown, config?: RequestConfig): Promise<T> {
+    return this.json<T>(endpoint, 'POST', body, config);
   }
 
   put<T = unknown>(endpoint: string, body?: unknown, config?: RequestConfig): Promise<T> {
-    return this.request<T>(endpoint, {
-      ...config,
-      method: 'PUT',
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    return this.json<T>(endpoint, 'PUT', body, config);
   }
 
   patch<T = unknown>(endpoint: string, body?: unknown, config?: RequestConfig): Promise<T> {
-    return this.request<T>(endpoint, {
-      ...config,
-      method: 'PATCH',
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    return this.json<T>(endpoint, 'PATCH', body, config);
   }
 
   delete<T = unknown>(endpoint: string, config?: RequestConfig): Promise<T> {
     return this.request<T>(endpoint, { ...config, method: 'DELETE' });
   }
 
-  async upload<T = unknown>(
-    endpoint: string,
-    formData: FormData,
-    config?: RequestConfig
-  ): Promise<T> {
-    const { headers = {}, ...restConfig } = config || {};
-    const headersRecord = headers as Record<string, string>;
-
-    // Remove Content-Type to let browser set it with boundary for multipart
-    const headersWithoutContentType = Object.fromEntries(
-      Object.entries(headersRecord).filter(([key]) => key !== 'Content-Type')
-    );
-
-    return this.request<T>(endpoint, {
-      ...restConfig,
-      method: 'POST',
-      headers: headersWithoutContentType,
-      body: formData,
-    });
+  upload<T = unknown>(endpoint: string, formData: FormData, config?: RequestConfig): Promise<T> {
+    return this.request<T>(endpoint, { ...config, method: 'POST', body: formData });
   }
 }
 

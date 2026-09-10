@@ -1,5 +1,7 @@
 'use client';
 
+import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
+import { comparisonSeriesCounts } from './lib/compare-summary';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 
 import { comparisonShareUrl, comparisonSnapshot } from './lib/comparison-provenance';
@@ -15,6 +17,8 @@ import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metric-presets';
 import { useChartTheme } from '@/lib/chart-theme';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
+import { compareEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
 import { AddRunsSheet } from './components/add-runs-sheet';
 import { CohortMobileSheet } from './components/cohort-mobile-sheet';
 import { CohortPanelGrid } from './components/cohort-panel-grid';
@@ -50,8 +54,18 @@ const CompareOverlay = dynamic(
 
 export default function CompareView() {
   const params = useComparisonParams();
-  const { selectedRunIds, selectedMetrics, preset, showAll, showInvalidated, setShowInvalidated, alignment, viewMode, units, columns } =
-    params;
+  const {
+    selectedRunIds,
+    selectedMetrics,
+    preset,
+    showAll,
+    showInvalidated,
+    setShowInvalidated,
+    alignment,
+    viewMode,
+    units,
+    columns,
+  } = params;
 
   const theme = useChartTheme();
   const [addRunsOpen, setAddRunsOpen] = useState(false);
@@ -144,7 +158,10 @@ export default function CompareView() {
   }, [comparison, selectedRunIds, selectedMetrics, preset, alignment]);
 
   const [shareError, setShareError] = useState<string | null>(null);
-  const provenance = useMemo(() => comparison ? comparisonSnapshot(comparison) : undefined, [comparison]);
+  const provenance = useMemo(
+    () => (comparison ? comparisonSnapshot(comparison) : undefined),
+    [comparison]
+  );
   const share = useCallback(async () => {
     if (!comparison) return;
     try {
@@ -189,6 +206,27 @@ export default function CompareView() {
       onExportLongCsv={exportLongCsv}
       onShare={share}
       exportDisabled={panels.length === 0}
+      saveEvidence={
+        <SaveEvidenceDialog
+          disabled={!comparison || panels.length === 0}
+          build={() =>
+            comparison
+              ? compareEvidenceDraft({
+                  runIds: selectedRunIds,
+                  comparison,
+                  request: {
+                    ...alignmentRequestFields(alignment),
+                    alignment: alignmentRequestFields(alignment).alignment ?? 'relative',
+                  },
+                  showInvalidated,
+                  units,
+                  eventBands,
+                  title: `Compare: ${plottedMetrics.map((metric) => metric.name).join(', ')}`,
+                })
+              : null
+          }
+        />
+      }
     />
   );
 
@@ -217,6 +255,9 @@ export default function CompareView() {
     <FeatureErrorBoundary featureName="Compare">
       <div className="min-w-0 px-4 py-5 lg:px-6 2xl:px-8">
         {header}
+        <p className="mb-4 text-xs text-muted-foreground">
+          Comparison shows time-series measurements. Independent assay results remain available in each run’s Data and Assays views.
+        </p>
 
         <div className="max-sm:hidden">
           <CohortStrip
@@ -252,7 +293,11 @@ export default function CompareView() {
         )}
 
         {stale && (
-          <Alert><AlertDescription>This comparison is out of date. Refresh to read the current scientific inputs.</AlertDescription></Alert>
+          <Alert>
+            <AlertDescription>
+              This comparison is out of date. Refresh to read the current scientific inputs.
+            </AlertDescription>
+          </Alert>
         )}
         {fallbackNotice && (
           <Alert variant="info" className="mt-3 px-3 py-2" data-testid="alignment-fallback-notice">
@@ -286,7 +331,9 @@ export default function CompareView() {
           />
         </div>
 
-        {shareError && <output className="mt-2 block text-sm text-destructive">{shareError}</output>}
+        {shareError && (
+          <output className="mt-2 block text-sm text-destructive">{shareError}</output>
+        )}
         {exportError && (
           <output className="mt-2 block text-sm text-destructive">{exportError}</output>
         )}
@@ -350,11 +397,21 @@ export default function CompareView() {
 
         {showInvalidated && (
           <p role="status" className="my-2 text-xs text-amber-700 dark:text-amber-400">
-            Diagnostic mode includes invalidated data. Bad points are marked and included in exports.
+            Diagnostic mode includes invalidated data. Bad points are marked and included in
+            exports.
           </p>
         )}
         {comparison && (
-          <QualityExclusionNotice exclusions={comparison.quality_exclusions} runNames={runNames} />
+          <div className="space-y-2">
+            <EligibilityExclusionNotice
+              exclusions={comparison.eligibility_exclusions}
+              runNames={runNames}
+            />
+            <QualityExclusionNotice
+              exclusions={comparison.quality_exclusions}
+              runNames={runNames}
+            />
+          </div>
         )}
 
         {xDomain && panels.length > 0 && (
@@ -382,6 +439,7 @@ export default function CompareView() {
               onColumnsChange={params.setColumns}
               slotColor={slotColor}
               failedRunIds={failedRunIds}
+              seriesCounts={comparison ? comparisonSeriesCounts(comparison) : new Map()}
             />
           </div>
         )}

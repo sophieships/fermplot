@@ -1,8 +1,13 @@
 import {
-  type Experiment,
   type ExperimentListResponse,
   ExperimentListResponseSchema,
-  ExperimentSchema,
+  ExperimentDetailSchema,
+  ExperimentReceiptSchema,
+  ExperimentActivitySchema,
+  ExperimentOwnersSchema,
+  ExperimentFacetsSchema,
+  type ExperimentCreate,
+  type ExperimentDetail,
   type ExperimentStatusFilter,
 } from '@/lib/validation/experiments.schema';
 import { apiClient } from '../client';
@@ -30,8 +35,57 @@ export const experimentsAPI = {
     }),
 
   get: (experimentId: string, config: RequestConfig = {}) =>
-    apiClient.get<Experiment>(`/experiments/${encodeURIComponent(experimentId)}`, {
+    apiClient.get<ExperimentDetail>(`/experiments/${encodeURIComponent(experimentId)}`, {
       ...config,
-      schema: ExperimentSchema,
+      schema: ExperimentDetailSchema,
     }),
+  create: (body: ExperimentCreate, key: string, config: RequestConfig = {}) =>
+    apiClient
+      .post('/experiments', body, {
+        ...config,
+        headers: { 'Idempotency-Key': key },
+        schema: ExperimentReceiptSchema,
+      })
+      .then((value) => ExperimentReceiptSchema.parse(value)),
+  update: (
+    id: string,
+    body: Partial<ExperimentCreate>,
+    key: string,
+    revision: string,
+    config: RequestConfig = {}
+  ) =>
+    apiClient
+      .patch(`/experiments/${encodeURIComponent(id)}`, body, {
+        ...config,
+        headers: {
+          'Idempotency-Key': key,
+          'If-Match': `"experiment:${id}:${revision}"`,
+        },
+        schema: ExperimentReceiptSchema,
+      })
+      .then((value) => ExperimentReceiptSchema.parse(value)),
+  activity: (id: string, offset: number, config: RequestConfig = {}) =>
+    apiClient
+      .get(`/experiments/${encodeURIComponent(id)}/activity`, {
+        ...config,
+        params: { limit: 20, offset },
+        schema: ExperimentActivitySchema,
+      })
+      .then((value) => ExperimentActivitySchema.parse(value)),
+  owners: (search: string, offset: number, config: RequestConfig = {}) =>
+    apiClient
+      .get('/experiments/owners', {
+        ...config,
+        params: { search: search.trim() || undefined, limit: 20, offset },
+        schema: ExperimentOwnersSchema,
+      })
+      .then((value) => ExperimentOwnersSchema.parse(value)),
+  facets: (search: string, offset: number, config: RequestConfig = {}) =>
+    apiClient
+      .get('/experiments/facets', {
+        ...config,
+        params: { search: search.trim() || undefined, limit: 20, offset },
+        schema: ExperimentFacetsSchema,
+      })
+      .then((value) => ExperimentFacetsSchema.parse(value)),
 };

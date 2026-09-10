@@ -64,6 +64,10 @@ http {
       # Longer than the server-level 60s: the export bundle streams while it is assembled
       # (GET /api/runs/{id}/export) and this hop would cut it off first.
       proxy_read_timeout 300s;
+      # The gzip filter turns the backend's strong ETag weak (W/"..."). A client that echoes
+      # a weak tag into If-Match is refused with 412 by the backend's strong comparison, so
+      # API bodies leave this hop uncompressed; the versioned-page contract needs the tag intact.
+      gzip off;
       proxy_set_header Host $host;
       proxy_set_header X-Real-IP $remote_addr;
       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

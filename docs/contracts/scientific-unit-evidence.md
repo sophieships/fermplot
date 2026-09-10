@@ -1,0 +1,85 @@
+# Scientific source-unit evidence
+
+Accepted implementation contract, 2026-09-05. Acquisition identity, source-unit
+evidence and pilot catalogue approval are separate requirements.
+
+New normalization generations record `norm_metadata.scientific_unit_evidence`
+with schema version 1, the scientific catalogue fingerprint, actual mapping and
+confirmation state, metric/version, reported/effective/canonical unit IDs and the
+persisted unit-resolution state. Existing conversion-rule and default-assumption
+metadata remain intact. No historical row receives this creation evidence by backfill.
+
+`services.scientific_eligibility.measurement_ineligibility_reason` supplies the shared
+SQL primary unit-exclusion reason. Readers outer-join normalization lineage and count
+exclusions before reduction. It accepts matching creation evidence or an explicit
+generation-pinned historical review; absent, unresolved, incompatible, assumed and
+contradictory units stay ineligible. Numeric availability and quality are separate
+filters and cannot decide which acquisition qualifies.
+
+A historical review occupies the owned curated row's
+`metadata.scientific_unit_review`. It records schema version 1, decision
+`safe|withheld|unresolved`, normalized/metric/unit IDs, catalogue fingerprint and
+the immutable repair-manifest digest. Safe reviews require the same current
+catalogue and generation; withheld decisions cannot become safe through a quality
+filter. Explicit dimensionless approval additionally sets `dimensionless: true` and
+requires absent reported/effective units with no substituted default. Missing units
+alone never establish dimensionless meaning.
+
+Only a verified, scoped operator apply may create this review evidence. It preserves
+curated corrections, checks pinned assumptions, advances affected run revisions and
+stages required audit atomically. Current mapping edits or an enqueued repair cannot
+approve an older generation. Replayed metadata from another normalized row does not
+carry approval into a replacement generation.
+
+The existing `scientific_catalog_fingerprint` remains unchanged: chart evidence pins
+metric and unit content; the pilot validator separately freezes aliases and the full
+reviewed catalogue. Changing a stored unit/metric definition invalidates creation and
+safe-review evidence conservatively. These checks do not enable an unapproved pilot
+metric or replace retained input and publication fences.
+
+## Assay and concurrent-catalogue amendment (2026-09-05)
+
+Fresh manual, uploaded and corpus assay observations record server-owned
+`result_metadata.scientific_unit_evidence`. It pins the result, metric/version,
+reported unit, declared canonical unit and catalogue fingerprint. The declared
+canonical unit is retained even for text results with no numeric conversion.
+`assay_ineligibility_reason` evaluates this meaning before numeric availability,
+quality or acquisition selection. Projection aliases remain one observation.
+Client metadata cannot supply either scientific evidence or historical review keys.
+
+Normalization and assay writers compare the transactional catalogue epoch before
+reading definitions and after conversion. An intervening change discards the
+generation with `scientific_catalogue_changed`, eligible for bounded worker retry.
+This proves which definitions were used; later edits invalidate the saved fingerprint.
+It takes no epoch lock ahead of subsequent run publication locks. Commands that
+publish a current scientific result instead retain the final shared epoch fence.
+
+Historical assay reviews pin result/metric/version, reported and stored canonical
+unit identities, the independently verified declared target, catalogue fingerprint
+and manifest digest. Retained reported values alone cannot fabricate a canonical
+value, and admitting unit meaning does not make an absent numeric value available.
+
+
+## Bounded operator inventory amendment (2026-09-05)
+
+Historical inventory partitions every owner-scoped curated observation and assay,
+including orphan curated rows. Projection aliases are reconciled separately. A
+manifest pins its workspace, run revision, complete pilot plan, catalogue and exact
+observation evidence. Current confirmed mappings can authorize reprocessing from
+verified retained bytes; they do not prove an older generation's unit meaning.
+
+One scoped apply revalidates at most 1,000 observations under source-before-run locks,
+refuses active ingestion, then publishes review metadata, one run revision and required
+audit atomically behind the catalogue epoch fence. It never edits curated values,
+quality or operator-confirmed mappings. Orphans cannot be applied without a run pin.
+Queued repair is not a successful repair: prior unsafe values remain ineligible until
+a new generation supplies valid evidence. Budgets and operator usage are documented
+in `docs/ops/scientific-readiness.md`.
+
+
+### Historical metric-version agreement (2026-09-05)
+
+Curated and normalized metric versions must agree before any measurement can be
+admitted. Historical reviews pin the curated metric version as well as the normalized
+identity; a review copied across a version change is invalid. Repair reprocesses the
+source rather than rewriting an older record's version label.

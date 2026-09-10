@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -12,6 +10,7 @@ from datetime import datetime
 
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
+from app.services.csv_reader import CsvStructureError, read_csv_document
 
 REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
 TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
@@ -59,14 +58,6 @@ class AssayParseResult:
     def __getitem__(self, index):
         """Return one row or row slice."""
         return self.rows[index]
-
-
-@dataclass(frozen=True)
-class _AssayHeaderField:
-    """Map one source header position to its parser field name."""
-
-    original_name: str
-    normalized_name: str
 
 
 @dataclass(frozen=True)
@@ -287,74 +278,46 @@ def _read_source_bytes(file_path: str, expected_checksum: str | None) -> tuple[s
         ) from exc
 
 
-def _normalize_headers(raw_columns: list[str]) -> tuple[_AssayHeaderField, ...]:
-    """Case-fold and trim headers, rejecting ambiguity before row dictionaries exist."""
-    fields: list[_AssayHeaderField] = []
-    positions: dict[str, int] = {}
-    for position, raw_name in enumerate(raw_columns, start=1):
-        original = raw_name.strip().lstrip("\ufeff").strip()
-        normalized = original.casefold()
-        if not normalized:
-            raise AssayCSVError(
-                f"Assay CSV header column {position} is empty after normalization",
-                code="assay_header_empty",
-                context={"position": position},
-            )
-        first_position = positions.get(normalized)
-        if first_position is not None:
-            raise AssayCSVError(
-                f"Assay CSV header {normalized!r} is duplicated at columns "
-                f"{first_position} and {position}",
-                code="assay_header_duplicate",
-                context={
-                    "normalized_name": normalized,
-                    "first_position": first_position,
-                    "duplicate_position": position,
-                },
-            )
-        positions[normalized] = position
-        fields.append(
-            _AssayHeaderField(
-                original_name=original,
-                normalized_name=normalized,
-            )
+def _structure_error(exc: CsvStructureError) -> AssayCSVError:
+    message = f"Assay CSV: {exc}"
+    if exc.code == "header_duplicate":
+        return AssayCSVError(
+            message,
+            code="assay_header_duplicate",
+            context={
+                "normalized_name": exc.name,
+                "first_position": exc.first_position,
+                "duplicate_position": exc.position,
+            },
         )
-    return tuple(fields)
+    if exc.code == "header_empty":
+        return AssayCSVError(
+            message, code="assay_header_empty", context={"position": exc.position}
+        )
+    return AssayCSVError(message, context={"row": exc.row} if exc.row is not None else {})
 
 
 def _read_assay_rows(
     text: str,
 ) -> tuple[list[str], list[str], list[tuple[int, dict[str, str]]]]:
-    """Positionally parse decoded CSV after validating its entire header."""
-    reader = csv.reader(io.StringIO(text, newline=""))
-    try:
-        raw_columns = next(reader)
-    except StopIteration as exc:
-        raise AssayCSVError("Assay CSV has no header row") from exc
-    except csv.Error as exc:
-        raise AssayCSVError(f"Assay CSV header is invalid: {exc}") from exc
+    """Positionally parse decoded CSV after validating its entire header.
 
-    header_fields = _normalize_headers(raw_columns)
-    original_columns = [field.original_name for field in header_fields]
-    columns = [field.normalized_name for field in header_fields]
-    records: list[tuple[int, dict[str, str]]] = []
+    Raises:
+        AssayCSVError: The header or a record cannot be read, or a row is wider than
+            the header, so its cells cannot be named.
+    """
     try:
-        for cells in reader:
-            if len(cells) > len(columns):
-                raise AssayCSVError(
-                    f"Row {reader.line_num}: has more columns than the header"
-                )
-            padded_cells = [*cells, *([""] * (len(columns) - len(cells)))]
-            record = dict(zip(columns, padded_cells, strict=True))
-            if not any(value.strip() for value in record.values()):
-                continue  # Skip blank lines, matching lenient CSV handling elsewhere.
-            records.append((reader.line_num, record))
-    except csv.Error as exc:
-        raise AssayCSVError(
-            f"Assay CSV row {reader.line_num} is invalid: {exc}",
-            context={"row": reader.line_num},
-        ) from exc
-    return original_columns, columns, records
+        document = read_csv_document(text)
+    except CsvStructureError as exc:
+        raise _structure_error(exc) from exc
+    columns = list(document.normalized_columns)
+    records: list[tuple[int, dict[str, str]]] = []
+    for line_number, cells in document.records:
+        if len(cells) > len(columns):
+            raise AssayCSVError(f"Row {line_number}: has more columns than the header")
+        padded_cells = [*cells, *([""] * (len(columns) - len(cells)))]
+        records.append((line_number, dict(zip(columns, padded_cells, strict=True))))
+    return list(document.original_columns), columns, records
 
 
 def _rows_from_records(

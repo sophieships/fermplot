@@ -163,19 +163,25 @@ describe('curation and metric mapping API clients', () => {
     );
   });
 
-  it.each(['resolved', 'absent', 'absent_default', 'explicit_unresolved'])(
-    'retains unit resolution %s and the reported symbol',
-    async (unitResolution) => {
-      mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({
-        ...mappingResponse,
-        unit_resolution: unitResolution,
-        unit_symbol_raw: 'source symbol',
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  it.each([
+    'resolved',
+    'absent',
+    'absent_default',
+    'explicit_unresolved',
+  ])('retains unit resolution %s and the reported symbol', async (unitResolution) => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ...mappingResponse,
+          unit_resolution: unitResolution,
+          unit_symbol_raw: 'source symbol',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
 
-      const result = await metricMappingsAPI.update(mappingId, { clear_unit: true });
-      expect(result.unit_resolution).toBe(unitResolution);
-      expect(result.unit_symbol_raw).toBe('source symbol');
-    }
-  );
-
+    const result = await metricMappingsAPI.update(mappingId, { clear_unit: true });
+    expect(result.unit_resolution).toBe(unitResolution);
+    expect(result.unit_symbol_raw).toBe('source symbol');
+  });
 });

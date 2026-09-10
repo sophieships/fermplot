@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
 from app.main import app
 from app.models.domain import Measurement, MeasurementType, Run
 
@@ -88,6 +89,8 @@ def _seed_run_data_filter_rows(database_url: str) -> dict[str, str]:
                     value_numeric=999.0,
                 )
             )
+            db.flush()
+            establish_scientific_read_fixture(db, run_ids=[visible.id, hidden.id])
             db.commit()
             return {"visible": str(visible.id), "hidden": str(hidden.id), **codes}
     finally:
@@ -107,13 +110,14 @@ def test_run_data_metric_selector_matrix(
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     seeded = _seed_run_data_filter_rows(guarded_database.database_url)
-    path = f"/api/runs/{seeded['visible']}/data"
+    path = f"/api/runs/{seeded['visible']}/data?series_representation=acquisition-v1"
 
     with TestClient(app) as client:
         omitted = client.get(path)
         repeated = client.get(
             path,
             params=[
+                ("series_representation", "acquisition-v1"),
                 ("metrics", f"  {seeded['beta']}  "),
                 ("metrics", seeded["alpha"]),
                 ("metrics", seeded["beta"]),
@@ -121,20 +125,44 @@ def test_run_data_metric_selector_matrix(
         )
         mixed_blank = client.get(
             path,
-            params=[("metrics", seeded["alpha"]), ("metrics", "   ")],
+            params=[
+                ("series_representation", "acquisition-v1"),
+                ("metrics", seeded["alpha"]),
+                ("metrics", "   "),
+            ],
         )
-        all_blank = client.get(path, params=[("metrics", ""), ("metrics", " ")])
-        unknown = client.get(path, params={"metrics": "rd_filter_unknown"})
+        all_blank = client.get(
+            path,
+            params=[("series_representation", "acquisition-v1"), ("metrics", ""), ("metrics", " ")],
+        )
+        unknown = client.get(
+            path, params={"series_representation": "acquisition-v1", "metrics": "rd_filter_unknown"}
+        )
         known_unknown = client.get(
             path,
-            params=[("metrics", "rd_filter_unknown"), ("metrics", seeded["beta"])],
+            params=[
+                ("series_representation", "acquisition-v1"),
+                ("metrics", "rd_filter_unknown"),
+                ("metrics", seeded["beta"]),
+            ],
         )
-        exact_upper = client.get(path, params={"metrics": seeded["upper"]})
-        wrong_case = client.get(path, params={"metrics": "Rd_Filter_Alpha"})
-        nul_only = client.get(path, params={"metrics": "unknown\x00selector"})
+        exact_upper = client.get(
+            path, params={"series_representation": "acquisition-v1", "metrics": seeded["upper"]}
+        )
+        wrong_case = client.get(
+            path, params={"series_representation": "acquisition-v1", "metrics": "Rd_Filter_Alpha"}
+        )
+        nul_only = client.get(
+            path,
+            params={"series_representation": "acquisition-v1", "metrics": "unknown\x00selector"},
+        )
         nul_known = client.get(
             path,
-            params=[("metrics", "unknown\x00selector"), ("metrics", seeded["alpha"])],
+            params=[
+                ("series_representation", "acquisition-v1"),
+                ("metrics", "unknown\x00selector"),
+                ("metrics", seeded["alpha"]),
+            ],
         )
 
     assert omitted.status_code == 200, omitted.text
@@ -171,22 +199,51 @@ def test_run_data_window_validation_and_inclusive_boundaries(
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     seeded = _seed_run_data_filter_rows(guarded_database.database_url)
-    path = f"/api/runs/{seeded['visible']}/data"
+    path = f"/api/runs/{seeded['visible']}/data?series_representation=acquisition-v1"
 
     with TestClient(app) as client:
-        start_only = client.get(path, params={"metrics": seeded["alpha"], "start_hours": 3})
-        end_only = client.get(path, params={"metrics": seeded["alpha"], "end_hours": 1})
+        start_only = client.get(
+            path,
+            params={
+                "series_representation": "acquisition-v1",
+                "metrics": seeded["alpha"],
+                "start_hours": 3,
+            },
+        )
+        end_only = client.get(
+            path,
+            params={
+                "series_representation": "acquisition-v1",
+                "metrics": seeded["alpha"],
+                "end_hours": 1,
+            },
+        )
         equal = client.get(
             path,
-            params={"metrics": seeded["alpha"], "start_hours": 2, "end_hours": 2},
+            params={
+                "series_representation": "acquisition-v1",
+                "metrics": seeded["alpha"],
+                "start_hours": 2,
+                "end_hours": 2,
+            },
         )
         closed = client.get(
             path,
-            params={"metrics": seeded["alpha"], "start_hours": 1, "end_hours": 3},
+            params={
+                "series_representation": "acquisition-v1",
+                "metrics": seeded["alpha"],
+                "start_hours": 1,
+                "end_hours": 3,
+            },
         )
-        reversed_bounds = client.get(path, params={"start_hours": 3, "end_hours": 2})
+        reversed_bounds = client.get(
+            path,
+            params={"series_representation": "acquisition-v1", "start_hours": 3, "end_hours": 2},
+        )
         invalid_bounds = {
-            (name, value): client.get(path, params={name: value})
+            (name, value): client.get(
+                path, params={"series_representation": "acquisition-v1", name: value}
+            )
             for name in ("start_hours", "end_hours")
             for value in ("NaN", "inf", "-inf", "not-a-number")
         }
@@ -215,17 +272,28 @@ def test_run_data_filters_preserve_quality_workspace_and_empty_shape(
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     seeded = _seed_run_data_filter_rows(guarded_database.database_url)
-    path = f"/api/runs/{seeded['visible']}/data"
+    path = f"/api/runs/{seeded['visible']}/data?series_representation=acquisition-v1"
 
     with TestClient(app) as client:
         quality = client.get(
             path,
-            params={"metrics": seeded["alpha"], "quality": "good"},
+            params={
+                "series_representation": "acquisition-v1",
+                "metrics": seeded["alpha"],
+                "quality": "good",
+            },
         )
-        empty = client.get(path, params={"metrics": seeded["empty"]})
+        empty = client.get(
+            path, params={"series_representation": "acquisition-v1", "metrics": seeded["empty"]}
+        )
         hidden = client.get(
-            f"/api/runs/{seeded['hidden']}/data",
-            params={"metrics": seeded["alpha"], "start_hours": 0, "end_hours": 10},
+            f"/api/runs/{seeded['hidden']}/data?series_representation=acquisition-v1",
+            params={
+                "series_representation": "acquisition-v1",
+                "metrics": seeded["alpha"],
+                "start_hours": 0,
+                "end_hours": 10,
+            },
         )
 
     assert quality.status_code == 200, quality.text

@@ -11,11 +11,13 @@ const SEGMENT_LABELS: Record<string, string> = {
   projects: 'Projects',
   reports: 'Reports',
   runs: 'Runs',
+  settings: 'Settings',
+  'agent-credentials': 'Agent Credentials',
   team: 'Team',
   upload: 'Upload',
 };
 
-const NON_ROUTE_SEGMENTS = new Set(['admin']);
+const NON_ROUTE_SEGMENTS = new Set(['admin', 'settings']);
 
 export interface Crumb {
   label: string;

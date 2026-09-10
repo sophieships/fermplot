@@ -1,3 +1,10 @@
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  FIXTURE_SERIES_ID,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
@@ -16,7 +23,11 @@ const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
 const comparisonResponse = {
+  quality_exclusions: [],
+  eligibility_exclusions: [],
+  series_representation: 'acquisition-v1' as const,
   request: {
+    series_representation: 'acquisition-v1' as const,
     run_ids: [runAId, runBId],
     metrics: ['OD600'],
     alignment: 'relative',
@@ -65,13 +76,16 @@ const comparisonResponse = {
   ],
   series: [
     {
-      series_id: 'OD600',
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(runAId, { unit_symbol: 'AU' }),
+      series_id: FIXTURE_SERIES_ID,
       run_id: runAId,
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
       points: [
         {
+          observation_origin: fixtureOrigin(),
           time_hours: 0,
           value: 0.5,
           quality: 'good',
@@ -89,6 +103,8 @@ const comparisonResponse = {
 };
 
 const runDataResponse = {
+  ...fixtureRunReadFields,
+  quality_exclusions: [],
   run_id: runAId,
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '7',
@@ -179,16 +195,16 @@ describe('runsAPI.getData', () => {
     });
 
     expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/runs/${runAId}/data?max_points=250&quality=good%2Csuspect&metrics=pH&metrics=DO+percent&start_hours=1.5&end_hours=24`,
+      `http://localhost:3100/api/runs/${runAId}/data?max_points=250&quality=good%2Csuspect&metrics=pH&metrics=DO+percent&start_hours=1.5&end_hours=24&series_representation=acquisition-v1`,
       expect.any(Object)
     );
   });
 
-  it('keeps the existing no-params caller URL unchanged', async () => {
+  it('requests acquisition series when no other parameters are supplied', async () => {
     await runsAPI.getData(runAId);
 
     expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/runs/${runAId}/data`,
+      `http://localhost:3100/api/runs/${runAId}/data?series_representation=acquisition-v1`,
       expect.any(Object)
     );
   });
@@ -221,7 +237,11 @@ describe('runsAPI.compare', () => {
       'http://localhost:3100/api/runs/compare',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ ...request, compatibility_mode: 'warn' }),
+        body: JSON.stringify({
+          series_representation: 'acquisition-v1',
+          ...request,
+          compatibility_mode: 'warn',
+        }),
       })
     );
     expect(result.series[0].points[0].value).toBe(0.5);

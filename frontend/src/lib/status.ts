@@ -126,5 +126,32 @@ export function humanizeCode(code: string): string {
 export function processStatusMeta(status: string): StatusMeta {
   const known = PROCESS_STATUS_META[status.toLowerCase()];
   if (known) return known;
-  return { ...UNKNOWN_STATUS_META, label: humanizeCode(status) || UNKNOWN_STATUS_META.label };
+  return {
+    ...UNKNOWN_STATUS_META,
+    label: humanizeCode(status) || UNKNOWN_STATUS_META.label,
+  };
+}
+
+// Info, not running orange or success green: an active experiment is a study in progress,
+// not a reactor mid-batch and not a finished result.
+const EXPERIMENT_STATUS_META: Record<string, StatusMeta> = {
+  planned: { ...RUN_STATUS_META[RunStatus.DRAFT], label: 'Planned' },
+  completed: RUN_STATUS_META[RunStatus.COMPLETED],
+  legacy: { ...UNKNOWN_STATUS_META, label: 'Legacy' },
+  active: {
+    label: 'Active',
+    textClass: 'text-info',
+    bgClass: 'bg-info-bg',
+    border: 'solid',
+  },
+  archived: RUN_STATUS_META[RunStatus.ARCHIVED],
+};
+
+export function experimentStatusMeta(status: string): StatusMeta {
+  const known = EXPERIMENT_STATUS_META[status.toLowerCase()];
+  if (known) return known;
+  return {
+    ...UNKNOWN_STATUS_META,
+    label: humanizeCode(status) || UNKNOWN_STATUS_META.label,
+  };
 }

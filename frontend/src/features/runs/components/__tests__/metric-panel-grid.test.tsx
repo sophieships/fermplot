@@ -1,3 +1,4 @@
+import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,12 +20,7 @@ vi.mock('@/lib/temporal-nearest', async (importOriginal) => {
       hoursOf: (observation: T) => number
     ) => {
       state.nearestCalls.push([observations, cursorHours, toleranceHours, hoursOf]);
-      return actual.nearestTemporalObservation(
-        observations,
-        cursorHours,
-        toleranceHours,
-        hoursOf
-      );
+      return actual.nearestTemporalObservation(observations, cursorHours, toleranceHours, hoursOf);
     },
   };
 });
@@ -60,6 +56,8 @@ function panel(name: string, overrides: Partial<MetricPanelSpec> = {}): MetricPa
     [6, 2],
   ];
   return {
+    descriptor: fixtureDescriptor(),
+    observationOrigins: (overrides.assayPoints ?? points).map((_, index) => fixtureOrigin(index)),
     code: name.toLowerCase(),
     name,
     unit: 'g/L',
@@ -362,7 +360,7 @@ describe('MetricTableSheet', () => {
     render(<MetricTableSheet panel={panel('Titer')} clockOriginMs={null} onOpenChange={vi.fn()} />);
 
     const sheet = screen.getByTestId('metric-table-sheet');
-    expect(sheet).toHaveClass('data-[side=right]:sm:max-w-lg');
+    expect(sheet).toHaveClass('data-[side=right]:sm:max-w-3xl');
     expect(sheet).not.toHaveClass('data-[side=right]:sm:max-w-sm');
   });
 

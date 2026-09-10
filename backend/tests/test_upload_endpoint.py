@@ -43,6 +43,9 @@ class _FakeDB:
         self.committed = False
         self.rolled_back = False
 
+    def get_bind(self):
+        return None
+
     def query(self, model):
         return _FakeQuery(self._active_jobs if model is IngestionJob else [])
 
@@ -94,6 +97,7 @@ def _prepare(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
     monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
     monkeypatch.setattr(upload_endpoint, "log_event", lambda *args, **kwargs: True)
+    monkeypatch.setattr(upload_endpoint, "reserve_retained_upload", lambda *args, **kwargs: None)
 
 
 def _call_upload(
@@ -114,6 +118,9 @@ def _call_upload(
         force_reprocess=force_reprocess,
         timezone=timezone,
         file_kind=file_kind,
+        destination=None,
+        idempotency_key=None,
+        if_match=None,
         actor=make_principal(),
         db=db,
     )
@@ -419,3 +426,12 @@ def test_queue_failure_removes_uncommitted_durable_file(monkeypatch, tmp_path, c
     assert "private_constraint" not in str(caught.value.detail)
     assert "private_constraint /srv/private.csv driver password parameter" in caplog.text
     assert caught.value.detail["correlation_id"] in caplog.text
+
+
+def test_upload_stream_ceiling_applies_without_size_hint(monkeypatch):
+    monkeypatch.setattr(upload_endpoint, "MAX_FILE_SIZE", 4)
+    destination = io.BytesIO()
+    with pytest.raises(HTTPException) as failure:
+        upload_endpoint._stream_upload_to_disk(_upload(b"12345"), destination)
+    assert failure.value.status_code == 413
+    assert destination.getvalue() == b""

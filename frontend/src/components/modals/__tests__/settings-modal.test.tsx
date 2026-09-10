@@ -7,6 +7,16 @@ const shortcutMocks = vi.hoisted(() => ({
   openModal: vi.fn(),
   closeModal: vi.fn(),
 }));
+const access = vi.hoisted(() => ({ role: 'scientist', agentAccess: true }));
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ principal: { active_workspace: { id: 'w', role: access.role } } }),
+}));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    enabled: (capability: string) => capability === 'agent_access' && access.agentAccess,
+  }),
+}));
 
 vi.mock('@/components/keyboard-shortcuts-provider', () => ({
   useKeyboardShortcuts: () => ({
@@ -25,6 +35,27 @@ describe('SettingsModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     shortcutMocks.isModalOpen.mockImplementation((modalId: string) => modalId === 'settings');
+    access.role = 'scientist';
+    access.agentAccess = true;
+  });
+
+  it('links to agent credentials only for a scientist or admin with the capability on', () => {
+    const { unmount } = render(<SettingsModal />);
+    expect(screen.getByRole('link', { name: 'Agent credentials' })).toHaveAttribute(
+      'href',
+      '/settings/agent-credentials'
+    );
+    unmount();
+
+    access.role = 'technician';
+    const technician = render(<SettingsModal />);
+    expect(screen.queryByRole('link', { name: 'Agent credentials' })).not.toBeInTheDocument();
+    technician.unmount();
+
+    access.role = 'admin';
+    access.agentAccess = false;
+    render(<SettingsModal />);
+    expect(screen.queryByRole('link', { name: 'Agent credentials' })).not.toBeInTheDocument();
   });
 
   it('opens from the shared modal registry rather than a trigger of its own', () => {

@@ -3,11 +3,14 @@
 import type { Icon } from '@tabler/icons-react';
 import {
   IconChartBar,
+  IconChartHistogram,
   IconDatabase,
+  IconFlask,
   IconFlask2,
   IconFolder,
   IconGitCompare,
   IconHelp,
+  IconLayoutBoard,
   IconLayoutDashboard,
   IconReport,
   IconRoute2,
@@ -35,6 +38,7 @@ import {
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { usePendingAccessRequestCount } from '@/features/access-requests/hooks/use-access-requests';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { featureFlags } from '@/lib/feature-flags';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
 import { activeNavUrl } from '@/lib/nav-active';
@@ -74,12 +78,17 @@ const plannedPrimary: NavItem[] = [
   { title: 'Equipment', url: '/equipment', icon: IconFlask2 },
   { title: 'Team', url: '/team', icon: IconUsers },
 ];
-const plannedData: NavItem[] = [{ title: 'Reports', url: '/reports', icon: IconReport }];
+const reportItems: NavItem[] = [{ title: 'Reports', url: '/reports', icon: IconReport }];
 
 const analyzeItems: NavItem[] = [
+  { title: 'Experiments', url: '/experiments', icon: IconFlask },
   { title: 'Runs', url: '/runs', icon: IconRoute2 },
   { title: 'Compare', url: '/analytics/compare', icon: IconGitCompare },
   { title: 'Analytics', url: '/analytics', icon: IconChartBar },
+];
+const artifactItems: NavItem[] = [
+  { title: 'Artifacts', url: '/artifacts', icon: IconChartHistogram },
+  { title: 'Boards', url: '/boards', icon: IconLayoutBoard },
 ];
 
 const dataItems: NavItem[] = [
@@ -94,8 +103,16 @@ const navSecondary: NavSecondaryItem[] = [
   { title: 'Search', icon: IconSearch, modalId: 'search' },
 ];
 
-/** The nav groups in reading order; operator surfaces only for platform admins. */
-function navGroups(isPlatformAdmin: boolean, pendingCount: number | null): NavGroupSpec[] {
+/**
+ * The nav groups in reading order; operator surfaces only for platform admins, and the
+ * saved-evidence surfaces only while the workspace runs the artifacts capability.
+ */
+function navGroups(
+  isPlatformAdmin: boolean,
+  artifactsEnabled: boolean,
+  reportsEnabled: boolean,
+  pendingCount: number | null
+): NavGroupSpec[] {
   const groups: NavGroupSpec[] = [
     {
       key: 'primary',
@@ -104,11 +121,15 @@ function navGroups(isPlatformAdmin: boolean, pendingCount: number | null): NavGr
         ...(featureFlags.showPlannedSurfaces ? plannedPrimary : []),
       ],
     },
-    { key: 'analyze', label: 'Analyze', items: analyzeItems },
+    {
+      key: 'analyze',
+      label: 'Analyze',
+      items: [...analyzeItems, ...(artifactsEnabled ? artifactItems : [])],
+    },
     {
       key: 'data',
       label: 'Data',
-      items: [...dataItems, ...(featureFlags.showPlannedSurfaces ? plannedData : [])],
+      items: [...dataItems, ...(reportsEnabled ? reportItems : [])],
     },
   ];
 
@@ -136,7 +157,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
   const pathname = usePathname();
   const isPlatformAdmin = principal?.platform_roles.includes('admin') ?? false;
   const pendingCount = usePendingAccessRequestCount({ enabled: isPlatformAdmin });
-  const groups = navGroups(isPlatformAdmin, pendingCount);
+  const capabilities = useSessionCapabilities();
+  const groups = navGroups(
+    isPlatformAdmin,
+    capabilities.enabled('artifacts'),
+    !capabilities.isLoading && !capabilities.error && capabilities.enabled('reports'),
+    pendingCount
+  );
   const activeUrl = activeNavUrl(
     pathname,
     groups.flatMap((group) => group.items.map((item) => item.url))

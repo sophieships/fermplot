@@ -1,5 +1,6 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -15,8 +16,20 @@ import {
   type FileUploadResponse,
 } from '@/lib/validation/file-upload.schema';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
+import type {
+  BoundUploadDestination,
+  UploadDestinationAccepted,
+} from '@/lib/validation/upload-destination.schema';
+import { plannedUnitLabel } from '@/features/experiments/lib/design-utils';
+import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { useDestinationContext } from '../hooks/use-destination-context';
+import { useDestinationUpload } from '../hooks/use-destination-upload';
 import { pollingFailureDelay, pollingMustPause, TERMINAL_JOB_STATUSES } from '../ingestion-polling';
+import { DestinationBoundAlert, DestinationUploadFailureAlert } from './destination-outcome';
 import { StatusUnavailable } from './status-unavailable';
+import { type DestinationSelection, UploadDestinationPicker } from './upload-destination-picker';
+import { destinationContextBlock, UploadDestinationReview } from './upload-destination-review';
 
 /** Exported: the page header's "Upload files" action is a `<label>` for this input. */
 export const FILE_BROWSE_INPUT_ID = 'file-browse-input';
@@ -41,15 +54,56 @@ const COMMON_TIMEZONES = [
   { value: 'Australia/Sydney', label: 'Sydney (AEST/AEDT)' },
 ];
 
+/**
+ * `retained`: the session held the planned-unit upload operation at its last verified read,
+ * so the destination controls stay mounted through a transient refresh. `verified`: the
+ * current read grants it, which is what a submit needs.
+ */
+export interface DestinationAccess {
+  retained: boolean;
+  verified: boolean;
+  reason: string | null;
+}
+
 interface FileUploadProps {
   onUploadComplete?: (success: boolean, fileName?: string) => void;
   onUploadQueued?: (fileName: string) => void;
   scopeKey?: string;
   onStatusUnavailableChange?: (unavailable: boolean) => void;
+  destinationAccess?: DestinationAccess;
+  initialDestination?: DestinationSelection | null;
+  onDestinationBound?: (destination: BoundUploadDestination) => void;
 }
+
+interface DestinationPlace {
+  studyName: string;
+  unitLabel: string;
+}
+
+interface QueuedUpload {
+  job_id: string;
+  filename: string;
+  status: string;
+  run: FileUploadAcceptedResponse | null;
+  destination: UploadDestinationAccepted | null;
+  place: DestinationPlace | null;
+}
+
+type DestinationMode = 'run' | 'unit';
+
+const NO_DESTINATION: DestinationSelection = { experimentId: null, unitId: null };
 
 const INITIAL_POLL_DELAY_MS = 1000;
 const MAX_POLL_DELAY_MS = 5000;
+
+function isDeniedRead(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    [401, 403, 404].includes(Number((error as { status: unknown }).status))
+  );
+}
 
 // A time range is a plain array on the wire (see file-upload.schema.ts); a malformed one drops this row, not the success panel.
 function formatTimeRange(range: number[]): string {
@@ -64,6 +118,9 @@ export default function FileUpload({
   onUploadQueued,
   onStatusUnavailableChange,
   scopeKey = 'unscoped',
+  destinationAccess,
+  initialDestination = null,
+  onDestinationBound,
 }: FileUploadProps): React.ReactElement {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -71,8 +128,18 @@ export default function FileUpload({
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
-  const [acceptedUpload, setAcceptedUpload] = useState<FileUploadAcceptedResponse | null>(null);
+  const [acceptedUpload, setAcceptedUpload] = useState<QueuedUpload | null>(null);
   const [jobDetail, setJobDetail] = useState<IngestionJobDetail | null>(null);
+  const [boundDestination, setBoundDestination] = useState<BoundUploadDestination | null>(null);
+  const [destinationMode, setDestinationMode] = useState<DestinationMode>(
+    initialDestination ? 'unit' : 'run'
+  );
+  const [destination, setDestination] = useState<DestinationSelection>(
+    initialDestination ?? NO_DESTINATION
+  );
+  // Names of the reviewed study and unit at send time, so a later replay or the outcome
+  // panel does not depend on a context read that may have moved on.
+  const destinationPlace = useRef<DestinationPlace | null>(null);
   const [pollError, setPollError] = useState<unknown>(null);
   const pollNowRef = useRef<() => void>(() => {});
   const [isRetrying, setIsRetrying] = useState(false);
@@ -82,8 +149,59 @@ export default function FileUpload({
   const acceptedScope = useRef(scopeKey);
   const onUploadCompleteRef = useRef(onUploadComplete);
   const onUploadQueuedRef = useRef(onUploadQueued);
+  const onDestinationBoundRef = useRef(onDestinationBound);
   onUploadCompleteRef.current = onUploadComplete;
   onUploadQueuedRef.current = onUploadQueued;
+  onDestinationBoundRef.current = onDestinationBound;
+
+  const queryClient = useQueryClient();
+  const { scopeKey: sessionScope } = useCurrentUser();
+  const destinationRetained = destinationAccess?.retained ?? false;
+  const destinationActive = destinationRetained && destinationMode === 'unit';
+  // The picker's private reads and the pending request go together: a workspace or authority
+  // change must not leave either behind. The chosen files are the user's own and stay.
+  const clearDestination = useCallback(() => {
+    setDestination(NO_DESTINATION);
+    setDestinationMode('run');
+    void queryClient.resetQueries({ queryKey: ['upload-destination', sessionScope] });
+    void queryClient.resetQueries({ queryKey: ['experiments', sessionScope] });
+  }, [queryClient, sessionScope]);
+  const destinationUpload = useDestinationUpload({ onDenied: clearDestination });
+  const discardDestinationUpload = destinationUpload.discard;
+  const contextQuery = useDestinationContext(
+    destination.experimentId,
+    destination.unitId,
+    destinationActive
+  );
+  const context = contextQuery.data;
+  const contextRefetch = contextQuery.refetch;
+  const contextDenied =
+    contextQuery.error !== null &&
+    destinationActive &&
+    !context &&
+    isDeniedRead(contextQuery.error);
+  useEffect(() => {
+    if (contextDenied) {
+      discardDestinationUpload();
+      clearDestination();
+    }
+  }, [clearDestination, contextDenied, discardDestinationUpload]);
+  useEffect(() => {
+    if (!destinationRetained) {
+      discardDestinationUpload();
+      setDestination(NO_DESTINATION);
+      setDestinationMode('run');
+    }
+  }, [destinationRetained, discardDestinationUpload]);
+  const previousScope = useRef(scopeKey);
+  useEffect(() => {
+    if (previousScope.current === scopeKey) return;
+    previousScope.current = scopeKey;
+    discardDestinationUpload();
+    setDestination(NO_DESTINATION);
+    setDestinationMode('run');
+    setBoundDestination(null);
+  }, [discardDestinationUpload, scopeKey]);
 
   useEffect(() => {
     onStatusUnavailableChange?.(pollError !== null);
@@ -95,6 +213,7 @@ export default function FileUpload({
       setAcceptedUpload(null);
       setJobDetail(null);
       setBackendResponse(null);
+      setBoundDestination(null);
       setUploadMessage(null);
       setPollError(null);
     }
@@ -133,17 +252,31 @@ export default function FileUpload({
         setJobDetail(job);
         if (TERMINAL_JOB_STATUSES.has(job.status)) {
           stopped = true;
-          if ((job.status === 'completed' || job.status === 'superseded') && job.result) {
+          const result =
+            job.status === 'completed' || job.status === 'superseded' ? (job.result ?? null) : null;
+          if (result && acceptedUpload.run) {
             setBackendResponse({
-              ...job.result,
+              ...result,
               data_source_id: job.data_source_id,
               status: job.status,
               job_id: job.id,
-              is_duplicate: acceptedUpload.is_duplicate,
-              interpretation: acceptedUpload.interpretation,
+              is_duplicate: acceptedUpload.run.is_duplicate,
+              interpretation: acceptedUpload.run.interpretation,
             });
             setUploadMessage(null);
-            onUploadCompleteRef.current?.(true, job.result.filename);
+            onUploadCompleteRef.current?.(true, result.filename);
+          } else if (result && acceptedUpload.destination) {
+            // Bound only on the worker's word: the receipt approved a destination, the result
+            // carries the binding it published.
+            const bound = result.destination ?? null;
+            setBoundDestination(bound);
+            setUploadMessage(null);
+            if (bound) {
+              onDestinationBoundRef.current?.(bound);
+              // The unit is filled now; the next upload needs a fresh choice.
+              setDestination((current) => ({ ...current, unitId: null }));
+            }
+            onUploadCompleteRef.current?.(true, result.filename);
           } else {
             onUploadCompleteRef.current?.(false, acceptedUpload.filename);
           }
@@ -269,7 +402,14 @@ export default function FileUpload({
         onUploadCompleteRef.current?.(true, data.filename);
       } else {
         acceptedScope.current = scopeKey;
-        setAcceptedUpload(data);
+        setAcceptedUpload({
+          job_id: data.job_id,
+          filename: data.filename,
+          status: data.status,
+          run: data,
+          destination: null,
+          place: null,
+        });
         setJobDetail(null);
         setUploadMessage(null);
         onUploadQueuedRef.current?.(data.filename);
@@ -312,6 +452,68 @@ export default function FileUpload({
     }
   }
 
+  async function uploadToDestination(file: File): Promise<void> {
+    if (!destinationAccess?.verified) {
+      setUploadMessage(destinationAccess?.reason ?? 'Planned-unit uploads are unavailable.');
+      return;
+    }
+    if (!context || !destination.experimentId || !destination.unitId) {
+      setUploadMessage('Load the destination context before uploading.');
+      return;
+    }
+    const block = destinationContextBlock(context);
+    if (block) {
+      setUploadMessage(block);
+      return;
+    }
+    setUploadMessage(null);
+    setBackendResponse(null);
+    setBoundDestination(null);
+    setAcceptedUpload(null);
+    setJobDetail(null);
+    setPollError(null);
+    destinationPlace.current = {
+      studyName: experimentDisplayName(context.experiment),
+      unitLabel: plannedUnitLabel(context.unit),
+    };
+    const receipt = await destinationUpload.submit({
+      file,
+      fileKind,
+      timezone: selectedTimezone,
+      destination: { experiment_id: destination.experimentId, unit_id: destination.unitId },
+      etag: context.etag,
+    });
+    if (!receipt) return;
+    setSelectedFiles([]);
+    acceptedScope.current = scopeKey;
+    setAcceptedUpload({
+      job_id: receipt.job_id,
+      filename: file.name,
+      status: 'pending',
+      run: null,
+      destination: receipt,
+      place: destinationPlace.current,
+    });
+    onUploadQueuedRef.current?.(file.name);
+  }
+
+  function afterRetry(receipt: UploadDestinationAccepted | null): void {
+    if (!receipt || !destinationUpload.pending) return;
+    setSelectedFiles([]);
+    acceptedScope.current = scopeKey;
+    setAcceptedUpload({
+      job_id: receipt.job_id,
+      filename: destinationUpload.pending.file.name,
+      status: 'pending',
+      run: null,
+      destination: receipt,
+      place: destinationPlace.current,
+    });
+    setJobDetail(null);
+    setPollError(null);
+    onUploadQueuedRef.current?.(destinationUpload.pending.file.name);
+  }
+
   async function handleUpload(): Promise<void> {
     if (selectedFiles.length === 0) {
       setUploadMessage('Please select a file to upload.');
@@ -325,16 +527,38 @@ export default function FileUpload({
       setUploadMessage('Select a data timezone before uploading.');
       return;
     }
+    if (destinationActive) {
+      await uploadToDestination(selectedFiles[0]);
+      return;
+    }
     await uploadFile(selectedFiles[0]);
   }
 
+  // An unresolved destination attempt may already be queued server-side; editing any request
+  // part before it is retried or discarded would make a second, different upload.
+  const destinationLocked = destinationUpload.busy || destinationUpload.pending !== null;
+  const destinationReady =
+    destinationActive &&
+    Boolean(context) &&
+    !contextQuery.isFetching &&
+    Boolean(destinationAccess?.verified) &&
+    (context ? destinationContextBlock(context) === null : false);
+
   function removeFile(fileName: string): void {
+    if (destinationLocked) return;
     setSelectedFiles((prev) => prev.filter((file) => file.name !== fileName));
   }
 
-  const isSuccess = backendResponse !== null;
+  const isSuccess = backendResponse !== null || boundDestination !== null;
   const isTerminalFailure = jobDetail?.status === 'failed' || jobDetail?.status === 'dead_letter';
-  const isProcessing = acceptedUpload !== null && !backendResponse && !isTerminalFailure;
+  const isBoundOutcome =
+    acceptedUpload?.destination !== null &&
+    acceptedUpload !== null &&
+    jobDetail !== null &&
+    TERMINAL_JOB_STATUSES.has(jobDetail.status) &&
+    !isTerminalFailure;
+  const isProcessing =
+    acceptedUpload !== null && !backendResponse && !isTerminalFailure && !isBoundOutcome;
   const dropZoneClasses = isDragOver
     ? 'border-primary bg-primary/10'
     : 'border-muted-foreground/30 hover:border-muted-foreground/50 bg-background';
@@ -385,7 +609,8 @@ export default function FileUpload({
                 <button
                   type="button"
                   onClick={() => removeFile(file.name)}
-                  className="text-destructive hover:text-destructive/80 font-semibold text-sm transition-colors"
+                  disabled={destinationLocked}
+                  className="text-destructive hover:text-destructive/80 font-semibold text-sm transition-colors disabled:opacity-50"
                   aria-label={`Remove ${file.name}`}
                 >
                   Remove
@@ -394,6 +619,72 @@ export default function FileUpload({
             ))}
           </ul>
         </div>
+      )}
+
+      {destinationRetained && !isUploading && (
+        <fieldset className="mt-6 space-y-3" data-testid="upload-destination">
+          <legend className="text-sm font-medium">Destination</legend>
+          <div className="space-y-1.5">
+            {(
+              [
+                ['run', 'A new run on its own'],
+                ['unit', 'A new run bound to a planned unit in a study'],
+              ] as const
+            ).map(([mode, label]) => (
+              <label key={mode} className="flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="upload-destination-mode"
+                  className="accent-primary"
+                  value={mode}
+                  checked={destinationMode === mode}
+                  disabled={destinationLocked}
+                  onChange={() => {
+                    setDestinationMode(mode);
+                    setUploadMessage(null);
+                  }}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+          {destinationActive && (
+            <div className="space-y-4">
+              <UploadDestinationPicker
+                selection={destination}
+                disabled={destinationLocked}
+                onChange={(next) => {
+                  setDestination(next);
+                  setUploadMessage(null);
+                }}
+                onDenied={clearDestination}
+              />
+              {destination.experimentId && destination.unitId ? (
+                <UploadDestinationReview
+                  context={context}
+                  loading={contextQuery.isPending}
+                  error={contextQuery.error}
+                  fetching={contextQuery.isFetching}
+                  onRefresh={() => void contextRefetch()}
+                />
+              ) : null}
+              {destinationAccess && !destinationAccess.verified && destinationAccess.reason ? (
+                <p role="status" className="text-muted-foreground text-sm">
+                  {destinationAccess.reason}
+                </p>
+              ) : null}
+              {destinationUpload.failure ? (
+                <DestinationUploadFailureAlert
+                  failure={destinationUpload.failure}
+                  busy={destinationUpload.busy || contextQuery.isFetching}
+                  retained={destinationUpload.pending !== null}
+                  onRetry={() => void destinationUpload.retry().then(afterRetry)}
+                  onReviewLatest={() => void contextRefetch()}
+                />
+              ) : null}
+            </div>
+          )}
+        </fieldset>
       )}
 
       {selectedFiles.length > 0 && !isUploading && (
@@ -408,6 +699,7 @@ export default function FileUpload({
             <select
               id="file-kind-select"
               value={fileKind}
+              disabled={destinationLocked}
               onChange={(e) => setFileKind(e.target.value as FileKind)}
               className="w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             >
@@ -432,7 +724,7 @@ export default function FileUpload({
               id="timezone-select"
               value={selectedTimezone}
               onChange={(e) => setSelectedTimezone(e.target.value)}
-              disabled={timezoneStatus === 'loading'}
+              disabled={timezoneStatus === 'loading' || destinationLocked}
               aria-describedby={
                 timezoneStatus === 'error' ? 'timezone-help timezone-status' : 'timezone-help'
               }
@@ -477,12 +769,18 @@ export default function FileUpload({
               className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold py-3 px-6 rounded-lg shadow-md transition-all duration-150 ease-in-out transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed"
               disabled={
                 isUploading ||
+                destinationUpload.busy ||
                 selectedFiles.length === 0 ||
                 timezoneStatus === 'loading' ||
-                !selectedTimezone
+                !selectedTimezone ||
+                (destinationActive && (!destinationReady || destinationUpload.pending !== null))
               }
             >
-              Upload
+              {destinationUpload.busy
+                ? 'Uploading…'
+                : destinationActive
+                  ? 'Upload into planned unit'
+                  : 'Upload'}
             </button>
           </div>
         </div>
@@ -517,6 +815,27 @@ export default function FileUpload({
               {acceptedUpload.filename} is safely stored. You can leave this page; its durable
               progress remains in Recent uploads and the Data Library.
             </p>
+            {acceptedUpload.destination && (
+              <>
+                <p className="mt-2" data-testid="destination-queued">
+                  It is waiting to be ingested into{' '}
+                  {acceptedUpload.place
+                    ? `${acceptedUpload.place.unitLabel} of ${acceptedUpload.place.studyName}`
+                    : 'its planned unit'}
+                  . The unit stays empty until ingestion succeeds.
+                </p>
+                <p
+                  className="mt-1 text-xs text-current/80"
+                  data-testid="destination-queued-revision"
+                >
+                  Checked against study revision{' '}
+                  <span className="font-mono tabular-nums">
+                    {acceptedUpload.destination.expected_record_revision}
+                  </span>
+                  .
+                </p>
+              </>
+            )}
             <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-info/15">
               <div className="h-full w-1/3 animate-pulse rounded-full bg-info" />
             </div>
@@ -542,6 +861,13 @@ export default function FileUpload({
               {jobDetail.safe_error_message ??
                 'The upload is still stored, but its data could not be processed.'}
             </p>
+            {acceptedUpload.destination && (
+              <p className="mt-2" data-testid="destination-not-bound">
+                {jobDetail.error_code === 'upload_destination_unavailable'
+                  ? 'The planned unit was not bound. Choose the destination again, review its current context, and upload the file again.'
+                  : 'The planned unit was not bound; nothing in the study changed.'}
+              </p>
+            )}
             <div className="mt-3 flex flex-wrap items-center gap-3">
               {jobDetail.retry_allowed && (
                 <button
@@ -559,6 +885,54 @@ export default function FileUpload({
             </div>
           </AlertDescription>
         </Alert>
+      )}
+
+      {isBoundOutcome && acceptedUpload && jobDetail && !boundDestination && (
+        <Alert variant="warning" className="mt-4 p-4" data-testid="destination-unconfirmed">
+          <AlertTitle className="mb-2">Ingestion finished without a reported binding</AlertTitle>
+          <AlertDescription className="block">
+            <p>
+              The job reports {jobDetail.status} but no planned-unit binding. Open the study to
+              check the unit before uploading again.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+              <Link href={`/runs/${jobDetail.run_id}`} className="font-medium underline">
+                View run
+              </Link>
+              <Link
+                href={`/experiments/${acceptedUpload.destination?.destination.experiment_id}`}
+                className="font-medium underline"
+              >
+                Open study
+              </Link>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {boundDestination && jobDetail && (
+        <DestinationBoundAlert
+          job={jobDetail}
+          destination={boundDestination}
+          studyName={acceptedUpload?.place?.studyName ?? 'its study'}
+          unitLabel={acceptedUpload?.place?.unitLabel ?? 'its planned unit'}
+        >
+          {jobDetail.result && (
+            <div className="mt-2 space-y-1">
+              <div className="flex justify-between">
+                <span className="text-current/80">Rows Processed:</span>
+                <span className="font-mono">{jobDetail.result.rows_processed}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-current/80">Columns Detected:</span>
+                <span className="font-mono">{jobDetail.result.columns_detected.length}</span>
+              </div>
+            </div>
+          )}
+          {jobDetail.result?.resolution_status && (
+            <ResolutionStatusDisplay status={jobDetail.result.resolution_status} />
+          )}
+        </DestinationBoundAlert>
       )}
 
       {backendResponse && (

@@ -1,0 +1,244 @@
+import { z } from 'zod';
+import {
+  FactorBatchSchema,
+  UnitBatchSchema,
+  ConditionBatchSchema,
+  type Factor,
+  type PlannedUnit,
+  type Condition,
+  type ConditionKind,
+  type FactorBatch,
+  type UnitBatch,
+  type ConditionBatch,
+} from '@/lib/validation/experiment-design.schema';
+import { designFieldLabels, nonblank, plannedUnitLabel } from './design-utils';
+
+export type FactorDraft = {
+  key: string;
+  original?: Factor;
+  name: string;
+  kind: string;
+  position: string;
+  unitChoice: string;
+  levels: string;
+  retire: boolean;
+};
+export type UnitDraft = {
+  key: string;
+  original?: PlannedUnit;
+  label: string;
+  position: string;
+  sample_role: string;
+  design_role: string;
+  replicate_kind: string;
+  block_label: string;
+  replicate_group: string;
+  placement: string;
+  note: string;
+  retire: boolean;
+};
+export type ConditionDraft = {
+  factor: Factor;
+  original?: Condition;
+  value: string;
+  provenance: string;
+  reason: string;
+  useCurrentDefinition: boolean;
+};
+export type PreparedBatch<T> =
+  | { ok: true; body: T | null; labels: string[] }
+  | { ok: false; errors: string[] };
+
+export function factorDraft(factor?: Factor, position = 1): FactorDraft {
+  return {
+    key: factor?.id ?? crypto.randomUUID(),
+    original: factor,
+    name: factor?.name ?? '',
+    kind: factor?.kind ?? '',
+    position: String(factor?.position ?? position),
+    unitChoice: factor?.active_version.dimensionless
+      ? 'dimensionless'
+      : (factor?.active_version.unit_id ?? ''),
+    levels: factor?.active_version.levels?.join('\n') ?? '',
+    retire: false,
+  };
+}
+export function unitDraft(unit?: PlannedUnit, position = 1): UnitDraft {
+  return {
+    key: unit?.id ?? crypto.randomUUID(),
+    original: unit,
+    label: unit?.label ?? '',
+    position: String(unit?.position ?? position),
+    sample_role: unit?.sample_role ?? '',
+    design_role: unit?.design_role ?? 'unspecified',
+    replicate_kind: unit?.replicate_kind ?? 'unspecified',
+    block_label: unit?.block_label ?? '',
+    replicate_group: unit?.replicate_group ?? '',
+    placement: unit?.placement ?? '',
+    note: unit?.note ?? '',
+    retire: false,
+  };
+}
+export function conditionDraft(
+  factor: Factor,
+  kind: ConditionKind,
+  assignments: readonly Condition[]
+): ConditionDraft {
+  const original = assignments.find((item) => item.factor_id === factor.id && item.kind === kind);
+  return {
+    factor,
+    original,
+    value: original?.value_numeric ?? original?.value_categorical ?? '',
+    provenance: original?.provenance ?? '',
+    reason: '',
+    useCurrentDefinition: false,
+  };
+}
+function diagnostics(error: z.ZodError, labels: string[]): string[] {
+  return error.issues.slice(0, 100).map((issue) => {
+    const index = typeof issue.path[1] === 'number' ? issue.path[1] : null;
+    const field = typeof issue.path[2] === 'string' ? designFieldLabels[issue.path[2]] : null;
+    return `${index === null ? 'Batch' : (labels[index] ?? `Row ${index + 1}`)}${field ? ` — ${field}` : ''}: ${issue.message}`;
+  });
+}
+function changedFields(
+  values: Record<string, unknown>,
+  previous: Record<string, unknown>
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(values).filter(
+      ([field, value]) => JSON.stringify(value) !== JSON.stringify(previous[field])
+    )
+  );
+}
+export function prepareFactors(drafts: FactorDraft[]): PreparedBatch<FactorBatch> {
+  const factors: Record<string, unknown>[] = [],
+    labels: string[] = [],
+    errors: string[] = [];
+  drafts.forEach((draft, index) => {
+    const label = draft.name.trim() || `Factor row ${index + 1}`;
+    if (draft.retire && draft.original) {
+      factors.push({ id: draft.original.id, retire: true });
+      labels.push(label);
+      return;
+    }
+    if (draft.kind === 'numeric' && !draft.unitChoice)
+      errors.push(`${label}: Choose a canonical unit or explicitly choose dimensionless.`);
+    const values = {
+      name: draft.name.trim(),
+      kind: draft.kind,
+      position: Number(draft.position),
+      unit_id:
+        draft.kind === 'numeric' && draft.unitChoice !== 'dimensionless'
+          ? draft.unitChoice || null
+          : null,
+      dimensionless: draft.kind === 'numeric' && draft.unitChoice === 'dimensionless',
+      levels:
+        draft.kind === 'categorical'
+          ? draft.levels
+              .trim()
+              .split(/\r?\n/)
+              .map((value) => value.trim())
+          : null,
+    };
+    if (draft.original) {
+      const previous = { ...draft.original.active_version, position: draft.original.position };
+      const changes = changedFields(values, previous);
+      if (!Object.keys(changes).length) return;
+      factors.push({ id: draft.original.id, ...changes });
+    } else factors.push(values);
+    labels.push(label);
+  });
+  if (errors.length) return { ok: false, errors };
+  if (!factors.length) return { ok: true, body: null, labels };
+  const parsed = FactorBatchSchema.safeParse({ factors });
+  return parsed.success
+    ? { ok: true, body: parsed.data, labels }
+    : { ok: false, errors: diagnostics(parsed.error, labels) };
+}
+export function prepareUnits(drafts: UnitDraft[]): PreparedBatch<UnitBatch> {
+  const units: Record<string, unknown>[] = [],
+    labels: string[] = [];
+  drafts.forEach((draft, index) => {
+    const label =
+      draft.label.trim() ||
+      (draft.original ? plannedUnitLabel(draft.original) : `Unit row ${index + 1}`);
+    if (draft.retire && draft.original) {
+      units.push({ id: draft.original.id, retire: true });
+      labels.push(label);
+      return;
+    }
+    const values = {
+      label: nonblank(draft.label),
+      position: Number(draft.position),
+      sample_role: draft.sample_role,
+      design_role: draft.design_role,
+      replicate_kind: draft.replicate_kind,
+      block_label: nonblank(draft.block_label),
+      replicate_group: nonblank(draft.replicate_group),
+      placement: nonblank(draft.placement),
+      note: nonblank(draft.note),
+    };
+    if (draft.original) {
+      const changes = changedFields(values, draft.original);
+      if (!Object.keys(changes).length) return;
+      units.push({ id: draft.original.id, ...changes });
+    } else units.push(values);
+    labels.push(label);
+  });
+  if (!units.length) return { ok: true, body: null, labels };
+  const parsed = UnitBatchSchema.safeParse({ units });
+  return parsed.success
+    ? { ok: true, body: parsed.data, labels }
+    : { ok: false, errors: diagnostics(parsed.error, labels) };
+}
+export function prepareConditions(
+  unitId: string,
+  kind: ConditionKind,
+  drafts: ConditionDraft[]
+): PreparedBatch<ConditionBatch> {
+  const assignments: Record<string, unknown>[] = [],
+    labels: string[] = [],
+    errors: string[] = [];
+  for (const draft of drafts) {
+    const value = draft.value.trim(),
+      provenance = draft.provenance.trim(),
+      reason = draft.reason.trim();
+    const previousValue = draft.original?.value_numeric ?? draft.original?.value_categorical ?? '';
+    if (
+      value === previousValue &&
+      (kind === 'planned' || provenance === (draft.original?.provenance ?? '')) &&
+      !reason &&
+      !draft.useCurrentDefinition
+    )
+      continue;
+    if (!value && !draft.original) continue;
+    const label = `${draft.factor.name} — ${kind}`;
+    if (kind === 'recorded' && draft.original && !reason)
+      errors.push(`${label}: Explain the correction or clearing of recorded evidence.`);
+    if (
+      value &&
+      draft.factor.kind === 'categorical' &&
+      !draft.factor.active_version.levels?.includes(value)
+    )
+      errors.push(`${label}: Choose a level declared in the current factor definition.`);
+    assignments.push({
+      unit_id: unitId,
+      factor_id: draft.factor.id,
+      kind,
+      ...(value
+        ? {
+            [draft.factor.kind === 'numeric' ? 'value_numeric' : 'value_categorical']: value,
+            ...(kind === 'recorded' ? { provenance, ...(reason ? { reason } : {}) } : {}),
+          }
+        : { clear: true, ...(kind === 'recorded' && reason ? { reason } : {}) }),
+    });
+    labels.push(label);
+  }
+  if (errors.length) return { ok: false, errors };
+  if (!assignments.length) return { ok: true, body: null, labels };
+  const parsed = ConditionBatchSchema.safeParse({ assignments });
+  return parsed.success
+    ? { ok: true, body: parsed.data, labels }
+    : { ok: false, errors: diagnostics(parsed.error, labels) };
+}

@@ -13,6 +13,7 @@ from app.core.auth import (
     resolve_workspace_context,
     workspace_enforcement_enabled,
 )
+from app.core.delegated_credentials import database_now, restrict_delegated_resources
 from app.db.database import get_db
 from app.schemas.auth import Principal, WorkspaceAccess
 
@@ -22,6 +23,9 @@ WORKSPACE_ROLE_LEVEL = {
     "scientist": 2,
     "admin": 3,
 }
+# The credential kinds that carry their own expiry and must still be current when a
+# command commits, however long the work between admission and publication took.
+EXPIRING_CREDENTIALS = frozenset({"session", "delegated"})
 ModelT = TypeVar("ModelT")
 
 
@@ -131,10 +135,11 @@ def scope_workspace_query(
     workspace_column: Any,
     principal: Principal,
 ) -> Query:
-    """Constrain a direct-owner query to the authorized active workspace."""
+    """Constrain a direct-owner query to the authorized active workspace and resource grant."""
     if not workspace_enforcement_enabled():
         return query
-    return query.filter(workspace_column == active_workspace(principal).id)
+    scoped = query.filter(workspace_column == active_workspace(principal).id)
+    return restrict_delegated_resources(scoped, workspace_column, principal)
 
 
 def workspace_not_found(legacy_detail: Any) -> HTTPException:
@@ -164,7 +169,7 @@ def get_scoped_object_or_404(
         return result
     workspace = active_workspace(principal)
     result = (
-        db.query(model)
+        restrict_delegated_resources(db.query(model), model.workspace_id, principal)
         .filter(
             model.id == object_id,
             model.workspace_id == workspace.id,
@@ -177,3 +182,128 @@ def get_scoped_object_or_404(
             detail={"code": "object_not_found"},
         )
     return result
+
+
+def assert_live_workspace_authority(db: Session, principal: Principal, minimum_role: str) -> None:
+    """Protect live workspace, identity, credential and membership authority until commit.
+
+    A delegated credential locks its own row where a human session locks its session row,
+    so the command holds the same three-step order and a revocation racing a command waits
+    for the commit rather than landing inside it.
+    """
+    from app.core.auth import AuthMode, get_auth_mode
+    from app.models.domain import (
+        DelegatedCredential,
+        Role,
+        ServicePrincipal,
+        User,
+        UserSession,
+        Workspace,
+        WorkspaceMembership,
+    )
+
+    workspace_id = active_workspace(principal).id
+    workspace = (
+        db.query(Workspace.status)
+        .filter(Workspace.id == workspace_id)
+        .with_for_update(read=True)
+        .first()
+    )
+    if workspace is None or workspace.status != "active":
+        raise workspace_not_found("Workspace not found")
+    identity_model = User if principal.principal_type == "user" else ServicePrincipal
+    identity = (
+        db.query(identity_model)
+        .filter(identity_model.id == principal.id)
+        .populate_existing()
+        .with_for_update(read=True)
+        .first()
+    )
+    if identity is None or not identity.is_active:
+        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    if principal.credential_type == "session":
+        if principal.principal_type != "user" or principal.session_id is None:
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+        session = (
+            db.query(UserSession)
+            .filter(UserSession.id == principal.session_id)
+            .populate_existing()
+            .with_for_update(read=True)
+            .first()
+        )
+        if (
+            session is None
+            or session.user_id != principal.id
+            or session.revoked_at is not None
+        ):
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+        assert_command_credential_current(principal)
+    elif principal.credential_type == "api_key":
+        if (
+            principal.principal_type != "service"
+            or not principal.api_key_hash
+            or identity.api_key_hash != principal.api_key_hash
+        ):
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    elif principal.credential_type == "delegated":
+        grant = principal.delegated
+        if principal.principal_type != "user" or grant is None:
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+        credential = (
+            db.query(DelegatedCredential)
+            .filter(DelegatedCredential.id == grant.credential_id)
+            .populate_existing()
+            .with_for_update(read=True)
+            .first()
+        )
+        if (
+            credential is None
+            or credential.user_id != principal.id
+            or credential.workspace_id != workspace_id
+            or credential.revoked_at is not None
+            # Database wall time, and the locked row's own expiry: an application host
+            # that lags the database would otherwise publish under a lapsed delegation.
+            or credential.expires_at <= database_now(db)
+        ):
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    elif get_auth_mode() != AuthMode.DISABLED or not principal.registered:
+        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    principal_column = (
+        WorkspaceMembership.user_id
+        if principal.principal_type == "user"
+        else WorkspaceMembership.service_principal_id
+    )
+    membership = (
+        db.query(WorkspaceMembership.is_active, Role.name)
+        .join(Role, Role.id == WorkspaceMembership.role_id)
+        .filter(WorkspaceMembership.workspace_id == workspace_id, principal_column == principal.id)
+        .with_for_update(read=True, of=WorkspaceMembership)
+        .first()
+    )
+    if membership is None or not membership.is_active:
+        raise workspace_not_found("Workspace not found")
+    live_level = WORKSPACE_ROLE_LEVEL.get(membership.name, -1)
+    if principal.delegated is not None:
+        # The dependency clamps the request role to min(live, ceiling); this final check
+        # would otherwise read the unclamped membership and admit a command whose
+        # minimum_role sits above the ceiling the credential was issued with.
+        live_level = min(live_level, WORKSPACE_ROLE_LEVEL[principal.delegated.role_ceiling])
+    if live_level < WORKSPACE_ROLE_LEVEL[minimum_role]:
+        raise HTTPException(status_code=403, detail={"code": "workspace_permission_denied"})
+
+
+def assert_command_credential_current(principal: Principal) -> None:
+    """Reject an expiring credential that ran out before command publication.
+
+    A session and an agent's delegation both carry their own expiry, and deferred work
+    can reach publication long after either ran out. This compares against the
+    application host's clock; the live delegated path in ``assert_live_workspace_authority``
+    reads the credential row against database wall time instead.
+    """
+    from datetime import datetime, timezone
+
+    if principal.credential_type in EXPIRING_CREDENTIALS and (
+        principal.credential_expires_at is None
+        or principal.credential_expires_at <= datetime.now(timezone.utc)
+    ):
+        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})

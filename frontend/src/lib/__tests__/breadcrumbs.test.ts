@@ -7,6 +7,7 @@ const RUN_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 describe('buildBreadcrumbs', () => {
   it.each([
     ['/', [{ label: 'Dashboard' }]],
+    ['/experiments', [{ label: 'Experiments' }]],
     ['/runs', [{ label: 'Runs' }]],
     ['/upload', [{ label: 'Upload' }]],
     ['/analytics', [{ label: 'Analytics' }]],

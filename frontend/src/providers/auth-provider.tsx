@@ -61,6 +61,7 @@ interface ObservedRoute {
 }
 
 function workspaceSafeHref(pathname: string): string | null {
+  if (pathname === '/experiments' || pathname.startsWith('/experiments/')) return '/experiments';
   if (pathname === '/runs') return '/runs';
   if (pathname.startsWith('/runs/')) return '/runs';
   if (pathname === '/analytics/compare') return '/analytics/compare';

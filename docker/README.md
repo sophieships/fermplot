@@ -49,6 +49,16 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml build --no-c
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
 ```
 
+### Response runtime
+
+`response-runtime` (`python -m app.workers.response_runtime`) is Linux only: it proves child
+process identity through pidfd and `/proc` and refuses to start elsewhere, which is why it is
+a compose service and not a native process. The API, worker, response runtime and operator
+containers must share the storage parent containing uploads and the retained-file exclusion
+lock. `make ci-response-containment` runs its process containment suite in a
+task-owned image built from the same Dockerfile, not in this compose project
+(`docs/ops/response-runtime.md`).
+
 ## Production-like Mode (locally)
 
 ```bash
@@ -108,9 +118,10 @@ docker exec fermplot-backend python -c \
 ## Nginx
 
 `docker/nginx/nginx.conf.template` is the container's config: gzip for text types
-(never `text/event-stream` — it would buffer SSE), a 50m body cap, `/` to the
-frontend and `/api/` to the backend with a 300s read timeout for the streaming
-export. `docker/nginx/entrypoint.sh` copies it into place and runs `nginx -t`
+on the frontend (never `text/event-stream` — it would buffer SSE; never `/api/`,
+where the gzip filter would weaken the backend's ETags and break `If-Match`), a
+50m body cap, `/` to the frontend and `/api/` to the backend with a 300s read
+timeout for the streaming export. `docker/nginx/entrypoint.sh` copies it into place and runs `nginx -t`
 before starting, so a broken config fails with the parse error in the log rather
 than restarting repeatedly.
 

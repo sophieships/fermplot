@@ -1,6 +1,7 @@
 """Tests for the run export bundle endpoint."""
 
 import io
+from contextlib import nullcontext
 import json
 import zipfile
 from datetime import datetime, timezone
@@ -16,12 +17,18 @@ from app.db.database import get_db
 from app.main import app
 from app.models.domain import Run
 from app.schemas.auth import Principal, WorkspaceAccess
-from tests.test_run_export import FakeExportDB
+from tests.test_run_export import FakeExportDB, _measurement_row
+
 
 @pytest.fixture(autouse=True)
 def _catalog_fingerprint(monkeypatch):
     """Keep endpoint tests focused on bundle transmission."""
-    monkeypatch.setattr("app.services.run_export.scientific_catalog_fingerprint", lambda db: "a" * 64)
+    monkeypatch.setattr(
+        "app.services.run_export.scientific_catalog_fingerprint", lambda db: "a" * 64
+    )
+    monkeypatch.setattr(
+        "app.api.endpoints.runs.scientific_read_session", lambda db: nullcontext(db)
+    )
 
 
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
@@ -46,6 +53,9 @@ class FakeExportRequestDB(FakeExportDB):
     def __init__(self, run, **rows):
         super().__init__(**rows)
         self._run = run
+
+    def get_bind(self):
+        return self
 
     def query(self, *entities):
         # Identity, not equality: comparing ORM attributes builds SQL expressions.
@@ -73,6 +83,8 @@ def _run():
         status="completed",
         data_revision=0,
         timezone="UTC",
+        origin_ts_utc=NOW,
+        origin_kind="declared",
         run_start_ts_utc=NOW,
         run_end_ts_utc=None,
         run_metadata=None,
@@ -102,18 +114,7 @@ def test_export_streams_a_zip_bundle_with_attachment_name():
     run = _run()
     db = FakeExportRequestDB(
         run,
-        measurements=[
-            (
-                SimpleNamespace(
-                    time_hours=0.0,
-                    value_numeric=0.1,
-                    value_text=None,
-                    quality="good",
-                    measurement_metadata={"unit_symbol": "AU"},
-                ),
-                SimpleNamespace(code="od600", name="OD 600"),
-            )
-        ],
+        measurements=[_measurement_row(0.0, value_numeric=0.1)],
         metric_versions=[("od600", 1)],
     )
 
@@ -121,8 +122,7 @@ def test_export_streams_a_zip_bundle_with_attachment_name():
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/zip"
-    # A Content-Length would prove the archive had been buffered before sending.
-    assert "content-length" not in response.headers
+    assert int(response.headers["content-length"]) == len(response.content)
     assert response.headers["content-disposition"] == (
         f'attachment; filename="fed-batch-7-{str(run.id)[:8]}.zip"'
     )
@@ -204,3 +204,57 @@ def test_export_404_uses_the_generic_envelope_under_enforcement(monkeypatch):
 
     assert response.status_code == 404
     assert response.json()["detail"] == {"code": "not_found"}
+
+
+def test_export_releases_snapshot_before_delivery_and_removes_file(monkeypatch):
+    from contextlib import contextmanager
+    from pathlib import Path
+    from app.api.endpoints import runs
+
+    state = {"open": False, "path": None}
+
+    @contextmanager
+    def snapshot(db):
+        state["open"] = True
+        try:
+            yield db
+        finally:
+            state["open"] = False
+
+    original_call = runs._PreparedBundleResponse.__call__
+
+    async def send_prepared(response, scope, receive, send):
+        assert not state["open"]
+        state["path"] = Path(response.path)
+        assert state["path"].stat().st_mode & 0o777 == 0o600
+        await original_call(response, scope, receive, send)
+
+    monkeypatch.setattr(runs, "scientific_read_session", snapshot)
+    monkeypatch.setattr(runs._PreparedBundleResponse, "__call__", send_prepared)
+    run = _run()
+    response = _get(FakeExportRequestDB(run), f"/api/runs/{run.id}/export?include=metadata")
+    assert response.status_code == 200
+    assert state["path"] is not None and not state["path"].exists()
+
+
+@pytest.mark.asyncio
+async def test_export_removes_prepared_file_when_delivery_fails(tmp_path):
+    from app.api.endpoints.runs import _PreparedBundleResponse
+
+    path = tmp_path / "prepared.zip"
+    path.write_bytes(b"prepared artifact")
+    response = _PreparedBundleResponse(path)
+
+    async def disconnected_send(message):
+        raise ConnectionError("Client disconnected before response headers")
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    with pytest.raises(ConnectionError, match="Client disconnected"):
+        await response(
+            {"type": "http", "method": "GET", "headers": [], "extensions": {}},
+            receive,
+            disconnected_send,
+        )
+    assert not path.exists()

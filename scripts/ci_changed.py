@@ -51,7 +51,9 @@ class LaneSelection:
         if self.docs_build:
             targets.append("ci-docs")
         if self.backend:
-            targets.extend(("ci-integration", "ci-security"))
+            targets.extend(
+                ("ci-integration", "ci-response-containment", "ci-export-containment", "ci-security")
+            )
         return " ".join(targets)
 
 

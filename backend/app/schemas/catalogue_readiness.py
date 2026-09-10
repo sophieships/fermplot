@@ -1,0 +1,98 @@
+"""Explicit pilot catalogue approval and independently supplied conversion checks."""
+
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from math import isfinite
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class ConversionExpectation(BaseModel):
+    """An independently reviewed input and expected canonical output, as decimal text."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    source_unit_id: UUID
+    input_value: str
+    expected_value: str
+
+    @field_validator("input_value", "expected_value")
+    @classmethod
+    def finite_decimal(cls, value: str) -> str:
+        """Reject nonfinite and excessively large fixture literals."""
+        if len(value) > 128:
+            raise ValueError("Conversion fixture literals must fit in 128 characters")
+        try:
+            number = Decimal(value)
+        except InvalidOperation as exc:
+            raise ValueError("Conversion fixture literals must be decimal numbers") from exc
+        if not number.is_finite():
+            raise ValueError("Conversion fixture literals must be finite")
+        numeric = float(number)
+        if not isfinite(numeric) or (number != 0 and numeric == 0):
+            raise ValueError("Conversion fixture literals must be finite binary64-scale decimals")
+        return value
+
+
+class PilotMetricApproval(BaseModel):
+    """The approved target and source units for one pinned catalogue metric."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    metric_id: UUID
+    canonical_unit_id: UUID | None
+    dimensionless: bool
+    source_unit_ids: list[UUID]
+    rationale: NonBlank
+    conversions: list[ConversionExpectation] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def consistent_target(self):
+        """Require either an explicit canonical target or approved unitless identity."""
+        if self.dimensionless != (self.canonical_unit_id is None):
+            raise ValueError("A missing canonical target requires explicit dimensionless approval")
+        if len(self.source_unit_ids) != len(set(self.source_unit_ids)):
+            raise ValueError("Source unit identities must be unique")
+        if self.dimensionless and (self.source_unit_ids or self.conversions):
+            raise ValueError("Unitless identity cannot silently convert reported units")
+        if any(check.source_unit_id not in self.source_unit_ids for check in self.conversions):
+            raise ValueError("Every conversion check must name an approved source unit")
+        return self
+
+
+class PilotCataloguePlan(BaseModel):
+    """A human-reviewed metric set bound to the complete inspected catalogue content."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    schema_version: Literal[1]
+    expected_catalogue_digest: Digest
+    reviewer: NonBlank
+    reviewed_at: datetime
+    metrics: list[PilotMetricApproval] = Field(min_length=1)
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def integer_version(cls, value):
+        """Reject booleans and coercible strings as schema versions."""
+        if type(value) is not int:
+            raise ValueError("schema_version must be an integer")
+        return value
+
+    @model_validator(mode="after")
+    def unique_metrics_and_zoned_review(self):
+        """Require one approval per metric and an unambiguous review instant."""
+        if len({metric.metric_id for metric in self.metrics}) != len(self.metrics):
+            raise ValueError("Metric identities must be unique")
+        if self.reviewed_at.utcoffset() is None:
+            raise ValueError("reviewed_at must include a timezone")
+        return self

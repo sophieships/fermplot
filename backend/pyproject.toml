@@ -23,6 +23,7 @@ dependencies = [
     "passlib[argon2]==1.7.4",
     "pyjwt==2.13.0",
     "boto3>=1.43.78",
+    "requests==2.33.0",
 ]
 
 [dependency-groups]
@@ -33,6 +34,7 @@ test = [
     "pytest-asyncio>=0.24",
     "pytest-xdist>=3.8,<4",
     "httpx2>=2.0.0,<3",
+    { include-group = "mcp" },
 ]
 docs = [
     "sphinx==8.2.3",
@@ -48,10 +50,15 @@ dev = [
 lint = [
     "ruff>=0.12",
 ]
+mcp = [
+    "mcp==2.1.1",
+]
 
 [tool.pytest.ini_options]
 markers = [
     "acceptance: curated local cross-feature acceptance profile",
+    "containment: Linux-only response runtime process containment; run by `make ci-response-containment`",
+    "export_containment: Linux-only report export worker containment in the export image; run by `make ci-export-containment`",
     "fault_injection: process-level ingestion crash and worker-race scenarios",
     "integration: marks tests that require Postgres (deselect with -m \"not integration\")",
     "scale: production-sized data-volume scenarios; run by `make ci-scale`, excluded from `make ci-integration` (see docs/testing-speed-lessons.md)",

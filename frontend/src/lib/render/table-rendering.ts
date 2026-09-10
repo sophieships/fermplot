@@ -1,0 +1,171 @@
+import {
+  blockLabel,
+  cellDisplay,
+  freshnessDetail,
+  SAMPLE_ROLE_LABELS,
+} from '@/features/experiments/lib/results-display';
+import { NO_VALUE } from '@/lib/format-measurement';
+import type { ResponseTablePayload } from '@/lib/validation/artifacts.schema';
+import type { PreparedCell, PreparedRun, PreparedStudy } from '@/lib/validation/prepared-study.schema';
+import type { RenderCell, RenderFact, RenderNotice, RenderStatus, RenderTable } from './artifact-rendering';
+import { blockedStatus, cautionStatus, neutralStatus } from './render-status';
+
+function cellStatus(cell: PreparedCell): RenderStatus {
+  const detail = freshnessDetail(cell);
+  if (cell.freshness === 'current') return neutralStatus('Current', detail);
+  if (cell.freshness === 'stale') return cautionStatus('Stale', detail);
+  if (cell.freshness === 'uncomputed') return cautionStatus('Not computed', detail);
+  return blockedStatus('Unavailable', detail);
+}
+
+function runHeading(row: PreparedRun): RenderCell {
+  const unit = row.unit;
+  const parts = [
+    row.membership === 'reference' ? 'Reference' : 'Home',
+    row.archived ? 'archived' : null,
+    unit ? SAMPLE_ROLE_LABELS[unit.sample_role] : 'No planned unit',
+    unit ? blockLabel(unit.block_label) : null,
+    row.reference_label,
+  ].filter((part): part is string => Boolean(part));
+  return { text: row.name, value: null, detail: parts.join(' - '), status: null };
+}
+
+function responseCell(row: PreparedRun, responseId: string): RenderCell {
+  const cell = row.cells.find((entry) => entry.response_id === responseId);
+  if (!cell) {
+    return {
+      text: NO_VALUE,
+      value: null,
+      detail: 'this response was not prepared for this run',
+      status: cautionStatus('Missing', 'this response was not prepared for this run'),
+    };
+  }
+  const display = cellDisplay(cell);
+  return {
+    text: display.text,
+    value: cell.scalar?.outcome === 'value' ? cell.scalar.value : null,
+    detail: display.detail,
+    status: cellStatus(cell),
+  };
+}
+
+export function matrixTable(payload: ResponseTablePayload): RenderTable {
+  const matrix = payload.matrix;
+  return {
+    caption: `${matrix.experiment_name} response matrix`,
+    columns: [
+      { key: 'run', label: 'Run', unit: null, numeric: false },
+      ...matrix.responses.map((response) => ({
+        key: response.id,
+        label: response.label,
+        unit: null,
+        numeric: true,
+      })),
+    ],
+    rows: matrix.rows.map((row) => ({
+      key: row.id,
+      cells: [
+        runHeading(row),
+        ...matrix.responses.map((response) => responseCell(row, response.id)),
+      ],
+    })),
+  };
+}
+
+export interface MatrixCoverage {
+  withValue: number;
+  total: number;
+}
+
+/** How many of the page's cells carry a value; read once and shared by facts and notices. */
+export function matrixCoverage(matrix: PreparedStudy): MatrixCoverage {
+  let withValue = 0;
+  let total = 0;
+  for (const row of matrix.rows) {
+    for (const response of matrix.responses) {
+      total += 1;
+      const cell = row.cells.find((entry) => entry.response_id === response.id);
+      if (cell?.scalar?.outcome === 'value') withValue += 1;
+    }
+  }
+  return { withValue, total };
+}
+
+export function matrixFacts(payload: ResponseTablePayload, counts: MatrixCoverage): RenderFact[] {
+  const matrix = payload.matrix;
+  return [
+    { label: 'Study', value: `${matrix.experiment_name} (${matrix.experiment_id})` },
+    {
+      label: 'Context',
+      value: `record revision ${matrix.record_revision}, context revision ${matrix.context_revision}, catalogue epoch ${matrix.catalogue_epoch}`,
+    },
+    {
+      label: 'Approved plan',
+      value: matrix.active_plan_id
+        ? `${matrix.active_plan_id} (${matrix.active_plan_digest ?? NO_VALUE})`
+        : 'none registered',
+    },
+    {
+      label: 'Cohort',
+      value: `${matrix.totals.home_runs} home runs, ${matrix.totals.references} references, ${matrix.totals.unexecuted_units} planned units without an execution`,
+    },
+    {
+      label: 'Groups',
+      value:
+        matrix.totals.groups
+          .map(
+            (group) =>
+              `${group.membership}/${group.sample_role ?? 'unassigned'}/${blockLabel(group.block_label)}: ${group.count}`
+          )
+          .join('; ') || NO_VALUE,
+    },
+    {
+      label: 'Page',
+      value: `offset ${matrix.selection.offset}, limit ${matrix.selection.limit}, ${matrix.rows.length} rows of ${matrix.totals.runs}`,
+    },
+    { label: 'Coverage', value: `${counts.withValue} of ${counts.total} cells carry a value` },
+    {
+      label: 'Response specifications',
+      value: matrix.specs
+        .map((spec) => `${spec.response_id} v${spec.version} (${spec.spec_digest})`)
+        .join(', '),
+    },
+  ];
+}
+
+export function matrixNotices(
+  payload: ResponseTablePayload,
+  counts: MatrixCoverage
+): RenderNotice[] {
+  const matrix = payload.matrix;
+  const notices: RenderNotice[] = [];
+  if (matrix.rows.length === 0) {
+    notices.push({
+      code: 'no_rows',
+      status: blockedStatus('Empty'),
+      message: 'No run is in this selection.',
+    });
+  }
+  if (!matrix.cohort_complete) {
+    notices.push({
+      code: 'cohort_incomplete',
+      status: cautionStatus('Partial cohort'),
+      message: 'This page does not carry the whole resolved cohort.',
+    });
+  }
+  if (matrix.over_capacity) {
+    notices.push({
+      code: 'over_capacity',
+      status: cautionStatus('Over capacity'),
+      message: 'The selection exceeded the prepared-matrix capacity and was truncated.',
+    });
+  }
+  if (counts.withValue < counts.total) {
+    notices.push({
+      code: 'missing_cells',
+      status: cautionStatus('Missing cells'),
+      message: `${counts.total - counts.withValue} of ${counts.total} cells carry no value; each cell states its own reason.`,
+    });
+  }
+  return notices;
+}

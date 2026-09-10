@@ -1,3 +1,9 @@
+import {
+  ObservationOriginSchema,
+  SeriesDescriptorSchema,
+  SeriesIdSchema,
+  SeriesRepresentationSchema,
+} from './series.schema';
 import { MeasurementCategorySchema } from './metrics.schema';
 import { SampleReadSchema, AssayResultReadSchema } from './samples.schema';
 import { z } from 'zod';
@@ -90,7 +96,7 @@ export const RunDetailSchema = z
     description: z.string().min(1).nullable().optional(),
     status: z.nativeEnum(RunStatus),
     data_revision: DataRevisionSchema,
-  catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+    catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     timezone: z.string().min(1).nullable().optional(),
     origin_ts_utc: DatetimeSchema.nullable(),
     origin_kind: RunOriginKindSchema.nullable(),
@@ -162,7 +168,16 @@ export const RunSummarySparklineSchema = z
     }
   });
 
+export const RunSummaryUnavailableReasonSchema = z.enum([
+  'multiple_series',
+  'no_eligible_series',
+  'no_numeric_measurements',
+]);
+
 export const RunSummaryMetricValueSchema = z.object({
+  series_count: z.number().int().nonnegative(),
+  unavailable_reason: RunSummaryUnavailableReasonSchema.nullable(),
+  excluded_observation_count: z.number().int().nonnegative(),
   code: z.string().min(1),
   aggregation: RunSummaryAggregationSchema,
   value: z.number().finite().nullable().optional(),
@@ -170,6 +185,8 @@ export const RunSummaryMetricValueSchema = z.object({
 });
 
 export const RunSummaryEntrySchema = z.object({
+  sparkline_series_count: z.number().int().nonnegative(),
+  sparkline_unavailable_reason: RunSummaryUnavailableReasonSchema.nullable(),
   run_id: z.string().min(1),
   quality: RunSummaryQualitySchema,
   mappings_to_review: z.number().int().nonnegative(),
@@ -240,6 +257,7 @@ export const RunComparisonMissingReasonSchema = z.enum([
   'no_numeric_measurements',
   'missing_anchor',
   'missing_absolute_timestamps',
+  'ineligible_observations',
 ]);
 export const RunComparisonWarningCodeSchema = z.enum([
   'unit_mismatch',
@@ -258,8 +276,14 @@ export const RunComparisonWarningCodeSchema = z.enum([
 ]);
 
 export const RunComparisonRequestSchema = z.object({
-  expected_revisions: z.array(z.object({ run_id: z.string().uuid(), expected_data_revision: DataRevisionSchema })).nullish(),
-  expected_catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/).nullish(),
+  series_representation: SeriesRepresentationSchema,
+  expected_revisions: z
+    .array(z.object({ run_id: z.string().uuid(), expected_data_revision: DataRevisionSchema }))
+    .nullish(),
+  expected_catalog_fingerprint: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullish(),
   run_ids: z.array(z.string().uuid()).min(1).max(MAX_COMPARISON_RUNS),
   metrics: z.array(z.string().trim().min(1)).min(1).nullable().optional(),
   alignment: RunComparisonAlignmentModeSchema.optional(),
@@ -290,6 +314,7 @@ export const RunComparisonAlignmentSchema = z
   });
 
 export const RunComparisonPointSchema = z.object({
+  observation_origin: ObservationOriginSchema,
   time_hours: z.number(),
   ts_utc: z.string().datetime().nullable().optional(),
   value: z.number(),
@@ -299,7 +324,9 @@ export const RunComparisonPointSchema = z.object({
 export const RunComparisonSeriesSchema = z
   .object({
     run_id: z.string().uuid(),
-    series_id: z.string().min(1),
+    series_id: SeriesIdSchema,
+    acquisition_id: z.string().uuid(),
+    descriptor: SeriesDescriptorSchema,
     variable_name: z.string().min(1),
     variable_display_name: z.string().min(1),
     unit: z.string().min(1).nullable().optional(),
@@ -314,6 +341,26 @@ export const RunComparisonSeriesSchema = z
     anchor_event_type: z.string().min(1).nullable().optional(),
   })
   .superRefine((series, ctx) => {
+    if (
+      series.acquisition_id !== series.descriptor.acquisition.id ||
+      series.run_id !== series.descriptor.acquisition.run_id
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['descriptor'],
+        message: 'Series run and acquisition IDs must match its descriptor.',
+      });
+    }
+    if (
+      series.frame !== series.descriptor.view.frame ||
+      (series.anchor_event_type ?? null) !== series.descriptor.view.anchor_event_type
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['descriptor', 'view'],
+        message: 'Series frame must match its view descriptor.',
+      });
+    }
     if ((series.frame === 'anchor_relative') !== Boolean(series.anchor_event_type)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -357,6 +404,7 @@ export const RunComparisonMetricSchema = z.object({
 });
 
 export const RunComparisonMissingSeriesSchema = z.object({
+  descriptor: SeriesDescriptorSchema.nullable(),
   run_id: z.string().uuid(),
   variable_name: z.string().min(1),
   reason: RunComparisonMissingReasonSchema,
@@ -380,12 +428,39 @@ export const RunComparisonWarningSchema = z.object({
 });
 
 export const RunQualityExclusionSchema = z.object({
+  descriptor: SeriesDescriptorSchema,
   run_id: z.string(),
   variable_name: z.string(),
   unit: z.string().nullable(),
   quality: QualitySchema,
   count: z.number().int().positive(),
 });
+
+export const RunEligibilityExclusionSchema = z.object({
+  run_id: z.string().uuid(),
+  acquisition_id: z.string().uuid().nullable(),
+  measurement_type_id: z.string().uuid().nullable(),
+  variable_name: z.string().nullable(),
+  unit_id: z.string().uuid().nullable(),
+  unit: z.string().nullable(),
+  ineligibility_reason: z.enum([
+    'acquisition_unresolved',
+    'metric_identity_unresolved',
+    'observation_withheld',
+    'evidence_unresolved',
+    'unit_provenance_missing',
+    'metric_lineage_mismatch',
+    'unit_lineage_mismatch',
+    'reported_unit_unresolved',
+    'reported_unit_incompatible',
+    'reported_unit_missing',
+    'canonical_unit_missing',
+    'source_unit_assumed',
+    'unit_evidence_unreviewed',
+  ]),
+  count: z.number().int().positive(),
+});
+export type RunEligibilityExclusion = z.infer<typeof RunEligibilityExclusionSchema>;
 
 export type RunQualityExclusion = z.infer<typeof RunQualityExclusionSchema>;
 
@@ -401,6 +476,7 @@ export const RunEventSummarySchema = z.object({
 
 export const RunComparisonResponseSchema = z
   .object({
+    series_representation: SeriesRepresentationSchema,
     fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     request: RunComparisonRequestSchema.extend({
@@ -417,7 +493,8 @@ export const RunComparisonResponseSchema = z
     missing_series: z.array(RunComparisonMissingSeriesSchema),
     warnings: z.array(RunComparisonWarningSchema),
     quality_filter: z.array(QualitySchema).min(1),
-    quality_exclusions: z.array(RunQualityExclusionSchema).default([]),
+    quality_exclusions: z.array(RunQualityExclusionSchema),
+    eligibility_exclusions: z.array(RunEligibilityExclusionSchema),
   })
   .superRefine((comparison, ctx) => {
     if (comparison.request.alignment !== comparison.alignment.mode) {
@@ -451,14 +528,32 @@ export const RunComparisonResponseSchema = z
       });
     }
     const pinned = comparison.request.expected_revisions;
-    if (pinned && (pinned.length !== comparison.input_revisions.length || pinned.some((expected, index) => {
-      const actual = comparison.input_revisions[index];
-      return actual?.run_id !== expected.run_id || actual.data_revision !== expected.expected_data_revision;
-    }))) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['input_revisions'], message: 'input_revisions must match expected revisions' });
+    if (
+      pinned &&
+      (pinned.length !== comparison.input_revisions.length ||
+        pinned.some((expected, index) => {
+          const actual = comparison.input_revisions[index];
+          return (
+            actual?.run_id !== expected.run_id ||
+            actual.data_revision !== expected.expected_data_revision
+          );
+        }))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['input_revisions'],
+        message: 'input_revisions must match expected revisions',
+      });
     }
-    if (comparison.request.expected_catalog_fingerprint != null && comparison.request.expected_catalog_fingerprint !== comparison.catalog_fingerprint) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['catalog_fingerprint'], message: 'catalog fingerprint must match the expected catalog' });
+    if (
+      comparison.request.expected_catalog_fingerprint != null &&
+      comparison.request.expected_catalog_fingerprint !== comparison.catalog_fingerprint
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['catalog_fingerprint'],
+        message: 'catalog fingerprint must match the expected catalog',
+      });
     }
     comparison.series.forEach((series, idx) => {
       if (!runIds.has(series.run_id)) {
@@ -515,11 +610,14 @@ export const RunComparisonResponseSchema = z
 
 export const RunDataVariableSchema = z
   .object({
-    series_id: z.string().min(1),
+    series_id: SeriesIdSchema,
+    acquisition_id: z.string().uuid(),
+    descriptor: SeriesDescriptorSchema,
     variable_name: z.string().min(1),
     variable_display_name: z.string().min(1),
     unit: z.string().min(1).nullable().optional(),
     times: z.array(z.number()),
+    observation_origins: z.array(ObservationOriginSchema),
     values: z.array(z.number().nullable()),
     qualities: z.array(QualitySchema),
     median_interval_hours: z.number().finite().positive().nullable(),
@@ -529,6 +627,20 @@ export const RunDataVariableSchema = z
     downsampled: z.boolean().optional(),
   })
   .superRefine((variable, ctx) => {
+    if (variable.acquisition_id !== variable.descriptor.acquisition.id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['acquisition_id'],
+        message: 'acquisition_id must match its descriptor.',
+      });
+    }
+    if (variable.times.length !== variable.observation_origins.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['observation_origins'],
+        message: 'Every returned point requires its observation origin.',
+      });
+    }
     if (variable.times.length !== variable.values.length) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -582,7 +694,13 @@ export const RunDataWarningSchema = z.object({
   code: z.enum(['duplicate_timestamp', 'unit_unresolved', 'unit_mismatch']),
   message: z.string().min(1),
   count: z.number().int().positive(),
-  detail: z.array(z.union([RunDataDuplicateTimeSchema, RunDataUnresolvedUnitSchema, z.object({ metric: z.string(), units: z.array(z.string().nullable()) })])),
+  detail: z.array(
+    z.union([
+      RunDataDuplicateTimeSchema,
+      RunDataUnresolvedUnitSchema,
+      z.object({ metric: z.string(), units: z.array(z.string().nullable()) }),
+    ])
+  ),
 });
 
 export const RunEventsResponseSchema = z.object({
@@ -614,14 +732,26 @@ export const ProcessPhaseListResponseSchema = z.object({
 
 export const RunDataResponseSchema = z
   .object({
+    series_representation: SeriesRepresentationSchema,
     run_id: z.string().min(1),
     data_revision: DataRevisionSchema,
-    metric_definitions: z.array(z.object({ code: z.string(), measurement_category: MeasurementCategorySchema.nullable() })),
+    metric_definitions: z.array(
+      z.object({ code: z.string(), measurement_category: MeasurementCategorySchema.nullable() })
+    ),
     catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     samples: z.array(SampleReadSchema),
-    assay_results: z.array(AssayResultReadSchema),
+    assay_results: z.array(
+      AssayResultReadSchema.extend({
+        acquisition_id: z.string().uuid(),
+        descriptor: SeriesDescriptorSchema,
+        observation_origin: ObservationOriginSchema,
+      })
+    ),
     sample_total: z.number().int().nonnegative(),
     assay_result_total: z.number().int().nonnegative(),
+    assay_projection_count: z.number().int().nonnegative(),
+    assay_eligibility_exclusions: z.array(RunEligibilityExclusionSchema),
+    assay_quality_exclusions: z.array(RunQualityExclusionSchema),
     events: z.array(RunEventSummarySchema),
     phases: z.array(ProcessPhaseSchema),
     origin_ts_utc: DatetimeSchema.nullable(),
@@ -629,7 +759,8 @@ export const RunDataResponseSchema = z
     unified_time: z.array(z.number()),
     variables: z.array(RunDataVariableSchema),
     quality_filter: z.array(QualitySchema).min(1),
-    quality_exclusions: z.array(RunQualityExclusionSchema).default([]),
+    quality_exclusions: z.array(RunQualityExclusionSchema),
+    eligibility_exclusions: z.array(RunEligibilityExclusionSchema),
     downsampled: z.boolean().optional(),
     downsample_method: z.literal('minmax').nullable().optional(),
     warnings: z.array(RunDataWarningSchema),
@@ -653,8 +784,39 @@ export const RunDataResponseSchema = z
       }
     });
 
+    data.assay_results.forEach((result, index) => {
+      if (result.descriptor.view.frame !== 'run_relative') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['assay_results', index, 'descriptor', 'view', 'frame'],
+          message: 'Run assay snapshots require a run-relative view.',
+        });
+      }
+      if (
+        result.run_id !== data.run_id ||
+        result.descriptor.acquisition.run_id !== data.run_id ||
+        result.acquisition_id !== result.descriptor.acquisition.id ||
+        result.descriptor.catalog_fingerprint !== data.catalog_fingerprint
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['assay_results', index, 'descriptor'],
+          message: 'An assay descriptor must belong to this acquisition, run and catalog snapshot.',
+        });
+      }
+    });
     const unifiedTimes = new Set(data.unified_time);
     data.variables.forEach((variable, idx) => {
+      if (
+        variable.descriptor.acquisition.run_id !== data.run_id ||
+        variable.descriptor.catalog_fingerprint !== data.catalog_fingerprint
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['variables', idx, 'descriptor'],
+          message: 'A variable descriptor must belong to this run and catalog snapshot.',
+        });
+      }
       variable.times.forEach((time, timeIdx) => {
         if (!unifiedTimes.has(time)) {
           ctx.addIssue({
@@ -667,6 +829,7 @@ export const RunDataResponseSchema = z
     });
   });
 
+export type RunSummaryUnavailableReason = z.infer<typeof RunSummaryUnavailableReasonSchema>;
 export type RunSummary = z.infer<typeof RunSummarySchema>;
 export type RunSummaryAggregation = z.infer<typeof RunSummaryAggregationSchema>;
 export type RunSummaryQuality = z.infer<typeof RunSummaryQualitySchema>;

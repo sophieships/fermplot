@@ -10,6 +10,9 @@ import os
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from app.services.scientific_catalog import scientific_catalog_fingerprint
+
 import pytest
 from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, given, settings, strategies as st
@@ -195,11 +198,13 @@ def test_postgresql_selector_matches_python_oracle_for_generated_series(
     )
     expected_ids = [time.measurement_id for time in retained_times]
 
+    establish_scientific_read_fixture(db, run_ids=[run.id])
     result = select_retained_measurements(
         db,
         _actor(),
         run_ids=[run.id],
         max_points=max_points,
+        catalog_fingerprint=scientific_catalog_fingerprint(db),
     )
     retained_ids = [row.measurement_id for row in result.rows]
     retained_gap_after = [row.gap_after for row in result.rows]
@@ -263,6 +268,7 @@ def _seed_series(
             for time_hours, value, quality in rows
         ],
     )
+    establish_scientific_read_fixture(db, run_ids=[run.id])
     return run
 
 
@@ -344,9 +350,13 @@ def test_bad_rows_cannot_change_a_default_quality_read(
 
     # Through the endpoint, with no `quality` parameter: naming the default here instead
     # would keep passing after the endpoint stopped applying one.
-    params = {"max_points": max_points}
-    baseline = quality_property_client.get(f"/api/runs/{without_bad.id}/data", params=params)
-    contaminated = quality_property_client.get(f"/api/runs/{with_bad.id}/data", params=params)
+    params = {"series_representation": "acquisition-v1", "max_points": max_points}
+    baseline = quality_property_client.get(
+        f"/api/runs/{without_bad.id}/data?series_representation=acquisition-v1", params=params
+    )
+    contaminated = quality_property_client.get(
+        f"/api/runs/{with_bad.id}/data?series_representation=acquisition-v1", params=params
+    )
 
     assert baseline.status_code == 200, baseline.text
     assert contaminated.status_code == 200, contaminated.text

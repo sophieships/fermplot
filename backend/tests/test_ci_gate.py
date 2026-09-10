@@ -52,6 +52,13 @@ def test_full_gate_covers_every_serial_lane():
     assert expanded == gate_lanes
 
 
+def test_containment_is_required_after_native_integration_and_excluded_from_fast():
+    full = ci_gate.resolve(["ci"])
+    assert full.index("ci-integration") < full.index("ci-response-containment")
+    assert "ci-integration" in ci_gate.LANES["ci-response-containment"].deps
+    assert "ci-response-containment" not in ci_gate.resolve(["ci-fast"])
+
+
 def test_production_build_depends_on_the_authoritative_static_lane():
     build = ci_gate.LANES["ci-frontend-build"]
     assert "ci-frontend-static" in build.deps

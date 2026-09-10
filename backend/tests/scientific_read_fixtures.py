@@ -1,0 +1,162 @@
+"""Explicit source evidence for synthetic read fixtures authored by tests."""
+
+import math
+from collections import defaultdict
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from sqlalchemy import select
+from sqlalchemy.orm import make_transient
+
+from app.models.domain import (
+    AcquisitionSourceSegment,
+    DataSource,
+    IngestionJob,
+    Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
+)
+from app.services.acquisitions import ensure_source_segment, source_cell_origin
+from app.services.scientific_catalog import scientific_catalog_fingerprint
+
+
+def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
+    """Declare synthetic fixture streams and their units, including dimensionless rows.
+
+    Call only for deliberately authored test populations. This is neither a historical
+    evidence inference nor a product repair path: the fixture itself supplies the truth.
+    Metricless rows are deliberately left unresolved so metadata never proves identity.
+    """
+    rows = db.scalars(
+        select(Measurement)
+        .where(
+            Measurement.run_id.in_(run_ids),
+            Measurement.acquisition_id.is_(None),
+            Measurement.measurement_type_id.isnot(None),
+        )
+        .order_by(Measurement.id)
+    ).all()
+    for row in rows:
+        db.delete(row)
+    db.flush()
+    for row in rows:
+        make_transient(row)
+        if row.value_json is None:
+            del row.value_json
+    grouped = defaultdict(list)
+    for row in rows:
+        grouped[(row.run_id, row.measurement_type_id)].append(row)
+    catalogue = scientific_catalog_fingerprint(db)
+    for (run_id, _metric_id), observations in grouped.items():
+        previous = (
+            []
+            if new_acquisition
+            else db.scalars(
+                select(Measurement).where(
+                    Measurement.run_id == run_id,
+                    Measurement.measurement_type_id == _metric_id,
+                    Measurement.acquisition_id.isnot(None),
+                )
+            ).all()
+        )
+        if previous:
+            assert len({row.acquisition_id for row in previous}) == 1
+            segment = db.get(AcquisitionSourceSegment, previous[0].acquisition_source_segment_id)
+            source = db.get(DataSource, segment.data_source_id)
+            job = db.get(IngestionJob, previous[0].ingestion_job_id)
+            origin_offset = max(row.observation_origin["row_index"] for row in previous) + 1
+        else:
+            source = DataSource(
+                id=uuid4(),
+                workspace_id=observations[0].workspace_id,
+                run_id=run_id,
+                source_kind="timeseries",
+                source_type="csv_upload",
+            )
+            db.add(source)
+            db.flush()
+            segment = ensure_source_segment(
+                db,
+                source,
+                channel_key="fixture_probe",
+                channel_kind="parser_column",
+                coordinate_frame="absolute_utc",
+            )
+            job = IngestionJob(
+                id=uuid4(),
+                data_source_id=source.id,
+                status="completed",
+                completed_at=datetime.now(timezone.utc),
+            )
+            db.add(job)
+            db.flush()
+            origin_offset = 0
+        lineage = []
+        for ordinal, row in enumerate(observations, start=origin_offset):
+            raw_id, normalized_id = uuid4(), uuid4()
+            db.add(
+                MeasurementRaw(
+                    id=raw_id,
+                    job_id=job.id,
+                    data_source_id=source.id,
+                    acquisition_id=segment.acquisition_id,
+                    acquisition_source_segment_id=segment.id,
+                    row_index=ordinal,
+                    column_name="fixture_probe",
+                    time_hours=row.time_hours,
+                    ts_utc=row.ts_utc,
+                    value_numeric=row.value_numeric
+                    if row.value_numeric is None or math.isfinite(row.value_numeric)
+                    else None,
+                    value_raw=row.value_text,
+                )
+            )
+            lineage.append((row, ordinal, raw_id, normalized_id))
+        db.flush()
+        for row, _ordinal, raw_id, normalized_id in lineage:
+            db.add(
+                MeasurementNormalized(
+                    id=normalized_id,
+                    raw_measurement_id=raw_id,
+                    job_id=job.id,
+                    data_source_id=source.id,
+                    acquisition_id=segment.acquisition_id,
+                    acquisition_source_segment_id=segment.id,
+                    measurement_type_id=row.measurement_type_id,
+                    measurement_type_version=row.measurement_type_version,
+                    original_unit_id=row.unit_id,
+                    unit_id=row.unit_id,
+                    unit_resolution="resolved" if row.unit_id is not None else "absent",
+                    time_hours=row.time_hours if row.time_hours is not None else 0,
+                    ts_utc=row.ts_utc,
+                    value_numeric=row.value_numeric
+                    if row.value_numeric is None or math.isfinite(row.value_numeric)
+                    else None,
+                    value_text=row.value_text,
+                    quality=row.quality,
+                )
+            )
+        db.flush()
+        for row, ordinal, _raw_id, normalized_id in lineage:
+            row.normalized_measurement_id = normalized_id
+            row.ingestion_job_id = job.id
+            row.acquisition_id = segment.acquisition_id
+            row.acquisition_source_segment_id = segment.id
+            row.observation_origin = source_cell_origin(source.id, ordinal, "fixture_probe")
+            row.measurement_metadata = {
+                **(row.measurement_metadata or {}),
+                "scientific_unit_review": {
+                    "schema_version": 1,
+                    "decision": "safe",
+                    "normalized_id": str(normalized_id),
+                    "metric_id": str(row.measurement_type_id),
+                    "metric_version": row.measurement_type_version,
+                    "unit_id": str(row.unit_id) if row.unit_id is not None else None,
+                    "catalogue_fingerprint": catalogue,
+                    "manifest_digest": "f" * 64,
+                    "dimensionless": row.unit_id is None,
+                },
+            }
+        db.flush()
+    db.add_all(rows)
+    db.flush()

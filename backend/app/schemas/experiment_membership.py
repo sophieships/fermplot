@@ -1,0 +1,53 @@
+"""Explicit execution binding and reasoned unassignment command contracts."""
+
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.schemas.experiment_design import DesignRoleInput, ReplicateKindInput, SampleRoleInput
+from app.schemas.experiments import LongText, Program
+
+
+class BoundUnitCreate(BaseModel):
+    """A newly authored planned slot supplied with an execution binding."""
+
+    model_config = ConfigDict(extra="forbid")
+    label: Program = None
+    position: int | None = Field(None, ge=1, le=2147483647, strict=True)
+    sample_role: SampleRoleInput
+    design_role: DesignRoleInput = "unspecified"
+    replicate_kind: ReplicateKindInput = "unspecified"
+    block_label: Program = None
+    replicate_group: Program = None
+    placement: Program = None
+    note: LongText = None
+
+
+class ExecutionBinding(BaseModel):
+    """Bind a visible run to exactly one existing or newly authored unit."""
+
+    model_config = ConfigDict(extra="forbid")
+    run_id: UUID
+    unit_id: UUID | None = None
+    unit: BoundUnitCreate | None = None
+
+    @model_validator(mode="after")
+    def validate_destination(self) -> "ExecutionBinding":
+        """Require one explicit destination without silently selecting a slot."""
+        if (self.unit_id is None) == (self.unit is None):
+            raise ValueError("Exactly one existing or new unit is required")
+        return self
+
+
+class ExecutionBindingBatch(BaseModel):
+    """Atomic execution assignments for at most 500 planned units."""
+
+    model_config = ConfigDict(extra="forbid")
+    bindings: list[ExecutionBinding] = Field(min_length=1, max_length=500)
+
+
+class ExecutionUnassign(BaseModel):
+    """Unbind an execution with an explanation, preserving all scientific data."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    reason: str = Field(min_length=1, max_length=2000)

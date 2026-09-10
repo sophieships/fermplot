@@ -1,20 +1,22 @@
-.PHONY: help acceptance ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images
+.PHONY: help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images
 
 help:
+	@echo "  make ci-retained-restore   Explicit P20 Linux DB/file restore + scalar replay (separate release lane)"
+	@echo "  make retained-linux       Run Linux backup/restore with host-owned PostgreSQL 16 clients"
 	@echo "Local CI targets:"
 	@echo "  make ci                    Run the whole local gate (= the GitHub CI workflow) as a"
 	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style+docs,"
-	@echo "                             frontend static/test/build, Sphinx, integration, security"
+	@echo "                             frontend static/test/build, Sphinx, integration, containment, security"
 	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
 	@echo "  make test-changed BASE_REF=origin/main  Inner loop: only tests the diff (incl. uncommitted)"
 	@echo "                             can affect, via import graphs; unknown inputs run the owning lane"
-	@echo "  make ci-fast               The no-services subset of ci (skips integration + security)"
+	@echo "  make ci-fast               The no-services subset of ci (skips integration, containment, security)"
 	@echo "  make ci-backend            Run backend unit/style/doc validation"
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
 	@echo "  make ci-backend-docstyle   Run backend ruff checks"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
-	@echo "  make ci-compose            Validate the production API/worker service and DB budget"
+	@echo "  make ci-compose            Validate dev/prod/proto workers, profiles and DB budget"
 	@echo "  make ci-frontend           Run frontend build-arg guard, lint/typecheck/tests/build"
 	@echo "  make ci-frontend-static    Just the build-arg guard, lint and typecheck"
 	@echo "  make ci-frontend-test      Just Vitest (CI_VITEST_WORKERS=4)"
@@ -24,6 +26,8 @@ help:
 	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to it)"
 	@echo "  make ci-security           Run backend dependency audit"
 	@echo "  make canonical-unit-rollout  Preview/apply a reviewed global catalog and historical assay plan"
+	@echo "  make pilot-catalogue       Inspect the catalogue or validate an explicit reviewed pilot plan"
+	@echo "  make scientific-readiness  Inventory historical units or apply one reviewed workspace batch"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
@@ -41,12 +45,23 @@ help:
 	@echo "                             PRUNE_ARGS='--all-test-databases' lists every test database"
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-worker-diagnostics Read-only lease, transaction, and audit-wait report"
+	@echo "  make ci-response-containment Linux response containment suite in a task-owned container (part of ci)"
+	@echo "  make ci-export-containment  Linux report export worker containment in the task-owned export image (part of ci)"
 	@echo "  make audit-contention-benchmark Measure production ingestion on an explicit test DB"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-performance-baseline  Redacted read-only storage/query/connection report"
 	@echo "  make db-compile-statements Print the four baseline query shapes as placeholder SQL"
 	@echo "                             COMPILE_ARGS='--shape dense-run --script explain' emits a psql script"
 	@echo "  make db-backup             Back up DATABASE_URL without changing it"
+	@echo "  make retained-storage      Measure the retained volume or apply one reviewed allowance"
+	@echo "                             STORAGE_ARGS='--workspace UUID --output /private/new-dir'"
+	@echo "  make retained-backup       Snapshot-linked DB dump plus every referenced retained file"
+	@echo "                             BACKUP_ARGS='--output /private/new-bundle'"
+	@echo "  make retained-restore      Restore a bundle into the new test database named by the test DSNs"
+	@echo "                             RESTORE_ARGS='--bundle DIR --destination-root NEWDIR --actor NAME --reason TEXT'"
+	@echo "  make mcp-serve             Serve the local stdio MCP adapter for one delegated session"
+	@echo "                             (FERMPLOT_API_ORIGIN, FERMPLOT_API_TOKEN, FERMPLOT_WORKSPACE_ID)"
+	@echo "  make mcp-guide             Regenerate docs/contracts/mcp/ from the tool definitions"
 	@echo "Release targets:"
 	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
 	@echo "                             Needs .env.publish for the frontend's NEXT_PUBLIC_* values:"
@@ -59,7 +74,7 @@ CI_GATE_ARGS ?=
 ci:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci
 
-ci-serial: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-security
+ci-serial: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-response-containment ci-export-containment ci-security
 
 BASE_REF ?= origin/main
 ci-changed:
@@ -97,7 +112,7 @@ acceptance:
 
 # CI_ENV_READY=1 (set by scripts/ci_gate.py after the env lanes) skips the per-lane sync:
 # a lane-specific `uv sync --group` uninstalls packages a concurrent lane is using.
-BACKEND_GROUPS := --group test --group docs --group lint
+BACKEND_GROUPS := --group test --group docs --group lint --group mcp
 ifeq ($(CI_ENV_READY),1)
 BACKEND_SYNC := true
 FRONTEND_INSTALL := true
@@ -108,6 +123,17 @@ endif
 
 backend-env:
 	cd backend && uv sync --locked --no-dev $(BACKEND_GROUPS)
+
+# stdout is the MCP protocol channel: nothing else may print to it while serving, so the
+# recipe is silent and the dependency sync (the same groups as every other target, so a
+# shared venv loses nothing) reports on stderr.
+mcp-serve:
+	@$(BACKEND_SYNC) 1>&2
+	@cd backend && UV_NO_SYNC=1 uv run python -m app.mcp
+
+mcp-guide:
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run python -m app.mcp.guide ../docs/contracts/mcp
 
 frontend-env:
 	cd frontend && bun install --frozen-lockfile
@@ -153,6 +179,7 @@ ci-frontend-build:
 	cd frontend && node node_modules/next/dist/bin/next build
 
 ci-docs:
+	@if git grep -n -E '^(<<<<<<< |>>>>>>> )' -- . ':!*.lock' ':!Makefile'; then echo 'ci-docs: committed merge-conflict markers'; exit 1; fi
 	$(BACKEND_SYNC)
 	cd backend/docs/sphinx && UV_NO_SYNC=1 uv run --project ../.. python generate_diagram.py
 	cd backend/docs/sphinx && UV_NO_SYNC=1 uv run --project ../.. make html
@@ -176,13 +203,21 @@ INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durat
 ci-integration: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale and not containment and not export_containment"
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
 
 ci-fault-injection: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py -m "integration and fault_injection"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py tests/test_screening_import_fault_injection.py -m "integration and fault_injection"
+
+ci-response-containment:
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.response_containment
+
+ci-export-containment:
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.export_containment
 
 ci-scale: test-db-check
 	$(BACKEND_SYNC)
@@ -194,7 +229,7 @@ coverage: test-db-check
 	cd backend && UV_NO_SYNC=1 uv run coverage erase
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report= tests -m "not integration"
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale and not containment and not export_containment"
 
 # UV_NO_SYNC: a plain `uv run` re-syncs the default dev groups, undoing the lane's sync.
 test-db-check:
@@ -386,6 +421,30 @@ publish-images:
 		fi; \
 	fi
 
-.PHONY: canonical-unit-rollout
+.PHONY: canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore
 canonical-unit-rollout: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.adopt_canonical_units $(ROLLOUT_ARGS)
+
+pilot-catalogue: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.pilot_catalogue $(CATALOGUE_ARGS)
+
+scientific-readiness: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.scientific_readiness $(READINESS_ARGS)
+
+retained-storage: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_storage $(STORAGE_ARGS)
+
+retained-backup: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_backup $(BACKUP_ARGS)
+
+retained-restore: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_restore $(RESTORE_ARGS)
+
+.PHONY: retained-linux ci-retained-restore
+retained-linux: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_linux $(RETAINED_LINUX_ARGS)
+
+# This release rehearsal requires both caller-supplied DSNs; INTEGRATION_ENV defaults
+# and blanket test-database pruning must not broaden the invocation's ownership.
+ci-retained-restore: backend-env
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database run -- python -m tests.retained_restore_rehearsal launch $(RETAINED_RESTORE_ARGS)

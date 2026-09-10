@@ -6,7 +6,50 @@ import json
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, Unit
+from app.models.domain import MeasurementType, ScientificCatalogEpoch, Unit
+
+
+class CatalogueEpochChanged(RuntimeError):
+    """The catalogue changed while scientific publication inputs were assembled."""
+
+
+def read_catalog_epoch(db: Session) -> int:
+    """Read before resolving any catalogue inputs, without taking a catalogue lock."""
+    with db.no_autoflush:
+        return db.execute(
+            select(ScientificCatalogEpoch.revision).where(ScientificCatalogEpoch.id == 1)
+        ).scalar_one()
+
+
+def locked_catalog_epoch(db: Session) -> int:
+    """Read the epoch under a share lock held until the caller commits or rolls back.
+
+    Take this after every domain lock and catalogue read, the way ``fence_catalog_epoch``
+    is taken: it is the final fence, and no catalogue-record lock may follow it.
+    """
+    with db.no_autoflush:
+        return db.execute(
+            select(ScientificCatalogEpoch.revision)
+            .where(ScientificCatalogEpoch.id == 1)
+            .with_for_update(read=True)
+        ).scalar_one()
+
+
+def fence_catalog_epoch(db: Session, expected: int) -> None:
+    """Lock the epoch after all domain/catalogue reads and reject a changed catalogue.
+
+    The shared lock remains until the caller commits or rolls back. Callers must acquire
+    domain locks and read every catalogue definition before this final fence, then retain
+    it through publication. No catalogue-record locks may be acquired after the fence.
+    """
+    with db.no_autoflush:
+        current = db.execute(
+            select(ScientificCatalogEpoch.revision)
+            .where(ScientificCatalogEpoch.id == 1)
+            .with_for_update(read=True)
+        ).scalar_one()
+    if current != expected:
+        raise CatalogueEpochChanged("Scientific catalogue changed; retry the command.")
 
 
 def scientific_catalog_fingerprint(db: Session) -> str:

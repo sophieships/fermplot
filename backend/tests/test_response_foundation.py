@@ -1,0 +1,788 @@
+"""Pure contracts of response authoring, admission, plan coverage and process identity."""
+
+import json
+import os
+import signal
+import sys
+import threading
+from datetime import datetime, timedelta, timezone
+from time import monotonic
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from app.models.domain import ResponseObjective
+from app.schemas.experiment_responses import RecomputeRequest, ResponseUpsert
+from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.experiment_responses import canonical_spec_digest
+from app.services.pilot_catalogue_plans import plan_admission_refusal
+from app.services.response_jobs import job_request_hash
+from app.services.scientific_admission import (
+    PAIR_LIMIT_PER_COMMAND,
+    AdmissionRefused,
+    assert_queue_capacity,
+)
+from app.workers import process_identity
+from app.workers.response_control import (
+    AttemptRefused,
+    ClaimedAttempt,
+    ResponseAttemptGuard,
+    stop_registered_backend,
+)
+from app.workers.response_watchdog import ResponseWatchdog
+
+METRIC = uuid4()
+UNIT = uuid4()
+SPEC = {
+    "input": {"metric_id": str(METRIC), "source_kind": "measurements"},
+    "calculation": {"method": "max:v1"},
+    "output": {"unit_id": str(UNIT)},
+}
+
+
+def test_operator_plan_file_is_bounded_before_json_validation(tmp_path, monkeypatch):
+    from app.db import pilot_catalogue
+
+    monkeypatch.setattr(pilot_catalogue, "MAX_CATALOGUE_BYTES", 8)
+    path = tmp_path / "plan.json"
+    path.write_bytes(b" " * 9)
+    with pytest.raises(ValueError, match="pilot plan exceeds 8 bytes"):
+        pilot_catalogue._read_plan(path)
+
+
+def test_new_responses_need_label_position_and_spec_and_cannot_null_required_fields():
+    complete = ResponseUpsert(label="Titer", position=1, spec=SPEC)
+    assert complete.spec.selection.quality == ("good",)
+    with pytest.raises(ValidationError, match="require label, position and spec"):
+        ResponseUpsert(label="Titer", position=1)
+    with pytest.raises(ValidationError, match="spec cannot be null"):
+        ResponseUpsert(id=uuid4(), spec=None)
+    with pytest.raises(ValidationError):
+        ResponseUpsert(id=uuid4(), unknown="field")
+
+
+@pytest.mark.parametrize(
+    "value,message",
+    [("NaN", "must be decimal strings"), ("Infinity", "must be decimal strings"),
+     ("1e40", "38 digits"), ("1." + "0" * 19, "18 fractional")],
+)
+def test_objective_values_are_finite_bounded_decimal_strings(value, message):
+    with pytest.raises(ValidationError, match=message):
+        ResponseUpsert(id=uuid4(), target_value=value)
+    assert ResponseUpsert(id=uuid4(), target_value="7.20").target_value == "7.20"
+
+
+def test_recompute_selection_is_unique_and_bounded():
+    run = uuid4()
+    version = uuid4()
+    with pytest.raises(ValidationError, match="run_ids must be unique"):
+        RecomputeRequest(run_ids=[run, run], spec_version_ids=[version])
+    with pytest.raises(ValidationError, match="at most 12 items"):
+        RecomputeRequest(run_ids=[run], spec_version_ids=[uuid4() for _ in range(13)])
+    with pytest.raises(ValidationError, match="at most 512 items"):
+        RecomputeRequest(run_ids=[uuid4() for _ in range(513)], spec_version_ids=[version])
+    largest = RecomputeRequest(
+        run_ids=[uuid4() for _ in range(512)], spec_version_ids=[uuid4() for _ in range(12)]
+    )
+    assert len(largest.run_ids) * len(largest.spec_version_ids) == 6144
+
+
+def test_spec_digest_is_canonical_and_request_hash_pins_plan_and_implementation():
+    first = canonical_spec_digest({"b": 1, "a": {"y": 2, "x": 3}})
+    assert first == canonical_spec_digest({"a": {"x": 3, "y": 2}, "b": 1})
+    base = dict(
+        run_id=uuid4(), spec_version_id=uuid4(), spec_digest="a" * 64, method="max:v1",
+        implementation_digest="b" * 64, plan_digest="c" * 64,
+    )
+    assert job_request_hash(**base) == job_request_hash(**base)
+    assert job_request_hash(**{**base, "plan_digest": "d" * 64}) != job_request_hash(**base)
+
+
+def test_plan_coverage_requires_the_metric_and_the_exact_output_identity():
+    source = uuid4()
+    plan = {
+        "metrics": [
+            {
+                "metric_id": str(METRIC),
+                "canonical_unit_id": str(UNIT),
+                "dimensionless": False,
+                "source_unit_ids": [str(source)],
+            },
+            {"metric_id": str(uuid4()), "canonical_unit_id": None, "dimensionless": True,
+             "source_unit_ids": []},
+        ]
+    }
+    unitless = plan["metrics"][1]["metric_id"]
+    refusal = lambda **kw: plan_admission_refusal(plan, **kw)  # noqa: E731
+    assert refusal(metric_id=METRIC, output_unit_id=UNIT, output_dimensionless=False) is None
+    assert refusal(metric_id=METRIC, output_unit_id=source, output_dimensionless=False) is None
+    assert refusal(metric_id=METRIC, output_unit_id=uuid4(), output_dimensionless=False) == (
+        "output_conversion_not_approved"
+    )
+    assert refusal(metric_id=METRIC, output_unit_id=None, output_dimensionless=True) == (
+        "output_conversion_not_approved"
+    )
+    assert refusal(metric_id=uuid4(), output_unit_id=UNIT, output_dimensionless=False) == (
+        "metric_not_approved"
+    )
+    assert refusal(metric_id=unitless, output_unit_id=None, output_dimensionless=True) is None
+
+
+def test_pair_limit_refuses_before_any_database_count():
+    with pytest.raises(AdmissionRefused) as caught:
+        assert_queue_capacity(None, uuid4(), PAIR_LIMIT_PER_COMMAND + 1)
+    assert caught.value.detail == {
+        "code": "selection_too_large",
+        "requested": PAIR_LIMIT_PER_COMMAND + 1,
+        "limit": PAIR_LIMIT_PER_COMMAND,
+    }
+
+
+def _claimed(**overrides) -> ClaimedAttempt:
+    now = datetime.now(timezone.utc)
+    values = dict(
+        attempt_id=uuid4(), token=uuid4(), job_id=uuid4(), workspace_id=uuid4(),
+        experiment_id=uuid4(), run_id=uuid4(), response_id=uuid4(), spec_version_id=uuid4(),
+        attempt_number=1, claimed_at=now, sql_deadline_at=now + timedelta(seconds=300),
+        wall_deadline_at=now + timedelta(seconds=600), lease_seconds=120,
+    )
+    values.update(overrides)
+    return ClaimedAttempt(**values)
+
+
+def test_claimed_attempt_survives_the_handshake_serialisation():
+    claimed = _claimed()
+    assert ClaimedAttempt.from_dict(claimed.as_dict()) == claimed
+    assert all(isinstance(value, (str, int)) for value in claimed.as_dict().values())
+
+
+def test_guard_refuses_after_stop_or_wall_deadline_without_touching_the_database():
+    stop = threading.Event()
+    guard = ResponseAttemptGuard(None, _claimed(), stop=stop, wall_deadline_monotonic=monotonic() + 60)
+    guard.check_active()
+    stop.set()
+    with pytest.raises(AttemptRefused, match="cancelled"):
+        guard.check_active()
+    expired = ResponseAttemptGuard(None, _claimed(), stop=threading.Event(), wall_deadline_monotonic=monotonic() - 1)
+    with pytest.raises(AttemptRefused, match="deadline_exceeded"):
+        expired.check_active()
+
+
+def test_stat_parser_survives_spaces_and_parentheses_in_the_command_name():
+    stat = "4242 (python -m (x)) S 1 4242 4242 0 -1 4194560 " + " ".join(["0"] * 12) + " 987654 0 0"
+    assert process_identity.parse_start_ticks(stat) == 987654
+
+
+def test_containment_prerequisites_are_refused_outside_linux():
+    if not sys.platform.startswith("linux"):
+        with pytest.raises(process_identity.ProcessContainmentUnavailable, match="linux"):
+            process_identity.require_linux_pidfd()
+    elif hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
+        process_identity.require_linux_pidfd()
+    else:
+        with pytest.raises(process_identity.ProcessContainmentUnavailable, match="pidfd"):
+            process_identity.require_linux_pidfd()
+
+
+def test_watchdog_reason_prefers_recorded_terminal_then_cancel_then_deadline():
+    now = datetime.now(timezone.utc)
+    watchdog = ResponseWatchdog(None, host=None)
+    reason = watchdog._reason
+    attempt = SimpleNamespace(finished_at=None, terminal_reason=None, cancel_requested_at=None,
+                              wall_deadline_at=now + timedelta(seconds=5),
+                              lease_expires_at=now + timedelta(seconds=5))
+    assert reason(attempt, now) is None
+    attempt.lease_expires_at = now - timedelta(seconds=1)
+    assert reason(attempt, now) == "lease_expired"
+    attempt.wall_deadline_at = now - timedelta(seconds=1)
+    assert reason(attempt, now) == "deadline_exceeded"
+    attempt.cancel_requested_at = now
+    assert reason(attempt, now) == "cancelled"
+    attempt.finished_at, attempt.terminal_reason = now, "published"
+    assert reason(attempt, now) == "published"
+
+
+def test_response_read_retains_the_actual_typed_spec_objective_and_job_state():
+    from app.api.endpoints.experiment_responses import _response_read
+    from app.main import app
+    from app.models.domain import ExperimentResponseDefinition, ExperimentResponseSpecVersion
+
+    spec = ScientificSpecV1.model_validate_json(json.dumps(SPEC))
+    stored = spec.model_dump(mode="json")
+    response = _response_read(
+        ExperimentResponseDefinition(
+            id=uuid4(), label="Titer", position=1, objective="maximize", is_primary=True
+        ),
+        ExperimentResponseSpecVersion(
+            id=uuid4(), version=1, spec=stored, spec_digest="a" * 64, method="max:v1",
+            metric_id=METRIC, output_unit_id=UNIT, output_dimensionless=False,
+            created_at=datetime.now(timezone.utc),
+        ),
+    )
+    assert response.active_spec.spec == spec
+    assert response.model_dump(mode="json")["active_spec"]["spec"] == stored
+    app.openapi_schema = None
+    schemas = app.openapi()["components"]["schemas"]
+    assert schemas["SpecVersionRead"]["properties"]["spec"]["$ref"] == (
+        "#/components/schemas/ScientificSpecV1-Output"
+    )
+    assert schemas["ResponseDefinitionRead"]["properties"]["objective"]["$ref"].endswith("ResponseObjective")
+    assert schemas["ResponseJobRead"]["properties"]["state"]["$ref"].endswith("ResponseJobState")
+
+
+@pytest.mark.parametrize(
+    "terminate,server_result,absent",
+    [(False, None, True), (False, True, False), (True, False, False), (True, True, True)],
+)
+def test_backend_signal_delivery_is_not_mistaken_for_absence(terminate, server_result, absent):
+    db = SimpleNamespace(
+        execute=lambda *args, **kwargs: SimpleNamespace(scalar_one_or_none=lambda: server_result)
+    )
+    attempt = SimpleNamespace(
+        backend_pid=12, backend_start=datetime.now(timezone.utc), backend_application_name="attempt"
+    )
+    assert stop_registered_backend(db, attempt, terminate=terminate) is absent
+
+
+def _prepared_fixture():
+    from app.models.domain import ExperimentResponseResult, ResponseObjective
+    from app.schemas.prepared_study import PreparedResponse, PreparedSpec
+    from app.schemas.scientific_specs import ScientificSpecV1
+    from app.services.prepared_study import RetainedProjection
+    from app.services.scientific_methods import IMPLEMENTATION_DIGEST
+
+    response_id, version_id, run_id, plan_id = (uuid4() for _ in range(4))
+    spec = PreparedSpec(
+        id=version_id, response_id=response_id, version=1, spec_digest="a" * 64,
+        spec=ScientificSpecV1.model_validate(SPEC),
+    )
+    response = PreparedResponse(
+        id=response_id, label="Yield", position=1, objective=ResponseObjective.MAXIMIZE, target_value=None,
+        range_low=None, range_high=None, is_primary=True, spec_version_id=version_id,
+    )
+    pointer = ExperimentResponseResult(
+        id=uuid4(), workspace_id=uuid4(), experiment_id=uuid4(), response_id=response_id,
+        run_id=run_id, spec_version_id=version_id, spec_version=1, analysis_run_id=uuid4(),
+        analysis_result_id=uuid4(), input_manifest_id=uuid4(), method="max:v1",
+        implementation_digest=IMPLEMENTATION_DIGEST, run_data_revision=7, catalogue_epoch=3,
+        plan_registration_id=plan_id, plan_digest="b" * 64,
+    )
+    stored = RetainedProjection(
+        pointer=pointer,
+        scalar={
+            "run_id": str(run_id), "method": "max:v1", "outcome": "value", "value": 13.5,
+            "accounting": {"quality_excluded": 2, "missing_value": 1, "untimed": 0,
+                           "outside_window": 0, "non_finite": 0, "included": 4},
+            "reason": None, "origin_ids": ["origin-4"], "evaluator_version": 1,
+            "implementation_digest": IMPLEMENTATION_DIGEST,
+        },
+        evidence={
+            "output": {"unit_id": str(UNIT), "dimensionless": False},
+            "output_unit": {"id": str(UNIT), "symbol": "frozen g/L", "base_unit_id": None,
+                            "factor_numerator": 1, "factor_denominator": 1,
+                            "offset_numerator": None, "offset_denominator": None},
+            "metric_id": str(METRIC), "metric_name": "Frozen titer",
+            "acquisition": {"id": str(uuid4()), "source_kind": "timeseries",
+                            "instrument_label": "Recorded probe", "channel_label": "A",
+                            "technical_replicate_label": "Technical 1"},
+            "window": {"kind": "all"}, "selected_count": 8,
+            "resolver_exclusions": {"observation_withheld": 1},
+        },
+        manifest_run_id=str(run_id), manifest_revision="7", manifest_epoch="3",
+        manifest_plan="b" * 64,
+    )
+    return response, spec, stored
+
+
+@pytest.mark.parametrize("job_state", ["queued", "running", "succeeded", "failed", "cancelled"])
+@pytest.mark.parametrize("outcome,reason", [
+    ("value", None), ("missing", "no_eligible_observations"),
+    ("incompatible", "output_unit_incompatible"), ("ambiguous", "acquisition_ambiguous"),
+])
+def test_prepared_outcomes_and_refresh_jobs_are_independent(job_state, outcome, reason):
+    from dataclasses import replace
+    from app.schemas.prepared_study import PreparedJob
+    from app.services.prepared_study import current_value, prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    stored = replace(stored, scalar={**stored.scalar, "outcome": outcome,
+                                    "value": 13.5 if outcome == "value" else None, "reason": reason})
+    job = PreparedJob(id=uuid4(), spec_version_id=spec.id, state=job_state,
+                      failure_code="lease_expired" if job_state == "failed" else None,
+                      control_revision="9007199254740993", created_at=datetime.now(timezone.utc))
+    args = (response, spec, spec, 7, 3, stored.pointer.plan_registration_id, "b" * 64, stored, job)
+    current = prepared_cell(*args)
+    assert current.freshness == "current"
+    assert current.scalar.outcome == outcome
+    assert current.latest_job == job
+    assert current_value(current) == (13.5 if outcome == "value" else None)
+    stale = prepared_cell(response, spec, spec, 8, 4, None, None, stored, job)
+    assert stale.freshness == "stale"
+    assert stale.freshness_reasons == ["run_changed", "catalogue_changed", "plan_changed"]
+    assert stale.scalar == current.scalar and stale.latest_job == job
+    assert current_value(stale) is None
+    assert stale.evidence.output_unit.symbol == "frozen g/L"
+    assert stale.evidence.acquisition.instrument_label == "Recorded probe"
+
+
+def test_prepared_context_edits_preserve_execution_but_spec_and_implementation_stale_it():
+    from app.services.prepared_study import prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    changed = response.model_copy(update={"label": "Renamed", "objective": ResponseObjective.MINIMIZE})
+    current = prepared_cell(changed, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                            "b" * 64, stored, None)
+    assert current.freshness == "current"
+    assert current.analysis_run_id == stored.pointer.analysis_run_id
+    new_spec = spec.model_copy(update={"id": uuid4(), "version": 2})
+    stored.pointer.implementation_digest = "c" * 64
+    stored.scalar["implementation_digest"] = "c" * 64
+    stale = prepared_cell(changed, new_spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                          "b" * 64, stored, None)
+    assert stale.freshness == "stale"
+    assert stale.freshness_reasons == ["spec_changed", "method_changed"]
+    assert stale.spec_version_id == spec.id
+
+
+@pytest.mark.parametrize("change", [
+    {"value": float("nan")}, {"value": True}, {"run_id": str(uuid4())},
+    {"outcome": "missing", "value": 13.5, "reason": "no_eligible_observations"},
+    {"unexpected": "payload"}, {"accounting": {"included": -1}},
+])
+def test_unusable_prepared_payload_is_unavailable_without_inventing_missing_science(change):
+    from dataclasses import replace
+    from app.services.prepared_study import prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    broken = replace(stored, scalar={**stored.scalar, **change})
+    cell = prepared_cell(response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                         "b" * 64, broken, None)
+    assert cell.freshness == "unavailable"
+    assert cell.scalar is None and cell.unavailable_reason == "retained_payload_unavailable"
+    assert cell.analysis_result_id == stored.pointer.analysis_result_id
+    empty = prepared_cell(response, spec, None, 7, 3, None, None, None, None)
+    assert empty.freshness == "uncomputed" and empty.analysis_result_id is None
+
+
+def test_prepared_current_value_order_nulls_last_uuid_ties_and_explicit_selection():
+    from uuid import UUID
+    from app.schemas.prepared_study import PreparedRun, PreparedSelection
+    from app.services.prepared_study import order_runs, prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    current = prepared_cell(response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                            "b" * 64, stored, None)
+    rows = [PreparedRun(
+        id=UUID(int=index), name=str(index), data_revision="7", archived=False,
+        membership="home", reference_label=None, reference_removed_at=None, unit=None,
+        cells=[current if index != 1 else current.model_copy(update={"freshness": "stale"})],
+    ) for index in (3, 1, 2)]
+    for direction in ("asc", "desc"):
+        ordered = order_runs(rows, PreparedSelection(sort_response_id=response.id, direction=direction))
+        assert [row.id.int for row in ordered] == [2, 3, 1]
+    assert order_runs(rows, PreparedSelection(run_ids=[row.id for row in rows])) == rows
+
+
+def test_prepared_selections_and_revision_wire_types_are_closed_and_bounded():
+    from app.schemas.prepared_study import PreparedSelection, PreparedRun
+
+    assert PreparedSelection().limit == 50
+    assert PreparedSelection(limit=200, response_ids=[uuid4() for _ in range(12)])
+    for payload in ({"limit": 201}, {"limit": True}, {"unknown": 1},
+                    {"response_ids": [uuid4() for _ in range(13)]},
+                    {"run_ids": [uuid4()] * 2}, {"reference_run_ids": [uuid4() for _ in range(13)]}):
+        with pytest.raises(ValidationError):
+            PreparedSelection(**payload)
+    with pytest.raises(ValidationError):
+        PreparedRun(id=uuid4(), name="Run", data_revision=9007199254740993, archived=False,
+                    membership="home", reference_label=None, reference_removed_at=None,
+                    unit=None, cells=[])
+
+
+def test_discovery_selection_is_closed_bounded_and_preserves_explicit_order():
+    from app.schemas.response_input_discovery import DiscoverySelection
+
+    identities = [uuid4(), uuid4()]
+    assert DiscoverySelection(ids=identities).ids == identities
+    assert DiscoverySelection().limit == 50
+    assert DiscoverySelection(limit=200).limit == 200
+    for payload in ({"ids": []}, {"ids": identities, "offset": 1},
+                    {"ids": [identities[0]] * 2}, {"ids": [uuid4() for _ in range(201)]},
+                    {"limit": True}, {"limit": 201}, {"unexpected": "input"}):
+        with pytest.raises(ValidationError):
+            DiscoverySelection(**payload)
+
+
+def test_discovery_models_preserve_recorded_absence_without_eligibility_inference():
+    from app.schemas.response_input_discovery import ResponseAcquisition, ResponseEvent, ResponsePhase
+
+    acquisition = ResponseAcquisition(
+        id=uuid4(), run_id=uuid4(), source_kind="timeseries", identity_status="recorded",
+        native_origin={"schema_version": 1, "kind": "absolute_utc"},
+        instrument_label=None, channel_label="Original channel", technical_replicate_label=None,
+    )
+    assert acquisition.model_dump()["native_origin"] == {"schema_version": 1, "kind": "absolute_utc"}
+    with pytest.raises(ValidationError):
+        ResponseAcquisition(**{**acquisition.model_dump(), "eligible": True})
+    event = ResponseEvent(id=uuid4(), event_type="feed", event_ts_utc=None, time_source="manual")
+    phase = ResponsePhase(id=uuid4(), phase_type="feed", start_event_id=event.id,
+                          end_event_id=None, start_ts_utc=None, end_ts_utc=None,
+                          start_time_hours=None, end_time_hours=None)
+    assert phase.start_event_id == event.id and phase.start_time_hours is None
+    assert phase.end_ts_utc is None and event.event_ts_utc is None
+    with pytest.raises(ValidationError):
+        ResponsePhase(**{**phase.model_dump(), "start_time_hours": float("inf")})
+
+
+def test_discovery_selected_metric_namespace_preserves_the_selected_metric_code():
+    from fastapi.routing import APIRoute
+    from starlette.routing import Match
+    from app.main import app
+
+    def route_for(path):
+        scope = {"type": "http", "path": path, "method": "GET", "root_path": ""}
+        return next(route for route in app.routes
+                    if isinstance(route, APIRoute) and route.matches(scope)[0] == Match.FULL)
+
+    assert route_for("/api/metric-types/selected").operation_id == "get_selected_metric_types"
+    assert route_for("/api/metrics/selected").path == "/api/metrics/{code}"
+
+
+def _summary_fixture():
+    from app.schemas.prepared_study import (
+        PreparedRun, PreparedSelection, PreparedStudy, PreparedTotals, PreparedUnit,
+    )
+    from app.services.prepared_study import prepared_cell
+
+    response, spec, stored = _prepared_fixture()
+    cell = prepared_cell(response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
+                         stored.pointer.plan_digest, stored, None)
+
+    def row(value, role="treatment", block="A", **changes):
+        run_id = uuid4()
+        unit = PreparedUnit(
+            id=uuid4(), label=None, position=1, sample_role=role, design_role="factorial",
+            block_label=block, replicate_group="declared group", replicate_kind="technical",
+            placement=None,
+        )
+        run_cell = cell.model_copy(update={
+            "analysis_run_id": uuid4(), "analysis_result_id": uuid4(), "input_manifest_id": uuid4(),
+            "scalar": cell.scalar.model_copy(update={"run_id": run_id, "value": value}),
+        })
+        return PreparedRun(
+            id=run_id, name=f"Run {value}", data_revision="7", archived=False, membership="home",
+            reference_label=None, reference_removed_at=None, unit=unit, cells=[run_cell],
+        ).model_copy(update=changes)
+
+    rows = [row(2.0, "control"), row(4.0), row(6.0),
+            row(100.0, "control", "B"), row(200.0, "treatment", "B"), row(10.0, block=None)]
+
+    def study(selected=rows, definition=response, **changes):
+        return PreparedStudy(
+            experiment_id=uuid4(), experiment_name="Block trial", record_revision="9",
+            context_revision="8", catalogue_epoch="3", active_plan_id=stored.pointer.plan_registration_id,
+            active_plan_digest=stored.pointer.plan_digest, selection=PreparedSelection(),
+            resolved_run_ids=[item.id for item in selected], cohort_complete=True, over_capacity=False,
+            totals=PreparedTotals(
+                home_runs=sum(item.membership == "home" for item in selected),
+                references=sum(item.membership == "reference" for item in selected), runs=len(selected),
+                active_responses=1, unexecuted_units=3, groups=[],
+            ), responses=[definition], specs=[spec], rows=selected,
+        ).model_copy(update=changes)
+
+    return study, row, response, rows
+
+
+def test_frozen_matrix_selection_preserves_evidence_and_scope_before_paging():
+    from fastapi import HTTPException
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.experiment_export import select_frozen_matrix
+
+    study, row, definition, rows = _summary_fixture()
+    reference = row(999.0, membership="reference", reference_label="Frozen reference", unit=None)
+    frozen = study(rows + [reference])
+    original = frozen.model_dump_json()
+    selection = PreparedSelection(
+        run_ids=[rows[2].id, reference.id, rows[0].id], reference_run_ids=[reference.id],
+        response_ids=[definition.id], sort_response_id=definition.id, direction="desc", limit=1,
+    )
+    selected = select_frozen_matrix(frozen, selection)
+    assert selected.resolved_run_ids == [reference.id, rows[2].id, rows[0].id]
+    assert selected.rows == [reference]
+    assert selected.totals.runs == 3 and selected.totals.references == 1
+    assert selected.totals.home_runs == sum(g.count for g in selected.totals.groups if g.membership == "home") == 2
+    assert selected.totals.unexecuted_units == 3
+    assert select_frozen_matrix(frozen, PreparedSelection()).totals.references == 0
+    for bad in (
+        PreparedSelection(run_ids=[reference.id]), PreparedSelection(reference_run_ids=[rows[0].id]),
+        PreparedSelection(response_ids=[uuid4()]),
+    ):
+        with pytest.raises(HTTPException) as refused:
+            select_frozen_matrix(frozen, bad)
+        assert refused.value.status_code == 404
+    assert frozen.model_dump_json() == original
+
+
+def test_frozen_matrix_defaults_and_sort_scope_match_the_live_matrix_rules():
+    from fastapi import HTTPException
+    from app.schemas.prepared_study import PreparedSelection
+    from app.services.experiment_export import select_frozen_matrix
+
+    study, _, definition, rows = _summary_fixture()
+    definitions = [definition.model_copy(update={"id": uuid4(), "position": index})
+                   for index in range(1, 6)]
+    cells = [rows[0].cells[0].model_copy(update={"response_id": item.id}) for item in definitions]
+    frozen = study([rows[0].model_copy(update={"cells": cells})], responses=definitions)
+    default = select_frozen_matrix(frozen, PreparedSelection())
+    assert [item.id for item in default.responses] == [item.id for item in definitions[:4]]
+    assert [cell.response_id for cell in default.rows[0].cells] == [item.id for item in definitions[:4]]
+    assert default.totals.active_responses == 1
+    chosen = select_frozen_matrix(frozen, PreparedSelection(
+        response_ids=[definitions[3].id, definitions[1].id]))
+    assert [item.id for item in chosen.responses] == [definitions[3].id, definitions[1].id]
+    assert [cell.response_id for cell in chosen.rows[0].cells] == [definitions[3].id, definitions[1].id]
+    with pytest.raises(HTTPException) as refused:
+        select_frozen_matrix(frozen, PreparedSelection(
+            response_ids=[definitions[0].id], sort_response_id=definitions[1].id))
+    assert refused.value.status_code == 422
+    assert refused.value.detail == {"code": "matrix_sort_response_not_selected"}
+
+
+def test_matrix_csv_preserves_numbers_frozen_labels_and_explicit_selection(monkeypatch):
+    import csv
+    import io
+    import json
+    from fastapi import HTTPException
+    from app.schemas.experiment_export import ExperimentExportSource, ExperimentMatrixExport
+    from app.services import experiment_export
+
+    study, row, definition, _ = _summary_fixture()
+    run = row(-7.25, name="=external()")
+    frozen = study([run], definition.model_copy(update={"label": "+external()"}))
+    manifest = ExperimentMatrixExport(
+        source=ExperimentExportSource(kind="current", experiment_id=frozen.experiment_id,
+                                      record_revision="9", context_revision="8"), matrix=frozen,
+    )
+    exported = list(csv.DictReader(io.StringIO(experiment_export.matrix_csv(manifest).decode())))
+    assert len(exported) == 2
+    metadata, cell = exported
+    assert metadata["row_kind"] == "selection"
+    assert json.loads(metadata["resolved_run_ids"]) == [str(run.id)]
+    assert json.loads(metadata["totals"])["unexecuted_units"] == 3
+    assert json.loads(metadata["specifications"])[0]["id"] == str(definition.spec_version_id)
+    assert cell["run_name"] == "'=external()" and cell["response_label"] == "'+external()"
+    assert cell["value"] == "-7.25" and cell["freshness"] == "current"
+    assert cell["analysis_result_id"] == str(run.cells[0].analysis_result_id)
+    assert json.loads(cell["output_unit"])["symbol"] == "frozen g/L"
+    assert json.loads(cell["acquisition"])["channel_label"] == "A"
+    assert json.loads(cell["scalar_accounting"])["accounting"]["included"] == 4
+    monkeypatch.setattr(experiment_export, "MANIFEST_BYTES", 100)
+    with pytest.raises(HTTPException) as refused:
+        experiment_export.matrix_csv(manifest)
+    assert refused.value.status_code == 413
+
+
+def test_summary_preserves_blocks_roles_and_complete_dense_ranks_before_paging():
+    from app.schemas.prepared_study import PreparedSelection
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, row, _, rows = _summary_fixture()
+    rows.append(row(6.0))
+    prepared = study()
+    full = summarize_study(prepared, SummaryOptions())
+    summary = full.responses[0]
+    a, b, unblocked = summary.blocks
+    assert (a.block_label, a.statistics.run_count, a.statistics.mean) == ("A", 4, 4.5)
+    assert (a.roles[0].statistics.mean, a.roles[1].statistics.mean) == (16 / 3, 2.0)
+    assert (b.block_label, b.statistics.mean, unblocked.block_label, unblocked.statistics.mean) == (
+        "B", 150.0, None, 10.0,
+    )
+    assert [item.value for item in summary.members] == [200, 100, 10, 6, 6, 4, 2]
+    assert [item.rank for item in summary.members] == [1, 2, 3, 4, 4, 5, 6]
+    assert [item.run_id for item in summary.members[3:5]] == sorted([rows[2].id, rows[-1].id])
+    page = summarize_study(prepared.model_copy(update={
+        "selection": PreparedSelection(offset=3, limit=2),
+    }), SummaryOptions()).responses[0]
+    assert page.blocks == summary.blocks and page.eligible_count == 7
+    assert page.members == summary.members[3:5]
+    assert full.totals.unexecuted_units == 3
+    assert {run.replicate_kind for run in full.runs} == {"technical"}
+
+
+def test_summary_exclusion_accounting_is_disjoint_and_keeps_empty_blocks_visible():
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+    from app.services.scientific_methods import Outcome, ReasonCode
+
+    study, row, _, rows = _summary_fixture()
+    excluded = [row(1.0, membership="reference", archived=True, reference_label="Comparator"),
+                row(1.0, archived=True), row(1.0, unit=None), row(1.0, role="blank"),
+                row(1.0, role="unclassified")]
+    for freshness in ("stale", "uncomputed", "unavailable"):
+        run = row(1.0, block="No current values")
+        excluded.append(run.model_copy(update={"cells": [run.cells[0].model_copy(update={
+            "freshness": freshness,
+        })]}))
+    for outcome, reason in ((Outcome.MISSING, ReasonCode.NO_ELIGIBLE_OBSERVATIONS),
+                            (Outcome.INCOMPATIBLE, ReasonCode.OUTPUT_UNIT_INCOMPATIBLE),
+                            (Outcome.AMBIGUOUS, ReasonCode.ACQUISITION_AMBIGUOUS)):
+        run = row(1.0)
+        scalar = run.cells[0].scalar.model_copy(update={"outcome": outcome, "reason": reason, "value": None})
+        excluded.append(run.model_copy(update={"cells": [run.cells[0].model_copy(update={"scalar": scalar})]}))
+    result = summarize_study(study(rows + excluded), SummaryOptions()).responses[0]
+    assert result.candidate_count == 17 and result.eligible_count == 6
+    assert result.exclusions == {reason: 1 for reason in (
+        "reference", "archived", "unplanned", "blank", "unclassified", "stale", "uncomputed",
+        "unavailable", "missing", "incompatible", "ambiguous",
+    )}
+    assert result.eligible_count + sum(result.exclusions.values()) == result.candidate_count
+    empty = next(block for block in result.blocks if block.block_label == "No current values")
+    assert empty.candidate_count == 3 and empty.statistics.run_count == 0
+    assert empty.statistics.mean is None and sum(empty.exclusions.values()) == 3
+
+
+def test_summary_target_ties_exact_range_boundaries_and_descriptive_have_explicit_meaning():
+    from app.models.domain import ResponseObjective
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, row, definition, _ = _summary_fixture()
+    rows = [row(1.0), row(2.0), row(3.0)]
+    target = definition.model_copy(update={"objective": ResponseObjective.TARGET, "target_value": "2.000000000000000001"})
+    result = summarize_study(study(rows, target), SummaryOptions()).responses[0]
+    assert [member.value for member in result.members] == [2, 3, 1]
+    assert [member.rank for member in result.members] == [1, 2, 3]
+    exact = target.model_copy(update={"target_value": "2"})
+    tied = summarize_study(study(rows, exact), SummaryOptions()).responses[0]
+    assert [member.rank for member in tied.members] == [1, 2, 2]
+    minimize = definition.model_copy(update={"objective": ResponseObjective.MINIMIZE})
+    minimum = summarize_study(study(rows, minimize), SummaryOptions()).responses[0]
+    assert [member.value for member in minimum.members] == [1, 2, 3]
+    ranged = definition.model_copy(update={"objective": ResponseObjective.WITHIN_RANGE, "range_low": "1", "range_high": "2"})
+    result = summarize_study(study(rows, ranged), SummaryOptions()).responses[0]
+    assert result.blocks[0].range_counts.model_dump() == {"below": 0, "within": 2, "above": 1}
+    assert all(member.rank is None and member.score is None for member in result.members)
+    descriptive = definition.model_copy(update={"objective": ResponseObjective.DESCRIPTIVE})
+    result = summarize_study(study(rows, descriptive), SummaryOptions()).responses[0]
+    assert result.blocks[0].range_counts is None
+    assert all(member.rank is None for member in result.members)
+
+
+def test_summary_factor_source_has_no_recorded_to_planned_fallback():
+    from app.schemas.prepared_study import PreparedCondition
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, _, _, rows = _summary_fixture()
+    factor, version = uuid4(), uuid4()
+    base = dict(factor_id=factor, factor_version_id=version, factor_name="Feed", unit_id=None,
+                dimensionless=True, value_categorical=None, reason=None)
+    for index, run in enumerate(rows[:2]):
+        conditions = [PreparedCondition(id=uuid4(), kind="planned", value_numeric="1.00", provenance=None, **base)]
+        if index == 0:
+            conditions.append(PreparedCondition(id=uuid4(), kind="recorded", value_numeric="2.00", provenance="Log", **base))
+        rows[index] = run.model_copy(update={"unit": run.unit.model_copy(update={"conditions": conditions})})
+    prepared = study(rows[:2])
+    planned = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="planned")).responses[0]
+    recorded = summarize_study(prepared, SummaryOptions(factor_id=factor, condition_kind="recorded")).responses[0]
+    assert planned.factor.groups[0].statistics.run_count == 2
+    assert planned.factor.groups[0].statistics.mean == 3
+    assert recorded.factor.missing_condition_count == 1
+    assert recorded.factor.groups[0].value_numeric == "2.00"
+    assert recorded.factor.groups[0].statistics.mean == 2
+    assert [member.analysis_run_id for member in planned.members] == [member.analysis_run_id for member in recorded.members]
+    with pytest.raises(ValidationError, match="supplied together"):
+        SummaryOptions(factor_id=factor)
+
+
+def test_summary_refuses_incomplete_pages_and_keeps_large_finite_statistics_finite():
+    from fastapi import HTTPException
+    from app.schemas.study_summary import SummaryOptions
+    from app.services.study_summary import summarize_study
+
+    study, row, _, _ = _summary_fixture()
+    prepared = study([row(1.7e308), row(1.7e308)])
+    summary = summarize_study(prepared, SummaryOptions()).responses[0]
+    assert summary.blocks[0].statistics.mean == 1.7e308
+    assert summary.blocks[0].statistics.median == 1.7e308
+    with pytest.raises(HTTPException) as caught:
+        summarize_study(prepared.model_copy(update={"rows": prepared.rows[:1]}), SummaryOptions())
+    assert caught.value.detail == {"code": "prepared_cohort_incomplete"}
+
+
+def test_completion_freezes_closed_full_matrix_and_requires_each_incomplete_selected_state():
+    from pydantic import TypeAdapter, ValidationError
+    from app.schemas.experiment_lifecycle import CompletionPreparedManifest, CompletionResponseManifest
+    from app.services.completion_responses import completion_incomplete_reasons, completion_scalar_pins
+
+    study, row, _, rows = _summary_fixture()
+    matrix = study()
+    matrix = matrix.model_copy(update={"totals": matrix.totals.model_copy(update={"unexecuted_units": 0})})
+    assert completion_incomplete_reasons(matrix) == []
+    manifest = CompletionPreparedManifest(matrix=matrix, acknowledge_incomplete=False,
+                                          incomplete_reasons=[])
+    assert TypeAdapter(CompletionResponseManifest).validate_json(manifest.model_dump_json()) == manifest
+    pins = completion_scalar_pins(manifest, uuid4(), matrix.experiment_id, uuid4())
+    assert len(pins) == len(rows)
+    assert {(pin.run_id, pin.analysis_run_id) for pin in pins} == {
+        (run.id, run.cells[0].analysis_run_id) for run in rows
+    }
+    for freshness, reason in (("stale", "stale_response"), ("uncomputed", "uncomputed_response"),
+                              ("unavailable", "unavailable_response")):
+        reference = row(1.0, membership="reference", reference_label="Comparator", archived=True)
+        reference = reference.model_copy(update={"cells": [reference.cells[0].model_copy(update={
+            "freshness": freshness,
+        })]})
+        assert completion_incomplete_reasons(matrix.model_copy(update={"rows": [reference]})) == [reason]
+    from app.services.scientific_methods import Outcome, ReasonCode
+    nonvalue = rows[0].model_copy(update={"cells": [rows[0].cells[0].model_copy(update={
+        "scalar": rows[0].cells[0].scalar.model_copy(update={"outcome": Outcome.MISSING,
+            "value": None, "reason": ReasonCode.NO_ELIGIBLE_OBSERVATIONS}),
+    })]})
+    assert completion_incomplete_reasons(matrix.model_copy(update={"rows": [nonvalue]})) == ["non_value_response"]
+    missing = matrix.model_copy(update={"responses": [], "rows": [], "totals":
+        matrix.totals.model_copy(update={"unexecuted_units": 1})})
+    assert completion_incomplete_reasons(missing) == ["no_response_definitions", "unexecuted_units"]
+    legacy = {"schema_version": 1, "availability": "responses_unavailable", "responses": []}
+    assert TypeAdapter(CompletionResponseManifest).validate_python(legacy).model_dump() == legacy
+    with pytest.raises(ValidationError):
+        TypeAdapter(CompletionResponseManifest).validate_python({**legacy, "unrecognized": True})
+
+
+def test_the_snapshot_records_the_window_the_evaluation_actually_applied():
+    """Provenance names the applied window, so a bounded result cannot read as unbounded.
+
+    An interval window was recorded as an unbounded window, so a scalar computed over
+    8-48 h was indistinguishable in its own provenance from one computed over the whole
+    run even though the accounting reported the excluded observations.
+    """
+    from app.schemas.retained_inputs import RetainedWindow
+    from app.services.retained_snapshot import resolve_window
+
+    def _resolved(window):
+        payload = {**SPEC, "selection": {"window": window}}
+        return resolve_window(None, None, None, ScientificSpecV1.model_validate(payload))
+
+    assert _resolved({"kind": "all"}).model_dump() == {
+        "kind": "all", "instance_id": None, "start_hours": None, "end_hours": None,
+        "event_hours": None, "reason": None, "evidence": {},
+    }
+    assert _resolved({"kind": "interval", "start_hours": 8, "end_hours": 48}).model_dump() == {
+        "kind": "interval", "instance_id": None, "start_hours": 8.0, "end_hours": 48.0,
+        "event_hours": None, "reason": None, "evidence": {},
+    }
+    phase = RetainedWindow(kind="phase", instance_id=METRIC, start_hours=1, end_hours=2)
+    event = RetainedWindow(kind="event", instance_id=METRIC, event_hours=2)
+    assert (phase.instance_id, phase.start_hours, phase.end_hours) == (METRIC, 1, 2)
+    assert (event.instance_id, event.event_hours) == (METRIC, 2)
+    for invalid in (
+        {"kind": "all", "start_hours": 8.0},
+        {"kind": "interval"},
+        {"kind": "interval", "start_hours": 48.0, "end_hours": 8.0},
+        {"kind": "interval", "start_hours": 8.0, "end_hours": 48.0, "instance_id": METRIC},
+    ):
+        with pytest.raises(ValidationError):
+            RetainedWindow(**invalid)

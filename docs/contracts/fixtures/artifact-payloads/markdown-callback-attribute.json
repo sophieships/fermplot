@@ -1,0 +1,26 @@
+{
+  "blocks": [
+    {
+      "content": [
+        {
+          "onclick": "steal()",
+          "type": "text",
+          "value": "x"
+        }
+      ],
+      "type": "paragraph"
+    }
+  ],
+  "citations": [
+    {
+      "artifact_id": "ea55f98a-6f22-424d-b224-df6ed205cf3b",
+      "label": "Fig 1",
+      "materialization_id": "65233dd0-dc78-4c75-80c9-ea700a55d59c",
+      "payload_hash": "22cbe48e68807a9cf24c1cd116d5f721e4e3f75ba0b956542c2f687e6a852535",
+      "version_id": "6193f494-a1d5-4237-8812-48aaee245ca7"
+    }
+  ],
+  "kind": "markdown:v1",
+  "narrative_bytes": 264,
+  "schema_version": 1
+}

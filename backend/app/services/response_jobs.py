@@ -1,0 +1,340 @@
+"""All-or-nothing recompute admission and explicit cancellation of response jobs."""
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.authorization import workspace_not_found
+from app.core.commands import versioned_etag
+from app.models.domain import (
+    RESPONSE_JOB_TERMINAL_STATES,
+    AuditAction,
+    ExperimentReferenceRun,
+    ExperimentResponseDefinition,
+    ExperimentResponseSpecVersion,
+    ResponseJob,
+    ResponseJobAttempt,
+    ResponseJobBatch,
+    Run,
+    TargetType,
+)
+from app.services.audit import stage_required_audit
+from app.services.command_receipts import (
+    CommandContext,
+    CommandResult,
+    ExperimentResultReference,
+    PreconditionFailedError,
+    PreconditionRequiredError,
+)
+from app.services.experiments import assert_experiment_revision, visible_experiment
+from app.services.initiating_authority import initiating_authority_fields
+from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
+from app.services.scientific_admission import (
+    AdmissionRefused,
+    assert_queue_capacity,
+    lock_workspace_control,
+)
+from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
+from app.services.scientific_methods import IMPLEMENTATION_DIGEST
+
+JOB_ETAG_KIND = "response_job"
+
+
+def _selection_conflict(pointer: str, code: str) -> None:
+    raise HTTPException(
+        409,
+        detail={
+            "code": "selection_ineligible",
+            "errors": [{"pointer": pointer, "code": code}],
+            "error_total": 1,
+        },
+    )
+
+
+def _spec_versions(db: Session, workspace_id: UUID, experiment_id: UUID, ids: list[str]):
+    rows = db.execute(
+        select(ExperimentResponseSpecVersion)
+        .where(
+            ExperimentResponseSpecVersion.workspace_id == workspace_id,
+            ExperimentResponseSpecVersion.experiment_id == experiment_id,
+            ExperimentResponseSpecVersion.id.in_(ids),
+        )
+        .order_by(ExperimentResponseSpecVersion.id)
+    ).scalars().all()
+    if len(rows) != len(ids):
+        raise workspace_not_found("Response version not found")
+    return {str(row.id): row for row in rows}
+
+
+def check_recompute_visibility(
+    db: Session, workspace_id: UUID, experiment_id: UUID, body: dict
+) -> None:
+    """Hide unknown or foreign runs and versions before permission checks and replay."""
+    visible_experiment(db, workspace_id, experiment_id)
+    run_ids = body["run_ids"]
+    visible = db.execute(
+        select(Run.id).where(Run.workspace_id == workspace_id, Run.id.in_(run_ids))
+    ).scalars().all()
+    if len(visible) != len(run_ids):
+        raise workspace_not_found("Run not found")
+    _spec_versions(db, workspace_id, experiment_id, body["spec_version_ids"])
+
+
+def job_request_hash(
+    *,
+    run_id: UUID,
+    spec_version_id: UUID,
+    spec_digest: str,
+    method: str,
+    implementation_digest: str,
+    plan_digest: str,
+) -> str:
+    """Return the immutable identity of one run/version computation request."""
+    payload = json.dumps(
+        {
+            "run_id": str(run_id),
+            "spec_version_id": str(spec_version_id),
+            "spec_digest": spec_digest,
+            "method": method,
+            "implementation_digest": implementation_digest,
+            "plan_digest": plan_digest,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
+    """Queue one job per selected run and version, or refuse the whole request."""
+    body = context.request.body
+    plan = active_plan(db)
+    if plan is None:
+        raise HTTPException(409, detail={"code": "pilot_plan_inactive"})
+    epoch = read_catalog_epoch(db)
+    if plan.registration.catalogue_epoch != epoch:
+        raise HTTPException(409, detail={"code": "pilot_plan_stale"})
+    lock_workspace_control(db, context.workspace_id)
+    experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
+    assert_experiment_revision(experiment, context.request.precondition)
+    if experiment.status not in {"planned", "active"}:
+        raise HTTPException(409, detail={"code": "experiment_not_editable"})
+    run_ids = [UUID(value) for value in body["run_ids"]]
+    runs = {
+        row.id: row
+        for row in db.execute(
+            select(Run)
+            .where(Run.workspace_id == context.workspace_id, Run.id.in_(run_ids))
+            .order_by(Run.id)
+            .with_for_update(read=True, key_share=True)
+        ).scalars()
+    }
+    if len(runs) != len(run_ids):
+        raise workspace_not_found("Run not found")
+    references = set(
+        db.execute(
+            select(ExperimentReferenceRun.run_id).where(
+                ExperimentReferenceRun.workspace_id == context.workspace_id,
+                ExperimentReferenceRun.experiment_id == experiment_id,
+                ExperimentReferenceRun.removed_at.is_(None),
+                ExperimentReferenceRun.run_id.in_(run_ids),
+            )
+        ).scalars()
+    )
+    for index, run_id in enumerate(run_ids):
+        run = runs[run_id]
+        if run.status == "archived":
+            _selection_conflict(f"/run_ids/{index}", "run_archived")
+        if run.experiment_id != experiment_id and run.id not in references:
+            _selection_conflict(f"/run_ids/{index}", "run_not_in_study")
+    versions = _spec_versions(db, context.workspace_id, experiment_id, body["spec_version_ids"])
+    definitions = {
+        row.id: row
+        for row in db.execute(
+            select(ExperimentResponseDefinition)
+            .where(
+                ExperimentResponseDefinition.id.in_(
+                    {version.response_id for version in versions.values()}
+                )
+            )
+            .order_by(ExperimentResponseDefinition.id)
+            .with_for_update(read=True)
+        ).scalars()
+    }
+    ordered_versions = []
+    for index, version_id in enumerate(body["spec_version_ids"]):
+        version = versions[version_id]
+        definition = definitions[version.response_id]
+        if definition.retired_at is not None:
+            _selection_conflict(f"/spec_version_ids/{index}", "response_retired")
+        latest = db.execute(
+            select(ExperimentResponseSpecVersion.id)
+            .where(ExperimentResponseSpecVersion.response_id == version.response_id)
+            .order_by(ExperimentResponseSpecVersion.version.desc())
+            .limit(1)
+        ).scalar_one()
+        if latest != version.id:
+            _selection_conflict(f"/spec_version_ids/{index}", "response_version_stale")
+        refusal = plan_admission_refusal(
+            plan.registration.plan,
+            metric_id=version.metric_id,
+            output_unit_id=version.output_unit_id,
+            output_dimensionless=version.output_dimensionless,
+        )
+        if refusal is not None:
+            _selection_conflict(f"/spec_version_ids/{index}", refusal)
+        ordered_versions.append(version)
+    try:
+        assert_queue_capacity(db, context.workspace_id, len(run_ids) * len(ordered_versions))
+    except AdmissionRefused as exc:
+        raise HTTPException(409, detail=exc.detail) from exc
+    batch = ResponseJobBatch(
+        id=uuid4(),
+        workspace_id=context.workspace_id,
+        experiment_id=experiment_id,
+        receipt_id=context.receipt_id,
+        run_ids=run_ids,
+        spec_version_ids=[version.id for version in ordered_versions],
+        job_count=len(run_ids) * len(ordered_versions),
+        expected_record_revision=experiment.record_revision,
+        expected_context_revision=experiment.context_revision,
+        principal_id=context.actor.id,
+        actor_name=context.audit.actor_name,
+    )
+    db.add(batch)
+    db.flush()
+    authority = initiating_authority_fields(context.actor)
+    db.add_all(
+        ResponseJob(
+            id=uuid4(),
+            workspace_id=context.workspace_id,
+            experiment_id=experiment_id,
+            batch_id=batch.id,
+            run_id=run_id,
+            response_id=version.response_id,
+            spec_version_id=version.id,
+            request_hash=job_request_hash(
+                run_id=run_id,
+                spec_version_id=version.id,
+                spec_digest=version.spec_digest,
+                method=version.method,
+                implementation_digest=IMPLEMENTATION_DIGEST,
+                plan_digest=plan.registration.plan_digest,
+            ),
+            method=version.method,
+            implementation_digest=IMPLEMENTATION_DIGEST,
+            plan_registration_id=plan.registration.id,
+            plan_digest=plan.registration.plan_digest,
+            state="queued",
+            **authority,
+        )
+        for run_id in run_ids
+        for version in ordered_versions
+    )
+    db.flush()
+    current = active_plan(db, lock=True)
+    if (
+        current is None
+        or current.registration.id != plan.registration.id
+        or current.control_revision != plan.control_revision
+    ):
+        raise HTTPException(409, detail={"code": "pilot_plan_changed"})
+    fence_catalog_epoch(db, epoch)
+    stage_required_audit(
+        db,
+        ctx=context.audit,
+        action=AuditAction.CREATE,
+        target_type=TargetType.RESPONSE_JOB,
+        target_id=str(batch.id),
+        after={
+            "experiment_id": str(experiment_id),
+            "receipt_id": str(context.receipt_id),
+            "job_count": batch.job_count,
+            "run_count": len(run_ids),
+            "version_count": len(ordered_versions),
+            "plan_registration_id": str(plan.registration.id),
+            "plan_digest": plan.registration.plan_digest,
+        },
+        workspace_id=context.workspace_id,
+    )
+    return CommandResult(
+        202,
+        "response_job_batch",
+        batch.id,
+        experiment.record_revision,
+        experiment.context_revision,
+        experiment.id,
+        experiments=(
+            ExperimentResultReference(
+                experiment.id, experiment.record_revision, experiment.context_revision
+            ),
+        ),
+    )
+
+
+def visible_job(
+    db: Session, workspace_id: UUID, job_id: UUID, *, lock: bool = False
+) -> ResponseJob:
+    """Load a visible job, optionally holding its control row for update."""
+    statement = select(ResponseJob).where(
+        ResponseJob.workspace_id == workspace_id, ResponseJob.id == job_id
+    )
+    if lock:
+        statement = statement.with_for_update()
+    job = db.execute(statement.execution_options(populate_existing=True)).scalar_one_or_none()
+    if job is None:
+        raise workspace_not_found("Response job not found")
+    return job
+
+
+def job_etag(job: ResponseJob) -> str:
+    """Return the public control ETag heartbeats never invalidate."""
+    return versioned_etag(JOB_ETAG_KIND, job.id, job.control_revision)
+
+
+def cancel_job(db: Session, context: CommandContext, job_id: UUID) -> CommandResult:
+    """Request cancellation at the expected control revision; terminal jobs are a no-op."""
+    job = visible_job(db, context.workspace_id, job_id, lock=True)
+    etag = job_etag(job)
+    if context.request.precondition is None:
+        raise PreconditionRequiredError()
+    if context.request.precondition != etag:
+        raise PreconditionFailedError(current_record_revision=job.control_revision, etag=etag)
+    if job.state in RESPONSE_JOB_TERMINAL_STATES or job.cancel_requested_at is not None:
+        return CommandResult(200, JOB_ETAG_KIND, job.id, job.control_revision, None)
+    now = datetime.now(timezone.utc)
+    before = {"state": job.state, "cancel_requested_at": None}
+    job.cancel_requested_at = now
+    if job.state == "queued":
+        job.state = "cancelled"
+        job.finished_at = now
+    job.control_revision += 1
+    attempt = db.execute(
+        select(ResponseJobAttempt)
+        .where(ResponseJobAttempt.job_id == job.id, ResponseJobAttempt.released_at.is_(None))
+        .with_for_update()
+    ).scalar_one_or_none()
+    if attempt is not None and attempt.cancel_requested_at is None:
+        attempt.cancel_requested_at = now
+    db.flush()
+    stage_required_audit(
+        db,
+        ctx=context.audit,
+        action=AuditAction.UPDATE,
+        target_type=TargetType.RESPONSE_JOB,
+        target_id=str(job.id),
+        before=before,
+        after={
+            "state": job.state,
+            "cancel_requested_at": now.isoformat(),
+            "control_revision": str(job.control_revision),
+            "receipt_id": str(context.receipt_id),
+        },
+        workspace_id=context.workspace_id,
+    )
+    return CommandResult(200, JOB_ETAG_KIND, job.id, job.control_revision, None)

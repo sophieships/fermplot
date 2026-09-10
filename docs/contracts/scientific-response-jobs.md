@@ -1,0 +1,325 @@
+# Scientific response jobs
+
+Decision: 2026-09-05. This contract covers trusted pilot-plan registration, response
+definition authoring, explicit all-or-nothing recompute admission, contained execution
+attempts and the conditional current-result pointer. Prepared matrix/summary reads and
+completion scalar pins are the next increment. Nothing here activates a response UI or
+claims measured production capacity; the responses capability stays unregistered in the
+build until the retained-execution integration is proven.
+
+## Trusted pilot plan
+
+`make pilot-catalogue CATALOGUE_ARGS='--plan p.json --register --actor NAME'` validates a
+reviewed `PilotCataloguePlan` against one bounded catalogue snapshot, fences the shared
+epoch last, stages a strict global audit and stores the immutable registration with its
+plan digest, inspected catalogue digest and epoch. `--activate` additionally points the
+singleton control row at it and advances its control revision by exactly one. Identical
+plans reuse their registration. The reviewer field is a recorded assertion; no HTTP route
+accepts a plan and no seed installs one.
+
+Admission requires an active registration whose pinned epoch is current and whose
+approvals cover each selected version's metric and exact output identity. The registration
+is re-read under a shared lock and the epoch fenced immediately before admission commits.
+Each job pins the registration ID and plan digest; publication refuses a different active
+registration. A catalogue change stales every registration until a fresh review is
+registered and activated.
+
+## Response definitions
+
+`GET`/`PUT /api/experiments/{experiment_id}/responses` follow the design-batch protocol:
+scientist, editable parent, `Idempotency-Key`, exact experiment `If-Match`, whole-batch
+validation with `response_validation_failed` pointers, at most 12 active responses. A
+response keeps a stable identity; its numerical content is an immutable
+`experiment_response_spec_versions` row holding the effective `ScientificSpecV1`, its
+digest, method, metric and output identity. A changed spec creates the next version;
+label or position edits advance only `record_revision`; objective, target/range, primary
+flag, retirement, creation and spec changes advance `context_revision` once per batch.
+Among active responses exactly one is primary, enforced by a deferred database trigger
+as well as the batch check. Used definitions retire; the experiment cascade is the only
+deletion. `Run.data_revision` never changes.
+
+## Recompute admission
+
+`POST /api/experiments/{experiment_id}/responses/recompute` takes explicit unique ordered
+`run_ids` (1–512) and active `spec_version_ids` (1–12), at most 6,144 pairs. Unknown or
+foreign runs and versions are a generic 404 before permission and replay; archived runs,
+runs outside the study's current home/reference membership, retired responses, stale
+versions and unapproved output identities are 409 `selection_ineligible` with pointers.
+The transaction order is command key → live authority → workspace control row →
+Experiment → selected Runs (key share) → response definitions (share) → batch/jobs →
+active plan (share) → catalogue epoch fence → strict audit. Queue capacity (500 queued
+per workspace) is checked under the control lock for the whole request; a request that
+does not fit is refused with `queue_capacity_exceeded` and the queued/available/requested
+counts, and nothing is queued. Success is a reference-only 202 receipt naming the immutable
+batch; replay returns it before a now-stale `If-Match`. Every job stores the request hash,
+pinned method implementation digest, plan registration and the initiating credential
+identity from the shared authority helper; those fields are immutable in the database.
+
+## Jobs, attempts and cancellation
+
+`GET /api/experiments/{experiment_id}/response-jobs` and `GET /api/response-jobs/{job_id}`
+return state (`queued|running|succeeded|failed|cancelled`), closed failure code, attempt
+count, control revision, cancellation and result references only. Host, process, backend,
+token and credential identity never leave the database. The job ETag is
+`"response_job:<id>:<control_revision>"`; the control revision advances by exactly one per
+state change and heartbeats do not touch it.
+
+`POST /api/response-jobs/{job_id}/cancel` requires that ETag (428/412) and the shared key.
+It is the one control command that runs with the responses capability disabled. A queued
+job becomes cancelled at once; a running job records the request on its job and attempt so
+the next heartbeat and the publication fence refuse. A terminal or already-cancelling job
+returns a successful reference-only no-op without audit.
+
+Attempts are distinct rows: token, service instance, kernel boot id, PID namespace,
+supervisor PID and start ticks, child PID and start ticks, absolute SQL (300 s) and wall
+(600 s) deadlines from the claim, a renewable lease (120 s, heartbeat 20 s) and the
+registered scientific backend PID, start time and application name. At most three attempts;
+only `supervisor_lost`, `lease_expired`, `busy_contention` and `catalogue_changed` retry.
+Execution occupancy is the number of unreleased attempts (at most two per workspace, one
+per supervisor process); an attempt is released only after publication or a verified child
+exit. Clearing the backend registration is not exit evidence.
+
+## Contained execution
+
+The supervisor claims under the workspace control row, spawns the child, reads its
+identity, persists the verified PID and start ticks under the token fence and only then
+sends `GO`; EOF before `GO` ends the child without work. The child installs a non-renewable
+OS wall timer before reporting. The supervisor heartbeats on its own connection,
+terminates the child through its pidfd when the lease, deadline or a cancellation refuses
+work, and records the outcome. The independent watchdog, in the same PID namespace, acts
+only on attempts claimed on its host and namespace, verifies PID plus start ticks before
+any signal, cancels then terminates the registered backend by PID, start time and
+application name, and releases a slot only after the child's exit is proven. A different
+host or namespace is never a proof of death.
+
+Publication runs in the child: retained file exclusion → live authority, capacity, budget
+and reservation (retained-execution service) → Experiment (share) → sources, uploads and
+Run (service) → response (share), job and attempt (update), active plan (share) → catalogue
+fence, manifest graph, execution, result and RUN audit (service) → conditional pointer, job
+state and RESPONSE_JOB audit → capability and signed-expiry recheck → zero-row token, lease,
+cancellation and deadline fence → commit. The pointer advances only for the latest version,
+the current plan, a matching run/catalogue generation and current membership, and the
+database refuses moving it to an older version, run revision or epoch. A valid older
+computation stays history with a succeeded job.
+
+## Containment and publication amendment (2026-09-05)
+
+Publication finishes an attempt without claiming process exit. Release requires both
+verified child exit and confirmed absence of the matching registered backend. Until both
+are proven, its backend identity and physical occupancy remain available to recovery.
+Sending a cancellation or termination signal is not absence proof; termination waits for
+PostgreSQL to confirm exit. Finalisation locks Job before the exact Attempt (id and token),
+and a stale owner cannot alter a replacement. Retryable work requeues only after release.
+
+The existing current pointer is locked during the guard's pre-audit phase, after Job and
+Attempt and before active plan. Post-audit pointer publication touches only those locked
+rows or inserts with already-locked parents. Plan registration with activation locks its
+active-plan row before the catalogue fence and strict audit. Preparation admission locks
+the principal before the workspace control row because principal limits span workspaces.
+
+Final atomic lease and wall predicates, including heartbeats, use database wall time
+(`clock_timestamp()`), preserving the original deadlines across lock waits. While a science
+backend is registered, its original SQL deadline applies at checkpoints and through
+independent matching-backend cancellation and termination. Pure computation after the
+science connection closes remains governed by the original wall deadline.
+
+The public command executor requires a capability. The explicit response cancellation
+entry point accepts only `response_job.cancel` and preserves scientist authority,
+visibility, receipt replay, precondition, deadline and final credential checks while the
+responses capability is disabled.
+
+
+## Prepared matrix amendment (2026-09-05)
+
+`GET /api/experiments/{experiment_id}/matrix` returns a detached coherent prepared
+study page for viewers with private/no-store. `run_ids` optionally selects ordered
+members; `reference_run_ids` explicitly opts into at most 12 labeled references,
+including removed historical references whose state stays explicit. `response_ids`
+selects at most 12 active responses in supplied order; omission selects the first four
+in definition order. Page defaults to 50, maximum 200. `sort_response_id` must name a
+selected column; `direction=asc|desc` orders current finite values only, nulls last,
+then UUID. Without value sorting explicit runs retain supplied order; otherwise UUID
+orders rows.
+
+The shared `prepare_study` projection resolves the entire selected supported cohort
+before matrix paging. `resolved_run_ids` identifies that ordered cohort, `totals` reports
+complete disjoint role/block/archive/membership groups, and `unexecuted_units` counts
+active empty planned units separately. No empty unit manufactures a Run. Numerical
+freshness compares active spec/version/method implementation, Run revision, catalogue
+epoch and active plan ID/digest; study context or name edits never stale unchanged
+numbers. An immutable scalar outcome and frozen consumed output/acquisition labels
+remain separate from freshness and the latest operational job state. Unusable retained
+payload is unavailable, not a fabricated missing scientific result. File integrity is
+not verified by this read.
+
+A complete selected cohort is supported up to 500 home runs and 12 references. Larger
+legacy cohorts retain bounded UUID pages with `over_capacity=true` and
+`cohort_complete=false`; their `resolved_run_ids` names the returned page, never the
+whole cohort. Complete operations and value sorting refuse with
+`409 prepared_cohort_over_capacity` on unsupported cohorts. The projection and its
+selected database payloads have a 5 MiB budget; excess returns
+`413 prepared_payload_too_large`. Existing scientific read statement, lock and total
+transaction deadlines also bound the counts and queries. Summary, completion pins
+and scalar exports are separate consumers, not implemented by this amendment.
+
+## Response-input metadata discovery amendment (2026-09-05)
+
+Response authoring discovers recorded metadata through viewer-scoped
+`GET /experiments/{experiment_id}/response-input-runs` and its
+`/{run_id}/acquisitions`, `/{run_id}/events` and `/{run_id}/phases` children (all under
+`/api`). The run page defaults to current non-archived home members;
+`include_references=true` explicitly adds current labeled references and
+`include_archived=true` includes archived members with their actual status. Child
+pages require current home membership unless `as_reference=true` explicitly selects
+current reference membership. Removed references and moved-away unreferenced runs
+are generic 404s. A reference never borrows the home study's conditions.
+
+Each page has `total` for the complete filtered scope, `limit` default 50/max 200,
+`offset` and `selection_mode`. Optional unique `ids` (1–200) returns the complete
+selected set in supplied order, requires offset zero, and refuses missing/mixed
+identities with generic 404; `total` still describes the complete filtered scope.
+Run labels sort by name/UUID. Acquisitions/phases sort by UUID; events by timestamp
+nulls last then UUID. Filters are bounded literal run-name/acquisition-label search,
+source kind only for acquisitions, and exact event/phase type for temporal records.
+Every detached page includes the study record/context revisions and child pages
+include the actual run data revision and home/reference identity.
+
+Acquisition rows are recorded identities, not a claim of metric, quality, unit or
+scientific eligibility. Known native-origin fields and declared instrument/channel/
+technical-replicate labels are projected directly; event instants may be absent and
+phase bounds may be open or event-anchored. No chart points, observations, calculated
+run durations, metadata/description blobs, event resolution, file walks, evaluator
+or implicit computation are used. Queries check the aggregate selected metadata size
+against 256 KiB before row hydration, and complete serialization respects the same
+ceiling (`413 response_input_metadata_too_large`). Existing scientific snapshot
+statement/lock/transaction deadlines apply; successful and refused reads are no-store.
+
+`GET /api/metric-types/selected` resolves 1–12 unique ordered global metric UUIDs for
+an authenticated caller. It returns all selected compact labels, actual active/review
+flags and catalogue epoch, or a `404 metric_not_found`. Activity/review browse filters
+never erase a saved selected identity, and `is_reviewed` grants no pilot-plan approval.
+The existing `/metrics/{code}` route still accepts the literal metric code `selected`.
+
+
+
+## Descriptive prepared summaries (2026-09-05)
+
+The viewer summary route consumes the same complete bounded prepared-study snapshot
+as the matrix. It never evaluates or reads observations. Member paging happens after
+all exclusions, block statistics and objective ranks. Incomplete matrix pages cannot
+be passed as complete summary cohorts; over-capacity complete requests refuse.
+
+Every selected run contributes once to a response's candidate denominator. Exclusion
+precedence is reference, archived, unplanned, blank/unclassified role, non-current
+freshness, then non-value scientific outcome. The response and each declared block
+report these disjoint counts. Empty eligible blocks remain visible. Unexecuted units
+remain a separate count. Eligible runs are current value outcomes for treatment or
+control home executions. Replicate declarations are shown without implying independence.
+
+Each declared block, with unblocked separate, reports run count, min/median/max and
+arithmetic run mean, plus its treatment/control statistics. No across-block control
+normalization is performed. Maximize/minimize rank current values; target ranks exact
+absolute distance from the authored decimal target. Equal scores have equal dense rank;
+UUID breaks display ties only. Ranking spans the complete selected eligible cohort and
+keeps each run's block context. Within-range uses inclusive counts and no rank; descriptive
+has no rank. These describe recorded runs, not causal effects or statistical significance.
+
+Factor summaries require both a factor ID and an explicit planned or recorded source.
+They group exact authored values by consumed immutable factor version inside each block.
+Absent recorded values count as missing and never fall back to planned conditions.
+The endpoint retains scope/context/catalogue/plan and execution identities, uses the
+same 5 MiB payload ceiling, and keeps all response operations default-off for release.
+
+## Prepared completion amendment (2026-09-05)
+
+The existing `complete` transition freezes every actual home run and current authored
+reference, and every active response (up to twelve), through `prepare_study`. Its version
+2 response manifest retains the complete detached matrix, response labels/objectives,
+active and consumed specifications, exact outcomes, freshness reasons and evidence
+identities. Archived and reference context remains explicit; summary eligibility does
+not alter completion coverage. Any uncomputed, unavailable, stale or non-value cell,
+zero response definitions, or unexecuted planned units requires explicit acknowledgment
+and an authored reason. Current complete values need no acknowledgment. Responses-disabled
+completion preserves the original version 1 unavailable manifest and acknowledgment rule.
+
+Completion locks the Experiment, Runs in UUID order, active response definitions in UUID
+order, and current scalar pointers in run/response UUID order, then the active plan and
+finally the catalogue epoch. Context and prepared evidence must consume the same epoch.
+It never evaluates science, scans observations or writes jobs or scalar executions.
+Snapshot, scalar pins, change, audit and receipt commit or roll back together.
+
+`experiment_completion_scalar_pins` retains immutable snapshot/run/response/specification/
+execution/result/input-manifest correspondence through composite foreign keys and a
+complete deferred manifest check. The server-owned snapshot publication transaction
+admits pins only while that snapshot is being published. Mutable result-pointer IDs are
+never historical identities. Existing version 1 rows remain readable without rewriting.
+Snapshots retain the 8 MiB context and 16 MiB response-manifest limits; the complete
+prepared matrix also obeys its 5 MiB ceiling. Snapshot lists hydrate metadata only;
+details expose the typed manifest and a bounded scalar-pin page.
+
+## Prepared and frozen scalar exports (2026-09-05)
+
+The existing study export supports explicit `representation=matrix` in addition to
+its default design representation. Current JSON is the same selected prepared matrix;
+CSV carries one shared selection/definition/specification row and deterministic
+run/response cells with context, consumed evidence, outcomes, freshness and independent
+job state. Complete selected-cohort identities and disjoint totals precede display
+paging. The existing CSV safety and 16 MiB byte limit apply.
+
+Completion matrix exports select only the frozen prepared manifest, including its
+original labels, units, objectives, memberships and evidence identities. They never
+resolve current pointers or current catalogue labels. Original version-1 unavailable
+milestones retain design export and explicitly refuse numerical matrix export.
+
+## Contained unsaved-definition preview (2026-09-05)
+
+`POST /api/experiments/{experiment_id}/responses/preview` evaluates one explicitly
+selected run against an unsaved `ScientificSpecV1` and publishes nothing. It is a
+preparation, not a command: no authored receipt, no `If-Match`, no spec version, no job.
+
+Authorisation is scientist authority, the responses capability and complete nested
+visibility. Every run named by the request or by an explicit acquisition, phase or event
+binding is resolved in the study and workspace before any role detail, and each bound
+instance must belong to its bound run. The catalogue plan is the server's trusted active
+registration; the request may not choose one.
+
+The budget is the interactive row: ten seconds total counted from admission — covering
+dispatch, the capped count, source hashing, extraction, computation and the final release
+of private output — five seconds per SQL statement, a 250 ms lock wait, 1,000,000 eligible
+input rows and a 5 MiB payload, with a 64 KiB request. There is exactly one ephemeral
+attempt: no retry, no lease renewal and no fallback onto the 300/600-second background
+job. Exceeding any limit is a structured refusal.
+
+Both preparations run one shared streaming core. The durable path attaches its chunk
+writer and retains every observation and provenance record; the preview attaches none and
+keeps only the bounded source evidence the same verification produced. Selection,
+eligibility, acquisition choice, window resolution, unit identity, source integrity and
+all five P11 methods are that one code path, so a preview and a retained scalar computed
+from the same spec and input snapshot agree by construction.
+
+Containment reuses the response runtime's Linux primitives. One dedicated preview
+consumer runs beside the durable supervisor, each with a declared process, connection and
+memory footprint; the preview consumer never claims a durable job and never bypasses
+`ACTIVE_LIMIT_PER_PROCESS`. The child arms its wall timer and caps its address space
+before reporting its kernel identity, and an EOF before `GO` ends it without work. The
+supervisor reads the child's report in bounded chunks, never a blocking readline. Before
+anything is stored the parent verifies the child's exit through its pidfd, rereads the
+recorded backend triple and proves that backend absent.
+
+The admission slot is held until that physical proof exists, even after the logical
+deadline has passed. Occupancy requires a claimed preview that recorded a child process
+or a scientific backend; a request no consumer ever claimed started nothing and is
+deleted with its admission, so undispatched previews cannot exhaust a principal's
+preparation limit. The independent watchdog recovers a preview whose supervisor died,
+under the same identity proofs it applies to durable attempts.
+
+Occupancy is freed as soon as exit and backend absence are proven, which is before the
+caller has been handed anything, so delivery necessarily updates an already released
+preview. That row admits exactly one further mutation: taking its payload. Nothing else
+about it may change and a payload never returns, so a preview is delivered at most once.
+
+Caller disconnect sets a token-fenced cancellation, which is immutable once set and
+outranks every other release reason. Output is withheld unless the child's exit and the
+absence of its backend are both proven, and the payload is cleared on release whether or
+not it is handed over, so a revoked, expired, replanned or unproven request can never
+receive private scientific output.

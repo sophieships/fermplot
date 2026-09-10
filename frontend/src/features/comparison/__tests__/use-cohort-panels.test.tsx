@@ -1,3 +1,8 @@
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -30,7 +35,18 @@ import { useCohortPanels } from '../hooks/use-cohort-panels';
 const RUN_ID = 'run-a';
 
 const COMPARISON = {
-  events: { [RUN_ID]: [{ id: "event-1", event_type: "induction", event_ts_utc: "2025-01-02T00:00:00Z", time_source: "export", created_at: "2025-01-02T00:00:00Z" }] },
+  eligibility_exclusions: [],
+  events: {
+    [RUN_ID]: [
+      {
+        id: 'event-1',
+        event_type: 'induction',
+        event_ts_utc: '2025-01-02T00:00:00Z',
+        time_source: 'export',
+        created_at: '2025-01-02T00:00:00Z',
+      },
+    ],
+  },
   request: { run_ids: [RUN_ID], alignment: 'relative', max_points_per_series: 2000 },
   runs: [],
   metrics: [
@@ -38,14 +54,28 @@ const COMPARISON = {
   ],
   series: [
     {
+      acquisition_id: FIXTURE_ACQUISITION_ID,
+      descriptor: fixtureDescriptor(RUN_ID, { unit_symbol: 'g/L' }),
       series_id: 'titer',
       run_id: RUN_ID,
       variable_name: 'titer',
       variable_display_name: 'Titer',
       unit: 'g/L',
       points: [
-        { time_hours: 0, ts_utc: null, value: 1, quality: 'good' },
-        { time_hours: 48, ts_utc: null, value: 5, quality: 'good' },
+        {
+          observation_origin: fixtureOrigin(),
+          time_hours: 0,
+          ts_utc: null,
+          value: 1,
+          quality: 'good',
+        },
+        {
+          observation_origin: fixtureOrigin(),
+          time_hours: 48,
+          ts_utc: null,
+          value: 5,
+          quality: 'good',
+        },
       ],
       point_count: 2,
       original_point_count: 2,
@@ -137,7 +167,12 @@ describe('cohort diagnostics', () => {
 
   function missing(reason: string): RunComparisonResponse['missing_series'] {
     return [
-      { run_id: RUN_ID, variable_name: 'titer', reason },
+      {
+        descriptor: null,
+        run_id: RUN_ID,
+        variable_name: 'titer',
+        reason,
+      },
     ] as RunComparisonResponse['missing_series'];
   }
 

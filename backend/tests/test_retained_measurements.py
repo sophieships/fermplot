@@ -8,6 +8,9 @@ from pathlib import Path
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from app.services.scientific_catalog import scientific_catalog_fingerprint
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, insert, literal, select, text
@@ -19,12 +22,12 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import Measurement, MeasurementType, ProcessPhase, Run
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.services import series_queries
 from app.services.retained_measurements import retained_cte, select_retained_measurements
 
 
 CONTRACT_FIXTURE = (
-    Path(__file__).resolve().parents[2]
-    / "docs/contracts/fixtures/run-data-bounded-selection.json"
+    Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/run-data-bounded-selection.json"
 )
 
 
@@ -48,14 +51,11 @@ def _actor(workspace_id: UUID = DEVELOPMENT_SANDBOX_ID) -> Principal:
 
 
 def _compiled_retained_sql(*, with_cadence: bool) -> str:
-    filtered = select(
-        Measurement.id.label("measurement_id"),
-        Measurement.run_id.label("run_id"),
-        literal("probe").label("variable_name"),
-        Measurement.measurement_metadata["unit_symbol"].astext.label("unit"),
-        Measurement.time_hours.label("time_hours"),
-        Measurement.value_numeric.label("value_numeric"),
-    ).cte("filtered_measurements")
+    from app.services.retained_measurements import measurement_series_statement
+
+    filtered = measurement_series_statement([], catalog_fingerprint="a" * 64).cte(
+        "filtered_measurements"
+    )
     statement = select(retained_cte(filtered, 40, with_cadence=with_cadence))
     return str(statement.compile(dialect=postgresql.dialect()))
 
@@ -114,11 +114,7 @@ def test_postgresql_selector_matches_every_canonical_fixture_case(
     try:
         with Session(engine) as db:
             seed_development(db)
-            if any(
-                row[2] == "Infinity"
-                for case in _fixture_cases()
-                for row in case["rows"]
-            ):
+            if any(row[2] == "Infinity" for case in _fixture_cases() for row in case["rows"]):
                 # The fixture probes selector algebra outside the constrained storage domain.
                 db.execute(
                     text(
@@ -142,10 +138,11 @@ def test_postgresql_selector_matches_every_canonical_fixture_case(
                 )
                 db.add_all([metric, run])
                 db.flush()
-                db.add_all(
-                    _measurement(row=row, run=run, metric=metric) for row in case["rows"]
-                )
+                db.add_all(_measurement(row=row, run=run, metric=metric) for row in case["rows"])
                 seeded.append((case, run, metric))
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
 
             for case, run, metric in seeded:
@@ -153,6 +150,7 @@ def test_postgresql_selector_matches_every_canonical_fixture_case(
                 result = select_retained_measurements(
                     db,
                     _actor(),
+                    catalog_fingerprint=scientific_catalog_fingerprint(db),
                     run_ids=[run.id],
                     max_points=case["max_points"],
                     metric_codes=[metric.code],
@@ -166,12 +164,10 @@ def test_postgresql_selector_matches_every_canonical_fixture_case(
                 ], case["name"]
                 assert result.hydrated_measurement_count == expected["returned_point_count"]
                 assert len(result.series_metadata) == 1
-                assert result.series_metadata[0].plottable_count == expected[
-                    "original_point_count"
+                assert result.series_metadata[0].plottable_count == expected["original_point_count"]
+                assert (result.series_metadata[0].plottable_count > case["max_points"]) is expected[
+                    "downsampled"
                 ]
-                assert (
-                    result.series_metadata[0].plottable_count > case["max_points"]
-                ) is expected["downsampled"]
     finally:
         engine.dispose()
 
@@ -217,6 +213,9 @@ def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
             db.add_all([metric, run])
             db.flush()
             db.add_all(_measurement(row=row, run=run, metric=metric) for row in rows)
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
 
             event.listen(engine, "before_cursor_execute", observe_sql)
@@ -224,6 +223,7 @@ def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
                 result = select_retained_measurements(
                     db,
                     _actor(),
+                    catalog_fingerprint=scientific_catalog_fingerprint(db),
                     run_ids=[run.id],
                     metric_codes=[metric.code],
                     max_points=max_points,
@@ -246,7 +246,9 @@ def test_selector_rejects_max_points_below_two_before_query():
     db = Mock(spec=Session)
 
     with pytest.raises(ValueError, match="max_points must be at least 2"):
-        select_retained_measurements(db, _actor(), run_ids=[], max_points=1)
+        select_retained_measurements(
+            db, _actor(), run_ids=[], max_points=1, catalog_fingerprint="a" * 64
+        )
 
     db.execute.assert_not_called()
 
@@ -311,6 +313,9 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
                     for index in range(25)
                 ],
             )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
             run_id = run.id
             dense_code = dense.code
@@ -322,6 +327,7 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
             result = select_retained_measurements(
                 db,
                 _actor(),
+                catalog_fingerprint=scientific_catalog_fingerprint(db),
                 run_ids=[run_id],
                 max_points=100,
             )
@@ -336,9 +342,7 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
             assert metadata[sparse_code].plottable_count == 25
             assert result.hydrated_measurement_count == 125
             assert loaded_measurements == []
-            hydrated = [
-                obj for obj in db.identity_map.values() if isinstance(obj, Measurement)
-            ]
+            hydrated = [obj for obj in db.identity_map.values() if isinstance(obj, Measurement)]
             assert hydrated == []
     finally:
         if listener_attached:
@@ -355,9 +359,7 @@ def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     case = next(
-        case
-        for case in _fixture_cases()
-        if case["name"] == "equal_extrema_choose_earliest"
+        case for case in _fixture_cases() if case["name"] == "equal_extrema_choose_earliest"
     )
     engine = create_engine(guarded_database.database_url)
     try:
@@ -375,31 +377,37 @@ def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
             db.add_all([metric, run])
             db.flush()
             db.add_all(_measurement(row=row, run=run, metric=metric) for row in case["rows"])
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
             run_id = str(run.id)
             metric_code = metric.code
     finally:
         engine.dispose()
 
-    from app.api.endpoints import runs as runs_endpoint
-
     observed_ids: list[list[str]] = []
-    production_selector = runs_endpoint.select_retained_measurements
+    production_selector = series_queries.select_retained_measurements
 
     def observe_selector(*args, **kwargs):
         result = production_selector(*args, **kwargs)
         observed_ids.append([str(row.measurement_id) for row in result.rows])
         return result
 
-    monkeypatch.setattr(runs_endpoint, "select_retained_measurements", observe_selector)
+    monkeypatch.setattr(series_queries, "select_retained_measurements", observe_selector)
     with TestClient(app) as client:
         detail = client.get(
-            f"/api/runs/{run_id}/data",
-            params={"metrics": metric_code, "max_points": 10},
+            f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+            params={
+                "series_representation": "acquisition-v1",
+                "metrics": metric_code,
+                "max_points": 10,
+            },
         )
         comparison = client.post(
             "/api/runs/compare",
             json={
+                "series_representation": "acquisition-v1",
                 "run_ids": [run_id],
                 "metrics": [metric_code],
                 "max_points_per_series": 10,
@@ -452,6 +460,9 @@ def test_run_data_and_comparison_expose_cadence_and_protected_gap(
                 )
                 for time_hours in times
             )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
             run_id = str(run.id)
             metric_code = metric.code
@@ -460,16 +471,25 @@ def test_run_data_and_comparison_expose_cadence_and_protected_gap(
 
     with TestClient(app) as client:
         detail = client.get(
-            f"/api/runs/{run_id}/data",
-            params={"metrics": metric_code, "max_points": 1_000},
+            f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+            params={
+                "series_representation": "acquisition-v1",
+                "metrics": metric_code,
+                "max_points": 1_000,
+            },
         )
         decimated = client.get(
-            f"/api/runs/{run_id}/data",
-            params={"metrics": metric_code, "max_points": 10},
+            f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+            params={
+                "series_representation": "acquisition-v1",
+                "metrics": metric_code,
+                "max_points": 10,
+            },
         )
         comparison = client.post(
             "/api/runs/compare",
             json={
+                "series_representation": "acquisition-v1",
                 "run_ids": [run_id],
                 "metrics": [metric_code],
                 "max_points_per_series": 1_000,
@@ -494,13 +514,9 @@ def test_run_data_and_comparison_expose_cadence_and_protected_gap(
     assert bounded["times"][bounded_index + 1] >= gap_start
 
     compared = comparison.json()["series"][0]
-    assert compared["median_interval_hours"] == pytest.approx(
-        variable["median_interval_hours"]
-    )
+    assert compared["median_interval_hours"] == pytest.approx(variable["median_interval_hours"])
     assert compared["gap_after"] == variable["gap_after"]
-    assert [point["time_hours"] for point in compared["points"]] == pytest.approx(
-        variable["times"]
-    )
+    assert [point["time_hours"] for point in compared["points"]] == pytest.approx(variable["times"])
 
 
 @pytest.mark.integration
@@ -542,6 +558,9 @@ def test_irregular_continuous_series_has_cadence_without_a_gap(
                 )
                 for index, time_hours in enumerate([5.0, 6.0, 8.0, 11.0, 12.0])
             )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
             run_id = str(run.id)
             metric_code = metric.code
@@ -550,8 +569,12 @@ def test_irregular_continuous_series_has_cadence_without_a_gap(
 
     with TestClient(app) as client:
         response = client.get(
-            f"/api/runs/{run_id}/data",
-            params={"metrics": metric_code, "max_points": 10},
+            f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+            params={
+                "series_representation": "acquisition-v1",
+                "metrics": metric_code,
+                "max_points": 10,
+            },
         )
 
     assert response.status_code == 200
@@ -570,11 +593,7 @@ def test_burst_cadence_series_stays_within_the_point_budget(
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     second = 1.0 / 3600.0
-    times = [
-        burst + sample * second
-        for burst in range(400)
-        for sample in range(3)
-    ]
+    times = [burst + sample * second for burst in range(400) for sample in range(3)]
     try:
         with Session(engine) as db:
             seed_development(db)
@@ -605,6 +624,9 @@ def test_burst_cadence_series_stays_within_the_point_budget(
                 )
                 for index, time_hours in enumerate(times)
             )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
             run_id = run.id
 
@@ -612,6 +634,7 @@ def test_burst_cadence_series_stays_within_the_point_budget(
             result = select_retained_measurements(
                 db,
                 _actor(),
+                catalog_fingerprint=scientific_catalog_fingerprint(db),
                 run_ids=[run_id],
                 max_points=40,
             )
@@ -674,6 +697,9 @@ def test_comparison_phase_filters_before_selection_and_sql_exposes_the_predicate
                     end_time_hours=14.0,
                 )
             )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
 
             event.listen(engine, "before_cursor_execute", observe_sql)
@@ -681,6 +707,7 @@ def test_comparison_phase_filters_before_selection_and_sql_exposes_the_predicate
             result = select_retained_measurements(
                 db,
                 _actor(),
+                catalog_fingerprint=scientific_catalog_fingerprint(db),
                 run_ids=[run.id],
                 metric_codes=[metric.code],
                 max_points=10,
@@ -711,9 +738,7 @@ def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     case = next(
-        case
-        for case in _fixture_cases()
-        if case["name"] == "equal_extrema_choose_earliest"
+        case for case in _fixture_cases() if case["name"] == "equal_extrema_choose_earliest"
     )
     engine = create_engine(guarded_database.database_url)
     anchor = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -755,27 +780,29 @@ def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
                     time_source="manual",
                 )
             )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
             run_id = str(run.id)
             metric_code = metric.code
     finally:
         engine.dispose()
 
-    from app.api.endpoints import runs as runs_endpoint
-
     observed_ids: list[str] = []
-    production_selector = runs_endpoint.select_retained_measurements
+    production_selector = series_queries.select_retained_measurements
 
     def observe_selector(*args, **kwargs):
         result = production_selector(*args, **kwargs)
         observed_ids.extend(str(row.measurement_id) for row in result.rows)
         return result
 
-    monkeypatch.setattr(runs_endpoint, "select_retained_measurements", observe_selector)
+    monkeypatch.setattr(series_queries, "select_retained_measurements", observe_selector)
     with TestClient(app) as client:
         response = client.post(
             "/api/runs/compare",
             json={
+                "series_representation": "acquisition-v1",
                 "run_ids": [run_id],
                 "metrics": [metric_code],
                 "max_points_per_series": 10,
@@ -834,6 +861,9 @@ def test_omitted_metrics_preserves_discovered_missing_series(
                     value_numeric=1.0,
                 )
             )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
             run_ids = [str(run.id) for run in runs]
             metric_code = metric.code
@@ -841,14 +871,18 @@ def test_omitted_metrics_preserves_discovered_missing_series(
         engine.dispose()
 
     with TestClient(app) as client:
-        response = client.post("/api/runs/compare", json={"run_ids": run_ids})
+        response = client.post(
+            "/api/runs/compare",
+            json={"series_representation": "acquisition-v1", "run_ids": run_ids},
+        )
 
     assert response.status_code == 200, response.text
     assert response.json()["missing_series"] == [
         {
             "run_id": run_ids[1],
-                "variable_name": metric_code,
+            "variable_name": metric_code,
             "reason": "no_numeric_measurements",
+            "descriptor": None,
         }
     ]
 
@@ -865,10 +899,7 @@ def test_legacy_metadata_only_metric_is_selected_by_the_shared_query(
         with Session(engine) as db:
             seed_development(db)
             db.execute(
-                text(
-                    "ALTER TABLE measurements "
-                    "ALTER COLUMN measurement_type_id DROP NOT NULL"
-                )
+                text("ALTER TABLE measurements ALTER COLUMN measurement_type_id DROP NOT NULL")
             )
             run = Run(
                 id=uuid4(),
@@ -896,11 +927,15 @@ def test_legacy_metadata_only_metric_is_selected_by_the_shared_query(
                     value_numeric=7.0,
                 )
             )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
 
             result = select_retained_measurements(
                 db,
                 _actor(),
+                catalog_fingerprint=scientific_catalog_fingerprint(db),
                 run_ids=[run.id],
                 metric_codes=["bounded_legacy_metric"],
                 max_points=10,
@@ -908,10 +943,12 @@ def test_legacy_metadata_only_metric_is_selected_by_the_shared_query(
     finally:
         engine.dispose()
 
-    assert [row.measurement_id for row in result.rows] == [measurement_id]
-    assert result.rows[0].variable_name == "bounded_legacy_metric"
+    assert result.rows == ()
+    assert result.eligibility_exclusions[0]["ineligibility_reason"] == "acquisition_unresolved"
+    assert result.eligibility_exclusions[0]["count"] == 1
+    assert result.eligibility_exclusions[0]["variable_name"] == "bounded_legacy_metric"
     assert result.series_metadata[0].legacy_identity_count == 1
-    assert result.series_metadata[0].plottable_count == 1
+    assert result.series_metadata[0].plottable_count == 0
 
 
 @pytest.mark.integration
@@ -923,19 +960,52 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
     try:
         with Session(engine) as db:
             seed_development(db)
-            metric = MeasurementType(id=uuid4(), code="mixed_unit_series", name="Titer", current_version=1)
-            run = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Mixed units", status="completed")
+            metric = MeasurementType(
+                id=uuid4(), code="mixed_unit_series", name="Titer", current_version=1
+            )
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Mixed units",
+                status="completed",
+            )
             db.add_all([metric, run])
             db.flush()
             run_id = str(run.id)
             for unit, scale in [("g/L", 1), ("mg/L", 1000), (None, 10)]:
                 for index in range(30):
                     value = -5 if index == 7 else 80 if index == 14 else index
-                    db.add(Measurement(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, run_id=run.id, measurement_type_id=metric.id, measurement_type_version=1, time_hours=index, value_numeric=value * scale, quality="good", measurement_metadata={"unit_symbol": unit}))
+                    db.add(
+                        Measurement(
+                            id=uuid4(),
+                            workspace_id=DEVELOPMENT_SANDBOX_ID,
+                            run_id=run.id,
+                            measurement_type_id=metric.id,
+                            measurement_type_version=1,
+                            time_hours=index,
+                            value_numeric=value * scale,
+                            quality="good",
+                            measurement_metadata={"unit_symbol": unit},
+                        )
+                    )
+            establish_scientific_read_fixture(
+                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            )
             db.commit()
         with TestClient(app) as client:
-            detail = client.get(f"/api/runs/{run_id}/data", params={"max_points": 10})
-            comparison = client.post("/api/runs/compare", json={"run_ids": [run_id], "max_points_per_series": 10, "compatibility_mode": "warn"})
+            detail = client.get(
+                f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+                params={"series_representation": "acquisition-v1", "max_points": 10},
+            )
+            comparison = client.post(
+                "/api/runs/compare",
+                json={
+                    "series_representation": "acquisition-v1",
+                    "run_ids": [run_id],
+                    "max_points_per_series": 10,
+                    "compatibility_mode": "warn",
+                },
+            )
         assert detail.status_code == comparison.status_code == 200
         variables = detail.json()["variables"]
         compared = comparison.json()["series"]
@@ -952,8 +1022,82 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
             assert variable["median_interval_hours"] == 1
             matching = next(series for series in compared if series["unit"] == variable["unit"])
             assert [point["value"] for point in matching["points"]] == variable["values"]
-        warning = next(item for item in detail.json()["warnings"] if item["code"] == "unit_mismatch")
+        warning = next(
+            item for item in detail.json()["warnings"] if item["code"] == "unit_mismatch"
+        )
         assert warning["count"] == 90
-        assert warning["detail"] == [{"metric": "mixed_unit_series", "units": [None, "g/L", "mg/L"]}]
+        assert warning["detail"] == [
+            {"metric": "mixed_unit_series", "units": [None, "g/L", "mg/L"]}
+        ]
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_independent_probes_keep_native_series_and_withhold_pooled_summary(
+    guarded_database, monkeypatch
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metric = MeasurementType(
+                id=uuid4(), code="independent_probe", name="Independent Probe", current_version=1
+            )
+            run = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Two probes")
+            db.add_all([metric, run])
+            db.flush()
+            for values in ([1.0, 2.0], [10.0, 20.0]):
+                db.add_all(
+                    Measurement(
+                        id=uuid4(),
+                        workspace_id=run.workspace_id,
+                        run_id=run.id,
+                        measurement_type_id=metric.id,
+                        measurement_type_version=1,
+                        time_hours=index,
+                        value_numeric=value,
+                        quality="good",
+                    )
+                    for index, value in enumerate(values)
+                )
+                establish_scientific_read_fixture(db, run_ids=[run.id], new_acquisition=True)
+            db.commit()
+            run_id = str(run.id)
+        with TestClient(app) as client:
+            detail = client.get(
+                f"/api/runs/{run_id}/data", params={"series_representation": "acquisition-v1"}
+            )
+            comparison = client.post(
+                "/api/runs/compare",
+                json={"series_representation": "acquisition-v1", "run_ids": [run_id]},
+            )
+            summary = client.get(
+                "/api/runs/summary",
+                params={
+                    "ids": run_id,
+                    "columns": "metric:independent_probe:mean",
+                    "sparkline": "independent_probe",
+                },
+            )
+        assert detail.status_code == comparison.status_code == summary.status_code == 200
+        variables = detail.json()["variables"]
+        assert sorted(variable["values"] for variable in variables) == [[1, 2], [10, 20]]
+        assert len({variable["acquisition_id"] for variable in variables}) == 2
+        assert len({variable["series_id"] for variable in variables}) == 2
+        assert all(
+            variable["original_point_count"] == len(variable["observation_origins"]) == 2
+            for variable in variables
+        )
+        assert len(comparison.json()["series"]) == 2
+        entry = summary.json()["runs"][0]
+        assert entry["metrics"][0]["value"] is None
+        assert entry["metrics"][0]["series_count"] == 2
+        assert entry["metrics"][0]["unavailable_reason"] == "multiple_series"
+        assert entry["sparkline"] is None
+        assert entry["sparkline_series_count"] == 2
     finally:
         engine.dispose()

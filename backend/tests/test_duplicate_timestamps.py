@@ -125,7 +125,7 @@ def _counted_statements() -> list[str]:
 
 def _run_data(client, run_id: str):
     return client.get(
-        f"/api/runs/{run_id}/data?max_points=10000",
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v1&max_points=10000",
         headers={"X-Api-Key": API_KEY},
     )
 
@@ -178,14 +178,13 @@ def test_duplicate_instant_upload_fails_the_job_and_stages_no_rows(
         assert job.error_detail["row_indexes"] == [0, 2]
         source_id = UUID(accepted["data_source_id"])
         assert (
-            db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id).count()
-            == 0
+            db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id).count() == 0
         )
         assert db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).count() == 0
 
 
 @pytest.mark.integration
-def test_two_columns_spelling_one_metric_at_one_instant_stage_nothing(
+def test_independent_columns_record_one_metric_at_the_same_instant(
     requires_postgres, client, monkeypatch
 ):
     accepted = _ingest(
@@ -193,28 +192,16 @@ def test_two_columns_spelling_one_metric_at_one_instant_stage_nothing(
         monkeypatch,
         "duplicate-metric.csv",
         DUPLICATE_METRIC_CSV,
-        expect_input_failure=True,
     )
 
     with SessionLocal() as db:
         job = db.get(IngestionJob, UUID(accepted["job_id"]))
-        assert job.status == "dead_letter"
-        assert job.error_detail["code"] == "duplicate_timestamp"
-        assert job.error_detail["metric"] == "od_600"
-        assert job.error_detail["ts_utc"] == "2025-01-15T08:00:00+00:00"
-        assert job.error_detail["columns"] == ["OD 600", "OD600"]
-        source_id = UUID(accepted["data_source_id"])
-        assert (
-            db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id).count()
-            == 0
-        )
-        assert (
-            db.query(MeasurementNormalized)
-            .filter(MeasurementNormalized.data_source_id == source_id)
-            .count()
-            == 0
-        )
-        assert db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).count() == 0
+        assert job.status == "completed"
+        rows = db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).all()
+        assert sorted(row.value_numeric for row in rows) == [0.1, 0.3]
+        assert len({row.acquisition_id for row in rows}) == 2
+        assert all(row.acquisition_id is not None and row.quality == "good" for row in rows)
+        assert {row.observation_origin["column_name"] for row in rows} == {"OD 600", "OD600"}
 
 
 @pytest.mark.integration
@@ -235,7 +222,7 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
     assert duplicate_flag["params"] == {"time_hours": 0.5, "row_count": 2}
 
     response = client.get(
-        f"/api/runs/{accepted['run_id']}/data?max_points=10000",
+        f"/api/runs/{accepted['run_id']}/data?series_representation=acquisition-v1&max_points=10000",
         headers={"X-Api-Key": API_KEY},
     )
     assert response.status_code == 200, response.text
@@ -244,9 +231,37 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
             "code": "duplicate_timestamp",
             "message": "2 curated rows share a time with another row of the same metric",
             "count": 2,
-            "detail": [{"metric": "od_600", "time_hours": 0.5, "row_indexes": [1, 2]}],
+            "detail": [
+                {
+                    "metric": "od_600",
+                    "time_hours": 0.5,
+                    "row_indexes": [1, 2],
+                    "acquisition_id": str(rows[0][0].acquisition_id),
+                    "columns": ["OD 600"],
+                }
+            ],
         }
     ]
+
+
+@pytest.mark.integration
+def test_interleaved_probes_keep_separate_origins_without_time_collisions(
+    requires_postgres, client, monkeypatch
+):
+    accepted = _ingest(
+        client,
+        monkeypatch,
+        "interleaved.csv",
+        "Time (h),OD 600,OD600\n0,1,\n1,,100\n2,3,\n3,,200\n",
+    )
+    with SessionLocal() as db:
+        rows = db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).all()
+        by_acquisition = {}
+        for row in rows:
+            by_acquisition.setdefault(row.acquisition_id, []).append(row.value_numeric)
+        assert sorted(sorted(values) for values in by_acquisition.values()) == [[1, 3], [100, 200]]
+        assert sorted(sum(values) / len(values) for values in by_acquisition.values()) == [2, 150]
+        assert all(row.acquisition_id is not None for row in rows)
 
 
 @pytest.mark.integration
@@ -259,7 +274,7 @@ def test_run_data_reports_no_warning_without_duplicates(requires_postgres, clien
     )
 
     response = client.get(
-        f"/api/runs/{accepted['run_id']}/data?max_points=10000",
+        f"/api/runs/{accepted['run_id']}/data?series_representation=acquisition-v1&max_points=10000",
         headers={"X-Api-Key": API_KEY},
     )
     assert response.status_code == 200, response.text
@@ -270,9 +285,7 @@ def test_run_data_reports_no_warning_without_duplicates(requires_postgres, clien
 def test_duplicate_relative_rows_keep_distinct_curation_identities(
     requires_postgres, client, monkeypatch
 ):
-    accepted = _ingest(
-        client, monkeypatch, "duplicate-identity.csv", DUPLICATE_RELATIVE_CSV
-    )
+    accepted = _ingest(client, monkeypatch, "duplicate-identity.csv", DUPLICATE_RELATIVE_CSV)
 
     with SessionLocal() as db:
         duplicates = (
@@ -297,9 +310,7 @@ def test_rows_without_ingestion_lineage_raise_no_warning(requires_postgres, clie
         seed_metrics(db)
     run_id = _create_run("legacy rows without lineage")
     with SessionLocal() as db:
-        metric_id = (
-            db.query(MeasurementType.id).filter(MeasurementType.code == "od_600").scalar()
-        )
+        metric_id = db.query(MeasurementType.id).filter(MeasurementType.code == "od_600").scalar()
         db.add_all(
             Measurement(
                 workspace_id=LEGACY_QUARANTINE_ID,
@@ -321,7 +332,9 @@ def test_rows_without_ingestion_lineage_raise_no_warning(requires_postgres, clie
     response = _run_data(client, run_id)
     assert response.status_code == 200, response.text
     payload = response.json()
-    assert len(payload["variables"][0]["times"]) == 2
+    assert payload["variables"] == []
+    assert payload["eligibility_exclusions"][0]["ineligibility_reason"] == "acquisition_unresolved"
+    assert payload["eligibility_exclusions"][0]["count"] == 2
     assert payload["warnings"] == []
 
 
@@ -346,7 +359,12 @@ def test_run_data_statement_count_does_not_grow_with_measurements(
 
     assert small_response.status_code == 200, small_response.text
     assert large_response.status_code == 200, large_response.text
-    assert large_response.json()["warnings"] == small_response.json()["warnings"]
+    warnings = [response.json()["warnings"] for response in (large_response, small_response)]
+    for response_warnings in warnings:
+        for warning in response_warnings:
+            for detail in warning["detail"]:
+                detail.pop("acquisition_id")
+    assert warnings[0] == warnings[1]
     # The warning is read from the ingestion job's recorded summary, so the response
     # runs the same statements whether the run holds 3 curated rows or 62.
     assert len(large_statements) == len(small_statements)

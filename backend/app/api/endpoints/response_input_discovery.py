@@ -1,0 +1,205 @@
+"""Metadata-only discovery for study response bindings and selected metric UUIDs."""
+
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+
+from app.core.auth import require_auth
+from app.core.authorization import active_workspace, require_workspace_viewer
+from app.core.rate_limit import DATA_LIMIT, limiter
+from app.db.database import get_scientific_db
+from app.schemas.auth import Principal
+from app.schemas.response_input_discovery import (
+    DiscoverySelection,
+    ResponseAcquisitionPage,
+    ResponseEventPage,
+    ResponseInputRunPage,
+    ResponsePhasePage,
+    SelectedMetricsRead,
+)
+from app.services.response_input_discovery import (
+    list_input_acquisitions,
+    list_input_events,
+    list_input_phases,
+    list_input_runs,
+    selected_metrics,
+)
+
+
+class MetadataRoute(APIRoute):
+    """Keep successful and refused mutable metadata responses out of caches."""
+
+    def get_route_handler(self):
+        """Apply no-store to metadata and compact bounded query-validation errors."""
+        handler = super().get_route_handler()
+
+        async def no_store(request: Request):
+            try:
+                response = await handler(request)
+            except RequestValidationError as exc:
+                raise HTTPException(
+                    422,
+                    detail={"code": "invalid_response_input_selection"},
+                    headers={"Cache-Control": "private, no-store"},
+                ) from exc
+            except HTTPException as exc:
+                exc.headers = {**(exc.headers or {}), "Cache-Control": "private, no-store"}
+                raise
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
+
+        return no_store
+
+
+router = APIRouter(route_class=MetadataRoute)
+metric_router = APIRouter(route_class=MetadataRoute)
+
+
+def _selection(
+    ids: list[UUID] | None = Query(None, min_length=1, max_length=200),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> DiscoverySelection:
+    try:
+        return DiscoverySelection(ids=ids, limit=limit, offset=offset)
+    except ValidationError as exc:
+        raise HTTPException(422, detail={"code": "invalid_response_input_selection"}) from exc
+
+
+@router.get(
+    "/experiments/{experiment_id}/response-input-runs",
+    response_model=ResponseInputRunPage,
+    operation_id="list_response_input_runs",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_input_runs(
+    request: Request,
+    experiment_id: UUID,
+    include_references: bool = False,
+    include_archived: bool = False,
+    search: str | None = Query(None, min_length=1, max_length=120),
+    selection: DiscoverySelection = Depends(_selection),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Discover current home members and explicitly included labeled references."""
+    return list_input_runs(
+        db,
+        active_workspace(actor).id,
+        experiment_id,
+        selection,
+        include_references=include_references,
+        include_archived=include_archived,
+        search=search,
+    )
+
+
+@router.get(
+    "/experiments/{experiment_id}/response-input-runs/{run_id}/acquisitions",
+    response_model=ResponseAcquisitionPage,
+    operation_id="list_response_input_acquisitions",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_input_acquisitions(
+    request: Request,
+    experiment_id: UUID,
+    run_id: UUID,
+    as_reference: bool = False,
+    source_kind: Literal["timeseries", "assay"] | None = None,
+    search: str | None = Query(None, min_length=1, max_length=120),
+    selection: DiscoverySelection = Depends(_selection),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Discover recorded source-kind identities without chart or observation selection."""
+    return list_input_acquisitions(
+        db,
+        active_workspace(actor).id,
+        experiment_id,
+        run_id,
+        selection,
+        as_reference=as_reference,
+        source_kind=source_kind,
+        search=search,
+    )
+
+
+@router.get(
+    "/experiments/{experiment_id}/response-input-runs/{run_id}/events",
+    response_model=ResponseEventPage,
+    operation_id="list_response_input_events",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_input_events(
+    request: Request,
+    experiment_id: UUID,
+    run_id: UUID,
+    as_reference: bool = False,
+    event_type: str | None = Query(None, min_length=1, max_length=50),
+    selection: DiscoverySelection = Depends(_selection),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Discover bounded recorded event instants, preserving untimed entries."""
+    return list_input_events(
+        db,
+        active_workspace(actor).id,
+        experiment_id,
+        run_id,
+        selection,
+        as_reference=as_reference,
+        event_type=event_type,
+    )
+
+
+@router.get(
+    "/experiments/{experiment_id}/response-input-runs/{run_id}/phases",
+    response_model=ResponsePhasePage,
+    operation_id="list_response_input_phases",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_input_phases(
+    request: Request,
+    experiment_id: UUID,
+    run_id: UUID,
+    as_reference: bool = False,
+    phase_type: str | None = Query(None, min_length=1, max_length=50),
+    selection: DiscoverySelection = Depends(_selection),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+):
+    """Discover recorded phase identities with absent and event-anchored bounds intact."""
+    return list_input_phases(
+        db,
+        active_workspace(actor).id,
+        experiment_id,
+        run_id,
+        selection,
+        as_reference=as_reference,
+        phase_type=phase_type,
+    )
+
+
+@metric_router.get(
+    "/metric-types/selected",
+    response_model=SelectedMetricsRead,
+    operation_id="get_selected_metric_types",
+    dependencies=[Depends(require_auth)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_selected_metrics(
+    request: Request,
+    ids: list[UUID] = Query(..., min_length=1, max_length=12),
+    db: Session = Depends(get_scientific_db),
+):
+    """Resolve saved metric UUIDs without hiding inactive or unreviewed definitions."""
+    return selected_metrics(db, ids)

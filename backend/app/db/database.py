@@ -2,10 +2,23 @@
 
 import os
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
+from fastapi import HTTPException
+from psycopg.errors import LockNotAvailable, QueryCanceled
 from sqlalchemy import Connection, Engine, create_engine
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
+
+from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
+
+SCIENTIFIC_READ_TIMEOUT_MS = 10_000
+SCIENTIFIC_STATEMENT_TIMEOUT_MS = 5_000
+SCIENTIFIC_LOCK_TIMEOUT_MS = 250
+
+
+class ScientificReadUnavailable(Exception):
+    """Scientific preparation exhausted its transaction or contention budget."""
 
 
 def _get_int_env(name: str, default: int) -> int:
@@ -55,14 +68,37 @@ def get_db():
 @contextmanager
 def scientific_read_session(bind: Engine | Connection) -> Iterator[Session]:
     """Build a complete scientific response in one short, read-only snapshot."""
-    snapshot_bind = bind.execution_options(
-        isolation_level="REPEATABLE READ", postgresql_readonly=True
-    )
-    with Session(bind=snapshot_bind, autoflush=False) as db, db.begin():
-        yield db
+    try:
+        connection_context = bind.connect() if isinstance(bind, Engine) else nullcontext(bind)
+        with connection_context as connection:
+            connection = connection.execution_options(
+                isolation_level="REPEATABLE READ", postgresql_readonly=True
+            )
+            with Session(bind=connection, autoflush=False) as db:
+                with transaction_budget(
+                    db.connection(),
+                    timeout_ms=SCIENTIFIC_READ_TIMEOUT_MS,
+                    statement_timeout_ms=SCIENTIFIC_STATEMENT_TIMEOUT_MS,
+                    lock_timeout_ms=SCIENTIFIC_LOCK_TIMEOUT_MS,
+                ):
+                    yield db
+                    db.commit()
+    except TransactionBudgetExceeded as exc:
+        raise ScientificReadUnavailable() from exc
+    except DBAPIError as exc:
+        if isinstance(exc.orig, (LockNotAvailable, QueryCanceled)):
+            raise ScientificReadUnavailable() from exc
+        raise
 
 
 def get_scientific_db() -> Iterator[Session]:
     """Yield a snapshot independent of the authentication transaction."""
-    with scientific_read_session(engine) as db:
-        yield db
+    try:
+        with scientific_read_session(engine) as db:
+            yield db
+    except ScientificReadUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "scientific_read_unavailable"},
+            headers={"Cache-Control": "private, no-store", "Retry-After": "1"},
+        ) from exc

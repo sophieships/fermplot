@@ -1,0 +1,307 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ResponseDefinitionSchema,
+  type ResponseDefinition,
+  type ScientificSpecV1,
+  ScientificSpecV1Schema,
+} from '@/lib/validation/experiment-responses.schema';
+import {
+  buildSpec,
+  compareDecimal,
+  moveDraft,
+  prepareResponses,
+  responseDraft,
+  specDraft,
+} from '../lib/response-drafts';
+
+const metric = 'aaaaaaaa-1111-4222-8333-444444444444';
+const unit = 'bbbbbbbb-1111-4222-8333-444444444444';
+const run = 'cccccccc-1111-4222-8333-444444444444';
+const instance = 'dddddddd-1111-4222-8333-444444444444';
+
+function spec(overrides: Partial<ScientificSpecV1> = {}): ScientificSpecV1 {
+  return {
+    schema_version: 1,
+    input: {
+      metric_id: metric,
+      source_kind: 'measurements',
+      acquisition_selection: { policy: 'unique_eligible_acquisition:v1' },
+      assay_method: null,
+    },
+    selection: {
+      window: { kind: 'all' },
+      quality: ['good'],
+      missing_policy: 'no_result_with_reason',
+    },
+    calculation: { method: 'max:v1', parameters: {} },
+    output: { unit_id: unit, dimensionless: false },
+    ...overrides,
+  };
+}
+
+function definition(overrides: Partial<ResponseDefinition> = {}): ResponseDefinition {
+  return {
+    id: 'eeeeeeee-1111-4222-8333-444444444444',
+    label: 'Peak titer',
+    position: 1,
+    objective: 'target',
+    target_value: '2.50',
+    range_low: null,
+    range_high: null,
+    is_primary: true,
+    retired_at: null,
+    active_spec: {
+      id: 'ffffffff-1111-4222-8333-444444444444',
+      version: 2,
+      spec: spec(),
+      spec_digest: 'a'.repeat(64),
+      method: 'max:v1',
+      metric_id: metric,
+      output_unit_id: unit,
+      output_dimensionless: false,
+      created_at: '2026-09-05T00:00:00Z',
+    },
+    ...overrides,
+  };
+}
+
+describe('scientific spec schema', () => {
+  it('accepts a representative effective spec for each method', () => {
+    const specs: ScientificSpecV1[] = [
+      spec(),
+      spec({ calculation: { method: 'min:v1', parameters: {} } }),
+      spec({
+        calculation: { method: 'sample_mean:v1', parameters: {} },
+        selection: {
+          window: { kind: 'interval', start_hours: 0, end_hours: 72 },
+          quality: ['good', 'suspect'],
+          missing_policy: 'no_result_with_reason',
+        },
+      }),
+      spec({
+        calculation: { method: 'last:v1', parameters: {} },
+        selection: {
+          window: {
+            kind: 'phase',
+            phase: { policy: 'unique_phase_type:v1', phase_type: 'production' },
+          },
+          quality: ['good'],
+          missing_policy: 'no_result_with_reason',
+        },
+        input: {
+          metric_id: metric,
+          source_kind: 'assay_results',
+          acquisition_selection: {
+            policy: 'explicit_per_run:v1',
+            bindings: [{ run_id: run, acquisition_id: instance }],
+          },
+          assay_method: 'HPLC',
+        },
+        output: { unit_id: null, dimensionless: true },
+      }),
+      spec({
+        calculation: {
+          method: 'event_value:v1',
+          parameters: { selection: 'exact', tolerance_hours: 0 },
+        },
+        selection: {
+          window: {
+            kind: 'event',
+            event: {
+              policy: 'explicit_per_run:v1',
+              bindings: [{ run_id: run, event_id: instance }],
+            },
+          },
+          quality: ['good'],
+          missing_policy: 'no_result_with_reason',
+        },
+      }),
+    ];
+    for (const candidate of specs)
+      expect(ScientificSpecV1Schema.parse(candidate)).toEqual(candidate);
+  });
+
+  it('rejects what the server would never have stored', () => {
+    const rejected: unknown[] = [
+      { ...spec(), extra: true },
+      spec({
+        selection: {
+          window: { kind: 'all' },
+          quality: ['suspect'],
+          missing_policy: 'no_result_with_reason',
+        },
+      }),
+      spec({
+        selection: {
+          window: { kind: 'all' },
+          quality: ['good', 'bad' as never],
+          missing_policy: 'no_result_with_reason',
+        },
+      }),
+      spec({
+        calculation: {
+          method: 'event_value:v1',
+          parameters: { selection: 'nearest', tolerance_hours: 0 },
+        },
+      }),
+      spec({
+        selection: {
+          window: { kind: 'interval', start_hours: 5, end_hours: 1 },
+          quality: ['good'],
+          missing_policy: 'no_result_with_reason',
+        },
+      }),
+      spec({ output: { unit_id: null, dimensionless: false } }),
+      spec({ input: { ...spec().input, assay_method: 'HPLC' } }),
+    ];
+    for (const candidate of rejected)
+      expect(ScientificSpecV1Schema.safeParse(candidate).success).toBe(false);
+    expect(
+      ResponseDefinitionSchema.safeParse(definition({ objective: 'bigger' as never })).success
+    ).toBe(false);
+  });
+});
+
+describe('response drafts', () => {
+  it('round-trips a stored spec through the form draft unchanged', () => {
+    const stored = spec({
+      calculation: {
+        method: 'event_value:v1',
+        parameters: { selection: 'prior', tolerance_hours: 1.5 },
+      },
+      selection: {
+        window: {
+          kind: 'event',
+          event: { policy: 'unique_event_type:v1', event_type: 'induction' },
+        },
+        quality: ['good', 'suspect'],
+        missing_policy: 'no_result_with_reason',
+      },
+    });
+    const built = buildSpec(specDraft(stored));
+    expect(built).toEqual({ ok: true, spec: stored });
+  });
+
+  it('sends only changed context fields and no spec for a context-only edit', () => {
+    const original = definition();
+    const draft = {
+      ...responseDraft(original),
+      objective: 'descriptive' as const,
+      targetValue: '',
+    };
+    expect(prepareResponses([draft], [])).toEqual({
+      ok: true,
+      body: { responses: [{ id: original.id, objective: 'descriptive', target_value: null }] },
+      labels: ['Peak titer'],
+    });
+  });
+
+  it('sends the whole effective spec when any numerical part changes', () => {
+    const original = definition();
+    const draft = responseDraft(original);
+    draft.spec = { ...draft.spec, includeSuspect: true };
+    const prepared = prepareResponses([draft], []);
+    expect(prepared).toMatchObject({
+      ok: true,
+      body: {
+        responses: [
+          {
+            id: original.id,
+            spec: {
+              selection: { quality: ['good', 'suspect'] },
+              calculation: { method: 'max:v1' },
+            },
+          },
+        ],
+      },
+    });
+    expect(Object.keys((prepared as { body: { responses: object[] } }).body.responses[0])).toEqual([
+      'id',
+      'spec',
+    ]);
+  });
+
+  it('keeps exactly one primary and renumbers a reorder as one batch', () => {
+    const first = definition();
+    const second = definition({
+      id: 'e2e2e2e2-1111-4222-8333-444444444444',
+      label: 'Final pH',
+      position: 2,
+      is_primary: false,
+      objective: 'descriptive',
+      target_value: null,
+    });
+    const moved = moveDraft([responseDraft(first), responseDraft(second)], second.id, -1);
+    expect(moved.map((row) => [row.label, row.position])).toEqual([
+      ['Final pH', '1'],
+      ['Peak titer', '2'],
+    ]);
+    const prepared = prepareResponses(moved, []);
+    expect(prepared).toMatchObject({
+      body: {
+        responses: [
+          { id: second.id, position: 1 },
+          { id: first.id, position: 2 },
+        ],
+      },
+    });
+    const twoPrimaries = moved.map((row) => ({ ...row, isPrimary: true }));
+    expect(prepareResponses(twoPrimaries, [])).toMatchObject({
+      ok: false,
+      errors: ['Only one response can be primary.'],
+    });
+    const none = moved.map((row) => ({ ...row, isPrimary: false }));
+    expect(prepareResponses(none, [])).toMatchObject({
+      ok: false,
+      errors: ['Choose exactly one primary response.'],
+    });
+  });
+
+  it('validates objective values as exact decimals and orders ranges without float rounding', () => {
+    expect(compareDecimal('0.1', '0.10')).toBe(0);
+    expect(compareDecimal('9007199254740993', '9007199254740992')).toBe(1);
+    expect(compareDecimal('-1e2', '5')).toBe(-1);
+    const original = definition();
+    const range = {
+      ...responseDraft(original),
+      objective: 'within_range' as const,
+      targetValue: '',
+      rangeLow: '2.5',
+      rangeHigh: '2.49',
+    };
+    expect(prepareResponses([range], [])).toMatchObject({
+      ok: false,
+      errors: ['Peak titer: the range low must not exceed the high.'],
+    });
+    const bad = { ...responseDraft(original), targetValue: '1e100' };
+    expect(prepareResponses([bad], []).ok).toBe(false);
+    const retired = { ...responseDraft(original), retire: true };
+    expect(prepareResponses([retired], [])).toEqual({
+      ok: true,
+      body: { responses: [{ id: original.id, retire: true }] },
+      labels: ['Peak titer'],
+    });
+  });
+
+  it('caps active responses and counts untouched active rows toward the limit', () => {
+    const untouched = Array.from({ length: 12 }, (_, index) =>
+      definition({
+        id: `${String(index).padStart(8, '0')}-1111-4222-8333-444444444444`,
+        label: `R${index}`,
+        position: index + 1,
+        is_primary: index === 0,
+        objective: 'descriptive',
+        target_value: null,
+      })
+    );
+    const fresh = {
+      ...responseDraft(undefined, 13),
+      label: 'One more',
+      spec: { ...specDraft(spec()), metricId: metric, outputChoice: unit },
+    };
+    expect(prepareResponses([fresh], untouched)).toMatchObject({
+      ok: false,
+      errors: ['At most 12 responses can be active.'],
+    });
+  });
+});

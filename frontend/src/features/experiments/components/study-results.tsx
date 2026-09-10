@@ -1,0 +1,354 @@
+'use client';
+
+import { useCallback, useMemo, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
+import type { Experiment } from '@/lib/validation/experiments.schema';
+import { MATRIX_PAGE_SIZE } from '@/lib/validation/prepared-study.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { useDesignFactors } from '../hooks/use-design-pages';
+import { useResponseDefinitions } from '../hooks/use-response-definitions';
+import { useResponseJobCommand } from '../hooks/use-response-jobs';
+import {
+  emptyMatrixSelection,
+  type MatrixSelection,
+  useStudyMatrix,
+  useStudyReferences,
+  useStudySummary,
+} from '../hooks/use-study-results';
+import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
+import { resultsEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
+import { isExperimentAccessError } from '../lib/experiment-utils';
+import { DesignUnavailable } from './design-controls';
+import { ResponseJobsPanel } from './response-jobs';
+import { ResultsExport } from './results-export';
+import {
+  CohortRefusal,
+  MatrixColumnChooser,
+  MatrixPageControls,
+  MatrixReferenceChooser,
+  MatrixTable,
+  TotalsSummary,
+} from './results-matrix';
+import { SummaryFactorControls, SummaryView } from './results-summary';
+
+function CommandFeedback({ command }: { command: ReturnType<typeof useResponseJobCommand> }) {
+  return (
+    <>
+      {command.error && (
+        <Alert variant="error">
+          <AlertDescription>
+            <p>{command.error}</p>
+            {command.diagnostics.length > 0 && (
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {command.diagnostics.map((message, index) => (
+                  <li key={`${index}:${message}`}>{message}</li>
+                ))}
+              </ul>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {command.message && (
+        <p role="status" className="text-success text-sm">
+          {command.message}
+        </p>
+      )}
+    </>
+  );
+}
+
+function ResultsPanel({ experiment, active }: { experiment: Experiment; active: boolean }) {
+  const capabilities = useSessionCapabilities();
+  const canRecompute = capabilities.can('responses.recompute');
+  const canReadJobs = capabilities.retains('response_jobs.read');
+  const canCancel = capabilities.can('response_jobs.cancel');
+  const [view, setView] = useState('matrix');
+  const [selection, setSelection] = useState<MatrixSelection>(() =>
+    emptyMatrixSelection(MATRIX_PAGE_SIZE)
+  );
+  const [selectedRunIds, setSelectedRunIds] = useState<string[]>([]);
+  const [recomputeIds, setRecomputeIds] = useState<string[] | null>(null);
+  const [factorId, setFactorId] = useState('');
+  const [conditionKind, setConditionKind] = useState<ConditionKind>('planned');
+  const [denied, setDenied] = useState(false);
+
+  const definitions = useResponseDefinitions(experiment.id, 0, false, active);
+  const references = useStudyReferences(experiment.id, active);
+  const factors = useDesignFactors(experiment.id, 0, false, active && view === 'summary');
+  const matrix = useStudyMatrix(experiment, selection, active);
+  const summary = useStudySummary(
+    experiment,
+    selection,
+    factorId ? { factorId, conditionKind } : null,
+    active && view === 'summary'
+  );
+  const onDenied = useCallback(() => setDenied(true), []);
+  const command = useResponseJobCommand({ experimentId: experiment.id, onDenied });
+
+  const study = matrix.data;
+  const runNames = useMemo(
+    () => new Map((study?.rows ?? []).map((row) => [row.id, row.name])),
+    [study]
+  );
+  const responses = study?.responses ?? [];
+  const chosenRecompute = recomputeIds ?? responses.map((response) => response.id);
+
+  if (denied || isExperimentAccessError(matrix.error)) return <DesignUnavailable />;
+
+  function update(next: Partial<MatrixSelection>) {
+    setSelection((current) => ({ ...current, ...next }));
+    setSelectedRunIds([]);
+  }
+  function sortBy(responseId: string) {
+    setSelection((current) => ({
+      ...current,
+      offset: 0,
+      sortResponseId: responseId,
+      direction:
+        current.sortResponseId === responseId && current.direction === 'asc' ? 'desc' : 'asc',
+    }));
+    setSelectedRunIds([]);
+  }
+  async function recompute() {
+    if (!study) return;
+    await command.run({
+      kind: 'recompute',
+      body: {
+        run_ids: [...selectedRunIds],
+        spec_version_ids: responses
+          .filter((response) => chosenRecompute.includes(response.id))
+          .map((response) => response.spec_version_id),
+      },
+      etag: `"experiment:${experiment.id}:${experiment.record_revision}"`,
+    });
+  }
+
+  return (
+    <section aria-label="Prepared results" className="min-w-0 space-y-4">
+      <div>
+        <h2 className="text-base font-medium">Prepared results</h2>
+        <p className="text-muted-foreground mt-1 text-sm">
+          Values here were computed by an explicit request. Opening this view computes nothing.
+        </p>
+      </div>
+      {Boolean(matrix.error || definitions.error || references.error) && (
+        <Alert variant="error">
+          <AlertDescription>
+            Could not load the prepared results.{' '}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void matrix.refetch();
+                void definitions.refetch();
+                void references.refetch();
+              }}
+            >
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      <Tabs value={view} onValueChange={setView} className="min-w-0 gap-4">
+        <TabsList aria-label="Result views" className="max-w-full">
+          <TabsTrigger value="matrix">Matrix</TabsTrigger>
+          <TabsTrigger value="summary">Summary</TabsTrigger>
+          {canReadJobs && <TabsTrigger value="jobs">Jobs</TabsTrigger>}
+        </TabsList>
+        <TabsContent value="matrix" className="min-w-0 space-y-4">
+          <MatrixColumnChooser
+            definitions={definitions.data?.data.responses ?? []}
+            selection={selection}
+            disabled={matrix.isFetching}
+            onChange={(responseIds) => update({ responseIds, offset: 0 })}
+          />
+          <MatrixReferenceChooser
+            references={references.data?.data.references ?? []}
+            selection={selection}
+            disabled={matrix.isFetching}
+            onChange={(referenceRunIds) => update({ referenceRunIds, offset: 0 })}
+          />
+          {!study ? (
+            !matrix.error && (
+              <p role="status" className="text-muted-foreground text-sm">
+                Loading results…
+              </p>
+            )
+          ) : (
+            <>
+              <CohortRefusal study={study} />
+              <TotalsSummary study={study} />
+              {study.rows.length ? (
+                <MatrixTable
+                  study={study}
+                  selection={selection}
+                  selectedRunIds={selectedRunIds}
+                  onSort={sortBy}
+                  onSelectRun={
+                    canRecompute
+                      ? (runId, selected) =>
+                          setSelectedRunIds((current) =>
+                            selected ? [...current, runId] : current.filter((id) => id !== runId)
+                          )
+                      : undefined
+                  }
+                />
+              ) : (
+                <p className="text-muted-foreground rounded-md border p-6 text-sm">
+                  No run is in this selection. Planned units with no execution are counted above,
+                  never listed as runs.
+                </p>
+              )}
+              <MatrixPageControls
+                study={study}
+                selection={selection}
+                disabled={matrix.isFetching}
+                onChange={update}
+              />
+              <SaveEvidenceDialog
+                disabled={matrix.isFetching}
+                build={() =>
+                  resultsEvidenceDraft({
+                    experimentId: experiment.id,
+                    matrix: study,
+                    title: `${study.experiment_name} responses`,
+                  })
+                }
+              />
+              {canRecompute && (
+                <section
+                  aria-label="Recompute selection"
+                  className="space-y-3 rounded-md border p-4"
+                >
+                  <h3 className="text-sm font-medium">Recompute selected runs</h3>
+                  <p className="text-muted-foreground text-xs">
+                    Every selected run and response is queued together, or nothing is.
+                  </p>
+                  <fieldset className="space-y-2" disabled={command.busy}>
+                    <legend className="text-xs font-medium">
+                      Responses ({chosenRecompute.length} of {responses.length} shown columns)
+                    </legend>
+                    <ul className="flex flex-wrap gap-x-4 gap-y-2">
+                      {responses.map((response) => (
+                        <li key={response.id}>
+                          <label className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={chosenRecompute.includes(response.id)}
+                              onChange={(event) =>
+                                setRecomputeIds(
+                                  event.target.checked
+                                    ? [...chosenRecompute, response.id]
+                                    : chosenRecompute.filter((id) => id !== response.id)
+                                )
+                              }
+                            />
+                            <span className="max-w-48 truncate" title={response.label}>
+                              {response.label}
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </fieldset>
+                  <Button
+                    type="button"
+                    disabled={command.busy || !selectedRunIds.length || !chosenRecompute.length}
+                    onClick={() => void recompute()}
+                  >
+                    {command.busy
+                      ? 'Requesting…'
+                      : command.pendingRetry
+                        ? 'Retry the saved request'
+                        : `Recompute ${selectedRunIds.length} runs`}
+                  </Button>
+                  {command.conflict && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        command.reset();
+                        void matrix.refetch();
+                      }}
+                    >
+                      Reload results
+                    </Button>
+                  )}
+                  <CommandFeedback command={command} />
+                </section>
+              )}
+              <ResultsExport
+                experimentId={experiment.id}
+                selection={selection}
+                disabled={matrix.isFetching}
+                onDenied={onDenied}
+              />
+            </>
+          )}
+        </TabsContent>
+        <TabsContent value="summary" className="min-w-0 space-y-4">
+          <SummaryFactorControls
+            factors={factors.data?.data.factors ?? []}
+            factorId={factorId}
+            conditionKind={conditionKind}
+            disabled={summary.isFetching}
+            onChange={(nextFactor, nextKind) => {
+              setFactorId(nextFactor);
+              setConditionKind(nextKind);
+            }}
+          />
+          {summary.error ? (
+            <Alert variant="error">
+              <AlertDescription>
+                Could not load the descriptive summary.{' '}
+                <Button variant="outline" size="sm" onClick={() => void summary.refetch()}>
+                  Retry
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : summary.data ? (
+            <SummaryView summary={summary.data} />
+          ) : (
+            <p role="status" className="text-muted-foreground text-sm">
+              Loading summary…
+            </p>
+          )}
+        </TabsContent>
+        {canReadJobs && (
+          <TabsContent value="jobs" className="min-w-0 space-y-3">
+            <ResponseJobsPanel
+              experimentId={experiment.id}
+              responses={responses}
+              runNames={runNames}
+              canCancel={canCancel}
+              command={command}
+              active={active && view === 'jobs'}
+            />
+            <CommandFeedback command={command} />
+          </TabsContent>
+        )}
+      </Tabs>
+    </section>
+  );
+}
+
+/**
+ * Keyed by scope, role and retained response authority: a revoked capability unmounts the
+ * private results instead of leaving a stale cohort on screen.
+ */
+export function StudyResults({ experiment, active }: { experiment: Experiment; active: boolean }) {
+  const { scopeKey, principal } = useCurrentUser();
+  const capabilities = useSessionCapabilities();
+  const role = principal?.active_workspace?.role;
+  return (
+    <ResultsPanel
+      key={`${scopeKey}:${role}:${experiment.id}:${capabilities.retains('responses.recompute')}`}
+      experiment={experiment}
+      active={active}
+    />
+  );
+}

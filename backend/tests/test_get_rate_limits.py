@@ -14,8 +14,11 @@ from sqlalchemy import Column, Integer, MetaData, Table, create_engine
 from sqlalchemy.pool import StaticPool
 
 from app.api.endpoints import curation, data, docs, ingestion, metrics, runs, settings
+from app.services import series_queries
 from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, limiter
+from tests.test_runs_api import _test_acquisition
+from uuid import uuid5, NAMESPACE_URL
 from app.db.database import get_db, get_scientific_db
 from app.main import app
 from app.models.domain import (
@@ -265,19 +268,37 @@ def _build_runs_db() -> FakeDB:
 
 def _setup_runs(monkeypatch: pytest.MonkeyPatch, _tmp_path: Path) -> FakeDB:
     monkeypatch.setattr(runs, "scientific_catalog_fingerprint", lambda db: "a" * 64)
+    monkeypatch.setattr(runs, "read_catalog_epoch", lambda db: 0)
     monkeypatch.setattr(runs, "scientific_metric_definitions", lambda db: [])
-    monkeypatch.setattr(runs, "_scientific_companions", lambda db, run_id: {
-        "samples": [], "assay_results": [], "events": [], "phases": [],
-        "sample_total": 0, "assay_result_total": 0,
-    })
+    monkeypatch.setattr(
+        runs,
+        "read_run_companions",
+        lambda db, run_id, **kwargs: {
+            "samples": [],
+            "assay_results": [],
+            "events": [],
+            "phases": [],
+            "sample_total": 0,
+            "assay_result_total": 0,
+        },
+    )
     db = _build_runs_db()
     measurement_rows = db._query_map[(Measurement, MeasurementType)].all()
     monkeypatch.setattr(
-        runs,
+        series_queries,
         "select_retained_measurements",
         lambda *_args, **_kwargs: RetainedMeasurementResult(
             rows=tuple(
                 RetainedMeasurementRow(
+                    acquisition=_test_acquisition(measurement.run_id),
+                    measurement_type_id=uuid5(NAMESPACE_URL, metric.code),
+                    measurement_type_version=1,
+                    unit_id=None,
+                    method=None,
+                    basis=None,
+                    ineligibility_reason=None,
+                    missing_absolute_count=0,
+                    observation_origin={"kind": "manual_entry", "entry_id": measurement.id},
                     measurement_id=measurement.id,
                     run_id=str(measurement.run_id),
                     variable_name=metric.code,
@@ -297,9 +318,15 @@ def _setup_runs(monkeypatch: pytest.MonkeyPatch, _tmp_path: Path) -> FakeDB:
                 RetainedSeriesMetadata(
                     run_id=str(RATE_LIMIT_RUN_ID),
                     variable_name="od600",
-                    units=("AU",),
-                    methods=(),
-                    bases=(),
+                    acquisition=_test_acquisition(RATE_LIMIT_RUN_ID),
+                    measurement_type_id=uuid5(NAMESPACE_URL, "od600"),
+                    measurement_type_version=1,
+                    unit_id=None,
+                    unit="AU",
+                    method=None,
+                    basis=None,
+                    ineligibility_reason=None,
+                    missing_absolute_count=0,
                     legacy_identity_count=0,
                     missing_time_count=0,
                     non_numeric_count=0,
@@ -468,7 +495,11 @@ RATE_LIMIT_CASES = [
     RateLimitCase("data file", "/api/data/file-1", "data"),
     RateLimitCase("runs list", "/api/runs", "runs"),
     RateLimitCase("runs detail", f"/api/runs/{RATE_LIMIT_RUN_ID}", "runs"),
-    RateLimitCase("runs data", f"/api/runs/{RATE_LIMIT_RUN_ID}/data", "runs"),
+    RateLimitCase(
+        "runs data",
+        f"/api/runs/{RATE_LIMIT_RUN_ID}/data?series_representation=acquisition-v1",
+        "runs",
+    ),
     RateLimitCase("runs events", f"/api/runs/{RATE_LIMIT_RUN_ID}/events", "runs"),
     RateLimitCase("metrics list", "/api/metrics", "metrics"),
     RateLimitCase("metrics detail", "/api/metrics/od600", "metrics"),

@@ -1,3 +1,9 @@
+import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import type { ToolboxComponentOption } from 'echarts/components';
 import * as echarts from 'echarts/core';
@@ -121,15 +127,17 @@ describe('buildRunTimeSeriesOption axes', () => {
 
   it('names each axis after the unit it carries', () => {
     expect(yAxes(optionFor(fourUnitRun)).map((axis) => axis.name)).toEqual([
-      'Dissolved Oxygen (%)',
-      'pH (pH)',
-      'OD600 (AU)',
-      'Temperature (°C)',
+      'Dissolved Oxygen · Acquisition · 123e4567 (%)',
+      'pH · Acquisition · 123e4567 (pH)',
+      'OD600 · Acquisition · 123e4567 (AU)',
+      'Temperature · Acquisition · 123e4567 (°C)',
     ]);
   });
 
   it('falls back to variable names on the axis that absorbed the overflow', () => {
-    expect(yAxes(optionFor(sixUnitRun))[3].name).toBe('Temperature, Glucose, Agitation');
+    expect(yAxes(optionFor(sixUnitRun))[3].name).toBe(
+      'Temperature · Acquisition · 123e4567, Glucose · Acquisition · 123e4567, Agitation · Acquisition · 123e4567'
+    );
   });
 
   it('points every series at the axis holding its unit', () => {
@@ -315,16 +323,19 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
   it.each([
     ['a wide canvas', 1200],
     ['a canvas half a pixel past the cutoff', 600.5],
-  ])('leaves a chart widened to %s with the legend it would have been built with', (_name, width) => {
-    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390, PHONE_HEIGHT);
-    const resized = charts[charts.length - 1];
-    resized.resize({ width, height: RENDER_HEIGHT });
+  ])(
+    'leaves a chart widened to %s with the legend it would have been built with',
+    (_name, width) => {
+      renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390, PHONE_HEIGHT);
+      const resized = charts[charts.length - 1];
+      resized.resize({ width, height: RENDER_HEIGHT });
 
-    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width }), width);
-    const born = charts[charts.length - 1];
+      renderExpectingNoMissingModules(optionFor(fourUnitRun, { width }), width);
+      const born = charts[charts.length - 1];
 
-    expect(legendOf(resized)).toEqual(legendOf(born));
-  });
+      expect(legendOf(resized)).toEqual(legendOf(born));
+    }
+  );
 });
 
 describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
@@ -353,13 +364,14 @@ describe('buildRunTimeSeriesOption single-axis names stay on the canvas', () => 
 });
 
 describe('buildRunTimeSeriesOption rendering', () => {
-  it.each(
-    syntheticRuns.map((run) => [run.run_id, run] as const)
-  )('sets the option ECharts is given for %s', (_name, data) => {
-    const container = renderExpectingNoMissingModules(optionFor(data, { width: 1200 }));
+  it.each(syntheticRuns.map((run) => [run.run_id, run] as const))(
+    'sets the option ECharts is given for %s',
+    (_name, data) => {
+      const container = renderExpectingNoMissingModules(optionFor(data, { width: 1200 }));
 
-    expect(container.querySelectorAll('path').length).toBeGreaterThan(0);
-  });
+      expect(container.querySelectorAll('path').length).toBeGreaterThan(0);
+    }
+  );
 
   it('leaves image saving to the export menu', () => {
     const toolbox = optionFor(fourUnitRun).toolbox as ToolboxComponentOption;
@@ -392,9 +404,9 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     );
 
     expect(yAxes(option).map((axis) => axis.name)).toEqual([
-      'Dissolved Oxygen (%)',
-      'OD600 (AU)',
-      'Temperature (°C)',
+      'Dissolved Oxygen · Acquisition · 123e4567 (%)',
+      'OD600 · Acquisition · 123e4567 (AU)',
+      'Temperature · Acquisition · 123e4567 (°C)',
     ]);
     expect(lineSeries(option).map((entry) => entry.yAxisIndex)).toEqual([0, 1, 2]);
   });
@@ -424,7 +436,7 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     expect(yAxes(option)[0].axisLine).toMatchObject({
       lineStyle: { color: TEST_CHART_THEME.series[1] },
     });
-    expect(yAxes(option)[0].name).toBe('Off-gas CO2 (%)');
+    expect(yAxes(option)[0].name).toBe('Off-gas CO2 · Acquisition · 123e4567 (%)');
   });
 
   it('re-anchors the first surviving axis on the left', () => {
@@ -503,6 +515,10 @@ describe('buildRunTimeSeriesOption flagged points', () => {
         updated_at: '2026-01-01T00:00:00Z',
       })),
       results: points.map(([, value, quality], index) => ({
+        acquisition_id: FIXTURE_ACQUISITION_ID,
+        acquisition_source_segment_id: null,
+        observation_origin: fixtureOrigin(),
+        descriptor: fixtureDescriptor(fourUnitRun.run_id, { unit_symbol: 'pH' }),
         id: `result-${index}`,
         sample_id: `sample-${index}`,
         run_id: fourUnitRun.run_id,
@@ -522,19 +538,19 @@ describe('buildRunTimeSeriesOption flagged points', () => {
   // The overlay's assay scatter drew every result filled, so a `suspect` or `bad` assay value
   // was handed over as ordinary data while the curve beside it carried its quality.
   it('marks a flagged assay result apart from the filled ones', () => {
-    const option = buildRunTimeSeriesOption(
-      fourUnitRun,
-      defaultAxisAssignment(fourUnitRun.variables),
-      {
-        theme: TEST_CHART_THEME,
-        width: RENDER_WIDTH,
-        overlay: assayOverlay([
-          [0, 7.1, 'good'],
-          [1, 6.9, 'suspect'],
-          [2, 6.7, 'bad'],
-        ]),
-      }
-    );
+    const overlay = assayOverlay([
+      [0, 7.1, 'good'],
+      [1, 6.9, 'suspect'],
+      [2, 6.7, 'bad'],
+    ]);
+    const group = assaySeriesForSnapshot(overlay.results, overlay.samples).series[0];
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    layout.axes[1].variables.push(group.key);
+    const option = buildRunTimeSeriesOption(fourUnitRun, layout, {
+      theme: TEST_CHART_THEME,
+      width: RENDER_WIDTH,
+      overlay,
+    });
     const scatters = scatterSeries(option);
     const filled = scatters.filter((entry) => entry.itemStyle?.color !== 'transparent');
     const hollow = scatters.filter((entry) => entry.itemStyle?.color === 'transparent');
@@ -632,13 +648,26 @@ describe('formatRunTooltip', () => {
     const html = formatRunTooltip(
       { axisValue: 1, seriesName: 'Titer (assay)', value: [1, 1] },
       new Map([['Titer (assay)', 'g/L']]),
-      new Map([['Titer (assay)', [{ hours: 1, value: 1, quality: 'good', unit: 'g/L', reported: { value: 1000, unit: 'mg/L' } }]]])
+      new Map([
+        [
+          'Titer (assay)',
+          [
+            {
+              hours: 1,
+              value: 1,
+              quality: 'good',
+              unit: 'g/L',
+              reported: { value: 1000, unit: 'mg/L' },
+            },
+          ],
+        ],
+      ])
     );
     expect(html).toContain('1 g/L');
     expect(html).toContain('reported 1000 mg/L');
   });
 
-  const units = new Map([['Dissolved Oxygen (%)', '%']]);
+  const units = new Map([['Dissolved Oxygen · Acquisition · 123e4567 (%)', '%']]);
 
   it('heads the tooltip with the elapsed time and gives every value its unit', () => {
     const html = formatRunTooltip(
@@ -646,7 +675,7 @@ describe('formatRunTooltip', () => {
         {
           axisValue: 18.46,
           marker: '<span></span>',
-          seriesName: 'Dissolved Oxygen (%)',
+          seriesName: 'Dissolved Oxygen · Acquisition · 123e4567 (%)',
           value: [18.46, 18.420000000000002],
         },
       ],
@@ -669,11 +698,17 @@ describe('formatRunTooltip', () => {
 
   it('prints a gap in the record as the no-value dash', () => {
     const html = formatRunTooltip(
-      [{ axisValue: 2, seriesName: 'Dissolved Oxygen (%)', value: [2, null] }],
+      [
+        {
+          axisValue: 2,
+          seriesName: 'Dissolved Oxygen · Acquisition · 123e4567 (%)',
+          value: [2, null],
+        },
+      ],
       units
     );
 
-    expect(html).toContain(`Dissolved Oxygen (%): ${NO_VALUE}`);
+    expect(html).toContain(`Dissolved Oxygen · Acquisition · 123e4567 (%): ${NO_VALUE}`);
   });
 
   it('escapes a series name', () => {
@@ -751,7 +786,9 @@ describe('buildRunTimeSeriesOption event markers render', () => {
 
   it('leaves every axis extent exactly where it was without the events', () => {
     const withEvents = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
-    const without = renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: RENDER_WIDTH }));
+    const without = renderExpectingNoMissingModules(
+      optionFor(fourUnitRun, { width: RENDER_WIDTH })
+    );
 
     expect(tickLabels(withEvents)).toEqual(tickLabels(without));
   });

@@ -21,6 +21,8 @@ from app.models.domain import (
     IngestionJob,
     Measurement,
     MeasurementNormalized,
+    MeasurementType,
+    Unit,
     Run,
     UploadedFile,
 )
@@ -114,7 +116,11 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
 
     comparison = client.post(
         "/api/runs/compare",
-        json={"run_ids": run_ids, "alignment": "relative"},
+        json={
+            "series_representation": "acquisition-v1",
+            "run_ids": run_ids,
+            "alignment": "relative",
+        },
         headers={"X-Api-Key": API_KEY},
     )
     assert comparison.status_code == 200, comparison.text
@@ -136,6 +142,9 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
 
     with SessionLocal() as db:
         seed_metrics(db)
+        temperature = db.query(MeasurementType).filter(MeasurementType.code == "temperature").one()
+        temperature.default_unit_id = db.query(Unit).filter(Unit.symbol == "C").one().id
+        db.commit()
 
     with SessionLocal() as db:
         preview = reprocess_workspace_uploads(
@@ -190,7 +199,11 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
 
     comparison = client.post(
         "/api/runs/compare",
-        json={"run_ids": run_ids, "alignment": "relative"},
+        json={
+            "series_representation": "acquisition-v1",
+            "run_ids": run_ids,
+            "alignment": "relative",
+        },
         headers={"X-Api-Key": API_KEY},
     )
     assert comparison.status_code == 200, comparison.text
@@ -208,6 +221,9 @@ def test_seeded_catalog_keeps_uploads_completed(requires_postgres, client, monke
     _set_api_key(monkeypatch)
     with SessionLocal() as db:
         seed_metrics(db)
+        temperature = db.query(MeasurementType).filter(MeasurementType.code == "temperature").one()
+        temperature.default_unit_id = db.query(Unit).filter(Unit.symbol == "C").one().id
+        db.commit()
 
     payload = _upload(client, "run_1001_clean.csv")
 

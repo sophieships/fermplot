@@ -68,6 +68,21 @@ function experiment(overrides: Partial<Experiment> = {}): Experiment {
     id: experimentId,
     name: 'Glucose feed screen',
     description: 'Two-factor DOE',
+    objective: null,
+    experiment_type: 'unknown',
+    program: null,
+    legacy_status: null,
+    owner_membership_id: null,
+    predecessor_id: null,
+    record_revision: '0',
+    context_revision: '0',
+    planned_unit_count: 0,
+    bound_unit_count: 0,
+    started_at: null,
+    completed_at: null,
+    archived_at: null,
+    archived_from_status: null,
+
     status: 'active',
     run_count: 4,
     created_at: '2026-08-01T00:00:00Z',
@@ -77,7 +92,9 @@ function experiment(overrides: Partial<Experiment> = {}): Experiment {
 }
 
 function renderPage(): RenderResult {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(<RunDetailPage />, {
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -93,7 +110,7 @@ async function expectExperimentLinks(label: string): Promise<void> {
     expect(links).toHaveLength(2);
     for (const link of links) {
       expect(link).toHaveTextContent(label);
-      expect(link.getAttribute('href')).toBe(`/runs?experiment_id=${experimentId}`);
+      expect(link.getAttribute('href')).toBe(`/experiments/${experimentId}`);
     }
   });
 }
@@ -102,17 +119,21 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.get.mockResolvedValue(run());
   state.getEvents.mockResolvedValue({ events: [], total: 0 });
-  state.listAnalysisRuns.mockResolvedValue({ analysis_runs: [], total: 0, has_more: false });
+  state.listAnalysisRuns.mockResolvedValue({
+    analysis_runs: [],
+    total: 0,
+    has_more: false,
+  });
 });
 
 describe('run detail experiment link', () => {
-  it("labels the link with the experiment name and points it at that experiment's runs", async () => {
+  it('labels the link with the experiment name and points it at the experiment page', async () => {
     state.getExperiment.mockResolvedValue(experiment());
 
     renderPage();
 
     await expectExperimentLinks('Glucose feed screen');
-    expect(state.getExperiment).toHaveBeenCalledWith(experimentId);
+    expect(state.getExperiment).toHaveBeenCalledWith(experimentId, expect.anything());
     expect(state.getExperiment).toHaveBeenCalledTimes(1);
   });
 

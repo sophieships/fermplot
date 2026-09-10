@@ -40,7 +40,7 @@ services:
       # a top-level `driver_opts` bind refuses to start. The image runs as uid 999 and cannot chown
       # a root-owned mount: `chown 999:999` both on the host before the first `up`.
       - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/backend-data:/app/data
-      - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/uploads:/app/storage/uploads
+      - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/storage:/app/storage
       # :ro: the corpus is produced outside the image and rsynced to the host path
       # (docs/ops/deploy-production.md). Service-level bind so a box with no corpus still starts.
       - ${FERMPLOT_CORPUS_ROOT:-/srv/fermplot/corpus}:/corpus:ro
@@ -66,9 +66,41 @@ services:
       - INGESTION_WORKER_POLL_SECONDS=${INGESTION_WORKER_POLL_SECONDS:-5}
       - INGESTION_WORKER_LEASE_SECONDS=${INGESTION_WORKER_LEASE_SECONDS:-60}
     volumes:
-      - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/uploads:/app/storage/uploads
+      - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/storage:/app/storage
     entrypoint: []
     command: ["python", "-m", "app.workers"]
+    restart: unless-stopped
+
+  response-runtime:
+    image: ghcr.io/sophieships/fermplot-backend:${IMAGE_TAG:-latest}
+    depends_on:
+      backend:
+        condition: service_healthy
+    env_file:
+      - .env.prod
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - ENV=${ENV:-production}
+      - WORKSPACE_ENFORCEMENT_ENABLED=${WORKSPACE_ENFORCEMENT_ENABLED:-true}
+      - UPLOAD_STORAGE_DIR=${UPLOAD_STORAGE_DIR:-/app/storage/uploads}
+      - RESPONSE_SUPERVISOR_POLL_SECONDS=${RESPONSE_SUPERVISOR_POLL_SECONDS:-5}
+      - RESPONSE_ATTEMPT_LEASE_SECONDS=${RESPONSE_ATTEMPT_LEASE_SECONDS:-120}
+      - RESPONSE_HEARTBEAT_SECONDS=${RESPONSE_HEARTBEAT_SECONDS:-20}
+      - RESPONSE_WATCHDOG_INTERVAL_SECONDS=${RESPONSE_WATCHDOG_INTERVAL_SECONDS:-5}
+    volumes:
+      - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/storage:/app/storage
+    entrypoint: []
+    command: ["python", "-m", "app.workers.response_runtime"]
+    restart: unless-stopped
+
+  export-worker:
+    image: ghcr.io/sophieships/fermplot-export:${IMAGE_TAG:-latest}
+    env_file:
+      - .env.prod
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - ENV=${ENV:-production}
+      - WORKSPACE_ENFORCEMENT_ENABLED=${WORKSPACE_ENFORCEMENT_ENABLED:-true}
     restart: unless-stopped
 
   frontend:

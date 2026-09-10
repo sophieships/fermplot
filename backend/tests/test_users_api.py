@@ -1374,3 +1374,46 @@ def test_any_other_integrity_violation_is_re_raised(constraint):
             password=ADMIN_PASSWORD,
             platform_roles=[],
         )
+
+
+@pytest.mark.parametrize("other_admin", ["absent", "passwordless", "inactive", "workspace_only", "ready"])
+def test_deactivation_preserves_an_administrator_who_can_sign_in(users_client, other_admin):
+    user = _user("last-admin@example.com")
+    user.password_hash = "$argon2id$existing"
+    other = _user("other-admin@example.com", is_active=other_admin != "inactive")
+    other.password_hash = None if other_admin == "passwordless" else "$argon2id$other"
+    grants = [UserRole(user_id=user.id, role_id=ROLE_IDS["admin"])]
+    if other_admin not in {"absent", "workspace_only"}:
+        grants.append(UserRole(user_id=other.id, role_id=ROLE_IDS["admin"]))
+    workspace = _workspace()
+    db = FakeIdentityDB(
+        users=[user, other],
+        user_roles=grants,
+        workspaces=[workspace],
+        memberships=[WorkspaceMembership(id=uuid4(), workspace_id=workspace.id, user_id=other.id, role_id=ROLE_IDS["admin"], is_active=True)],
+    )
+    family = UserSession(id=uuid4(), user_id=user.id, current_token_id="current", revoked_at=None)
+    db.tables[UserSession].append(family)
+    _as_admin(db)
+    principal = _principal(["admin"]).model_copy(update={"id": user.id})
+    app.dependency_overrides[require_auth] = lambda: principal
+
+    response = users_client.patch(
+        f"/api/users/{user.id}",
+        json={"is_active": False, "display_name": "Changed", "password": ADMIN_PASSWORD},
+    )
+
+    if other_admin == "ready":
+        assert response.status_code == 200
+        assert user.is_active is False
+        assert family.revoked_reason == "password_changed"
+    else:
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "last_platform_admin"
+        assert "with a password" in response.json()["detail"]["message"]
+        assert user.is_active is True
+        assert user.display_name == "Existing Member"
+        assert user.password_hash == "$argon2id$existing"
+        assert family.revoked_at is None
+        assert db.committed == 0
+        assert db.audit_rows == []

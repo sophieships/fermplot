@@ -1,11 +1,34 @@
 {
+  "AbsoluteOrigin": {
+    "kind": "data_revision",
+    "schema_version": "data_revision"
+  },
+  "AcquisitionRead": {
+    "channel_label": "data_revision",
+    "id": "data_revision",
+    "identity_status": "data_revision",
+    "instrument_label": "data_revision",
+    "native_origin": "data_revision",
+    "run_id": "data_revision",
+    "source_kind": "data_revision",
+    "technical_replicate_label": "data_revision"
+  },
+  "AssayObservationOrigin": {
+    "data_source_id": "data_revision",
+    "kind": "data_revision",
+    "measurement_type_id": "data_revision",
+    "sample_id": "data_revision"
+  },
   "AssayResultRead": {
+    "acquisition_id": "data_revision+catalog_fingerprint+request",
+    "acquisition_source_segment_id": "data_revision+catalog_fingerprint+request",
     "canonical_status": "data_revision+catalog_fingerprint",
     "canonical_unit_id": "data_revision",
     "canonical_unit_symbol": "data_revision+catalog_fingerprint",
     "canonical_value_numeric": "data_revision",
     "created_at": "data_revision",
     "data_source_id": "data_revision",
+    "descriptor": "data_revision+catalog_fingerprint+request",
     "dilution_factor": "data_revision",
     "id": "data_revision",
     "measurement_id": "data_revision",
@@ -15,6 +38,7 @@
     "method": "data_revision",
     "metric_code": "data_revision+catalog_fingerprint",
     "metric_display_name": "data_revision+catalog_fingerprint",
+    "observation_origin": "data_revision+catalog_fingerprint+request",
     "preparation": "data_revision",
     "quality": "data_revision",
     "run_id": "data_revision",
@@ -26,6 +50,19 @@
     "value_json": "data_revision",
     "value_numeric": "data_revision",
     "value_text": "data_revision"
+  },
+  "CollectionOrigin": {
+    "kind": "data_revision",
+    "schema_version": "data_revision"
+  },
+  "ManualObservationOrigin": {
+    "entry_id": "data_revision",
+    "kind": "data_revision"
+  },
+  "ManualOrigin": {
+    "entry_id": "data_revision",
+    "kind": "data_revision",
+    "schema_version": "data_revision"
   },
   "ProcessPhaseRead": {
     "created_at": "data_revision",
@@ -42,7 +79,14 @@
     "start_ts_utc": "data_revision",
     "updated_at": "data_revision"
   },
+  "RelativeOrigin": {
+    "data_source_id": "data_revision",
+    "kind": "data_revision",
+    "schema_version": "data_revision"
+  },
   "RunDataDuplicateTime": {
+    "acquisition_id": "data_revision",
+    "columns": "data_revision+catalog_fingerprint+request",
     "metric": "data_revision",
     "row_indexes": "data_revision",
     "time_hours": "data_revision"
@@ -52,12 +96,16 @@
     "units": "data_revision+catalog_fingerprint"
   },
   "RunDataResponse": {
+    "assay_eligibility_exclusions": "data_revision+catalog_fingerprint+request",
+    "assay_projection_count": "data_revision+catalog_fingerprint+request",
+    "assay_quality_exclusions": "data_revision+catalog_fingerprint+request",
     "assay_result_total": "data_revision",
     "assay_results": "data_revision+catalog_fingerprint",
     "catalog_fingerprint": "catalog_fingerprint",
     "data_revision": "data_revision",
     "downsample_method": "data_revision+catalog_fingerprint+request",
     "downsampled": "data_revision+catalog_fingerprint+request",
+    "eligibility_exclusions": "data_revision+catalog_fingerprint+request",
     "events": "data_revision",
     "metric_definitions": "catalog_fingerprint",
     "origin_kind": "data_revision",
@@ -68,6 +116,7 @@
     "run_id": "run_id",
     "sample_total": "data_revision",
     "samples": "data_revision",
+    "series_representation": "request",
     "unified_time": "data_revision+catalog_fingerprint+request",
     "variables": "data_revision+catalog_fingerprint+request",
     "warnings": "data_revision"
@@ -79,12 +128,15 @@
     "unit_symbol": "data_revision"
   },
   "RunDataVariable": {
+    "acquisition_id": "data_revision+catalog_fingerprint+request",
+    "descriptor": "data_revision+catalog_fingerprint+request",
     "downsampled": "data_revision+catalog_fingerprint+request",
     "gap_after": "data_revision+catalog_fingerprint+request",
     "median_interval_hours": "data_revision+catalog_fingerprint+request",
+    "observation_origins": "data_revision+catalog_fingerprint+request",
     "original_point_count": "data_revision+catalog_fingerprint+request",
     "qualities": "data_revision+catalog_fingerprint+request",
-    "series_id": "data_revision+catalog_fingerprint",
+    "series_id": "data_revision+catalog_fingerprint+request",
     "times": "data_revision+catalog_fingerprint+request",
     "unit": "data_revision+catalog_fingerprint",
     "values": "data_revision+catalog_fingerprint+request",
@@ -97,6 +149,16 @@
     "detail": "data_revision",
     "message": "data_revision"
   },
+  "RunEligibilityExclusion": {
+    "acquisition_id": "data_revision+catalog_fingerprint+request",
+    "count": "data_revision+catalog_fingerprint+request",
+    "ineligibility_reason": "data_revision+catalog_fingerprint+request",
+    "measurement_type_id": "data_revision+catalog_fingerprint+request",
+    "run_id": "data_revision+catalog_fingerprint+request",
+    "unit": "data_revision+catalog_fingerprint+request",
+    "unit_id": "data_revision+catalog_fingerprint+request",
+    "variable_name": "data_revision+catalog_fingerprint+request"
+  },
   "RunEventSummary": {
     "created_at": "data_revision",
     "created_by": "data_revision",
@@ -108,6 +170,7 @@
   },
   "RunQualityExclusion": {
     "count": "data_revision+request",
+    "descriptor": "data_revision+catalog_fingerprint+request",
     "quality": "data_revision+request",
     "run_id": "run_id",
     "unit": "data_revision+catalog_fingerprint",
@@ -134,5 +197,30 @@
   "ScientificMetricDefinition": {
     "code": "catalog_fingerprint",
     "measurement_category": "catalog_fingerprint"
+  },
+  "SeriesDescriptor": {
+    "acquisition": "data_revision+catalog_fingerprint+request",
+    "basis": "data_revision+catalog_fingerprint+request",
+    "catalog_fingerprint": "data_revision+catalog_fingerprint+request",
+    "method": "data_revision+catalog_fingerprint+request",
+    "metric_id": "data_revision+catalog_fingerprint+request",
+    "metric_version": "data_revision+catalog_fingerprint+request",
+    "unit_id": "data_revision+catalog_fingerprint+request",
+    "unit_symbol": "data_revision+catalog_fingerprint+request",
+    "view": "data_revision+catalog_fingerprint+request"
+  },
+  "SeriesView": {
+    "anchor_event_id": "data_revision+catalog_fingerprint+request",
+    "anchor_event_type": "data_revision+catalog_fingerprint+request",
+    "anchor_ts_utc": "data_revision+catalog_fingerprint+request",
+    "frame": "data_revision+catalog_fingerprint+request",
+    "run_origin_kind": "data_revision+catalog_fingerprint+request",
+    "run_origin_ts_utc": "data_revision+catalog_fingerprint+request"
+  },
+  "SourceCellOrigin": {
+    "column_name": "data_revision",
+    "data_source_id": "data_revision",
+    "kind": "data_revision",
+    "row_index": "data_revision"
   }
 }

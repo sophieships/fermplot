@@ -123,6 +123,9 @@ def test_require_auth_returns_service_principal(monkeypatch: pytest.MonkeyPatch)
     assert principal.display_name == "Automation Worker"
     assert principal.principal_type == "service"
     assert principal.roles == ["admin", "viewer"]
+    assert principal.credential_type == "api_key"
+    assert principal.api_key_hash == api_key_hash
+    assert "api_key_hash" not in principal.model_dump()
 
 
 def test_require_auth_accepts_bearer_token(monkeypatch: pytest.MonkeyPatch):
@@ -536,6 +539,8 @@ def _user_db(user: User | None, roles: list[str] | None = None) -> MagicMock:
             matches_criterion(user, criterion) for criterion in criteria
         )
         result.first.return_value = user if matches else None
+        result.populate_existing.return_value = result
+        result.with_for_update.return_value = result
         return result
 
     user_query.filter.side_effect = user_filter
@@ -595,9 +600,10 @@ def _current_refresh_token(session: UserSession, *, ttl: timedelta | None = None
 
 def test_require_auth_resolves_a_principal_from_the_access_cookie(jwt_mode):
     user = _make_user()
+    session_id = uuid4()
 
     principal = require_auth(
-        request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
+        request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id, session_id=session_id)}),
         x_api_key=None,
         authorization=None,
         db=_user_db(user, roles=["scientist"]),
@@ -609,6 +615,12 @@ def test_require_auth_resolves_a_principal_from_the_access_cookie(jwt_mode):
     assert principal.roles == ["scientist"]
     assert principal.registered is True
 
+    assert principal.credential_type == "session"
+    assert principal.session_id == session_id
+    assert principal.credential_expires_at > datetime.now(UTC)
+    assert "credential_expires_at" not in principal.model_dump()
+    assert "session_id" not in principal.model_dump()
+    assert "credential_type" not in principal.model_dump()
 
 def test_require_auth_accepts_a_bearer_session_token(jwt_mode):
     user = _make_user()
@@ -725,9 +737,10 @@ def test_require_auth_reports_an_unreadable_identity_store(jwt_mode):
 
 def test_get_current_actor_resolves_a_session_token(jwt_mode):
     user = _make_user()
+    session_id = uuid4()
 
     principal = get_current_actor(
-        request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
+        request=_make_request(cookies={JWT_ACCESS_COOKIE: issue_access_token(user.id, session_id=session_id)}),
         x_api_key=None,
         authorization=None,
         db=_user_db(user, roles=["viewer"]),
@@ -736,6 +749,12 @@ def test_get_current_actor_resolves_a_session_token(jwt_mode):
     assert principal.id == user.id
     assert principal.roles == ["viewer"]
 
+    assert principal.credential_type == "session"
+    assert principal.session_id == session_id
+    assert principal.credential_expires_at > datetime.now(UTC)
+    assert "credential_expires_at" not in principal.model_dump()
+    assert "session_id" not in principal.model_dump()
+    assert "credential_type" not in principal.model_dump()
 
 def test_get_current_actor_downgrades_an_unusable_session_token(jwt_mode):
     principal = get_current_actor(
@@ -844,6 +863,8 @@ def _credentials_db(
             matches_criterion(user, criterion) for criterion in criteria
         )
         result.first.return_value = user if matches else None
+        result.populate_existing.return_value = result
+        result.with_for_update.return_value = result
         return result
 
     user_query.filter.side_effect = user_filter
@@ -1085,10 +1106,10 @@ def test_login_upgrades_a_hash_made_with_superseded_parameters(
     assert response.status_code == 200
     assert user.password_hash != LOGIN_PASSWORD_HASH
     assert verify_password(LOGIN_PASSWORD, user.password_hash)
-    assert db.commit.call_count == 2
+    assert db.commit.call_count == 1
 
 
-def test_login_still_succeeds_when_the_hash_upgrade_fails(
+def test_login_refuses_when_the_hash_upgrade_transaction_fails(
     auth_client: TestClient,
     jwt_mode,
     monkeypatch: pytest.MonkeyPatch,
@@ -1106,8 +1127,9 @@ def test_login_still_succeeds_when_the_hash_upgrade_fails(
             json={"email": user.email, "password": LOGIN_PASSWORD},
         )
 
-    assert response.status_code == 200
-    assert "Failed to store an upgraded password hash" in caplog.text
+    assert response.status_code == 503
+    assert JWT_REFRESH_COOKIE not in response.cookies
+    assert "Failed to persist a sign-in session" in caplog.text
     db.rollback.assert_called_once()
 
 
@@ -1257,6 +1279,8 @@ def test_login_starts_a_session_family_and_signs_its_current_token(
     claims = decode_token(_cookie_value(response, JWT_REFRESH_COOKIE), TokenType.REFRESH)
     assert session.user_id == user.id
     assert claims.session_id == session.id
+    access = decode_token(_cookie_value(response, JWT_ACCESS_COOKIE), TokenType.ACCESS)
+    assert access.session_id == session.id
     assert claims.token_id == session.current_token_id
     assert session.user_agent == "suite/1.0"
     assert session.ip_address == "203.0.113.9"
@@ -1405,7 +1429,9 @@ def test_refresh_rotates_both_tokens(auth_client: TestClient, jwt_mode):
     assert rotated_claims.session_id == session.id
     assert session.current_token_id == rotated_claims.token_id
     rotated_access = _cookie_value(response, JWT_ACCESS_COOKIE)
-    assert decode_token(rotated_access, TokenType.ACCESS).subject == user.id
+    access_claims = decode_token(rotated_access, TokenType.ACCESS)
+    assert access_claims.subject == user.id
+    assert access_claims.session_id == session.id
     assert _cookie_attributes(response, JWT_REFRESH_COOKIE)["path"] == "/api/auth"
 
 

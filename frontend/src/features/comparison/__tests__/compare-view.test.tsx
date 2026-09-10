@@ -1,3 +1,8 @@
+import {
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type RenderOptions, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -53,14 +58,28 @@ function runSummary(id: string, name: string) {
 
 function series(runId: string, overrides: Record<string, unknown> = {}) {
   return {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(runId, { unit_symbol: 'g/L' }),
     series_id: 'product_concentration',
     run_id: runId,
     variable_name: 'product_concentration',
     variable_display_name: 'Product Concentration (g/L)',
     unit: 'g/L',
     points: [
-      { time_hours: 0, ts_utc: '2026-08-18T00:00:00Z', value: 1, quality: 'good' },
-      { time_hours: 24, ts_utc: '2026-08-19T00:00:00Z', value: 4, quality: 'good' },
+      {
+        observation_origin: fixtureOrigin(),
+        time_hours: 0,
+        ts_utc: '2026-08-18T00:00:00Z',
+        value: 1,
+        quality: 'good',
+      },
+      {
+        observation_origin: fixtureOrigin(),
+        time_hours: 24,
+        ts_utc: '2026-08-19T00:00:00Z',
+        value: 4,
+        quality: 'good',
+      },
     ],
     point_count: 2,
     original_point_count: 2,
@@ -73,6 +92,8 @@ function series(runId: string, overrides: Record<string, unknown> = {}) {
 
 function comparison(entries: ReturnType<typeof series>[], runIds: string[] = [RUN_A, RUN_B]) {
   return {
+    eligibility_exclusions: [],
+    series_representation: 'acquisition-v1' as const,
     input_revisions: runIds.map((runId) => ({ run_id: runId, data_revision: '0' })),
     catalog_fingerprint: 'a'.repeat(64),
     fingerprint: 'b'.repeat(64),
@@ -118,7 +139,10 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(runsAPI.get).mockImplementation(async (runId) => ({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) }) as never);
+  vi.mocked(runsAPI.get).mockImplementation(
+    async (runId) =>
+      ({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) }) as never
+  );
   window.localStorage.clear();
   mockSearchParams = new URLSearchParams(`runs=${RUN_A},${RUN_B}`);
   vi.mocked(runsAPI.list).mockResolvedValue({
@@ -147,19 +171,34 @@ describe('CompareView', () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.compare).mockResolvedValue({
       ...comparison([series(RUN_A)]),
-      quality_exclusions: [{ run_id: RUN_A, variable_name: 'product_concentration',
-        unit: 'g/L', quality: 'bad', count: 12 }],
+      quality_exclusions: [
+        {
+          descriptor: fixtureDescriptor(RUN_A),
+          run_id: RUN_A,
+          variable_name: 'product_concentration',
+          unit: 'g/L',
+          quality: 'bad',
+          count: 12,
+        },
+      ],
     } as never);
     const view = renderView(<CompareView />);
     await screen.findByText('12 rows excluded by quality');
-    expect(screen.getByText(/product_concentration \(g\/L\): 12 bad rows excluded/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/product_concentration.*\(g\/L\).*12 bad rows excluded/)
+    ).toBeInTheDocument();
     await user.click(screen.getByLabelText('Include invalidated data'));
-    mockSearchParams = new URLSearchParams((mockReplace.mock.lastCall?.[0] as string).split('?')[1]);
+    mockSearchParams = new URLSearchParams(
+      (mockReplace.mock.lastCall?.[0] as string).split('?')[1]
+    );
     expect(mockSearchParams.get('invalidated')).toBe('1');
     view.rerender(<CompareView />);
-    await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledWith(
-      expect.objectContaining({ quality: ['good', 'suspect', 'bad'] }), expect.anything()
-    ));
+    await waitFor(() =>
+      expect(runsAPI.compare).toHaveBeenCalledWith(
+        expect.objectContaining({ quality: ['good', 'suspect', 'bad'] }),
+        expect.anything()
+      )
+    );
     expect(screen.getByText(/Diagnostic mode includes invalidated data/)).toBeInTheDocument();
   });
 
@@ -256,8 +295,20 @@ describe('CompareView', () => {
         series(RUN_A),
         series(RUN_B, {
           points: [
-            { time_hours: 0, ts_utc: '2026-08-18T00:00:00Z', value: 1, quality: 'good' },
-            { time_hours: 24, ts_utc: '2026-08-19T00:00:00Z', value: 9, quality: 'good' },
+            {
+              observation_origin: fixtureOrigin(),
+              time_hours: 0,
+              ts_utc: '2026-08-18T00:00:00Z',
+              value: 1,
+              quality: 'good',
+            },
+            {
+              observation_origin: fixtureOrigin(),
+              time_hours: 24,
+              ts_utc: '2026-08-19T00:00:00Z',
+              value: 9,
+              quality: 'good',
+            },
           ],
         }),
       ]) as never
@@ -316,7 +367,12 @@ describe('CompareView', () => {
     vi.mocked(runsAPI.compare).mockResolvedValue({
       ...comparison([series(RUN_A)]),
       missing_series: [
-        { run_id: RUN_B, variable_name: 'product_concentration', reason: 'missing_anchor' },
+        {
+          descriptor: null,
+          run_id: RUN_B,
+          variable_name: 'product_concentration',
+          reason: 'missing_anchor',
+        },
       ],
       warnings: [
         {
@@ -357,6 +413,18 @@ describe('CompareView', () => {
     const table = await screen.findByTestId('cohort-summary-table');
 
     expect(within(table).getByText('not loaded')).toBeInTheDocument();
+  });
+
+  it('sends every run a link names past the cap, rather than plotting a silent subset', async () => {
+    const ids = Array.from(
+      { length: 13 },
+      (_, index) => `${index.toString(16)}0000000-0000-4000-8000-000000000000`
+    );
+    mockSearchParams = new URLSearchParams(`runs=${ids.join(',')}`);
+    renderView(<CompareView />);
+
+    await waitFor(() => expect(runsAPI.compare).toHaveBeenCalled());
+    expect(vi.mocked(runsAPI.compare).mock.calls[0][0]).toMatchObject({ run_ids: ids });
   });
 
   it('offers one action and one sentence when nothing is picked', async () => {

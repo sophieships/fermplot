@@ -47,7 +47,7 @@ PERMISSIONS_BY_SCOPE = {
     "identity": {"authenticated"},
     "global": {"authenticated"},
     "platform_admin": {"platform_admin"},
-    "workspace": {"workspace_viewer", "workspace_admin"},
+    "workspace": {"workspace_viewer", "workspace_scientist", "workspace_admin"},
 }
 HIDDEN_SEMANTICS_BY_SCOPE = {
     "public": "public",
@@ -55,10 +55,18 @@ HIDDEN_SEMANTICS_BY_SCOPE = {
     "global": "authenticated_global",
     "platform_admin": "platform_admin_global",
 }
+BATCH_GUARD_HIDDEN_CODES = {
+    "POST /api/runs/compare": "comparison_runs_not_found",
+    "POST /api/scientific-queries": "not_found",
+    "POST /api/scientific-queries/estimate": "not_found",
+    "POST /api/artifacts/preview": "not_found",
+    "POST /api/templates/{key}/preview": "not_found",
+}
 DEPENDENCY_BY_PERMISSION = {
     "authenticated": "require_auth",
     "platform_admin": "require_platform_admin",
     "workspace_viewer": "require_workspace_viewer",
+    "workspace_scientist": "require_workspace_scientist",
     "workspace_admin": "require_workspace_admin",
 }
 
@@ -103,8 +111,14 @@ def test_every_read_operation_has_one_scope_classification():
         for method in path_item
         if method == "get"
     } | {
+        # POST paths that read: the body carries the selection, and nothing is written.
         "POST /api/metrics/resolve",
         "POST /api/runs/compare",
+        "POST /api/experiments/{experiment_id}/responses/preview",
+        "POST /api/scientific-queries",
+        "POST /api/scientific-queries/estimate",
+        "POST /api/artifacts/preview",
+        "POST /api/templates/{key}/preview",
     }
 
     assert set(read_scopes) == read_operations
@@ -143,7 +157,7 @@ def test_every_read_operation_has_one_scope_classification():
         if entry["access_path"] == "workspace_batch_guard":
             assert hidden_behavior == {
                 "status": 404,
-                "code": "comparison_runs_not_found",
+                "code": BATCH_GUARD_HIDDEN_CODES[operation],
             }
 
 

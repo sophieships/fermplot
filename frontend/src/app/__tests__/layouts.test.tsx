@@ -20,7 +20,15 @@ vi.mock('@/components/query-provider', () => ({
 }));
 
 vi.mock('@/providers/auth-provider', () => ({
-  AuthProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  AuthProvider: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="auth-provider">{children}</div>
+  ),
+}));
+
+vi.mock('@/components/session-boundary', () => ({
+  SessionBoundary: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="session-boundary">{children}</div>
+  ),
 }));
 
 vi.mock('@/components/workspace-app-shell', () => ({
@@ -37,14 +45,17 @@ afterEach(() => {
 });
 
 describe('route group layouts', () => {
-  it('renders dashboard routes inside the workspace shell', () => {
+  it('renders the dashboard boundary inside auth and outside the private shell', () => {
     render(
-      <DashboardLayout>
-        <p>Runs content</p>
-      </DashboardLayout>
+      <RootLayout>
+        <DashboardLayout>
+          <p>Runs content</p>
+        </DashboardLayout>
+      </RootLayout>
     );
 
-    expect(screen.getByTestId('sidebar')).toBeInTheDocument();
+    expect(screen.getByTestId('auth-provider')).toContainElement(screen.getByTestId('session-boundary'));
+    expect(screen.getByTestId('session-boundary')).toContainElement(screen.getByTestId('sidebar'));
     expect(screen.getByText('Runs content')).toBeInTheDocument();
   });
 
@@ -84,6 +95,7 @@ describe('route group layouts', () => {
     );
 
     expect(screen.queryByTestId('sidebar')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('session-boundary')).not.toBeInTheDocument();
     expect(screen.getByText('Sign-in card')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /fermPlot/ })).toHaveAttribute('href', '/login');
   });

@@ -36,6 +36,7 @@ REPLAYABLE_ACTIONS = frozenset(
     }
 )
 QUALITY_ACTIONS = frozenset({"mark_invalid", "mark_suspect", "restore_quality"})
+SecondaryKey = tuple[str | None, str, str, object]
 
 
 class CurationReplaySummary(TypedDict):
@@ -216,7 +217,7 @@ def _generation_measurement_indexes(
 ) -> tuple[
     list[Measurement],
     dict[tuple[str, int, str], Measurement],
-    dict[tuple[str, str, object], list[Measurement]],
+    dict[SecondaryKey, list[Measurement]],
 ]:
     rows = (
         db.query(Measurement, MeasurementRaw)
@@ -316,7 +317,7 @@ def _resolve_current_measurement_target(
     secondary_key = _identity_secondary_key(identity)
     if secondary_key is None:
         return None
-    measurement_type_id, time_field, time_value = secondary_key
+    acquisition_id, measurement_type_id, time_field, time_value = secondary_key
     try:
         parsed_measurement_type_id = UUID(measurement_type_id)
     except ValueError:
@@ -325,6 +326,8 @@ def _resolve_current_measurement_target(
         Measurement.measurement_type_id == parsed_measurement_type_id,
         getattr(Measurement, time_field) == time_value,
     )
+    if acquisition_id is not None:
+        secondary_query = secondary_query.filter(Measurement.acquisition_id == UUID(acquisition_id))
     if primary_source_id is not None:
         secondary_query = secondary_query.filter(
             MeasurementRaw.data_source_id == primary_source_id,
@@ -338,28 +341,35 @@ def _measurement_indexes(
 ) -> tuple[
     list[Measurement],
     dict[tuple[str, int, str], Measurement],
-    dict[tuple[str, str, object], list[Measurement]],
+    dict[SecondaryKey, list[Measurement]],
 ]:
     measurements = []
     primary_index = {}
-    secondary_index: dict[tuple[str, str, object], list[Measurement]] = {}
+    secondary_index: dict[SecondaryKey, list[Measurement]] = {}
     for measurement, raw in rows:
         measurements.append(measurement)
         if raw is not None:
             primary_index[(str(raw.data_source_id), raw.row_index, raw.column_name)] = measurement
         key = _measurement_secondary_key(measurement)
         secondary_index.setdefault(key, []).append(measurement)
+        if key[0] is not None:
+            secondary_index.setdefault((None, *key[1:]), []).append(measurement)
     return measurements, primary_index, secondary_index
 
 
-def _measurement_secondary_key(measurement: Measurement) -> tuple[str, str, object]:
+def _measurement_secondary_key(measurement: Measurement) -> SecondaryKey:
+    acquisition_id = (
+        str(measurement.acquisition_id) if measurement.acquisition_id is not None else None
+    )
     if measurement.ts_utc is not None:
         return (
+            acquisition_id,
             str(measurement.measurement_type_id),
             "ts_utc",
             measurement.ts_utc,
         )
     return (
+        acquisition_id,
         str(measurement.measurement_type_id),
         "time_hours",
         measurement.time_hours,
@@ -368,29 +378,37 @@ def _measurement_secondary_key(measurement: Measurement) -> tuple[str, str, obje
 
 def _identity_secondary_key(
     identity: TargetIdentity,
-) -> tuple[str, str, object] | None:
+) -> SecondaryKey | None:
     secondary = identity.get("secondary")
     if not isinstance(secondary, Mapping):
         return None
     measurement_type_id = secondary.get("measurement_type_id")
     if not isinstance(measurement_type_id, str):
         return None
+    acquisition_id = secondary.get("acquisition_id")
+    if acquisition_id is not None:
+        if not isinstance(acquisition_id, str):
+            return None
+        try:
+            acquisition_id = str(UUID(acquisition_id))
+        except ValueError:
+            return None
     ts_utc = secondary.get("ts_utc")
     if isinstance(ts_utc, str):
         try:
-            return measurement_type_id, "ts_utc", datetime.fromisoformat(ts_utc)
+            return acquisition_id, measurement_type_id, "ts_utc", datetime.fromisoformat(ts_utc)
         except ValueError:
             return None
     time_hours = secondary.get("time_hours")
     if isinstance(time_hours, int | float) and not isinstance(time_hours, bool):
-        return measurement_type_id, "time_hours", float(time_hours)
+        return acquisition_id, measurement_type_id, "time_hours", float(time_hours)
     return None
 
 
 def _resolve_measurement_targets(
     identities: Sequence[TargetIdentity],
     primary_index: Mapping[tuple[str, int, str], Measurement],
-    secondary_index: Mapping[tuple[str, str, object], list[Measurement]],
+    secondary_index: Mapping[SecondaryKey, list[Measurement]],
 ) -> list[Measurement]:
     resolved = []
     for identity in identities:

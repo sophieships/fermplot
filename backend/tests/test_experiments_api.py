@@ -59,6 +59,18 @@ def _experiment(**overrides) -> SimpleNamespace:
         "status": "active",
         "created_at": now,
         "updated_at": now,
+        "objective": None,
+        "experiment_type": "unknown",
+        "program": None,
+        "legacy_status": None,
+        "owner_membership_id": None,
+        "predecessor_id": None,
+        "started_at": None,
+        "completed_at": None,
+        "archived_at": None,
+        "archived_from_status": None,
+        "record_revision": 0,
+        "context_revision": 0,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -101,13 +113,13 @@ class FakeExperimentQuery:
         return self.rows[self._offset : end]
 
     def all(self):
-        return [row if self._with_run_counts else row[0] for row in self._page()]
+        return [(*row, 0, 0) if self._with_run_counts else row[0] for row in self._page()]
 
     def first(self):
         page = self._page()
         if not page:
             return None
-        return page[0] if self._with_run_counts else page[0][0]
+        return (*page[0], 0, 0) if self._with_run_counts else page[0][0]
 
 
 class FakeExperimentDB:
@@ -139,6 +151,24 @@ def test_list_experiments_returns_identity_status_and_run_count():
 
     assert response.status_code == 200
     body = response.json()
+    for item in body["experiments"]:
+        for field in (
+            "objective",
+            "experiment_type",
+            "program",
+            "legacy_status",
+            "owner_membership_id",
+            "predecessor_id",
+            "record_revision",
+            "context_revision",
+            "planned_unit_count",
+            "bound_unit_count",
+            "started_at",
+            "completed_at",
+            "archived_at",
+            "archived_from_status",
+        ):
+            item.pop(field)
     assert body == {
         "experiments": [
             {
@@ -299,9 +329,7 @@ def test_experiment_routes_are_classified_and_wired_as_workspace_viewer_reads():
         }
         assert "require_workspace_viewer" in dependencies
 
-    assert read_scopes[LIST_OPERATION]["hidden_behavior"] == {
-        "semantics": "foreign_rows_excluded"
-    }
+    assert read_scopes[LIST_OPERATION]["hidden_behavior"] == {"semantics": "foreign_rows_excluded"}
     assert read_scopes[DETAIL_OPERATION]["hidden_behavior"] == {
         "status": 404,
         "code": "not_found",
@@ -417,12 +445,8 @@ def test_experiment_reads_are_workspace_local(
         archived = client.get("/api/experiments?status=archived")
         searched = client.get("/api/experiments?search=retired")
         assert [item["id"] for item in active.json()["experiments"]] == [ids["sandbox"]]
-        assert [item["id"] for item in archived.json()["experiments"]] == [
-            ids["sandbox_archived"]
-        ]
-        assert [item["id"] for item in searched.json()["experiments"]] == [
-            ids["sandbox_archived"]
-        ]
+        assert [item["id"] for item in archived.json()["experiments"]] == [ids["sandbox_archived"]]
+        assert [item["id"] for item in searched.json()["experiments"]] == [ids["sandbox_archived"]]
 
         visible = client.get(f"/api/experiments/{ids['sandbox']}")
         assert visible.status_code == 200, visible.text

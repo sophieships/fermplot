@@ -1,6 +1,9 @@
+import type { SeriesDescriptor, SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
 
 export interface ScientificProvenance {
+  series_representation?: typeof SERIES_REPRESENTATION;
+  series_descriptors?: readonly SeriesDescriptor[];
   input_revisions: readonly { run_id: string; data_revision: DataRevision }[];
   catalog_fingerprint: string;
   fingerprint?: string;
@@ -8,7 +11,9 @@ export interface ScientificProvenance {
 
 /** Embed UTF-8 scientific provenance without changing the exported PNG's pixels. */
 export function pngWithProvenance(dataUrl: string, provenance: ScientificProvenance): string {
-  const png = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (value) => value.charCodeAt(0));
+  const png = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (value) =>
+    value.charCodeAt(0)
+  );
   const text = new TextEncoder().encode(`fermplot\0\0\0\0\0${JSON.stringify(provenance)}`);
   const chunk = new Uint8Array(text.length + 12);
   const view = new DataView(chunk.buffer);
@@ -18,7 +23,7 @@ export function pngWithProvenance(dataUrl: string, provenance: ScientificProvena
   let crc = 0xffffffff;
   for (const byte of chunk.subarray(4, -4)) {
     crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
   }
   view.setUint32(chunk.length - 4, (crc ^ 0xffffffff) >>> 0);
   const output = new Uint8Array(png.length + chunk.length);

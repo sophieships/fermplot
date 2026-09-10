@@ -1,9 +1,20 @@
 """Time-series unit resolution through the real upload and worker path (#634)."""
 
+from fractions import Fraction
+
 import pytest
+from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementType, MetricMapping, Unit
+from app.models.domain import (
+    Measurement,
+    MeasurementNormalized,
+    MeasurementType,
+    MetricMapping,
+    Unit,
+)
+from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.scientific_eligibility import measurement_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     GREEK_MU,
@@ -81,9 +92,15 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
         ],
     }
     assert any("unit symbol matched no unit" in w for w in detail["result"]["warnings"])
+    # The uncurated-column warning must not overwrite the detected columns the job reports.
+    assert detail["result"]["columns_detected"] == [
+        "Time (h)",
+        "Glucose (grams/L)",
+        "OD 600",
+    ]
 
     data = client.get(
-        f"/api/runs/{run_id}/data",
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
         headers={"X-Api-Key": ingest_env},
     ).json()
     warning = next(w for w in data["warnings"] if w["code"] == "unit_unresolved")
@@ -96,6 +113,7 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
             "reason": "unresolved",
         }
     ]
+
 
 @pytest.mark.integration
 def test_capitalization_is_not_folded_into_a_match(ingest_env, client):
@@ -122,6 +140,7 @@ def test_capitalization_is_not_folded_into_a_match(ingest_env, client):
     with SessionLocal() as db:
         assert db.get(Unit, upper.unit_id).symbol == "RPM"
 
+
 @pytest.mark.integration
 def test_both_micro_code_points_resolve_to_one_unit(ingest_env, client):
     sign_run = create_run("micro-sign-run")
@@ -147,6 +166,7 @@ def test_both_micro_code_points_resolve_to_one_unit(ingest_env, client):
     assert sign_mapping.unit_id == mu_mapping.unit_id
     assert normalized_rows(sign_run, f"Glucose ({MICRO_SIGN}g/L)")[0].value_numeric == 1.0
 
+
 @pytest.mark.integration
 def test_an_absent_unit_records_the_default_it_adopted(ingest_env, client):
     run_id = create_run("absent-unit-run")
@@ -167,7 +187,7 @@ def test_an_absent_unit_records_the_default_it_adopted(ingest_env, client):
     glucose_row = normalized_rows(run_id, "Glucose")[0]
     assert glucose_row.unit_resolution == "absent_default"
     assert glucose_row.original_unit_id is None
-    assert glucose_row.norm_metadata == {"unit_assumption": "metric_default"}
+    assert glucose_row.norm_metadata["unit_assumption"] == "metric_default"
     assert glucose_row.quality == "good"
 
     od_mapping = mapping_for(run_id, "OD 600")
@@ -176,7 +196,8 @@ def test_an_absent_unit_records_the_default_it_adopted(ingest_env, client):
     od_row = normalized_rows(run_id, "OD 600")[0]
     assert od_row.unit_resolution == "absent"
     assert od_row.unit_id is None
-    assert od_row.norm_metadata is None
+    assert od_row.norm_metadata["scientific_unit_evidence"]["unit_resolution"] == "absent"
+
 
 @pytest.mark.integration
 def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client):
@@ -217,7 +238,7 @@ def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client
     assert any("not on the metric's dimension" in w for w in detail["result"]["warnings"])
 
     data = client.get(
-        f"/api/runs/{run_id}/data",
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
         headers={"X-Api-Key": ingest_env},
     ).json()
     warning = next(w for w in data["warnings"] if w["code"] == "unit_unresolved")
@@ -229,6 +250,7 @@ def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client
             "reason": "incompatible",
         }
     ]
+
 
 @pytest.mark.integration
 def test_a_converted_row_records_the_rule_that_converted_it(ingest_env, client):
@@ -316,3 +338,131 @@ def test_an_operator_chosen_unit_survives_a_reprocess(ingest_env, client):
         assert db.get(Unit, row.unit_id).symbol == "g/L"
         assert db.get(Unit, row.original_unit_id).symbol == "mg/L"
     assert "glucose" in curated_codes(run_id)
+
+
+def _scientific_unit_reasons(db, run_id):
+    reason = measurement_ineligibility_reason(
+        Measurement,
+        MeasurementNormalized,
+        catalogue_fingerprint=scientific_catalog_fingerprint(db),
+    )
+    return db.scalars(
+        select(reason)
+        .select_from(Measurement)
+        .outerjoin(
+            MeasurementNormalized, MeasurementNormalized.id == Measurement.normalized_measurement_id
+        )
+        .where(Measurement.run_id == run_id)
+        .order_by(Measurement.id)
+    ).all()
+
+
+@pytest.mark.integration
+def test_authored_unit_evidence_survives_value_and_quality_corrections(ingest_env, client):
+    run_id = create_run("recorded-unit-evidence")
+    ingest(client, ingest_env, "evidence.csv", "Time (h),Glucose (mg/L)\n0,1000\n", run_id)
+    with SessionLocal() as db:
+        assert _scientific_unit_reasons(db, run_id) == [None]
+        measurement = db.query(Measurement).filter(Measurement.run_id == run_id).one()
+        measurement.value_numeric = 2.5
+        measurement.quality = "bad"
+        db.flush()
+        assert _scientific_unit_reasons(db, run_id) == [None]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "header,expected",
+    [("Glucose", "reported_unit_missing"), ("Glucose (mg/L)", "unit_evidence_unreviewed")],
+)
+def test_defaults_and_unproved_historical_generations_stay_ineligible(
+    ingest_env, client, header, expected
+):
+    run_id = create_run("unproved-unit-evidence")
+    ingest(client, ingest_env, "unproved.csv", f"Time (h),{header}\n0,1000\n", run_id)
+    with SessionLocal() as db:
+        normalized = (
+            db.query(MeasurementNormalized)
+            .join(Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id)
+            .filter(Measurement.run_id == run_id)
+            .one()
+        )
+        metadata = dict(normalized.norm_metadata)
+        metadata.pop("scientific_unit_evidence")
+        normalized.norm_metadata = metadata
+        db.flush()
+        assert _scientific_unit_reasons(db, run_id) == [expected]
+
+
+@pytest.mark.integration
+def test_catalogue_change_invalidates_recorded_unit_evidence(ingest_env, client):
+    run_id = create_run("stale-unit-evidence")
+    ingest(client, ingest_env, "stale.csv", "Time (h),Glucose (mg/L)\n0,1000\n", run_id)
+    with SessionLocal() as db:
+        assert _scientific_unit_reasons(db, run_id) == [None]
+        unit = db.query(Unit).filter(Unit.symbol == "mg/L").one()
+        unit.set_conversion_factor(Fraction(1, 100))
+        db.flush()
+        assert _scientific_unit_reasons(db, run_id) == ["unit_evidence_unreviewed"]
+
+
+@pytest.mark.integration
+def test_review_is_generation_pinned_and_cannot_override_unknown_units(ingest_env, client):
+    run_id = create_run("reviewed-unit-evidence")
+    ingest(client, ingest_env, "reviewed.csv", "Time (h),Glucose (mg/L)\n0,1000\n", run_id)
+    with SessionLocal() as db:
+        measurement = db.query(Measurement).filter(Measurement.run_id == run_id).one()
+        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        metadata = dict(normalized.norm_metadata)
+        metadata.pop("scientific_unit_evidence")
+        normalized.norm_metadata = metadata
+        review = {
+            "schema_version": 1,
+            "decision": "safe",
+            "manifest_digest": "a" * 64,
+            "catalogue_fingerprint": scientific_catalog_fingerprint(db),
+            "normalized_id": str(normalized.id),
+            "unit_id": str(measurement.unit_id),
+            "metric_id": str(measurement.measurement_type_id),
+            "metric_version": measurement.measurement_type_version,
+        }
+        measurement.measurement_metadata = {"scientific_unit_review": review}
+        db.flush()
+        assert _scientific_unit_reasons(db, run_id) == [None]
+        review = {**review, "normalized_id": "00000000-0000-0000-0000-000000000001"}
+        measurement.measurement_metadata = {"scientific_unit_review": review}
+        db.flush()
+        assert _scientific_unit_reasons(db, run_id) == ["unit_evidence_unreviewed"]
+        review = {**review, "normalized_id": str(normalized.id)}
+        measurement.measurement_metadata = {"scientific_unit_review": review}
+        normalized.unit_resolution = "explicit_unresolved"
+        db.flush()
+        assert _scientific_unit_reasons(db, run_id) == ["reported_unit_unresolved"]
+
+
+@pytest.mark.integration
+def test_dimensionless_identity_needs_an_explicit_pinned_review(ingest_env, client):
+    run_id = create_run("dimensionless-unit-evidence")
+    ingest(client, ingest_env, "dimensionless.csv", "Time (h),OD 600\n0,0.1\n", run_id)
+    with SessionLocal() as db:
+        assert _scientific_unit_reasons(db, run_id) == ["reported_unit_missing"]
+        measurement = db.query(Measurement).filter(Measurement.run_id == run_id).one()
+        review = {
+            "schema_version": 1,
+            "decision": "safe",
+            "manifest_digest": "b" * 64,
+            "catalogue_fingerprint": scientific_catalog_fingerprint(db),
+            "normalized_id": str(measurement.normalized_measurement_id),
+            "unit_id": None,
+            "metric_id": str(measurement.measurement_type_id),
+            "metric_version": measurement.measurement_type_version,
+            "dimensionless": True,
+        }
+        measurement.measurement_metadata = {"scientific_unit_review": review}
+        db.flush()
+        assert _scientific_unit_reasons(db, run_id) == [None]
+        measurement.measurement_metadata = {
+            "scientific_unit_review": {**review, "dimensionless": False}
+        }
+        db.flush()
+        assert _scientific_unit_reasons(db, run_id) == ["reported_unit_missing"]

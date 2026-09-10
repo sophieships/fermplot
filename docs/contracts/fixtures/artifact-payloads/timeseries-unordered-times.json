@@ -1,0 +1,249 @@
+{
+  "catalog_fingerprint": "6f10afbafc1cc9caecf7f47beb5262b5a29b874531c976844a85f8e4d717d31c",
+  "catalogue_epoch": "45",
+  "discovered_series": 2,
+  "events": null,
+  "excluded_point_count": 0,
+  "input_revisions": [
+    {
+      "data_revision": "0",
+      "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663"
+    },
+    {
+      "data_revision": "0",
+      "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77"
+    }
+  ],
+  "kind": "timeseries:v1",
+  "missing_series": [],
+  "original_point_count": 6,
+  "phases": null,
+  "point_budget": 1000,
+  "quality_filter": [
+    "good",
+    "suspect"
+  ],
+  "reduction_algorithm": "minmax",
+  "reduction_version": 1,
+  "retained_point_count": 6,
+  "runs": [
+    {
+      "origin_kind": "declared",
+      "origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+      "view": {
+        "anchor_event_id": null,
+        "anchor_event_type": null,
+        "anchor_ts_utc": null,
+        "frame": "run_relative",
+        "run_origin_kind": "declared",
+        "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "origin_kind": "declared",
+      "origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+      "view": {
+        "anchor_event_id": null,
+        "anchor_event_type": null,
+        "anchor_ts_utc": null,
+        "frame": "run_relative",
+        "run_origin_kind": "declared",
+        "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+      }
+    }
+  ],
+  "schema_version": 1,
+  "series": [
+    {
+      "anchor_event_type": null,
+      "descriptor": {
+        "acquisition": {
+          "channel_label": null,
+          "id": "2063e62a-a9f3-4afd-a7ac-568b4ec09b9c",
+          "identity_status": "recorded",
+          "instrument_label": null,
+          "native_origin": {
+            "kind": "absolute_utc",
+            "schema_version": 1
+          },
+          "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+          "source_kind": "timeseries",
+          "technical_replicate_label": null
+        },
+        "basis": null,
+        "catalog_fingerprint": "6f10afbafc1cc9caecf7f47beb5262b5a29b874531c976844a85f8e4d717d31c",
+        "method": null,
+        "metric_id": "ceb01767-16e4-4cfe-a0b7-fa1baad2b4a3",
+        "metric_version": 1,
+        "unit_id": "436ef1f4-e62f-40e5-afc7-6961ec734e49",
+        "unit_symbol": "g/L-artifact",
+        "view": {
+          "anchor_event_id": null,
+          "anchor_event_type": null,
+          "anchor_ts_utc": null,
+          "frame": "run_relative",
+          "run_origin_kind": "declared",
+          "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+        }
+      },
+      "excluded_point_count": 0,
+      "frame": "run_relative",
+      "gap_after": [
+        false,
+        false,
+        false
+      ],
+      "median_interval_hours": 1.0,
+      "observation_origins": [
+        {
+          "column_name": "fixture_probe",
+          "data_source_id": "3c7ffd0e-d7c0-4a5a-9e85-ec0e606cda8b",
+          "kind": "source_cell",
+          "row_index": 0
+        },
+        {
+          "column_name": "fixture_probe",
+          "data_source_id": "3c7ffd0e-d7c0-4a5a-9e85-ec0e606cda8b",
+          "kind": "source_cell",
+          "row_index": 1
+        },
+        {
+          "column_name": "fixture_probe",
+          "data_source_id": "3c7ffd0e-d7c0-4a5a-9e85-ec0e606cda8b",
+          "kind": "source_cell",
+          "row_index": 2
+        }
+      ],
+      "original_point_count": 3,
+      "qualities": [
+        "good",
+        "good",
+        "good"
+      ],
+      "retained_point_count": 3,
+      "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+      "run_label": "Artifact run 0",
+      "series_id": "acquisition-v1:1376d52e3cc7e7ff8928e3e09d943d25ad386604517e18125c9bb48a08fb7757",
+      "times": [
+        2.0,
+        1.0,
+        0.0
+      ],
+      "timestamps": [
+        "2026-01-01T00:00:00Z",
+        "2026-01-01T01:00:00Z",
+        "2026-01-01T02:00:00Z"
+      ],
+      "unit": "g/L-artifact",
+      "values": [
+        1.0,
+        3.0,
+        5.0
+      ],
+      "variable_display_name": "Synthetic artifact titer",
+      "variable_name": "synthetic_artifact_titer"
+    },
+    {
+      "anchor_event_type": null,
+      "descriptor": {
+        "acquisition": {
+          "channel_label": null,
+          "id": "878dd345-bf4d-4101-9801-f32991b8334b",
+          "identity_status": "recorded",
+          "instrument_label": null,
+          "native_origin": {
+            "kind": "absolute_utc",
+            "schema_version": 1
+          },
+          "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+          "source_kind": "timeseries",
+          "technical_replicate_label": null
+        },
+        "basis": null,
+        "catalog_fingerprint": "6f10afbafc1cc9caecf7f47beb5262b5a29b874531c976844a85f8e4d717d31c",
+        "method": null,
+        "metric_id": "ceb01767-16e4-4cfe-a0b7-fa1baad2b4a3",
+        "metric_version": 1,
+        "unit_id": "436ef1f4-e62f-40e5-afc7-6961ec734e49",
+        "unit_symbol": "g/L-artifact",
+        "view": {
+          "anchor_event_id": null,
+          "anchor_event_type": null,
+          "anchor_ts_utc": null,
+          "frame": "run_relative",
+          "run_origin_kind": "declared",
+          "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+        }
+      },
+      "excluded_point_count": 0,
+      "frame": "run_relative",
+      "gap_after": [
+        false,
+        false,
+        false
+      ],
+      "median_interval_hours": 1.0,
+      "observation_origins": [
+        {
+          "column_name": "fixture_probe",
+          "data_source_id": "ddcfd537-6ce2-4084-a92a-32e78c6e2c72",
+          "kind": "source_cell",
+          "row_index": 1
+        },
+        {
+          "column_name": "fixture_probe",
+          "data_source_id": "ddcfd537-6ce2-4084-a92a-32e78c6e2c72",
+          "kind": "source_cell",
+          "row_index": 2
+        },
+        {
+          "column_name": "fixture_probe",
+          "data_source_id": "ddcfd537-6ce2-4084-a92a-32e78c6e2c72",
+          "kind": "source_cell",
+          "row_index": 0
+        }
+      ],
+      "original_point_count": 3,
+      "qualities": [
+        "good",
+        "good",
+        "good"
+      ],
+      "retained_point_count": 3,
+      "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+      "run_label": "Artifact run 1",
+      "series_id": "acquisition-v1:ed9fb17cb803379fa910873a54e9bc0342d760c12adc135489327f64ae31a93f",
+      "times": [
+        0.0,
+        1.0,
+        2.0
+      ],
+      "timestamps": [
+        "2026-01-01T00:00:00Z",
+        "2026-01-01T01:00:00Z",
+        "2026-01-01T02:00:00Z"
+      ],
+      "unit": "g/L-artifact",
+      "values": [
+        2.0,
+        6.0,
+        10.0
+      ],
+      "variable_display_name": "Synthetic artifact titer",
+      "variable_name": "synthetic_artifact_titer"
+    }
+  ],
+  "series_representation": "acquisition-v1",
+  "sources": [
+    {
+      "data_source_id": "3c7ffd0e-d7c0-4a5a-9e85-ec0e606cda8b",
+      "sha256": "460011fac95b054a58ae72567f58b6f3de85d793a1496827ce88fa17f07f5dc2"
+    },
+    {
+      "data_source_id": "ddcfd537-6ce2-4084-a92a-32e78c6e2c72",
+      "sha256": "f67318a9a52c07f00d1d4b55019cf0e1f3fd3708d2d9e0cad92eba9ee4695f8d"
+    }
+  ]
+}

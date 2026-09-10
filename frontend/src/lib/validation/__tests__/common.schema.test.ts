@@ -22,7 +22,12 @@ describe('Common Schemas', () => {
       expect(DataRevisionSchema.parse('9223372036854775807')).toBe('9223372036854775807');
     });
 
-    it.each(['01', '-1', '9223372036854775808', 1])('rejects non-canonical revision %s', (value) => {
+    it.each([
+      '01',
+      '-1',
+      '9223372036854775808',
+      1,
+    ])('rejects non-canonical revision %s', (value) => {
       expect(() => DataRevisionSchema.parse(value)).toThrow();
     });
   });

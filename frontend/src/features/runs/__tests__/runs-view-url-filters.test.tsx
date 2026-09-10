@@ -23,7 +23,9 @@ vi.mock('@/lib/api/endpoints/experiments', () => ({
 }));
 
 vi.mock('@/lib/api/endpoints/metrics', () => ({
-  metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
+  metricsAPI: {
+    list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })),
+  },
 }));
 
 vi.mock('@/lib/api/endpoints/units', () => ({
@@ -41,18 +43,39 @@ vi.mock('@/providers/auth-provider', () => ({
     scopeKey: 'principal:workspace',
     isSwitching: false,
     selectWorkspace: vi.fn(),
-    principal: { active_workspace: { id: 'active-workspace', role: 'admin' }, workspaces: [] },
+    principal: {
+      active_workspace: { id: 'active-workspace', role: 'admin' },
+      workspaces: [],
+    },
   }),
 }));
 
-const EMPTY_SUMMARY_RESPONSE = { sparkline_metric: null, columns: [], runs: [] };
+const EMPTY_SUMMARY_RESPONSE = {
+  sparkline_metric: null,
+  columns: [],
+  runs: [],
+};
 const EMPTY_FACET_FIELD = { buckets: [], missing_count: 0 };
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';
 const EXPERIMENT = {
+  objective: null,
+  experiment_type: 'unknown' as const,
+  program: null,
+  legacy_status: null,
+  owner_membership_id: null,
+  predecessor_id: null,
+  record_revision: '0',
+  context_revision: '0',
+  planned_unit_count: 0,
+  bound_unit_count: 0,
+  started_at: null,
+  completed_at: null,
+  archived_at: null,
+  archived_from_status: null,
   id: EXPERIMENT_ID,
   name: 'Glucose feed screen',
   description: 'Two-factor DOE',
-  status: 'active',
+  status: 'active' as const,
   run_count: 4,
   created_at: '2026-08-01T00:00:00Z',
   updated_at: '2026-08-02T00:00:00Z',
@@ -210,7 +233,11 @@ describe('RunsView with palette filter params in the URL', () => {
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenCalledWith(
-        expect.objectContaining({ organism: 'E. coli', product: 'mAb-1', campaign: 'C-7' }),
+        expect.objectContaining({
+          organism: 'E. coli',
+          product: 'mAb-1',
+          campaign: 'C-7',
+        }),
         expect.anything()
       )
     );
@@ -374,7 +401,9 @@ describe('RunsView with an experiment_id in the URL', () => {
     );
 
     await userEvent.click(
-      screen.getByRole('button', { name: 'Remove filter: experiment is Glucose feed screen' })
+      screen.getByRole('button', {
+        name: 'Remove filter: experiment is Glucose feed screen',
+      })
     );
 
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs'));
@@ -504,7 +533,9 @@ describe('RunsView filter chips and the URL', () => {
     renderWithProviders(<RunsView />);
 
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Remove filter: status is Completed' })
+      await screen.findByRole('button', {
+        name: 'Remove filter: status is Completed',
+      })
     );
 
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/runs?site=Basel+pilot'));

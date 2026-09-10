@@ -1,0 +1,335 @@
+# Immutable artifacts and explicit materialization
+
+Locked decisions for the artifact graph, its four kinds, its canonical JSON profile and
+the commands that publish saved evidence. Amend by appending a dated section; never edit
+an original decision. Related contracts: [typed scientific queries](scientific-queries.md),
+[retained scientific inputs](retained-scientific-inputs.md),
+[scientific response jobs](scientific-response-jobs.md),
+[workspace ownership](workspace-ownership.md).
+
+## The graph and what the database enforces (2026-09-06)
+
+Revision `artifact_graph_20260906_01` adds seven tables. `artifacts` is a workspace-owned
+identity; `artifact_versions` is its immutable definition history; `artifact_input_manifests`
+is the frozen input identity of one capture, with `artifact_dependencies` as its ordered
+normalized edges; `artifact_materializations` is the immutable saved payload;
+`artifact_materialization_requests` and `artifact_materialization_attempts` are the durable
+control rows for preparation that cannot be completed inside a command.
+
+Parent chains are relational, not advisory.
+
+- A version's foreign key to its artifact carries the **kind**, so a version can never
+  describe a different kind from the artifact that owns it.
+- A materialization names its own `(version_id, artifact_id, workspace_id)`.
+- `artifacts.head_version_id` references `(id, artifact_id, workspace_id)` on
+  `artifact_versions`: the head version must belong to that artifact.
+- `artifacts.head_materialization_id` references
+  `(id, version_id, artifact_id, workspace_id)` on `artifact_materializations` **together
+  with** `head_version_id`: the head materialization must belong to the head version.
+- Both head foreign keys are `DEFERRABLE INITIALLY DEFERRED`, so one transaction creates
+  an artifact, its first definition and its first evidence, or none of them.
+- A dependency edge names exactly the identity columns its kind is defined by and leaves
+  the rest null, so one composite foreign key per kind is the only chain that can be
+  satisfied: an acquisition edge names its own run, a response-result edge names the
+  execution, that execution's own result, that execution's own retained scalar manifest
+  and the exact spec version of its own response in its own study.
+- A `data_source` edge always carries `source_sha256`. The column is nullable because
+  the edge table is one discriminated shape, but the shape check requires the digest for
+  this kind, so a pinned source is always verifiable evidence rather than a bare row
+  reference. Preparation refuses a series over an undigested source with
+  `422 artifact_source_unverified` instead of letting the shape check answer `500`.
+- The shape check also requires every identity column a kind does **not** name to be
+  null, so a `run` edge cannot carry a response, spec version or scalar-manifest identity
+  whose companion columns are null and whose composite foreign key therefore never runs.
+  A dependency read returns only identities its edge's kind actually pins.
+- A `response_result` edge is checked against the execution it names: the pinned
+  execution's `analysis_runs.parameters` must equal the pinned spec version's `spec`, and
+  the pinned scalar manifest must belong to the pinned run and workspace. That is the
+  same pairing `experiment_completion_scalar_pins` enforces, so one response's retained
+  scalar cannot be labelled as another response's evidence.
+- A manifest declares its `edge_count` when it is written and can never gain another
+  edge: a deferred constraint trigger refuses an insert whose `ordinal` is at or above
+  that count, and the ordinals below it are already taken by the edges the manifest was
+  published with. Deferring it leaves the composite foreign keys to answer a malformed
+  edge first.
+- While an artifact pins a `data_source`, that source keeps the exact upload and checksum
+  it was captured from: changing `data_sources.checksum` or `uploaded_file_id`, moving the
+  upload's `file_path`, or deleting the upload (which would null the association) is
+  refused. The existing retention guards recognize only `scientific_manifest_sources`, so
+  a chart over a source with no retained scalar needs this one.
+
+Immutability is enforced at the database boundary, not only in the service. Triggers
+refuse every `UPDATE`, `DELETE` and `TRUNCATE` on `artifact_versions`,
+`artifact_input_manifests`, `artifact_dependencies` and `artifact_materializations`, the
+way the retained scientific tables are guarded, so no statement can empty saved evidence.
+An artifact identity cannot be deleted at all; it is archived, and once archived its
+state, heads, title and version count are frozen. Every artifact update must advance `record_revision`, which is the
+`If-Match` ETag.
+
+Every dependency edge references its domain row `ON DELETE RESTRICT`, so a run,
+acquisition, source, study or immutable execution that an artifact still cites cannot be
+removed. These edges introduce **no storage key of their own**: the retention chain is
+edge → `data_sources`/`uploaded_files` row → path, and the existing
+`retained_storage.assert_retained_paths_unpinned` and `retained_cleanup_referenced`
+guards keep covering every retained storage key without change. A future kind that pins a
+blob or storage key directly must extend those guards, the writer inventory and the
+operator backup enumeration in the same revision.
+
+`ScientificInputManifest` is untouched: it remains the one-run scalar schema v1, and a
+multi-run reduced series is never coerced into it. `artifact_input_manifests` is the
+honest typed manifest for the evidence a scalar manifest cannot describe.
+
+The revision's downgrade **refuses upfront** while any artifact row or any `artifact` /
+`artifact_request` audit row exists: dropping the tables would discard every saved
+definition and every payload a report cites, and the audit target types cannot be
+narrowed while such a row names one. On a database that never used the capability the
+downgrade removes every table, trigger and function it added.
+
+## The four kinds (2026-09-06)
+
+| Kind | Definition | Saved evidence |
+| --- | --- | --- |
+| `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch |
+| `response_table:v1` | A `TableQuery` over the prepared study matrix | The frozen `PreparedStudy` page with its complete cohort totals, planned context, retained scalar cells and their execution, result and manifest pins |
+| `kpi:v1` | One approved summary statistic of one response, scoped by declared block and role | The named value, its unit, the cohort denominators and exclusions, and every contributing run's execution, result and retained manifest |
+| `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |
+
+There is no expression engine. `kpi:v1` names a statistic the prepared study summary
+already computes (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
+`candidate_count`, `below_range_count`, `within_range_count`, `above_range_count`) and
+pins the scalars that produced it; it never evaluates a formula and never recomputes a
+scalar. `block_label` names exactly one block the summary reports, and leaving it unset
+names the unblocked cohort rather than every block; `candidate_count`, `eligible_count`
+and the exclusion counts describe that same declared scope, so a KPI's denominators
+always count the runs its contributors and its edges name. Table and KPI evidence is read through the prepared study reader only. Neither
+kind touches `measurements`, `measurements_raw`, `measurements_normalized` or
+`assay_results`, which a SQL trap with a positive control asserts.
+
+The narrative AST is a closed discriminated union: headings (levels 1–4), paragraphs,
+ordered and unordered lists, and the inline nodes text, emphasis, inline code and
+citation. There is no node for raw HTML, an image, a link, a URL, an embed, a callback or
+an expression, and every node forbids extra keys, so raw markup, a remote asset, an
+`onclick` attribute and an `href` are all refused structurally rather than stripped by a
+filter. A narrative is at most 16 KiB of canonical UTF-8. A citation names a
+materialization the caller can read; an unknown or foreign one is a generic 404, and at
+publication it becomes a `materialization` dependency edge carrying the cited payload
+hash. Board evidence keys arrive with P17; in this contract a citation is an explicit
+materialization identity.
+
+## Canonical JSON and the backend-owned hashes (2026-09-06)
+
+One profile, `artifact-canonical-json-1` in `app/services/artifact_canonical.py`: UTF-8,
+sorted object keys, stable array order, literal Unicode, finite numbers only, negative
+zero normalized to zero, string keys only, and an explicit schema version inside every
+document. Non-finite numbers and unsupported types are refused rather than encoded.
+
+A magnitude of 1e16 or more is written in plain digits rather than Python's exponent
+form. PostgreSQL parses a JSON number into a `numeric` and hands the payload back
+expanded, so `1e+20` would return as `100000000000000000000`; both spell one quantity,
+and the plain digits are the canonical spelling, so a stored payload rehashes to exactly
+the `payload_hash` it was published under.
+
+The backend owns four digests, all computed from those bytes:
+
+- `definition_hash` covers the kind, the title and the complete normalized specification.
+- `presentation_hash` covers the renderer profile and the display-only part of the
+  definition.
+- `input_vector_hash` covers the ordered frozen input identities, and is also the
+  manifest's `root_sha256`.
+- `payload_hash` covers the exact rendered evidence, including its frozen labels and
+  warnings.
+
+`dedup_key` is the digest of definition, inputs and presentation together. It is the
+**semantic** reuse identity and is deliberately distinct from transport idempotency: two
+different requests that mean the same evidence reuse one materialization, while one
+request replayed after a lost response returns its original receipt. A client never
+hashes reserialized floats and calls the result a scientific identity. This profile is
+additive: it does not alter the retained scalar digests or the command receipt's own
+request hash.
+
+Payloads are validated on read as well as write, over the canonical bytes, because the
+closed payload schemas are strict and a stored UUID or timestamp is a JSON string. A
+payload that no longer validates, or that names an unknown renderer profile or payload
+build, is reported as `render_state=unsupported` and is still returned exactly as stored.
+Shared fixtures live in `docs/contracts/fixtures/artifact-payloads/`, with a supported
+example per kind, a supported series carrying every reason a discovered series can be
+missing, and refused examples for unequal sparse lengths, unordered times, miscounted
+points, an unsupported schema version, raw HTML, a remote asset and a callback
+attribute.
+
+## Freshness is three independent axes (2026-09-06)
+
+- `data_state` is `fresh`, `stale` or `unavailable`. It compares the frozen edges to the
+  current identities: a run's `data_revision`, a study's `context_revision`, a response's
+  active spec version, a cited artifact's state and the catalogue epoch. Archival makes
+  it `unavailable`: an archived run or study, a retired response, or a narrative whose
+  cited evidence belongs to an archived artifact (`citation_removed`, the same sense in
+  which a retired response is `source_removed`) blocks live refresh while the historical
+  payload stays readable to an authorized member.
+- `definition_state` is `current` or `older_version`, by comparing the materialization's
+  version to the artifact's head version.
+- `render_state` is `supported` or `unsupported`, from the renderer profile, the payload
+  build and read-time payload validation. Renderer compatibility is not a scientific
+  input change.
+
+Every current-state read uses bounded indexed lookups keyed by identity — runs, studies,
+response spec versions and the single-row catalogue epoch. Nothing scans an observation
+table, and no read enqueues work or refreshes anything.
+
+Reasons are reported only after the complete dependency chain is authorized, and that
+authorization is relational rather than a second pass of visibility calls. Every edge
+reaches its manifest on `(manifest_id, workspace_id)` and its domain row on a composite
+key that carries the same `workspace_id`, so an edge naming a run, acquisition, source,
+study, response spec version or cited materialization outside its manifest's workspace is
+unrepresentable — the insert is refused by the foreign key, not by a service check. A
+read resolves the artifact in the caller's active workspace first, so the pinned identity
+set it then compares is already inside that workspace. A caller in another workspace gets
+the generic 404 with no payload, hash or freshness reason, which
+`test_a_dependency_edge_cannot_reach_outside_its_manifest_workspace` and
+`test_another_workspace_reads_no_evidence_and_no_freshness_reason` assert directly.
+
+## Command shape (2026-09-06)
+
+Every mutation is one scoped command with a receipt.
+
+1. Resolve current authorization and visibility; refuse an archived artifact.
+2. Take one shared interactive preparation slot (`app/api/admission.py`), the same
+   allowance the typed queries and the response preview contend for.
+3. Prepare in its own short read-only scientific snapshot, holding no publication lock,
+   through the same bounded services and the same budgets an interactive query uses.
+4. Close the snapshot and release the slot, both before the command transaction opens.
+   The request session's own read is rolled back before preparation starts, so the
+   snapshot and the command transaction never overlap.
+5. Enter `execute_command`: command-key advisory lock, live workspace authority,
+   visibility, capability gate, then receipt replay.
+6. Only on first execution: assert `If-Match` against the artifact's current revision,
+   re-read the frozen input vector under share locks taken in canonical identity order —
+   the pinned studies, then the pinned runs, then each pinned response with its newest
+   spec version, and last the single-row catalogue epoch — and refuse a changed vector
+   with `409 inputs_changed`, publishing nothing. Studies are locked before runs, which
+   is the order `edit_reference` and `admit_recompute` already take them, so an artifact
+   command and a membership edit queue behind each other instead of deadlocking.
+   Every mutable identity the comparison reads is locked, so nothing it approved can be
+   retired, re-specified or re-catalogued between the fence and the commit. A cited
+   materialization is the one exception and is read without a lock: it is an immutable
+   row pinned by its payload digest, so archiving the artifact that owns it removes no
+   evidence and never refuses publication. A narrative may cite already-archived
+   evidence; readers see that on the freshness axis as `citation_removed`.
+7. Insert or reuse the immutable manifest, edges and materialization, advance the heads,
+   stage the strict audit row and commit with the receipt.
+
+The precondition is asserted inside the handler, not before the command, so a replay that
+arrives with the caller's original — and by then stale — `If-Match` still returns the
+committed receipt rather than a 412. Mutation responses are reference-only receipts;
+fresh state is read separately. A refresh whose evidence is semantically identical reuses
+the existing materialization instead of inserting a duplicate.
+
+## Routes (2026-09-06)
+
+| Route | Role | Notes |
+| --- | --- | --- |
+| `GET /api/artifact-kinds` | authenticated | Code-owned schema discovery; see the deviation recorded below |
+| `POST /api/artifacts/preview` | viewer | Bounded ephemeral evidence for an unsaved definition; creates no artifact, version, materialization or domain row |
+| `GET /api/artifacts`, `GET /api/artifacts/{id}` | viewer | Default 25, max 100, stable scoped cursors; the listing filters on `state`, `kind` and `freshness`, and its cursor belongs to the exact selection that minted it |
+| `POST /api/artifacts` | technician | 201 with a `Location` header |
+| `GET`/`POST /api/artifacts/{id}/versions` | viewer / technician | `If-Match` required on the command |
+| `POST /api/artifacts/{id}/refresh`, `/archive` | technician | `If-Match` required |
+| `GET /api/artifact-materializations/{id}` | viewer | Exact saved evidence after the complete owning chain is authorized |
+| `GET /api/artifact-materialization-requests`, `/{id}` | viewer | Durable async request rediscovery |
+| `POST /api/artifact-materialization-requests/{id}/cancel` | technician | Cancellation is a command with its own receipt |
+
+Every response is `private, no-store`, including refusals. Hidden, foreign and absent
+identities are a generic `404 {"code": "not_found"}` that never echoes the requested ID.
+A list cursor is bound to the listing scope that minted it — workspace, filter and parent
+— and a cursor presented to another listing is `422 invalid_cursor`.
+
+The commands are gated by the `artifacts` capability, which stays default-off and is not
+in `IMPLEMENTED_CAPABILITIES`; enabling it in this build raises at startup. Reads and
+preview are available without it. `artifacts.read` and `artifacts.preview` are projected
+in the session capability discovery alongside the five gated operations.
+
+**Deviation from packet 04 §5, accepted 2026-09-06.** That table labels
+`GET /artifact-kinds` a viewer route. It is implemented as `authenticated` and classified
+`global` / `authenticated_global`. The response is code-owned JSON Schema, identical for
+every caller, and carries no workspace row or private identity; requiring a workspace
+context for it would make the classification claim a hidden-row behaviour that does not
+exist and would force the frontend to refetch a static schema per workspace. Every other
+artifact route keeps the packet's role.
+
+## Storage accounting is deferred (2026-09-06)
+
+Packet 04 and the P16 slice ask for measured workspace and volume admission before
+artifact writes, covering accumulated payload cost. **That accounting is deferred to the
+accepted P20 operator contract and is not implemented here** (accepted 2026-09-06). What
+this contract does enforce is per-object: a payload is at most 5 MiB with a database check
+on both the byte count and the encoded JSONB, a specification or async intent at most
+256 KiB, a narrative at most 16 KiB, and every preparation runs under the same interactive
+budgets and the same shared admission pool an interactive query does. What it does not do
+is charge accumulated JSONB growth against `ScientificStorageBudget`, because a quota
+invented here would be a second, unreviewed allowance beside the operator's.
+
+So that the gap is visible rather than silent, `LedgerTotals` in the retained-storage
+measurement now reports `artifact_payload_count` and `artifact_payload_bytes` for both the
+volume and the workspace, from two aggregates beside the existing ledger counts. The
+operator sees the growth; nothing charges it. Whoever lands the P20 accounting owns
+turning that observation into admission.
+
+## Typed asynchronous materialization (2026-09-06)
+
+`preparation: "async"` on create, version or refresh records the intended definition
+instead of preparing it. The request stores the exact normalized definition, the version
+it may publish evidence for, the head materialization the caller observed, the initiating
+credential identity (never a bearer secret) and the receipt that admitted it. It fabricates
+no response, spec, job or source row; the control tables are its own.
+
+Only a kind whose catalogue entry says `supports_async_preparation` accepts it;
+`markdown:v1` prepares inline only and answers
+`409 artifact_async_preparation_unsupported`.
+
+An async **create** inserts the artifact and its first definition immediately, so
+`head_version_id` names a version that has no evidence yet while
+`head_materialization_id` is null. That is the shape the counters check requires, and a
+client reading such an artifact sees a head definition with no head materialization until
+the request succeeds.
+
+An async version inserts its definition but does **not** advance the head. Publication
+advances the head version, the head materialization and the artifact's title together,
+under the composite foreign key that requires the first two to match, so a completion that
+arrives after a newer head exists installs nothing. Success can only name a materialization of exactly
+`target_version_id`, which the database enforces. A partial unique index allows at most
+one queued or running request per version. Failed, cancelled and stale attempts publish
+no payload, and a queued request that is cancelled ends immediately while a running one
+records the cancellation on both the request and its unreleased attempt, so the watchdog
+selects that attempt at once instead of waiting for its lease to run out. Pending control state is never
+presented as a successful materialization.
+
+**One shared allowance.** A claim takes a slot from the same
+`scientific_preparation_admissions` pool the typed queries, the response preview and the
+artifact preview take, charged to the request's own principal, and the attempt row names
+that admission. There is no private per-workspace ceiling beside it: a principal already
+holding its two concurrent preparations leaves its requests queued rather than starting
+another process, and a materialization in flight is visible to the next interactive query
+as an occupied slot. The slot is given back only when the attempt is released, which
+requires the child's exit and its backend's absence to be proven; an attempt that recorded
+a child or a backend keeps its admission past the admission's own expiry, exactly as a
+preview does. An admission a materialization attempt consumed is retained with that
+attempt rather than expired, because the attempt is durable control state. A transient
+failure returns its request to `queued` only once that release has happened, so a
+replacement attempt is never started beside a child whose containment is still unproven.
+
+**Publication fences.** The publication transaction locks the request, then the attempt,
+then the artifact — the order recovery takes them too. It refuses an attempt whose lease
+has run out, reauthorizes the initiating credential under those locks, requires the head
+the request observed to still be the current head, re-fences the input vector, and
+re-checks both the absolute wall deadline and the credential's expiry immediately before
+the commit. Only a refused authorization is `authorization_revoked`; a lock timeout or a
+lost connection stays transient and is retried.
+
+**Recovery.** The preparation snapshot registers its database backend by PID, start time
+and application name, so its identity is provable rather than assumed. `ResponseWatchdog`
+recovers artifact attempts alongside scalar attempts and previews: only on the claiming
+host and PID namespace, terminating the child through a pidfd verified against the
+recorded start ticks, cancelling then terminating the registered backend by exact
+identity, and releasing the slot only once exit and absence are both proven. It leaves an
+attempt whose own supervisor is still alive, and an attempt selected only by its
+preparation deadline has its backend ended while the attempt stays with its supervisor.

@@ -1,3 +1,9 @@
+import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+  fixtureDescriptor,
+} from '@/lib/validation/__tests__/series-fixtures';
 // @vitest-environment happy-dom
 import type { EChartsType } from 'echarts/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -84,6 +90,10 @@ const assaySample: SampleRead = {
 };
 
 const assayResult: AssayResultRead = {
+  acquisition_id: FIXTURE_ACQUISITION_ID,
+  acquisition_source_segment_id: null,
+  observation_origin: fixtureOrigin(),
+  descriptor: fixtureDescriptor(fourUnitRun.run_id, { unit_symbol: 'AU' }),
   id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
   sample_id: assaySample.id,
   run_id: fourUnitRun.run_id,
@@ -168,7 +178,7 @@ describe('exportRunChart SVG', () => {
     const svg = await exportedSVG();
 
     for (const name of ['Dissolved Oxygen (%)', 'pH (pH)', 'OD600 (AU)', 'Temperature (°C)']) {
-      expect(svg).toContain(`>${name}</text>`);
+      expect(svg).toContain(`>${name} · Acquisition · 123e4567</text>`);
     }
   });
 
@@ -251,9 +261,16 @@ describe('exportRunChart SVG', () => {
   });
 
   it('draws the assay overlay it is given', async () => {
+    const group = assaySeriesForSnapshot([assayResult], [assaySample]).series[0];
+    const assayLayout = {
+      ...layout,
+      axes: layout.axes.map((axis, index) =>
+        index === 2 ? { ...axis, variables: [...axis.variables, group.key] } : axis
+      ),
+    };
     exportRunChart({
       data: fourUnitRun,
-      layout,
+      layout: assayLayout,
       format: 'svg',
       runName: 'Fed-batch Run 42',
       overlay: { results: [assayResult], samples: [assaySample] },
@@ -261,7 +278,7 @@ describe('exportRunChart SVG', () => {
     const blob = blobs.at(-1);
     if (!blob) throw new Error('the SVG export never handed a blob to createObjectURL');
 
-    expect(await blob.text()).toContain('>OD600 (assay)</text>');
+    expect(await blob.text()).toContain('>OD600 · Acquisition · 123e4567</text>');
   });
 
   // An option built without `flaggedPoints` exports an image that draws suspect and
@@ -411,7 +428,8 @@ describe('exportRunChart PNG', () => {
 
 it('embeds displayed revision provenance without changing PNG image chunks', async () => {
   const { pngWithProvenance } = await import('../chart-export-provenance');
-  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+  const png =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
   const provenance = {
     input_revisions: [{ run_id: fourUnitRun.run_id, data_revision: '9007199254740993' }],
     catalog_fingerprint: 'a'.repeat(64),

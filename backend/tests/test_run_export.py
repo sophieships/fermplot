@@ -1,11 +1,15 @@
 """Tests for the streamed run export bundle service."""
 
 import io
+import csv
 import json
 import zipfile
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import uuid4, uuid5, NAMESPACE_URL
+from itertools import islice
+from app.schemas.series import AcquisitionRead
+from app.services.run_export import TIMESERIES_HEADER
 
 import pytest
 
@@ -26,6 +30,7 @@ from app.services.run_export import (
     parse_bundle_components,
 )
 
+
 @pytest.fixture(autouse=True)
 def _catalog_fingerprint(monkeypatch):
     """Keep bundle tests focused on exported component contents."""
@@ -39,7 +44,12 @@ class FakeQuery:
     """Chainable query double replaying preset rows, kept unmaterialized to prove lazy pulls."""
 
     def __init__(self, rows):
-        self._rows = rows
+        self._rows = iter(rows)
+        self._limit = None
+
+    def limit(self, limit):
+        self._limit = limit
+        return self
 
     def _same(self, *args, **kwargs):
         return self
@@ -52,8 +62,16 @@ class FakeQuery:
     distinct = _same
     yield_per = _same
 
+    def count(self):
+        return len(list(self._rows))
+
     def all(self):
-        return list(self._rows)
+        rows = list(islice(self._rows, self._limit)) if self._limit else list(self._rows)
+
+        class QueryRow(tuple):
+            _mapping = {}
+
+        return [QueryRow(row) if isinstance(row, tuple) else row for row in rows]
 
     def __iter__(self):
         return iter(self._rows)
@@ -63,12 +81,17 @@ class FakeExportDB:
     """DB double that dispatches export queries by their selected entities."""
 
     DISPATCH = {
-        ("Measurement", "MeasurementType"): "measurements",
+        (
+            "Measurement",
+            "MeasurementType",
+            "Acquisition",
+            "anon_1.ineligibility_reason",
+        ): "measurements",
         (
             "MeasurementType.code",
             "Measurement.measurement_type_version",
         ): "metric_versions",
-        ("AssayResult", "Sample", "MeasurementType", "Unit"): "assays",
+        ("AssayResult",): "assay_projections",
         ("RunEvent",): "events",
         ("ProcessPhase",): "phases",
         ("CurationAction",): "curation_actions",
@@ -83,7 +106,13 @@ class FakeExportDB:
         signature = tuple(
             entity.__name__ if isinstance(entity, type) else str(entity) for entity in entities
         )
-        name = self.DISPATCH.get(signature)
+        name = (
+            "measurements"
+            if signature[:3] == ("Measurement", "MeasurementType", "Acquisition")
+            else "assays"
+            if signature[:4] == ("AssayResult", "Sample", "MeasurementType", "Unit")
+            else self.DISPATCH.get(signature)
+        )
         if name is None:
             raise AssertionError(f"unexpected export query for {signature}")
         return FakeQuery(self.rows.get(name, []))
@@ -113,6 +142,8 @@ def _run(**overrides):
         "status": "completed",
         "data_revision": 0,
         "timezone": "UTC",
+        "origin_ts_utc": NOW,
+        "origin_kind": "declared",
         "run_start_ts_utc": NOW,
         "run_end_ts_utc": NOW + timedelta(hours=48),
         "run_metadata": {"program": "alpha"},
@@ -135,8 +166,22 @@ def _measurement_row(time_hours, value_numeric=1.0, *, code="od600", display=Non
         if display
         else {"unit_symbol": "AU"},
     )
-    metric = SimpleNamespace(code=code, name="OD 600")
-    return (measurement, metric)
+    metric = SimpleNamespace(
+        id=uuid5(NAMESPACE_URL, code), code=code, name="OD 600", method=None, basis=None
+    )
+    acquisition = AcquisitionRead(
+        id=uuid5(NAMESPACE_URL, "probe"),
+        run_id=uuid5(NAMESPACE_URL, "run"),
+        source_kind="timeseries",
+        identity_status="recorded",
+        native_origin={"schema_version": 1, "kind": "absolute_utc"},
+    )
+    measurement.id = uuid5(NAMESPACE_URL, str(time_hours))
+    measurement.acquisition_id = acquisition.id
+    measurement.measurement_type_version = 1
+    measurement.unit_id = None
+    measurement.observation_origin = {"kind": "manual_entry", "entry_id": str(measurement.id)}
+    return (measurement, metric, acquisition, None, "AU")
 
 
 def _bundle(db, run, include, actor=None):
@@ -159,6 +204,9 @@ def test_default_bundle_carries_every_component():
             (
                 SimpleNamespace(
                     id=uuid4(),
+                    acquisition_id=None,
+                    observation_origin=None,
+                    canonical_value_numeric=None,
                     value_numeric=4.2,
                     value_text=None,
                     quality="good",
@@ -168,6 +216,9 @@ def test_default_bundle_carries_every_component():
                 SimpleNamespace(sample_code="S-001", sample_time_hours=12.0, sample_ts_utc=NOW),
                 SimpleNamespace(code="glucose", name="Glucose"),
                 SimpleNamespace(symbol="g/L"),
+                None,
+                None,
+                "acquisition_unresolved",
             )
         ],
         events=[
@@ -203,10 +254,10 @@ def test_default_bundle_carries_every_component():
                 status="applied",
                 actor="scientist",
                 reason="sensor drift",
-                    note=None,
-                    affected_measurement_ids=[str(uuid4())],
-                    target_identity=None,
-                    selection_query=None,
+                note=None,
+                affected_measurement_ids=[str(uuid4())],
+                target_identity=None,
+                selection_query=None,
                 before_state={"quality": "good"},
                 after_state={"quality": "bad"},
                 audit_target_metadata={"run_ids": [str(run.id)]},
@@ -253,11 +304,16 @@ def test_default_bundle_carries_every_component():
     assert json.loads(archive.read("run.json"))["name"] == "Fed-batch #7"
     assert json.loads(archive.read("curation_actions.json"))[0]["action_type"] == "mark_invalid"
     assert json.loads(archive.read("audit.jsonl").splitlines()[0])["id"] == 7
-    assert archive.read("assays.csv").decode().splitlines()[1] == (
-        "S-001,12.0,2026-08-16 09:00:00+00:00,glucose,Glucose,g/L,4.2,good,HPLC,2.0"
-    )
-    assert archive.read("events.csv").decode().splitlines()[1].startswith(
-        f"{db.rows['events'][0].id},induction,2026-08-16 09:00:00+00:00"
+    assay = next(csv.DictReader(io.StringIO(archive.read("assays.csv").decode())))
+    assert assay["sample_code"] == "S-001"
+    assert assay["value"] == ""
+    assert (assay["reported_unit"], assay["reported_value"]) == ("g/L", "4.2")
+    assert assay["ineligibility_reason"] == "acquisition_unresolved"
+    assert (
+        archive.read("events.csv")
+        .decode()
+        .splitlines()[1]
+        .startswith(f"{db.rows['events'][0].id},induction,2026-08-16 09:00:00+00:00")
     )
     assert "feed" in archive.read("phases.csv").decode()
     manifest = _manifest(archive)
@@ -290,7 +346,7 @@ def test_timeseries_keeps_every_measurement_at_full_resolution():
 
     lines = archive.read("timeseries.csv").decode().splitlines()
     assert len(lines) == len(rows) + 1
-    assert lines[0] == "time_hours,variable_code,variable_display_name,unit,value,quality"
+    assert lines[0] == ",".join(TIMESERIES_HEADER)
 
 
 def test_timeseries_neutralises_formula_cells_without_touching_numbers():
@@ -308,12 +364,12 @@ def test_timeseries_neutralises_formula_cells_without_touching_numbers():
     _, archive = _bundle(db, run, {"timeseries"})
 
     rows = archive.read("timeseries.csv").decode().splitlines()[1:]
-    assert rows[0] == "-1.5,'=cmd|' /C calc'!A0,OD 600,AU,-2.5,good"
-    assert rows[1] == "0.5,od600,'@SUM(A1),AU,'-not a number,good"
+    assert rows[0].startswith("-1.5,'=cmd|' /C calc'!A0,OD 600,AU,-2.5,good,")
+    assert rows[1].startswith("0.5,od600,'@SUM(A1),AU,,good,")
 
 
 def _data_source(source_type="csv_upload"):
-    return SimpleNamespace(id=uuid4(), source_type=source_type, created_at=NOW)
+    return SimpleNamespace(id=uuid4(), source_type=source_type, created_at=NOW, checksum=None)
 
 
 def _upload(filename, file_path):
@@ -344,7 +400,14 @@ def test_sources_carry_stored_files_and_name_them_in_the_manifest():
     assert archive.read("sources/run.csv") == stored.read_bytes()
     assert _manifest(archive)["components"]["sources"] == {
         "included": True,
-        "members": [{"member": "sources/run.csv", "filename": "run.csv"}],
+        "members": [
+            {
+                "member": "sources/run.csv",
+                "filename": "run.csv",
+                "checksum_sha256": None,
+                "integrity": "unverified_source",
+            }
+        ],
         "omitted": [],
     }
 
@@ -522,12 +585,17 @@ def test_legacy_rows_export_without_curated_identity_or_unit():
     legacy = (
         SimpleNamespace(
             id=uuid4(),
+            acquisition_id=None,
+            observation_origin=None,
             time_hours=1.0,
             value_numeric=7.0,
             value_text=None,
             quality="suspect",
             measurement_metadata={"variable_name": "legacy_od"},
         ),
+        None,
+        None,
+        "acquisition_unresolved",
         None,
     )
     db = FakeExportDB(
@@ -537,6 +605,9 @@ def test_legacy_rows_export_without_curated_identity_or_unit():
             (
                 SimpleNamespace(
                     id=uuid4(),
+                    acquisition_id=None,
+                    observation_origin=None,
+                    canonical_value_numeric=None,
                     value_numeric=None,
                     value_text="trace",
                     quality="good",
@@ -546,6 +617,9 @@ def test_legacy_rows_export_without_curated_identity_or_unit():
                 SimpleNamespace(sample_code="S-001", sample_time_hours=None, sample_ts_utc=None),
                 SimpleNamespace(code="glucose", name="Glucose"),
                 None,
+                None,
+                None,
+                "acquisition_unresolved",
             )
         ],
     )
@@ -553,14 +627,11 @@ def test_legacy_rows_export_without_curated_identity_or_unit():
     _, archive = _bundle(db, run, {"timeseries", "assays"})
 
     assert archive.read("timeseries.csv").decode().splitlines()[1] == (
-        "1.0,legacy_od,legacy_od,,7.0,suspect"
+        "1.0,legacy_od,legacy_od,,,suspect,,,,null,acquisition_unresolved"
     )
-    assert archive.read("assays.csv").decode().splitlines()[1] == (
-        "S-001,,,glucose,Glucose,,trace,good,,"
-    )
-    assert _manifest(archive)["metric_versions"] == [
-        {"metric_code": None, "metric_version": None}
-    ]
+    assay = next(csv.DictReader(io.StringIO(archive.read("assays.csv").decode())))
+    assert assay["value"] == "" and assay["reported_value"] == "trace"
+    assert _manifest(archive)["metric_versions"] == [{"metric_code": None, "metric_version": None}]
 
 
 def test_bundle_filename_slugs_the_run_name():
@@ -578,3 +649,50 @@ def test_parse_bundle_components_rejects_unknown_components(include):
 
 def test_parse_bundle_components_accepts_known_components():
     assert parse_bundle_components(" timeseries , audit ") == {"timeseries", "audit"}
+
+
+@pytest.mark.parametrize("failure", ["size", "deadline", "checksum"])
+def test_prepared_bundle_failure_removes_private_artifact(tmp_path, monkeypatch, failure):
+    import hashlib
+    import tempfile
+    from app.db.database import ScientificReadUnavailable
+    from app.services import run_export
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    data_source_id = str(uuid4())
+    payload = b"a" * 8192
+    _stored(f"{data_source_id}/run.csv", payload)
+    source = _data_source()
+    source.checksum = hashlib.sha256(payload).hexdigest()
+    if failure == "size":
+        monkeypatch.setattr(run_export, "BUNDLE_MAX_BYTES", 4096)
+        error = run_export.BundleTooLarge
+    elif failure == "deadline":
+        monkeypatch.setattr(run_export, "BUNDLE_PREPARATION_SECONDS", 0)
+        error = ScientificReadUnavailable
+    else:
+        source.checksum = "0" * 64
+        error = run_export.SourceChecksumMismatch
+    db = FakeExportDB(
+        data_source_uploads=[(source, _upload("run.csv", f"{data_source_id}/run.csv"))]
+    )
+    with pytest.raises(error):
+        run_export.prepare_run_bundle(db, _principal("admin"), _run(), frozenset({"sources"}))
+    assert list(tmp_path.glob("fermplot-run-*.zip")) == []
+
+
+def test_source_checksum_is_verified_from_copied_bytes():
+    import hashlib
+
+    data_source_id = str(uuid4())
+    payload = b"time,probe\n0,1\n"
+    _stored(f"{data_source_id}/run.csv", payload)
+    source = _data_source()
+    source.checksum = hashlib.sha256(payload).hexdigest()
+    db = FakeExportDB(
+        data_source_uploads=[(source, _upload("run.csv", f"{data_source_id}/run.csv"))]
+    )
+    _, archive = _bundle(db, _run(), {"sources"})
+    member = _manifest(archive)["components"]["sources"]["members"][0]
+    assert member["integrity"] == "verified_sha256"
+    assert member["checksum_sha256"] == hashlib.sha256(archive.read(member["member"])).hexdigest()

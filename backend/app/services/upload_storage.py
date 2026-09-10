@@ -30,18 +30,22 @@ def resolve_upload_path(relative_path: str, *, storage_root: Path | None = None)
 
 
 def build_durable_upload_path(
-    data_source_id: str,
+    owner_key: str,
     filename: str,
     *,
     storage_root: Path | None = None,
     create: bool = True,
 ) -> Path:
-    """Build the per-data-source path used for retained source artifacts."""
+    """Build the per-owner directory path used for retained source artifacts.
+
+    Raises:
+        ValueError: The filename is empty or carries a path separator.
+    """
     safe_name = Path(filename).name
     if safe_name != filename or not safe_name:
         raise ValueError(f"unsafe upload filename: {filename}")
     root = (storage_root or resolve_upload_storage_dir()).resolve()
-    storage_dir = resolve_upload_path(data_source_id, storage_root=root)
+    storage_dir = resolve_upload_path(owner_key, storage_root=root)
     if create:
         storage_dir.mkdir(parents=True, exist_ok=True)
     return storage_dir / safe_name

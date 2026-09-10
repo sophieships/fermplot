@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
 import FileUpload from '../file-upload';
@@ -19,6 +21,19 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/lib/api/endpoints/ingestions', () => ({
   ingestionsAPI: ingestionMocks,
 }));
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
+}));
+
+function renderUpload(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
 
 import { apiClient } from '@/lib/api';
 
@@ -91,7 +106,7 @@ function selectFile(): void {
 }
 
 async function submitUpload(scopeKey = 'user:workspace') {
-  const view = render(<FileUpload scopeKey={scopeKey} />);
+  const view = renderUpload(<FileUpload scopeKey={scopeKey} />);
   selectFile();
   await act(async () => {});
   await act(async () => {

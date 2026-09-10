@@ -2,14 +2,14 @@
 
 import Link from 'next/link';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useExperiment } from '@/features/runs/hooks/use-experiments';
+import { useExperiment } from '@/features/experiments/hooks/use-experiment';
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
 
 export function ExperimentLink({ experimentId }: { experimentId: string }) {
   const { data: experiment } = useExperiment(experimentId);
   const link = (
     <Link
-      href={`/runs?experiment_id=${encodeURIComponent(experimentId)}`}
+      href={`/experiments/${encodeURIComponent(experimentId)}`}
       className="text-primary underline underline-offset-4 hover:text-primary/80"
       data-testid="run-detail-experiment-link"
     >

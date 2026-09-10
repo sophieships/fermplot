@@ -1,0 +1,149 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import { APIError } from '@/lib/api/errors';
+import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
+import type { SessionCapabilities } from '@/lib/validation/capabilities.schema';
+import { useSessionCapabilities } from '../use-session-capabilities';
+
+const auth = vi.hoisted(() => ({
+  workspaceId: 'ffffffff-1111-4222-8333-444444444444',
+  switching: false,
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    principal: { active_workspace: { id: auth.workspaceId, role: 'scientist' } },
+    scopeKey: `person:${auth.workspaceId}`,
+    isSwitching: auth.switching,
+  }),
+}));
+vi.mock('@/lib/api/endpoints/capabilities', () => ({ capabilitiesAPI: { get: vi.fn() } }));
+function payload(enabled = true): SessionCapabilities {
+  const unavailable = { enabled: false, operations: [] };
+  return {
+    schema_version: 1,
+    schema_digest: 'a'.repeat(64),
+    workspace_id: auth.workspaceId,
+    context_required: false,
+    limits: {},
+    delegated: null,
+    capabilities: {
+      planning: { enabled, operations: ['experiments.read', 'experiments.create'] },
+      responses: { enabled, operations: enabled ? ['responses.read', 'responses.write'] : [] },
+      artifacts: unavailable,
+      reports: unavailable,
+      agent_access: unavailable,
+      screening: unavailable,
+    },
+  };
+}
+function setup() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderHook(() => useSessionCapabilities(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
+beforeEach(() => {
+  auth.workspaceId = 'ffffffff-1111-4222-8333-444444444444';
+  auth.switching = false;
+  vi.mocked(capabilitiesAPI.get).mockReset().mockResolvedValue(payload());
+});
+it('offers response operations only while the responses capability is enabled', async () => {
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(payload(false));
+  const { result } = setup();
+  await waitFor(() => expect(result.current.can('experiments.read')).toBe(true));
+  expect(result.current.can('responses.read')).toBe(false);
+  expect(result.current.can('responses.write')).toBe(false);
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(payload());
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.can('responses.read')).toBe(true));
+  expect(result.current.can('responses.write')).toBe(true);
+  expect(result.current.can('responses.recompute')).toBe(false);
+});
+it('permits only advertised operations and retains reads with planning disabled', async () => {
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(payload(false));
+  const { result } = setup();
+  await waitFor(() => expect(result.current.can('experiments.read')).toBe(true));
+  expect(result.current.can('experiments.create')).toBe(false);
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(payload());
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.can('experiments.create')).toBe(true));
+  expect(result.current.can('experiments.bind')).toBe(false);
+});
+it('withdraws a cached write grant when capability refresh fails', async () => {
+  const { result } = setup();
+  await waitFor(() => expect(result.current.can('experiments.create')).toBe(true));
+  vi.mocked(capabilitiesAPI.get).mockRejectedValue(new Error('Unavailable'));
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.can('experiments.create')).toBe(false));
+  expect(result.current.writeUnavailableReason).toContain('could not be verified');
+  expect(result.current.retains('experiments.create')).toBe(true);
+  vi.mocked(capabilitiesAPI.get).mockRejectedValue(new APIError(404, 'Not found'));
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.retains('experiments.create')).toBe(false));
+});
+it('clears writes while switching and rejects capability data for the old workspace', async () => {
+  const { result, rerender } = setup();
+  await waitFor(() => expect(result.current.can('experiments.create')).toBe(true));
+  auth.switching = true;
+  rerender();
+  expect(result.current.can('experiments.create')).toBe(false);
+  expect(result.current.isLoading).toBe(true);
+  auth.workspaceId = 'eeeeeeee-1111-4222-8333-444444444444';
+  auth.switching = false;
+  rerender();
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  expect(result.current.can('experiments.create')).toBe(false);
+});
+it('reports each capability enabled only as the projection says', async () => {
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(
+    sessionCapabilities({
+      workspaceId: auth.workspaceId,
+      role: 'technician',
+      enabled: ['planning', 'artifacts'],
+    })
+  );
+  const { result } = setup();
+  await waitFor(() => expect(result.current.enabled('artifacts')).toBe(true));
+  expect(result.current.enabled('planning')).toBe(true);
+  expect(result.current.enabled('agent_access')).toBe(false);
+  expect(result.current.can('artifacts.create')).toBe(true);
+  expect(result.current.can('boards.update')).toBe(true);
+  expect(result.current.can('templates.instantiate')).toBe(true);
+  expect(result.current.can('experiments.create')).toBe(false);
+});
+it('keeps the saved graph readable with artifacts disabled and everything else closed', async () => {
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(
+    sessionCapabilities({ workspaceId: auth.workspaceId, role: 'admin', enabled: [] })
+  );
+  const { result } = setup();
+  await waitFor(() => expect(result.current.can('artifacts.read')).toBe(true));
+  expect(result.current.enabled('artifacts')).toBe(false);
+  expect(result.current.can('boards.read')).toBe(true);
+  expect(result.current.can('templates.preview')).toBe(true);
+  expect(result.current.can('artifacts.create')).toBe(false);
+  expect(result.current.can('boards.archive')).toBe(false);
+});
+
+
+it('uses the Reports capability for publication grants and withdraws them on discovery failure', async () => {
+  vi.mocked(capabilitiesAPI.get).mockResolvedValue(sessionCapabilities({ workspaceId: auth.workspaceId, role: 'scientist', enabled: ['reports'] }));
+  const { result } = setup();
+  await waitFor(() => expect(result.current.can('reports.publish')).toBe(true));
+  expect(result.current.can('artifacts.create')).toBe(false);
+  vi.mocked(capabilitiesAPI.get).mockRejectedValue(new Error('Discovery failed'));
+  await act(async () => { await result.current.refresh(); });
+  await waitFor(() => expect(result.current.can('reports.publish')).toBe(false));
+});

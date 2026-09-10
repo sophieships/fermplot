@@ -1,7 +1,7 @@
 import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
-import type { CohortPanel, CohortSample } from './compare-cohort';
+import type { CohortPanel, CohortSample, CohortRunSeries } from './compare-cohort';
 
 /** RFC 4180 quoting where needed: a run name may hold a comma. */
 function csvCell(value: string): string {
@@ -34,52 +34,88 @@ interface CsvColumn {
   header: string;
   /** Named without the unit: a quality is a label, and `run_a (g/L) quality` reads as one. */
   qualityHeader: string;
-  samples: readonly CohortSample[];
+  series: CohortRunSeries;
+  coordinateKey: string;
 }
 
-/**
- * Columns joined on the times they share. A cell with no reading is empty, never zero.
- * Every value column is followed by its quality column: the reader gets `suspect` rows in
- * the export, and `docs/contracts/run-data.md` forbids handing them over as ordinary data.
- */
+/** Values share a row only within one declared coordinate group. Repeated observations keep
+ * separate occurrences and origin cells; an empty value is never replaced with zero. */
 function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
-  const hours = new Set<number>();
-  const byColumn = columns.map((column) => {
-    const cells = new Map<number, CohortSample>();
-    for (const sample of column.samples) {
-      cells.set(sample.hours, sample);
+  const groups = new Map<string, Set<number>>();
+  const cells = columns.map((column) => {
+    const byHour = new Map<number, CohortSample[]>();
+    const hours = groups.get(column.coordinateKey) ?? new Set<number>();
+    for (const sample of column.series.samples) {
+      byHour.set(sample.hours, [...(byHour.get(sample.hours) ?? []), sample]);
       hours.add(sample.hours);
     }
-    return cells;
+    groups.set(column.coordinateKey, hours);
+    return byHour;
   });
-
-  const rows = [...hours]
-    .sort((left, right) => left - right)
-    .map((hour) => [
-      time.format(hour),
-      ...byColumn.flatMap((cells) => {
-        const sample = cells.get(hour);
-        return sample === undefined || sample.value === null
-          ? ['', '']
-          : [String(sample.value), sample.quality];
-      }),
-    ]);
-
+  const rows: string[][] = [];
+  for (const [coordinate, hours] of groups) {
+    for (const hour of [...hours].sort((left, right) => left - right)) {
+      const count = columns.reduce(
+        (maximum, column, index) =>
+          Math.max(
+            maximum,
+            column.coordinateKey === coordinate ? (cells[index].get(hour)?.length ?? 0) : 0
+          ),
+        0
+      );
+      for (let occurrence = 0; occurrence < count; occurrence += 1) {
+        rows.push([
+          coordinate,
+          time.format(hour),
+          String(occurrence + 1),
+          ...columns.flatMap((column, index) => {
+            const sample =
+              column.coordinateKey === coordinate
+                ? cells[index].get(hour)?.[occurrence]
+                : undefined;
+            return sample
+              ? [
+                  sample.value === null ? '' : String(sample.value),
+                  sample.quality,
+                  JSON.stringify(sample.observationOrigin),
+                ]
+              : ['', '', ''];
+          }),
+        ]);
+      }
+    }
+  }
+  const descriptors = columns.map((column) => ({
+    series_id: column.series.seriesId,
+    acquisition_id: column.series.acquisitionId,
+    descriptor: column.series.descriptor,
+  }));
   const header = [
+    'coordinate_group',
     time.header,
-    ...columns.flatMap((column) => [column.header, column.qualityHeader]),
+    'occurrence_at_time',
+    ...columns.flatMap((column) => [
+      column.header,
+      column.qualityHeader,
+      `${column.series.seriesId} — observation origin`,
+    ]),
   ];
-  return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
+  return `# fermplot_series,${csvCell(JSON.stringify(descriptors))}\n${[header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n')}`;
 }
 
-export function cohortPanelCsv(panel: CohortPanel, alignment: CompareAlignment, provenance?: ScientificProvenance): string {
+export function cohortPanelCsv(
+  panel: CohortPanel,
+  alignment: CompareAlignment,
+  provenance?: ScientificProvenance
+): string {
   const unit = formatUnitSymbol(panel.unit);
   const content = csvTable(
     csvTimeColumn(alignment),
     panel.series.map((entry) => ({
-      header: unit ? `${entry.runName} (${unit})` : entry.runName,
-      qualityHeader: `${entry.runName} — quality`,
-      samples: entry.samples,
+      header: `${entry.seriesName}${unit ? ` (${unit})` : ''} · ${entry.seriesId}`,
+      qualityHeader: `${entry.seriesId} — quality`,
+      series: entry,
+      coordinateKey: panel.coordinateKey,
     }))
   );
   return withProvenance(content, provenance);
@@ -95,9 +131,10 @@ export function cohortBundleCsv(
     panels.flatMap((panel) => {
       const unit = formatUnitSymbol(panel.unit);
       return panel.series.map((entry) => ({
-        header: `${panel.name}${unit ? ` (${unit})` : ''} — ${entry.runName}`,
-        qualityHeader: `${panel.name} — ${entry.runName} — quality`,
-        samples: entry.samples,
+        header: `${panel.name}${unit ? ` (${unit})` : ''} — ${entry.seriesName} · ${entry.seriesId}`,
+        qualityHeader: `${entry.seriesId} — quality`,
+        series: entry,
+        coordinateKey: panel.coordinateKey,
       }));
     })
   );
@@ -112,17 +149,49 @@ export function cohortBundleLongCsv(
 ): string {
   const time = csvTimeColumn(alignment);
   const header = [
-    'run_id', 'run_name', 'panel_id', 'metric', 'unit', time.header, 'value', 'quality',
-    'gap_after', 'downsampled', 'original_point_count',
+    'run_id',
+    'run_name',
+    'panel_id',
+    'metric',
+    'unit',
+    time.header,
+    'value',
+    'quality',
+    'gap_after',
+    'downsampled',
+    'original_point_count',
+    'series_id',
+    'acquisition_id',
+    'coordinate_group',
+    'descriptor',
+    'observation_origin',
   ];
-  const rows = panels.flatMap((panel) => panel.series.flatMap((series) =>
-    series.samples.map((sample) => [
-      series.runId, series.runName, panel.code, panel.name, series.unit ?? '',
-      time.format(sample.hours), sample.value === null ? '' : String(sample.value), sample.quality,
-      String(sample.gapAfter), String(series.downsampled), String(series.originalPointCount),
-    ])
-  ));
-  return withProvenance([header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n'), provenance);
+  const rows = panels.flatMap((panel) =>
+    panel.series.flatMap((series) =>
+      series.samples.map((sample) => [
+        series.runId,
+        series.runName,
+        panel.code,
+        panel.name,
+        series.unit ?? '',
+        time.format(sample.hours),
+        sample.value === null ? '' : String(sample.value),
+        sample.quality,
+        String(sample.gapAfter),
+        String(series.downsampled),
+        String(series.originalPointCount),
+        series.seriesId,
+        series.acquisitionId,
+        panel.coordinateKey,
+        JSON.stringify(series.descriptor),
+        JSON.stringify(sample.observationOrigin),
+      ])
+    )
+  );
+  return withProvenance(
+    [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n'),
+    provenance
+  );
 }
 
 /** Lowercase ASCII and dashes so the filename is portable; falls back to `cohort`. */
@@ -143,7 +212,9 @@ function csvFilename(name: string): string {
 const OBJECT_URL_GRACE_MS = 1000;
 
 function withProvenance(content: string, provenance?: ScientificProvenance): string {
-  return provenance ? `# fermplot_provenance,${csvCell(JSON.stringify(provenance))}\n${content}` : content;
+  return provenance
+    ? `# fermplot_provenance,${csvCell(JSON.stringify(provenance))}\n${content}`
+    : content;
 }
 
 function downloadCsv(content: string, filename: string): void {
@@ -161,7 +232,11 @@ function downloadCsv(content: string, filename: string): void {
   }
 }
 
-export function downloadCohortPanelCsv(panel: CohortPanel, alignment: CompareAlignment, provenance?: ScientificProvenance): void {
+export function downloadCohortPanelCsv(
+  panel: CohortPanel,
+  alignment: CompareAlignment,
+  provenance?: ScientificProvenance
+): void {
   downloadCsv(cohortPanelCsv(panel, alignment, provenance), csvFilename(panel.name));
 }
 
@@ -178,9 +253,10 @@ export function downloadCohortBundleCsv(
   downloadCsv(cohortBundleCsv(panels, alignment, provenance), csvFilename(label));
 }
 
-
 export function downloadCohortLongCsv(
-  panels: readonly CohortPanel[], alignment: CompareAlignment, label: string,
+  panels: readonly CohortPanel[],
+  alignment: CompareAlignment,
+  label: string,
   provenance?: ScientificProvenance
 ): void {
   downloadCsv(cohortBundleLongCsv(panels, alignment, provenance), csvFilename(`${label}-long`));

@@ -56,6 +56,13 @@ from app.services.assay_csv import (
     resolve_sample_metadata,
     summarize_assay_csv,
 )
+from app.services.acquisitions import ASSAY_CHANNEL, ensure_source_segment, source_cell_origin
+from app.services.scientific_catalog import (
+    CatalogueEpochChanged,
+    read_catalog_epoch,
+    scientific_catalog_fingerprint,
+)
+from app.services.scientific_eligibility import record_normalization_unit_evidence
 from app.services.audit import _is_strict, log_event
 from app.services.attempt_lease import AttemptProgress
 from app.services.audit_context import AuditContext
@@ -64,7 +71,7 @@ from app.services.curation_replay import load_replay_actions, replay_curation_ac
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import publish_run_time_frame
-from app.services.sample_writes import create_assay_result, create_sample
+from app.services.sample_writes import create_assay_result, create_sample, project_sample_hours
 from app.services.source_kinds import is_assay_source
 from app.services.unit_conversion import (
     NonFiniteValueError,
@@ -124,6 +131,7 @@ class IngestionPipeline:
     def __init__(self, db: Session, *, progress: AttemptProgress | None = None):
         self._db = db
         self._progress = progress
+        self._parsed_catalogue_epoch: int | None = None
 
     def _publish_progress(self, job: IngestionJob) -> None:
         """Commit the attempt's step state outside the scientific transaction.
@@ -679,6 +687,8 @@ class IngestionPipeline:
             raw_measurement_id=raw.id,
             job_id=raw.job_id,
             data_source_id=raw.data_source_id,
+            acquisition_id=raw.acquisition_id,
+            acquisition_source_segment_id=raw.acquisition_source_segment_id,
             measurement_type_id=mapping.measurement_type_id,
             measurement_type_version=measurement_type.current_version,
             metric_mapping_id=mapping.id,
@@ -721,6 +731,8 @@ class IngestionPipeline:
             raw_measurement_id=raw.id,
             job_id=raw.job_id,
             data_source_id=raw.data_source_id,
+            acquisition_id=raw.acquisition_id,
+            acquisition_source_segment_id=raw.acquisition_source_segment_id,
             measurement_type_id=mapping.measurement_type_id,
             measurement_type_version=measurement_type.current_version,
             metric_mapping_id=mapping.id,
@@ -824,6 +836,8 @@ class IngestionPipeline:
             raw_measurement_id=raw.id,
             job_id=raw.job_id,
             data_source_id=raw.data_source_id,
+            acquisition_id=raw.acquisition_id,
+            acquisition_source_segment_id=raw.acquisition_source_segment_id,
             measurement_type_id=mapping.measurement_type_id,
             measurement_type_version=measurement_type.current_version,
             metric_mapping_id=mapping.id,
@@ -923,6 +937,7 @@ class IngestionPipeline:
         t0 = time.monotonic()
         self._enter_step(job, step)
         self._db.flush()
+        self._parsed_catalogue_epoch = read_catalog_epoch(self._db)
 
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
@@ -954,13 +969,25 @@ class IngestionPipeline:
             )
 
         raw_records = result["raw_records"]
+        segments = {}
         raw_batch = []
         for rec in raw_records:
+            channel = rec["column_name"]
+            if channel not in segments:
+                segments[channel] = ensure_source_segment(
+                    self._db, data_source, channel_key=channel, channel_kind="parser_column",
+                    coordinate_frame=rec["coordinate_frame"],
+                    column_position=rec["column_position"],
+                    time_column_position=rec["time_column_position"],
+                )
+            segment = segments[channel]
             raw_batch.append(
                 MeasurementRaw(
                     id=uuid4(),
                     job_id=job.id,
                     data_source_id=data_source_id,
+                    acquisition_id=segment.acquisition_id,
+                    acquisition_source_segment_id=segment.id,
                     row_index=rec["row_index"],
                     column_name=rec["column_name"],
                     time_raw=rec.get("time_raw"),
@@ -1021,6 +1048,10 @@ class IngestionPipeline:
         t0 = time.monotonic()
         self._enter_step(job, step)
         self._db.flush()
+        catalogue_epoch = (
+            self._parsed_catalogue_epoch
+            if self._parsed_catalogue_epoch is not None else read_catalog_epoch(self._db)
+        )
 
         raw_rows: list[MeasurementRaw] = job_raw_measurements_query(self._db, job.id).all()
 
@@ -1134,12 +1165,15 @@ class IngestionPipeline:
         measurement_type_map = {
             measurement_type.id: measurement_type for measurement_type in measurement_types
         }
+        catalogue_fingerprint = scientific_catalog_fingerprint(self._db)
         normalized_batch = []
         rows_skipped = 0
         rows_normalization_failed = 0
         unusable_unit_rows: Counter[tuple[str, str]] = Counter()
-        first_row_at_instant: dict[tuple[UUID, datetime], MeasurementRaw] = {}
+        first_row_at_instant: dict[tuple[UUID, UUID, datetime], MeasurementRaw] = {}
         for raw in raw_rows:
+            if raw.acquisition_id is None or raw.acquisition_source_segment_id is None:
+                raise ValueError("A new normalized generation requires a recorded acquisition")
             mapping = mapping_cache.get(raw.column_name)
             if mapping is None:
                 rows_skipped += 1
@@ -1155,7 +1189,7 @@ class IngestionPipeline:
                 continue
 
             if raw.ts_utc is not None:
-                instant_key = (measurement_type.id, raw.ts_utc)
+                instant_key = (raw.acquisition_id, measurement_type.id, raw.ts_utc)
                 previous = first_row_at_instant.get(instant_key)
                 if previous is not None:
                     self._fail_duplicate_metric_instant(
@@ -1170,6 +1204,10 @@ class IngestionPipeline:
                 timezone,
                 unit_resolver,
             )
+            record_normalization_unit_evidence(
+                norm_row, mapping, measurement_type,
+                catalogue_fingerprint=catalogue_fingerprint,
+            )
             if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
                 rows_normalization_failed += 1
             reason = UNIT_NOTICE_REASONS.get(norm_row.unit_resolution)
@@ -1178,6 +1216,12 @@ class IngestionPipeline:
             normalized_batch.append(norm_row)
 
         norm_count = len(normalized_batch)
+        if read_catalog_epoch(self._db) != catalogue_epoch:
+            self._fail_step(
+                job, step, "Scientific catalogue changed during normalization",
+                code="scientific_catalogue_changed",
+            )
+            raise CatalogueEpochChanged("Scientific catalogue changed during normalization")
         insert_models_in_batches(self._db, normalized_batch)
         unresolved_columns = sorted(
             column_name
@@ -1246,11 +1290,7 @@ class IngestionPipeline:
         second: MeasurementRaw,
         measurement_type: MeasurementType,
     ) -> NoReturn:
-        """Reject two source columns that resolve to one metric at one instant.
-
-        The parse step can only key on the source column; two spellings of one probe
-        survive it and are only visible once metric resolution has run.
-        """
+        """Reject duplicate metric instants within one explicitly identified acquisition."""
         error = DuplicateMetricInstantError(
             metric_code=measurement_type.code,
             ts_utc=second.ts_utc,
@@ -1258,6 +1298,7 @@ class IngestionPipeline:
             first_row_index=first.row_index,
             second_column_name=second.column_name,
             second_row_index=second.row_index,
+            acquisition_id=first.acquisition_id,
         )
         self._fail_step(job, step, str(error), code=error.code, context=error.context)
         raise CodedIngestionInputError(
@@ -1282,26 +1323,21 @@ class IngestionPipeline:
         type_ids = {r.measurement_type_id for r in norm_rows}
         types = self._db.query(MeasurementType).filter(MeasurementType.id.in_(type_ids)).all()
         type_map = {t.id: t for t in types}
-        data_source_ids = {r.data_source_id for r in norm_rows}
-        data_sources = (
-            (self._db.query(DataSource).filter(DataSource.id.in_(data_source_ids)).all())
-            if data_source_ids
-            else []
-        )
-        run_id_by_source_id = {source.id: source.run_id for source in data_sources}
-        groups: dict[tuple[object, object], list[MeasurementNormalized]] = {}
+        groups: dict[tuple[object, object, object, str], list[MeasurementNormalized]] = {}
         for norm in norm_rows:
             if norm.value_numeric is None:
                 norm.validation_flags = None
                 continue
-            run_group_id = run_id_by_source_id.get(norm.data_source_id, norm.data_source_id)
-            key = (run_group_id, norm.measurement_type_id)
+            if norm.acquisition_id is None:
+                raise ValueError("A new quality evaluation requires a recorded acquisition")
+            frame = "absolute_utc" if norm.ts_utc is not None else "source_relative"
+            key = (norm.acquisition_id, norm.measurement_type_id, norm.unit_id, frame)
             groups.setdefault(key, []).append(norm)
 
         flagged = 0
         duplicate_groups: list[tuple[str, list[MeasurementNormalized]]] = []
         engine = RuleEngine()
-        for (_, measurement_type_id), rows in groups.items():
+        for (_, measurement_type_id, _, _), rows in groups.items():
             mt = type_map.get(measurement_type_id)
             if mt is None:
                 continue
@@ -1371,22 +1407,29 @@ class IngestionPipeline:
         """
         if not duplicate_groups:
             return []
-        row_index_by_raw_id = dict(
-            self._db.query(MeasurementRaw.id, MeasurementRaw.row_index)
+        raw_coordinates = {
+            row.id: (row.row_index, row.column_name)
+            for row in self._db.query(
+                MeasurementRaw.id, MeasurementRaw.row_index, MeasurementRaw.column_name
+            )
             .filter(MeasurementRaw.job_id == job.id)
             .all()
-        )
+        }
         described = [
             {
                 "metric": metric_code,
+                "acquisition_id": str(group[0].acquisition_id),
                 "time_hours": group[0].time_hours,
+                "columns": sorted({raw_coordinates[row.raw_measurement_id][1] for row in group}),
                 "row_indexes": sorted(
-                    row_index_by_raw_id[row.raw_measurement_id] for row in group
+                    raw_coordinates[row.raw_measurement_id][0] for row in group
                 ),
             }
             for metric_code, group in duplicate_groups
         ]
-        described.sort(key=lambda group: (group["metric"], group["time_hours"]))
+        described.sort(
+            key=lambda group: (group["metric"], group["acquisition_id"], group["time_hours"])
+        )
         return described
 
     def _step_curate(
@@ -1448,6 +1491,11 @@ class IngestionPipeline:
                 Measurement(
                     id=uuid4(),
                     workspace_id=workspace_id,
+                    acquisition_id=norm.acquisition_id,
+                    acquisition_source_segment_id=norm.acquisition_source_segment_id,
+                    observation_origin=source_cell_origin(
+                        norm.data_source_id, raw.row_index, raw.column_name
+                    ),
                     file_id=file_id,
                     run_id=run_id,
                     measurement_type_id=norm.measurement_type_id,
@@ -1510,7 +1558,9 @@ class IngestionPipeline:
         summary = summarize_assay_csv(parsed)
 
         sample_metadata_by_code = resolve_sample_metadata(rows)
+        catalogue_epoch = read_catalog_epoch(self._db)
         metrics_by_code, resolver = self._resolve_assay_lookups(rows)
+        catalogue_fingerprint = scientific_catalog_fingerprint(self._db)
         try:
             refuse_incompatible_assay_units(
                 rows,
@@ -1524,6 +1574,13 @@ class IngestionPipeline:
             ) from exc
 
         self._db.query(Run).filter(Run.id == run_id).with_for_update().one()
+        source = self._db.get(DataSource, data_source_id)
+        if source is None:
+            raise ValueError("Assay ingestion requires its recorded data source")
+        segment = ensure_source_segment(
+            self._db, source, channel_key=ASSAY_CHANNEL, channel_kind="assay_results",
+            coordinate_frame="sample_collection",
+        )
         samples_by_code: dict[str, Sample] = {}
         samples_created = 0
         result_count = 0
@@ -1593,9 +1650,9 @@ class IngestionPipeline:
                 self._stage_sample_import(sample, job, data_source_id)
                 samples_by_code[row.sample_code] = sample
 
-            result_metadata = (
-                {"deviation_note": row.deviation_note} if row.deviation_note else None
-            )
+            result_metadata = {"source_row_number": row.row_number, "source_field": "value"}
+            if row.deviation_note:
+                result_metadata["deviation_note"] = row.deviation_note
             create_assay_result(
                 self._db,
                 ctx=ctx,
@@ -1604,6 +1661,7 @@ class IngestionPipeline:
                 metric=metric,
                 unit=unit,
                 resolver=resolver,
+                catalogue_fingerprint=catalogue_fingerprint,
                 value_numeric=row.value,
                 method=row.method,
                 preparation=row.preparation,
@@ -1612,6 +1670,7 @@ class IngestionPipeline:
                 result_metadata=result_metadata,
                 data_source_id=data_source_id,
                 ingestion_job_id=job.id,
+                acquisition_source_segment=segment,
                 audit_idempotency_key=self._worker_event_key(
                     job,
                     f"assay:{row.sample_code}:{row.analyte}",
@@ -1620,6 +1679,12 @@ class IngestionPipeline:
             )
             result_count += 1
 
+        if read_catalog_epoch(self._db) != catalogue_epoch:
+            self._fail_step(
+                job, step, "Scientific catalogue changed during assay conversion",
+                code="scientific_catalogue_changed",
+            )
+            raise CatalogueEpochChanged("Scientific catalogue changed during assay conversion")
         self._record_step(
             job,
             step,
@@ -1685,6 +1750,7 @@ class IngestionPipeline:
             sample.sample_ts_raw = metadata.sample_ts_raw
         if sample.timezone is None:
             sample.timezone = metadata.timestamp_timezone
+        project_sample_hours(self._db, sample)
         after = {field: getattr(sample, field) for field in snapshot_fields}
         if before != after:
             log_event(

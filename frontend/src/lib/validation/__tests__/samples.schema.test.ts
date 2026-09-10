@@ -1,3 +1,8 @@
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+  fixtureDescriptor,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import {
   AssayResultCreateRequestSchema,
@@ -33,6 +38,10 @@ const sampleRead = {
 };
 
 const assayResultRead = {
+  acquisition_id: FIXTURE_ACQUISITION_ID,
+  acquisition_source_segment_id: null,
+  observation_origin: fixtureOrigin(),
+  descriptor: fixtureDescriptor(RUN_ID, { unit_symbol: 'g/L' }),
   id: RESULT_ID,
   sample_id: SAMPLE_ID,
   run_id: RUN_ID,

@@ -11,6 +11,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event, Thread
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -22,11 +23,21 @@ from app.db.corpus.fingerprint import (
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
     sha256_json as _sha256_json,
 )
-from app.db.corpus.loader import _validate_artifacts, corpus_timeline, load_corpus
+from app.db.corpus.loader import (
+    SOURCE_IDENTITY_MARKER,
+    _changed_artifacts,
+    _remove_orphaned_retained_sources,
+    _source_identity,
+    _validate_artifacts,
+    corpus_timeline,
+    load_corpus,
+)
 from app.db.corpus.loader import read_manifest as _read_manifest
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
+    AnalysisResult,
+    AnalysisRun,
     CorpusLoad,
     CorpusLoadItem,
     AssayResult,
@@ -36,13 +47,23 @@ from app.models.domain import (
     MeasurementRaw,
     MeasurementType,
     ProcessPhase,
+    RetainedStorageCapacity,
     Run,
     RunEvent,
     Sample,
+    ScientificBlob,
+    ScientificInputManifest,
+    ScientificManifestChunk,
+    ScientificManifestSource,
+    ScientificStorageBudget,
+    ScientificStorageReservation,
     UploadedFile,
     Workspace,
 )
+from app.services import retained_storage
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.retained_input_files import install_retained_chunk
+from app.services.retained_storage import RetainedStorageError, retained_file_exclusion
 from app.services.upload_storage import resolve_upload_path
 
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
@@ -735,6 +756,14 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
             )
             assert measurement.time_source == "projected"
 
+        assays = db.query(AssayResult).filter(AssayResult.run_id == run.id).all()
+        assert assays
+        for assay in assays:
+            assert assay.unit_id is not None
+            assert assay.measurement_type_version is not None
+            evidence = assay.result_metadata["scientific_unit_evidence"]
+            assert evidence["source_unit_id"] == str(assay.unit_id)
+
         events = db.query(RunEvent).filter(RunEvent.run_id == run.id).all()
         assert len(events) == len(entry["events"])
         for event in events:
@@ -764,5 +793,439 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
     finally:
         if sqlalchemy_event.contains(engine, "before_cursor_execute", record_insert):
             sqlalchemy_event.remove(engine, "before_cursor_execute", record_insert)
+        db.close()
+        engine.dispose()
+
+
+def _generated_entry(tmp_path):
+    manifest_path = _one_entry_manifest(tmp_path / "corpus")
+    entry = json.loads(manifest_path.read_text())
+    return manifest_path.parent, entry
+
+
+def _retained_copy(base_dir, entry, storage_root, workspace_id, *, with_truth=True):
+    source_id = uuid4()
+    directory = storage_root / str(source_id)
+    directory.mkdir(parents=True)
+    shutil.copy2(base_dir / entry["csv_path"], directory / entry["csv_path"])
+    if with_truth:
+        shutil.copy2(base_dir / entry["truth_path"], directory / entry["truth_path"])
+    (directory / SOURCE_IDENTITY_MARKER).write_bytes(_source_identity(source_id, workspace_id))
+    return source_id, directory
+
+
+def test_reconcile_plans_only_artifacts_whose_retained_bytes_differ(tmp_path):
+    base_dir, entry = _generated_entry(tmp_path)
+    storage_root = tmp_path / "retained"
+    workspace_id = uuid4()
+    source_id, directory = _retained_copy(
+        base_dir, entry, storage_root, workspace_id, with_truth=False
+    )
+    csv_path, truth_path = base_dir / entry["csv_path"], base_dir / entry["truth_path"]
+
+    missing_truth = _changed_artifacts(
+        source_id, workspace_id, csv_path, truth_path, entry, storage_root=storage_root
+    )
+    assert missing_truth.paths == (directory / truth_path.name,)
+    assert missing_truth.max_bytes == truth_path.stat().st_size
+
+    shutil.copy2(truth_path, directory / truth_path.name)
+    assert (
+        _changed_artifacts(
+            source_id, workspace_id, csv_path, truth_path, entry, storage_root=storage_root
+        )
+        is None
+    )
+
+    (directory / csv_path.name).write_bytes(csv_path.read_bytes() + b"\n")
+    changed_csv = _changed_artifacts(
+        source_id, workspace_id, csv_path, truth_path, entry, storage_root=storage_root
+    )
+    assert changed_csv.paths == (directory / csv_path.name,)
+
+
+def test_orphan_sweep_deletes_only_unheld_unpinned_directories(tmp_path, monkeypatch):
+    monkeypatch.setattr(retained_storage, "LOCK_WAIT_SECONDS", 0.015)
+    base_dir, entry = _generated_entry(tmp_path)
+    storage_root = tmp_path / "retained"
+    workspace_id = uuid4()
+    _, held = _retained_copy(base_dir, entry, storage_root, workspace_id)
+    _, pinned = _retained_copy(base_dir, entry, storage_root, workspace_id)
+    _, orphan = _retained_copy(base_dir, entry, storage_root, workspace_id)
+    db = MagicMock()
+    db.get.return_value = None
+
+    def refuse_pinned(db, *, storage_root, paths):
+        with pytest.raises(RetainedStorageError, match="busy"):
+            with retained_file_exclusion(storage_root, paths):
+                pytest.fail("pin check must run under the sweep's own exclusion")
+        if paths == (pinned,):
+            raise RetainedStorageError("retained_evidence_pinned")
+
+    monkeypatch.setattr("app.db.corpus.loader.assert_retained_paths_unpinned", refuse_pinned)
+    with retained_file_exclusion(storage_root, (held,)):
+        _remove_orphaned_retained_sources(db, workspace_id, storage_root=storage_root)
+
+    assert held.exists()
+    assert pinned.exists()
+    assert not orphan.exists()
+
+
+def _configure_capacity(db, storage_root, *, minimum_free_bytes):
+    storage_root.mkdir(parents=True, exist_ok=True)
+    capacity = RetainedStorageCapacity(
+        id=1,
+        volume_device=storage_root.stat().st_dev,
+        minimum_free_bytes=minimum_free_bytes,
+        reserved_bytes=0,
+        measurement_digest=hashlib.sha256(
+            b"synthetic unit-test capacity, not deployment approval"
+        ).hexdigest(),
+    )
+    db.add(capacity)
+    db.commit()
+    return capacity
+
+
+def _pin_original_source(db, *, workspace, source, uploaded, storage_root):
+    """Publish a minimal complete retained graph that pins this source's original upload."""
+    capacity = db.get(RetainedStorageCapacity, 1)
+    reservation = ScientificStorageReservation(
+        id=uuid4(),
+        workspace_id=workspace.id,
+        request_id=uuid4(),
+        attempt_id=uuid4(),
+        purpose="scalar",
+        byte_ceiling=1024,
+        remaining_bytes=1024,
+        state="active",
+    )
+    budget = ScientificStorageBudget(
+        workspace_id=workspace.id,
+        retained_limit_bytes=1024,
+        accounted_bytes=0,
+        reserved_bytes=1024,
+        measurement_digest=capacity.measurement_digest,
+    )
+    capacity.reserved_bytes += 1024
+    db.add_all([reservation, budget])
+    db.commit()
+    with retained_file_exclusion(storage_root, (storage_root / ".scientific-inputs",)):
+        chunk = install_retained_chunk(storage_root, workspace.id, b"{}\n", checkpoint=lambda: None)
+    blob = ScientificBlob(
+        id=uuid4(),
+        workspace_id=workspace.id,
+        sha256=chunk.sha256,
+        byte_length=chunk.byte_length,
+        storage_key=chunk.storage_key,
+        format_version=1,
+        creating_reservation_id=reservation.id,
+    )
+    db.add(blob)
+    reservation.remaining_bytes -= chunk.byte_length
+    capacity.reserved_bytes -= chunk.byte_length
+    budget.reserved_bytes -= chunk.byte_length
+    budget.accounted_bytes += chunk.byte_length
+    db.commit()
+    manifest = ScientificInputManifest(
+        id=uuid4(),
+        workspace_id=workspace.id,
+        run_id=source.run_id,
+        schema_version=1,
+        root_sha256="b" * 64,
+        context={},
+        observed_count=0,
+        chunk_count=1,
+        chunk_bytes=chunk.byte_length,
+        source_count=1,
+    )
+    db.add(manifest)
+    db.flush()
+    db.add(
+        ScientificManifestChunk(
+            manifest_id=manifest.id,
+            workspace_id=workspace.id,
+            ordinal=0,
+            blob_id=blob.id,
+            kind="provenance",
+            record_count=1,
+            byte_length=chunk.byte_length,
+        )
+    )
+    db.flush()
+    db.add(
+        ScientificManifestSource(
+            manifest_id=manifest.id,
+            workspace_id=workspace.id,
+            data_source_id=source.id,
+            uploaded_file_id=uploaded.id,
+            original_storage_key=uploaded.file_path,
+            storage_key=uploaded.file_path,
+            role="original_upload",
+            sha256=source.checksum,
+            byte_length=resolve_upload_path(uploaded.file_path, storage_root=storage_root)
+            .stat()
+            .st_size,
+            provenance_chunk_ordinal=0,
+        )
+    )
+    db.flush()
+    execution = AnalysisRun(
+        id=uuid4(),
+        workspace_id=workspace.id,
+        run_id=source.run_id,
+        input_manifest_id=manifest.id,
+        analysis_type="scientific_scalar",
+        method_version="min:v1",
+        status="completed",
+    )
+    db.add(execution)
+    db.flush()
+    db.add(
+        AnalysisResult(
+            id=uuid4(),
+            analysis_run_id=execution.id,
+            result_type="scientific_scalar",
+            scalar_outputs={"outcome": "missing"},
+        )
+    )
+    db.commit()
+
+
+@pytest.mark.integration
+def test_exhausted_volume_capacity_refuses_the_entry_before_any_byte(requires_postgres, tmp_path):
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "capacity-exhausted")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        storage_root = tmp_path / "retained"
+        _configure_capacity(db, storage_root, minimum_free_bytes=2**62)
+
+        result = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=storage_root,
+        )
+
+        assert (result.created, result.failed) == (0, 1)
+        assert "retained_capacity_exhausted" in result.errors[0]
+        assert db.query(Run).count() == 0
+        assert db.query(ScientificStorageReservation).count() == 0
+        assert [entry.name for entry in storage_root.iterdir()] == []
+        assert db.query(CorpusLoadItem).one().status == "failed"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_committed_source_releases_exactly_its_admission(requires_postgres, tmp_path):
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "capacity-published")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        storage_root = tmp_path / "retained"
+        capacity = _configure_capacity(db, storage_root, minimum_free_bytes=0)
+
+        result = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=storage_root,
+        )
+
+        assert (result.created, result.failed, result.warnings) == (1, 0, [])
+        reservation = db.query(ScientificStorageReservation).one()
+        source = db.query(DataSource).one()
+        retained = sorted((storage_root / str(source.id)).iterdir())
+        assert [path.name for path in retained] == sorted(
+            [SOURCE_IDENTITY_MARKER, *(Path(p).name for p in (
+                json.loads(manifest_path.read_text())[key] for key in ("csv_path", "truth_path")
+            ))]
+        )
+        assert reservation.byte_ceiling == sum(path.stat().st_size for path in retained)
+        assert (reservation.state, reservation.remaining_bytes) == ("published", 0)
+        db.refresh(capacity)
+        assert capacity.reserved_bytes == 0
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_failed_entry_abandons_its_admission_after_removing_its_files(
+    requires_postgres, tmp_path
+):
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "capacity-abandoned")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        storage_root = tmp_path / "retained"
+        capacity = _configure_capacity(db, storage_root, minimum_free_bytes=0)
+
+        def fail_before_commit(stage, key):
+            if stage == "before_entry_commit":
+                raise RuntimeError(f"simulated failure for {key}")
+
+        result = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            fault_hook=fail_before_commit,
+            storage_root=storage_root,
+        )
+
+        assert (result.failed, result.warnings) == (1, [])
+        reservation = db.query(ScientificStorageReservation).one()
+        assert (reservation.state, reservation.remaining_bytes) == ("abandoned", 0)
+        db.refresh(capacity)
+        assert capacity.reserved_bytes == 0
+        assert [entry.name for entry in storage_root.iterdir()] == []
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_pinned_source_is_reused_on_its_inode_and_never_replaced(requires_postgres, tmp_path):
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "pinned-reconcile")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        storage_root = tmp_path / "retained"
+        _configure_capacity(db, storage_root, minimum_free_bytes=0)
+        load = lambda: load_corpus(  # noqa: E731
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=storage_root,
+        )
+        assert load().created == 1
+        source = db.query(DataSource).one()
+        uploaded = db.get(UploadedFile, source.uploaded_file_id)
+        _pin_original_source(
+            db, workspace=workspace, source=source, uploaded=uploaded, storage_root=storage_root
+        )
+        retained_csv = resolve_upload_path(uploaded.file_path, storage_root=storage_root)
+        retained_truth = resolve_upload_path(
+            uploaded.upload_metadata["synthetic_truth_path"], storage_root=storage_root
+        )
+        csv_identity = (retained_csv.stat().st_ino, retained_csv.stat().st_mtime_ns)
+        retained_truth.unlink()
+
+        restored = load()
+
+        assert (restored.skipped, restored.failed) == (1, 0)
+        assert retained_truth.is_file()
+        assert (retained_csv.stat().st_ino, retained_csv.stat().st_mtime_ns) == csv_identity
+        truth_reservation = (
+            db.query(ScientificStorageReservation)
+            .filter(ScientificStorageReservation.purpose == "upload")
+            .order_by(ScientificStorageReservation.created_at.desc())
+            .first()
+        )
+        assert truth_reservation.byte_ceiling == retained_truth.stat().st_size
+        assert truth_reservation.state == "published"
+
+        corrupted = retained_csv.read_bytes() + b"\n"
+        retained_csv.write_bytes(corrupted)
+
+        refused = load()
+
+        assert (refused.skipped, refused.failed) == (0, 1)
+        assert "retained_evidence_pinned" in refused.errors[0]
+        assert retained_csv.read_bytes() == corrupted
+        assert db.query(CorpusLoadItem).one().status == "failed"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_lost_commit_acknowledgement_keeps_the_published_entry_and_its_bytes(
+    requires_postgres, tmp_path
+):
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "commit-ack-lost")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        storage_root = tmp_path / "retained"
+        _configure_capacity(db, storage_root, minimum_free_bytes=0)
+        real_commit = db.commit
+
+        def commit_then_lose_the_acknowledgement():
+            db.commit = real_commit
+            real_commit()
+            raise RuntimeError("connection dropped after commit")
+
+        def swap_commit(stage, key):
+            if stage == "before_entry_commit":
+                db.commit = commit_then_lose_the_acknowledgement
+
+        result = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            fault_hook=swap_commit,
+            storage_root=storage_root,
+        )
+
+        assert (result.created, result.failed, result.errors) == (1, 0, [])
+        assert len(result.warnings) == 1 and "acknowledgement lost" in result.warnings[0]
+        item = db.query(CorpusLoadItem).one()
+        run = db.query(Run).one()
+        assert (item.status, item.run_id) == ("completed", run.id)
+        source = db.query(DataSource).one()
+        assert (storage_root / str(source.id) / SOURCE_IDENTITY_MARKER).is_file()
+        assert db.query(ScientificStorageReservation).one().state == "published"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_a_directory_already_at_the_new_source_path_is_left_untouched(
+    requires_postgres, tmp_path, monkeypatch
+):
+    session_factory, engine = _session_factory()
+    db = session_factory()
+    try:
+        workspace = _seed_workspace(db, "preexisting-directory")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        storage_root = tmp_path / "retained"
+        _configure_capacity(db, storage_root, minimum_free_bytes=0)
+        taken = uuid4()
+        stranger = storage_root / str(taken) / "not-ours.bin"
+        stranger.parent.mkdir(parents=True)
+        stranger.write_bytes(b"someone else's bytes")
+        ids = iter([taken])
+        monkeypatch.setattr("app.db.corpus.loader.uuid4", lambda: next(ids, None) or uuid4())
+
+        result = load_corpus(
+            db,
+            manifest_path,
+            workspace=workspace,
+            actor="acceptance-test",
+            storage_root=storage_root,
+        )
+
+        assert (result.created, result.failed) == (0, 1)
+        assert "already exists" in result.errors[0]
+        assert stranger.read_bytes() == b"someone else's bytes"
+        assert sorted(path.name for path in stranger.parent.iterdir()) == ["not-ours.bin"]
+        assert db.query(Run).count() == 0
+        assert db.query(ScientificStorageReservation).count() == 0
+    finally:
         db.close()
         engine.dispose()

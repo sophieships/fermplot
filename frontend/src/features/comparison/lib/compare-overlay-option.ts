@@ -20,7 +20,7 @@ import {
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { formatUnitSymbol } from '@/lib/units';
-import type { CohortPanel } from './compare-cohort';
+import { cohortXDomain, type CohortPanel } from './compare-cohort';
 
 export type CompareOverlayOption = ComposeOption<
   | DataZoomComponentOption
@@ -74,11 +74,15 @@ export interface CompareOverlayAxes {
 
 /** The first two metrics, on one axis when they share a unit; the rest are named in the footnote. */
 export function overlayAxisGroup(panels: readonly CohortPanel[]): CompareOverlayAxes {
-  const plotted = panels.slice(0, MAX_OVERLAY_METRICS);
-  const leftBehind = panels.slice(MAX_OVERLAY_METRICS);
+  const origin = panels[0]?.coordinateKey;
+  const plotted = panels
+    .filter((panel) => panel.coordinateKey === origin)
+    .slice(0, MAX_OVERLAY_METRICS);
+  const leftBehind = panels.filter((panel) => !plotted.includes(panel));
   if (plotted.length === 0) return { axes: [], leftBehind };
   if (
     plotted.length === 2 &&
+    plotted[0].series[0]?.descriptor.unit_id === plotted[1].series[0]?.descriptor.unit_id &&
     (formatUnitSymbol(plotted[0].unit) ?? '') === (formatUnitSymbol(plotted[1].unit) ?? '')
   ) {
     return { axes: [plotted], leftBehind };
@@ -170,7 +174,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
             : null;
         return {
           ...baseSeries(),
-          name: `${entry.runName} — ${panel.name}`,
+          name: `${entry.seriesName} — ${panel.name}`,
           type: 'line',
           yAxisIndex: axisIndex,
           data: entry.points.map(([hours, value]) => [hours, value]),
@@ -197,7 +201,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
     group.flatMap((panel) =>
       panel.series.flatMap((entry) =>
         flaggedPointSeries(
-          `${entry.runName} — ${panel.name}`,
+          `${entry.seriesName} — ${panel.name}`,
           panel.offline ? entry.assayPoints : entry.flaggedPoints,
           panelSlotColor(entry.slot, theme)
         ).map((series) => ({ ...series, yAxisIndex: axisIndex }))
@@ -205,7 +209,11 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
     )
   );
 
-  const events = overlayEventSeries(input);
+  const plotted = axes.flat();
+  const xDomain = cohortXDomain(plotted) ?? input.xDomain;
+  const events = plotted.every((panel) => panel.canUseRunAnnotations)
+    ? overlayEventSeries(input)
+    : undefined;
 
   return {
     animation: CHART_ANIMATION,
@@ -229,8 +237,8 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
     ],
     xAxis: {
       type: 'value',
-      min: input.xDomain[0],
-      max: input.xDomain[1],
+      min: xDomain[0],
+      max: xDomain[1],
       scale: false,
       splitNumber: 6,
       splitLine: { show: false },

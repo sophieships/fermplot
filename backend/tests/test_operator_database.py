@@ -11,6 +11,7 @@ from uuid import uuid4
 from pathlib import Path
 
 import pytest
+from sqlalchemy.engine import make_url
 
 from app.db.operator_database import (
     MEASUREMENT_LAYER_TABLES,
@@ -196,7 +197,9 @@ def test_performance_baseline_reports_all_measurement_layers(guarded_database):
         assert layer["total_bytes"] >= 0
 
     serialized = json.dumps(report)
-    assert "secret" not in serialized
+    url = make_url(guarded_database.database_url)
+    assert url.password not in serialized
+    assert url.render_as_string(hide_password=False) not in serialized
     assert "localhost" not in serialized
 
 

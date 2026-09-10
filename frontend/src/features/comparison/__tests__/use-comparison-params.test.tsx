@@ -96,11 +96,12 @@ describe('writing the URL', () => {
   });
 });
 
-
 it('restores diagnostic selection and clears its pinned snapshot when quality changes', () => {
   const snapshot = JSON.stringify({
+    series_representation: 'acquisition-v1' as const,
     input_revisions: [{ run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', data_revision: '0' }],
-    catalog_fingerprint: 'a'.repeat(64), fingerprint: 'b'.repeat(64),
+    catalog_fingerprint: 'a'.repeat(64),
+    fingerprint: 'b'.repeat(64),
   });
   const result = params(`invalidated=1&snapshot=${encodeURIComponent(snapshot)}`);
   expect(result.current.showInvalidated).toBe(true);

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DataRevisionSchema } from './common.schema';
 import { ResolutionStatusSchema } from './file-upload.schema';
+import { BoundUploadDestinationSchema } from './upload-destination.schema';
 
 export const IngestionResultSchema = z.object({
   file_id: z.string().nullable().optional(),
@@ -13,6 +14,8 @@ export const IngestionResultSchema = z.object({
   resolution_status: ResolutionStatusSchema,
   skipped_measurements: z.array(z.string()).default([]),
   warnings: z.array(z.string()).default([]),
+  // Present only on a job queued into a planned unit whose binding published with the result.
+  destination: BoundUploadDestinationSchema.nullable().optional(),
 });
 
 export const IngestionJobDetailSchema = z.object({

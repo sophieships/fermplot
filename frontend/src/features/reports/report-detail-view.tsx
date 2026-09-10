@@ -1,0 +1,124 @@
+'use client';
+
+import Link from 'next/link';
+import { PageContainer } from '@/components/page-container';
+import { PageHeader } from '@/components/page-header';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { isAPIError } from '@/lib/api/errors';
+import type { PublicationManifest } from '@/lib/validation/reports.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { FrozenItem } from './components/frozen-item';
+import { ReportExport } from './components/report-export';
+import { SourceStatus } from './components/source-status';
+import { useReport } from './hooks/use-reports';
+
+export function FrozenEdition({ manifest }: { manifest: PublicationManifest }) {
+  return (
+    <article
+      aria-label="Frozen edition"
+      className="grid min-w-0 grid-cols-1 gap-6 [overflow-wrap:anywhere] md:grid-cols-2"
+    >
+      {manifest.items.map((item) => (
+        <div
+          key={item.item_key}
+          className={item.layout.width === 'full' ? 'min-w-0 md:col-span-2' : 'min-w-0'}
+        >
+          <FrozenItem item={item} />
+        </div>
+      ))}
+    </article>
+  );
+}
+
+export default function ReportDetailView({ publicationId }: { publicationId: string }) {
+  const query = useReport(publicationId);
+  const { scopeKey } = useCurrentUser();
+  if (query.isPending)
+    return (
+      <PageContainer>
+        <Skeleton className="h-64 w-full" />
+      </PageContainer>
+    );
+  if (query.error || !query.data)
+    return (
+      <PageContainer>
+        <div role="alert" className="space-y-3">
+          <p>
+            {isAPIError(query.error) && query.error.status === 404
+              ? 'This report is not visible in this workspace.'
+              : 'This frozen edition could not be loaded.'}
+          </p>
+          <Button onClick={() => void query.refetch()}>Retry</Button>
+        </div>
+      </PageContainer>
+    );
+  const { manifest, publication } = query.data.data;
+  return (
+    <PageContainer>
+      <div className="mx-auto min-w-0 max-w-5xl space-y-6">
+        <Link className="text-primary text-sm underline" href="/reports">
+          Back to reports
+        </Link>
+        <PageHeader
+          title={manifest.title}
+          description={`Frozen edition ${manifest.edition} · ${manifest.items.length} items`}
+        />
+        <div className="space-y-3 text-sm">
+          <p>
+            Published by {manifest.publisher.actor_name} ·{' '}
+            <time dateTime={manifest.published_at}>
+              {new Date(manifest.published_at).toLocaleString('en-US', { timeZone: 'UTC' })} UTC
+            </time>
+          </p>
+          <p className="break-all">
+            <Link className="text-primary underline" href={`/boards/${manifest.board_id}`}>
+              Board {manifest.board_id}
+            </Link>{' '}
+            · revision {manifest.board_revision}
+          </p>
+          <SourceStatus status={publication.source_status} />
+          <p className="text-muted-foreground">
+            This comparison describes changes since publication. The edition below preserves the
+            evidence exactly as frozen.
+          </p>
+        </div>
+        <ReportExport
+          key={`${scopeKey}:${publicationId}`}
+          publicationId={publicationId}
+          etag={query.data.etag}
+        />
+        {manifest.warnings.length ? (
+          <ul aria-label="Edition warnings" className="list-disc pl-5">
+            {manifest.warnings.map((warning, index) => (
+              <li key={index}>{warning.message}</li>
+            ))}
+          </ul>
+        ) : null}
+        <FrozenEdition manifest={manifest} />
+        <details className="border-t pt-4 text-sm">
+          <summary className="cursor-pointer py-2 font-medium">Publication provenance</summary>
+          <p className="break-all">Manifest SHA-256 {publication.manifest_hash}</p>
+          <p>
+            {publication.manifest_bytes} bytes · renderer {manifest.renderer_profile}
+          </p>
+          <p>
+            Catalogue epoch {manifest.evidence.catalogue_epoch} · fingerprint{' '}
+            <span className="break-all">{manifest.evidence.catalog_fingerprint}</span>
+          </p>
+          <pre className="mt-3 whitespace-pre-wrap break-all text-xs">
+            {JSON.stringify(
+              {
+                evidence: manifest.evidence,
+                authors: manifest.authors,
+                acknowledgements: manifest.acknowledgements,
+              },
+              null,
+              2
+            )}
+          </pre>
+        </details>
+      </div>
+    </PageContainer>
+  );
+}

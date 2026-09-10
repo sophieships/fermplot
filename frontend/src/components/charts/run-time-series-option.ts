@@ -1,3 +1,5 @@
+import { metricNameWithoutUnit } from '@/features/runs/lib/plottable-metrics';
+import { acquisitionLabel } from '@/lib/series-identity';
 import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import type {
   DataZoomComponentOption,
@@ -9,12 +11,11 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
-import { assayPointsByMetric } from '@/features/runs/lib/run-panel-data';
+import { assaySeriesForSnapshot } from '@/features/runs/lib/run-panel-data';
 import type { MetricPanelAssayPoint } from './metric-panel-option';
 import { baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
-import { formatMetricLabel } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { runEventAnnotationSeries, runEventMarkers } from './run-event-markers';
@@ -23,7 +24,7 @@ import {
   buildRunFlaggedScatterSeries,
   buildRunTimeSeriesSeries,
   isFlaggedScatterSeries,
-  runAssaySeriesName,
+  runVariableSeriesName,
   type RunAssayOverlay,
 } from './run-time-series-options';
 
@@ -98,13 +99,17 @@ export function formatRunTooltip(
     const name = entry.seriesName ?? '';
     const unit = unitBySeriesName.get(name) ?? null;
     const value = entryValue(entry);
-    const assay = assaysBySeriesName.get(name)?.find((point) =>
-      Array.isArray(entry.value) && point.hours === entry.value[0] && point.value === value
-    );
+    const assay = assaysBySeriesName
+      .get(name)
+      ?.find(
+        (point) =>
+          Array.isArray(entry.value) && point.hours === entry.value[0] && point.value === value
+      );
     const reported = assay?.reported;
-    const provenance = reported && (reported.value !== value || reported.unit !== unit)
-      ? ` (reported ${formatMeasurement(reported.value, reported.unit)})`
-      : '';
+    const provenance =
+      reported && (reported.value !== value || reported.unit !== unit)
+        ? ` (reported ${formatMeasurement(reported.value, reported.unit)})`
+        : '';
     return `${marker}${escapeHtml(name)}: ${escapeHtml(formatMeasurement(value, unit))}${escapeHtml(provenance)}`;
   });
   return [header, ...rows].join('<br/>');
@@ -137,30 +142,29 @@ export function buildRunTimeSeriesOption(
   const placedIds = visible.axes.map((_, index) => (index + 1) as AxisId);
   const placement = axisLayout(width, placedIds);
   const displayNames = new Map(
-    data.variables.map((variable) => [variable.series_id, variable.variable_display_name])
+    data.variables.map((variable) => [
+      variable.series_id,
+      `${metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null)} · ${acquisitionLabel(variable.descriptor)}`,
+    ])
   );
   const colorByVariable = new Map(
     data.variables.map((variable, index) => [variable.series_id, seriesColorFor(index, theme)])
   );
   const unitBySeriesName = new Map(
-    data.variables.map((variable) => [
-      formatMetricLabel(variable.variable_display_name, variable.unit),
-      variable.unit ?? null,
-    ])
+    data.variables.map((variable) => [runVariableSeriesName(variable), variable.unit ?? null])
   );
 
-  const assayPoints = overlay ? assayPointsByMetric(
-    overlay.results, overlay.samples,
-    data.variables.map((variable) => ({ code: variable.variable_name, unit: variable.unit ?? null })),
-    data.origin_ts_utc ? Date.parse(data.origin_ts_utc) : null
-  ).pointsByMetric : new Map<string, MetricPanelAssayPoint[]>();
+  const assayGroups = overlay
+    ? assaySeriesForSnapshot(overlay.results, overlay.samples).series
+    : [];
   const assaysBySeriesName = new Map<string, readonly MetricPanelAssayPoint[]>();
-  for (const variable of data.variables) {
-    const points = assayPoints.get(variable.variable_name) ?? [];
+  for (const [index, group] of assayGroups.entries()) {
+    colorByVariable.set(group.key, seriesColorFor(data.variables.length + index, theme));
+    displayNames.set(group.key, group.name);
     for (const suffix of ['', ' (suspect)', ' (invalidated)']) {
-      const name = `${runAssaySeriesName(data, variable)}${suffix}`;
-      unitBySeriesName.set(name, variable.unit ?? null);
-      assaysBySeriesName.set(name, points);
+      const name = `${group.name}${suffix}`;
+      unitBySeriesName.set(name, group.unit);
+      assaysBySeriesName.set(name, group.points);
     }
   }
 
@@ -198,7 +202,11 @@ export function buildRunTimeSeriesOption(
     tooltip: {
       trigger: 'axis',
       formatter: (params: unknown) =>
-        formatRunTooltip(params as RunTooltipEntry | RunTooltipEntry[], unitBySeriesName, assaysBySeriesName),
+        formatRunTooltip(
+          params as RunTooltipEntry | RunTooltipEntry[],
+          unitBySeriesName,
+          assaysBySeriesName
+        ),
       textStyle: { color: theme.foreground },
       backgroundColor: theme.card,
       borderColor: theme.grid,
@@ -206,6 +214,8 @@ export function buildRunTimeSeriesOption(
     },
     legend: {
       type: 'scroll',
+      left: 0,
+      right: 0,
       top: 0,
       textStyle: { color: theme.foreground },
       // Explicit so the event annotation series gets no legend entry; `selected` is untouched.
@@ -216,6 +226,8 @@ export function buildRunTimeSeriesOption(
     },
     // No saveAsImage: the data tab's Export menu replaces it (#466).
     toolbox: {
+      top: 24,
+      right: 0,
       feature: {
         dataZoom: { yAxisIndex: 'none' },
         restore: {},

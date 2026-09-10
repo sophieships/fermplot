@@ -1,7 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { Button } from '@/components/ui/button';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { canManageAgentCredentials } from '@/features/settings/lib/credential-management';
+import { useCurrentUser } from '@/providers/auth-provider';
 import {
   Dialog,
   DialogContent,
@@ -16,6 +21,11 @@ import {
  */
 export function SettingsModal(): React.ReactElement {
   const { isModalOpen, closeModal } = useKeyboardShortcuts();
+  const { principal } = useCurrentUser();
+  const capabilities = useSessionCapabilities();
+  const credentials =
+    capabilities.enabled('agent_access') &&
+    canManageAgentCredentials(principal?.active_workspace?.role);
 
   return (
     <Dialog open={isModalOpen('settings')} onOpenChange={(open) => !open && closeModal('settings')}>
@@ -25,6 +35,11 @@ export function SettingsModal(): React.ReactElement {
           <DialogDescription>Preferences for this browser.</DialogDescription>
         </DialogHeader>
         <ThemeToggle />
+        {credentials ? (
+          <Button variant="outline" asChild onClick={() => closeModal('settings')}>
+            <Link href="/settings/agent-credentials">Agent credentials</Link>
+          </Button>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

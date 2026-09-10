@@ -35,11 +35,12 @@ export function CompareAxisNote({
   return (
     <p className="mt-3 flex flex-wrap gap-x-2 text-xs text-balance text-muted-foreground">
       <span>
-        Shared x-axis: {seriesFrameAxisNote(seriesFrame, alignment)}{' '}
+        Time view: {seriesFrameAxisNote(seriesFrame, alignment)}{' '}
         <span className="font-mono tabular-nums" data-testid="axis-window">
           {alignmentWindowLabel(alignment, xDomain)}
         </span>{' '}
-        — every panel holds the same domain and each run stops at its own duration.
+        — panels share coordinates only when their recorded origins permit it. Each series stops at
+        its own duration.
       </span>
       {eventBands.some((band) => band.to > band.from) && (
         <span>Event bands span the cohort’s earliest and latest.</span>

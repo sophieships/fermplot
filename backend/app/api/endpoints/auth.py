@@ -75,6 +75,7 @@ from app.schemas.password_reset import (
 from app.services.access_requests import (
     InvalidInviteError,
     resolve_invite,
+    redeem_invite,
     submit_access_request,
 )
 from app.services.audit_context import AuditContext
@@ -83,6 +84,7 @@ from app.services.password_reset import (
     InvalidPasswordResetError,
     issue_password_reset,
     resolve_password_reset,
+    redeem_password_reset,
 )
 from app.services.sessions import (
     REASON_LOGOUT,
@@ -94,6 +96,7 @@ from app.services.sessions import (
     session_from_refresh_cookie,
     start_session,
 )
+from app.services.users import lock_user
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +118,9 @@ def _cookies_require_https() -> bool:
     return os.getenv("ENV", "production") != "development"
 
 
-def _set_session_cookies(response: Response, user_id: UUID, refresh_token: str) -> None:
+def _set_session_cookies(
+    response: Response, user_id: UUID, refresh_token: str, *, session_id: UUID
+) -> None:
     """Issue a fresh access token and attach it and ``refresh_token`` as httpOnly cookies.
 
     The refresh token comes from the session service: it must carry the ``jti`` its
@@ -124,7 +129,7 @@ def _set_session_cookies(response: Response, user_id: UUID, refresh_token: str) 
     secure = _cookies_require_https()
     response.set_cookie(
         JWT_ACCESS_COOKIE,
-        issue_access_token(user_id),
+        issue_access_token(user_id, session_id=session_id),
         # max_age outlives the token on purpose: frontend/src/middleware.ts decides "signed
         # in" from this cookie's presence alone and cannot see the path-scoped refresh
         # cookie, so expiring it with the JWT sent every later navigation to /login.
@@ -204,19 +209,13 @@ def _find_user_by_email(db: Session, email: str) -> User | None:
         ) from None
 
 
-def _rehash_password_if_needed(db: Session, user: User, raw_password: str) -> None:
-    """Replace a stored hash made with superseded parameters, best effort.
-
-    Every failure is logged and swallowed: a sign-in that already succeeded must not
-    fail because the upgrade did.
-    """
+def _rehash_password_if_needed(user: User, raw_password: str) -> None:
+    """Upgrade a hash inside the login transaction, preserving legacy short passwords."""
     if not needs_rehash(user.password_hash):
         return
     try:
         user.password_hash = hash_password(raw_password)
-        db.commit()
     except PasswordPolicyError:
-        db.rollback()
         logger.warning(
             "Kept the existing hash for user %s: its password is below the current "
             "%d-character floor, so it cannot be rehashed. This recurs on every "
@@ -225,9 +224,6 @@ def _rehash_password_if_needed(db: Session, user: User, raw_password: str) -> No
             MIN_PASSWORD_LENGTH,
             user.id,
         )
-    except SQLAlchemyError:
-        db.rollback()
-        logger.exception("Failed to store an upgraded password hash for user %s", user.id)
 
 
 @router.get("/auth/me", response_model=Principal)
@@ -262,7 +258,8 @@ def login(
     user = _find_user_by_email(db, credentials.email)
     # Verified even when no account matched: verify_password does the same work
     # against a dummy hash, so response timing does not reveal which emails exist.
-    verified = verify_password(credentials.password, user.password_hash if user else None)
+    verified_hash = user.password_hash if user else None
+    verified = verify_password(credentials.password, verified_hash)
     if user is None or not verified or not user.is_active:
         # Keyed on the limiter's own key, not the socket peer: behind nginx every request
         # has the same peer.
@@ -279,21 +276,30 @@ def login(
             detail=INVALID_CREDENTIALS_DETAIL,
         )
 
-    _rehash_password_if_needed(db, user, credentials.password)
-    principal = _resolve_user_principal(db, user)
     try:
+        user = lock_user(db, user.id)
+        if user is None or not user.is_active or (
+            user.password_hash != verified_hash
+            and not verify_password(credentials.password, user.password_hash)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=INVALID_CREDENTIALS_DETAIL,
+            )
+        _rehash_password_if_needed(user, credentials.password)
+        principal = _resolve_user_principal(db, user)
         session, refresh_token = start_session(db, user, request=request)
         db.commit()
     except SQLAlchemyError:
         # Fail now: a session whose family was never written would be refused on its
         # first refresh, so cookies issued here would die in fifteen minutes.
         db.rollback()
-        logger.exception("Failed to persist a session for user %s", user.id)
+        logger.exception("Failed to persist a sign-in session")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
         ) from None
-    _set_session_cookies(response, user.id, refresh_token)
+    _set_session_cookies(response, user.id, refresh_token, session_id=session.id)
     logger.info("Signed in user %s (session %s)", user.id, session.id)
     return resolve_workspace_context(db, principal, None)
 
@@ -386,7 +392,8 @@ def refresh_session(
         return _refused_refresh()
 
     principal = _resolve_user_principal(db, user)
-    _set_session_cookies(response, user.id, refresh_token)
+    assert claims.session_id is not None
+    _set_session_cookies(response, user.id, refresh_token, session_id=claims.session_id)
     return resolve_workspace_context(db, principal, None)
 
 
@@ -494,7 +501,7 @@ def accept_invite(
     """
     _require_session_mode()
     try:
-        user = resolve_invite(db, payload.token)
+        user = redeem_invite(db, payload.token)
     except InvalidInviteError as exc:
         logger.warning("Invite refused from %s (%s)", _get_client_ip(request), exc)
         raise HTTPException(
@@ -516,7 +523,7 @@ def accept_invite(
     db.commit()
 
     principal = _resolve_user_principal(db, user)
-    _set_session_cookies(response, user.id, refresh_token)
+    _set_session_cookies(response, user.id, refresh_token, session_id=session.id)
     logger.info("Accepted invite and signed in user %s (session %s)", user.id, session.id)
     return resolve_workspace_context(db, principal, None)
 
@@ -616,7 +623,7 @@ def reset_password(
     """
     _require_session_mode()
     try:
-        user = resolve_password_reset(db, payload.token)
+        user = redeem_password_reset(db, payload.token)
     except InvalidPasswordResetError as exc:
         logger.warning("Password reset refused from %s (%s)", _get_client_ip(request), exc)
         raise HTTPException(
@@ -637,6 +644,6 @@ def reset_password(
     db.commit()
 
     principal = _resolve_user_principal(db, user)
-    _set_session_cookies(response, user.id, refresh_token)
+    _set_session_cookies(response, user.id, refresh_token, session_id=session.id)
     logger.info("Reset the password and signed in user %s (session %s)", user.id, session.id)
     return resolve_workspace_context(db, principal, None)

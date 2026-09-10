@@ -165,6 +165,10 @@ def _fake_creators(monkeypatch):
 
     monkeypatch.setattr(ingestion_pipeline, "create_sample", fake_create_sample)
     monkeypatch.setattr(ingestion_pipeline, "create_assay_result", fake_create_assay_result)
+    monkeypatch.setattr(
+        ingestion_pipeline, "ensure_source_segment",
+        lambda *_args, **_kwargs: SimpleNamespace(id=uuid4(), acquisition_id=uuid4()),
+    )
     return created_samples, created_results
 
 
@@ -207,7 +211,9 @@ def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch):
     assert first_kwargs["method"] == "HPLC"
     assert first_kwargs["preparation"] == "filtered"
     assert first_kwargs["dilution_factor"] == 5.0
-    assert first_kwargs["result_metadata"] == {"deviation_note": "late draw"}
+    assert first_kwargs["result_metadata"] == {
+        "deviation_note": "late draw", "source_row_number": 2, "source_field": "value",
+    }
 
 
 def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch):
@@ -742,3 +748,40 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 1
         data_source = db.query(DataSource).filter(DataSource.run_id == run_id).one()
         assert db.get(UploadedFile, data_source.uploaded_file_id).status == "completed"
+
+
+@pytest.mark.integration
+def test_timestamp_only_csv_projects_new_and_reconciled_samples(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    from app.api.endpoints import upload as upload_endpoint
+    from app.db.database import SessionLocal
+    from app.models.domain import Sample
+
+    api_key = "timestamp-assay-projection"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    run_id = _create_run("timestamp CSV reconciliation")
+    with SessionLocal() as db:
+        run = db.get(Run, run_id)
+        run.origin_ts_utc = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        run.origin_kind = "declared"
+        db.add(Sample(run_id=run.id, sample_code="existing"))
+        db.commit()
+    response = _post_assay_upload(
+        client, api_key, "timestamp-only.csv",
+        "sample_code,sample_timestamp,analyte,value,unit\n"
+        "existing,2025-01-01T02:00:00Z,glucose,7,g/L\n"
+        "new,2025-01-01T03:00:00Z,glucose,8,g/L\n",
+        run_id,
+    )
+    assert response.status_code == 202, response.text
+    with SessionLocal() as db:
+        job = IngestionWorker(db, heartbeat_session_factory=None).run_once()
+        assert job.status == "completed", job.error_message
+    with SessionLocal() as db:
+        samples = db.query(Sample).filter(Sample.run_id == run_id).all()
+        assert {sample.sample_code: sample.sample_time_hours for sample in samples} == {
+            "existing": 2.0, "new": 3.0,
+        }
+        assert db.get(Run, run_id).data_revision == 1

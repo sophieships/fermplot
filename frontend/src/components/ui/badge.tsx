@@ -45,15 +45,12 @@ function borderClass(meta: StatusMeta): string {
   return meta.border === 'dashed' ? 'border-dashed border-current/45' : 'border-current/25';
 }
 
-/** A run status pill. Accepts a bare string; an unknown value falls back to the neutral token. */
-function StatusBadge({
-  status,
+/** A status pill for any `StatusMeta` row from `lib/status.ts`. */
+function StatusMetaBadge({
+  meta,
   className,
   ...props
-}: Omit<React.ComponentProps<typeof Badge>, 'variant' | 'children'> & {
-  status: RunStatus | string;
-}) {
-  const meta = runStatusMeta(status);
+}: Omit<React.ComponentProps<typeof Badge>, 'variant' | 'children'> & { meta: StatusMeta }) {
   return (
     <Badge
       variant="status"
@@ -63,6 +60,16 @@ function StatusBadge({
       {meta.label}
     </Badge>
   );
+}
+
+/** A run status pill. Accepts a bare string; an unknown value falls back to the neutral token. */
+function StatusBadge({
+  status,
+  ...props
+}: Omit<React.ComponentProps<typeof StatusMetaBadge>, 'meta'> & {
+  status: RunStatus | string;
+}) {
+  return <StatusMetaBadge meta={runStatusMeta(status)} {...props} />;
 }
 
 /** A data-quality flag pill; the label carries the meaning and the glyph is aria-hidden. */
@@ -84,4 +91,4 @@ function QualityBadge({
   );
 }
 
-export { Badge, badgeVariants, QualityBadge, StatusBadge };
+export { Badge, badgeVariants, QualityBadge, StatusBadge, StatusMetaBadge };

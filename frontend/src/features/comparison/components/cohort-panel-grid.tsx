@@ -12,6 +12,7 @@ import type { UnitReconciliation } from '@/features/comparison/hooks/use-compari
 import {
   type CohortPanel,
   cohortPanelFootnote,
+  cohortCoordinateDomain,
   cohortUnitNote,
 } from '@/features/comparison/lib/compare-cohort';
 import { MetricHoverCard, type MetricHoverRow } from '@/features/runs/components/metric-hover-card';
@@ -96,8 +97,8 @@ export function CohortPanelGrid({
         metricName: panel.name,
         unit: panel.unit,
         series: panel.series.map((entry) => ({
-          key: entry.runId,
-          name: entry.runName,
+          key: entry.seriesId,
+          name: entry.seriesName,
           slot: entry.slot,
           dashed: entry.dashed,
           points: entry.points,
@@ -108,9 +109,9 @@ export function CohortPanelGrid({
         // Ignored beside `series`, which carries each run's own.
         flaggedPoints: [],
         events: [],
-        eventBands,
+        eventBands: panel.canUseRunAnnotations ? eventBands : [],
         productionBand: null,
-        xDomain,
+        xDomain: cohortCoordinateDomain(panels, panel.coordinateKey) ?? xDomain,
         yDomain: panel.yDomain,
         xMode,
         clockOriginMs,
@@ -147,8 +148,8 @@ export function CohortPanelGrid({
           );
           const sample = match.observation;
           return {
-            code: entry.runId,
-            name: entry.runName,
+            code: entry.seriesId,
+            name: entry.seriesName,
             unit: hovered.unit,
             value: match.withinTolerance ? (sample?.value ?? null) : null,
             observationHours: match.observationHours,
@@ -192,6 +193,7 @@ export function CohortPanelGrid({
         <div className={COHORT_GRID_CLASS}>
           {panels.map((panel, index) => {
             const unitNote = cohortUnitNote(panel, units);
+            const runCount = new Set(panel.series.map((entry) => entry.runId)).size;
             return (
               <MetricPanelBoundary
                 key={`${panel.code}-${retryTokens.get(panel.code) ?? 0}`}
@@ -204,27 +206,30 @@ export function CohortPanelGrid({
                     the hovered panel; every control inside is focusable. */}
                 <div onMouseEnter={() => setHoveredCode(panel.code)}>
                   <MetricPanel
-                    groupId={groupId}
+                    groupId={`${groupId}-${panel.coordinateKey}`}
                     chart={charts[index]}
                     showSlotSwatch={false}
                     titleMeta={
                       <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
-                        · <span className="font-mono tabular-nums">{panel.series.length}</span>{' '}
-                        {panel.series.length === 1 ? 'run' : 'runs'}
+                        ·{' '}
+                        <span className="font-mono tabular-nums">
+                          {runCount}
+                        </span>{' '}
+                        {runCount === 1 ? 'run' : 'runs'}
                       </span>
                     }
-                    plotLabel={`${panel.name} for ${panel.series.length} runs against the shared time axis`}
+                    plotLabel={`${panel.name}: ${panel.series.length} independent series in ${runCount} ${runCount === 1 ? 'run' : 'runs'} against ${panel.coordinateLabel}`}
                     footnote={
                       <>
-                        {cohortPanelFootnote(panel)}
+                        {cohortPanelFootnote(panel)} · {panel.coordinateLabel}
                         {unitNote && <> · {unitNote}</>}
                       </>
                     }
                     onCursorChange={setCursorHours}
                     onExportPng={() => onExportPanel(panel.code)}
                     onExportCsv={() => onExportCsv(panel.code)}
-                    exportCsvLabel={`Export CSV, ${panel.series.length} ${
-                      panel.series.length === 1 ? 'run' : 'runs'
+                    exportCsvLabel={`Export CSV, ${runCount} ${
+                      runCount === 1 ? 'run' : 'runs'
                     }`}
                     onViewAsTable={() => onViewAsTable(panel.code)}
                   />

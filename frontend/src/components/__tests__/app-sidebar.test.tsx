@@ -6,6 +6,7 @@ import { AppSidebar } from '../app-sidebar';
 
 const shortcutMocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 const authMocks = vi.hoisted(() => ({ platformRoles: [] as string[] }));
+const capabilityMocks = vi.hoisted(() => ({ artifacts: false, reports: false, loading: false, error: null as Error | null }));
 const routeMock = vi.hoisted(() => ({ pathname: '/' }));
 const accessRequestMocks = vi.hoisted(() => ({
   pendingCount: null as number | null,
@@ -33,6 +34,13 @@ vi.mock('@/features/access-requests/hooks/use-access-requests', () => ({
 
 vi.mock('@/components/nav-user', () => ({ NavUser: () => null }));
 vi.mock('@/components/modals/settings-modal', () => ({ SettingsModal: () => null }));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    enabled: (capability: string) => capability === 'artifacts' ? capabilityMocks.artifacts : capability === 'reports' && capabilityMocks.reports,
+    isLoading: capabilityMocks.loading,
+    error: capabilityMocks.error,
+  }),
+}));
 
 function renderSidebar() {
   return render(
@@ -47,7 +55,24 @@ describe('AppSidebar information architecture', () => {
     vi.clearAllMocks();
     authMocks.platformRoles = [];
     accessRequestMocks.pendingCount = null;
+    capabilityMocks.artifacts = false;
+    capabilityMocks.reports = false;
+    capabilityMocks.loading = false;
+    capabilityMocks.error = null;
     routeMock.pathname = '/';
+  });
+
+  it('lists the saved-evidence surfaces only while the artifacts capability is on', () => {
+    const { unmount } = renderSidebar();
+    for (const name of ['Artifacts', 'Boards']) {
+      expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
+    }
+    unmount();
+
+    capabilityMocks.artifacts = true;
+    renderSidebar();
+    expect(screen.getByRole('link', { name: 'Artifacts' })).toHaveAttribute('href', '/artifacts');
+    expect(screen.getByRole('link', { name: 'Boards' })).toHaveAttribute('href', '/boards');
   });
 
   it('groups the analysis and data surfaces under their headings', () => {
@@ -58,6 +83,7 @@ describe('AppSidebar information architecture', () => {
     }
     for (const [name, href] of [
       ['Dashboard', '/'],
+      ['Experiments', '/experiments'],
       ['Runs', '/runs'],
       ['Compare', '/analytics/compare'],
       ['Analytics', '/analytics'],
@@ -149,6 +175,8 @@ describe('AppSidebar active item', () => {
 
   it.each([
     ['/', 'Dashboard'],
+    ['/experiments', 'Experiments'],
+    ['/experiments/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Experiments'],
     ['/runs', 'Runs'],
     ['/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Runs'],
     ['/analytics', 'Analytics'],
@@ -170,4 +198,22 @@ describe('AppSidebar active item', () => {
 
     expect(activeLinkNames()).toEqual([]);
   });
+});
+
+
+it('shows Reports only after successful enabled discovery, independent of planned surfaces', () => {
+  capabilityMocks.reports = true;
+  const view = renderSidebar();
+  expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports');
+  capabilityMocks.loading = true;
+  view.rerender(<SidebarProvider><AppSidebar /></SidebarProvider>);
+  expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
+  capabilityMocks.loading = false;
+  capabilityMocks.error = new Error('Discovery failed');
+  view.rerender(<SidebarProvider><AppSidebar /></SidebarProvider>);
+  expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
+  capabilityMocks.error = null;
+  capabilityMocks.reports = false;
+  view.rerender(<SidebarProvider><AppSidebar /></SidebarProvider>);
+  expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
 });

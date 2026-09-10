@@ -246,6 +246,43 @@ describe('APIClient', () => {
       ).resolves.toEqual({ notModified: true, etag: '"revision-7"' });
     });
 
+    it('reads the weak validator a compressing proxy sends as the strong tag it wraps', async () => {
+      const schema = z.object({ id: z.string() });
+      mockFetch
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ id: 'run-a' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', ETag: 'W/"revision-7"' },
+          })
+        )
+        .mockResolvedValueOnce(
+          new Response(null, { status: 304, headers: { ETag: 'W/"revision-7"' } })
+        );
+
+      await expect(client.getConditional('/runs/run-a', { schema })).resolves.toEqual({
+        notModified: false,
+        data: { id: 'run-a' },
+        etag: '"revision-7"',
+      });
+      await expect(client.getConditional('/runs/run-a', { schema })).resolves.toEqual({
+        notModified: true,
+        etag: '"revision-7"',
+      });
+    });
+
+    it('reports a header that is not an entity-tag as no ETag at all', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 'run-a' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', ETag: 'revision-7' },
+        })
+      );
+
+      await expect(
+        client.getConditional('/runs/run-a', { schema: z.object({ id: z.string() }) })
+      ).resolves.toEqual({ notModified: false, data: { id: 'run-a' }, etag: null });
+    });
+
     it('should make GET request', async () => {
       mockFetch.mockResolvedValueOnce(
         new Response(JSON.stringify({ data: 'test' }), {
@@ -281,6 +318,8 @@ describe('APIClient', () => {
           body: JSON.stringify(body),
         })
       );
+      const sentHeaders = new Headers(mockFetch.mock.calls[0][1].headers);
+      expect(sentHeaders.get('Content-Type')).toBe('application/json');
       expect(result).toEqual({ id: 1, ...body });
     });
   });
@@ -481,7 +520,9 @@ describe('APIClient', () => {
         })
       );
 
-      const result = await client.upload('/upload', formData);
+      const result = await client.upload('/upload', formData, {
+        headers: { 'Idempotency-Key': 'ui-key' },
+      });
 
       expect(mockFetch).toHaveBeenCalledWith(
         'https://api.example.com/upload',
@@ -490,6 +531,10 @@ describe('APIClient', () => {
           body: formData,
         })
       );
+      // fetch sets multipart/form-data with the boundary itself; a preset type breaks the body.
+      const sentHeaders = new Headers(mockFetch.mock.calls[0][1].headers);
+      expect(sentHeaders.has('Content-Type')).toBe(false);
+      expect(sentHeaders.get('Idempotency-Key')).toBe('ui-key');
       expect(result).toEqual({ fileId: '123' });
     });
   });

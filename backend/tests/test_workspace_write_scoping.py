@@ -486,7 +486,10 @@ def test_run_rename_and_archive_stay_workspace_local(
             detail = client.get(f"/api/runs/{run_id}", headers=COMPANY_HEADERS)
             assert detail.status_code == 200, detail.text
             assert detail.json()["status"] == "archived"
-            archived_data = client.get(f"/api/runs/{run_id}/data", headers=COMPANY_HEADERS)
+            archived_data = client.get(
+                f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+                headers=COMPANY_HEADERS,
+            )
             assert archived_data.status_code == 200, archived_data.text
 
             noop = client.patch(

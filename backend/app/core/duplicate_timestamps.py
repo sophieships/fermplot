@@ -1,13 +1,4 @@
-"""The duplicate-timestamp rule shared by parsing, validation, and the read path.
-
-One rule spans several places, so its code string and its two rejections live
-together: a timestamp-shaped source that reports one metric at one instant twice is
-rejected before any row is staged, whether the repeat is one column repeating an
-instant or two columns spelling one metric; a ``Time (h)`` source that repeats a
-relative time keeps both rows and marks them. See
-``docs/contracts/source-interpretation.md``, "Duplicate timestamp amendment
-(2026-09-04)".
-"""
+"""Reject repeated instants and flag repeated relative times within one acquisition."""
 
 from __future__ import annotations
 
@@ -15,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from app.models.domain import MeasurementNormalized
 
@@ -65,12 +57,7 @@ class DuplicateTimestampError(ValueError):
 
 
 class DuplicateMetricInstantError(ValueError):
-    """Raised when two source columns resolve to one metric at one source instant.
-
-    The parse-time check keys on the source column, which is all it can key on before
-    metric resolution runs. Two differently spelled headers for one probe survive it and
-    would otherwise reach the curated partial unique index as an opaque integrity error.
-    """
+    """Raised when one acquisition reports the same metric twice at a physical instant."""
 
     code = DUPLICATE_TIMESTAMP_CODE
 
@@ -83,9 +70,11 @@ class DuplicateMetricInstantError(ValueError):
         first_row_index: int,
         second_column_name: str,
         second_row_index: int,
+        acquisition_id: UUID,
     ) -> None:
         self.metric_code = metric_code
         self.ts_utc = ts_utc
+        self.acquisition_id = acquisition_id
         # Sorted so the message and context do not depend on the order the raw rows
         # came back from the database.
         ordered = sorted(
@@ -108,6 +97,7 @@ class DuplicateMetricInstantError(ValueError):
         """Metric, instant, and both source columns for the job's error record."""
         return {
             "metric": self.metric_code,
+            "acquisition_id": str(self.acquisition_id),
             "ts_utc": self.ts_utc.isoformat(),
             "columns": self.column_names,
             "row_indexes": self.row_indexes,

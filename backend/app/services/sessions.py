@@ -3,8 +3,7 @@
 Each family has one current refresh ``jti``. Presenting the just-retired ``jti``
 within ``ROTATION_GRACE`` (two tabs racing) returns the current token; any other
 retired ``jti`` is a leak and revokes the whole family. Helpers flush but never
-commit, and use attribute writes rather than bulk UPDATEs so the unit suite's
-in-memory doubles can evaluate them.
+commit; callers hold row locks until committing the rotation or revocation.
 """
 
 from __future__ import annotations
@@ -102,7 +101,13 @@ def _sign_current(session: UserSession) -> str:
 
 
 def _load_session(db: Session, session_id: UUID) -> UserSession | None:
-    return db.query(UserSession).filter(UserSession.id == session_id).first()
+    return (
+        db.query(UserSession)
+        .filter(UserSession.id == session_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
 
 
 def rotate_session(db: Session, claims: TokenClaims) -> str:

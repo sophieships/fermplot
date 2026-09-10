@@ -269,3 +269,32 @@ embed the map and fingerprints in an uncompressed PNG `iTXt` record, and copied
 links carry the same identity in `snapshot`. A shared snapshot that is no longer
 current reports that fact; explicit refresh loads current inputs. There is no
 historical-data store behind revision-addressed reads.
+
+
+## Acquisition-preserving comparison amendment (2026-09-05)
+
+Comparison requests require the literal `series_representation: acquisition-v1`.
+Missing or unsupported components return `422`; the response echoes it and the
+comparison fingerprint includes it. The existing `scientific-dataset-v2`, ordered
+input revisions, catalog fingerprint, stale-input errors, and cache policy remain
+in force. This component must ship atomically with the matching run-data client
+adapter described in `run-data.md`.
+
+Each returned series is keyed by its full acquisition descriptor: acquisition,
+stable metric and version, effective unit, method, basis, native acquisition
+origin, catalog fingerprint, and selected view. Every point carries its stable
+`observation_origin`. Coincident points in separate acquisitions cannot collapse
+into one curve. Quality exclusions carry the same descriptor; identity and
+source-unit exclusions are counted separately before quality or numeric
+selection. `missing_series` may contain several descriptors for a run/metric,
+and the closed missing-reason vocabulary adds `ineligible_observations`.
+
+An event-relative view records the actual selected event ID, type, and instant
+and transforms each point from its persisted absolute timestamp. Both absolute
+and event-relative alignment now exclude an entire full series when any selected
+plottable observation lacks the required absolute timestamp, even if retention
+would omit that observation. This supersedes the earlier absolute-alignment rule
+that retained a partially placeable series. Independent acquisitions in the same
+run remain separately placeable; exclusion of one cannot remove another whose
+coordinates are complete. Negative aligned times are valid. Native acquisition
+origin remains unchanged by either display transform.

@@ -1,0 +1,279 @@
+"""Summarize retained scalar values with declared roles, blocks and exact conditions."""
+
+from collections import Counter, defaultdict
+from decimal import Decimal, localcontext
+from statistics import mean
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.authorization import workspace_not_found
+from app.models.domain import FactorDefinition
+from app.schemas.prepared_study import (
+    PreparedCell,
+    PreparedResponse,
+    PreparedRun,
+    PreparedSelection,
+    PreparedStudy,
+)
+from app.schemas.study_summary import (
+    BlockSummary,
+    ExclusionReason,
+    FactorSummary,
+    FactorValueSummary,
+    PreparedSummary,
+    RangeCounts,
+    ResponseSummary,
+    RoleStatistics,
+    RunStatistics,
+    SummaryMember,
+    SummaryOptions,
+    SummaryRunContext,
+)
+from app.services.prepared_study import PREPARED_BYTES, prepare_study
+from app.services.scientific_methods import Outcome
+
+
+def summary_exclusion(run: PreparedRun, cell: PreparedCell) -> ExclusionReason | None:
+    """Assign one exclusion per candidate, in declared cohort-before-outcome order."""
+    if run.membership == "reference":
+        return "reference"
+    if run.archived:
+        return "archived"
+    if run.unit is None:
+        return "unplanned"
+    if run.unit.sample_role in ("blank", "unclassified"):
+        return run.unit.sample_role
+    if cell.freshness != "current":
+        return cell.freshness
+    if cell.scalar is None:
+        return "unavailable"
+    if cell.scalar.outcome != Outcome.VALUE:
+        return cell.scalar.outcome.value
+    return None
+
+
+def _statistics(values: list[float]) -> RunStatistics:
+    ordered = sorted(values)
+    count = len(ordered)
+    if not count:
+        return RunStatistics(run_count=0, minimum=None, median=None, maximum=None, mean=None)
+    middle = count // 2
+    median = ordered[middle] if count % 2 else mean(ordered[middle - 1 : middle + 1])
+    return RunStatistics(
+        run_count=count, minimum=ordered[0], median=median, maximum=ordered[-1], mean=mean(ordered)
+    )
+
+
+def _roles(entries):
+    return [
+        RoleStatistics(
+            sample_role=role,
+            statistics=_statistics(
+                [value for run, _, value in entries if run.unit.sample_role == role]
+            ),
+        )
+        for role in ("treatment", "control")
+    ]
+
+
+def _range_counts(response, entries):
+    if response.objective != "within_range":
+        return None
+    low, high = Decimal(response.range_low), Decimal(response.range_high)
+    values = [Decimal(str(value)) for _, _, value in entries]
+    return RangeCounts(
+        below=sum(value < low for value in values),
+        within=sum(low <= value <= high for value in values),
+        above=sum(value > high for value in values),
+    )
+
+
+def _factor_summary(entries, options):
+    if options.factor_id is None:
+        return None
+    groups, conditions, missing = defaultdict(list), {}, 0
+    for run, cell, value in entries:
+        condition = next(
+            (
+                item
+                for item in run.unit.conditions
+                if item.factor_id == options.factor_id and item.kind == options.condition_kind
+            ),
+            None,
+        )
+        if condition is None:
+            missing += 1
+            continue
+        numeric = Decimal(condition.value_numeric) if condition.value_numeric is not None else None
+        key = (
+            run.unit.block_label,
+            condition.factor_version_id,
+            numeric,
+            condition.value_categorical,
+        )
+        groups[key].append((run, cell, value))
+        conditions[key] = condition
+    result = []
+    for key in sorted(
+        groups,
+        key=lambda key: (
+            key[0] is None,
+            key[0] or "",
+            key[1],
+            key[2] is None,
+            key[2] or 0,
+            key[3] or "",
+        ),
+    ):
+        condition = conditions[key]
+        result.append(
+            FactorValueSummary(
+                block_label=key[0],
+                factor_version_id=condition.factor_version_id,
+                factor_name=condition.factor_name,
+                value_numeric=format(key[2], "f") if key[2] is not None else None,
+                value_categorical=condition.value_categorical,
+                unit_id=condition.unit_id,
+                dimensionless=condition.dimensionless,
+                statistics=_statistics([value for _, _, value in groups[key]]),
+                roles=_roles(groups[key]),
+            )
+        )
+    return FactorSummary(
+        factor_id=options.factor_id,
+        condition_kind=options.condition_kind,
+        missing_condition_count=missing,
+        groups=result,
+    )
+
+
+def _members(response, entries, selection):
+    ranked = response.objective in ("maximize", "minimize", "target")
+    target = Decimal(response.target_value) if response.objective == "target" else None
+    scored = []
+    # 400 digits cover finite JSON floats and the objective's bounded decimal precision.
+    with localcontext() as context:
+        context.prec = 400
+        for run, cell, value in entries:
+            score = abs(Decimal(str(value)) - target) if target is not None else Decimal(str(value))
+            order = -score if response.objective == "maximize" else score
+            scored.append((order, run, cell, value, score))
+    scored.sort(key=lambda item: (item[0], item[1].id) if ranked else (item[1].id,))
+    members, previous, rank = [], None, 0
+    for order, run, cell, value, score in scored:
+        if previous is None or order != previous:
+            rank += 1
+        previous = order
+        members.append(
+            SummaryMember(
+                run_id=run.id,
+                value=value,
+                analysis_run_id=cell.analysis_run_id,
+                analysis_result_id=cell.analysis_result_id,
+                input_manifest_id=cell.input_manifest_id,
+                rank=rank if ranked else None,
+                score=format(score, "f") if ranked else None,
+            )
+        )
+    return members[selection.offset : selection.offset + selection.limit]
+
+
+def _response_summary(study: PreparedStudy, response: PreparedResponse, options: SummaryOptions):
+    excluded, entries, blocks = Counter(), [], defaultdict(list)
+    block_counts, block_exclusions = Counter(), defaultdict(Counter)
+    for run in study.rows:
+        cell = next(cell for cell in run.cells if cell.response_id == response.id)
+        label = run.unit.block_label if run.unit else None
+        block_counts[label] += 1
+        reason = summary_exclusion(run, cell)
+        if reason is not None:
+            excluded[reason] += 1
+            block_exclusions[label][reason] += 1
+            continue
+        entry = (run, cell, cell.scalar.value)
+        entries.append(entry)
+        blocks[run.unit.block_label].append(entry)
+    return ResponseSummary(
+        response=response,
+        output_unit=entries[0][1].evidence.output_unit if entries else None,
+        candidate_count=len(study.rows),
+        eligible_count=len(entries),
+        exclusions=dict(excluded),
+        blocks=[
+            BlockSummary(
+                block_label=label,
+                candidate_count=block_counts[label],
+                exclusions=dict(block_exclusions[label]),
+                statistics=_statistics([value for _, _, value in blocks[label]]),
+                roles=_roles(blocks[label]),
+                range_counts=_range_counts(response, blocks[label]),
+            )
+            for label in sorted(block_counts, key=lambda label: (label is None, label or ""))
+        ],
+        factor=_factor_summary(entries, options),
+        members=_members(response, entries, study.selection),
+    )
+
+
+def summarize_study(study: PreparedStudy, options: SummaryOptions) -> PreparedSummary:
+    """Summarize only complete prepared cohorts; page members after all statistics and ranks."""
+    if not study.cohort_complete or len(study.rows) != study.totals.runs:
+        raise HTTPException(409, detail={"code": "prepared_cohort_incomplete"})
+    result = PreparedSummary(
+        experiment_id=study.experiment_id,
+        experiment_name=study.experiment_name,
+        record_revision=study.record_revision,
+        context_revision=study.context_revision,
+        catalogue_epoch=study.catalogue_epoch,
+        active_plan_id=study.active_plan_id,
+        active_plan_digest=study.active_plan_digest,
+        selection=study.selection,
+        options=options,
+        totals=study.totals,
+        specs=study.specs,
+        runs=[
+            SummaryRunContext(
+                id=run.id,
+                name=run.name,
+                data_revision=run.data_revision,
+                membership=run.membership,
+                archived=run.archived,
+                reference_label=run.reference_label,
+                reference_removed=run.reference_removed_at is not None,
+                sample_role=run.unit.sample_role if run.unit else None,
+                block_label=run.unit.block_label if run.unit else None,
+                replicate_group=run.unit.replicate_group if run.unit else None,
+                replicate_kind=run.unit.replicate_kind if run.unit else None,
+            )
+            for run in study.rows
+        ],
+        responses=[_response_summary(study, response, options) for response in study.responses],
+    )
+    if len(result.model_dump_json().encode()) > PREPARED_BYTES:
+        raise HTTPException(413, detail={"code": "prepared_payload_too_large"})
+    return result
+
+
+def read_study_summary(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    selection: PreparedSelection,
+    options: SummaryOptions,
+) -> PreparedSummary:
+    """Read a complete scoped cohort and exact factor before deriving descriptive summaries."""
+    if options.factor_id is not None:
+        factor = db.scalar(
+            select(FactorDefinition.id).where(
+                FactorDefinition.id == options.factor_id,
+                FactorDefinition.workspace_id == workspace_id,
+                FactorDefinition.experiment_id == experiment_id,
+            )
+        )
+        if factor is None:
+            raise workspace_not_found("Factor not found")
+    study = prepare_study(db, workspace_id, experiment_id, selection)
+    return summarize_study(study, options)

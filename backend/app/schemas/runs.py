@@ -1,12 +1,16 @@
 """Pydantic schemas for run-centric API endpoints."""
 
-import json
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
 from pydantic import (
-    BaseModel, Field, ValidationInfo, computed_field, field_validator, model_validator,
+    BaseModel,
+    Field,
+    ValidationInfo,
+    computed_field,
+    field_validator,
+    model_validator,
 )
 
 from app.core.auth import workspace_enforcement_enabled
@@ -14,6 +18,7 @@ from app.core.timezone import validate_iana_timezone
 from app.schemas.metrics import MeasurementCategoryType
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.services.run_data_revisions import DataRevision, RunDataRevision, parse_data_revision_wire
+from app.schemas.series import ObservationOrigin, SeriesDescriptor, SeriesRepresentation
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
 RunComparisonCompatibilityMode = Literal["warn", "strict"]
@@ -21,6 +26,7 @@ RunComparisonMissingReason = Literal[
     "no_numeric_measurements",
     "missing_anchor",
     "missing_absolute_timestamps",
+    "ineligible_observations",
 ]
 RunComparisonSeriesFrame = Literal["anchor_relative", "run_relative", "absolute"]
 MeasurementQuality = Literal["good", "suspect", "bad"]
@@ -168,6 +174,9 @@ class RunListResponse(BaseModel):
 
 
 RunSummaryAggregation = Literal["last", "mean", "min", "max"]
+RunSummaryUnavailableReason = Literal[
+    "multiple_series", "no_eligible_series", "no_numeric_measurements"
+]
 
 # Equal to the run list's page size, so a page needs exactly one request.
 MAX_SUMMARY_RUNS = 50
@@ -201,6 +210,9 @@ class RunSummaryMetricValue(BaseModel):
 
     code: str
     aggregation: RunSummaryAggregation
+    series_count: int = Field(default=0, ge=0)
+    unavailable_reason: RunSummaryUnavailableReason | None = None
+    excluded_observation_count: int = Field(default=0, ge=0)
     value: Optional[float] = Field(default=None, allow_inf_nan=False)
     unit: Optional[str] = None
 
@@ -212,6 +224,8 @@ class RunSummaryEntry(BaseModel):
     quality: RunSummaryQuality
     mappings_to_review: int = Field(ge=0)
     sparkline: Optional[RunSummarySparkline] = None
+    sparkline_series_count: int = Field(default=0, ge=0)
+    sparkline_unavailable_reason: RunSummaryUnavailableReason | None = None
     metrics: list[RunSummaryMetricValue] = Field(default_factory=list)
 
 
@@ -284,7 +298,6 @@ class ExpectedRunRevision(BaseModel):
     run_id: UUID
     expected_data_revision: DataRevision
 
-
     @field_validator("expected_data_revision", mode="before", json_schema_input_type=str)
     @classmethod
     def _parse_expected_revision(cls, value: object) -> int:
@@ -296,6 +309,7 @@ class ExpectedRunRevision(BaseModel):
 class RunComparisonRequest(BaseModel):
     """Request body for comparing persisted run time series."""
 
+    series_representation: SeriesRepresentation
     run_ids: list[str] = Field(..., min_length=1, max_length=12)
     expected_revisions: Optional[list[ExpectedRunRevision]] = None
     expected_catalog_fingerprint: Optional[str] = Field(default=None, pattern="^[0-9a-f]{64}$")
@@ -377,9 +391,11 @@ class RunComparisonRequest(BaseModel):
 class RunDataVariable(BaseModel):
     """Sparse time series data for a single variable within a run."""
 
+    descriptor: SeriesDescriptor
     variable_name: str
     variable_display_name: str
     unit: Optional[str] = None
+    observation_origins: list[ObservationOrigin]
     times: list[FiniteFloat]
     values: list[Optional[FiniteFloat]]
     qualities: list[MeasurementQuality]
@@ -391,11 +407,19 @@ class RunDataVariable(BaseModel):
     @computed_field
     @property
     def series_id(self) -> str:
-        """Identify one metric and unit sequence within the response's run frame."""
-        return json.dumps([self.variable_name, self.unit, "run_relative"], separators=(",", ":"))
+        """Identify the acquisition and complete scientific view of this sequence."""
+        return self.descriptor.series_id()
+
+    @computed_field
+    @property
+    def acquisition_id(self) -> UUID:
+        """Expose the acquisition independently of its opaque series key."""
+        return self.descriptor.acquisition.id
 
     @model_validator(mode="after")
     def _validate_series_lengths(self) -> "RunDataVariable":
+        if len(self.times) != len(self.observation_origins):
+            raise ValueError("times and observation_origins must have the same length")
         if len(self.times) != len(self.values):
             raise ValueError("times and values must have the same length")
         if len(self.times) != len(self.qualities):
@@ -417,6 +441,8 @@ class RunDataDuplicateTime(BaseModel):
     metric: str
     time_hours: float
     row_indexes: list[int]
+    acquisition_id: UUID | None = None
+    columns: list[str] = Field(default_factory=list)
 
 
 class RunDataUnresolvedUnit(BaseModel):
@@ -453,10 +479,38 @@ class RunDataWarning(BaseModel):
 class RunQualityExclusion(BaseModel):
     """Quality-excluded rows in one run, metric and stored-unit population."""
 
+    descriptor: SeriesDescriptor
     run_id: str
     variable_name: str
     unit: str | None
     quality: MeasurementQuality
+    count: int = Field(gt=0)
+
+
+class RunEligibilityExclusion(BaseModel):
+    """Rows withheld before quality/reduction because their scientific identity is unresolved."""
+
+    run_id: UUID
+    acquisition_id: UUID | None
+    measurement_type_id: UUID | None
+    variable_name: str | None
+    unit_id: UUID | None
+    unit: str | None
+    ineligibility_reason: Literal[
+        "acquisition_unresolved",
+        "metric_identity_unresolved",
+        "observation_withheld",
+        "evidence_unresolved",
+        "unit_provenance_missing",
+        "metric_lineage_mismatch",
+        "unit_lineage_mismatch",
+        "reported_unit_unresolved",
+        "reported_unit_incompatible",
+        "reported_unit_missing",
+        "canonical_unit_missing",
+        "source_unit_assumed",
+        "unit_evidence_unreviewed",
+    ]
     count: int = Field(gt=0)
 
 
@@ -470,6 +524,7 @@ class ScientificMetricDefinition(BaseModel):
 class RunDataResponse(BaseModel):
     """Run time-series response with global and per-variable time grids."""
 
+    series_representation: SeriesRepresentation
     run_id: str
     catalog_fingerprint: str
     metric_definitions: list[ScientificMetricDefinition]
@@ -477,6 +532,9 @@ class RunDataResponse(BaseModel):
     assay_results: list[AssayResultRead]
     sample_total: int
     assay_result_total: int
+    assay_projection_count: int = Field(default=0, ge=0)
+    assay_eligibility_exclusions: list[RunEligibilityExclusion] = Field(default_factory=list)
+    assay_quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
     events: list["RunEventSummary"]
     phases: list["ProcessPhaseRead"]
     data_revision: DataRevision
@@ -486,6 +544,7 @@ class RunDataResponse(BaseModel):
     variables: list[RunDataVariable]
     quality_filter: list[MeasurementQuality]
     quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
+    eligibility_exclusions: list[RunEligibilityExclusion] = Field(default_factory=list)
     downsampled: bool = False
     downsample_method: Optional[Literal["minmax"]] = None
     warnings: list[RunDataWarning] = Field(default_factory=list)
@@ -540,6 +599,7 @@ class RunComparisonAlignment(BaseModel):
 class RunComparisonPoint(BaseModel):
     """One persisted measurement point included in a comparison series."""
 
+    observation_origin: ObservationOrigin
     time_hours: float
     ts_utc: Optional[datetime] = None
     value: float
@@ -549,6 +609,7 @@ class RunComparisonPoint(BaseModel):
 class RunComparisonSeries(BaseModel):
     """Sparse measurements for one run and one metric, in a single coordinate frame."""
 
+    descriptor: SeriesDescriptor
     run_id: str
     variable_name: str
     variable_display_name: str
@@ -565,14 +626,22 @@ class RunComparisonSeries(BaseModel):
     @computed_field
     @property
     def series_id(self) -> str:
-        """Identify one run, metric, unit and coordinate-frame sequence."""
-        return json.dumps(
-            [self.run_id, self.variable_name, self.unit, self.frame, self.anchor_event_type],
-            separators=(",", ":"),
-        )
+        """Identify the acquisition and complete scientific view of this sequence."""
+        return self.descriptor.series_id()
+
+    @computed_field
+    @property
+    def acquisition_id(self) -> UUID:
+        """Expose the acquisition independently of its opaque series key."""
+        return self.descriptor.acquisition.id
 
     @model_validator(mode="after")
     def _validate_frame(self) -> "RunComparisonSeries":
+        if (
+            self.descriptor.view.frame != self.frame
+            or self.descriptor.view.anchor_event_type != self.anchor_event_type
+        ):
+            raise ValueError("Series frame fields must agree with its view descriptor")
         if (self.frame == "anchor_relative") != (self.anchor_event_type is not None):
             raise ValueError("anchor_event_type is set when and only when frame is anchor_relative")
         return self
@@ -609,6 +678,7 @@ class RunComparisonMissingSeries(BaseModel):
 
     run_id: str
     variable_name: str
+    descriptor: SeriesDescriptor | None = None
     reason: RunComparisonMissingReason
 
 
@@ -635,6 +705,7 @@ class RunComparisonWarning(BaseModel):
 class RunComparisonResponse(BaseModel):
     """Backend-backed comparison payload using persisted sparse measurements."""
 
+    series_representation: SeriesRepresentation
     request: RunComparisonRequest
     fingerprint: str
     catalog_fingerprint: str
@@ -648,6 +719,7 @@ class RunComparisonResponse(BaseModel):
     warnings: list[RunComparisonWarning]
     quality_filter: list[MeasurementQuality]
     quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
+    eligibility_exclusions: list[RunEligibilityExclusion] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_quality_filter(self) -> "RunComparisonResponse":

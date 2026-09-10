@@ -19,24 +19,45 @@ from sqlalchemy.orm import Session
 from app.api.endpoints import (
     access_requests,
     activity,
+    api_tokens,
     analysis,
+    artifact_templates,
+    artifacts,
+    boards,
+    report_publications,
     audit,
     auth,
     curation,
+    capabilities,
     data,
     docs,
     experiments,
+    experiment_design,
+    experiment_duplicate,
+    experiment_export,
+    experiment_membership,
+    experiment_moves,
+    experiment_lifecycle,
+    experiment_responses,
+    experiment_references,
+    response_input_discovery,
+    report_exports,
+    response_preview,
     ingestion,
     metric_mappings,
     metrics,
     runs,
+    screening_imports,
+    scientific_queries,
     samples,
     settings,
     units,
     upload,
     users,
 )
+from app.core.capabilities import configured_capabilities
 from app.core.auth import workspace_enforcement_enabled
+from app.core.delegated_policy import enforce_delegated_policy
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
 from app.core.origins import allowed_origins
 from app.core.mail import email_backend
@@ -45,6 +66,7 @@ from app.core.rate_limit import limiter
 from app.db.database import get_db
 from app.middleware import (
     AuditContextMiddleware,
+    DelegatedPolicyMiddleware,
     TrustedOriginMiddleware,
 )
 from app.services.curation_errors import (
@@ -66,12 +88,20 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             as a background task after a 202, where a typo would lose the notification
             silently.
     """
+    configured_capabilities()
     email_backend()
     warm_password_hasher()
     yield
 
 
-app = FastAPI(title="FermPlot API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="FermPlot API",
+    version="0.1.0",
+    lifespan=lifespan,
+    # scope="function": the guard's exit re-reads the credential and may refuse, and only
+    # a function-scoped generator exits before FastAPI sends the response it would refuse.
+    dependencies=[Depends(enforce_delegated_policy, scope="function")],
+)
 
 
 def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
@@ -190,6 +220,8 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _custom_rate_limit_handler)
 app.add_exception_handler(RequestValidationError, _validation_error_handler)
 app.add_exception_handler(CurationError, _curation_error_handler)
+# Innermost: it matches the route the router will pick and sees the response it returns.
+app.add_middleware(DelegatedPolicyMiddleware)
 if performance_timing_enabled():
     app.add_middleware(PerformanceTimingMiddleware)
 app.add_middleware(AuditContextMiddleware)
@@ -218,22 +250,47 @@ else:
             "Content-Type",
             "X-API-Key",
             "X-Workspace-ID",
+            "If-Match",
+            "Idempotency-Key",
         ],
     }
 
+cors_config["expose_headers"] = [
+    "ETag", "Command-Receipt-ID", "Command-Replayed", "Location", "Retry-After"
+]
 app.add_middleware(CORSMiddleware, **cors_config)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
+app.include_router(api_tokens.router, prefix="/api", tags=["api-tokens"])
+app.include_router(capabilities.router, prefix="/api", tags=["capabilities"])
 app.include_router(audit.router, prefix="/api", tags=["audit"])
 app.include_router(curation.router, prefix="/api", tags=["curation"])
 app.include_router(data.router, prefix="/api", tags=["data"])
+app.include_router(experiment_moves.router, prefix="/api", tags=["experiments"])
 app.include_router(experiments.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_export.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_duplicate.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_design.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_membership.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_lifecycle.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_responses.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_references.router, prefix="/api", tags=["experiments"])
+app.include_router(response_input_discovery.router, prefix="/api", tags=["experiments"])
+app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
+app.include_router(screening_imports.router, prefix="/api", tags=["screening"])
+app.include_router(report_exports.router, prefix="/api", tags=["report-exports"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
+app.include_router(scientific_queries.router, prefix="/api", tags=["scientific-queries"])
+app.include_router(artifacts.router, prefix="/api", tags=["artifacts"])
+app.include_router(boards.router, prefix="/api", tags=["boards"])
+app.include_router(artifact_templates.router, prefix="/api", tags=["templates"])
+app.include_router(report_publications.router, prefix="/api", tags=["reports"])
 app.include_router(samples.router, prefix="/api", tags=["samples"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
 app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 app.include_router(metric_mappings.router, prefix="/api", tags=["metric-mappings"])
+app.include_router(response_input_discovery.metric_router, prefix="/api", tags=["metrics"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 app.include_router(units.router, prefix="/api", tags=["units"])
 app.include_router(settings.router, prefix="/api", tags=["settings"])
