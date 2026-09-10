@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { responsePreviewAPI } from '@/lib/api/endpoints/response-preview';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { problemDetail } from '@/lib/api/problem';
 import type { ScientificSpecV1 } from '@/lib/validation/experiment-responses.schema';
 import {
   PREVIEW_TOTAL_SECONDS,
@@ -99,8 +100,10 @@ export function useResponsePreview({
           return;
         }
         const status = isAPIError(failure) ? failure.status : 0;
-        const parsed = isAPIError(failure) ? PreviewRefusalSchema.safeParse(failure.body) : null;
-        setRefusal(previewRefusal(status, parsed?.success ? parsed.data.detail : null));
+        const detail = isAPIError(failure)
+          ? problemDetail(failure.body, PreviewRefusalSchema.shape.detail)
+          : null;
+        setRefusal(previewRefusal(status, detail));
       } finally {
         if (controller.current === attempt) {
           controller.current = null;

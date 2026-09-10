@@ -1,7 +1,8 @@
-import { z } from 'zod';
 import { isAPIError } from '@/lib/api/errors';
+import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
 
 export const REPORT_REFUSALS: Record<string, string> = {
+  ...SHARED_REFUSALS,
   publication_inputs_changed:
     'The inputs changed after review. Nothing was published. Reload the board and re-review every item before publishing again.',
   publication_item_empty:
@@ -28,8 +29,6 @@ export const REPORT_REFUSALS: Record<string, string> = {
   publication_board_not_document:
     'Only a document board can be published. Save the board in document mode first.',
   board_archived: 'This board is archived and cannot be published.',
-  precondition_required:
-    'The board revision was not sent. Reload the board and review it before publishing.',
   precondition_failed:
     'This board changed since it was reviewed. Nothing was published. Reload the board and re-review it.',
   invalid_publication_request: 'This review is not one the server accepts. Nothing was published.',
@@ -40,18 +39,12 @@ export const REPORT_REFUSALS: Record<string, string> = {
   export_not_ready:
     'The export file is not ready. Wait for the export to succeed before downloading.',
   workspace_permission_denied: 'Your workspace role does not permit this command.',
-  idempotency_key_mismatch:
-    'This command key was already used for a different request. Reload and review before trying again.',
-  command_busy: 'This command is still running. Try again in a moment.',
-  not_found: 'This report or its evidence is not visible in this workspace.',
 };
-const ProblemSchema = z.object({ detail: z.object({ code: z.string() }) });
 export function reportRefusalCode(error: unknown): string | null {
   if (!isAPIError(error)) return null;
   if (error.status === 404) return 'not_found';
   if (error.status === 412) return 'precondition_failed';
-  const problem = ProblemSchema.safeParse(error.body);
-  return problem.success ? problem.data.detail.code : null;
+  return problemCode(error.body);
 }
 export function reportRefusal(error: unknown): string {
   const code = reportRefusalCode(error);

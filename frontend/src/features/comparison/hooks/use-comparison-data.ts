@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { z } from 'zod';
 import { formatComparisonError } from '@/features/comparison/lib/comparison-errors';
 import type { ComparisonSnapshot } from '@/features/comparison/lib/comparison-provenance';
 import {
@@ -12,6 +11,7 @@ import {
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import { isAPIError } from '@/lib/api/errors';
+import { problemCode } from '@/lib/api/problem';
 import { logError } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
@@ -22,9 +22,6 @@ import { shouldFallbackToRelativeAlignment } from '../lib/comparison-chart-optio
 
 // Rapid add/remove walks intermediate selections that can exhaust the comparison rate limit (#549).
 const COMPARISON_FETCH_DEBOUNCE_MS = 300;
-const RevisionMismatchSchema = z.object({
-  detail: z.object({ code: z.literal('comparison_revision_mismatch') }),
-});
 
 export const CLOCK_ALIGNMENT_FALLBACK_NOTICE =
   'Clock time had no plottable timestamps in these runs, so this view fell back to elapsed hours from inoculation.';
@@ -124,7 +121,7 @@ export function useComparisonData(
         response = await fetchFor(alignment);
       } catch (caught) {
         if (superseded()) return;
-        if (!isAPIError(caught) || caught.status !== 409 || !RevisionMismatchSchema.safeParse(caught.body).success) throw caught;
+        if (!isAPIError(caught) || caught.status !== 409 || problemCode(caught.body) !== 'comparison_revision_mismatch') throw caught;
         setStale(true);
         if (pinned) throw new Error('This shared comparison is out of date. Refresh to load the current revisions.');
         identity = await discover();

@@ -1,5 +1,6 @@
 'use client';
 
+import { SHARED_REFUSALS } from '@/lib/api/problem';
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -59,7 +60,7 @@ export function DestinationUploadFailureAlert({
         <AlertDescription className="block space-y-2">
           <p>
             {failure.kind === 'busy'
-              ? 'Another change to this study is being saved. Retry in a moment.'
+              ? SHARED_REFUSALS.command_busy
               : failure.reason === 'response'
                 ? 'The server answered, but the answer could not be read.'
                 : 'The connection dropped before an answer arrived.'}{' '}

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isAPIError } from '@/lib/api/errors';
+import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { humanizeCode } from '@/lib/status';
 
 /**
@@ -8,13 +9,9 @@ import { humanizeCode } from '@/lib/status';
  * preview says which rule refused it instead of showing a generic failure.
  */
 const REFUSAL_MESSAGES: Record<string, string> = {
+  ...SHARED_REFUSALS,
   inputs_changed:
     'The inputs changed while this command was being prepared. Nothing was saved. Read the current state and run it again.',
-  command_busy: 'Another command on this artifact is still running. Try again in a moment.',
-  idempotency_key_mismatch:
-    'This idempotency key was already used for a different request. Start the command again.',
-  precondition_required:
-    'The artifact revision was not sent with this command. Reload the artifact and run it again.',
   artifact_archived:
     'This artifact is archived. Its evidence stays readable, but it takes no commands.',
   artifact_already_archived: 'This artifact is already archived.',
@@ -43,8 +40,6 @@ const REFUSAL_MESSAGES: Record<string, string> = {
   scientific_read_unavailable:
     'The scientific read service is busy and answered nothing. Nothing was saved; try again.',
   metric_not_found: 'A metric this selection names is not in the current catalogue.',
-  not_found:
-    'This artifact, or a run or study its selection reads, is no longer visible in this workspace.',
 };
 
 const REFUSAL_LIMITS: Record<string, string> = {
@@ -63,13 +58,11 @@ const REFUSAL_LIMITS: Record<string, string> = {
   prepared_page: 'rows per study page',
 };
 
-const ProblemSchema = z.object({
-  detail: z.object({
-    code: z.string(),
-    refusals: z
-      .array(z.object({ limit: z.string(), requested: z.number(), allowed: z.number() }))
-      .optional(),
-  }),
+const RefusalDetailSchema = z.object({
+  code: z.string(),
+  refusals: z
+    .array(z.object({ limit: z.string(), requested: z.number(), allowed: z.number() }))
+    .optional(),
 });
 
 function ceilings(refusals: { limit: string; requested: number; allowed: number }[]): string {
@@ -86,9 +79,9 @@ function ceilings(refusals: { limit: string; requested: number; allowed: number 
  */
 export function refusalMessage(failure: unknown, fallback: string): string | null {
   if (!isAPIError(failure)) return null;
-  const problem = ProblemSchema.safeParse(failure.body);
-  if (!problem.success) return failure.status < 500 ? fallback : null;
-  const { code, refusals } = problem.data.detail;
+  const detail = problemDetail(failure.body, RefusalDetailSchema);
+  if (detail === null) return failure.status < 500 ? fallback : null;
+  const { code, refusals } = detail;
   if (code === 'scientific_query_refused' && refusals && refusals.length > 0) {
     return ceilings(refusals);
   }

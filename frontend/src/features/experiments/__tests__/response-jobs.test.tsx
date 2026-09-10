@@ -112,7 +112,7 @@ describe('Response job control', () => {
       new APIError(409, 'Conflict', { detail: { code: 'command_busy' } })
     );
     await user.click(screen.getByRole('button', { name: 'Cancel job for Run A' }));
-    expect(await screen.findByText(/Nothing was cancelled/)).toBeInTheDocument();
+    expect(await screen.findByText(/Another command is still running/)).toBeInTheDocument();
     expect(screen.queryByText(/Cancellation requested/)).toBeNull();
   });
 

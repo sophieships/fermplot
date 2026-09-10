@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { refusalMessage as artifactRefusal } from '@/features/artifacts/lib/artifact-refusals';
+import { refusalMessage as boardRefusal } from '@/features/boards/lib/board-display';
 import { APIError } from '@/lib/api/errors';
 import { reportRefusal } from '../lib/report-refusals';
 
@@ -27,11 +29,56 @@ describe('report refusals', () => {
     [409, 'publication_citation_unresolved', 'Rebind and review the narrative'],
     [413, 'publication_too_large', '24 chart panels, 96,000 retained points or 16 MiB'],
     [412, 'precondition_failed', 'board changed since it was reviewed'],
-    [428, 'precondition_required', 'board revision was not sent'],
+    [428, 'precondition_required', 'required revision was not sent'],
     [503, 'export_unavailable', 'no healthy compatible export worker'],
     [403, 'export_human_session_required', 'technician session'],
-    [404, 'not_found', 'not visible in this workspace'],
+    [404, 'not_found', 'unavailable in this workspace'],
   ])('%i %s explains the refusal', (status, code, words) => {
     expect(reportRefusal(new APIError(status, 'Refused', { detail: { code } }))).toContain(words);
   });
+});
+
+it.each([
+  [
+    409,
+    'idempotency_key_mismatch',
+    'This request no longer matches the one first sent. Start a new command.',
+  ],
+  [
+    428,
+    'precondition_required',
+    'The required revision was not sent. Reload the current state and review it before trying again.',
+  ],
+  [409, 'command_busy', 'Another command is still running. Try again in a moment.'],
+  [404, 'not_found', 'This resource is unavailable in this workspace.'],
+])('uses the same neutral text for %i %s across evidence commands', (status, code, message) => {
+  const error = new APIError(status, 'Refused', { detail: { code } });
+  expect(artifactRefusal(error, 'Fallback')).toBe(message);
+  expect(boardRefusal(error, 'Fallback')).toBe(message);
+  expect(reportRefusal(error)).toBe(message);
+});
+
+it('keeps lane metadata validation and contextual not-found overrides', () => {
+  expect(
+    artifactRefusal(
+      new APIError(409, 'Refused', {
+        detail: {
+          code: 'command_busy',
+          refusals: [{ limit: 'payload_bytes', requested: '4', allowed: 3 }],
+        },
+      }),
+      'Fallback'
+    )
+  ).toBe('Fallback');
+  expect(
+    boardRefusal(
+      new APIError(409, 'Refused', {
+        detail: { code: 'command_busy', slots: [42] },
+      }),
+      'Fallback'
+    )
+  ).toBe('Fallback');
+  expect(
+    boardRefusal(new APIError(404, 'Not Found'), 'Fallback', 'This selection is unavailable.')
+  ).toBe('This selection is unavailable.');
 });

@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { isAPIError } from '@/lib/api/errors';
+import { problemDetail } from '@/lib/api/problem';
 
-const RefusalSchema = z.object({ detail: z.union([z.string(), z.object({ code: z.string() })]) });
+const RefusalDetailSchema = z.union([z.string(), z.object({ code: z.string() })]);
 const SESSION_CODES = new Set([
   'credential_revoked',
   'Invalid session token',
@@ -19,10 +20,9 @@ export function useSessionRevocation(): boolean {
   useEffect(() => {
     function inspect(error: unknown) {
       if (!isAPIError(error)) return;
-      const parsed = RefusalSchema.safeParse(error.body);
-      if (!parsed.success) return;
-      const code =
-        typeof parsed.data.detail === 'string' ? parsed.data.detail : parsed.data.detail.code;
+      const detail = problemDetail(error.body, RefusalDetailSchema);
+      if (detail === null) return;
+      const code = typeof detail === 'string' ? detail : detail.code;
       if (
         (error.status === 401 && SESSION_CODES.has(code)) ||
         (error.status === 404 && code === 'workspace_not_found')

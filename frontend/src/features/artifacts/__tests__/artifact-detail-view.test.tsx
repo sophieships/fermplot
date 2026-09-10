@@ -255,7 +255,7 @@ describe('artifact commands', () => {
     expect(vi.mocked(artifactsAPI.archive).mock.calls[0][1]).not.toBe(lost);
   });
 
-  it('names the artifact and the runs it reads when one is no longer visible', async () => {
+  it('shows a neutral refusal when an artifact command names unavailable evidence', async () => {
     vi.mocked(artifactsAPI.refresh).mockRejectedValue(
       new APIError(404, 'Not Found', { detail: { code: 'not_found' } })
     );
@@ -264,7 +264,7 @@ describe('artifact commands', () => {
     await user.click(await screen.findByRole('button', { name: 'Refresh' }));
     expect(
       await screen.findByText(
-        'This artifact, or a run or study its selection reads, is no longer visible in this workspace.'
+        'This resource is unavailable in this workspace.'
       )
     ).toBeInTheDocument();
   });

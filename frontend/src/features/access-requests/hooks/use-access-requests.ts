@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
 import { usersAPI } from '@/lib/api/endpoints/users';
 import { isAPIError } from '@/lib/api/errors';
+import { problemCode } from '@/lib/api/problem';
 import type {
   AccessRequestStatus,
   ApproveAccessRequestBody,
@@ -12,7 +13,7 @@ export const ACCESS_REQUESTS_KEY = ['access-requests'] as const;
 
 function errorMessage(error: unknown, action: string): string {
   if (isAPIError(error)) {
-    const code = (error.body as { detail?: { code?: string } } | undefined)?.detail?.code;
+    const code = problemCode(error.body);
     switch (code) {
       case 'access_request_not_pending':
         return 'That request was already decided. Refreshing the list.';

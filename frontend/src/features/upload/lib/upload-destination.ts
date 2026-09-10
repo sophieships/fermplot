@@ -6,6 +6,7 @@ import {
   isTimeoutError,
   isValidationError,
 } from '@/lib/api/errors';
+import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
@@ -73,12 +74,10 @@ export function destinationFormData(request: DestinationUploadRequest): FormData
   return formData;
 }
 
-const FailureBodySchema = z.object({
-  detail: z.object({
-    code: z.string(),
-    current_record_revision: z.string().optional(),
-    etag: z.string().optional(),
-  }),
+const FailureDetailSchema = z.object({
+  code: z.string(),
+  current_record_revision: z.string().optional(),
+  etag: z.string().optional(),
 });
 
 export type DestinationUploadFailure =
@@ -89,18 +88,16 @@ export type DestinationUploadFailure =
   | { kind: 'uncertain'; reason: 'network' | 'response' };
 
 const REJECTION_MESSAGES: Record<string, string> = {
+  ...SHARED_REFUSALS,
   unit_bound: 'This planned unit already has an execution. Choose an empty unit.',
   unit_retired: 'This planned unit has been retired. Choose an active unit.',
   experiment_not_editable: 'This study is completed or archived and no longer takes uploads.',
   experiment_legacy_unclassified:
     'An administrator must classify this legacy study before it can take uploads.',
   experiment_capacity_exceeded: 'This study is at its home-run capacity.',
-  idempotency_key_mismatch:
-    'This upload request no longer matches the one first sent. Start a fresh upload.',
   upload_destination_requires_new_run:
     'A planned-unit upload always creates a new run; it cannot target an existing run.',
   invalid_upload_destination: 'The chosen destination could not be sent. Choose it again.',
-  precondition_required: 'The study revision was not sent. Review the context and upload again.',
   retained_storage_exhausted: 'The workspace has no retained storage left for this upload.',
   upload_too_large: 'This file exceeds the upload size limit.',
 };
@@ -114,12 +111,12 @@ export function classifyDestinationUploadFailure(error: unknown): DestinationUpl
     return { kind: 'uncertain', reason: 'response' };
   if (isAccessRefusal(error)) return { kind: 'denied' };
   if (error.status >= 500) return { kind: 'uncertain', reason: 'network' };
-  const parsed = FailureBodySchema.safeParse(error.body);
-  const code = parsed.success ? parsed.data.detail.code : null;
+  const detail = problemDetail(error.body, FailureDetailSchema);
+  const code = detail?.code ?? null;
   if (error.status === 412)
     return {
       kind: 'precondition',
-      currentRevision: parsed.success ? (parsed.data.detail.current_record_revision ?? null) : null,
+      currentRevision: detail?.current_record_revision ?? null,
     };
   if (code === 'command_busy') return { kind: 'busy' };
   const message =

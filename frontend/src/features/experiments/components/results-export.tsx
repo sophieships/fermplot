@@ -7,24 +7,26 @@ import { Label } from '@/components/ui/label';
 import type { BlobDownload } from '@/lib/api/client';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { downloadBlob } from '@/features/runs/lib/export';
 import { designSelectClass } from '../lib/design-utils';
 import { matrixParams, type MatrixSelection } from '../hooks/use-study-results';
 
 type ExportFormat = 'csv' | 'json';
 
-const ServerErrorSchema = z.object({
-  detail: z.union([z.string(), z.object({ code: z.string() })]),
-});
+const ServerErrorDetailSchema = z.union([z.string(), z.object({ code: z.string() })]);
 
 function serverMessage(failure: unknown): string {
   if (!isAPIError(failure)) return 'The export request did not reach the server.';
-  const parsed = ServerErrorSchema.safeParse(failure.body);
-  const detail = parsed.success
-    ? typeof parsed.data.detail === 'string'
-      ? parsed.data.detail
-      : parsed.data.detail.code
-    : failure.statusText;
+  const parsed = problemDetail(failure.body, ServerErrorDetailSchema);
+  const detail =
+    parsed === null
+      ? failure.statusText
+      : typeof parsed === 'string'
+        ? parsed
+        : Object.hasOwn(SHARED_REFUSALS, parsed.code)
+          ? SHARED_REFUSALS[parsed.code]
+          : parsed.code;
   return `The server refused this export: ${failure.status} ${detail}`;
 }
 

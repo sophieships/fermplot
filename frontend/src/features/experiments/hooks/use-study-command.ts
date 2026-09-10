@@ -7,22 +7,22 @@ import { experimentEtag } from '@/lib/api/entity-tag';
 import type { VersionedDesign } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designFieldLabels } from '../lib/design-utils';
 
 const ErrorDetailSchema = z.object({
-  detail: z.object({
-    code: z.string(),
-    errors: z
-      .array(z.object({ pointer: z.string(), code: z.string() }))
-      .max(100)
-      .optional(),
-    error_total: z.number().int().nonnegative().optional(),
-  }),
+  code: z.string(),
+  errors: z
+    .array(z.object({ pointer: z.string(), code: z.string() }))
+    .max(100)
+    .optional(),
+  error_total: z.number().int().nonnegative().optional(),
 });
 const diagnosticMessages: Record<string, string> = {
+  ...SHARED_REFUSALS,
   run_home_conflict: 'This run is already assigned to another experiment.',
   run_already_bound: 'This run is already assigned to a planned unit.',
   run_archived: 'Archived runs cannot be assigned.',
@@ -197,8 +197,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
         );
         return null;
       }
-      const parsed = isAPIError(failure) ? ErrorDetailSchema.safeParse(failure.body) : null;
-      const detail = parsed?.success ? parsed.data.detail : null;
+      const detail = isAPIError(failure) ? problemDetail(failure.body, ErrorDetailSchema) : null;
       if (isAPIError(failure) && failure.status === 412) {
         setPending(null);
         setConflict(true);
@@ -230,7 +229,9 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
         setDiagnostics(messages);
       } else
         setError(
-          'The result could not be confirmed. Retry the saved batch safely, or close the editor and recover it later.'
+          detail?.code === 'command_busy'
+            ? SHARED_REFUSALS.command_busy
+            : 'The result could not be confirmed. Retry the saved batch safely, or close the editor and recover it later.'
         );
       return null;
     } finally {

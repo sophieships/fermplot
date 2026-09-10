@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   isAccessRefusal,
   isAPIError,
@@ -5,6 +6,7 @@ import {
   isTimeoutError,
   isValidationError,
 } from '@/lib/api/errors';
+import { problemCode, problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import type {
   ScreeningBatch,
   ScreeningMapping,
@@ -87,6 +89,7 @@ export type ScreeningFailure =
   | { kind: 'uncertain'; reason: 'network' | 'response' };
 
 const REFUSALS: Record<string, string> = {
+  ...SHARED_REFUSALS,
   capability_unavailable: 'Screening imports are not enabled in this deployment.',
   screening_human_session_required:
     'A screening import is reviewed by a person: an API key or service identity cannot preview or commit one.',
@@ -106,9 +109,6 @@ const REFUSALS: Record<string, string> = {
   retained_source_missing: 'The retained file is gone. Preview the file again.',
   screening_import_running: 'This batch is already publishing. Watch its status rather than committing again.',
   experiment_not_editable: 'This study is completed or archived and takes no import.',
-  idempotency_key_mismatch:
-    'This commit no longer matches the one first sent. Preview the file again.',
-  precondition_required: 'The study revision was not sent. Preview the file again.',
   scientific_catalogue_changed:
     'The metric catalogue changed while this commit was admitted. Preview the file again.',
 };
@@ -131,21 +131,7 @@ export const SCREENING_FAILURE_CODE: Record<string, string> = {
   attempts_exhausted: 'Publication was attempted three times and stopped.',
 };
 
-function refusalCode(body: unknown): string | null {
-  if (!body || typeof body !== 'object') return null;
-  const detail = (body as { detail?: unknown }).detail;
-  if (!detail || typeof detail !== 'object') return null;
-  const code = (detail as { code?: unknown }).code;
-  return typeof code === 'string' ? code : null;
-}
-
-function currentRevision(body: unknown): string | null {
-  if (!body || typeof body !== 'object') return null;
-  const detail = (body as { detail?: unknown }).detail;
-  if (!detail || typeof detail !== 'object') return null;
-  const revision = (detail as { current_record_revision?: unknown }).current_record_revision;
-  return typeof revision === 'string' ? revision : null;
-}
+const RevisionDetailSchema = z.object({ current_record_revision: z.string() });
 
 /**
  * Only a decoded 4xx is a decision. A transport failure or an undecodable response may sit on
@@ -157,8 +143,12 @@ export function classifyScreeningFailure(error: unknown): ScreeningFailure {
   if (isValidationError(error) || !isAPIError(error)) return { kind: 'uncertain', reason: 'response' };
   if (isAccessRefusal(error)) return { kind: 'denied' };
   if (error.status >= 500) return { kind: 'uncertain', reason: 'network' };
-  const code = refusalCode(error.body);
-  if (error.status === 412) return { kind: 'stale', currentRevision: currentRevision(error.body) };
+  const code = problemCode(error.body);
+  if (error.status === 412)
+    return {
+      kind: 'stale',
+      currentRevision: problemDetail(error.body, RevisionDetailSchema)?.current_record_revision ?? null,
+    };
   if (code === 'command_busy') return { kind: 'busy' };
   if (error.status === 429)
     return { kind: 'rejected', message: 'Too many import requests. Wait, then retry.' };
@@ -182,7 +172,7 @@ export function previewFailureMessage(failure: ScreeningFailure): string {
     case 'stale':
       return 'The study changed while previewing. Retry the preview against its current revision.';
     case 'busy':
-      return 'Another command is running on this study. Retry the preview in a moment.';
+      return `${SHARED_REFUSALS.command_busy} Retry the preview.`;
     case 'rejected':
       return `${failure.message} Review the file and mapping, then retry the preview.`;
     case 'uncertain':

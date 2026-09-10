@@ -10,18 +10,17 @@ import {
 } from '@/features/runs/lib/run-data-query';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
+import { problemDetail } from '@/lib/api/problem';
 import { logError } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-const RevisionMismatchSchema = z.object({
-  detail: z.object({
-    code: z.literal('run_data_revision_mismatch'),
-    current_data_revision: z.string().regex(/^(0|[1-9]\d*)$/),
-    current_catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
-  }),
+const RevisionMismatchDetailSchema = z.object({
+  code: z.literal('run_data_revision_mismatch'),
+  current_data_revision: z.string().regex(/^(0|[1-9]\d*)$/),
+  current_catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
 export interface RunOverlayState {
@@ -76,11 +75,11 @@ export function useRunData(
         return await runsAPI.getData(runId, selection, { signal });
       } catch (error) {
         if (isAPIError(error) && error.status === 409) {
-          const mismatch = RevisionMismatchSchema.safeParse(error.body);
-          if (mismatch.success) {
+          const mismatch = problemDetail(error.body, RevisionMismatchDetailSchema);
+          if (mismatch !== null) {
             onRevisionMismatch?.(
-              mismatch.data.detail.current_data_revision as DataRevision,
-              mismatch.data.detail.current_catalog_fingerprint
+              mismatch.current_data_revision as DataRevision,
+              mismatch.current_catalog_fingerprint
             );
           }
         }
