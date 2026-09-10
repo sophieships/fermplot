@@ -30,7 +30,7 @@ from app.models.domain import (
     BoardItem,
     TargetType,
 )
-from app.schemas.artifacts import ArtifactAttribution, MarkdownPayload
+from app.schemas.artifacts import MarkdownPayload
 from app.schemas.auth import Principal
 from app.schemas.boards import (
     BoardCitationRead,
@@ -45,6 +45,7 @@ from app.schemas.boards import (
 )
 from app.services.artifact_canonical import canonical_bytes
 from app.services.artifacts import decode_cursor, encode_cursor, freshness_of_many
+from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
@@ -105,15 +106,6 @@ def visible_board(
     return board
 
 
-def _attribution(row) -> ArtifactAttribution:
-    return ArtifactAttribution(
-        principal_id=row.principal_id,
-        principal_type=row.principal_type,
-        actor_name=row.actor_name,
-        credential_kind=row.credential_kind,
-    )
-
-
 def _authorship(row) -> str:
     return "human" if row.principal_type == "user" else "agent"
 
@@ -139,7 +131,7 @@ def _board_read(board: Board) -> BoardRead:
         item_count=board.item_count,
         template=_provenance(board, slot=False),
         template_bindings=board.template_bindings,
-        creator=_attribution(board),
+        creator=artifact_attribution(board),
         authorship=_authorship(board),
         created_at=board.created_at,
         archived_at=board.archived_at,
@@ -240,7 +232,7 @@ def read_board(db: Session, actor: Principal, board_id: UUID) -> BoardDetail:
                 layout=BoardItemLayout(**item.layout),
                 origin=item.origin,
                 template=_provenance(item, slot=True),
-                author=_attribution(item),
+                author=artifact_attribution(item),
                 authorship=_authorship(item),
                 freshness=freshness[shown[item.id]],
                 citations=_citation_reads(citations[item.id], shown_by_key),

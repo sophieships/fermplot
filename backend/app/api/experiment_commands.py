@@ -1,0 +1,92 @@
+"""Experiment visibility, result projections and revision headers shared by API routes."""
+
+from collections.abc import Callable
+from uuid import UUID
+
+from fastapi import Request, Response
+from sqlalchemy.orm import Session
+
+from app.api.command_routes import command_receipt, planning_command_errors, run_scoped_command
+from app.core.authorization import active_workspace
+from app.core.commands import apply_receipt_headers, versioned_etag
+from app.core.http import NO_STORE
+from app.schemas.auth import Principal
+from app.schemas.capabilities import CapabilityName
+from app.schemas.experiments import CommandReceiptRead, CommandResultRead
+from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
+from app.services.experiments import (
+    check_references,
+    create_experiment,
+    update_experiment,
+    visible_experiment,
+)
+
+
+def experiment_command_response(
+    request: Request,
+    response: Response,
+    db: Session,
+    actor: Principal,
+    command: CommandRequest,
+    experiment_id: UUID | None = None,
+    *,
+    handler: Callable[[CommandContext], CommandResult] | None = None,
+    design_visibility: Callable[[], None] | None = None,
+    minimum_role: str = "scientist",
+    capability: CapabilityName = "planning",
+) -> CommandReceiptRead:
+    """Check experiment, reference and design visibility before executing the command."""
+    def check_visibility():
+        workspace_id = active_workspace(actor).id
+        if experiment_id is not None:
+            visible_experiment(db, workspace_id, experiment_id)
+        check_references(db, workspace_id, dict(command.body))
+        if design_visibility is not None:
+            design_visibility()
+
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        command,
+        handler=handler
+        or (
+            lambda context: (
+                create_experiment(db, context)
+                if experiment_id is None
+                else update_experiment(db, context, experiment_id)
+            )
+        ),
+        check_visibility=check_visibility,
+        minimum_role=minimum_role,
+        capability=capability,
+        errors=planning_command_errors,
+    )
+    receipt = outcome.receipt
+    apply_receipt_headers(
+        response, receipt, replayed=outcome.replayed,
+        etag=versioned_etag("experiment", receipt.result_id, receipt.result_record_revision),
+        location=f"/api/experiments/{receipt.result_id}" if receipt.status_code == 201 else None,
+    )
+    return command_receipt(
+        receipt, CommandReceiptRead,
+        result=CommandResultRead(
+            kind=receipt.result_kind,
+            id=receipt.result_id,
+            record_revision=str(receipt.result_record_revision),
+            context_revision=str(receipt.result_context_revision),
+        ),
+    )
+
+
+def experiment_read_headers(
+    db: Session, actor: Principal, experiment_id: UUID, response: Response
+) -> UUID:
+    """Resolve a visible experiment and attach its current record revision to the response."""
+    workspace_id = active_workspace(actor).id
+    experiment = visible_experiment(db, workspace_id, experiment_id)
+    response.headers.update(NO_STORE)
+    response.headers["ETag"] = versioned_etag(
+        "experiment", experiment_id, experiment.record_revision
+    )
+    return workspace_id

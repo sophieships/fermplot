@@ -86,6 +86,7 @@ from app.services.artifacts import (
     payload_is_supported,
     read_input_vector,
 )
+from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
@@ -316,15 +317,6 @@ def _assert_coherent(items: list[PinnedItem]) -> None:
         raise PublicationRefused(409, "publication_items_incoherent", identities=conflicts)
 
 
-def _attribution(row) -> ArtifactAttribution:
-    return ArtifactAttribution(
-        principal_id=row.principal_id,
-        principal_type=row.principal_type,
-        actor_name=row.actor_name,
-        credential_kind=row.credential_kind,
-    )
-
-
 def _manifest_item(
     position: int, item: PinnedItem, citations: list[ManifestCitation]
 ) -> PublicationItem:
@@ -357,7 +349,7 @@ def _manifest_item(
         captured_renderer_build=materialization.renderer_build,
         captured_at=materialization.captured_at,
         input_manifest_id=item.manifest.id,
-        author=_attribution(item.version),
+        author=artifact_attribution(item.version),
         authorship="human" if item.version.principal_type == "user" else "agent",
         citations=citations,
         coverage=_coverage(item),
@@ -804,12 +796,7 @@ def _publication_read(
         manifest_bytes=row.manifest_bytes,
         manifest_hash=row.manifest_hash,
         renderer_profile=row.renderer_profile,
-        publisher=ArtifactAttribution(
-            principal_id=row.principal_id,
-            principal_type=row.principal_type,
-            actor_name=row.actor_name,
-            credential_kind=row.credential_kind,
-        ),
+        publisher=artifact_attribution(row),
         published_at=row.published_at,
         source_status=status,
     )

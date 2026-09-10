@@ -8,8 +8,7 @@ from sqlalchemy.orm import Session, load_only
 from pydantic import TypeAdapter
 
 from app.api.command_routes import batch_validation_route
-from app.api.endpoints.experiment_design import _read_headers
-from app.api.endpoints.experiments import _command_response
+from app.api.experiment_commands import experiment_command_response, experiment_read_headers
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -74,7 +73,7 @@ def post_transition(
     db: Session = Depends(get_db),
 ):
     """Apply an explicit role-appropriate lifecycle command at the expected revision."""
-    return _command_response(
+    return experiment_command_response(
         request,
         response,
         db,
@@ -126,7 +125,7 @@ def list_completion_snapshots(
     db: Session = Depends(get_scientific_db),
 ):
     """Read bounded milestone metadata without hydrating completion context payloads."""
-    workspace_id = _read_headers(db, actor, experiment_id, response)
+    workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     model = ExperimentCompletionSnapshot
     query = db.query(model).filter(
         model.workspace_id == workspace_id, model.experiment_id == experiment_id
@@ -179,7 +178,7 @@ def get_completion_snapshot(
     db: Session = Depends(get_scientific_db),
 ):
     """Read the exact retained milestone after checking its same-workspace parent."""
-    workspace_id = _read_headers(db, actor, experiment_id, response)
+    workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     row = (
         db.query(ExperimentCompletionSnapshot)
         .filter(

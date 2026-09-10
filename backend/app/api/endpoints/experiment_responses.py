@@ -9,20 +9,20 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import batch_validation_route
-from app.api.endpoints.experiment_design import _read_headers
-from app.api.endpoints.experiments import (
-    _command_response,
-    command_http_errors,
+from app.api.command_routes import (
+    batch_validation_route,
+    command_receipt,
+    planning_command_errors,
     run_scoped_command,
 )
+from app.api.experiment_commands import experiment_command_response, experiment_read_headers
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.commands import require_idempotency_key
+from app.core.commands import apply_receipt_headers, require_idempotency_key
 from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
@@ -171,7 +171,7 @@ def get_responses(
     db: Session = Depends(get_scientific_db),
 ):
     """Read a bounded snapshot of responses with their active immutable spec versions."""
-    workspace_id = _read_headers(db, actor, experiment_id, response)
+    workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     query = db.query(ExperimentResponseDefinition).filter(
         ExperimentResponseDefinition.workspace_id == workspace_id,
         ExperimentResponseDefinition.experiment_id == experiment_id,
@@ -213,7 +213,7 @@ def put_responses(
 ):
     """Upsert or retire responses atomically; a changed spec creates an immutable version."""
     values = body.model_dump(mode="json", exclude_unset=True)
-    return _command_response(
+    return experiment_command_response(
         request,
         response,
         db,
@@ -236,11 +236,7 @@ def put_responses(
 
 def _job_receipt(response: Response, outcome: CommandOutcome) -> JobCommandReceiptRead:
     receipt = outcome.receipt
-    response.status_code = receipt.status_code
-    response.headers.update(NO_STORE)
-    response.headers["Command-Receipt-ID"] = str(receipt.id)
-    if outcome.replayed:
-        response.headers["Command-Replayed"] = "true"
+    apply_receipt_headers(response, receipt, replayed=outcome.replayed)
     revision = receipt.result_record_revision
     revision = None if revision is None else str(revision)
     if receipt.result_kind == "response_job":
@@ -254,14 +250,7 @@ def _job_receipt(response: Response, outcome: CommandOutcome) -> JobCommandRecei
             record_revision=revision,
             context_revision=str(receipt.result_context_revision),
         )
-    return JobCommandReceiptRead(
-        receipt_id=receipt.id,
-        operation=receipt.operation,
-        idempotency_key=receipt.idempotency_key,
-        status_code=receipt.status_code,
-        committed_at=receipt.committed_at,
-        result=result,
-    )
+    return command_receipt(receipt, JobCommandReceiptRead, result=result)
 
 
 @router.post(
@@ -301,6 +290,7 @@ def post_recompute(
         ),
         minimum_role="scientist",
         capability="responses",
+        errors=planning_command_errors,
     )
     return _job_receipt(response, outcome)
 
@@ -410,7 +400,7 @@ def post_cancel(
     db: Session = Depends(get_db),
 ):
     """Cancel a job at its expected control revision; a terminal job is a successful no-op."""
-    with command_http_errors():
+    with planning_command_errors():
         outcome = execute_response_job_cancellation(
             db,
             actor=actor,

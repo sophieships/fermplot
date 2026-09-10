@@ -6,8 +6,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import batch_validation_route
-from app.api.endpoints.experiment_design import _read_headers
-from app.api.endpoints.experiments import _command_response
+from app.api.experiment_commands import experiment_command_response, experiment_read_headers
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -68,7 +67,7 @@ def post_reference(
     db: Session = Depends(get_db),
 ):
     """Add an explicitly labeled reference without changing its home or conditions."""
-    return _command_response(
+    return experiment_command_response(
         request,
         response,
         db,
@@ -109,7 +108,7 @@ def remove_reference(
     db: Session = Depends(get_db),
 ):
     """Close a reference interval while retaining its original label and provenance."""
-    return _command_response(
+    return experiment_command_response(
         request,
         response,
         db,
@@ -147,7 +146,7 @@ def list_references(
     db: Session = Depends(get_scientific_db),
 ):
     """Read labeled references with archived targets explicitly marked historical."""
-    workspace_id = _read_headers(db, actor, experiment_id, response)
+    workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     query = (
         db.query(ExperimentReferenceRun, Run.name, Run.status)
         .join(

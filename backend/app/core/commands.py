@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import Header, HTTPException, Response, status
 
 from app.core.http import NO_STORE
+from app.models.domain import CommandReceipt
 from app.services.command_receipts import (
     PreconditionFailedError,
     PreconditionRequiredError,
@@ -48,22 +49,21 @@ def versioned_etag(kind: str, object_id: UUID, record_revision: int) -> str:
 
 
 def apply_receipt_headers(
-    response: Response, outcome: Any, *, location: str | None = None
+    response: Response,
+    receipt: CommandReceipt,
+    *,
+    replayed: bool = False,
+    etag: str | None = None,
+    location: str | None = None,
 ) -> None:
-    """Carry one command outcome into the response status and its receipt headers.
-
-    The body stays each route family's own reference-only receipt schema; only the
-    status, cache directive, receipt identity, result ETag and replay marker are shared.
-    """
-    receipt = outcome.receipt
+    """Set command status and receipt identity with explicitly selected resource headers."""
     response.status_code = receipt.status_code
     response.headers.update(NO_STORE)
     response.headers[RECEIPT_ID_HEADER] = str(receipt.id)
-    response.headers["ETag"] = versioned_etag(
-        receipt.result_kind, receipt.result_id, receipt.result_record_revision
-    )
-    if outcome.replayed:
+    if replayed:
         response.headers[REPLAYED_HEADER] = "true"
+    if etag is not None:
+        response.headers["ETag"] = etag
     if location is not None:
         response.headers["Location"] = location
 

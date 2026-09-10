@@ -22,7 +22,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.endpoints.experiments import run_scoped_command
+from app.api.command_routes import planning_command_errors, run_scoped_command
 from app.api.endpoints.upload import ALLOWED_MIME_TYPES
 from app.core.authorization import (
     active_workspace,
@@ -31,7 +31,7 @@ from app.core.authorization import (
     require_workspace_viewer,
 )
 from app.core.capabilities import require_capability_enabled
-from app.core.commands import require_idempotency_key, versioned_etag
+from app.core.commands import apply_receipt_headers, require_idempotency_key, versioned_etag
 from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.db.database import get_db
@@ -383,12 +383,10 @@ def post_commit(
         check_visibility=lambda: visible_batch(db, workspace_id, batch_id),
         minimum_role="technician",
         capability="screening",
+        errors=planning_command_errors,
     )
     committed = visible_batch(db, workspace_id, batch_id)
-    response.status_code = outcome.receipt.status_code
-    response.headers.update(NO_STORE)
-    response.headers["Command-Receipt-ID"] = str(outcome.receipt.id)
-    response.headers["ETag"] = batch_etag(committed)
+    apply_receipt_headers(response, outcome.receipt, replayed=False, etag=batch_etag(committed))
     return _batch_read(committed)
 
 

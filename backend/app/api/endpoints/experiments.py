@@ -1,13 +1,12 @@
 """Workspace experiment discovery and guarded study authoring."""
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.api.experiment_commands import experiment_command_response
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -43,31 +42,17 @@ from app.schemas.experiments import (
     ExperimentActivityResponse,
     ExperimentChangeRead,
     CommandReceiptRead,
-    CommandResultRead,
 )
 from app.schemas.runs import ARCHIVED_RUN_STATUS
 
 from app.core.commands import require_idempotency_key, versioned_etag
-from app.services.audit_context import AuditContext
-from app.schemas.capabilities import CapabilityName
 from app.services.command_receipts import (
-    CommandBusyError,
-    CommandContext,
-    CommandOutcome,
-    CommandResult,
     CommandRequest,
-    IdempotencyKeyMismatchError,
-    PreconditionFailedError,
-    PreconditionRequiredError,
-    execute_command,
 )
 from app.services.experiments import (
     check_references,
-    create_experiment,
-    update_experiment,
     visible_experiment,
 )
-from app.services.scientific_catalog import CatalogueEpochChanged
 
 router = APIRouter()
 
@@ -369,124 +354,6 @@ def _patch_visibility(
     check_references(db, workspace_id, body.model_dump(mode="json", exclude_unset=True))
 
 
-@contextmanager
-def command_http_errors() -> Iterator[None]:
-    """Translate typed command outcomes into their stable HTTP responses."""
-    try:
-        yield
-    except CommandBusyError as exc:
-        raise HTTPException(
-            status_code=409, detail={"code": "command_busy"}, headers={"Retry-After": "1"}
-        ) from exc
-    except CatalogueEpochChanged as exc:
-        raise HTTPException(
-            status_code=409, detail={"code": "scientific_catalogue_changed"},
-            headers={"Retry-After": "1"},
-        ) from exc
-    except IdempotencyKeyMismatchError as exc:
-        raise HTTPException(status_code=409, detail={"code": "idempotency_key_mismatch"}) from exc
-    except PreconditionRequiredError as exc:
-        raise HTTPException(status_code=428, detail={"code": "precondition_required"}) from exc
-    except PreconditionFailedError as exc:
-        raise HTTPException(
-            status_code=412,
-            detail={
-                "code": "precondition_failed",
-                "current_record_revision": str(exc.current_record_revision),
-                "etag": exc.etag,
-            },
-        ) from exc
-
-
-def run_scoped_command(
-    request: Request,
-    db: Session,
-    actor: Principal,
-    command: CommandRequest,
-    *,
-    handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
-    minimum_role: str,
-    capability: CapabilityName,
-) -> CommandOutcome:
-    """Execute one guarded command and translate its typed outcomes to HTTP errors."""
-    with command_http_errors():
-        return execute_command(
-            db,
-            capability=capability,
-            actor=actor,
-            audit=AuditContext.from_request(request, actor),
-            minimum_role=minimum_role,
-            request=command,
-            check_visibility=check_visibility,
-            handler=handler,
-        )
-
-
-def _command_response(
-    request: Request,
-    response: Response,
-    db: Session,
-    actor: Principal,
-    command: CommandRequest,
-    experiment_id: UUID | None = None,
-    *,
-    handler: Callable[[CommandContext], CommandResult] | None = None,
-    design_visibility: Callable[[], None] | None = None,
-    minimum_role: str = "scientist",
-    capability: CapabilityName = "planning",
-) -> CommandReceiptRead:
-    def check_visibility():
-        workspace_id = active_workspace(actor).id
-        if experiment_id is not None:
-            visible_experiment(db, workspace_id, experiment_id)
-        check_references(db, workspace_id, dict(command.body))
-        if design_visibility is not None:
-            design_visibility()
-
-    outcome = run_scoped_command(
-        request,
-        db,
-        actor,
-        command,
-        handler=handler
-        or (
-            lambda context: (
-                create_experiment(db, context)
-                if experiment_id is None
-                else update_experiment(db, context, experiment_id)
-            )
-        ),
-        check_visibility=check_visibility,
-        minimum_role=minimum_role,
-        capability=capability,
-    )
-    receipt = outcome.receipt
-    response.status_code = receipt.status_code
-    response.headers.update(NO_STORE)
-    response.headers["Command-Receipt-ID"] = str(receipt.id)
-    response.headers["ETag"] = versioned_etag(
-        "experiment", receipt.result_id, receipt.result_record_revision
-    )
-    if outcome.replayed:
-        response.headers["Command-Replayed"] = "true"
-    if receipt.status_code == 201:
-        response.headers["Location"] = f"/api/experiments/{receipt.result_id}"
-    return CommandReceiptRead(
-        receipt_id=receipt.id,
-        operation=receipt.operation,
-        idempotency_key=receipt.idempotency_key,
-        status_code=receipt.status_code,
-        committed_at=receipt.committed_at,
-        result=CommandResultRead(
-            kind=receipt.result_kind,
-            id=receipt.result_id,
-            record_revision=str(receipt.result_record_revision),
-            context_revision=str(receipt.result_context_revision),
-        ),
-    )
-
-
 @router.post(
     "/experiments",
     response_model=CommandReceiptRead,
@@ -504,7 +371,7 @@ def post_experiment(
     db: Session = Depends(get_db),
 ):
     """Create a planned study and return its retained command receipt."""
-    return _command_response(
+    return experiment_command_response(
         request,
         response,
         db,
@@ -536,7 +403,7 @@ def patch_experiment(
     db: Session = Depends(get_db),
 ):
     """Edit study metadata at an expected revision and return a retained receipt."""
-    return _command_response(
+    return experiment_command_response(
         request,
         response,
         db,

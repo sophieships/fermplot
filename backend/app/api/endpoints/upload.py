@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from pydantic import BaseModel, Field, ValidationError
 
+from app.api.command_routes import command_errors
 from app.core.auth import require_auth, workspace_enforcement_enabled
 from app.core.authorization import (
     active_workspace,
@@ -35,9 +36,8 @@ from app.core.authorization import (
     require_workspace_technician,
     workspace_not_found,
 )
-from app.core.commands import require_idempotency_key
+from app.core.commands import apply_receipt_headers, require_idempotency_key
 from app.core.csv_processor import CSVProcessor
-from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.source_interpretation import (
     SourceInterpretation,
@@ -72,13 +72,9 @@ from app.services.audit import (
 )
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
-    CommandBusyError,
     CommandRequest,
     CommandResult,
     ExperimentResultReference,
-    IdempotencyKeyMismatchError,
-    PreconditionFailedError,
-    PreconditionRequiredError,
     execute_command,
 )
 from app.services.initiating_authority import initiating_authority_fields
@@ -764,48 +760,30 @@ def _queue_destination_upload(
         )
 
     try:
-        outcome = execute_command(
-            db,
-            actor=actor,
-            audit=AuditContext.from_request(request, actor),
-            minimum_role="technician",
-            capability="planning",
-            request=command,
-            handler=handler,
-            check_visibility=lambda: check_destination_visibility(db, workspace_id, destination),
-        )
-        committed = not outcome.replayed
-        receipt = outcome.receipt
-        response.status_code = receipt.status_code
-        response.headers.update(NO_STORE)
-        response.headers["Command-Receipt-ID"] = str(receipt.id)
-        if outcome.replayed:
-            response.headers["Command-Replayed"] = "true"
-        payload = UploadDestinationAccepted(
-            receipt_id=receipt.id,
-            job_id=receipt.result_id,
-            destination=destination,
-            expected_record_revision=str(receipt.result_record_revision),
-            expected_context_revision=str(receipt.result_context_revision),
-        )
-        return payload, stored_path
-    except CommandBusyError as exc:
-        raise HTTPException(
-            409, detail={"code": "command_busy"}, headers={"Retry-After": "1"}
-        ) from exc
-    except IdempotencyKeyMismatchError as exc:
-        raise HTTPException(409, detail={"code": "idempotency_key_mismatch"}) from exc
-    except PreconditionRequiredError as exc:
-        raise HTTPException(428, detail={"code": "precondition_required"}) from exc
-    except PreconditionFailedError as exc:
-        raise HTTPException(
-            412,
-            detail={
-                "code": "precondition_failed",
-                "current_record_revision": str(exc.current_record_revision),
-                "etag": exc.etag,
-            },
-        ) from exc
+        with command_errors():
+            outcome = execute_command(
+                db,
+                actor=actor,
+                audit=AuditContext.from_request(request, actor),
+                minimum_role="technician",
+                capability="planning",
+                request=command,
+                handler=handler,
+                check_visibility=lambda: check_destination_visibility(
+                    db, workspace_id, destination
+                ),
+            )
+            committed = not outcome.replayed
+            receipt = outcome.receipt
+            apply_receipt_headers(response, receipt, replayed=outcome.replayed)
+            payload = UploadDestinationAccepted(
+                receipt_id=receipt.id,
+                job_id=receipt.result_id,
+                destination=destination,
+                expected_record_revision=str(receipt.result_record_revision),
+                expected_context_revision=str(receipt.result_context_revision),
+            )
+            return payload, stored_path
     finally:
         if not committed:
             _cleanup_upload_file(stored_path)

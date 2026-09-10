@@ -7,15 +7,14 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import batch_validation_route
-from app.api.endpoints.experiments import _command_response
+from app.api.experiment_commands import experiment_command_response, experiment_read_headers
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.commands import require_idempotency_key, versioned_etag
-from app.core.http import NO_STORE
+from app.core.commands import require_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.models.domain import (
@@ -46,7 +45,6 @@ from app.services.experiment_design import (
     edit_factors,
     edit_units,
 )
-from app.services.experiments import visible_experiment
 
 
 router = APIRouter(route_class=batch_validation_route())
@@ -98,7 +96,7 @@ def _edit_response(
     request, response, db, actor, experiment_id, body, key, if_match, operation, handler
 ):
     values = body.model_dump(mode="json", exclude_unset=True)
-    return _command_response(
+    return experiment_command_response(
         request,
         response,
         db,
@@ -214,16 +212,6 @@ def put_conditions(
     )
 
 
-def _read_headers(db, actor, experiment_id, response):
-    workspace_id = active_workspace(actor).id
-    experiment = visible_experiment(db, workspace_id, experiment_id)
-    response.headers.update(NO_STORE)
-    response.headers["ETag"] = versioned_etag(
-        "experiment", experiment_id, experiment.record_revision
-    )
-    return workspace_id
-
-
 @router.get(
     "/experiments/{experiment_id}/factors",
     response_model=FactorListResponse,
@@ -242,7 +230,7 @@ def get_factors(
     db: Session = Depends(get_scientific_db),
 ):
     """Read one bounded snapshot of stable factors and their latest versions."""
-    workspace_id = _read_headers(db, actor, experiment_id, response)
+    workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     latest = (
         db.query(func.max(FactorDefinitionVersion.version))
         .filter(FactorDefinitionVersion.factor_id == FactorDefinition.id)
@@ -308,7 +296,7 @@ def get_units(
     db: Session = Depends(get_scientific_db),
 ):
     """Read a bounded snapshot of planned units with explicit scientific roles."""
-    workspace_id = _read_headers(db, actor, experiment_id, response)
+    workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     if unit_id is not None and unit_ids is not None:
         raise HTTPException(422, detail={"code": "unit_filter_conflict"})
     query = db.query(ExperimentDesignUnit).filter(
@@ -356,7 +344,7 @@ def get_conditions(
     db: Session = Depends(get_scientific_db),
 ):
     """Read current assignments with their pinned immutable definitions."""
-    workspace_id = _read_headers(db, actor, experiment_id, response)
+    workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     check_design_visibility(
         db,
         workspace_id,

@@ -1,19 +1,23 @@
 """Board reads and the technician commands that author, rebind and archive a board."""
 
-from collections.abc import Callable
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import command_errors, no_store_route, preparation_errors
+from app.api.command_routes import (
+    artifact_command_errors,
+    no_store_route,
+    preparation_errors,
+    run_scoped_command,
+    versioned_command_response,
+)
 from app.core.authorization import (
     active_workspace,
     require_workspace_technician,
     require_workspace_viewer,
 )
 from app.core.commands import (
-    apply_receipt_headers,
     assert_record_revision,
     require_idempotency_key,
     versioned_etag,
@@ -32,12 +36,11 @@ from app.schemas.boards import (
     BoardUpdate,
 )
 from app.services import boards as service
-from app.services.audit_context import AuditContext
+
 from app.services.command_receipts import (
     CommandContext,
+    CommandOutcome,
     CommandRequest,
-    CommandResult,
-    execute_command,
 )
 
 router = APIRouter(
@@ -45,43 +48,12 @@ router = APIRouter(
 )
 
 
-def _receipt(response: Response, outcome, *, location: str | None = None) -> BoardReceiptRead:
-    apply_receipt_headers(response, outcome, location=location)
-    receipt = outcome.receipt
-    return BoardReceiptRead(
-        receipt_id=receipt.id,
-        operation=receipt.operation,
-        idempotency_key=receipt.idempotency_key,
-        status_code=receipt.status_code,
-        committed_at=receipt.committed_at,
-        result=BoardResultRead(
-            kind=receipt.result_kind,
-            id=receipt.result_id,
-            record_revision=str(receipt.result_record_revision),
-        ),
+def _receipt(
+    response: Response, outcome: CommandOutcome, *, location: str | None = None
+) -> BoardReceiptRead:
+    return versioned_command_response(
+        response, outcome, BoardReceiptRead, BoardResultRead, location=location
     )
-
-
-def _run_command(
-    request: Request,
-    db: Session,
-    actor: Principal,
-    command: CommandRequest,
-    *,
-    handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
-):
-    with command_errors():
-        return execute_command(
-            db,
-            capability="artifacts",
-            actor=actor,
-            audit=AuditContext.from_request(request, actor),
-            minimum_role="technician",
-            request=command,
-            check_visibility=check_visibility,
-            handler=handler,
-        )
 
 
 def _editable(db: Session, actor: Principal, board_id: UUID) -> Board:
@@ -144,13 +116,16 @@ def post_board(
         path={},
         body=body.model_dump(mode="json"),
     )
-    outcome = _run_command(
+    outcome = run_scoped_command(
         request,
         db,
         actor,
         command,
         handler=lambda context: service.create_board_command(db, context, body),
         check_visibility=lambda: None,
+        capability="artifacts",
+        minimum_role="technician",
+        errors=artifact_command_errors,
     )
     return _receipt(response, outcome, location=f"/api/boards/{outcome.receipt.result_id}")
 
@@ -203,7 +178,7 @@ def put_board(
         body=body.model_dump(mode="json"),
         precondition=if_match,
     )
-    outcome = _run_command(
+    outcome = run_scoped_command(
         request,
         db,
         actor,
@@ -212,6 +187,9 @@ def put_board(
             db, context, _guarded(db, context, board_id, if_match), body
         ),
         check_visibility=lambda: _editable(db, actor, board_id),
+        capability="artifacts",
+        minimum_role="technician",
+        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)
 
@@ -246,7 +224,7 @@ def post_board_archive(
         assert_record_revision("board", board.id, board.record_revision, if_match)
         return board
 
-    outcome = _run_command(
+    outcome = run_scoped_command(
         request,
         db,
         actor,
@@ -255,5 +233,8 @@ def post_board_archive(
         check_visibility=lambda: service.visible_board(
             db, active_workspace(actor).id, board_id
         ),
+        capability="artifacts",
+        minimum_role="technician",
+        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)

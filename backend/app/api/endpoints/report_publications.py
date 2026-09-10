@@ -5,14 +5,18 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import command_errors, no_store_route, preparation_errors
+from app.api.command_routes import (
+    artifact_command_errors,
+    no_store_route,
+    preparation_errors,
+    versioned_command_response,
+)
 from app.core.authorization import (
     active_workspace,
     require_workspace_scientist,
     require_workspace_viewer,
 )
 from app.core.commands import require_idempotency_key, versioned_etag
-from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
@@ -57,7 +61,7 @@ def post_board_publish(
 ):
     """Freeze the reviewed pins of a document board as one immutable edition, or nothing."""
     service.assert_human_publisher(actor)
-    with command_errors():
+    with artifact_command_errors():
         outcome = execute_command(
             db,
             capability="reports",
@@ -76,27 +80,9 @@ def post_board_publish(
                 db, context, board_id=board_id, precondition=if_match, body=body
             ),
         )
-    receipt = outcome.receipt
-    response.status_code = receipt.status_code
-    response.headers.update(NO_STORE)
-    response.headers["Command-Receipt-ID"] = str(receipt.id)
-    response.headers["ETag"] = versioned_etag(
-        receipt.result_kind, receipt.result_id, receipt.result_record_revision
-    )
-    response.headers["Location"] = f"/api/report-publications/{receipt.result_id}"
-    if outcome.replayed:
-        response.headers["Command-Replayed"] = "true"
-    return ReportPublicationReceiptRead(
-        receipt_id=receipt.id,
-        operation=receipt.operation,
-        idempotency_key=receipt.idempotency_key,
-        status_code=receipt.status_code,
-        committed_at=receipt.committed_at,
-        result=ReportPublicationResultRead(
-            kind=receipt.result_kind,
-            id=receipt.result_id,
-            record_revision=str(receipt.result_record_revision),
-        ),
+    return versioned_command_response(
+        response, outcome, ReportPublicationReceiptRead, ReportPublicationResultRead,
+        location=f"/api/report-publications/{outcome.receipt.result_id}",
     )
 
 

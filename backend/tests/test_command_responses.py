@@ -1,0 +1,175 @@
+"""Shared command transport preserves family-specific refusals and retained receipts."""
+
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException, Request, Response
+
+from app.api import command_routes
+from app.core.commands import apply_receipt_headers
+from app.models.domain import CommandReceipt
+from app.schemas.artifacts import ArtifactReceiptRead, ArtifactResultRead
+from app.services.artifacts import InputsChanged
+from app.services.command_receipts import (
+    CommandBusyError, CommandOutcome, IdempotencyKeyMismatchError,
+    PreconditionFailedError, PreconditionRequiredError,
+)
+from app.services.scientific_catalog import CatalogueEpochChanged
+
+
+@pytest.mark.parametrize(
+    "error,status,detail,headers",
+    [
+        (CommandBusyError(), 409, {"code": "command_busy"}, {"Retry-After": "1"}),
+        (IdempotencyKeyMismatchError(), 409, {"code": "idempotency_key_mismatch"}, None),
+        (PreconditionRequiredError(), 428, {"code": "precondition_required"}, None),
+        (PreconditionFailedError(current_record_revision=19, etag='"retained"'), 412,
+         {"code": "precondition_failed", "current_record_revision": "19", "etag": '"retained"'},
+         None),
+    ],
+)
+def test_common_command_refusal_envelopes(error, status, detail, headers):
+    with pytest.raises(HTTPException) as caught, command_routes.command_errors():
+        raise error
+    assert (caught.value.status_code, caught.value.detail, caught.value.headers) == (
+        status, detail, headers,
+    )
+    assert caught.value.__cause__ is error
+
+
+@pytest.mark.parametrize(
+    "policy,error,code",
+    [
+        (command_routes.planning_command_errors, CatalogueEpochChanged(),
+         "scientific_catalogue_changed"),
+        (command_routes.artifact_command_errors, InputsChanged(), "inputs_changed"),
+    ],
+)
+def test_family_refusals_are_exclusive(policy, error, code):
+    with pytest.raises(HTTPException) as caught, policy():
+        raise error
+    assert caught.value.status_code == 409
+    assert caught.value.detail == {"code": code}
+    assert caught.value.headers == {"Retry-After": "1"}
+    with pytest.raises(type(error)), command_routes.command_errors():
+        raise error
+
+
+def test_move_policy_does_not_translate_stale_precondition():
+    error = PreconditionFailedError(current_record_revision=19, etag='"retained"')
+    with pytest.raises(PreconditionFailedError) as caught, command_routes.move_command_errors():
+        raise error
+    assert caught.value is error
+
+
+def _receipt():
+    return CommandReceipt(
+        id=uuid4(), operation="artifact.create", idempotency_key="command-key",
+        status_code=201, committed_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        result_kind="artifact", result_id=uuid4(), result_record_revision=7,
+    )
+
+
+def test_versioned_receipt_projects_retained_reference_and_replay():
+    receipt = _receipt()
+    response = Response()
+    result = command_routes.versioned_command_response(
+        response, CommandOutcome(receipt, replayed=True), ArtifactReceiptRead,
+        ArtifactResultRead, location=f"/api/artifacts/{receipt.result_id}",
+    )
+    assert isinstance(result, ArtifactReceiptRead)
+    assert result.model_dump() == {
+        "receipt_id": receipt.id, "operation": receipt.operation,
+        "idempotency_key": receipt.idempotency_key, "status_code": 201,
+        "committed_at": receipt.committed_at,
+        "result": {"kind": "artifact", "id": receipt.result_id, "record_revision": "7"},
+    }
+    assert response.status_code == 201
+    assert response.headers["etag"] == f'"artifact:{receipt.result_id}:7"'
+    assert response.headers["command-replayed"] == "true"
+    assert response.headers["command-receipt-id"] == str(receipt.id)
+    assert response.headers["location"] == f"/api/artifacts/{receipt.result_id}"
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_receipt_headers_allow_current_etag_without_replay_marker():
+    response = Response()
+    apply_receipt_headers(response, _receipt(), etag='"screening_batch:current:12"')
+    assert response.headers["etag"] == '"screening_batch:current:12"'
+    assert "command-replayed" not in response.headers
+    assert "location" not in response.headers
+
+
+def test_runner_forwards_transaction_callbacks_and_request_attribution(monkeypatch):
+    request = Request({"type": "http", "headers": [(b"user-agent", b"probe")],
+                       "client": ("192.0.2.1", 1234)})
+    request.state.request_id = "request-123"
+    actor = SimpleNamespace(display_name="Recorded actor")
+    db, command, handler, visibility, outcome = (object() for _ in range(5))
+    captured = {}
+
+    def execute(session, **kwargs):
+        assert session is db
+        captured.update(kwargs)
+        return outcome
+
+    monkeypatch.setattr(command_routes, "execute_command", execute)
+    assert command_routes.run_scoped_command(
+        request, db, actor, command, handler=handler, check_visibility=visibility,
+        minimum_role="technician", capability="artifacts",
+        errors=command_routes.artifact_command_errors,
+    ) is outcome
+    audit = captured.pop("audit")
+    assert captured == {
+        "actor": actor, "request": command, "handler": handler,
+        "check_visibility": visibility, "minimum_role": "technician", "capability": "artifacts",
+    }
+    assert (
+        audit.actor_name, audit.source, audit.ip_address, audit.user_agent, audit.request_id
+    ) == (
+        "Recorded actor", "http", "192.0.2.1", "probe", "request-123",
+    )
+
+
+@pytest.mark.parametrize("creating", [False, True])
+def test_experiment_visibility_order_and_default_handler(monkeypatch, creating):
+    from app.api import experiment_commands
+
+    workspace_id, experiment_id = uuid4(), None if creating else uuid4()
+    receipt = _receipt()
+    receipt.result_kind = "experiment"
+    receipt.result_context_revision = 3
+    events = []
+    command = SimpleNamespace(body={"name": "example"})
+    monkeypatch.setattr(experiment_commands, "active_workspace",
+                        lambda actor: SimpleNamespace(id=workspace_id))
+    monkeypatch.setattr(experiment_commands, "visible_experiment",
+                        lambda db, workspace, experiment: events.append("experiment"))
+    monkeypatch.setattr(experiment_commands, "check_references",
+                        lambda db, workspace, body: events.append("references"))
+    monkeypatch.setattr(experiment_commands, "create_experiment",
+                        lambda db, context: events.append("create"))
+    monkeypatch.setattr(experiment_commands, "update_experiment",
+                        lambda db, context, experiment: events.append("update"))
+
+    def run(*args, **kwargs):
+        assert kwargs["minimum_role"] == "scientist"
+        assert kwargs["capability"] == "planning"
+        kwargs["check_visibility"]()
+        kwargs["handler"](object())
+        return CommandOutcome(receipt, replayed=True)
+
+    monkeypatch.setattr(experiment_commands, "run_scoped_command", run)
+    response = Response()
+    result = experiment_commands.experiment_command_response(
+        object(), response, object(), object(), command, experiment_id,
+        design_visibility=lambda: events.append("design"),
+    )
+    assert events == (["references", "design", "create"] if creating else
+                      ["experiment", "references", "design", "update"])
+    assert result.result.context_revision == "3"
+    assert response.headers["etag"] == f'"experiment:{receipt.result_id}:7"'
+    assert response.headers["location"] == f"/api/experiments/{receipt.result_id}"
+    assert response.headers["command-replayed"] == "true"
