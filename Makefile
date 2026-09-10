@@ -16,7 +16,7 @@ help:
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
 	@echo "  make ci-backend-docstyle   Run backend ruff checks"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
-	@echo "  make ci-compose            Validate the production API/worker service and DB budget"
+	@echo "  make ci-compose            Validate dev/prod/proto workers, profiles and DB budget"
 	@echo "  make ci-frontend           Run frontend build-arg guard, lint/typecheck/tests/build"
 	@echo "  make ci-frontend-static    Just the build-arg guard, lint and typecheck"
 	@echo "  make ci-frontend-test      Just Vitest (CI_VITEST_WORKERS=4)"
@@ -448,13 +448,3 @@ retained-linux: backend-env
 # and blanket test-database pruning must not broaden the invocation's ownership.
 ci-retained-restore: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database run -- python -m tests.retained_restore_rehearsal launch $(RETAINED_RESTORE_ARGS)
-
-.PHONY: db-heads
-db-heads:
-	$(BACKEND_SYNC)
-	cd backend && UV_NO_SYNC=1 uv run alembic heads
-
-.PHONY: ci-export-renderer
-ci-export-renderer:
-	$(FRONTEND_INSTALL)
-	cd frontend && VITEST_MAX_WORKERS=2 bun run test:run src/export

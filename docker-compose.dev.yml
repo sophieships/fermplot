@@ -84,7 +84,9 @@ services:
       target: development
     environment:
       - ENV=development
+      - WORKSPACE_ENFORCEMENT_ENABLED=true
       - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
+    restart: unless-stopped
 
   frontend:
     image: fermplot-frontend:dev

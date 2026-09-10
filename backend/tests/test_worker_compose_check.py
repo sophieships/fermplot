@@ -29,6 +29,7 @@ def _service(command: list[str]) -> dict[str, Any]:
         "depends_on": {"backend": {"condition": "service_healthy"}},
         "environment": {
             "UPLOAD_STORAGE_DIR": UPLOADS,
+            "WORKSPACE_ENFORCEMENT_ENABLED": "true",
             "POOL_SIZE": "5",
             "POOL_MAX_OVERFLOW": "5",
         },
@@ -48,6 +49,8 @@ def rendered() -> dict[str, Any]:
                 "image": "ghcr.io/example/fermplot-export:pinned",
                 "command": ["python", "-m", "app.workers.export_runtime"],
                 "init": True,
+                "restart": "unless-stopped",
+                "environment": {"WORKSPACE_ENFORCEMENT_ENABLED": "true"},
                 "profiles": ["exports"],
                 "mem_limit": 1024**3,
                 "memswap_limit": 1024**3,
@@ -116,3 +119,18 @@ def test_the_export_worker_memory_ceiling_is_enforced(rendered, setting):
     rendered["services"]["export-worker"][setting] = 2 * 1024**3
     with pytest.raises(AssertionError):
         check_worker_compose.verify(rendered)
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_the_default_profile_does_not_budget_an_export_worker(rendered, production):
+    del rendered["services"]["export-worker"]
+    summary = check_worker_compose.verify(rendered, production=production)
+    if production:
+        assert "export-worker=0, projected=17" in summary
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_export_workspace_enforcement_matches_the_api(rendered, production):
+    rendered["services"]["export-worker"]["environment"]["WORKSPACE_ENFORCEMENT_ENABLED"] = "false"
+    with pytest.raises(AssertionError):
+        check_worker_compose.verify(rendered, production=production)

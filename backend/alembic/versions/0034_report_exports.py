@@ -1,7 +1,7 @@
 """Add report export requests, fenced attempts, immutable output files and worker heartbeats.
 
 Revision ID: report_exports_20260906_01
-Revises: screening_imports_20260906_01
+Revises: sample_hours_20260908_01
 Create Date: 2026-09-06
 
 An export request pins one frozen publication, the manifest hash it observed, a format
@@ -17,7 +17,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 revision = "report_exports_20260906_01"
-down_revision = "screening_imports_20260906_01"
+down_revision = "sample_hours_20260908_01"
 branch_labels = None
 depends_on = None
 
