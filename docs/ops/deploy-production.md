@@ -57,8 +57,8 @@ Section letters (a)-(o) are referenced from other docs; keep them.
               s3://fermplot-backups-695259538164/beta/
 ```
 
-The default stack has six services. The optional `exports` profile adds
-`fermplot-export-worker` (`ghcr.io/sophieships/fermplot-export`); it requires its own
+The default stack has six services. The optional `exports` profile adds the
+`export-worker` service (`ghcr.io/sophieships/fermplot-export`); it requires its own
 compatible image and measured host capacity. The profile does not enable reports,
 whose capability remains unavailable in this build. See the
 [export contract](../contracts/report-export.md) and [capability gates](workbench-capabilities.md).
@@ -771,7 +771,10 @@ ssh fermPlot_11.29.23 'docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Stat
 | `fermplot-nginx` | `nginx:alpine` |
 | `fermplot-db` | `postgres:16-alpine` |
 
-The optional `exports` profile adds `fermplot-export-worker` using the export image.
+The optional `exports` profile adds the `export-worker` service using the export image.
+Production does not set its `container_name`, so Compose generates a name from the
+project, service and instance number. Identify it by the `export-worker` service in
+`docker compose ps`, rather than expecting a fixed container name.
 Other unexpected containers (a leftover legacy Dash container, a second stack from an
 `up` in the wrong directory, a `postgres` started for inspection) are a bug or a cost.
 
