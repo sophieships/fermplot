@@ -4,7 +4,7 @@ UTF-8, sorted object keys, stable array order, literal Unicode, finite numbers, 
 normalized negative zero and plain digits for a magnitude PostgreSQL would not store in
 exponent form. Every artifact hash is computed here from these bytes; a client never
 hashes reserialized floats and calls the result scientific identity.
-This profile is additive: it does not touch P12's already-published digests or the
+This profile is additive: it does not touch the retained-input digest profile or the
 command receipt's own request hash.
 """
 

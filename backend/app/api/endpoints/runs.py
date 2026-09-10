@@ -170,11 +170,6 @@ RUN_DATA_PRIVATE_VARY = "Authorization, Cookie, X-Workspace-ID"
 RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
 RUN_DATA_REVALIDATE_CACHE_CONTROL = "private, no-store"
 RUN_DETAIL_CACHE_CONTROL = "private, no-cache"
-# Postgres orders NaN as a value, so a NOT NULL check alone would let NaN into min/max/avg.
-SUMMARY_USABLE_NUMERIC_VALUE = and_(
-    Measurement.value_numeric.isnot(None),
-    Measurement.value_numeric != cast(literal("NaN"), Float),
-)
 STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.UNIT_MISMATCH.value,
     AnalysisWarningCode.BASIS_MISMATCH.value,

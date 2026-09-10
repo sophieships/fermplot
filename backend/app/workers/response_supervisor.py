@@ -45,9 +45,8 @@ HANDSHAKE_TIMEOUT_SECONDS = 30.0
 TERMINATE_GRACE_SECONDS = 5.0
 KILL_WAIT_SECONDS = 10.0
 SUPERVISOR_ACTOR = "response-supervisor"
-# The 512 MiB coordinator memory of the background scalar row in the launch packet, as an
-# address-space ceiling the child applies to itself. Its evidence streams through a 4 MiB
-# chunk buffer, so a child needing more than this is accumulating something it should not.
+# The child caps its address space at 512 MiB. Evidence streams through a 4 MiB chunk
+# buffer, so exceeding the ceiling indicates accumulated data rather than streaming.
 CHILD_ADDRESS_SPACE_BYTES = 512 * 1024**2
 
 

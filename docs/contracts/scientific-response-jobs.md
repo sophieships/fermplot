@@ -299,9 +299,10 @@ from the same spec and input snapshot agree by construction.
 
 Containment reuses the response runtime's Linux primitives. One dedicated preview
 consumer runs beside the durable supervisor, each with a declared process, connection and
-memory footprint; the preview consumer never claims a durable job and never bypasses
-`ACTIVE_LIMIT_PER_PROCESS`. The child arms its wall timer and caps its address space
-before reporting its kernel identity, and an EOF before `GO` ends it without work. The
+memory footprint. Each consumer runs one child synchronously before claiming its next
+attempt; the preview consumer never claims a durable job. The child arms its wall timer
+and caps its address space before reporting its kernel identity, and an EOF before `GO`
+ends it without work. The
 supervisor reads the child's report in bounded chunks, never a blocking readline. Before
 anything is stored the parent verifies the child's exit through its pidfd, rereads the
 recorded backend triple and proves that backend absent.

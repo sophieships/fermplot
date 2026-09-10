@@ -58,6 +58,7 @@ from app.services.retained_storage import (
     reserve_scientific_storage,
     retained_file_exclusion,
 )
+from tests.retained_replay import _chunk_records, replay_retained_scalar
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 
@@ -356,7 +357,7 @@ def test_complete_snapshot_replays_after_canonical_generation_and_catalogue_chan
 
     event.listen(fixture.engine, "before_cursor_execute", record)
     try:
-        replayed = execution.replay_retained_scalar(
+        replayed = replay_retained_scalar(
             fixture.engine,
             fixture.actor,
             published.execution_id,
@@ -460,7 +461,7 @@ def test_replay_authenticates_all_files_even_for_an_unresolved_result(scalar_fix
     )
     path.write_bytes(b"tampered retained evidence")
     with pytest.raises(RetainedStorageError, match="digest_mismatch"):
-        execution.replay_retained_scalar(
+        replay_retained_scalar(
             fixture.engine,
             fixture.actor,
             published.execution_id,
@@ -514,7 +515,7 @@ def test_physical_windows_keep_original_native_and_evaluator_coordinates(scalar_
             record
             for chunk in prepared.chunks
             if chunk.kind == "observations"
-            for record in execution._chunk_records(fixture.root, chunk, lambda: None)
+            for record in _chunk_records(fixture.root, chunk, lambda: None)
         ]
         second = next(record for record in records if record.native_time_hours.decode() == 1)
         assert second.evaluation_time_hours.decode() == (
@@ -730,7 +731,7 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
         record
         for chunk in prepared.chunks
         if chunk.kind == "observations"
-        for record in execution._chunk_records(fixture.root, chunk, lambda: None)
+        for record in _chunk_records(fixture.root, chunk, lambda: None)
     ]
     if overflow:
         assert prepared.context.result.reason == "non_finite_value"

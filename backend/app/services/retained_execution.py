@@ -1,4 +1,4 @@
-"""Retained scalar preparation, atomic publication and immutable-input replay."""
+"""Retained scalar preparation and atomic publication."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from time import monotonic
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from pydantic import ValidationError
 from sqlalchemy import Connection, Engine, func, null, or_, select, text
 from sqlalchemy.orm import Session, SessionTransaction
 
@@ -37,7 +36,6 @@ from app.models.domain import (
     MetricMapping,
     RetainedStorageCapacity,
     Run,
-    ScientificBlob,
     ScientificInputManifest,
     ScientificManifestChunk,
     ScientificManifestSource,
@@ -70,7 +68,6 @@ from app.services.retained_input_files import (
     MAX_CHUNK_BYTES,
     RetainedFile,
     assert_retained_file_unchanged,
-    read_retained_chunk,
     retained_relative_key,
     verify_retained_file,
 )
@@ -95,7 +92,6 @@ from app.services.retained_storage import (
 )
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
 from app.services.scientific_methods import (
-    METHOD_REGISTRY,
     ReasonCode,
     Observation,
     ResolvedAcquisition,
@@ -986,7 +982,7 @@ def publish_retained_scalar(
     publication.reservation.state = "published"
     publication.reservation.finished_at = datetime.now(timezone.utc)
     db.flush()
-    audited = log_event(
+    log_event(
         db,
         ctx=AuditContext(actor_name=actor.display_name, source="worker"),
         action=AuditAction.UPDATE,
@@ -1002,8 +998,6 @@ def publish_retained_scalar(
         workspace_id=workspace_id,
         strict=True,
     )
-    if not audited:
-        raise RetainedStorageError("retained_audit_failed")
     return PublishedScalarExecution(
         execution_id=prepared.execution_id,
         result_id=prepared.result_id,
@@ -1013,191 +1007,3 @@ def publish_retained_scalar(
         catalog_epoch=context.catalogue_epoch,
         generation_matches=str(revision) == context.run_revision,
     )
-
-
-def _load_retained_execution(db, workspace_id, execution_id):
-    row = db.execute(
-        select(AnalysisRun.input_manifest_id, AnalysisResult.id)
-        .join(
-            AnalysisResult,
-            AnalysisResult.analysis_run_id == AnalysisRun.id,
-        )
-        .where(
-            AnalysisRun.id == execution_id,
-            AnalysisRun.workspace_id == workspace_id,
-            AnalysisRun.analysis_type == "scientific_scalar",
-        )
-    ).one_or_none()
-    if row is None:
-        raise workspace_not_found("Execution not found")
-    manifest = db.scalar(
-        select(ScientificInputManifest).where(
-            ScientificInputManifest.id == row.input_manifest_id,
-            ScientificInputManifest.workspace_id == workspace_id,
-        )
-    )
-    if manifest is None:
-        raise RetainedStorageError("retained_manifest_missing")
-    try:
-        context = RetainedManifestContext.model_validate_json(json.dumps(manifest.context))
-    except ValidationError:
-        raise RetainedStorageError("retained_manifest_encoding") from None
-    chunk_rows = db.execute(
-        select(ScientificManifestChunk, ScientificBlob)
-        .join(
-            ScientificBlob,
-            ScientificBlob.id == ScientificManifestChunk.blob_id,
-        )
-        .where(
-            ScientificManifestChunk.manifest_id == manifest.id,
-            ScientificManifestChunk.workspace_id == workspace_id,
-            ScientificBlob.workspace_id == workspace_id,
-        )
-        .order_by(ScientificManifestChunk.ordinal)
-        .limit(513)
-    ).all()
-    chunks = tuple(
-        RetainedChunkReference(
-            ordinal=chunk.ordinal,
-            blob_id=blob.id,
-            storage_key=blob.storage_key,
-            sha256=blob.sha256,
-            byte_length=blob.byte_length,
-            record_count=chunk.record_count,
-            kind=chunk.kind,
-        )
-        for chunk, blob in chunk_rows
-    )
-    rows = list(
-        db.scalars(
-            select(ScientificManifestSource)
-            .where(
-                ScientificManifestSource.manifest_id == manifest.id,
-                ScientificManifestSource.workspace_id == workspace_id,
-            )
-            .order_by(ScientificManifestSource.data_source_id, ScientificManifestSource.role)
-            .limit(1025)
-        )
-    )
-    sources = tuple(
-        RetainedSourceReference(
-            **{key: getattr(source, key) for key in RetainedSourceReference.model_fields}
-        )
-        for source in rows
-    )
-    if (
-        len(chunks) != manifest.chunk_count
-        or len(sources) != manifest.source_count
-        or [item.ordinal for item in chunks] != list(range(len(chunks)))
-        or sum(item.byte_length for item in chunks) != manifest.chunk_bytes
-        or context.selected_count != manifest.observed_count
-        or sum(item.record_count for item in chunks if item.kind == "observations")
-        != manifest.observed_count
-        or context.workspace_id != workspace_id
-        or context.run_id != manifest.run_id
-    ):
-        raise RetainedStorageError("retained_manifest_graph_mismatch")
-    if _root_digest(context, chunks, sources) != manifest.root_sha256:
-        raise RetainedStorageError("retained_manifest_digest_mismatch")
-    return context, chunks, sources
-
-
-def _chunk_records(storage_root, reference, checkpoint):
-    payload = read_retained_chunk(
-        storage_root,
-        reference.storage_key,
-        reference.sha256,
-        checkpoint=checkpoint,
-    )
-    if (
-        len(payload) != reference.byte_length
-        or hashlib.sha256(payload).hexdigest() != reference.sha256
-    ):
-        raise RetainedStorageError("retained_digest_mismatch")
-    if not payload.endswith(b"\n"):
-        raise RetainedStorageError("retained_chunk_encoding")
-    count = 0
-    for line in payload.split(b"\n")[:-1]:
-        checkpoint()
-        model = RetainedObservation if reference.kind == "observations" else RetainedProvenance
-        try:
-            record = model.model_validate_json(line)
-        except ValidationError:
-            raise RetainedStorageError("retained_record_encoding") from None
-        if canonical_retained_bytes(record) != line:
-            raise RetainedStorageError("retained_chunk_encoding")
-        count += 1
-        yield record
-    if count != reference.record_count:
-        raise RetainedStorageError("retained_chunk_record_count")
-
-
-def replay_retained_scalar(
-    bind: Engine,
-    actor: Principal,
-    execution_id: UUID,
-    *,
-    storage_root: Path,
-    checkpoint: Callable[[], None],
-) -> RetainedScalarResult:
-    """Recompute retained evidence without reading live observations, units or windows."""
-    workspace_id = active_workspace(actor).id
-    with storage_transaction(bind) as db:
-        assert_live_workspace_authority(db, actor, "viewer")
-        context, chunks, sources = _load_retained_execution(db, workspace_id, execution_id)
-    if (
-        context.runtime_python != platform.python_version()
-        or context.runtime_implementation != platform.python_implementation()
-        or context.resolver_implementation_digest != RESOLVER_IMPLEMENTATION_DIGEST
-        or context.result.implementation_digest
-        != METHOD_REGISTRY[context.spec.calculation.method].implementation_digest
-    ):
-        raise RetainedStorageError("retained_implementation_unavailable")
-    paths = tuple(storage_root / item.storage_key for item in (*chunks, *sources))
-    with retained_file_exclusion(storage_root, paths):
-        for item in (*sources, *chunks):
-            proof = verify_retained_file(
-                storage_root, item.storage_key, item.sha256, checkpoint=checkpoint
-            )
-            if proof.byte_length != item.byte_length:
-                raise RetainedStorageError("retained_file_size_mismatch")
-        counts = Counter()
-        selected = 0
-
-        def observations():
-            nonlocal selected
-            for chunk in chunks:
-                for record in _chunk_records(storage_root, chunk, checkpoint):
-                    if isinstance(record, RetainedObservation):
-                        selected += 1
-                        if record.exclusion:
-                            counts[record.exclusion] += 1
-                        else:
-                            yield _observation(record)
-
-        records = observations()
-        result = RetainedScalarResult.from_result(
-            evaluate(
-                context.spec,
-                _input(
-                    context.run_id,
-                    context.spec,
-                    context.acquisition,
-                    context.acquisition_reason,
-                    context.output_unit_reason,
-                    context.window,
-                    records,
-                ),
-            )
-        )
-        for _ in records:
-            pass
-        if (
-            result != context.result
-            or selected != context.selected_count
-            or dict(counts) != context.resolver_exclusions
-        ):
-            raise RetainedStorageError("retained_replay_mismatch")
-    with storage_transaction(bind) as db:
-        assert_live_workspace_authority(db, actor, "viewer")
-    return result

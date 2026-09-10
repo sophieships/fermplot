@@ -257,7 +257,7 @@ class RetainedAccounting(_Closed):
 
 
 class RetainedScalarResult(_Closed):
-    """The complete typed P11 outcome stored in existing AnalysisResult history."""
+    """The scalar evaluator outcome stored in existing AnalysisResult history."""
 
     run_id: UUID
     method: MethodName

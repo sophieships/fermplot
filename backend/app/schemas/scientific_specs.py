@@ -25,7 +25,7 @@ FiniteFloat = Annotated[float, Field(allow_inf_nan=False, strict=True)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 # Responses default to good-only and may opt into suspect; ``bad`` never enters a new
-# scientific summary, so it is not a selectable quality at all (launch decision D07).
+# scientific summary, so it is not a selectable quality at all.
 _QUALITY_RANK = {quality: rank for rank, quality in enumerate(get_args(SelectableQuality))}
 
 

@@ -87,11 +87,6 @@ class HostIdentity:
         return cls(host_boot_id(), pid_namespace_inode(), service_instance_id)
 
 
-def process_matches(pid: int, start_ticks: int) -> bool:
-    """Return whether ``pid`` is still the process that started at ``start_ticks``."""
-    return process_start_ticks(pid) == start_ticks
-
-
 class ChildHandle:
     """A pidfd on one verified process; signals cannot reach a recycled PID."""
 
