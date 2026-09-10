@@ -503,7 +503,7 @@ METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
         reducer=_event_reducer,
         parameter_schema=EventValueParameters,
         fixture_nodes=(
-            "tests/test_scientific_methods.py::test_gf11_nearest_within_tolerance_or_missing",
+            "tests/test_scientific_methods.py::test_nearest_within_tolerance_or_missing",
         ),
         tie_reason=ReasonCode.TIED_WINNING_CANDIDATE,
     ),

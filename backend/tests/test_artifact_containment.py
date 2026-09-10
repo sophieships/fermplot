@@ -2,8 +2,6 @@
 
 The supervisor drives its child through the production handshake, its own address-space
 cap, its pidfd and the token fence. A skipped native run is not containment evidence.
-This lane was written without Docker, so these cases have not been executed; the
-orchestrator owns the Linux run.
 """
 
 import os

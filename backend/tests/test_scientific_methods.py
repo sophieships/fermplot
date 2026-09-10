@@ -1,7 +1,7 @@
 """The five scalar methods on typed observations: values, ties, missing and domain rules.
 
-Expected values are hand-derived from the small fixtures, never read back from the
-evaluator. GF-07, GF-08 and GF-11 come from the launch packet's independent oracles.
+Expected values are hand-derived from the fixtures below, never read back from the
+evaluator.
 """
 
 import json
@@ -340,7 +340,7 @@ def test_last_under_a_time_window_counts_untimed_as_outside_it():
     ("tolerance", "outcome", "value"),
     [(0.1, Outcome.MISSING, None), (2, Outcome.VALUE, 30.0)],
 )
-def test_gf11_nearest_within_tolerance_or_missing(tolerance, outcome, value):
+def test_nearest_within_tolerance_or_missing(tolerance, outcome, value):
     result = evaluate(
         _event_spec("nearest", tolerance), _at_event(2.0, _obs("a", 10.0, 0.0), _obs("b", 30.0, 3.0))
     )

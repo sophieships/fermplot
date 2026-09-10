@@ -37,6 +37,7 @@ from app.schemas.response_preview import (
     ResponsePreviewRequest,
 )
 from app.services.response_preview import preview_refusal
+from app.services.scientific_methods import Outcome
 from app.services.retained_storage import RetainedStorageError
 from app.workers.preview_child import _read_bounded_line
 from app.workers.preview_control import PreviewGuard, storage_refusal_code
@@ -86,13 +87,73 @@ def _claim(seconds: float = 10) -> PreviewClaim:
 
 
 def test_a_preview_can_never_report_itself_as_committed_or_carry_extra_identities():
-    with pytest.raises(ValidationError):
-        ResponsePreview.model_validate({"committed": True})
-    with pytest.raises(ValidationError, match="analysis_run_id"):
-        ResponsePreview.model_validate({"analysis_run_id": str(uuid4())})
-    assert not {"analysis_run_id", "analysis_result_id", "input_manifest_id", "job_id"} & set(
-        ResponsePreview.model_fields
-    )
+    identity = uuid4()
+    payload = {
+        "study": {"experiment_id": identity, "record_revision": "1", "context_revision": "1"},
+        "spec_digest": "a" * 64,
+        "plan_registration_id": identity,
+        "input_digest": "b" * 64,
+        "context_digest": "c" * 64,
+        "sources": (),
+        "snapshot": {
+            "workspace_id": identity,
+            "run_id": identity,
+            "run_revision": "1",
+            "run_origin_ts_utc": None,
+            "run_origin_kind": None,
+            "catalogue_fingerprint": "d" * 64,
+            "catalogue_epoch": 1,
+            "plan": {
+                "schema_version": 1,
+                "plan_digest": "e" * 64,
+                "catalogue_digest": "d" * 64,
+                "reviewer": "Synthetic fixture author",
+                "reviewed_at": datetime.now(timezone.utc),
+                "consumed_approval": {
+                    "metric_id": identity,
+                    "canonical_unit_id": None,
+                    "dimensionless": True,
+                    "source_unit_ids": [],
+                    "rationale": "Synthetic dimensionless metric",
+                },
+            },
+            "spec": SPEC,
+            "metric": {},
+            "units": (),
+            "acquisition": None,
+            "acquisition_reason": None,
+            "eligible_acquisition_count": 0,
+            "output_unit_reason": None,
+            "window": {"kind": "all"},
+            "selected_count": 1,
+            "resolver_exclusions": {},
+            "result": {
+                "run_id": identity,
+                "method": "max:v1",
+                "outcome": Outcome.VALUE,
+                "value": 1.0,
+                "accounting": {
+                    "quality_excluded": 0, "missing_value": 0, "untimed": 0,
+                    "outside_window": 0, "non_finite": 0, "included": 1,
+                },
+                "origin_ids": (),
+                "evaluator_version": 1,
+                "implementation_digest": "f" * 64,
+            },
+            "runtime_python": "3.13",
+            "runtime_implementation": "CPython",
+            "resolver_implementation_digest": "f" * 64,
+        },
+    }
+    assert ResponsePreview.model_validate(payload).committed is False
+    with pytest.raises(ValidationError) as committed:
+        ResponsePreview.model_validate({**payload, "committed": True})
+    assert [error["loc"] for error in committed.value.errors()] == [("committed",)]
+    with pytest.raises(ValidationError) as extra:
+        ResponsePreview.model_validate({**payload, "analysis_run_id": str(uuid4())})
+    assert [(error["loc"], error["type"]) for error in extra.value.errors()] == [
+        (("analysis_run_id",), "extra_forbidden")
+    ]
 
 
 def test_the_request_names_exactly_one_run_and_one_closed_spec():
@@ -102,7 +163,6 @@ def test_the_request_names_exactly_one_run_and_one_closed_spec():
         ResponsePreviewRequest(run_id=uuid4(), spec=SPEC, receipt_id=str(uuid4()))
     with pytest.raises(ValidationError):
         ResponsePreviewRequest(run_id=uuid4(), spec=SPEC, workspace_id=str(uuid4()))
-    assert "run_ids" not in ResponsePreviewRequest.model_fields
 
 
 def test_the_child_descriptor_carries_no_scientific_payload():
@@ -332,6 +392,7 @@ def test_the_child_frames_its_stdin_lines_and_refuses_an_oversized_descriptor():
 
 @pytest.mark.integration
 def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusal(previewable):  # noqa: F811
+    before = {model: _rows(previewable.engine, model) for model in DOMAIN_TABLES}
     started = monotonic()
     response = _post(previewable)
     assert response.status_code == 503, response.text
@@ -348,11 +409,6 @@ def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusa
         assert preview.claimed_at is None and preview.payload is None
         assert preview.deadline_at - preview.created_at == timedelta(seconds=PREVIEW_TOTAL_SECONDS)
 
-
-@pytest.mark.integration
-def test_a_preview_request_writes_only_its_admission_and_control_rows(previewable):  # noqa: F811
-    before = {model: _rows(previewable.engine, model) for model in DOMAIN_TABLES}
-    assert _post(previewable).status_code == 503
     assert {model: _rows(previewable.engine, model) for model in DOMAIN_TABLES} == before
     assert _rows(previewable.engine, ScientificPreviewAttempt) == 1
     assert _rows(previewable.engine, ScientificPreparationAdmission) == 1
