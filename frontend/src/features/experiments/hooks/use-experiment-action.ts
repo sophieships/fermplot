@@ -59,7 +59,12 @@ export function useExperimentAction<TBody extends object>({
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
   const [pending, setPending] = useState<Pending<TBody> | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  const running = useRef(false);
+  function setBusy(value: boolean) {
+    running.current = value;
+    setBusyState(value);
+  }
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [latest, setLatest] = useState<ExperimentDetail[] | null>(null);
@@ -103,7 +108,7 @@ export function useExperimentAction<TBody extends object>({
     }
   }
   async function submit(body: TBody, revisions: Record<string, string>) {
-    if (!allowed || busy || conflict) return null;
+    if (!allowed || running.current || conflict) return null;
     let command = pending ?? {
       body,
       revisions: reviewed ?? revisions,
