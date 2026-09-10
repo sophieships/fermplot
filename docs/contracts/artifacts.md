@@ -113,8 +113,8 @@ an expression, and every node forbids extra keys, so raw markup, a remote asset,
 filter. A narrative is at most 16 KiB of canonical UTF-8. A citation names a
 materialization the caller can read; an unknown or foreign one is a generic 404, and at
 publication it becomes a `materialization` dependency edge carrying the cited payload
-hash. Board evidence keys arrive with P17; in this contract a citation is an explicit
-materialization identity.
+hash. A citation is an explicit materialization identity; [boards](boards.md) binds
+that identity to a same-board evidence key.
 
 ## Canonical JSON and the backend-owned hashes (2026-09-06)
 
@@ -248,20 +248,18 @@ in `IMPLEMENTED_CAPABILITIES`; enabling it in this build raises at startup. Read
 preview are available without it. `artifacts.read` and `artifacts.preview` are projected
 in the session capability discovery alongside the five gated operations.
 
-**Deviation from packet 04 §5, accepted 2026-09-06.** That table labels
-`GET /artifact-kinds` a viewer route. It is implemented as `authenticated` and classified
-`global` / `authenticated_global`. The response is code-owned JSON Schema, identical for
-every caller, and carries no workspace row or private identity; requiring a workspace
-context for it would make the classification claim a hidden-row behaviour that does not
-exist and would force the frontend to refetch a static schema per workspace. Every other
-artifact route keeps the packet's role.
+**Catalogue route classification (2026-09-06).** `GET /artifact-kinds` is
+`authenticated` and classified `global` / `authenticated_global`. The response is
+code-owned JSON Schema, identical for every caller, and carries no workspace row or
+private identity. It does not require workspace context. Every other artifact route
+uses the role listed above.
 
 ## Storage accounting is deferred (2026-09-06)
 
-Packet 04 and the P16 slice ask for measured workspace and volume admission before
-artifact writes, covering accumulated payload cost. **That accounting is deferred to the
-accepted P20 operator contract and is not implemented here** (accepted 2026-09-06). What
-this contract does enforce is per-object: a payload is at most 5 MiB with a database check
+Accumulated payload storage is not charged against `ScientificStorageBudget`
+(accepted 2026-09-06). Measured workspace and volume admission for those payloads
+remains deferred to the [retained-storage operator contract](../ops/retained-storage.md).
+The enforced ceilings are per-object: a payload is at most 5 MiB with a database check
 on both the byte count and the encoded JSONB, a specification or async intent at most
 256 KiB, a narrative at most 16 KiB, and every preparation runs under the same interactive
 budgets and the same shared admission pool an interactive query does. What it does not do
@@ -271,8 +269,7 @@ invented here would be a second, unreviewed allowance beside the operator's.
 So that the gap is visible rather than silent, `LedgerTotals` in the retained-storage
 measurement now reports `artifact_payload_count` and `artifact_payload_bytes` for both the
 volume and the workspace, from two aggregates beside the existing ledger counts. The
-operator sees the growth; nothing charges it. Whoever lands the P20 accounting owns
-turning that observation into admission.
+operator sees the growth; it is measurement, not admission accounting.
 
 ## Typed asynchronous materialization (2026-09-06)
 

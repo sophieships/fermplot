@@ -1,6 +1,6 @@
 # Report export contract
 
-Locked 2026-09-07. Implements packet 04 sections 6–7, P19 scopes A, B and C.
+Locked 2026-09-07.
 
 ## Frozen input and ownership
 
@@ -33,7 +33,7 @@ prevent its export. Unknown and foreign publication identities remain generic 40
 
 All routes use `X-Workspace-ID`, generic hidden-object 404, and private/no-store.
 Service and delegated identities cannot enqueue. Delegated export access is not granted
-by this delivery. Filenames contain only a bounded ASCII title stem, publication prefix
+by this contract. Filenames contain only a bounded ASCII title stem, publication prefix
 and closed format extension. Formula-leading exported text is escaped.
 
 ## Durable control and final storage
@@ -80,7 +80,7 @@ be proven. Container shutdown ends descendants when its coordinator dies. A lost
 attempt's unproven exit remains explicit in the control row.
 
 Compose declares an opt-in `exports` service profile. Capacity must be measured on the
-target host before deployment; this change activates no capability or service.
+target host before deployment; the profile activates no capability by itself.
 `make ci-export-containment` builds a UUID-tagged image, runs one Linux pytest worker
 against the explicit disposable test database and removes its own container/image and
 that target's test siblings. It never manages the compose database container.
@@ -88,8 +88,8 @@ that target's test siblings. It never manages the compose database container.
 
 ## Publication precondition — 2026-09-08
 
-Packet 04 section 3's enqueue precondition is enforced against the immutable publication
-ETag `"report_publication:<publication_id>:1"`, as exposed by P18's publication detail
+The enqueue precondition is enforced against the immutable publication
+ETag `"report_publication:<publication_id>:1"`, as exposed by the publication detail
 read. Missing `If-Match` returns 428 `precondition_required`; malformed, weak, wildcard,
 foreign or stale values return 412 `precondition_failed` with current revision `"1"`
 and the exact ETag. Live authority, visibility and capability checks precede the

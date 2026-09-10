@@ -190,65 +190,35 @@ spreadsheet would evaluate as a formula.
 
 ### Experiments
 
-`GET /api/experiments` (`limit` 1–200, `offset`, `status` `active`|`archived`, `search`)
-and `GET /api/experiments/{id}`. `run_count` counts the runs `GET /api/runs?experiment_id=`
-would list, so archived runs are excluded from both. Creating experiments and assigning
-runs is not implemented (#185).
+Study commands are implemented; [study planning](../../docs/contracts/study-planning.md)
+owns design, binding, lifecycle and history rules. All reads are viewer-scoped and
+private/no-store. Lists use `limit` 1–200, `offset`, `status` and literal `search`;
+`run_count` excludes archived runs just as `GET /api/runs?experiment_id=` does.
 
-Responses and jobs (`docs/contracts/scientific-response-jobs.md`): `GET`/`PUT
-/api/experiments/{id}/responses` (scientist, `Idempotency-Key`, experiment `If-Match`),
-`POST /api/experiments/{id}/responses/recompute` (202 reference-only batch receipt or a
-whole-request refusal), `GET /api/experiments/{id}/response-jobs`, `GET /api/response-jobs/{id}`
-and `POST /api/response-jobs/{id}/cancel` (`If-Match: "response_job:<id>:<control_revision>"`).
-New authoring and recompute require `FEATURE_RESPONSES_ENABLED`; cancellation does not.
+| Routes | Role and protocol |
+| --- | --- |
+| `GET /api/experiments`, `/{id}`, `/{id}/activity`, `/owners`, `/facets` | Viewer; scoped list, detail, history and discovery |
+| `POST /api/experiments`, `PATCH /api/experiments/{id}` | Scientist; planning capability, `Idempotency-Key`; update also requires experiment `If-Match` |
+| `GET`/`PUT /api/experiments/{id}/factors`, `/{id}/design-units`, `/{id}/conditions` | Viewer / scientist; command uses planning capability, retained receipt and experiment `If-Match` |
+| `POST /api/experiments/{id}/runs`, `/{id}/runs/{run_id}/unassign` | Scientist; explicit execution binding/unassignment under the planning command protocol |
+| `POST /api/experiments/{id}/transitions` | Scientist for lifecycle actions; admin for archive/restore/legacy classification; planning command protocol |
+| `GET`/`PUT /api/experiments/{id}/responses` | Viewer / scientist; write requires responses capability, `Idempotency-Key` and experiment `If-Match` |
+| `POST /api/experiments/{id}/responses/recompute` | Scientist; responses capability, `Idempotency-Key` and experiment `If-Match`; 202 reference-only receipt or whole-request refusal |
+| `GET /api/experiments/{id}/response-jobs`, `GET /api/response-jobs/{id}` | Viewer; retained batch/job state |
+| `POST /api/response-jobs/{id}/cancel` | Scientist; `If-Match: "response_job:<id>:<control_revision>"`; cancellation does not require responses enabled |
+| `POST /api/experiments/{id}/responses/preview` | Scientist; responses capability; 200 `committed: false`, no `Idempotency-Key` or `If-Match` |
 
-Screening imports (`docs/contracts/screening-import.md`): `POST
-/api/experiments/{id}/imports/preview` (technician, multipart `file` plus a `mapping` JSON
-form field, refused for a service identity) retains the file once under the upload storage
-reservation (`409 retained_capacity_exhausted` when the volume has no headroom, `415
-screening_media_type_unsupported` for bytes libmagic does not read as text), reports the
-first 100 problems with their full total and the culture plate map, and writes no
-scientific row. Empty filenames, `.` and `..` are refused with
-`422 screening_filename_invalid`; retained destinations must be regular files inside
-that import's directory. An identity insertion race answers
-`409 screening_import_identity_conflict`. A row whose original-cell JSON exceeds
-65,536 bytes reports `original_cells_too_large` during preview. Result manifests allow
-1,048,576 bytes, accommodating 500 rows even with worst-case escaped plate keys.
-`POST /api/imports/{batch_id}/commit` (technician, `Idempotency-Key`, body naming the
-mode, manifest digest and both expected experiment revisions) admits one all-or-nothing
-publication and returns a 202 reference-only receipt. `GET /api/imports/{batch_id}` reads
-durable batch state and its control ETag; `GET /api/imports/{batch_id}/result` returns the
-immutable result manifest a published batch produced. All four require
-`FEATURE_SCREENING_ENABLED`, which this build cannot enable. Authentication precedes
-that capability check. Admission snapshots the committing credential and grants its own
-three-attempt retry budget; re-preview refreshes the manifest digest. Publication checks
-that credential again after writing science and before its final database-wall-time lease
-fence. Published batch identity, results and item evidence are immutable in the database;
-each item's source must belong to its batch and contain its acquisition. Published
-sample/replicate identities are unique across screening batches. Candidate sample runs
-are locked in UUID order before resolving targets and replaying replicate checks.
+[Response jobs](../../docs/contracts/scientific-response-jobs.md) defines recompute,
+preview, retry and preparation limits. Preview refusals include 413 for request/input/
+payload limits, 429 admission limits, 503 runtime/busy, 504 deadline, 409 changed
+plan/context and 403 revoked authority.
 
-The existing `python -m app.workers` entry point runs `ScreeningImportWorker` alongside
-ingestion with a separate session. Its claim/reaper loop idles while screening is off;
-active publications renew their five-minute leases every minute through fenced,
-independently committed updates. Reaping, refusal and publication take the batch lock
-before changing the current attempt, so a superseded worker cannot alter a newer claim.
-
-`POST /api/experiments/{id}/responses/preview` (scientist, `FEATURE_RESPONSES_ENABLED`)
-evaluates one unsaved `ScientificSpecV1` against one explicitly selected run and saves
-nothing. The body is `{run_id, spec}` within 64 KiB; there is no `Idempotency-Key` and no
-`If-Match`, because a preview authors no command. The whole request is bounded at ten
-seconds from admission, five seconds per statement, a 250 ms lock wait, 1,000,000 eligible
-input rows and a 5 MiB payload; exceeding any of those is a structured refusal, never a
-queued job. The 200 body is `committed: false` with the study's record and context
-revisions, the effective spec digest, the trusted plan registration, input and context
-digests, the whole detached snapshot context (catalogue identity, units, acquisition,
-window, counts and the typed scalar outcome with its accounting) and the verified source
-evidence. It never carries an execution, result, manifest, job or spec-version identity.
-Refusals are `413 preview_request_too_large`/`preview_input_limit`/`preview_payload_too_large`,
-`429` on the preparation admission limits, `503 preview_runtime_unavailable`/`preview_busy`,
-`504 preview_deadline_exceeded`, `409 preview_plan_changed`/`preview_context_changed`/plan
-coverage and `403 preview_authority_revoked`. Every response is `Cache-Control: private, no-store`.
+[Screening imports](../../docs/contracts/screening-import.md) provides
+`POST /api/experiments/{id}/imports/preview`, `POST /api/imports/{batch_id}/commit`
+(technician; commit uses `Idempotency-Key` and both expected experiment revisions,
+returning 202), and viewer reads `GET /api/imports/{batch_id}` and `/{batch_id}/result`.
+All four require the screening capability, which cannot be enabled in this build.
+The contract owns file validation, atomic publication, retained evidence and worker fencing.
 
 ### Samples and assay results
 
@@ -352,65 +322,178 @@ never rewrites an existing password.
 
 ### Delegated credentials
 
-A delegated credential lets a narrow external client act for one human in one workspace
-under a ceiling fixed at issue time. `docs/contracts/delegated-credentials.md` is the
-locked contract; `app/core/delegated_policy.py` holds the runtime route inventory.
+[Delegated credentials](../../docs/contracts/delegated-credentials.md) owns the scope,
+resource ceiling, lifetime, revocation and authority rules. The runtime route inventory
+is `app/core/delegated_policy.py`; operations are default-denied.
 
-| Method | Path | Notes |
+| Method | Path | Role and response |
 | --- | --- | --- |
-| `GET` | `/api/api-tokens` | The caller's own credentials in the active workspace, metadata only; a bounded page of 100, live credentials first |
-| `POST` | `/api/api-tokens` | `{name, scopes, role_ceiling, resource_mode, run_ids?, expires_in_days?}`; requires `Idempotency-Key`; `201` returns the secret once |
-| `POST` | `/api/api-tokens/{id}/revoke` | Idempotent; applies to every delegated path at once |
+| `GET` | `/api/api-tokens` | Human scientist session; own active-workspace metadata, page capped at 100 |
+| `POST` | `/api/api-tokens` | Human scientist session; `Idempotency-Key`; 201 show-once secret |
+| `POST` | `/api/api-tokens/{id}/revoke` | Human scientist session; idempotent revocation |
 
-All three sit behind the default-off `agent_access` capability
-(`FEATURE_AGENT_ACCESS_ENABLED`): after authorization, a disabled capability answers
-`404 {"code": "capability_unavailable", "capability": "agent_access"}`, listing included,
-because a deployment that has not accepted agent access holds nothing to list. All three
-require a human session holding at least the `scientist` role, and all three are denied to
-delegated credentials, which therefore cannot mint, list or revoke anything. A viewer or
-technician is `403 workspace_permission_denied`; a service key, a delegated credential and
-the development persona are `403 human_session_required`. `artifacts:draft`
-requires at least a technician ceiling, and `scientist` is the highest ceiling any
-credential may carry. A holder keeps at most 20 active credentials per workspace, each
-living at most 90 days (30 by default).
+Management requires the `agent_access` capability, which cannot be enabled in this
+build. A disabled gate returns 404 `capability_unavailable` after authorization.
+Present `Authorization: Bearer fp_…` (or `X-API-Key`) with `X-Workspace-ID`; a delegated
+credential never falls back to a cookie. Unusable credentials return 401 `invalid_token`
+with `WWW-Authenticate: Bearer`; workspace enforcement off returns 503
+`delegated_access_unavailable`. Route/scope/resource refusals are distinct 403 codes;
+objects outside a fixed-run grant are generic 404s.
 
-Creation is the show-once exception to receipt replay: the receipt references the
-credential row and never the secret, so replaying the key answers `secret: null` and
-`secret_available: false` with `Command-Replayed: true`. A lost create response is
-recovered by listing and revoking the unused credential and minting another.
-
-Presenting a credential: `Authorization: Bearer fp_…` (or `X-API-Key`) plus
-`X-Workspace-ID`, which stays the sole workspace selector. One refusal,
-`401 {"code": "invalid_token"}` with `WWW-Authenticate: Bearer`, covers every unusable
-credential: unknown, malformed, expired, revoked, inactive, two credential headers that
-differ, a credential presented on `/docs`, `/openapi.json`, `/redoc` or any path the API
-inventory does not classify, and any credential, live or not, presented while
-`agent_access` is off — refused before the credential table is read, so it leaves no
-last-use mark. There is no fallback to a cookie, a legacy key or the
-anonymous principal. Authentication happens at the edge before the body is decoded, so an
-unusable credential never receives a validation error quoting its own request. With
-`WORKSPACE_ENFORCEMENT_ENABLED` off a presented credential is
-`503 delegated_access_unavailable`, and so is a credential-management request.
-
-Every operation is default-denied. `GET /api/capabilities` projects the effective ceiling
-under `delegated`, including the exact operations the credential reaches. The refusals are
-distinct: `403 delegated_route_denied` for an operation outside the inventory,
-`403 delegated_scope_denied` for a missing scope, `403 delegated_resource_denied` for a
-resource mode the operation does not accept, and `403 delegated_deferred_preparation_denied`
-for `preparation: "async"`, which a queued command cannot reauthorize because nothing it
-stores names the credential. A run outside a fixed-run grant is hidden as the ordinary
-`404`, and a malformed credential request is `422 invalid_credential_request`. Every
-delegated response carries `Cache-Control: private, no-store`, as does every refusal of a
-credential-management request. Rate budgets key on the human, so extra credentials add no
-capacity.
+Every delegated response and management refusal is private/no-store. Creation replay
+returns `secret: null`, `secret_available: false` and `Command-Replayed: true`; recover
+lost secret delivery by listing/revoking the unused credential and minting another.
 
 ### Local MCP adapter
 
-`make mcp-serve` (`python -m app.mcp`) is a local stdio MCP server that wraps eight of
-the routes above for an agent runtime on the scientist's machine, under one delegated
-`fp_` credential from the environment. It adds no route and no calculation; the routes
-it may issue, the tool schemas and the refusal shape are locked in
-`docs/contracts/local-mcp.md`, with the generated guide and schemas in `docs/contracts/mcp/`.
+`make mcp-serve` starts the local stdio adapter under one delegated credential; it
+adds no HTTP route. The [adapter contract](../../docs/contracts/local-mcp.md) and
+[generated guide](../../docs/contracts/mcp/agent-guide.md) define its eight tools,
+refusals and receipt recovery.
+
+### Prepared study matrix
+
+`GET /api/experiments/{experiment_id}/matrix` is viewer-scoped and private/no-store.
+It accepts bounded `run_ids`, `reference_run_ids`, `response_ids`, paging and optional
+response-value sorting. It reads prepared results without evaluation or enqueuing.
+Refusals include 409 `prepared_cohort_over_capacity`, 413 `prepared_payload_too_large`
+and 503 `scientific_read_unavailable`. The [response jobs contract](../../docs/contracts/scientific-response-jobs.md)
+owns selection, freshness, limits and retained-cell semantics.
+
+### Response input choices
+
+Viewer, private/no-store routes:
+
+- `GET /api/experiments/{id}/response-input-runs` and its `/{run_id}/acquisitions`,
+  `/events` and `/phases` children resolve recorded input metadata.
+- `GET /api/metric-types/selected?ids=<uuid>` resolves saved metric identities,
+  including inactive labels; unknown IDs return 404 `metric_not_found`.
+
+The [response jobs contract](../../docs/contracts/scientific-response-jobs.md) defines
+bounded explicit selection, paging, reference opt-in and metadata limits. These
+reads establish neither scientific eligibility nor pilot approval.
+
+### Descriptive study summary
+
+`GET /api/experiments/{id}/summary` is a viewer, private/no-store prepared-result
+read. It shares the matrix selectors and supports `factor_id` together with
+`condition_kind=planned|recorded`; it performs no observation scan or computation.
+The [response jobs contract](../../docs/contracts/scientific-response-jobs.md) owns
+cohort denominators, exclusions, block statistics and ranks.
+
+### Prepared completion evidence
+
+`POST /api/experiments/{id}/transitions` with `action=complete` uses the planning
+command protocol. `GET /api/experiments/{id}/completion-snapshots[/{snapshot_id}]`
+is viewer-scoped and private/no-store; detail supports bounded `pin_limit` and
+`pin_offset`. The [response jobs contract](../../docs/contracts/scientific-response-jobs.md)
+defines the frozen manifest, incomplete-evidence acknowledgment and retained scalar
+pins. Completing a study does not enqueue computation or publish a report.
+
+### Typed scientific queries
+
+| Routes | Role and response |
+| --- | --- |
+| `POST /api/scientific-queries` | Viewer; typed `series`, `responses` or `table` result; private/no-store |
+| `POST /api/scientific-queries/estimate` | Viewer; discovery, limits and refusal estimate without extracting observations; private/no-store |
+
+[Scientific queries](../../docs/contracts/scientific-queries.md) owns the closed
+schemas, shared preparation budgets and selection semantics. Hidden identities return
+404; budget refusals return 422 `scientific_query_refused` (413 for request/payload
+bytes), admission exhaustion 429, and snapshot exhaustion 503
+`scientific_read_unavailable`. The estimate route takes no preparation slot.
+
+### Immutable artifacts
+
+[Artifacts](../../docs/contracts/artifacts.md) owns immutable definitions, payloads,
+freshness and preparation. Responses are private/no-store; hidden objects return
+404 and wrong-scope cursors 422 `invalid_cursor`.
+
+| Routes | Role and protocol |
+| --- | --- |
+| `GET /api/artifact-kinds` | Authenticated global code-owned schemas; no workspace context required |
+| `POST /api/artifacts/preview` | Viewer; ephemeral preparation |
+| `GET /api/artifacts[/{id}]`, `GET /api/artifacts/{id}/versions`, `GET /api/artifact-materializations/{id}` | Viewer; artifact detail ETag is `"artifact:<id>:<record_revision>"` |
+| `POST /api/artifacts`, `/{id}/versions`, `/{id}/refresh`, `/{id}/archive` | Technician; artifacts capability and `Idempotency-Key`; all except create need `If-Match` |
+| `GET /api/artifact-materialization-requests[/{id}]` | Viewer; durable async state |
+| `POST /api/artifact-materialization-requests/{id}/cancel` | Technician; retained command receipt |
+
+Create returns 201; async preparation returns 202. Command headers include
+`Command-Receipt-ID` and `Command-Replayed: true` on replay. Missing/stale preconditions
+return 428/412; changed input, mismatched idempotency key and busy commands return 409.
+The artifacts capability cannot be enabled in this build; reads and preview remain
+available without it.
+
+### Editable boards
+
+[Boards](../../docs/contracts/boards.md) owns arrangement, current/pinned bindings,
+whole-document replacement and citation rules. Responses are private/no-store;
+hidden objects return generic 404 and invalid cursors 422.
+
+| Routes | Role and protocol |
+| --- | --- |
+| `GET /api/boards[/{id}]` | Viewer; detail ETag `"board:<id>:<record_revision>"` |
+| `POST /api/boards` | Technician; artifacts capability, `Idempotency-Key`; 201 receipt |
+| `PUT /api/boards/{id}`, `POST /api/boards/{id}/archive` | Technician; artifacts capability, `Idempotency-Key` and board `If-Match` |
+
+Citation validation returns 422; missing/stale preconditions return 428/412. Removing
+a board item does not delete its retained evidence.
+
+### Starter templates
+
+[Boards](../../docs/contracts/boards.md) defines the code-owned templates, typed
+bindings, atomic instantiation and shared aggregate budget.
+
+| Routes | Role and protocol |
+| --- | --- |
+| `GET /api/templates[/{key}]` | Authenticated global definitions |
+| `POST /api/templates/{key}/preview` | Viewer; ephemeral item previews |
+| `POST /api/templates/{key}/instantiate` | Technician; artifacts capability and `Idempotency-Key`; 201 board receipt with `Location` |
+
+Responses are private/no-store. Hidden objects return generic 404; binding and budget
+refusals return 422, moved inputs 409 `inputs_changed`, and whole-template deadline
+exhaustion 503 `template_deadline_exceeded`. A receipt replay returns the original board.
+
+### Report publications
+
+[Report publication](../../docs/contracts/report-publication.md) owns the frozen
+manifest, reviewed pins, live board relationship and source-status projection.
+
+| Routes | Role and protocol |
+| --- | --- |
+| `POST /api/boards/{id}/publish` | Human scientist; reports capability, `Idempotency-Key`, board `If-Match`; 201 receipt |
+| `GET /api/report-publications[/{id}]` | Viewer; immutable detail ETag `"report_publication:<id>:1"` |
+
+Responses are private/no-store; receipts carry `Command-Receipt-ID`, `Location` and
+`Command-Replayed: true` on replay. Service/delegated publication returns 403
+`human_publisher_required`; missing/stale preconditions return 428/412; pin, freshness,
+coherence and input conflicts return 409; publication budgets return 413. Hidden
+editions return generic 404. Reports cannot be enabled in this build. The contract's
+unresolved layout and source-digest restrictions still apply.
+
+### Prepared study exports
+
+`GET /api/experiments/{id}/export` is viewer-scoped and private/no-store, with
+`representation=design|matrix` and `format=json|csv`. Matrix export uses the matrix
+selectors; `completion_snapshot_id` selects frozen evidence. An original unavailable
+completion returns 409 `completion_responses_unavailable` for matrix export while
+its design remains readable. The [response jobs contract](../../docs/contracts/scientific-response-jobs.md)
+owns cohort, CSV, historical selection and payload limits.
+
+### Report exports
+
+| Routes | Role and protocol |
+| --- | --- |
+| `POST /api/report-publications/{id}/exports` | Human technician; reports capability, `Idempotency-Key`, immutable publication `If-Match`; 202 receipt |
+| `GET /api/report-exports/{id}` | Viewer; durable state and stored-file metadata |
+| `GET /api/report-exports/{id}/content` | Viewer; authorized attachment of immutable HTML/PDF bytes |
+
+Responses are private/no-store; hidden objects return generic 404. Missing/stale
+preconditions return 428/412, changed idempotent input 409, an unavailable compatible
+worker 503 `export_unavailable` with `Retry-After: 30`, and content before success 409
+`export_not_ready`. Service and delegated identities cannot enqueue.
+[Report export](../../docs/contracts/report-export.md) owns frozen input, byte-identical
+downloads, limits and contained rendering.
 
 ## Example session
 
@@ -421,321 +504,3 @@ export FILE_ID=<file_id from the response>
 curl -H "X-API-Key: <key>" "http://localhost:8100/api/data/$FILE_ID"
 curl -X POST -H "X-API-Key: <key>" "http://localhost:8100/api/analyze/$FILE_ID"
 ```
-
-### Prepared study matrix
-
-`GET /api/experiments/{experiment_id}/matrix` is viewer-scoped and private/no-store.
-The generated `PreparedStudy` schema describes current response/spec selection,
-complete cohort/group totals, ordered run IDs, current planned/recorded context and
-retained cells with independent scalar outcome, freshness and latest-job state.
-Repeated `response_ids` selects up to 12 columns (default first four); repeated
-`reference_run_ids` explicitly includes up to 12 labeled references. Optional repeated
-`run_ids` selects an ordered subset. Pages use `limit=50` (max 200) and `offset=0`.
-`sort_response_id` names a selected column; `direction=asc|desc` uses only current
-finite values, nulls last, with stable UUID ties.
-
-No observation scan or computation occurs on a cache miss. Above 500 selected home
-runs, UUID pages remain readable with explicit incomplete/over-capacity flags;
-complete cohort operations and value sorting return `409 prepared_cohort_over_capacity`.
-Payloads above 5 MiB return `413 prepared_payload_too_large`; snapshot budget exhaustion
-returns `503 scientific_read_unavailable`.
-
-### Response input choices
-
-`GET /api/experiments/{experiment_id}/response-input-runs` lists current home metadata;
-`include_references=true` adds current labeled references, and `include_archived=true`
-shows archived state. Its `/{run_id}/acquisitions`, `/events`, and `/phases` child routes
-return recorded metadata only. Reference children require `as_reference=true`.
-Acquisitions optionally filter `source_kind=timeseries|assay` and declared-label
-`search`; run `search` matches names. Temporal pages optionally filter exact
-`event_type` or `phase_type`. These choices do not assert scientific eligibility.
-
-All four routes use `limit=50` (max 200), `offset=0`, and optional repeated `ids` (max
-200). Explicit IDs require offset zero and resolve in supplied order or fail as a
-whole. `total` counts the complete filtered scope even during explicit resolution;
-`selection_mode` distinguishes a page from an explicit selection. The closed page
-schemas include consumed study/run revisions. Metadata bytes are checked before
-hydration against a 256 KiB ceiling; excessive payloads return
-`413 response_input_metadata_too_large`. All success/error responses are private/no-store.
-
-`GET /api/metric-types/selected?ids=<uuid>` resolves up to 12 ordered saved metric UUIDs,
-including inactive or unreviewed labels, and returns catalogue epoch. Unknown IDs
-return `404 metric_not_found`; duplicates or excessive IDs return 422. This does not
-claim pilot approval and preserves the existing `/api/metrics/{code}` route.
-
-
-
-### Descriptive study summary
-
-`GET /api/experiments/{experiment_id}/summary` uses the matrix's bounded `run_ids`,
-`reference_run_ids` and `response_ids` selection. `limit` (50, maximum 200) and `offset`
-page eligible members only; all denominators, block statistics and ranks use the
-complete selected cohort. Current finite treatment/control home results are eligible;
-references, archive state, unplanned/blank/unclassified roles, freshness and non-value
-outcomes have disjoint exclusion counts. Declared blocks and unblocked are separate.
-
-`factor_id` and `condition_kind=planned|recorded` must be supplied together for exact
-factor-value groups; missing recorded values remain missing. The closed response
-includes context identities, run/replicate declarations, retained execution identities,
-block/role statistics, optional dense objective ranks and inclusive range counts.
-This viewer read is private/no-store, takes one bounded scientific snapshot and does
-not read observations, publish evidence or queue computation.
-
-### Prepared completion evidence
-
-`POST /api/experiments/{experiment_id}/transitions` with `action=complete` retains the
-whole supported home/current-reference cohort and all active responses, independently
-of a displayed matrix page or the default four columns. It requires an active study,
-a nonblank conclusion and a nonarchived home execution. Any incomplete selected cell,
-no definitions, or unexecuted planned units requires `acknowledge_incomplete=true` and
-`reason`; complete current values do not. No scientific evaluation or implicit job
-submission occurs.
-
-`GET /api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}` returns the
-retained context and a closed versioned `response_manifest`: version 1 remains
-`responses_unavailable` with an empty response list; version 2 is `prepared`, containing
-`matrix`, `acknowledge_incomplete` and `incomplete_reasons`. Codes are
-`no_response_definitions`, `unexecuted_units`, `uncomputed_response`,
-`unavailable_response`, `stale_response` and `non_value_response`.
-Its `scalar_pins` page includes the exact response, run, spec-version, execution, result
-and input-manifest IDs, with `pin_limit` default 50/maximum 200 and `pin_offset` default
-zero. Lists remain metadata-only; all reads remain viewer-scoped and private/no-store.
-
-### Typed scientific queries
-
-`POST /api/scientific-queries` and `POST /api/scientific-queries/estimate` are
-viewer-scoped and private/no-store; `docs/contracts/scientific-queries.md` locks them.
-The body is discriminated by `kind`.
-
-`kind=series` takes ordered `run_ids` (at most 12), optional ordered `metric_ids`
-(catalogue UUIDs, at most 8), optional `acquisition_ids`, `alignment`, `event_anchor`,
-`phase_filter`, `start_hours`/`end_hours`, `quality`, `point_budget` (4–2,000, default
-1,000) and `include_events`/`include_phases`. It returns full series descriptors, the
-ordered consumed revisions, the per-run coordinate view, the catalogue fingerprint and
-epoch, sparse equal-length times/timestamps/values/qualities/gap markers, per-series original, retained and excluded
-counts, missing-series reasons, selection diagnostics and the reduction algorithm and
-version actually used. All discovered acquisitions count against the 48-series ceiling,
-including ones a quality filter or an eligibility reason excluded.
-
-`kind=responses` and `kind=table` take an `experiment_id`, optional `response_ids`,
-`run_ids` and `reference_run_ids`, and `limit`/`offset`; `table` also takes
-`sort_response_id` and `direction`. Both read prepared results only: no observation scan,
-no evaluation and no queued work. `responses` returns retained cells without planned
-design context; `table` returns the approved matrix page. Any cell that is not `current`
-adds one `recompute` command naming
-`POST /api/experiments/{id}/responses/recompute`, its required scientist role and the
-exact runs and active spec versions that would refresh it.
-
-`/estimate` resolves the same visibility, then reports the effective limits, the bounded
-discovery counts and every refusal the query would raise, without extracting an
-observation. Hidden or mixed-workspace IDs are a generic `404 {"code": "not_found"}` on
-both routes; an unknown metric UUID is `404 metric_not_found`. Exceeding a ceiling refuses
-the whole operation with `422` — `413` for the 64 KiB request and 5 MiB payload ceilings —
-and `{"code": "scientific_query_refused", "refusals": [{"limit", "requested", "allowed"}]}`.
-Snapshot budget exhaustion is `503 scientific_read_unavailable`.
-
-`POST /api/scientific-queries` holds one slot from the shared interactive preparation
-counters (60/principal/minute, 300/workspace/minute, 2 concurrent per principal, 8 per
-workspace) that every interactive preparation shares; exhausting one is `429` with the
-admission's `preparation_rate_exceeded` or `preparation_concurrency_exceeded` detail. The
-slot is taken before the read snapshot opens and released after the query ends, however it
-ended. `/estimate` takes no slot.
-
-### Immutable artifacts
-
-`docs/contracts/artifacts.md` locks the artifact graph, the four kinds, the canonical
-JSON profile, freshness and the commands. Every response is private/no-store, lists
-default to 25 and cap at 100 behind a stable scoped cursor, and a hidden, foreign or
-absent identity is a generic `404 {"code": "not_found"}`.
-
-`GET /api/artifact-kinds` is authenticated and returns the code-owned spec and payload
-JSON Schemas for `timeseries:v1`, `response_table:v1`, `kpi:v1` and `markdown:v1`, with
-the renderer profile and whether the kind supports asynchronous preparation.
-
-`POST /api/artifacts/preview` is viewer-scoped, takes one slot from the shared
-interactive preparation counters, and returns the payload, its byte length, its
-definition and input-vector hashes and its warnings. It creates no artifact, version,
-materialization or domain row.
-
-`GET /api/artifacts`, `GET /api/artifacts/{artifact_id}`,
-`GET /api/artifacts/{artifact_id}/versions` and
-`GET /api/artifact-materializations/{materialization_id}` are viewer-scoped reads. The
-listing takes `state`, `kind` and `freshness` filters and pages them server-side:
-`state` and `kind` narrow the query, `freshness` narrows on the computed data state by
-examining a bounded number of artifacts per request and answering with the cursor to
-continue from. A cursor belongs to the exact selection that minted it and any other
-selection refuses it with `422 invalid_cursor`. The
-artifact detail carries an `ETag` of `"artifact:<id>:<record_revision>"`, which the
-commands require as `If-Match`. Every read of saved evidence reports three independent
-axes: `data_state` (`fresh`/`stale`/`unavailable`), `definition_state`
-(`current`/`older_version`) and `render_state` (`supported`/`unsupported`), with reasons
-only after the complete dependency chain is authorized.
-
-`POST /api/artifacts` (201), `POST /api/artifacts/{id}/versions`,
-`POST /api/artifacts/{id}/refresh` and `POST /api/artifacts/{id}/archive` are
-technician-scoped commands behind the default-off `artifacts` capability. They require
-`Idempotency-Key`, and every one except create requires `If-Match`. Preparation happens
-before the command, outside every publication lock; the command re-fences the frozen
-input vector and answers `409 {"code": "inputs_changed"}` without publishing anything if
-a pinned run, study, response spec or the catalogue epoch moved. Missing preconditions
-are `428 precondition_required` and stale ones `412 precondition_failed`; a repeated key
-with a different body is `409 idempotency_key_mismatch`; lock or statement timeouts are
-`409 command_busy`. Responses are reference-only receipts carrying `Command-Receipt-ID`
-and, on replay, `Command-Replayed: true`.
-
-`preparation: "async"` records a durable request instead of preparing inline and answers
-202. `GET /api/artifact-materialization-requests[/{id}]` rediscovers those requests and
-`POST /api/artifact-materialization-requests/{id}/cancel` cancels one. A completion can
-only publish to the exact version the request named, and never over a newer head. A second
-live request for the same version is `409 artifact_materialization_in_flight`. A claimed
-attempt occupies one slot of the same shared interactive preparation pool the queries and
-previews use, so a principal at its allowance leaves its requests queued and its next
-query is `429`.
-
-### Editable boards
-
-`docs/contracts/boards.md` locks the board graph, the item bindings and the citation
-pins. A board holds arrangement, never evidence. Every response is private/no-store,
-lists default to 25 and cap at 100 behind a stable scoped cursor, and a hidden, foreign
-or absent identity is a generic `404 {"code": "not_found"}`.
-
-`GET /api/boards` and `GET /api/boards/{board_id}` are viewer-scoped reads. The detail
-carries an `ETag` of `"board:<id>:<record_revision>"`, the ordered items with the exact
-materialization each one shows, that evidence's three freshness axes, and every citation
-with `state` of `current` or `older`.
-
-`POST /api/boards` (201), `PUT /api/boards/{board_id}` and
-`POST /api/boards/{board_id}/archive` are technician-scoped commands behind the
-default-off `artifacts` capability. They require `Idempotency-Key`; `PUT` and archive also
-require `If-Match`. `PUT` submits the whole document: an item's position is its ordinal in
-the submitted list, and an item keeping its key and artifact keeps its identity, placement
-time and template provenance. Removing an item removes one board row and never its
-artifact, versions, evidence or dependency edges.
-
-An item binds `current` (it shows the artifact head) or `pinned` (it shows one
-materialization of that artifact's own version, for good). A narrative item's citations
-must name same-board evidence keys and exactly the materializations frozen into that
-narrative's own saved payload; anything else is
-`422 board_citation_mismatch`, `board_citation_evidence_unknown`,
-`board_citation_not_evidence` or `board_citations_not_narrative`. Refreshing a chart moves
-what its item shows and leaves the citation where it was, reported as `older` until the
-author publishes a new narrative version and submits the matching pins.
-
-### Starter templates
-
-`docs/contracts/boards.md` locks the three code-owned templates, their typed slots and
-their aggregate budget. `GET /api/templates` and `GET /api/templates/{key}` are
-authenticated reads of code-owned definitions: a key, a version, a hash over the
-canonical definition, the typed slots and the items the template generates. They carry no
-workspace row and no concrete identity.
-
-`POST /api/templates/{key}/preview` is viewer-scoped, takes one slot from the shared
-interactive preparation counters, and returns one entry per generated item with its
-payload, byte length, hashes and warnings. A narrative entry has no payload and no
-definition hash because its citations resolve only at instantiation; it reports the
-sibling item keys it will cite. Preview creates no artifact, board or domain row.
-
-`POST /api/templates/{key}/instantiate` (201) is technician-scoped, requires
-`Idempotency-Key`, and is all-or-nothing: it publishes every artifact, definition,
-materialization, board, item, citation, receipt and audit row in one transaction or none
-of them, and answers `409 inputs_changed` without publishing anything when a pinned input
-moved between preparation and the command. The receipt names the board, and `Location`
-points at it. A repeated key yields one board.
-
-Both routes charge one aggregate budget across every item — retained points, discovered
-series and payload bytes summed over the whole template against the ceilings one
-interactive query gets — and refuse the whole operation with
-`422 template_budget_exceeded`. Every series item is projected against what the items
-before it leave before any item is prepared, and the whole template shares one wall-clock
-deadline; spending it is `503 template_deadline_exceeded`. Instantiate resolves the
-capability gate and its retained receipt before preparing, so a replayed key returns the
-original receipt without reading anything.
-Incomplete or undeclared bindings are
-`422 template_binding_incomplete` / `template_slot_unknown`, and a binding naming a
-hidden or absent object is a generic `404`.
-### Report publications
-
-`docs/contracts/report-publication.md` locks the frozen edition, its manifest, the
-publish command and the Reports reads. Every response is private/no-store, lists
-default to 25 and cap at 100 behind a stable scoped cursor, and a hidden, foreign or
-absent edition is a generic `404 {"code": "not_found"}`.
-
-`POST /api/boards/{board_id}/publish` (201) is a scientist command behind the
-default-off `reports` capability, and only a human's own session may run it: a service
-principal or any delegated credential is `403 human_publisher_required` whatever its
-role. It requires `Idempotency-Key` and `If-Match: "board:<board_id>:<revision>"`
-(`428 precondition_required` when absent, `412 precondition_failed` when it names
-another board or a stale revision, with the current revision and ETag). The body carries `title`, one to twenty-four item pins — stable
-`item_key`, exact `artifact_id`, `version_id`, `materialization_id`, optional caption,
-layout and, for a narrative, the reviewed `citations` — and `acknowledgements` in which
-`narrative`, `sources_and_quality`, `warnings` and `pins` are each `true`. Nothing is
-prepared or refreshed. The board must be active and in document mode. Its locked
-revision supplies the title, item order, captions and citations; request pins must
-match all board bindings. Request layout remains in use pending the layout contract
-reconciliation recorded in the publication contract. The command refuses:
-`409 publication_pin_mismatch`, `publication_artifact_archived`,
-`publication_definition_not_current`, `publication_item_unsupported`,
-`publication_item_empty`, `publication_citation_unresolved`,
-`publication_items_incoherent`, `publication_inputs_changed` (a pinned run, study,
-response spec or the catalogue moved between review and the fence, with `reasons`),
-`413 publication_too_large` naming the exceeded budget (24 chart panels, 96,000
-retained points, 16 MiB of frozen payload). The response is a reference-only receipt
-with `Command-Receipt-ID`, `Location` and, on replay, `Command-Replayed: true`.
-
-`GET /api/report-publications` (`board_id`, `limit`, `cursor`) and
-`GET /api/report-publications/{publication_id}` are viewer reads. The detail returns the
-stored `PublicationManifest` exactly as frozen — ordered items with their payloads and
-digests, shared cohort/context/condition/spec/source evidence, counts, warnings,
-acknowledgements, authors, publisher and renderer profile — and carries an `ETag` of
-`"report_publication:<id>:1"`. Both reads report a separate `source_status`
-(`source_state` `current`/`newer`/`unavailable` with reasons, `definition_state` and
-`evidence_state` `current`/`newer`) from bounded current-identity lookups; it never
-redraws the edition.
-
-### Prepared study exports
-
-The existing `GET /api/experiments/{experiment_id}/export` defaults to
-`representation=design`. `representation=matrix` uses the matrix route's exact
-`run_ids`, `reference_run_ids`, `response_ids`, paging and value-sort selection,
-with `format=json|csv`. Design-unit selectors cannot be mixed with matrix selectors.
-JSON contains the prepared matrix and its current or immutable completion source.
-CSV starts with one selection row containing complete selected-cohort identities,
-totals, response definitions and immutable specifications, then one row per selected
-run/response cell. Empty response sets retain actual run rows. Numeric cells remain
-numeric; authored text uses the shared formula-safe writer. Both formats are bounded
-by the existing 16 MiB study-export ceiling.
-
-With `completion_snapshot_id`, matrix exports select only the stored complete
-prepared projection. Later study moves, labels, specifications, catalogue changes
-and recomputations cannot relabel its context, outcomes, units or evidence identities.
-Historical selections opt into frozen references explicitly and preserve complete
-selection totals before paging. Original unavailable milestones return
-`409 completion_responses_unavailable` for matrix export; their design exports remain
-available. These reads do not evaluate observations or create scientific jobs.
-
-
-## Report exports
-
-`POST /api/report-publications/{publication_id}/exports` accepts a human technician's
-`Idempotency-Key` command with `If-Match: "report_publication:<publication_id>:1"`
-and `{"format":"html","renderer_profile":"publication-v1"}`
-(or `pdf`) and returns a reference-only 202 receipt. A fresh compatible export worker
-heartbeat is required; otherwise it returns 503 `export_unavailable` with
-`Retry-After: 30`. Missing `If-Match` returns 428 `precondition_required`; any other
-ETag returns 412 `precondition_failed`. The precondition participates in receipt identity,
-so a changed precondition under a committed key returns 409 `idempotency_key_mismatch`.
-Authorization precedes precondition checks. Service and delegated identities cannot enqueue.
-
-`GET /api/report-exports/{export_id}` returns viewer-authorized durable status and output
-metadata. `GET /api/report-exports/{export_id}/content` separately authorizes the viewer
-and publication, then serves the immutable stored bytes as an attachment. Before success
-it returns 409 `export_not_ready`. Repeated downloads return identical bytes, filename,
-length and checksum. Every route uses the request workspace and private/no-store; hidden
-objects return generic 404.
-
-The export worker reads and validates the immutable publication manifest in the request
-workspace. Retained dependency ownership follows the publication and artifact composite
-foreign keys; later source archival or revisions do not change or refuse the frozen
-edition. It renders the frozen manifest, never live app pages. See
-[the report export contract](../../docs/contracts/report-export.md) for limits, immutable
-BYTEA storage and process isolation.

@@ -294,7 +294,7 @@ Both preparations run one shared streaming core. The durable path attaches its c
 writer and retains every observation and provenance record; the preview attaches none and
 keeps only the bounded source evidence the same verification produced. Selection,
 eligibility, acquisition choice, window resolution, unit identity, source integrity and
-all five P11 methods are that one code path, so a preview and a retained scalar computed
+all five scalar methods are that one code path, so a preview and a retained scalar computed
 from the same spec and input snapshot agree by construction.
 
 Containment reuses the response runtime's Linux primitives. One dedicated preview

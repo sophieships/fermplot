@@ -13,24 +13,28 @@ does not silently change ingestion or source replacement rules.
 
 ## Product boundary
 
-All seven releases are required outcomes. Their separation permits useful partial
+All seven product areas are required outcomes. They permit useful partial
 releases; an unfinished capability remains unavailable rather than appearing complete.
 
-| Release | Outcome |
+| Product area | Outcome |
 | --- | --- |
-| R0 — input trust | Interpretable, separately identified observations, coherent reads and verified catalogue/legacy readiness. |
-| R1 — study planning | First-class experiments, explicit roles and planned/recorded conditions, execution bindings, references, lifecycle/history and atomic upload into a planned slot. |
-| R2 — study outcomes | Explicit scalar calculations, retained executions/manifests, prepared matrices, descriptive summaries and deliberate recomputation. |
-| R3 — saved evidence | Immutable saved comparisons, response tables and KPIs, draft boards and code-owned starter templates. |
-| R4 — published reports | Human-reviewed frozen narrative/figures, retained HTML/PDF exports and recoverable evidence. |
-| R5 — agent workflow | Narrow delegated local MCP discovery, queries and attributed draft evidence with a human review handoff. |
-| R6 — screening | Reviewed culture/assay imports, physical sample and technical-replicate lineage, atomic batches, plate/table review and planned follow-up copying. |
+| Input trust | Interpretable, separately identified observations, coherent reads and verified catalogue/legacy readiness. |
+| Study planning | First-class experiments, explicit roles and planned/recorded conditions, execution bindings, references, lifecycle/history and atomic upload into a planned slot. |
+| Study outcomes | Explicit scalar calculations, retained executions/manifests, prepared matrices, descriptive summaries and deliberate recomputation. |
+| Saved evidence | Immutable saved comparisons, response tables and KPIs, draft boards and code-owned starter templates. |
+| Published reports | Human-reviewed frozen narrative/figures, retained HTML/PDF exports and recoverable evidence. |
+| Agent workflow | Narrow delegated local MCP discovery, queries and attributed draft evidence with a human review handoff. |
+| Screening | Reviewed culture/assay imports, physical sample and technical-replicate lineage, atomic batches, plate/table review and planned follow-up copying. |
 
-The first planning slice supports study creation/editing, roles, separate planned and
-recorded conditions, existing-run binding and preserved history. It does not discharge
-the remaining R1 obligations. Descriptive methods are the pilot assumption; the actual
+Study planning includes creation/editing, roles, separate planned and recorded
+conditions, existing-run binding and preserved history, alongside the other study
+planning requirements above. Descriptive methods are the pilot assumption; the actual
 study question, representative data and human scientist review must be obtained before
-scientific activation. A time or usage allowance boundary is not product completion.
+scientific activation.
+
+The per-area contracts are indexed in [the documentation guide](../README.md#contracts).
+The binding decisions and dated amendments below remain authoritative; accepting
+an area does not enable its [capability gate](../ops/workbench-capabilities.md).
 
 ## Binding decisions
 
@@ -161,4 +165,4 @@ Automatic refresh/subscriptions, private metrics/templates, generic ratios or
 expressions, AUC/slope/regression, inferential statistics, DoE generation, control
 charts, arbitrary instrument dialects/multi-run time-series imports, external datasets,
 hosted HTTP MCP/OAuth and unattended principals need separately accepted contracts and
-scientific/access evidence. They are not implied by R0–R6.
+scientific/access evidence. They are not implied by the product areas above.

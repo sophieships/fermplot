@@ -4,6 +4,8 @@ The deployment authority for the FermPlot redesign. `docker/README.md` covers lo
 Docker only. Facts below were verified against the running instance, the AWS account
 and this tree on 2026-08-22 and updated through 2026-08-27. Where a command needs a
 value that changes, the value is named; otherwise the command is copy-pasteable.
+The service topology below follows the current Compose files; recheck dated host
+observations before a maintenance window.
 
 Section letters (a)-(o) are referenced from other docs; keep them.
 
@@ -41,17 +43,25 @@ Section letters (a)-(o) are referenced from other docs; keep them.
         |        |  /api/ -> backend:8000                        |
         |   fermplot-frontend (ghcr.io/sophieships/...-frontend)  |
         |   fermplot-backend  (ghcr.io/sophieships/...-backend)   |
+        |   fermplot-worker   (same backend image)               |
+        |   fermplot-response-runtime (same backend image)       |
         |   fermplot-db       (postgres:16-alpine)               |
         +---------------------------|----------------------------+
                                     | bind mounts
         +---------------------------v----------------------------+
         | EBS gp3 20 GB vol-0160b910217317e1a -> /srv/fermplot   |
-        |   pgdata/  uploads/  backend-data/  deploy/            |
+        |   pgdata/  storage/uploads/  backend-data/  deploy/    |
         +--------------------------------------------------------+
                                     | nightly pg_dump, instance profile
                                     v
               s3://fermplot-backups-695259538164/beta/
 ```
+
+The default stack has six services. The optional `exports` profile adds
+`fermplot-export-worker` (`ghcr.io/sophieships/fermplot-export`); it requires its own
+compatible image and measured host capacity. The profile does not enable reports,
+whose capability remains unavailable in this build. See the
+[export contract](../contracts/report-export.md) and [capability gates](workbench-capabilities.md).
 
 Images are built on the Mac and pushed to GHCR; the box only pulls. GitHub Actions
 never builds an image.
@@ -233,13 +243,13 @@ Re-run this after every merge that changes a compose file or the nginx template.
 
 The production stack runs one API process and one ingestion worker from the same
 backend image. The worker waits for the API health check, so the entrypoint has applied
-migrations and readiness checks before it claims jobs. Both services bind the same
-`/srv/fermplot/storage` parent at `/app/storage`, with uploads under it. Default connection ceilings are 10 for the API and 3 for the
-worker, leaving 87 of PostgreSQL's 100 connections unused (67 after the 20-connection
-operator and maintenance reserve). `python3 scripts/check-worker-compose.py` renders
-the production overlays and enforces the shared image, storage mount, worker command,
-and connection budget. The `response-runtime` service (`docs/ops/response-runtime.md`)
-shares the same image and storage mount and adds four unpooled connections.
+migrations and readiness checks before it claims jobs. The API, ingestion worker and
+response runtime bind the same `/srv/fermplot/storage` parent at `/app/storage`, with
+uploads under it. Default connection ceilings are 10 for the API and 3 for the worker;
+the response runtime adds four unpooled connections and the optional export worker
+adds two. `make ci-compose` renders the production overlays and enforces the shared
+image, storage mount, worker command,
+and connection budget, including the 20-connection operator and maintenance reserve.
 
 ### 3. `.env.prod`
 
@@ -329,7 +339,8 @@ echo "alias fp='docker compose --env-file /srv/fermplot/deploy/.env.prod -f /srv
 ### 5. Health checks
 
 ```bash
-# On the box. Four containers, all Up; backend and frontend also "(healthy)".
+# On the box. Six default containers, all Up; backend and frontend also "(healthy)".
+# A deliberately enabled exports profile adds its seventh container.
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml ps
 
 # Frontend through the compose nginx.
@@ -564,8 +575,21 @@ and `ALTER SYSTEM` refuses to run inside one.
 
 For the scientific-data release from the frozen baseline, use the explicit
 [2026-09-05 rehearsal and maintenance procedure](scientific-data-rollout-20260905.md)
-before the ordinary restart flow below. The R2 scientific workbench release that follows
-it has its own [deployment and rehearsal plan](scientific-workbench-rollout.md).
+before the ordinary restart flow below. Workbench changes also use the current
+[drained maintenance and storage procedure](scientific-workbench-rollout.md).
+
+A whole-table `UPDATE` can approach twice the affected table+index size while old
+row versions remain, plus WAL and any new-column growth. Reserve and measure that
+peak on a restored populated copy; `max_wal_size` is a checkpoint target, not a hard
+ceiling. For a reviewed gp3 expansion, confirm the volume and device with `lsblk -f`
+and `findmnt /srv/fermplot`, run `aws ec2 modify-volume --volume-id VOLUME_ID --size SIZE_GIB`,
+and wait for the modification to reach `optimizing` or `completed`. For an ext4
+filesystem on the whole device, run `sudo resize2fs /dev/nvme1n1`; if `lsblk` shows
+partition 1, run `sudo growpart /dev/nvme1n1 1` then
+`sudo resize2fs /dev/nvme1n1p1` instead. Substitute the verified device and partition,
+then check `df -h /srv/fermplot`. Volume growth cannot be reversed in place. The dated
+[replacement plan](../history/m1-replacement-deployment.md) retains the original disk
+measurements and migration strategy comparison.
 
 Migration history is append-only from the frozen baseline `pre_user_20260827_01`
 (`docs/pre-v0-1-migration-policy.md`). A merge that carries a new Alembic revision
@@ -736,17 +760,20 @@ Run after every deploy that changed compose, and whenever cost looks wrong:
 ssh fermPlot_11.29.23 'docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}"'
 ```
 
-**Exactly four containers:**
+**Six default containers:**
 
 | Container | Image |
 | --- | --- |
 | `fermplot-backend` | `ghcr.io/sophieships/fermplot-backend` |
+| `fermplot-worker` | `ghcr.io/sophieships/fermplot-backend` |
+| `fermplot-response-runtime` | `ghcr.io/sophieships/fermplot-backend` |
 | `fermplot-frontend` | `ghcr.io/sophieships/fermplot-frontend` |
 | `fermplot-nginx` | `nginx:alpine` |
 | `fermplot-db` | `postgres:16-alpine` |
 
-Anything else (a leftover legacy Dash container, a second stack from an `up` in the
-wrong directory, a `postgres` started for inspection) is a bug or a cost.
+The optional `exports` profile adds `fermplot-export-worker` using the export image.
+Other unexpected containers (a leftover legacy Dash container, a second stack from an
+`up` in the wrong directory, a `postgres` started for inspection) are a bug or a cost.
 
 - **Host nginx runs, from systemd.** `sudo ss -tlnp | grep -v 127.0.0.1` shows only
   `:22`, `:80`, `:443`. Port 8080 is bound to `127.0.0.1` only.

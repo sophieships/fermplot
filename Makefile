@@ -1,9 +1,9 @@
-.PHONY: help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images
+.PHONY: help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore retained-linux ci-retained-restore
 
 help:
-	@echo "  make ci-retained-restore   Explicit P20 Linux DB/file restore + scalar replay (separate release lane)"
-	@echo "  make retained-linux       Run Linux backup/restore with host-owned PostgreSQL 16 clients"
 	@echo "Local CI targets:"
+	@echo "  make ci-retained-restore   Explicit Linux DB/file restore + scalar replay (separate release lane)"
+	@echo "  make retained-linux       Run Linux backup/restore with host-owned PostgreSQL 16 clients"
 	@echo "  make ci                    Run the whole local gate (= the GitHub CI workflow) as a"
 	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style+docs,"
 	@echo "                             frontend static/test/build, Sphinx, integration, containment, security"
@@ -421,7 +421,6 @@ publish-images:
 		fi; \
 	fi
 
-.PHONY: canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-backup retained-restore
 canonical-unit-rollout: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.adopt_canonical_units $(ROLLOUT_ARGS)
 
@@ -440,7 +439,6 @@ retained-backup: backend-env
 retained-restore: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_restore $(RESTORE_ARGS)
 
-.PHONY: retained-linux ci-retained-restore
 retained-linux: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_linux $(RETAINED_LINUX_ARGS)
 

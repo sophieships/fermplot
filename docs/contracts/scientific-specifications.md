@@ -1,6 +1,6 @@
 # Scientific scalar specifications
 
-**Status:** Pure P11 implementation, 2026-09-05. Preliminary scientist review is
+**Status:** Pure scalar specification and evaluation, 2026-09-05. Preliminary scientist review is
 pending; this document does not certify a pilot calculation or enable publication.
 
 ## Effective specification
