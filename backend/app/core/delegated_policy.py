@@ -20,7 +20,6 @@ from app.core.auth import (
 )
 from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_credentials import (
-    NO_STORE,
     InvalidDelegatedCredential,
     assert_credential_undisturbed,
     authority_busy_error,
@@ -31,6 +30,7 @@ from app.core.delegated_credentials import (
     record_last_use,
     resolve_delegated_grant,
 )
+from app.core.http import NO_STORE
 from app.db.database import SessionLocal, engine
 from app.models.domain import Role, Workspace, WorkspaceMembership
 from app.schemas.auth import DelegatedGrant, Principal

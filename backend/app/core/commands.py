@@ -8,6 +8,7 @@ from uuid import UUID
 
 from fastapi import Header, HTTPException, Response, status
 
+from app.core.http import NO_STORE
 from app.services.command_receipts import (
     PreconditionFailedError,
     PreconditionRequiredError,
@@ -17,7 +18,6 @@ IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9._~:-]{8,128}$")
 RECEIPT_ID_HEADER = "Command-Receipt-ID"
 REPLAYED_HEADER = "Command-Replayed"
-COMMAND_CACHE_CONTROL = "private, no-store"
 
 
 def require_idempotency_key(
@@ -57,7 +57,7 @@ def apply_receipt_headers(
     """
     receipt = outcome.receipt
     response.status_code = receipt.status_code
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers[RECEIPT_ID_HEADER] = str(receipt.id)
     response.headers["ETag"] = versioned_etag(
         receipt.result_kind, receipt.result_id, receipt.result_record_revision

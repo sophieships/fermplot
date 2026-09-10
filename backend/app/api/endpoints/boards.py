@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import command_errors, no_store_route
+from app.api.command_routes import command_errors, no_store_route, preparation_errors
 from app.core.authorization import (
     active_workspace,
     require_workspace_technician,
@@ -40,7 +40,9 @@ from app.services.command_receipts import (
     execute_command,
 )
 
-router = APIRouter(route_class=no_store_route("invalid_board_request"))
+router = APIRouter(
+    route_class=no_store_route("invalid_board_request", refusals=preparation_errors)
+)
 
 
 def _receipt(response: Response, outcome, *, location: str | None = None) -> BoardReceiptRead:

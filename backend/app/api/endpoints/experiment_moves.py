@@ -3,11 +3,12 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.endpoints.experiment_design import DesignRoute
+from app.api.command_routes import batch_validation_route
 from app.core.authorization import (
     active_workspace, get_authorization_context, require_workspace_scientist,
 )
-from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key
+from app.core.commands import require_idempotency_key
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
@@ -21,7 +22,7 @@ from app.services.command_receipts import (
 )
 from app.services.experiment_moves import check_move_visibility, move_executions
 
-router = APIRouter(route_class=DesignRoute)
+router = APIRouter(route_class=batch_validation_route())
 
 
 def _move_visibility(
@@ -69,7 +70,7 @@ def post_moves(
         raise HTTPException(428, detail={"code": "precondition_required"}) from exc
     receipt = outcome.receipt
     response.status_code = receipt.status_code
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers["Command-Receipt-ID"] = str(receipt.id)
     if outcome.replayed:
         response.headers["Command-Replayed"] = "true"

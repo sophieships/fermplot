@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.http import NO_STORE
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AnalysisResult,
@@ -66,7 +67,7 @@ class RetainedProjection:
 
 def _refuse(code: str, status: int = 422):
     raise HTTPException(
-        status, detail={"code": code}, headers={"Cache-Control": "private, no-store"}
+        status, detail={"code": code}, headers=NO_STORE
     )
 
 

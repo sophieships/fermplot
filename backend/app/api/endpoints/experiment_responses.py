@@ -9,7 +9,8 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.endpoints.experiment_design import DesignRoute, _read_headers
+from app.api.command_routes import batch_validation_route
+from app.api.endpoints.experiment_design import _read_headers
 from app.api.endpoints.experiments import (
     _command_response,
     command_http_errors,
@@ -21,7 +22,8 @@ from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key
+from app.core.commands import require_idempotency_key
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.models.domain import (
@@ -69,14 +71,10 @@ from app.services.response_jobs import (
 )
 
 
-class ResponseRoute(DesignRoute):
-    """Bound response payloads and name the response batch members in diagnostics."""
-
-    error_code = "response_validation_failed"
-    union_members = frozenset({"ResponseUpsert", "RetireDesignItem"})
-
-
-router = APIRouter(route_class=ResponseRoute)
+router = APIRouter(route_class=batch_validation_route(
+    "response_validation_failed",
+    union_members=frozenset({"ResponseUpsert", "RetireDesignItem"}),
+))
 
 
 def _response_visibility(
@@ -239,7 +237,7 @@ def put_responses(
 def _job_receipt(response: Response, outcome: CommandOutcome) -> JobCommandReceiptRead:
     receipt = outcome.receipt
     response.status_code = receipt.status_code
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers["Command-Receipt-ID"] = str(receipt.id)
     if outcome.replayed:
         response.headers["Command-Replayed"] = "true"
@@ -355,7 +353,7 @@ def get_response_jobs(
     """Rediscover durable job state for a study, newest first, with a complete total."""
     workspace_id = active_workspace(actor).id
     visible_experiment(db, workspace_id, experiment_id)
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     query = select(ResponseJob).where(
         ResponseJob.workspace_id == workspace_id, ResponseJob.experiment_id == experiment_id
     )
@@ -390,7 +388,7 @@ def get_response_job(
 ):
     """Read one job's safe durable state and its control ETag."""
     job = visible_job(db, active_workspace(actor).id, job_id)
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers["ETag"] = job_etag(job)
     return _job_read(job)
 
@@ -452,7 +450,7 @@ def get_experiment_matrix(
     db: Session = Depends(get_scientific_db),
 ):
     """Read current study context and retained scalars without implicit computation."""
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     try:
         selection = PreparedSelection(
             run_ids=run_ids,
@@ -467,12 +465,12 @@ def get_experiment_matrix(
         raise HTTPException(
             422,
             detail={"code": "invalid_matrix_selection"},
-            headers={"Cache-Control": COMMAND_CACHE_CONTROL},
+            headers=NO_STORE,
         ) from exc
     try:
         return read_study_matrix(db, active_workspace(actor).id, experiment_id, selection)
     except HTTPException as exc:
-        exc.headers = {**(exc.headers or {}), "Cache-Control": COMMAND_CACHE_CONTROL}
+        exc.headers = {**(exc.headers or {}), **NO_STORE}
         if exc.status_code == 404:
             exc.detail = {"code": "not_found"}
         raise
@@ -500,7 +498,7 @@ def get_experiment_summary(
     db: Session = Depends(get_scientific_db),
 ):
     """Describe complete retained cohorts by block, with explicit objective and factor semantics."""
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     try:
         selection = PreparedSelection(
             run_ids=run_ids, reference_run_ids=reference_run_ids or [],
@@ -510,12 +508,12 @@ def get_experiment_summary(
     except ValidationError as exc:
         raise HTTPException(
             422, detail={"code": "invalid_summary_selection"},
-            headers={"Cache-Control": COMMAND_CACHE_CONTROL},
+            headers=NO_STORE,
         ) from exc
     try:
         return read_study_summary(db, active_workspace(actor).id, experiment_id, selection, options)
     except HTTPException as exc:
-        exc.headers = {**(exc.headers or {}), "Cache-Control": COMMAND_CACHE_CONTROL}
+        exc.headers = {**(exc.headers or {}), **NO_STORE}
         if exc.status_code == 404:
             exc.detail = {"code": "not_found"}
         raise

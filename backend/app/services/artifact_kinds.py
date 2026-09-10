@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
+from app.core.http import NO_STORE
 from app.models.domain import (
     AcquisitionSourceSegment,
     ArtifactEdgeKind,
@@ -64,8 +65,6 @@ from app.services.artifact_canonical import (
 )
 from app.services.scientific_queries import build_prepared_study, build_series_result
 from app.services.study_summary import summarize_study, summary_exclusion
-
-NO_STORE = {"Cache-Control": "private, no-store"}
 
 
 class ArtifactPreparationError(HTTPException):

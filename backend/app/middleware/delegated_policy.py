@@ -14,6 +14,8 @@ from app.core.delegated_policy import (
     selects_delegated_authentication,
 )
 
+from app.core.http import NO_STORE
+
 DELEGATED_PRINCIPAL_STATE = "delegated_principal"
 WEBSOCKET_POLICY_VIOLATION = 1008
 
@@ -62,7 +64,7 @@ class DelegatedPolicyMiddleware:
 
         async def stamped(message: Message) -> None:
             if message["type"] == "http.response.start":
-                MutableHeaders(scope=message).update({"Cache-Control": "private, no-store"})
+                MutableHeaders(scope=message).update(NO_STORE)
             await send(message)
 
         await self.app(scope, receive, stamped)

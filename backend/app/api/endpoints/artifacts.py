@@ -7,6 +7,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Requ
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
+from app.api.command_routes import command_errors, no_store_route, preparation_errors
 from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
@@ -14,7 +15,6 @@ from app.core.authorization import (
     require_workspace_viewer,
 )
 from app.api.admission import PreparationSlot, admitted_preparation
-from app.api.command_routes import NO_STORE, command_errors, no_store_route
 from app.core.commands import (
     apply_receipt_headers,
     assert_record_revision,
@@ -22,6 +22,7 @@ from app.core.commands import (
     versioned_etag,
 )
 from app.core.delegated_credentials import assert_inline_preparation
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import Artifact, ArtifactVersion
@@ -66,7 +67,9 @@ from app.services.command_receipts import (
 _SPECS = TypeAdapter(ArtifactSpec)
 
 
-router = APIRouter(route_class=no_store_route("invalid_artifact_request"))
+router = APIRouter(
+    route_class=no_store_route("invalid_artifact_request", refusals=preparation_errors)
+)
 
 
 def _assert_preparation_admitted(

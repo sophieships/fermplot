@@ -260,6 +260,7 @@ def _resolver_digest() -> str:
         Path(__file__).with_name("unit_conversion.py"),
         Path(__file__).with_name("scientific_eligibility.py"),
         Path(__file__).parent.parent / "schemas" / "retained_inputs.py",
+        Path(__file__).parent.parent / "schemas" / "common.py",
     )
     return hashlib.sha256(
         b"\0".join(

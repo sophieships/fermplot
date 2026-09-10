@@ -5,6 +5,7 @@ import json
 import math
 import shutil
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from time import monotonic
 from types import SimpleNamespace
 from uuid import uuid4
@@ -43,6 +44,7 @@ from app.models.domain import (
     UploadedFile,
     User,
 )
+from app.schemas import common
 from app.schemas.analysis_results import AnalysisResultRead
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.catalogue_readiness import PilotCataloguePlan
@@ -60,6 +62,21 @@ from app.services.retained_storage import (
 )
 from tests.retained_replay import _chunk_records, replay_retained_scalar
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
+
+
+def test_resolver_identity_tracks_shared_schema_policy(monkeypatch):
+    before = execution._resolver_digest()
+    read_bytes = Path.read_bytes
+    shared_schema = Path(common.__file__).resolve()
+
+    def changed_source(path):
+        source = read_bytes(path)
+        if path.resolve() == shared_schema:
+            return source.replace(b"frozen=True", b"frozen=False")
+        return source
+
+    monkeypatch.setattr(Path, "read_bytes", changed_source)
+    assert execution._resolver_digest() != before
 
 
 @pytest.mark.parametrize(

@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Query, Session
 
+from app.core.http import NO_STORE
 from app.db.database import SessionLocal
 from app.models.domain import (
     DelegatedCredential,
@@ -38,7 +39,6 @@ LOCK_TIMEOUT_MS = 2000
 STATEMENT_TIMEOUT_MS = 5000
 INVALID_TOKEN_DETAIL = {"code": "invalid_token"}
 AUTHORITY_BUSY_DETAIL = {"code": "delegated_authority_busy"}
-NO_STORE = {"Cache-Control": "private, no-store"}
 DELEGATED_CHALLENGE = {"WWW-Authenticate": "Bearer", **NO_STORE}
 AUTHORITY_BUSY_HEADERS = {"Retry-After": "1", **NO_STORE}
 RESOURCE_DENIED_DETAIL = {"code": "delegated_resource_denied"}

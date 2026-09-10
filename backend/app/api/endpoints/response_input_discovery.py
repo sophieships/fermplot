@@ -4,11 +4,10 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app.api.command_routes import no_store_route
 from app.core.auth import require_auth
 from app.core.authorization import active_workspace, require_workspace_viewer
 from app.core.rate_limit import DATA_LIMIT, limiter
@@ -31,33 +30,8 @@ from app.services.response_input_discovery import (
 )
 
 
-class MetadataRoute(APIRoute):
-    """Keep successful and refused mutable metadata responses out of caches."""
-
-    def get_route_handler(self):
-        """Apply no-store to metadata and compact bounded query-validation errors."""
-        handler = super().get_route_handler()
-
-        async def no_store(request: Request):
-            try:
-                response = await handler(request)
-            except RequestValidationError as exc:
-                raise HTTPException(
-                    422,
-                    detail={"code": "invalid_response_input_selection"},
-                    headers={"Cache-Control": "private, no-store"},
-                ) from exc
-            except HTTPException as exc:
-                exc.headers = {**(exc.headers or {}), "Cache-Control": "private, no-store"}
-                raise
-            response.headers["Cache-Control"] = "private, no-store"
-            return response
-
-        return no_store
-
-
-router = APIRouter(route_class=MetadataRoute)
-metric_router = APIRouter(route_class=MetadataRoute)
+router = APIRouter(route_class=no_store_route("invalid_response_input_selection"))
+metric_router = APIRouter(route_class=no_store_route("invalid_response_input_selection"))
 
 
 def _selection(

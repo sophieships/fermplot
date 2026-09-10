@@ -19,6 +19,7 @@ from fastapi import HTTPException
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
+from app.core.http import NO_STORE
 from app.db.database import SCIENTIFIC_READ_TIMEOUT_MS, engine, scientific_read_session
 from app.models.domain import ARTIFACT_PAYLOAD_BYTES, Artifact
 from app.schemas.artifact_templates import (
@@ -48,7 +49,6 @@ from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.scientific_queries import estimate_series
 
-NO_STORE = {"Cache-Control": "private, no-store"}
 _SPECS = TypeAdapter(ArtifactSpec)
 _NARRATIVE_KIND = "markdown:v1"
 

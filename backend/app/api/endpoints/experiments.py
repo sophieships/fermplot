@@ -16,6 +16,7 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -46,7 +47,7 @@ from app.schemas.experiments import (
 )
 from app.schemas.runs import ARCHIVED_RUN_STATUS
 
-from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key, versioned_etag
+from app.core.commands import require_idempotency_key, versioned_etag
 from app.services.audit_context import AuditContext
 from app.schemas.capabilities import CapabilityName
 from app.services.command_receipts import (
@@ -147,7 +148,7 @@ def list_experiments(
     db: Session = Depends(get_db),
 ):
     """List workspace experiments, newest first, with their run counts."""
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     query = scope_workspace_query(db.query(Experiment), Experiment.workspace_id, actor)
     if status is not None:
         query = query.filter(Experiment.status == status)
@@ -236,7 +237,7 @@ def list_experiment_owners(
     rows = (
         query.order_by(User.display_name, WorkspaceMembership.id).offset(offset).limit(limit).all()
     )
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     return ExperimentOwnersResponse(
         owners=[
             ExperimentOwnerOption(
@@ -280,7 +281,7 @@ def list_experiment_facets(
         query = query.filter(Experiment.program.ilike(f"%{escaped}%", escape="\\"))
     total = query.count()
     rows = query.order_by(Experiment.program).offset(offset).limit(limit).all()
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     return ExperimentFacetsResponse(
         programs=[row.program for row in rows],
         total=total,
@@ -314,7 +315,7 @@ def get_experiment(
     if row is None:
         raise workspace_not_found("Experiment not found")
     experiment, run_count, planned, bound = row
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers["ETag"] = versioned_etag(
         "experiment", experiment.id, experiment.record_revision
     )
@@ -462,7 +463,7 @@ def _command_response(
     )
     receipt = outcome.receipt
     response.status_code = receipt.status_code
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers["Command-Receipt-ID"] = str(receipt.id)
     response.headers["ETag"] = versioned_etag(
         "experiment", receipt.result_id, receipt.result_record_revision
@@ -576,7 +577,7 @@ def get_experiment_activity(
     )
     total = query.count()
     rows = query.order_by(ExperimentChange.record_revision.desc()).offset(offset).limit(limit).all()
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     return ExperimentActivityResponse(
         changes=[
             ExperimentChangeRead(

@@ -14,6 +14,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
+from app.core.http import NO_STORE
 from app.models.domain import (
     Acquisition,
     ExperimentReferenceRun,
@@ -42,7 +43,7 @@ def _now(now: datetime | None) -> datetime:
 
 def _conflict(code: str) -> HTTPException:
     return HTTPException(
-        409, detail={"code": code}, headers={"Cache-Control": "private, no-store"}
+        409, detail={"code": code}, headers=NO_STORE
     )
 
 
@@ -262,5 +263,5 @@ def preview_refusal(code: str) -> HTTPException:
         "preview_containment_unproven": 503,
     }.get(code, 500)
     return HTTPException(
-        status, detail={"code": code}, headers={"Cache-Control": "private, no-store"}
+        status, detail={"code": code}, headers=NO_STORE
     )

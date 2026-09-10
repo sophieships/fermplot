@@ -33,6 +33,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, aggregate_order_by
 from sqlalchemy.orm import Session
 
+from app.core.http import NO_STORE
 from app.services.scientific_catalog import (
     read_catalog_epoch,
     scientific_catalog_fingerprint,
@@ -168,7 +169,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 RUN_DATA_PRIVATE_VARY = "Authorization, Cookie, X-Workspace-ID"
 RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
-RUN_DATA_REVALIDATE_CACHE_CONTROL = "private, no-store"
 RUN_DETAIL_CACHE_CONTROL = "private, no-cache"
 STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.UNIT_MISMATCH.value,
@@ -1492,7 +1492,7 @@ def compare_runs(
                 "current_revisions": [item.model_dump(mode="json") for item in input_revisions],
                 "current_catalog_fingerprint": catalog_fingerprint,
             },
-            headers={"Cache-Control": "private, no-store"},
+            headers=NO_STORE,
         )
     identity = {
         "representation": "scientific-dataset-v2",
@@ -1840,7 +1840,7 @@ def get_run_data(
                 "current_data_revision": str(run.data_revision),
                 "current_catalog_fingerprint": catalog_fingerprint,
             },
-            headers={"Cache-Control": "private, no-store", "Vary": RUN_DATA_PRIVATE_VARY},
+            headers={**NO_STORE, "Vary": RUN_DATA_PRIVATE_VARY},
         )
 
     if rev is not None:
@@ -1851,7 +1851,7 @@ def get_run_data(
                 status_code=422,
                 detail=str(exc),
                 headers={
-                    "Cache-Control": RUN_DATA_REVALIDATE_CACHE_CONTROL,
+                    **NO_STORE,
                     "Vary": RUN_DATA_PRIVATE_VARY,
                 },
             ) from exc
@@ -1864,7 +1864,7 @@ def get_run_data(
                     "current_catalog_fingerprint": catalog_fingerprint,
                 },
                 headers={
-                    "Cache-Control": RUN_DATA_REVALIDATE_CACHE_CONTROL,
+                    **NO_STORE,
                     "Vary": RUN_DATA_PRIVATE_VARY,
                 },
             )
@@ -1872,7 +1872,7 @@ def get_run_data(
     response.headers["Cache-Control"] = (
         RUN_DATA_IMMUTABLE_CACHE_CONTROL
         if rev is not None and catalog is not None
-        else "private, no-store"
+        else NO_STORE["Cache-Control"]
     )
     response.headers["Vary"] = RUN_DATA_PRIVATE_VARY
 
@@ -2074,7 +2074,7 @@ def export_run_bundle(
             status_code=413 if isinstance(exc, BundleTooLarge) else 503,
             detail={"code": code},
             headers={
-                "Cache-Control": "private, no-store",
+                **NO_STORE,
                 **({"Retry-After": "1"} if isinstance(exc, ScientificReadUnavailable) else {}),
             },
         ) from exc
@@ -2086,7 +2086,7 @@ def export_run_bundle(
         path,
         media_type="application/zip",
         filename=filename,
-        headers={"Cache-Control": "private, no-store"},
+        headers=NO_STORE,
     )
 
 

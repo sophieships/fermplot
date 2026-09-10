@@ -5,15 +5,15 @@ from uuid import UUID
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
+from app.api.command_routes import BodyLimit, no_store_route
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
     require_workspace_scientist,
 )
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
@@ -32,47 +32,13 @@ from app.services.response_preview import (
 )
 from app.services.scientific_admission import AdmissionRefused
 
-NO_STORE = "private, no-store"
 POLL_SECONDS = 0.05
 
 
-class PreviewRoute(APIRoute):
-    """Bound the request to 64 KiB before parsing and keep every outcome out of caches."""
-
-    def get_route_handler(self):
-        """Refuse an oversized body, then mark the response and its refusals no-store."""
-        handler = super().get_route_handler()
-
-        async def bounded_handler(request: Request):
-            chunks, size = [], 0
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > PREVIEW_REQUEST_BYTES:
-                    raise HTTPException(
-                        413,
-                        detail={"code": "preview_request_too_large"},
-                        headers={"Cache-Control": NO_STORE},
-                    )
-                chunks.append(chunk)
-            request._body = b"".join(chunks)
-            try:
-                response = await handler(request)
-            except RequestValidationError as exc:
-                raise HTTPException(
-                    422,
-                    detail={"code": "preview_validation_failed"},
-                    headers={"Cache-Control": NO_STORE},
-                ) from exc
-            except HTTPException as exc:
-                exc.headers = {**(exc.headers or {}), "Cache-Control": NO_STORE}
-                raise
-            response.headers["Cache-Control"] = NO_STORE
-            return response
-
-        return bounded_handler
-
-
-router = APIRouter(route_class=PreviewRoute)
+router = APIRouter(route_class=no_store_route(
+    "preview_validation_failed",
+    max_body=BodyLimit(PREVIEW_REQUEST_BYTES, "preview_request_too_large"),
+))
 
 
 def _preview_visibility(
@@ -107,7 +73,7 @@ async def post_preview(
         )
     except AdmissionRefused as exc:
         raise HTTPException(
-            429, detail=exc.detail, headers={"Cache-Control": NO_STORE}
+            429, detail=exc.detail, headers=NO_STORE
         ) from exc
     preview_id, token, deadline = preview
     reason = await _await_outcome(request, db, preview_id, token, deadline)

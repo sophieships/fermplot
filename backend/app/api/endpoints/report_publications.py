@@ -5,13 +5,14 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import command_errors, no_store_route
+from app.api.command_routes import command_errors, no_store_route, preparation_errors
 from app.core.authorization import (
     active_workspace,
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.commands import COMMAND_CACHE_CONTROL, require_idempotency_key, versioned_etag
+from app.core.commands import require_idempotency_key, versioned_etag
+from app.core.http import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
@@ -31,7 +32,9 @@ from app.services.command_receipts import (
     execute_command,
 )
 
-router = APIRouter(route_class=no_store_route("invalid_publication_request"))
+router = APIRouter(
+    route_class=no_store_route("invalid_publication_request", refusals=preparation_errors)
+)
 
 
 @router.post(
@@ -75,7 +78,7 @@ def post_board_publish(
         )
     receipt = outcome.receipt
     response.status_code = receipt.status_code
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers["Command-Receipt-ID"] = str(receipt.id)
     response.headers["ETag"] = versioned_etag(
         receipt.result_kind, receipt.result_id, receipt.result_record_revision

@@ -7,18 +7,17 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import no_store_route
+from app.api.command_routes import no_store_route, preparation_errors
 from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import active_workspace, require_workspace_scientist
 from app.core.capabilities import require_capability_enabled
 from app.core.commands import (
-    COMMAND_CACHE_CONTROL,
     RECEIPT_ID_HEADER,
     REPLAYED_HEADER,
     require_idempotency_key,
 )
-from app.core.delegated_credentials import NO_STORE
 from app.core.delegated_policy import DELEGATED_UNAVAILABLE_DETAIL
+from app.core.http import NO_STORE
 from app.core.rate_limit import AUTH_LIMIT, DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import DelegatedCredential
@@ -40,7 +39,9 @@ from app.services.delegated_credentials import (
 )
 from app.api.endpoints.experiments import command_http_errors
 
-router = APIRouter(route_class=no_store_route("invalid_credential_request"))
+router = APIRouter(
+    route_class=no_store_route("invalid_credential_request", refusals=preparation_errors)
+)
 
 HUMAN_SESSION_REQUIRED_DETAIL = {"code": "human_session_required"}
 CREDENTIAL_LIMIT_DETAIL = {"code": "delegated_credential_limit_reached"}
@@ -105,7 +106,7 @@ def get_api_tokens(
     db: Session = Depends(get_db),
 ) -> DelegatedCredentialList:
     """List the caller's own credentials in the active workspace, with no secret material."""
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     return DelegatedCredentialList(
         credentials=list_credentials(
             db, user_id=actor.id, workspace_id=active_workspace(actor).id
@@ -173,7 +174,7 @@ def post_api_token(
 
     credential = db.get(DelegatedCredential, outcome.receipt.result_id)
     response.status_code = outcome.receipt.status_code
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     response.headers[RECEIPT_ID_HEADER] = str(outcome.receipt.id)
     response.headers["Location"] = f"/api/api-tokens/{credential.id}"
     if outcome.replayed:
@@ -209,5 +210,5 @@ def post_api_token_revocation(
     )
     summary = summarize(db, credential)
     db.commit()
-    response.headers["Cache-Control"] = COMMAND_CACHE_CONTROL
+    response.headers.update(NO_STORE)
     return summary

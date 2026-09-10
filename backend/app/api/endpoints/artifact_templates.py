@@ -3,8 +3,8 @@
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
+from app.api.command_routes import command_errors, no_store_route, preparation_errors
 from app.api.admission import PreparationSlot, admitted_preparation
-from app.api.command_routes import command_errors, no_store_route
 from app.core.auth import require_auth
 from app.core.authorization import (
     require_workspace_technician,
@@ -31,7 +31,9 @@ from app.services.artifact_templates import (
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandRequest, execute_command, replay_command
 
-router = APIRouter(route_class=no_store_route("invalid_template_request"))
+router = APIRouter(
+    route_class=no_store_route("invalid_template_request", refusals=preparation_errors)
+)
 
 
 @router.get(
