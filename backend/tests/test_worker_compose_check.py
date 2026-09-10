@@ -29,6 +29,7 @@ def _service(command: list[str]) -> dict[str, Any]:
         "depends_on": {"backend": {"condition": "service_healthy"}},
         "environment": {
             "UPLOAD_STORAGE_DIR": UPLOADS,
+            "WORKSPACE_ENFORCEMENT_ENABLED": "true",
             "POOL_SIZE": "5",
             "POOL_MAX_OVERFLOW": "5",
         },
@@ -44,6 +45,18 @@ def rendered() -> dict[str, Any]:
         "services": {
             "backend": _service(["python", "-m", "uvicorn", "app.main:app"]),
             "worker": worker,
+            "export-worker": {
+                "image": "ghcr.io/example/fermplot-export:pinned",
+                "command": ["python", "-m", "app.workers.export_runtime"],
+                "init": True,
+                "restart": "unless-stopped",
+                "environment": {"WORKSPACE_ENFORCEMENT_ENABLED": "true"},
+                "profiles": ["exports"],
+                "mem_limit": 1024**3,
+                "memswap_limit": 1024**3,
+                "security_opt": ["seccomp=./docker/export/seccomp.json"],
+                "tmpfs": ["/tmp/fermplot-export:rw,nosuid,nodev,size=256m,mode=1777"],
+            },
             "response-runtime": _service(["python", "-m", "app.workers.response_runtime"]),
         }
     }
@@ -53,8 +66,8 @@ def test_a_shared_storage_parent_passes_and_is_reported(rendered: dict[str, Any]
     assert check_worker_compose.verify_shared_storage(rendered) == SHARED_SOURCE
     summary = check_worker_compose.verify(rendered)
     assert f"storage parent={SHARED_SOURCE}" in summary
-    assert "API=10, worker=3, response-runtime=4, projected=17" in summary
-    assert "server headroom=83" in summary
+    assert "API=10, worker=3, response-runtime=4, export-worker=2, projected=19" in summary
+    assert "server headroom=81" in summary
 
 
 @pytest.mark.parametrize("service", ["worker", "response-runtime"])
@@ -99,3 +112,25 @@ def test_the_runtime_command_must_be_the_response_runtime(rendered: dict[str, An
     rendered["services"]["response-runtime"]["command"] = ["python", "-m", "app.workers"]
     with pytest.raises(AssertionError):
         check_worker_compose.verify(rendered)
+
+
+@pytest.mark.parametrize("setting", ["mem_limit", "memswap_limit"])
+def test_the_export_worker_memory_ceiling_is_enforced(rendered, setting):
+    rendered["services"]["export-worker"][setting] = 2 * 1024**3
+    with pytest.raises(AssertionError):
+        check_worker_compose.verify(rendered)
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_the_default_profile_does_not_budget_an_export_worker(rendered, production):
+    del rendered["services"]["export-worker"]
+    summary = check_worker_compose.verify(rendered, production=production)
+    if production:
+        assert "export-worker=0, projected=17" in summary
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_export_workspace_enforcement_matches_the_api(rendered, production):
+    rendered["services"]["export-worker"]["environment"]["WORKSPACE_ENFORCEMENT_ENABLED"] = "false"
+    with pytest.raises(AssertionError):
+        check_worker_compose.verify(rendered, production=production)

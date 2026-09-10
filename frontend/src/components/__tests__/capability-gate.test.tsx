@@ -63,3 +63,14 @@ it('withdraws an enabled page when discovery errors', () => {
   expect(screen.queryByText('Private artifacts')).toBeNull();
   expect(screen.getByTestId('capability-unavailable')).toBeInTheDocument();
 });
+
+
+it.each(['loading', 'error', 'off'] as const)('closes Reports while discovery is %s', (state) => {
+  capabilities.enabled = new Set(state === 'off' ? [] : ['reports']);
+  capabilities.loading = state === 'loading';
+  capabilities.error = state === 'error' ? new Error('Unavailable') : null;
+  const view = render(<CapabilityGate capability="reports"><p>Private report edition</p></CapabilityGate>);
+  expect(screen.queryByText('Private report edition')).toBeNull();
+  if (state === 'loading') expect(view.container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+  else expect(screen.getByTestId('capability-unavailable')).toHaveTextContent('Reports are not available in this workspace');
+});

@@ -1,0 +1,140 @@
+import { screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { reportsAPI } from '@/lib/api/endpoints/reports';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { PublicationManifestSchema } from '@/lib/validation/reports.schema';
+import ReportDetailView, { FrozenEdition } from '../report-detail-view';
+import { SourceStatus } from '../components/source-status';
+import { manifestFixture, versionedReport } from './report-test-fixtures';
+
+vi.mock('@/lib/api/endpoints/reports', () => ({
+  reportsAPI: { get: vi.fn() },
+  reportExportsAPI: { get: vi.fn() },
+}));
+vi.mock('@/lib/api/endpoints/artifacts', () => ({
+  artifactsAPI: { get: vi.fn(), materialization: vi.fn() },
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    isSwitching: false,
+    principal: { principal_type: 'user', active_workspace: { role: 'technician' } },
+  }),
+}));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    enabled: () => true,
+    error: null,
+    isLoading: false,
+    data: { delegated: null },
+  }),
+}));
+vi.mock('next/dynamic', () => ({
+  default: () => () => <div data-testid="chart">Frozen chart</div>,
+}));
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) => {
+  it('renders all frozen items, retained values and narrative citations without live artifact reads', () => {
+    const manifest = manifestFixture(name);
+    renderWithProviders(<FrozenEdition manifest={manifest} />);
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(
+      name === 'four-kinds' ? 4 : 24
+    );
+    expect(screen.getAllByTestId('chart')).toHaveLength(name === 'four-kinds' ? 1 : 6);
+    const kpi = screen.getByRole('region', { name: 'kpi-v1 1' });
+    expect(within(kpi).getByRole('region', { name: 'Reported statistic' })).toHaveTextContent(
+      '4.5'
+    );
+    const narrative = screen.getByRole('region', { name: 'markdown-v1 1' });
+    expect(narrative).toHaveTextContent('65233dd0-dc78-4c75-80c9-ea700a55d59c');
+    expect(narrative).toHaveTextContent(
+      '22cbe48e68807a9cf24c1cd116d5f721e4e3f75ba0b956542c2f687e6a852535'
+    );
+    expect(artifactsAPI.get).not.toHaveBeenCalled();
+    expect(artifactsAPI.materialization).not.toHaveBeenCalled();
+  });
+});
+it.each([
+  'current',
+  'newer',
+  'unavailable',
+] as const)('shows source state %s separately from immutable evidence', (source_state) => {
+  renderWithProviders(
+    <SourceStatus
+      status={{ source_state, definition_state: 'newer', evidence_state: 'newer', reasons: [] }}
+    />
+  );
+  expect(screen.getByText(`Sources ${source_state}`)).toBeInTheDocument();
+  expect(screen.getByText(/Newer definitions available/)).toBeInTheDocument();
+  expect(screen.getByText(/Newer evidence available/)).toBeInTheDocument();
+});
+it('renders the edition at a mobile viewport with table scrolling inside the evidence', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+  const response = versionedReport({ source_state: 'newer', reasons: ['run_changed'] });
+  vi.mocked(reportsAPI.get).mockResolvedValue(response);
+  renderWithProviders(<ReportDetailView publicationId={response.data.publication.id} />);
+  expect(
+    await screen.findByRole('heading', { name: 'Titer study, edition 1' })
+  ).toBeInTheDocument();
+  const article = screen.getByRole('article', { name: 'Frozen edition' });
+  expect(article).toHaveClass('grid-cols-1');
+  expect(within(article).getAllByRole('heading', { level: 2 })).toHaveLength(4);
+  for (const table of within(article).getAllByRole('table'))
+    expect(table.closest('.overflow-x-auto')).not.toBeNull();
+  expect(screen.getByText('Sources newer')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
+  expect(artifactsAPI.materialization).not.toHaveBeenCalled();
+});
+it('accepts the current manifest fields recorded by the backend publication test', () => {
+  const manifest = manifestFixture();
+  const narrative = manifest.items[3];
+  const citation = narrative.payload.citations as {
+    artifact_id: string;
+    version_id: string;
+    materialization_id: string;
+    payload_hash: string;
+    label: string;
+  }[];
+  const edition = PublicationManifestSchema.parse({
+    ...manifest,
+    mode: 'document',
+    items: manifest.items.map((item, index) => ({
+      ...item,
+      ...(index === 0
+        ? {
+            artifact_id: citation[0].artifact_id,
+            version_id: citation[0].version_id,
+            materialization_id: citation[0].materialization_id,
+          }
+        : {}),
+      caption: index === 0 ? 'Titer over time' : null,
+      author: manifest.publisher,
+      authorship: 'human',
+      input_manifest_id: manifest.publication_id,
+      citations: index === 3 ? [{ ...citation[0], evidence_item_key: 'timeseries-v1-1' }] : [],
+      coverage: index === 1 ? { cells: 2, cells_with_result: 2, cells_missing: 0 } : null,
+    })),
+  });
+  renderWithProviders(<FrozenEdition manifest={edition} />);
+  expect(screen.getByText('Titer over time')).toBeInTheDocument();
+  expect(screen.getByText('Coverage: 2 of 2 cells have results; 0 missing.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Fig 1' })).toHaveAttribute(
+    'href',
+    '#item-timeseries-v1-1'
+  );
+});
+
+it.each([
+  'narrative-only',
+  'repeated-materialization',
+])('loads and renders the shared %s manifest', (name) => {
+  const manifest = manifestFixture(name);
+  renderWithProviders(<FrozenEdition manifest={manifest} />);
+  expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(manifest.items.length);
+  if (name === 'narrative-only') expect(manifest.evidence.runs).toEqual([]);
+  else expect(manifest.items[0].materialization_id).toBe(manifest.items[1].materialization_id);
+});

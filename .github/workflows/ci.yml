@@ -85,7 +85,7 @@ jobs:
       run:
         working-directory: backend
     services:
-      postgres:
+      postgres: &ci-postgres
         image: postgres:16-alpine
         env:
           POSTGRES_DB: fermplot_test
@@ -289,7 +289,7 @@ jobs:
         run: uv run python -m app.db.test_database run -- uv run alembic upgrade head
 
       - name: Run integration tests
-        run: uv run python -m app.db.test_database run -- uv run pytest -n 2 --dist=worksteal --durations=20 tests -m "integration and not scale and not containment"
+        run: uv run python -m app.db.test_database run -- uv run pytest -n 2 --dist=worksteal --durations=20 tests -m "integration and not scale and not containment and not export_containment"
 
       - name: Audit dependencies
         # always(): a failing test must not hide a vulnerable dependency.
@@ -362,19 +362,7 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: fermplot_test
-          POSTGRES_USER: fermplot
-          POSTGRES_PASSWORD: fermplot_ci_9f8a2b3c7d
-        ports:
-          - 5432
-        options: >-
-          --health-cmd "pg_isready -U fermplot -d fermplot_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+      postgres: *ci-postgres
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -392,6 +380,31 @@ jobs:
           TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
 
+  export-containment:
+    name: Report export containment (Linux)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.backend == 'true'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    services:
+      postgres: *ci-postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install UV
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Run the containment suite in the export container
+        run: make ci-export-containment
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
+          TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
+
   ci-success:
     name: CI success
     # The sole required status check (ruleset protect_main): the per-area jobs are
@@ -402,6 +415,7 @@ jobs:
       - backend
       - frontend
       - response-containment
+      - export-containment
     # always(): path-skipped upstream jobs must not skip the gate. The draft guard
     # mirrors detect-changes.
     if: >-

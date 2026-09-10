@@ -164,5 +164,11 @@
   "POST /api/experiments/{experiment_id}/imports/preview": "workspace_technician",
   "POST /api/imports/{batch_id}/commit": "workspace_technician",
   "GET /api/imports/{batch_id}": "workspace_viewer",
-  "GET /api/imports/{batch_id}/result": "workspace_viewer"
+  "GET /api/imports/{batch_id}/result": "workspace_viewer",
+  "POST /api/report-publications/{publication_id}/exports": "workspace_technician",
+  "GET /api/report-exports/{export_id}": "workspace_viewer",
+  "GET /api/report-exports/{export_id}/content": "workspace_viewer",
+  "POST /api/boards/{board_id}/publish": "workspace_scientist",
+  "GET /api/report-publications": "workspace_viewer",
+  "GET /api/report-publications/{publication_id}": "workspace_viewer"
 }

@@ -1,0 +1,823 @@
+{
+  "schema_version": 1,
+  "manifest_kind": "publication:v1",
+  "publication_id": "fccca732-d9f2-5c76-9e41-a331458feecb",
+  "workspace_id": "00000000-0000-0000-0000-000000000100",
+  "board_id": "6b9aefc1-3e31-5888-b0a2-d19f572165ca",
+  "board_revision": 3,
+  "edition": 1,
+  "title": "Titer study, edition 1",
+  "items": [
+    {
+      "position": 0,
+      "item_key": "timeseries-v1-1",
+      "artifact_id": "399c9397-754e-5b0d-8b4d-29cff8ec7370",
+      "version_id": "9adf1f41-b32d-546c-b34c-7c2170291e87",
+      "materialization_id": "70e1aa26-8c3d-589a-8e56-35971cf09ff5",
+      "kind": "timeseries:v1",
+      "title": "timeseries-v1 1",
+      "caption": null,
+      "layout": {
+        "width": "full",
+        "page_break_before": false
+      },
+      "definition_hash": "0c4708d621c21677b489443873aeccbb5207bded3854670556bf2d14e33e347c",
+      "payload_hash": "0f97fe8ccbb36cf2113eed48475684d6c6ad341ded0e365b905f708f39b1e459",
+      "presentation_hash": "166537e95bd6f7c294a408aeedb77fe2c8ee2a3ce1d290ff2a3433a7c45394b3",
+      "input_vector_hash": "f705356b97c4005f1dc7e6299fa471fb33ad122783a4a8527436c8d1e7a38ea5",
+      "payload": {
+        "catalog_fingerprint": "6f10afbafc1cc9caecf7f47beb5262b5a29b874531c976844a85f8e4d717d31c",
+        "catalogue_epoch": "45",
+        "discovered_series": 2,
+        "events": null,
+        "excluded_point_count": 0,
+        "input_revisions": [
+          {
+            "data_revision": "0",
+            "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663"
+          },
+          {
+            "data_revision": "0",
+            "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77"
+          }
+        ],
+        "kind": "timeseries:v1",
+        "missing_series": [],
+        "original_point_count": 6,
+        "phases": null,
+        "point_budget": 1000,
+        "quality_filter": [
+          "good",
+          "suspect"
+        ],
+        "reduction_algorithm": "minmax",
+        "reduction_version": 1,
+        "retained_point_count": 6,
+        "runs": [
+          {
+            "origin_kind": "declared",
+            "origin_ts_utc": "2026-01-01T00:00:00Z",
+            "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+            "view": {
+              "anchor_event_id": null,
+              "anchor_event_type": null,
+              "anchor_ts_utc": null,
+              "frame": "run_relative",
+              "run_origin_kind": "declared",
+              "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+            }
+          },
+          {
+            "origin_kind": "declared",
+            "origin_ts_utc": "2026-01-01T00:00:00Z",
+            "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+            "view": {
+              "anchor_event_id": null,
+              "anchor_event_type": null,
+              "anchor_ts_utc": null,
+              "frame": "run_relative",
+              "run_origin_kind": "declared",
+              "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+            }
+          }
+        ],
+        "schema_version": 1,
+        "series": [
+          {
+            "anchor_event_type": null,
+            "descriptor": {
+              "acquisition": {
+                "channel_label": null,
+                "id": "2063e62a-a9f3-4afd-a7ac-568b4ec09b9c",
+                "identity_status": "recorded",
+                "instrument_label": null,
+                "native_origin": {
+                  "kind": "absolute_utc",
+                  "schema_version": 1
+                },
+                "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+                "source_kind": "timeseries",
+                "technical_replicate_label": null
+              },
+              "basis": null,
+              "catalog_fingerprint": "6f10afbafc1cc9caecf7f47beb5262b5a29b874531c976844a85f8e4d717d31c",
+              "method": null,
+              "metric_id": "ceb01767-16e4-4cfe-a0b7-fa1baad2b4a3",
+              "metric_version": 1,
+              "unit_id": "436ef1f4-e62f-40e5-afc7-6961ec734e49",
+              "unit_symbol": "g/L-artifact",
+              "view": {
+                "anchor_event_id": null,
+                "anchor_event_type": null,
+                "anchor_ts_utc": null,
+                "frame": "run_relative",
+                "run_origin_kind": "declared",
+                "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+              }
+            },
+            "excluded_point_count": 0,
+            "frame": "run_relative",
+            "gap_after": [
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 1.0,
+            "observation_origins": [
+              {
+                "column_name": "fixture_probe",
+                "data_source_id": "3c7ffd0e-d7c0-4a5a-9e85-ec0e606cda8b",
+                "kind": "source_cell",
+                "row_index": 0
+              },
+              {
+                "column_name": "fixture_probe",
+                "data_source_id": "3c7ffd0e-d7c0-4a5a-9e85-ec0e606cda8b",
+                "kind": "source_cell",
+                "row_index": 1
+              },
+              {
+                "column_name": "fixture_probe",
+                "data_source_id": "3c7ffd0e-d7c0-4a5a-9e85-ec0e606cda8b",
+                "kind": "source_cell",
+                "row_index": 2
+              }
+            ],
+            "original_point_count": 3,
+            "qualities": [
+              "good",
+              "good",
+              "good"
+            ],
+            "retained_point_count": 3,
+            "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+            "run_label": "Artifact run 0",
+            "series_id": "acquisition-v1:1376d52e3cc7e7ff8928e3e09d943d25ad386604517e18125c9bb48a08fb7757",
+            "times": [
+              0.0,
+              1.0,
+              2.0
+            ],
+            "timestamps": [
+              "2026-01-01T00:00:00Z",
+              "2026-01-01T01:00:00Z",
+              "2026-01-01T02:00:00Z"
+            ],
+            "unit": "g/L-artifact",
+            "values": [
+              1.0,
+              3.0,
+              5.0
+            ],
+            "variable_display_name": "Synthetic artifact titer",
+            "variable_name": "synthetic_artifact_titer"
+          },
+          {
+            "anchor_event_type": null,
+            "descriptor": {
+              "acquisition": {
+                "channel_label": null,
+                "id": "878dd345-bf4d-4101-9801-f32991b8334b",
+                "identity_status": "recorded",
+                "instrument_label": null,
+                "native_origin": {
+                  "kind": "absolute_utc",
+                  "schema_version": 1
+                },
+                "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+                "source_kind": "timeseries",
+                "technical_replicate_label": null
+              },
+              "basis": null,
+              "catalog_fingerprint": "6f10afbafc1cc9caecf7f47beb5262b5a29b874531c976844a85f8e4d717d31c",
+              "method": null,
+              "metric_id": "ceb01767-16e4-4cfe-a0b7-fa1baad2b4a3",
+              "metric_version": 1,
+              "unit_id": "436ef1f4-e62f-40e5-afc7-6961ec734e49",
+              "unit_symbol": "g/L-artifact",
+              "view": {
+                "anchor_event_id": null,
+                "anchor_event_type": null,
+                "anchor_ts_utc": null,
+                "frame": "run_relative",
+                "run_origin_kind": "declared",
+                "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+              }
+            },
+            "excluded_point_count": 0,
+            "frame": "run_relative",
+            "gap_after": [
+              false,
+              false,
+              false
+            ],
+            "median_interval_hours": 1.0,
+            "observation_origins": [
+              {
+                "column_name": "fixture_probe",
+                "data_source_id": "ddcfd537-6ce2-4084-a92a-32e78c6e2c72",
+                "kind": "source_cell",
+                "row_index": 1
+              },
+              {
+                "column_name": "fixture_probe",
+                "data_source_id": "ddcfd537-6ce2-4084-a92a-32e78c6e2c72",
+                "kind": "source_cell",
+                "row_index": 2
+              },
+              {
+                "column_name": "fixture_probe",
+                "data_source_id": "ddcfd537-6ce2-4084-a92a-32e78c6e2c72",
+                "kind": "source_cell",
+                "row_index": 0
+              }
+            ],
+            "original_point_count": 3,
+            "qualities": [
+              "good",
+              "good",
+              "good"
+            ],
+            "retained_point_count": 3,
+            "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+            "run_label": "Artifact run 1",
+            "series_id": "acquisition-v1:ed9fb17cb803379fa910873a54e9bc0342d760c12adc135489327f64ae31a93f",
+            "times": [
+              0.0,
+              1.0,
+              2.0
+            ],
+            "timestamps": [
+              "2026-01-01T00:00:00Z",
+              "2026-01-01T01:00:00Z",
+              "2026-01-01T02:00:00Z"
+            ],
+            "unit": "g/L-artifact",
+            "values": [
+              2.0,
+              6.0,
+              10.0
+            ],
+            "variable_display_name": "Synthetic artifact titer",
+            "variable_name": "synthetic_artifact_titer"
+          }
+        ],
+        "series_representation": "acquisition-v1",
+        "sources": [
+          {
+            "data_source_id": "3c7ffd0e-d7c0-4a5a-9e85-ec0e606cda8b",
+            "sha256": "460011fac95b054a58ae72567f58b6f3de85d793a1496827ce88fa17f07f5dc2"
+          },
+          {
+            "data_source_id": "ddcfd537-6ce2-4084-a92a-32e78c6e2c72",
+            "sha256": "f67318a9a52c07f00d1d4b55019cf0e1f3fd3708d2d9e0cad92eba9ee4695f8d"
+          }
+        ]
+      },
+      "warnings": [],
+      "captured_renderer_profile": "interactive-v1",
+      "captured_renderer_build": "artifact-payload-1",
+      "captured_at": "2026-09-06T11:00:00Z"
+    },
+    {
+      "position": 1,
+      "item_key": "response-table-v1-1",
+      "artifact_id": "ea2ee35f-6bf7-524c-8104-e4a3e0511896",
+      "version_id": "5f0c93e2-7322-5110-a732-c1896ee9cf64",
+      "materialization_id": "148dc5bc-6a01-51e7-98a3-82ecd4979abf",
+      "kind": "response_table:v1",
+      "title": "response-table-v1 1",
+      "caption": null,
+      "layout": {
+        "width": "full",
+        "page_break_before": false
+      },
+      "definition_hash": "40dec80c047119ca0aad4f93e5729c3652ec384ab2565c07da362cd7388913d6",
+      "payload_hash": "9cfffdd52bbacd26dad75539458fff94f3b051197346e29686133dae10d013d1",
+      "presentation_hash": "e8a1bc6fe02ab463ebedd09f30db088f8d703d9a425d96cc9e787c7f5d9329e8",
+      "input_vector_hash": "aeec01e7dca8073e6eb3c5aa85547f9f64b5e020a6dee04566ffc1c7395e73a6",
+      "payload": {
+        "kind": "response_table:v1",
+        "matrix": {
+          "active_plan_digest": "d45d8a5bd8dd9519ab76ce6111ad346fe60261aa2349beb47ff08c554eacc555",
+          "active_plan_id": "89eb8d44-931a-45ef-865f-f16acd9e5ec8",
+          "catalogue_epoch": "45",
+          "cohort_complete": true,
+          "context_revision": "4",
+          "experiment_id": "7f2bcdaa-787f-49f6-8a05-9d44dd3f7699",
+          "experiment_name": "Artifact study",
+          "over_capacity": false,
+          "record_revision": "4",
+          "resolved_run_ids": [
+            "64810e7e-e135-4bac-88bb-76d9e68a1663",
+            "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77"
+          ],
+          "responses": [
+            {
+              "id": "0e7c0c0b-d266-4b06-829d-9607ec6c5481",
+              "is_primary": true,
+              "label": "Mean",
+              "objective": "maximize",
+              "position": 1,
+              "range_high": null,
+              "range_low": null,
+              "spec_version_id": "5add0414-317d-4eb8-8e09-526c64b57d49",
+              "target_value": null
+            }
+          ],
+          "rows": [
+            {
+              "archived": false,
+              "cells": [
+                {
+                  "analysis_result_id": "ad8c2049-cac2-4c72-9093-2dee4e5762b9",
+                  "analysis_run_id": "4bcec351-40ef-4434-82a9-956ea2fdc9fa",
+                  "catalogue_epoch": "45",
+                  "evidence": {
+                    "acquisition": {
+                      "channel_label": null,
+                      "id": "2063e62a-a9f3-4afd-a7ac-568b4ec09b9c",
+                      "instrument_label": null,
+                      "source_kind": "timeseries",
+                      "technical_replicate_label": null
+                    },
+                    "metric_id": "ceb01767-16e4-4cfe-a0b7-fa1baad2b4a3",
+                    "metric_name": "Synthetic artifact titer",
+                    "output": {
+                      "dimensionless": false,
+                      "unit_id": "436ef1f4-e62f-40e5-afc7-6961ec734e49"
+                    },
+                    "output_unit": {
+                      "base_unit_id": null,
+                      "factor_denominator": null,
+                      "factor_numerator": null,
+                      "id": "436ef1f4-e62f-40e5-afc7-6961ec734e49",
+                      "offset_denominator": null,
+                      "offset_numerator": null,
+                      "symbol": "g/L-artifact"
+                    },
+                    "resolver_exclusions": {},
+                    "selected_count": 3,
+                    "window": {
+                      "end_hours": null,
+                      "event_hours": null,
+                      "evidence": {},
+                      "instance_id": null,
+                      "kind": "all",
+                      "reason": null,
+                      "start_hours": null
+                    }
+                  },
+                  "freshness": "current",
+                  "freshness_reasons": [],
+                  "implementation_digest": "53aad9ac7714694e3d5307f5920c35241406c38fa5c6f85fb7d6bd1937ff884e",
+                  "input_manifest_id": "85c808a0-ec2a-4f30-bb71-acf782c3e761",
+                  "latest_job": {
+                    "control_revision": "2",
+                    "created_at": "2026-09-06T09:37:46.764245Z",
+                    "failure_code": null,
+                    "id": "50582010-1a1d-42a8-a67c-dcc2ea78d0b7",
+                    "spec_version_id": "5add0414-317d-4eb8-8e09-526c64b57d49",
+                    "state": "succeeded"
+                  },
+                  "method": "sample_mean:v1",
+                  "plan_digest": "d45d8a5bd8dd9519ab76ce6111ad346fe60261aa2349beb47ff08c554eacc555",
+                  "plan_registration_id": "89eb8d44-931a-45ef-865f-f16acd9e5ec8",
+                  "response_id": "0e7c0c0b-d266-4b06-829d-9607ec6c5481",
+                  "run_data_revision": "0",
+                  "scalar": {
+                    "accounting": {
+                      "included": 3,
+                      "missing_value": 0,
+                      "non_finite": 0,
+                      "outside_window": 0,
+                      "quality_excluded": 0,
+                      "untimed": 0
+                    },
+                    "distance_hours": null,
+                    "evaluator_version": 1,
+                    "event_time_hours": null,
+                    "implementation_digest": "53aad9ac7714694e3d5307f5920c35241406c38fa5c6f85fb7d6bd1937ff884e",
+                    "method": "sample_mean:v1",
+                    "origin_ids": [],
+                    "outcome": "value",
+                    "reason": null,
+                    "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+                    "tie_count": null,
+                    "time_hours": null,
+                    "value": 3.0
+                  },
+                  "spec_version_id": "5add0414-317d-4eb8-8e09-526c64b57d49",
+                  "unavailable_reason": null
+                }
+              ],
+              "data_revision": "0",
+              "id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+              "membership": "home",
+              "name": "Artifact run 0",
+              "reference_label": null,
+              "reference_removed_at": null,
+              "unit": {
+                "block_label": null,
+                "conditions": [],
+                "design_role": "unspecified",
+                "id": "b98913f1-5eb6-49e2-8f4d-e7fa80feace4",
+                "label": "Control",
+                "placement": null,
+                "position": 1,
+                "replicate_group": null,
+                "replicate_kind": "unspecified",
+                "sample_role": "control"
+              }
+            },
+            {
+              "archived": false,
+              "cells": [
+                {
+                  "analysis_result_id": "feb417ab-bb4c-4c51-b67d-b8856860441e",
+                  "analysis_run_id": "1e00c087-2415-4706-b10b-833f72d59b33",
+                  "catalogue_epoch": "45",
+                  "evidence": {
+                    "acquisition": {
+                      "channel_label": null,
+                      "id": "878dd345-bf4d-4101-9801-f32991b8334b",
+                      "instrument_label": null,
+                      "source_kind": "timeseries",
+                      "technical_replicate_label": null
+                    },
+                    "metric_id": "ceb01767-16e4-4cfe-a0b7-fa1baad2b4a3",
+                    "metric_name": "Synthetic artifact titer",
+                    "output": {
+                      "dimensionless": false,
+                      "unit_id": "436ef1f4-e62f-40e5-afc7-6961ec734e49"
+                    },
+                    "output_unit": {
+                      "base_unit_id": null,
+                      "factor_denominator": null,
+                      "factor_numerator": null,
+                      "id": "436ef1f4-e62f-40e5-afc7-6961ec734e49",
+                      "offset_denominator": null,
+                      "offset_numerator": null,
+                      "symbol": "g/L-artifact"
+                    },
+                    "resolver_exclusions": {},
+                    "selected_count": 3,
+                    "window": {
+                      "end_hours": null,
+                      "event_hours": null,
+                      "evidence": {},
+                      "instance_id": null,
+                      "kind": "all",
+                      "reason": null,
+                      "start_hours": null
+                    }
+                  },
+                  "freshness": "current",
+                  "freshness_reasons": [],
+                  "implementation_digest": "53aad9ac7714694e3d5307f5920c35241406c38fa5c6f85fb7d6bd1937ff884e",
+                  "input_manifest_id": "8fad1641-6bc4-42c4-9ced-4d4ef82e216b",
+                  "latest_job": {
+                    "control_revision": "2",
+                    "created_at": "2026-09-06T09:37:46.764245Z",
+                    "failure_code": null,
+                    "id": "c17192d0-8363-4dbd-b85e-3ac76d7743f9",
+                    "spec_version_id": "5add0414-317d-4eb8-8e09-526c64b57d49",
+                    "state": "succeeded"
+                  },
+                  "method": "sample_mean:v1",
+                  "plan_digest": "d45d8a5bd8dd9519ab76ce6111ad346fe60261aa2349beb47ff08c554eacc555",
+                  "plan_registration_id": "89eb8d44-931a-45ef-865f-f16acd9e5ec8",
+                  "response_id": "0e7c0c0b-d266-4b06-829d-9607ec6c5481",
+                  "run_data_revision": "0",
+                  "scalar": {
+                    "accounting": {
+                      "included": 3,
+                      "missing_value": 0,
+                      "non_finite": 0,
+                      "outside_window": 0,
+                      "quality_excluded": 0,
+                      "untimed": 0
+                    },
+                    "distance_hours": null,
+                    "evaluator_version": 1,
+                    "event_time_hours": null,
+                    "implementation_digest": "53aad9ac7714694e3d5307f5920c35241406c38fa5c6f85fb7d6bd1937ff884e",
+                    "method": "sample_mean:v1",
+                    "origin_ids": [],
+                    "outcome": "value",
+                    "reason": null,
+                    "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+                    "tie_count": null,
+                    "time_hours": null,
+                    "value": 6.0
+                  },
+                  "spec_version_id": "5add0414-317d-4eb8-8e09-526c64b57d49",
+                  "unavailable_reason": null
+                }
+              ],
+              "data_revision": "0",
+              "id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+              "membership": "home",
+              "name": "Artifact run 1",
+              "reference_label": null,
+              "reference_removed_at": null,
+              "unit": {
+                "block_label": null,
+                "conditions": [],
+                "design_role": "unspecified",
+                "id": "ef650cc1-9694-4f7c-bf2a-2a043679b543",
+                "label": "Treatment",
+                "placement": null,
+                "position": 2,
+                "replicate_group": null,
+                "replicate_kind": "unspecified",
+                "sample_role": "treatment"
+              }
+            }
+          ],
+          "schema_version": 1,
+          "selection": {
+            "direction": "asc",
+            "limit": 50,
+            "offset": 0,
+            "reference_run_ids": [],
+            "response_ids": null,
+            "run_ids": [
+              "64810e7e-e135-4bac-88bb-76d9e68a1663",
+              "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77"
+            ],
+            "sort_response_id": null
+          },
+          "specs": [
+            {
+              "id": "5add0414-317d-4eb8-8e09-526c64b57d49",
+              "response_id": "0e7c0c0b-d266-4b06-829d-9607ec6c5481",
+              "spec": {
+                "calculation": {
+                  "method": "sample_mean:v1",
+                  "parameters": {}
+                },
+                "input": {
+                  "acquisition_selection": {
+                    "policy": "unique_eligible_acquisition:v1"
+                  },
+                  "assay_method": null,
+                  "metric_id": "ceb01767-16e4-4cfe-a0b7-fa1baad2b4a3",
+                  "source_kind": "measurements"
+                },
+                "output": {
+                  "dimensionless": false,
+                  "unit_id": "436ef1f4-e62f-40e5-afc7-6961ec734e49"
+                },
+                "schema_version": 1,
+                "selection": {
+                  "missing_policy": "no_result_with_reason",
+                  "quality": [
+                    "good"
+                  ],
+                  "window": {
+                    "kind": "all"
+                  }
+                }
+              },
+              "spec_digest": "70b0070f5f17d97ae5626be3352be1517bea6990b64902a3c5a26f6255af4e7c",
+              "version": 1
+            }
+          ],
+          "totals": {
+            "active_responses": 1,
+            "groups": [
+              {
+                "archived": false,
+                "block_label": null,
+                "count": 1,
+                "membership": "home",
+                "sample_role": "control"
+              },
+              {
+                "archived": false,
+                "block_label": null,
+                "count": 1,
+                "membership": "home",
+                "sample_role": "treatment"
+              }
+            ],
+            "home_runs": 2,
+            "references": 0,
+            "runs": 2,
+            "unexecuted_units": 0
+          }
+        },
+        "schema_version": 1
+      },
+      "warnings": [],
+      "captured_renderer_profile": "interactive-v1",
+      "captured_renderer_build": "artifact-payload-1",
+      "captured_at": "2026-09-06T11:00:00Z"
+    },
+    {
+      "position": 2,
+      "item_key": "kpi-v1-1",
+      "artifact_id": "4797907f-be96-5475-aac8-3629213e9568",
+      "version_id": "6ff2047f-ec8c-578a-9ff7-268a2cf930e5",
+      "materialization_id": "ac27099c-27c1-5d6b-9504-9e564dc393b7",
+      "kind": "kpi:v1",
+      "title": "kpi-v1 1",
+      "caption": null,
+      "layout": {
+        "width": "full",
+        "page_break_before": false
+      },
+      "definition_hash": "6cce0ef17b23415ba037fba35f5e75ab32a37e612f84f18184f3b12da00ed78f",
+      "payload_hash": "0dac4f6a6101e242fa39ce64e57f63aa340c2a1c624648bb572c7e525839c371",
+      "presentation_hash": "38b6a0f210ac2b6e0940b041a62af8769f8e606e7afe364b1191b23d6d783f55",
+      "input_vector_hash": "1801449e9cf92b29a76e9d6626de94c543b505b78d1192dca00ebb195450296f",
+      "payload": {
+        "block_label": null,
+        "candidate_count": 2,
+        "contributors": [
+          {
+            "analysis_result_id": "ad8c2049-cac2-4c72-9093-2dee4e5762b9",
+            "analysis_run_id": "4bcec351-40ef-4434-82a9-956ea2fdc9fa",
+            "input_manifest_id": "85c808a0-ec2a-4f30-bb71-acf782c3e761",
+            "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+            "value": 3.0
+          },
+          {
+            "analysis_result_id": "feb417ab-bb4c-4c51-b67d-b8856860441e",
+            "analysis_run_id": "1e00c087-2415-4706-b10b-833f72d59b33",
+            "input_manifest_id": "8fad1641-6bc4-42c4-9ced-4d4ef82e216b",
+            "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+            "value": 6.0
+          }
+        ],
+        "eligible_count": 2,
+        "exclusions": {},
+        "kind": "kpi:v1",
+        "objective": "maximize",
+        "response_id": "0e7c0c0b-d266-4b06-829d-9607ec6c5481",
+        "response_label": "Mean",
+        "sample_role": null,
+        "schema_version": 1,
+        "statistic": "mean",
+        "unit_symbol": "g/L-artifact",
+        "value": 4.5
+      },
+      "warnings": [],
+      "captured_renderer_profile": "interactive-v1",
+      "captured_renderer_build": "artifact-payload-1",
+      "captured_at": "2026-09-06T11:00:00Z"
+    },
+    {
+      "position": 3,
+      "item_key": "markdown-v1-1",
+      "artifact_id": "d0da3a91-5c62-5824-95f1-6610a330f3c7",
+      "version_id": "9dd61622-4a0e-58b1-8bc3-c57558625eda",
+      "materialization_id": "46aeb870-03d3-55ea-8ad3-55ad3889356c",
+      "kind": "markdown:v1",
+      "title": "markdown-v1 1",
+      "caption": null,
+      "layout": {
+        "width": "full",
+        "page_break_before": false
+      },
+      "definition_hash": "e7794d83a1afb752115a1487e26dad01a6117a14910fef4a2464b1a219b2f6c9",
+      "payload_hash": "3ae3ffd7063ad8cc9863b6df41fffe5be3468f7c5d314c1344be955a748797bf",
+      "presentation_hash": "63f9cae35d079fdc2e28496f70734acefc6aab25c04e95f3f633b22a2f90f3a6",
+      "input_vector_hash": "26f43ebecb94a3b744836a4ee5ed96a55afab42605584e13003ad8beefd5ba7b",
+      "payload": {
+        "blocks": [
+          {
+            "content": [
+              {
+                "type": "text",
+                "value": "Findings"
+              }
+            ],
+            "level": 2,
+            "type": "heading"
+          },
+          {
+            "content": [
+              {
+                "type": "text",
+                "value": "The treatment block ran higher."
+              },
+              {
+                "label": "Fig 1",
+                "materialization_id": "65233dd0-dc78-4c75-80c9-ea700a55d59c",
+                "type": "citation"
+              }
+            ],
+            "type": "paragraph"
+          }
+        ],
+        "citations": [
+          {
+            "artifact_id": "ea55f98a-6f22-424d-b224-df6ed205cf3b",
+            "label": "Fig 1",
+            "materialization_id": "65233dd0-dc78-4c75-80c9-ea700a55d59c",
+            "payload_hash": "22cbe48e68807a9cf24c1cd116d5f721e4e3f75ba0b956542c2f687e6a852535",
+            "version_id": "6193f494-a1d5-4237-8812-48aaee245ca7"
+          }
+        ],
+        "kind": "markdown:v1",
+        "narrative_bytes": 264,
+        "schema_version": 1
+      },
+      "warnings": [],
+      "captured_renderer_profile": "interactive-v1",
+      "captured_renderer_build": "artifact-payload-1",
+      "captured_at": "2026-09-06T11:00:00Z"
+    }
+  ],
+  "evidence": {
+    "runs": [
+      {
+        "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+        "data_revision": "0"
+      },
+      {
+        "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+        "data_revision": "0"
+      }
+    ],
+    "catalogue_epoch": "45",
+    "catalog_fingerprint": "6f10afbafc1cc9caecf7f47beb5262b5a29b874531c976844a85f8e4d717d31c",
+    "experiments": [
+      {
+        "experiment_id": "7f2bcdaa-787f-49f6-8a05-9d44dd3f7699",
+        "context_revision": "4"
+      }
+    ],
+    "conditions": [],
+    "specs": [],
+    "sources": []
+  },
+  "counts": {
+    "items": 4,
+    "chart_panels": 1,
+    "retained_points": 6,
+    "payload_bytes": 13361,
+    "warnings": 0
+  },
+  "warnings": [],
+  "acknowledgements": [
+    {
+      "subject": "narrative",
+      "acknowledged_by": {
+        "principal_id": "00000000-0000-0000-0000-000000000200",
+        "principal_type": "user",
+        "actor_name": "Developer",
+        "credential_kind": "development"
+      },
+      "acknowledged_at": "2026-09-06T11:30:00Z"
+    },
+    {
+      "subject": "sources_and_quality",
+      "acknowledged_by": {
+        "principal_id": "00000000-0000-0000-0000-000000000200",
+        "principal_type": "user",
+        "actor_name": "Developer",
+        "credential_kind": "development"
+      },
+      "acknowledged_at": "2026-09-06T11:30:00Z"
+    },
+    {
+      "subject": "warnings",
+      "acknowledged_by": {
+        "principal_id": "00000000-0000-0000-0000-000000000200",
+        "principal_type": "user",
+        "actor_name": "Developer",
+        "credential_kind": "development"
+      },
+      "acknowledged_at": "2026-09-06T11:30:00Z"
+    },
+    {
+      "subject": "pins",
+      "acknowledged_by": {
+        "principal_id": "00000000-0000-0000-0000-000000000200",
+        "principal_type": "user",
+        "actor_name": "Developer",
+        "credential_kind": "development"
+      },
+      "acknowledged_at": "2026-09-06T11:30:00Z"
+    }
+  ],
+  "authors": [
+    {
+      "principal_id": "00000000-0000-0000-0000-000000000200",
+      "principal_type": "user",
+      "actor_name": "Developer",
+      "credential_kind": "development"
+    }
+  ],
+  "publisher": {
+    "principal_id": "00000000-0000-0000-0000-000000000200",
+    "principal_type": "user",
+    "actor_name": "Developer",
+    "credential_kind": "development"
+  },
+  "published_at": "2026-09-06T12:00:00+00:00",
+  "renderer_profile": "publication-v1"
+}

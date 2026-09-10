@@ -653,6 +653,44 @@ original receipt without reading anything.
 Incomplete or undeclared bindings are
 `422 template_binding_incomplete` / `template_slot_unknown`, and a binding naming a
 hidden or absent object is a generic `404`.
+### Report publications
+
+`docs/contracts/report-publication.md` locks the frozen edition, its manifest, the
+publish command and the Reports reads. Every response is private/no-store, lists
+default to 25 and cap at 100 behind a stable scoped cursor, and a hidden, foreign or
+absent edition is a generic `404 {"code": "not_found"}`.
+
+`POST /api/boards/{board_id}/publish` (201) is a scientist command behind the
+default-off `reports` capability, and only a human's own session may run it: a service
+principal or any delegated credential is `403 human_publisher_required` whatever its
+role. It requires `Idempotency-Key` and `If-Match: "board:<board_id>:<revision>"`
+(`428 precondition_required` when absent, `412 precondition_failed` when it names
+another board or a stale revision, with the current revision and ETag). The body carries `title`, one to twenty-four item pins — stable
+`item_key`, exact `artifact_id`, `version_id`, `materialization_id`, optional caption,
+layout and, for a narrative, the reviewed `citations` — and `acknowledgements` in which
+`narrative`, `sources_and_quality`, `warnings` and `pins` are each `true`. Nothing is
+prepared or refreshed. The board must be active and in document mode. Its locked
+revision supplies the title, item order, captions and citations; request pins must
+match all board bindings. Request layout remains in use pending the layout contract
+reconciliation recorded in the publication contract. The command refuses:
+`409 publication_pin_mismatch`, `publication_artifact_archived`,
+`publication_definition_not_current`, `publication_item_unsupported`,
+`publication_item_empty`, `publication_citation_unresolved`,
+`publication_items_incoherent`, `publication_inputs_changed` (a pinned run, study,
+response spec or the catalogue moved between review and the fence, with `reasons`),
+`413 publication_too_large` naming the exceeded budget (24 chart panels, 96,000
+retained points, 16 MiB of frozen payload). The response is a reference-only receipt
+with `Command-Receipt-ID`, `Location` and, on replay, `Command-Replayed: true`.
+
+`GET /api/report-publications` (`board_id`, `limit`, `cursor`) and
+`GET /api/report-publications/{publication_id}` are viewer reads. The detail returns the
+stored `PublicationManifest` exactly as frozen — ordered items with their payloads and
+digests, shared cohort/context/condition/spec/source evidence, counts, warnings,
+acknowledgements, authors, publisher and renderer profile — and carries an `ETag` of
+`"report_publication:<id>:1"`. Both reads report a separate `source_status`
+(`source_state` `current`/`newer`/`unavailable` with reasons, `definition_state` and
+`evidence_state` `current`/`newer`) from bounded current-identity lookups; it never
+redraws the edition.
 
 ### Prepared study exports
 
@@ -674,3 +712,30 @@ Historical selections opt into frozen references explicitly and preserve complet
 selection totals before paging. Original unavailable milestones return
 `409 completion_responses_unavailable` for matrix export; their design exports remain
 available. These reads do not evaluate observations or create scientific jobs.
+
+
+## Report exports
+
+`POST /api/report-publications/{publication_id}/exports` accepts a human technician's
+`Idempotency-Key` command with `If-Match: "report_publication:<publication_id>:1"`
+and `{"format":"html","renderer_profile":"publication-v1"}`
+(or `pdf`) and returns a reference-only 202 receipt. A fresh compatible export worker
+heartbeat is required; otherwise it returns 503 `export_unavailable` with
+`Retry-After: 30`. Missing `If-Match` returns 428 `precondition_required`; any other
+ETag returns 412 `precondition_failed`. The precondition participates in receipt identity,
+so a changed precondition under a committed key returns 409 `idempotency_key_mismatch`.
+Authorization precedes precondition checks. Service and delegated identities cannot enqueue.
+
+`GET /api/report-exports/{export_id}` returns viewer-authorized durable status and output
+metadata. `GET /api/report-exports/{export_id}/content` separately authorizes the viewer
+and publication, then serves the immutable stored bytes as an attachment. Before success
+it returns 409 `export_not_ready`. Repeated downloads return identical bytes, filename,
+length and checksum. Every route uses the request workspace and private/no-store; hidden
+objects return generic 404.
+
+The export worker reads and validates the immutable publication manifest in the request
+workspace. Retained dependency ownership follows the publication and artifact composite
+foreign keys; later source archival or revisions do not change or refuse the frozen
+edition. It renders the frozen manifest, never live app pages. See
+[the report export contract](../../docs/contracts/report-export.md) for limits, immutable
+BYTEA storage and process isolation.

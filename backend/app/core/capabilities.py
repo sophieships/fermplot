@@ -91,6 +91,14 @@ SCREENING_OPERATIONS = {
     "screening.imports.preview": "technician",
     "screening.imports.commit": "technician",
 }
+REPORT_LIMITS = {
+    "items": 24,
+    "chart_panels": 24,
+    "retained_points": 96_000,
+    "manifest_bytes": 16 * 1024 * 1024,
+    "list_page": 100,
+}
+REPORT_OPERATIONS = {"reports.publish": "scientist"}
 
 
 def configured_capabilities() -> dict[CapabilityName, bool]:
@@ -187,6 +195,13 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
                 operation for operation, floor in SCREENING_OPERATIONS.items()
                 if level >= WORKSPACE_ROLE_LEVEL[floor]
             )
+        if name == "reports" and level >= WORKSPACE_ROLE_LEVEL["viewer"]:
+            operations.append("reports.read")
+            if enabled and principal.principal_type == "user":
+                operations.extend(
+                    operation for operation, floor in REPORT_OPERATIONS.items()
+                    if level >= WORKSPACE_ROLE_LEVEL[floor]
+                )
         states[name] = CapabilityState(enabled=enabled and ready, operations=sorted(operations))
     contract = {
         "schema": SessionCapabilities.model_json_schema(),
@@ -196,12 +211,14 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
             **ARTIFACT_OPERATIONS,
             **AGENT_ACCESS_OPERATIONS,
             **SCREENING_OPERATIONS,
+            **REPORT_OPERATIONS,
         },
         "limits": {
             "planning": PLANNING_LIMITS,
             "responses": RESPONSE_LIMITS,
             "artifacts": ARTIFACT_LIMITS,
             "screening": SCREENING_LIMITS,
+            "reports": REPORT_LIMITS,
         },
     }
     digest = hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()
@@ -216,6 +233,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
                 **{f"responses.{key}": value for key, value in RESPONSE_LIMITS.items()},
                 **{f"artifacts.{key}": value for key, value in ARTIFACT_LIMITS.items()},
                 **{f"screening.{key}": value for key, value in SCREENING_LIMITS.items()},
+                **{f"reports.{key}": value for key, value in REPORT_LIMITS.items()},
             }
             if ready
             else {}

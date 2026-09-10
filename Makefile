@@ -1,4 +1,4 @@
-.PHONY: help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection ci-response-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images
+.PHONY: help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-benchmark ci-timing-report ci-scale ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune dev-db-rebuild db-inventory db-worker-diagnostics audit-contention-benchmark db-performance-baseline db-compile-statements db-backup publish-images
 
 help:
 	@echo "  make ci-retained-restore   Explicit P20 Linux DB/file restore + scalar replay (separate release lane)"
@@ -16,7 +16,7 @@ help:
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
 	@echo "  make ci-backend-docstyle   Run backend ruff checks"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
-	@echo "  make ci-compose            Validate the production API/worker service and DB budget"
+	@echo "  make ci-compose            Validate dev/prod/proto workers, profiles and DB budget"
 	@echo "  make ci-frontend           Run frontend build-arg guard, lint/typecheck/tests/build"
 	@echo "  make ci-frontend-static    Just the build-arg guard, lint and typecheck"
 	@echo "  make ci-frontend-test      Just Vitest (CI_VITEST_WORKERS=4)"
@@ -46,6 +46,7 @@ help:
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-worker-diagnostics Read-only lease, transaction, and audit-wait report"
 	@echo "  make ci-response-containment Linux response containment suite in a task-owned container (part of ci)"
+	@echo "  make ci-export-containment  Linux report export worker containment in the task-owned export image (part of ci)"
 	@echo "  make audit-contention-benchmark Measure production ingestion on an explicit test DB"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-performance-baseline  Redacted read-only storage/query/connection report"
@@ -73,7 +74,7 @@ CI_GATE_ARGS ?=
 ci:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci
 
-ci-serial: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-response-containment ci-security
+ci-serial: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-response-containment ci-export-containment ci-security
 
 BASE_REF ?= origin/main
 ci-changed:
@@ -202,17 +203,21 @@ INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durat
 ci-integration: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale and not containment"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale and not containment and not export_containment"
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database prune
 
 ci-fault-injection: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py -m "integration and fault_injection"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py tests/test_screening_import_fault_injection.py -m "integration and fault_injection"
 
 ci-response-containment:
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.response_containment
+
+ci-export-containment:
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run python -m app.db.export_containment
 
 ci-scale: test-db-check
 	$(BACKEND_SYNC)
@@ -224,7 +229,7 @@ coverage: test-db-check
 	cd backend && UV_NO_SYNC=1 uv run coverage erase
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app --cov-report= tests -m "not integration"
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database reset
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale and not containment"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale and not containment and not export_containment"
 
 # UV_NO_SYNC: a plain `uv run` re-syncs the default dev groups, undoing the lane's sync.
 test-db-check:

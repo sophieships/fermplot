@@ -26,6 +26,7 @@ Paths in the tables are relative to `backend/`.
 | `app/api/endpoints/docs.py` | Generated schema documentation artifacts | No workspace owner; platform-admin gate for build |
 | `app/api/endpoints/api_tokens.py` | Delegated credentials, their scope rows and fixed-run grants | Bind every credential to the active workspace and the calling human; a fixed-run grant carries the same workspace through composite foreign keys |
 | `app/api/endpoints/screening_imports.py` | Retained screening file, import batch and its normalized items | Resolve the request workspace once and stamp it on the uploaded file, the batch and every item |
+| `app/api/endpoints/report_exports.py` | Report export requests (through `app/services/report_exports.py`) | Resolve the request workspace once, require the publication to be visible in it, refuse without a fresh compatible worker heartbeat; downloads reauthorize workspace and publication on every call |
 
 ## Service and Worker Writers
 
@@ -42,6 +43,7 @@ Paths in the tables are relative to `backend/`.
 | `app/services/analysis_results.py` | Analysis run and results | Require workspace context and validate selected inputs |
 | `app/services/derived_metrics.py` | Materialized derived metrics | Derive from run plus analysis lineage |
 | `app/services/delegated_credentials.py` | Delegated credential creation, revocation and their audit rows | Require the active workspace, refuse a ceiling above the issuer's live role, and hide a run the workspace cannot see |
+| `app/workers/export_control.py` | Export attempts, terminal request state, immutable output bytes and audit; global worker heartbeats | Preserve the request workspace through composite keys; restore live requester authority before manifest load and attachment; fence every attempt write by token and expiry |
 | `app/services/audit.py` | Append-only audit rows | Write hash-v2 rows with nullable global/workspace scope |
 | `app/db/seeds/runner.py` | Global metric catalog | Remains platform-admin/operator-only; it never receives a workspace |
 
@@ -638,3 +640,21 @@ typed queries, and it creates no artifact, board, version, materialization or do
 One instantiation is one command transaction. A failure anywhere in it — a binding that
 resolves to nothing, a changed input vector, a refused citation set or an unstaged audit
 row — leaves no artifact, no board and no partial item set.
+### Report publication (2026-09-06)
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/report_publications.py` | Nothing directly; it resolves the board, refuses a non-human publisher and runs the command | The workspace comes from the resolved request context and is the only scope the command handler receives |
+| `app/services/report_publication.py` | `report_publications`, `report_publication_items`, `report_publication_citations`, plus the command receipt and audit rows `execute_command` owns | Every row carries the command's resolved `workspace_id`; the board is resolved and share-locked in that workspace; every pinned artifact and materialization is resolved through a workspace-scoped query first, and every pin is a composite key that includes the workspace and the materialization's own version and artifact |
+
+A publication writes no artifact, version, materialization, dependency edge, run,
+study, response, execution, retained manifest or storage row, and it never bumps a
+`Run.data_revision`, an `Experiment.context_revision` or the catalogue epoch; it takes
+share locks on those rows and refuses when they moved. Its pins reference the artifact
+graph `ON DELETE RESTRICT`, so an edition keeps every materialization, version, input
+manifest and, through the artifact dependency edges, every run, acquisition, source and
+execution it froze. It introduces no storage key of its own: the retention chain is
+still edge → `data_sources`/`uploaded_files` row → path, and `retained_storage`'s
+guards are unchanged. Only a human session or the registered development identity can
+publish; the `report_publications` check constraint refuses a service principal's API
+key even if an application path ever reached the insert.

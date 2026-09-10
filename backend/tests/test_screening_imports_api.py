@@ -283,12 +283,15 @@ def test_a_384_well_culture_plate_publishes_every_well(screening, plate):
 
 def test_a_row_without_a_planned_unit_blocks_the_whole_batch(screening):
     client, engine, catalogue = screening
-    wells = _wells(192, 24)
-    experiment_id = _study(engine, placements=[f"P1/{well}" for well in wells[:191]])
+    wells = _wells(384, 24)
+    experiment_id = _study(
+        engine, placements=[f"P1/{well}" for index, well in enumerate(wells) if index != 191]
+    )
 
     body = _preview(
         client, experiment_id, _culture_csv(wells), _mapping(catalogue, plate_format="384")
     ).json()
+    assert body["row_count"] == 384
     assert body["problem_total"] == 1
     assert body["problems"][0]["code"] == "target_unit_missing"
     assert body["problems"][0]["row"] == 193

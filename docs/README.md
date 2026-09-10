@@ -41,6 +41,8 @@ Locked decisions. Amend by appending a dated section; never edit an original dec
   narrative citation pins that only an explicit rebind moves.
 - `screening-import.md` — the two declared screening modes, the plate CSV, preview retention,
   all-or-nothing commit and the fenced publication.
+- `report-publication.md` — immutable document-board editions, the shared frozen
+  publication manifest, the human publish command and the Reports reads.
 - `ingestion-worker.md` — ingestion lease, retry, replay, asynchronous upload.
 - `workspace-ownership.md` — workspace ownership and authorisation boundary.
 - `workspace-writer-inventory.md` — per-writer workspace duties for every database writer.

@@ -6,7 +6,7 @@ import { AppSidebar } from '../app-sidebar';
 
 const shortcutMocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 const authMocks = vi.hoisted(() => ({ platformRoles: [] as string[] }));
-const capabilityMocks = vi.hoisted(() => ({ artifacts: false }));
+const capabilityMocks = vi.hoisted(() => ({ artifacts: false, reports: false, loading: false, error: null as Error | null }));
 const routeMock = vi.hoisted(() => ({ pathname: '/' }));
 const accessRequestMocks = vi.hoisted(() => ({
   pendingCount: null as number | null,
@@ -36,7 +36,9 @@ vi.mock('@/components/nav-user', () => ({ NavUser: () => null }));
 vi.mock('@/components/modals/settings-modal', () => ({ SettingsModal: () => null }));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
-    enabled: (capability: string) => capability === 'artifacts' && capabilityMocks.artifacts,
+    enabled: (capability: string) => capability === 'artifacts' ? capabilityMocks.artifacts : capability === 'reports' && capabilityMocks.reports,
+    isLoading: capabilityMocks.loading,
+    error: capabilityMocks.error,
   }),
 }));
 
@@ -54,6 +56,9 @@ describe('AppSidebar information architecture', () => {
     authMocks.platformRoles = [];
     accessRequestMocks.pendingCount = null;
     capabilityMocks.artifacts = false;
+    capabilityMocks.reports = false;
+    capabilityMocks.loading = false;
+    capabilityMocks.error = null;
     routeMock.pathname = '/';
   });
 
@@ -193,4 +198,22 @@ describe('AppSidebar active item', () => {
 
     expect(activeLinkNames()).toEqual([]);
   });
+});
+
+
+it('shows Reports only after successful enabled discovery, independent of planned surfaces', () => {
+  capabilityMocks.reports = true;
+  const view = renderSidebar();
+  expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports');
+  capabilityMocks.loading = true;
+  view.rerender(<SidebarProvider><AppSidebar /></SidebarProvider>);
+  expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
+  capabilityMocks.loading = false;
+  capabilityMocks.error = new Error('Discovery failed');
+  view.rerender(<SidebarProvider><AppSidebar /></SidebarProvider>);
+  expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
+  capabilityMocks.error = null;
+  capabilityMocks.reports = false;
+  view.rerender(<SidebarProvider><AppSidebar /></SidebarProvider>);
+  expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
 });

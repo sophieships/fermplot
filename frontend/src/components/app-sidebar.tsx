@@ -78,7 +78,7 @@ const plannedPrimary: NavItem[] = [
   { title: 'Equipment', url: '/equipment', icon: IconFlask2 },
   { title: 'Team', url: '/team', icon: IconUsers },
 ];
-const plannedData: NavItem[] = [{ title: 'Reports', url: '/reports', icon: IconReport }];
+const reportItems: NavItem[] = [{ title: 'Reports', url: '/reports', icon: IconReport }];
 
 const analyzeItems: NavItem[] = [
   { title: 'Experiments', url: '/experiments', icon: IconFlask },
@@ -110,6 +110,7 @@ const navSecondary: NavSecondaryItem[] = [
 function navGroups(
   isPlatformAdmin: boolean,
   artifactsEnabled: boolean,
+  reportsEnabled: boolean,
   pendingCount: number | null
 ): NavGroupSpec[] {
   const groups: NavGroupSpec[] = [
@@ -128,7 +129,7 @@ function navGroups(
     {
       key: 'data',
       label: 'Data',
-      items: [...dataItems, ...(featureFlags.showPlannedSurfaces ? plannedData : [])],
+      items: [...dataItems, ...(reportsEnabled ? reportItems : [])],
     },
   ];
 
@@ -157,7 +158,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
   const isPlatformAdmin = principal?.platform_roles.includes('admin') ?? false;
   const pendingCount = usePendingAccessRequestCount({ enabled: isPlatformAdmin });
   const capabilities = useSessionCapabilities();
-  const groups = navGroups(isPlatformAdmin, capabilities.enabled('artifacts'), pendingCount);
+  const groups = navGroups(
+    isPlatformAdmin,
+    capabilities.enabled('artifacts'),
+    !capabilities.isLoading && !capabilities.error && capabilities.enabled('reports'),
+    pendingCount
+  );
   const activeUrl = activeNavUrl(
     pathname,
     groups.flatMap((group) => group.items.map((item) => item.url))
