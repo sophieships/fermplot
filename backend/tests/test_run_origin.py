@@ -440,3 +440,35 @@ def test_a_curated_row_without_lineage_is_left_alone(requires_postgres, client, 
     with SessionLocal() as db:
         orphan = db.get(Measurement, orphan_id)
         assert (orphan.ts_utc, orphan.time_hours) == (orphan_ts, 99.0)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("origin_kind", ["derived", "declared"])
+def test_first_origin_projects_existing_timestamp_only_sample(
+    requires_postgres, client, monkeypatch, tmp_path, origin_kind
+):
+    from app.api.endpoints import upload as upload_endpoint
+
+    _authorize(monkeypatch)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    run_id = _create_run("timestamp sample before origin")
+    headers = {"X-Api-Key": API_KEY}
+    response = client.post(
+        f"/api/runs/{run_id}/samples", headers=headers,
+        json={"sample_code": "timestamp-first", "sample_ts_utc": (T0 + timedelta(hours=2)).isoformat()},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["sample_time_hours"] is None
+    revision = int(response.json()["data_revision"])
+    if origin_kind == "derived":
+        _upload(client, run_id=run_id, filename="first-origin.csv", content=_timestamp_csv(0))
+        _run_next_job()
+    else:
+        declared = client.patch(
+            f"/api/runs/{run_id}", headers=headers, json={"origin_ts_utc": T0.isoformat()},
+        )
+        assert declared.status_code == 200, declared.text
+    with SessionLocal() as db:
+        sample = db.query(Sample).filter(Sample.run_id == run_id).one()
+        assert sample.sample_time_hours == 2.0
+        assert db.get(Run, run_id).data_revision == revision + 1

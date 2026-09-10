@@ -40,6 +40,10 @@ class UserNotFoundError(UserServiceError):
     """Raised when no account matches the requested ID."""
 
 
+class LastPlatformAdminError(UserServiceError):
+    """Raised when deactivation would remove the last administrator able to sign in."""
+
+
 class WorkspaceNotFoundError(UserServiceError):
     """Raised when no workspace matches the requested ID."""
 
@@ -150,6 +154,20 @@ def get_user(db: Session, user_id: UUID) -> User:
     return user
 
 
+def lock_user(db: Session, user_id: UUID) -> User | None:
+    """Freshly load and lock an account until the caller ends its transaction.
+
+    Credential writers lock User before UserSession so a login cannot escape revocation.
+    """
+    return (
+        db.query(User)
+        .filter(User.id == user_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+
+
 def _address_taken(db: Session, email: str) -> bool:
     """Return whether an account already holds this address."""
     return db.query(User).filter(User.email == email).first() is not None
@@ -205,7 +223,45 @@ def update_user(
     is_active: bool | None = None,
     password: str | None = None,
 ) -> User:
-    """Apply the non-``None`` account fields an admin may change, including a password set."""
+    """Apply the non-``None`` account fields an admin may change, including a password set.
+
+    Raises:
+        LastPlatformAdminError: If deactivation removes the last active admin with a password.
+    """
+    # Global-role lock precedes User, then UserSession: concurrent deactivations must
+    # count administrators only after the preceding deactivation commits.
+    if is_active is False:
+        admin_role = (
+            db.query(Role)
+            .filter(Role.name == "admin")
+            .populate_existing()
+            .with_for_update()
+            .one()
+        )
+    user = lock_user(db, user.id)
+    if user is None:
+        raise UserNotFoundError("Account no longer exists")
+    if is_active is False and user.is_active and user.password_hash is not None:
+        admin_ids = {
+            assignment.user_id
+            for assignment in db.query(UserRole).filter(UserRole.role_id == admin_role.id).all()
+        }
+        if user.id in admin_ids:
+            other_admin = (
+                db.query(User)
+                .filter(
+                    User.id.in_(admin_ids - {user.id}),
+                    User.is_active.is_(True),
+                    User.password_hash.is_not(None),
+                )
+                .populate_existing()
+                .first()
+            )
+            if other_admin is None:
+                raise LastPlatformAdminError(
+                    "Keep another active platform administrator with a password "
+                    "before deactivating this account."
+                )
     if display_name is not None:
         user.display_name = display_name
     if is_active is not None:

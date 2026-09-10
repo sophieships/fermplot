@@ -539,6 +539,8 @@ def _user_db(user: User | None, roles: list[str] | None = None) -> MagicMock:
             matches_criterion(user, criterion) for criterion in criteria
         )
         result.first.return_value = user if matches else None
+        result.populate_existing.return_value = result
+        result.with_for_update.return_value = result
         return result
 
     user_query.filter.side_effect = user_filter
@@ -861,6 +863,8 @@ def _credentials_db(
             matches_criterion(user, criterion) for criterion in criteria
         )
         result.first.return_value = user if matches else None
+        result.populate_existing.return_value = result
+        result.with_for_update.return_value = result
         return result
 
     user_query.filter.side_effect = user_filter
@@ -1102,10 +1106,10 @@ def test_login_upgrades_a_hash_made_with_superseded_parameters(
     assert response.status_code == 200
     assert user.password_hash != LOGIN_PASSWORD_HASH
     assert verify_password(LOGIN_PASSWORD, user.password_hash)
-    assert db.commit.call_count == 2
+    assert db.commit.call_count == 1
 
 
-def test_login_still_succeeds_when_the_hash_upgrade_fails(
+def test_login_refuses_when_the_hash_upgrade_transaction_fails(
     auth_client: TestClient,
     jwt_mode,
     monkeypatch: pytest.MonkeyPatch,
@@ -1123,8 +1127,9 @@ def test_login_still_succeeds_when_the_hash_upgrade_fails(
             json={"email": user.email, "password": LOGIN_PASSWORD},
         )
 
-    assert response.status_code == 200
-    assert "Failed to store an upgraded password hash" in caplog.text
+    assert response.status_code == 503
+    assert JWT_REFRESH_COOKIE not in response.cookies
+    assert "Failed to persist a sign-in session" in caplog.text
     db.rollback.assert_called_once()
 
 

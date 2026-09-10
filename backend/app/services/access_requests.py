@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.tokens import (
+    TokenClaims,
     TokenType,
     decode_token,
     InvalidToken,
@@ -30,7 +31,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
-from app.services.users import DuplicateEmailError, UserServiceError, _role_by_name
+from app.services.users import DuplicateEmailError, UserServiceError, _role_by_name, lock_user
 
 logger = logging.getLogger(__name__)
 
@@ -298,20 +299,40 @@ def issue_invite(user: User) -> IssuedInvite:
     return IssuedInvite(token=token, expires_at=_now() + ttl)
 
 
-def resolve_invite(db: Session, token: str) -> User:
-    """Return the account an invite token can still set a password for.
-
-    Raises:
-        InvalidInviteError: If the token is not a valid invite, names no active
-            account, or was issued against a credential that has since changed.
-    """
+def _decode_invite(token: str) -> TokenClaims:
     try:
-        claims = decode_token(token, TokenType.INVITE)
+        return decode_token(token, TokenType.INVITE)
     except InvalidToken as exc:
         raise InvalidInviteError(str(exc)) from exc
-    user = db.query(User).filter(User.id == claims.subject).first()
+
+
+def _validate_invite(user: User | None, claims: TokenClaims) -> User:
     if user is None or not user.is_active:
         raise InvalidInviteError("Invite names no active account")
     if claims.password_fingerprint != password_fingerprint(user.password_hash):
         raise InvalidInviteError("Invite was already used or superseded")
     return user
+
+
+def resolve_invite(db: Session, token: str) -> User:
+    """Preview the active account whose current credential still matches the link.
+
+    Raises:
+        InvalidInviteError: If the link is invalid, expired, superseded, or used.
+    """
+    claims = _decode_invite(token)
+    user = db.query(User).filter(User.id == claims.subject).first()
+    return _validate_invite(user, claims)
+
+
+def redeem_invite(db: Session, token: str) -> User:
+    """Lock and validate the account before replacing its credential in this transaction.
+
+    The caller holds the lock through password replacement and session creation to commit.
+
+    Raises:
+        InvalidInviteError: If the link is invalid, expired, superseded, or used.
+    """
+    claims = _decode_invite(token)
+    user = lock_user(db, claims.subject)
+    return _validate_invite(user, claims)

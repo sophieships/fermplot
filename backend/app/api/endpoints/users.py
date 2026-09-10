@@ -39,6 +39,7 @@ from app.schemas.users import (
 )
 from app.services.users import (
     DuplicateEmailError,
+    LastPlatformAdminError,
     MembershipNotFoundError,
     UnknownRoleError,
     UserNotFoundError,
@@ -165,17 +166,24 @@ def update_user_account(
     """Rename an account, activate or deactivate it, or set its password.
 
     Raises:
-        HTTPException: 404 ``user_not_found``.
+        HTTPException: 404 ``user_not_found``; 409 ``last_platform_admin`` if
+            deactivation would remove the last active administrator with a password.
     """
     user = _load_user_or_404(db, user_id)
     before = user_snapshot(user)
-    update_user(
-        db,
-        user,
-        display_name=payload.display_name,
-        is_active=payload.is_active,
-        password=payload.password,
-    )
+    try:
+        update_user(
+            db,
+            user,
+            display_name=payload.display_name,
+            is_active=payload.is_active,
+            password=payload.password,
+        )
+    except LastPlatformAdminError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "last_platform_admin", "message": str(exc)},
+        ) from None
     record_user_updated(db, AuditContext.from_request(request, principal), user, before=before)
     # A new password must not leave an old session renewable, and a deactivated account's
     # refresh tokens have nothing left to renew.

@@ -11,6 +11,7 @@ import operator
 from typing import Any
 from uuid import UUID, uuid4
 
+from sqlalchemy.orm.exc import MultipleResultsFound, NoResultFound
 from sqlalchemy.sql import operators as sql_operators
 from sqlalchemy.sql.elements import BindParameter, False_, Null, True_
 
@@ -26,6 +27,7 @@ _SUPPORTED_OPERATORS = {
     operator.ne: operator.ne,
     sql_operators.is_: operator.eq,
     sql_operators.is_not: operator.ne,
+    sql_operators.in_op: lambda actual, expected: actual in expected,
 }
 
 
@@ -115,11 +117,26 @@ class FakeQuery:
     def order_by(self, *_args):
         return self
 
+    def populate_existing(self):
+        # This double has no identity-map cache; concurrency is tested in PostgreSQL.
+        return self
+
+    def with_for_update(self):
+        # Sequential unit cases share one in-memory row; PostgreSQL tests prove locking.
+        return self
+
     def all(self):
         return list(self._rows)
 
     def first(self):
         return self._rows[0] if self._rows else None
+
+    def one(self):
+        if not self._rows:
+            raise NoResultFound()
+        if len(self._rows) != 1:
+            raise MultipleResultsFound()
+        return self._rows[0]
 
 
 class FakeIdentityDB:
