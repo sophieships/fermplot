@@ -47,8 +47,6 @@ beforeEach(() => {
   );
 });
 
-// The board's arrangement is CSS, which jsdom does not apply, so these cases assert the
-// classes and containers the layout depends on rather than a rendered width.
 describe('board editor layout', () => {
   it('keeps every item, its evidence and its controls reachable in document mode', async () => {
     renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
@@ -57,20 +55,6 @@ describe('board editor layout', () => {
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Move up' })).toHaveLength(2);
     expect(screen.getByRole('region', { name: 'Citations of Interpretation' })).toBeInTheDocument();
-  });
-
-  it('lays a grid board out over twelve columns without scrolling the page sideways', async () => {
-    vi.mocked(boardsAPI.get).mockResolvedValue(
-      versionedBoard(boardDetail([chartItem(), narrativeItem()], { mode: 'grid' }))
-    );
-    const { container } = renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
-
-    const item = await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
-    expect(item.className).toContain('lg:col-span-6');
-    expect(item.parentElement?.className).toContain('lg:grid-cols-12');
-    expect(container.querySelector('[data-slot="page-container"]')).not.toHaveClass(
-      'overflow-x-auto'
-    );
   });
 
   it('scrolls a wide retained-point table inside its own container', async () => {

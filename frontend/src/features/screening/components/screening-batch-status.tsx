@@ -1,5 +1,6 @@
 'use client';
 
+import { Fact } from './screening-fact';
 import Link from 'next/link';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -24,15 +25,6 @@ const STATE_TEXT: Record<ScreeningBatch['state'], string> = {
   published: 'Published. Its result manifest is permanent.',
   failed: 'Failed. Nothing from this batch was written.',
 };
-
-function Fact({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="space-y-0.5">
-      <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="font-mono text-sm tabular-nums">{value}</dd>
-    </div>
-  );
-}
 
 function ResultManifest({ result }: { result: ScreeningResult }) {
   const { counts, mode, study, items } = result.manifest;

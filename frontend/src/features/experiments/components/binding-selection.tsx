@@ -1,5 +1,6 @@
 'use client';
 
+import { humanizeCode } from '@/lib/status';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,7 +11,7 @@ import type { RunSummary } from '@/lib/validation/runs.schema';
 import { useUnassignedRuns } from '../hooks/use-binding-reads';
 import { useDesignUnits } from '../hooks/use-design-pages';
 import { runBindingLabel } from '../lib/binding-drafts';
-import { DESIGN_PAGE_SIZE, designLabel, plannedUnitLabel } from '../lib/design-utils';
+import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '../lib/design-utils';
 import { isExperimentAccessError } from '../lib/experiment-utils';
 import { DesignLoadError, DesignPageNav, DesignUnavailable } from './design-controls';
 
@@ -191,7 +192,7 @@ export function BindingUnitSelection({
                     <div className="min-w-0">
                       <p className="break-words text-sm font-medium">{plannedUnitLabel(unit)}</p>
                       <p className="text-muted-foreground text-xs">
-                        Order {unit.position} · {designLabel(unit.sample_role)}
+                        Order {unit.position} · {humanizeCode(unit.sample_role)}
                         {unit.current_run_id
                           ? allowOccupiedBy.includes(unit.current_run_id)
                             ? ' · Occupied by a selected move'

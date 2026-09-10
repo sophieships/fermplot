@@ -1,5 +1,6 @@
 'use client';
 
+import { Fact } from './screening-fact';
 import { useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -18,15 +19,6 @@ import { canonicalWell } from '../lib/screening-plate';
 import type { MappingDraft } from '../lib/mapping-draft';
 import { MappingReview } from './screening-mapping-form';
 import { AssayPlateReview, CulturePlateReview, type AssayWellRow } from './plate-review';
-
-function Fact({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="space-y-0.5">
-      <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="font-mono text-sm tabular-nums">{value}</dd>
-    </div>
-  );
-}
 
 function ProblemTable({ preview }: { preview: ScreeningPreview }) {
   const hidden = preview.problem_total - preview.problems.length;

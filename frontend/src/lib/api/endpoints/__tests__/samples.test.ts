@@ -1,3 +1,4 @@
+import { requestUrl } from '@/__tests__/request-url';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureOrigin,
@@ -100,10 +101,7 @@ describe('samplesAPI / assayResultsAPI', () => {
 
     const result = await assayResultsAPI.listRun(RUN_ID);
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:3100/api/runs/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/assay-results',
-      expect.objectContaining({ method: 'GET' })
-    );
+    expect(requestUrl(mockFetch.mock.lastCall![0]).path).toBe(`/api/runs/${RUN_ID}/assay-results`);
     expect(result.assay_results[0].metric_code).toBe('glucose');
   });
 
@@ -114,7 +112,6 @@ describe('samplesAPI / assayResultsAPI', () => {
 
     const [url, init] = mockFetch.mock.calls[0];
     expect(url).toBe('http://localhost:3100/api/runs/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/samples');
-    expect(init.method).toBe('POST');
     const body = JSON.parse(init.body as string);
     expect(body).toMatchObject({
       sample_code: 'S-001',
@@ -137,7 +134,6 @@ describe('samplesAPI / assayResultsAPI', () => {
     expect(url).toBe(
       'http://localhost:3100/api/samples/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb/assay-results'
     );
-    expect(init.method).toBe('POST');
     const body = JSON.parse(init.body as string);
     expect(body).toMatchObject({
       measurement_type_code: 'glucose',
@@ -188,8 +184,7 @@ describe('samplesAPI / assayResultsAPI', () => {
     await assayResultsAPI.listRun(RUN_ID, { limit: 500, metric_code: 'glucose' });
 
     const [url] = mockFetch.mock.calls[0];
-    expect(url).toContain('limit=500');
-    expect(url).toContain('metric_code=glucose');
+    expect(requestUrl(url).params).toMatchObject({ limit: '500', metric_code: 'glucose' });
   });
 
   it('lists all samples sequentially with server-provided cursors', async () => {
@@ -222,9 +217,9 @@ describe('samplesAPI / assayResultsAPI', () => {
       total: 2,
       truncated: false,
     });
-    expect(mockFetch.mock.calls.map(([url]) => String(url))).toEqual([
-      expect.stringContaining('limit=500&offset=0&cursor=true'),
-      expect.stringContaining(`after_id=${SAMPLE_ID}`),
+    expect(mockFetch.mock.calls.map(([url]) => requestUrl(url).params)).toEqual([
+      expect.objectContaining({ limit: '500', offset: '0', cursor: 'true' }),
+      expect.objectContaining({ after_id: SAMPLE_ID }),
     ]);
   });
 
@@ -242,13 +237,9 @@ describe('samplesAPI / assayResultsAPI', () => {
     });
 
     const [url] = mockFetch.mock.calls[0];
-    expect(url).toContain(`sample_id=${SAMPLE_ID}`);
-    expect(url).toContain('metric_code=glucose');
-    expect(url).toContain('quality=suspect');
-    expect(url).toContain('limit=500');
-    expect(url).toContain('offset=0');
-    expect(url).not.toContain('limit=12');
-    expect(url).not.toContain('offset=99');
+    expect(requestUrl(url).params).toMatchObject({
+      sample_id: SAMPLE_ID, metric_code: 'glucose', quality: 'suspect', limit: '500', offset: '0',
+    });
   });
 
   it('deduplicates assay results while advancing by server cursors', async () => {

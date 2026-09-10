@@ -1,9 +1,10 @@
 'use client';
 
+import { humanizeCode } from '@/lib/status';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
-import { designLabel, plannedUnitLabel } from '@/features/experiments/lib/design-utils';
+import { plannedUnitLabel } from '@/features/experiments/lib/design-utils';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import {
@@ -15,7 +16,7 @@ import {
 /** Why the read context cannot be uploaded into, or null when it can. */
 export function destinationContextBlock(context: UploadDestinationContext): string | null {
   if (!experimentAcceptsUploads(context.experiment.status))
-    return `${designLabel(context.experiment.status)} studies do not take uploads.`;
+    return `${humanizeCode(context.experiment.status)} studies do not take uploads.`;
   const eligibility = unitEligibility(context.unit);
   if (eligibility === 'retired') return 'This planned unit has been retired. Choose another unit.';
   if (eligibility === 'has_execution')
@@ -96,14 +97,14 @@ export function UploadDestinationReview({
         <Fact label="Planned unit">
           {plannedUnitLabel(context.unit)}
           <span className="text-muted-foreground block text-xs">
-            Order {context.unit.position} · {designLabel(context.unit.sample_role)} ·{' '}
-            {designLabel(context.unit.design_role)}
+            Order {context.unit.position} · {humanizeCode(context.unit.sample_role)} ·{' '}
+            {humanizeCode(context.unit.design_role)}
             {context.unit.placement ? ` · ${context.unit.placement}` : ''}
           </span>
         </Fact>
         <Fact label="Block / replicates">
           {context.unit.block_label || 'Not declared'} ·{' '}
-          {context.unit.replicate_group || 'No group'} · {designLabel(context.unit.replicate_kind)}
+          {context.unit.replicate_group || 'No group'} · {humanizeCode(context.unit.replicate_kind)}
         </Fact>
         {context.unit.note ? <Fact label="Unit note">{context.unit.note}</Fact> : null}
       </dl>

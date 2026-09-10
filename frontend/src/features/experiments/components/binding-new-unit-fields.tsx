@@ -1,5 +1,6 @@
 'use client';
 
+import { humanizeCode } from '@/lib/status';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -8,7 +9,7 @@ import {
   ReplicateKindSchema,
 } from '@/lib/validation/experiment-design.schema';
 import type { UnitDraft } from '../lib/design-drafts';
-import { designLabel, designSelectClass, designTextareaClass } from '../lib/design-utils';
+import { designSelectClass, designTextareaClass } from '../lib/design-utils';
 
 export function BindingNewUnitFields({
   draft,
@@ -73,7 +74,7 @@ export function BindingNewUnitFields({
               )}
               {select.values.map((value) => (
                 <option key={value} value={value}>
-                  {designLabel(value)}
+                  {humanizeCode(value)}
                 </option>
               ))}
             </select>

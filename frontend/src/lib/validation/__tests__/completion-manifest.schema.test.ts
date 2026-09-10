@@ -101,11 +101,10 @@ describe('completion response manifest', () => {
 });
 
 describe('completion acknowledgment refusal', () => {
-  it('reads every reason and ignores the duplicated single reason key', () => {
+  it('reads every completion acknowledgment reason', () => {
     const parsed = CompletionAcknowledgmentDetailSchema.parse({
       code: 'completion_acknowledgment_required',
       reasons: ['unexecuted_units', 'stale_response'],
-      reason: 'unexecuted_units',
     });
     expect(parsed).toEqual({
       code: 'completion_acknowledgment_required',

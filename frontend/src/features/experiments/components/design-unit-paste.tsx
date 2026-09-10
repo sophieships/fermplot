@@ -1,11 +1,12 @@
 'use client';
 
+import { humanizeCode } from '@/lib/status';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { prepareUnits, unitDraft, type UnitDraft } from '../lib/design-drafts';
-import { designLabel, designTextareaClass } from '../lib/design-utils';
+import { designTextareaClass } from '../lib/design-utils';
 
 export function DesignUnitPaste({
   firstPosition,
@@ -135,9 +136,9 @@ export function DesignUnitPaste({
                     <tr key={row.key} className="border-t">
                       <td className="p-2 font-mono">{row.position}</td>
                       <td className="p-2">{row.label || 'Not labeled'}</td>
-                      <td className="p-2">{designLabel(row.sample_role)}</td>
-                      <td className="p-2">{designLabel(row.design_role)}</td>
-                      <td className="p-2">{designLabel(row.replicate_kind)}</td>
+                      <td className="p-2">{humanizeCode(row.sample_role)}</td>
+                      <td className="p-2">{humanizeCode(row.design_role)}</td>
+                      <td className="p-2">{humanizeCode(row.replicate_kind)}</td>
                     </tr>
                   ))}
                 </tbody>

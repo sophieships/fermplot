@@ -1,5 +1,6 @@
 'use client';
 
+import { humanizeCode } from '@/lib/status';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -19,7 +20,6 @@ import { prepareUnits, unitDraft, type UnitDraft } from '../lib/design-drafts';
 import {
   DESIGN_PAGE_SIZE,
   UNIT_CAPACITY,
-  designLabel,
   designSelectClass,
   designTextareaClass,
   plannedUnitLabel,
@@ -81,12 +81,12 @@ function UnitTable({
                   <p className="text-muted-foreground mt-1 text-xs font-normal">{unit.note}</p>
                 )}
               </th>
-              <td className="px-3 py-3">{designLabel(unit.sample_role)}</td>
-              <td className="px-3 py-3">{designLabel(unit.design_role)}</td>
+              <td className="px-3 py-3">{humanizeCode(unit.sample_role)}</td>
+              <td className="px-3 py-3">{humanizeCode(unit.design_role)}</td>
               <td className="max-w-56 px-3 py-3 break-words">
                 <p>Block: {unit.block_label || 'Not declared'}</p>
                 <p>Group: {unit.replicate_group || 'Not declared'}</p>
-                <p>{designLabel(unit.replicate_kind)}</p>
+                <p>{humanizeCode(unit.replicate_kind)}</p>
               </td>
               <td className="px-3 py-3">{unit.placement || 'Not set'}</td>
               <td className="px-3 py-3">
@@ -455,7 +455,7 @@ export function DesignUnitsPanel({
                               )}
                             {select.values.map((value) => (
                               <option key={value} value={value}>
-                                {designLabel(value)}
+                                {humanizeCode(value)}
                               </option>
                             ))}
                           </select>

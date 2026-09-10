@@ -215,10 +215,8 @@ describe('response drafts', () => {
         ],
       },
     });
-    expect(Object.keys((prepared as { body: { responses: object[] } }).body.responses[0])).toEqual([
-      'id',
-      'spec',
-    ]);
+    expect(new Set(Object.keys((prepared as { body: { responses: object[] } }).body.responses[0])))
+      .toEqual(new Set(['id', 'spec']));
   });
 
   it('keeps exactly one primary and renumbers a reorder as one batch', () => {

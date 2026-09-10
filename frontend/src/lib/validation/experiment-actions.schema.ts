@@ -190,7 +190,6 @@ export const CompletionSnapshotDetailSchema = CompletionSnapshotSchema.extend({
   response_manifest: CompletionResponseManifestSchema,
   scalar_pins: CompletionScalarPinPageSchema,
 });
-/** The server also repeats the first reason under a `reason` key that this ignores. */
 export const CompletionAcknowledgmentDetailSchema = z.object({
   code: z.literal('completion_acknowledgment_required'),
   reasons: z.array(z.enum([...IncompleteReasons, 'responses_unavailable'])).min(1),

@@ -88,7 +88,7 @@ describe('template bindings', () => {
         { item_key: 'comparison', kind: 'timeseries:v1', position: 1, title: 'Chart', cites: [] },
       ],
     });
-    expect(JSON.stringify(template)).not.toContain(ARTIFACT);
+    expect(TemplateReadSchema.safeParse({ ...template, artifact_id: ARTIFACT }).success).toBe(false);
   });
 
   it('refuses a slot the closed binding model does not declare', () => {
