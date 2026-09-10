@@ -1,5 +1,7 @@
 'use client';
 
+import { experimentEtag } from '@/lib/api/entity-tag';
+import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -25,7 +27,6 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useStudyUnitSelection } from '../hooks/use-study-unit-selection';
 import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import {
   ExperimentActionFeedback,
   ExperimentWriteAvailability,
@@ -129,7 +130,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
       router.push(`/experiments/${receipt.result.id}`);
     }
   }
-  if (denied || isExperimentAccessError(units.error)) return <DesignUnavailable />;
+  if (denied || isAccessRefusal(units.error)) return <DesignUnavailable />;
   return (
     <>
       <Button
@@ -324,7 +325,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                 Boolean(
                   latest &&
                     units.data?.etag ===
-                      `"experiment:${experiment.id}:${latest.record_revision}"` &&
+                      experimentEtag({ id: experiment.id, record_revision: latest.record_revision }) &&
                     !units.error
                 )
               }

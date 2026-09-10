@@ -1,11 +1,11 @@
 'use client';
 
+import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useDesignUnits } from '../hooks/use-design-pages';
 import { plannedUnitLabel } from '../lib/design-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
 
 export function StudyUnitSelection({
@@ -27,7 +27,7 @@ export function StudyUnitSelection({
 }) {
   const [offset, setOffset] = useState(0);
   const query = useDesignUnits(experimentId, offset, includeRetired, true);
-  const denied = isExperimentAccessError(query.error);
+  const denied = isAccessRefusal(query.error);
   useEffect(() => {
     if (denied) onDenied();
   }, [denied, onDenied]);

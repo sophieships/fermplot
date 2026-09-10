@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { apiTokensAPI } from '@/lib/api/endpoints/api-tokens';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type {
   DelegatedCredentialCreate,
   DelegatedCredentialCreated,
@@ -57,7 +58,7 @@ export function useCredentialCommands() {
 
   const create = useMutation<DelegatedCredentialCreated, unknown, DelegatedCredentialCreate>({
     mutationFn: (body) => {
-      key.current ??= `ui-${crypto.randomUUID()}`;
+      key.current ??= newIdempotencyKey();
       return apiTokensAPI.create(body, key.current);
     },
     // The result carries the secret. Once the view resets the mutation the entry is

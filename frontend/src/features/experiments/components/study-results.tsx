@@ -1,10 +1,12 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { isAccessRefusal } from '@/lib/api/errors';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { MATRIX_PAGE_SIZE } from '@/lib/validation/prepared-study.schema';
@@ -21,7 +23,6 @@ import {
 } from '../hooks/use-study-results';
 import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
 import { resultsEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import { DesignUnavailable } from './design-controls';
 import { ResponseJobsPanel } from './response-jobs';
 import { ResultsExport } from './results-export';
@@ -97,7 +98,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
   const responses = study?.responses ?? [];
   const chosenRecompute = recomputeIds ?? responses.map((response) => response.id);
 
-  if (denied || isExperimentAccessError(matrix.error)) return <DesignUnavailable />;
+  if (denied || isAccessRefusal(matrix.error)) return <DesignUnavailable />;
 
   function update(next: Partial<MatrixSelection>) {
     setSelection((current) => ({ ...current, ...next }));
@@ -123,7 +124,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
           .filter((response) => chosenRecompute.includes(response.id))
           .map((response) => response.spec_version_id),
       },
-      etag: `"experiment:${experiment.id}:${experiment.record_revision}"`,
+      etag: experimentEtag(experiment),
     });
   }
 

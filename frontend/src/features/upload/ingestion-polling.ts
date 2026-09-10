@@ -2,10 +2,6 @@ import { isAPIError } from '@/lib/api/errors';
 
 export const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'dead_letter', 'superseded']);
 
-export function pollingMustPause(error: unknown): boolean {
-  return isAPIError(error) && [401, 403, 404].includes(error.status);
-}
-
 export function pollingFailureMessage(error: unknown): string {
   if (isAPIError(error)) {
     if (error.status === 401) return 'Your session expired. Sign in again, then retry status.';

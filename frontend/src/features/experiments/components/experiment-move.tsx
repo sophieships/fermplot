@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { isAccessRefusal } from '@/lib/api/errors';
 import type { ExecutionMoveBatch } from '@/lib/validation/experiment-actions.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
@@ -20,7 +21,6 @@ import { useMoveReview } from '../hooks/use-move-review';
 import { bindingDraft, runBindingLabel } from '../lib/binding-drafts';
 import { moveParentIds, prepareMoves, type MoveDraft } from '../lib/move-drafts';
 import { designReadOnlyReason, designTextareaClass, plannedUnitLabel } from '../lib/design-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import {
   ExperimentActionFeedback,
   ExperimentWriteAvailability,
@@ -109,7 +109,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
       finish();
     }
   }
-  if (denied || isExperimentAccessError(review.error)) return <DesignUnavailable />;
+  if (denied || isAccessRefusal(review.error)) return <DesignUnavailable />;
   const latestCoherent = Boolean(
     command.latest &&
       review.data &&

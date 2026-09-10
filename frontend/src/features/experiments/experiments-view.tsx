@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { ExperimentsListParams } from '@/lib/api/endpoints/experiments';
+import { isAccessRefusal } from '@/lib/api/errors';
 import { ExperimentsNoMatches, ExperimentsOnboarding } from './components/experiments-empty-state';
 import { ExperimentsSkeleton, ExperimentsTableSkeleton } from './components/experiments-skeleton';
 import { ExperimentsTable } from './components/experiments-table';
@@ -14,7 +15,6 @@ import { ExperimentAuthoring } from './components/experiment-authoring';
 import { LibraryFooter } from './components/library-footer';
 import { EXPERIMENTS_PAGE_SIZE, useExperimentList } from './hooks/use-experiment-list';
 import { useExperimentsFilters } from './hooks/use-experiments-filters';
-import { isExperimentAccessError } from './lib/experiment-utils';
 
 function ExperimentsViewContent() {
   const {
@@ -43,7 +43,7 @@ function ExperimentsViewContent() {
   );
 
   const query = useExperimentList(params);
-  const response = isExperimentAccessError(query.error) ? undefined : query.data;
+  const response = isAccessRefusal(query.error) ? undefined : query.data;
   const total = response?.total ?? 0;
 
   useEffect(() => {

@@ -5,6 +5,7 @@ import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import { APIError, ValidationError } from '@/lib/api/errors';
 import { RunStatus } from '@/features/runs/types';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -39,7 +40,7 @@ export async function readMoveReview(rows: MoveDraft[], signal: AbortSignal): Pr
   ].sort();
   for (const id of destinations) {
     const parent = result.parents.find((row) => row.id === id)!;
-    const etag = `"experiment:${id}:${parent.record_revision}"`;
+    const etag = experimentEtag({ id, record_revision: parent.record_revision });
     const references = await experimentActionsAPI.references(id, 0, false, { signal });
     if (references.etag !== etag || references.data.total !== references.data.references.length)
       throw new ValidationError('The destination changed while loading references.', null);

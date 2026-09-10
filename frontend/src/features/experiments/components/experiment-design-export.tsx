@@ -20,7 +20,7 @@ import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actio
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { downloadBlob } from '@/features/runs/lib/export';
-import { isAPIError } from '@/lib/api/errors';
+import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
 import { StudyUnitSelection } from './study-unit-selection';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
@@ -122,7 +122,7 @@ function ExportSession({
       }
     } catch (failure) {
       if (!mounted.current || request.signal.aborted) return;
-      if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) {
+      if (isAccessRefusal(failure)) {
         revoke();
         void client.resetQueries({ queryKey: ['experiment', scopeKey, experimentId] });
       } else

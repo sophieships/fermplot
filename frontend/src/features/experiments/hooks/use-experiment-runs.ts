@@ -1,11 +1,12 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { isExperimentAccessError } from '@/features/experiments/lib/experiment-utils';
+import { isAccessRefusal } from '@/lib/api/errors';
 import { experimentKeys } from '@/features/experiments/lib/query-keys';
 import { DEFAULT_RUNS_SORT } from '@/features/runs/lib/run-sort';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
+import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 // Larger than the Compare cap: the whole set of a comparable experiment fits on page one.
@@ -32,7 +33,7 @@ export function useExperimentRuns(experimentId: string, offset: number) {
       }
     },
     placeholderData: (previousData, previousQuery) =>
-      isExperimentAccessError(previousQuery?.state.error) ? undefined : previousData,
-    retry: (failureCount, error) => !isExperimentAccessError(error) && failureCount < 1,
+      isAccessRefusal(previousQuery?.state.error) ? undefined : previousData,
+    retry: retryUnlessRefused,
   });
 }

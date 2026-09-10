@@ -22,6 +22,7 @@ import {
   type MarkdownDraft,
 } from '@/features/artifacts/lib/artifact-drafts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
 import type { BoardCitationWrite } from '@/lib/validation/boards.schema';
 import { refusalMessage } from '../lib/board-display';
@@ -79,7 +80,7 @@ export function BoardNarrativeComposer({
     setFailure(null);
     setSaving(true);
     try {
-      const receipt = await artifactsAPI.create(built.spec, 'inline', `ui-${crypto.randomUUID()}`);
+      const receipt = await artifactsAPI.create(built.spec, 'inline', newIdempotencyKey());
       const saved = await artifactsAPI.get(receipt.result.id);
       const head = saved.data.head_materialization;
       const payload = ArtifactPayloadSchema.safeParse(head?.payload);

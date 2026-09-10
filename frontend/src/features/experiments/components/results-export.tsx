@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import type { BlobDownload } from '@/lib/api/client';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
-import { isAPIError } from '@/lib/api/errors';
+import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { downloadBlob } from '@/features/runs/lib/export';
 import { designSelectClass } from '../lib/design-utils';
 import { matrixParams, type MatrixSelection } from '../hooks/use-study-results';
@@ -83,7 +83,7 @@ function MatrixDownload({
       setMessage(success);
     } catch (failure) {
       if (!mounted.current || active.signal.aborted) return;
-      if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) {
+      if (isAccessRefusal(failure)) {
         onDenied();
         return;
       }

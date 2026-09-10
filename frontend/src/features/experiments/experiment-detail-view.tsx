@@ -1,5 +1,6 @@
 'use client';
 
+import { isAccessRefusal } from '@/lib/api/errors';
 import { ExperimentDesignExport } from './components/experiment-design-export';
 import { ExperimentMove } from './components/experiment-move';
 import { ExperimentDuplicate } from './components/experiment-duplicate';
@@ -44,7 +45,6 @@ import {
   compareHref,
   experimentDisplayName,
   experimentRunsHref,
-  isExperimentAccessError,
   runCountLabel,
 } from './lib/experiment-utils';
 
@@ -138,7 +138,7 @@ function RunsSection({
 
   const [offset, setOffset] = useState(0);
   const query = useExperimentRuns(experiment.id, offset);
-  const response = isExperimentAccessError(query.error) ? undefined : query.data;
+  const response = isAccessRefusal(query.error) ? undefined : query.data;
   const runs = response?.runs ?? [];
   const total = response?.total ?? 0;
   const page = Math.floor(offset / EXPERIMENT_RUNS_PAGE_SIZE) + 1;
@@ -154,7 +154,7 @@ function RunsSection({
   }, [offset, query.isPlaceholderData, response]);
 
   useEffect(() => {
-    if (isExperimentAccessError(query.error)) {
+    if (isAccessRefusal(query.error)) {
       setUnassignRun(null);
       setBindingPending(false);
       setUnassignPending(false);
@@ -163,7 +163,7 @@ function RunsSection({
     }
   }, [query.error]);
 
-  if (isExperimentAccessError(query.error)) {
+  if (isAccessRefusal(query.error)) {
     return (
       <Alert variant="error" className="flex items-center gap-3">
         <AlertDescription className="flex-1">This experiment is unavailable.</AlertDescription>
@@ -342,7 +342,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   useEffect(() => {
     if (!showResults && tab === 'results') setTab('overview');
   }, [showResults, tab]);
-  const experiment = isExperimentAccessError(query.error) ? undefined : query.data;
+  const experiment = isAccessRefusal(query.error) ? undefined : query.data;
 
   usePublishBreadcrumbTitle(experiment ? experimentDisplayName(experiment) : null);
 

@@ -7,10 +7,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StatusBadge } from '@/components/ui/badge';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { isAccessRefusal } from '@/lib/api/errors';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import { RunStatus } from '@/features/runs/types';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import { runBindingLabel } from '../lib/binding-drafts';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
 
@@ -49,7 +49,7 @@ export function StudyRunChoice({
     queryFn: ({ signal }) => runsAPI.list(params, { signal }),
     retry: false,
   });
-  const denied = isExperimentAccessError(query.error);
+  const denied = isAccessRefusal(query.error);
   useEffect(() => {
     if (denied) onDenied();
   }, [denied, onDenied]);

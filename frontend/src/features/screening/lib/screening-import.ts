@@ -1,4 +1,10 @@
-import { isAPIError, isNetworkError, isTimeoutError, isValidationError } from '@/lib/api/errors';
+import {
+  isAccessRefusal,
+  isAPIError,
+  isNetworkError,
+  isTimeoutError,
+  isValidationError,
+} from '@/lib/api/errors';
 import type {
   ScreeningBatch,
   ScreeningMapping,
@@ -22,10 +28,6 @@ export const SCREENING_MODE_MEANING: Record<ScreeningMode, string> = {
 export interface ScreeningPreviewRequest {
   file: File;
   mapping: ScreeningMapping;
-}
-
-export function newIdempotencyKey(): string {
-  return `ui-${crypto.randomUUID()}`;
 }
 
 export function previewFormData(request: ScreeningPreviewRequest): FormData {
@@ -153,7 +155,7 @@ export function classifyScreeningFailure(error: unknown): ScreeningFailure {
   if (isNetworkError(error) || isTimeoutError(error))
     return { kind: 'uncertain', reason: 'network' };
   if (isValidationError(error) || !isAPIError(error)) return { kind: 'uncertain', reason: 'response' };
-  if ([401, 403, 404].includes(error.status)) return { kind: 'denied' };
+  if (isAccessRefusal(error)) return { kind: 'denied' };
   if (error.status >= 500) return { kind: 'uncertain', reason: 'network' };
   const code = refusalCode(error.body);
   if (error.status === 412) return { kind: 'stale', currentRevision: currentRevision(error.body) };
@@ -172,7 +174,6 @@ const TERMINAL_BATCH_STATES: readonly ScreeningBatch['state'][] = ['published', 
 export function isTerminal(batch: ScreeningBatch): boolean {
   return TERMINAL_BATCH_STATES.includes(batch.state);
 }
-
 
 export function previewFailureMessage(failure: ScreeningFailure): string {
   switch (failure.kind) {

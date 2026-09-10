@@ -3,12 +3,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { experimentDesignAPI, type VersionedDesign } from '@/lib/api/endpoints/experiment-design';
 import { ValidationError } from '@/lib/api/errors';
+import { retryUnlessRefused } from '@/lib/query-client';
 import type { Condition, FactorPage } from '@/lib/validation/experiment-design.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { DESIGN_PAGE_SIZE } from '../lib/design-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 
-const retry = (attempt: number, error: unknown) => !isExperimentAccessError(error) && attempt < 1;
 export function useDesignFactors(
   id: string,
   offset: number,
@@ -21,7 +20,7 @@ export function useDesignFactors(
     queryKey: ['experiment', scopeKey, id, 'design', 'factors', params],
     queryFn: ({ signal }) => experimentDesignAPI.factors(id, params, { signal }),
     enabled,
-    retry,
+    retry: retryUnlessRefused,
   });
 }
 export function useDesignUnits(
@@ -36,7 +35,7 @@ export function useDesignUnits(
     queryKey: ['experiment', scopeKey, id, 'design', 'units', params],
     queryFn: ({ signal }) => experimentDesignAPI.units(id, params, { signal }),
     enabled,
-    retry,
+    retry: retryUnlessRefused,
   });
 }
 export function useDesignCatalog(enabled: boolean) {
@@ -45,7 +44,7 @@ export function useDesignCatalog(enabled: boolean) {
     queryKey: ['design-unit-catalog', scopeKey],
     queryFn: ({ signal }) => experimentDesignAPI.catalogUnits({ signal }),
     enabled,
-    retry,
+    retry: retryUnlessRefused,
   });
 }
 export type ConditionMatrix = { assignments: Condition[] };

@@ -1,5 +1,6 @@
 'use client';
 
+import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -24,7 +25,6 @@ import {
   designTextareaClass,
   plannedUnitLabel,
 } from '../lib/design-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import {
   DesignCommandFeedback,
   DesignLoadError,
@@ -169,7 +169,7 @@ export function DesignUnitsPanel({
       ),
     onDenied,
   });
-  const denied = isExperimentAccessError(query.error) || isExperimentAccessError(count.error),
+  const denied = isAccessRefusal(query.error) || isAccessRefusal(count.error),
     reset = command.reset;
   useEffect(() => {
     if (denied) {

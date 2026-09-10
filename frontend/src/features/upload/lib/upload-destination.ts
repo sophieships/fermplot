@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { isAPIError, isNetworkError, isTimeoutError, isValidationError } from '@/lib/api/errors';
+import {
+  isAccessRefusal,
+  isAPIError,
+  isNetworkError,
+  isTimeoutError,
+  isValidationError,
+} from '@/lib/api/errors';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
@@ -19,12 +25,6 @@ export function unitEligibility(
   if (unit.retired_at) return 'retired';
   if (unit.current_run_id) return 'has_execution';
   return 'eligible';
-}
-
-export function experimentEtag(
-  experiment: Pick<ExperimentDetail, 'id' | 'record_revision'>
-): string {
-  return `"experiment:${experiment.id}:${experiment.record_revision}"`;
 }
 
 export interface UploadDestinationContext {
@@ -60,10 +60,6 @@ export function sameDestinationRequest(
     a.destination.unit_id === b.destination.unit_id &&
     a.etag === b.etag
   );
-}
-
-export function newIdempotencyKey(): string {
-  return `ui-${crypto.randomUUID()}`;
 }
 
 // Never `run_id` or `force_reprocess`: a destination upload is a new run by contract, and the
@@ -116,7 +112,7 @@ export function classifyDestinationUploadFailure(error: unknown): DestinationUpl
     return { kind: 'uncertain', reason: 'network' };
   if (isValidationError(error) || !isAPIError(error))
     return { kind: 'uncertain', reason: 'response' };
-  if ([401, 403, 404].includes(error.status)) return { kind: 'denied' };
+  if (isAccessRefusal(error)) return { kind: 'denied' };
   if (error.status >= 500) return { kind: 'uncertain', reason: 'network' };
   const parsed = FailureBodySchema.safeParse(error.body);
   const code = parsed.success ? parsed.data.detail.code : null;

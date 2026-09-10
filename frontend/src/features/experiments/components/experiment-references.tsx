@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { isAccessRefusal } from '@/lib/api/errors';
 import {
   ReferenceRunAddSchema,
   type ReferenceRun,
@@ -25,7 +26,6 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { designReadOnlyReason } from '../lib/design-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import { formatRunTimestamp } from '@/features/runs/lib/run-utils';
 import {
   ExperimentActionFeedback,
@@ -220,7 +220,7 @@ function ReferenceSession({
     enabled: active,
     retry: false,
   });
-  const denied = isExperimentAccessError(query.error);
+  const denied = isAccessRefusal(query.error);
   useEffect(() => {
     if (denied) setEditor(null);
   }, [denied]);

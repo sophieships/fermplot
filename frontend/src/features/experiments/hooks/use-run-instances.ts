@@ -6,9 +6,9 @@ import {
   type InputRunParams,
   type InputInstanceParams,
 } from '@/lib/api/endpoints/response-input-discovery';
+import { retryUnlessRefused } from '@/lib/query-client';
 import type { ResponseInputRun } from '@/lib/validation/response-input-discovery.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import { acquisitionLabel } from '../lib/results-display';
 
 export type BindingKind = 'acquisition' | 'event' | 'phase';
@@ -17,7 +17,6 @@ function phaseBound(hours: number | null, timestamp: string | null, eventId: str
   return timestamp ?? (eventId ? `Event ${eventId}` : 'Open');
 }
 export const INPUT_PAGE_SIZE = 50;
-const retry = (attempt: number, error: unknown) => !isExperimentAccessError(error) && attempt < 1;
 export const runLabel = (run: ResponseInputRun) =>
   `${run.name} · ${run.membership === 'home' ? 'Home' : `Reference: ${run.reference_label}`}${run.status === 'archived' ? ' · Archived' : ''}`;
 export function useResponseInputRuns(studyId: string, params: InputRunParams, enabled = true) {
@@ -26,7 +25,7 @@ export function useResponseInputRuns(studyId: string, params: InputRunParams, en
     queryKey: ['experiment', scopeKey, studyId, 'response-input-runs', params],
     queryFn: ({ signal }) => responseInputAPI.runs(studyId, params, { signal }),
     enabled,
-    retry,
+    retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,
   });
@@ -80,7 +79,7 @@ export function useResponseInputInstances(
       };
     },
     enabled: enabled && Boolean(run),
-    retry,
+    retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,
   });

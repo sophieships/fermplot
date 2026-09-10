@@ -1,12 +1,13 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { isExperimentAccessError } from '@/features/experiments/lib/experiment-utils';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, ValidationError } from '@/lib/api/errors';
+import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { experimentEtag, type UploadDestinationContext } from '../lib/upload-destination';
+import type { UploadDestinationContext } from '../lib/upload-destination';
 
 /** The parent and the unit at one study revision; a revision moving between reads is a failure. */
 export async function readDestinationContext(
@@ -40,6 +41,6 @@ export function useDestinationContext(
     enabled: enabled && Boolean(experimentId && unitId),
     staleTime: 0,
     gcTime: 0,
-    retry: (attempt, error) => !isExperimentAccessError(error) && attempt < 1,
+    retry: retryUnlessRefused,
   });
 }

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { isAPIError } from '@/lib/api/errors';
+import { isAccessRefusal } from '@/lib/api/errors';
 import type { ScreeningBatch, ScreeningResult } from '@/lib/validation/screening.schema';
 import { useScreeningBatch, useScreeningResult } from '../hooks/use-screening-batch';
 import { SCREENING_FAILURE_CODE, SCREENING_MODE_LABEL } from '../lib/screening-import';
@@ -110,7 +110,7 @@ export function ScreeningBatchStatus({ batchId, experimentId }: { batchId: strin
     return (
       <Alert variant="error" className="flex items-center gap-3">
         <AlertDescription className="flex-1">
-          {isAPIError(batch.error) && [401, 403, 404].includes(batch.error.status)
+          {isAccessRefusal(batch.error)
             ? 'This import is unavailable in this workspace.'
             : 'The current import state could not be verified. Retry to read its current status.'}
         </AlertDescription>

@@ -4,10 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import {
   pollingFailureDelay,
-  pollingMustPause,
   TERMINAL_JOB_STATUSES,
 } from '@/features/upload/ingestion-polling';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { isAccessRefusal } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export const INGESTION_PAGE_SIZE = 25;
@@ -48,7 +48,7 @@ export function useIngestionJobs({
         return data;
       } catch (error) {
         if (!signal.aborted) {
-          cadence.paused = pollingMustPause(error);
+          cadence.paused = isAccessRefusal(error);
           cadence.delay = pollingFailureDelay(++cadence.failures);
         }
         throw error;

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { isAccessRefusal } from '@/lib/api/errors';
 import { useSelectedResponseMetrics } from '../hooks/use-response-metrics';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import type {
@@ -18,7 +19,6 @@ import { useDesignCatalog } from '../hooks/use-design-pages';
 import { useResponseDefinitions } from '../hooks/use-response-definitions';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { designReadOnlyReason } from '../lib/design-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import {
   METHOD_LABELS,
   type MetricChoice,
@@ -194,7 +194,7 @@ function ResponsesPanel({
     void catalog.refetch();
     void metrics.refetch();
   }, [catalog, metrics, query]);
-  const denied = isExperimentAccessError(query.error) || isExperimentAccessError(activeQuery.error);
+  const denied = isAccessRefusal(query.error) || isAccessRefusal(activeQuery.error);
   const reset = command.reset;
   useEffect(() => {
     if (denied) {

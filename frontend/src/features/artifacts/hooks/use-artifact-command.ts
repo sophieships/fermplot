@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { isAPIError } from '@/lib/api/errors';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type { ArtifactReceipt } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { refusalMessage } from '../lib/artifact-refusals';
@@ -59,7 +60,7 @@ export function useArtifactCommand(artifactId: string | null) {
       if (running.current) return null;
       running.current = true;
       const replay = retained.current?.signature === signature ? retained.current : null;
-      const key = replay?.key ?? `ui-${crypto.randomUUID()}`;
+      const key = replay?.key ?? newIdempotencyKey();
       setState({ busy: true, error: null, receipt: null });
       try {
         const receipt = await send(key);

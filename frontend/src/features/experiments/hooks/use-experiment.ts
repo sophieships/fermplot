@@ -1,11 +1,11 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { isExperimentAccessError } from '@/features/experiments/lib/experiment-utils';
 import { experimentKeys } from '@/features/experiments/lib/query-keys';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
+import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export function isExperimentNotFound(error: unknown): boolean {
@@ -26,6 +26,6 @@ export function useExperiment(experimentId: string | null | undefined) {
       }
     },
     enabled: Boolean(experimentId),
-    retry: (failureCount, error) => !isExperimentAccessError(error) && failureCount < 1,
+    retry: retryUnlessRefused,
   });
 }

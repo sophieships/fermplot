@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { logError } from '@/lib/error-utils';
 import type { UploadDestinationAccepted } from '@/lib/validation/upload-destination.schema';
 import {
@@ -9,7 +10,6 @@ import {
   type DestinationUploadFailure,
   type DestinationUploadRequest,
   destinationFormData,
-  newIdempotencyKey,
   sameDestinationRequest,
 } from '../lib/upload-destination';
 

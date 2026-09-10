@@ -8,3 +8,7 @@ const ENTITY_TAG = /^(?:W\/)?("[\x21\x23-\x7e\x80-\xff]*")$/;
 export function strongEntityTag(header: string | null): string | null {
   return header === null ? null : (ENTITY_TAG.exec(header.trim())?.[1] ?? null);
 }
+
+export function experimentEtag(experiment: { id: string; record_revision: string }): string {
+  return `"experiment:${experiment.id}:${experiment.record_revision}"`;
+}

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef } from 'react';
-import { isAPIError } from '@/lib/api/errors';
+import { isAccessRefusal } from '@/lib/api/errors';
 import { useQuery } from '@tanstack/react-query';
 import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
 import type { CapabilityName, SessionOperation } from '@/lib/validation/capabilities.schema';
@@ -43,7 +43,7 @@ export function useSessionCapabilities() {
     refetchOnReconnect: true,
   });
   const revokedThrough = useRef(0);
-  if (isAPIError(query.error) && [401, 403, 404].includes(query.error.status)) {
+  if (isAccessRefusal(query.error)) {
     revokedThrough.current = Math.max(revokedThrough.current, query.dataUpdatedAt);
   }
   const retainedData =

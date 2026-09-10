@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type { BoardDocument, BoardReceipt } from '@/lib/validation/boards.schema';
 import type { TemplateBindings } from '@/lib/validation/artifact-templates.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -56,7 +57,7 @@ export function useBoardCommand(boardId: string | null) {
       if (running.current) return null;
       running.current = true;
       const replay = retained.current?.signature === signature ? retained.current : null;
-      const key = replay?.key ?? `ui-${crypto.randomUUID()}`;
+      const key = replay?.key ?? newIdempotencyKey();
       setState({ ...IDLE, busy: true });
       try {
         const receipt = await send(key);

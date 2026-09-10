@@ -1,5 +1,6 @@
 'use client';
 
+import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -21,7 +22,6 @@ import {
   designTextareaClass,
   factorUnitLabel,
 } from '../lib/design-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import {
   DesignCommandFeedback,
   DesignLoadError,
@@ -130,9 +130,9 @@ export function DesignFactorsPanel({
     onDenied,
   });
   const denied =
-    isExperimentAccessError(query.error) ||
-    isExperimentAccessError(count.error) ||
-    isExperimentAccessError(catalog.error);
+    isAccessRefusal(query.error) ||
+    isAccessRefusal(count.error) ||
+    isAccessRefusal(catalog.error);
   const reset = command.reset;
   useEffect(() => {
     if (denied) {

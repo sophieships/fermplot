@@ -1,5 +1,6 @@
 'use client';
 
+import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -12,7 +13,6 @@ import { useUnassignedRuns } from '../hooks/use-binding-reads';
 import { useDesignUnits } from '../hooks/use-design-pages';
 import { runBindingLabel } from '../lib/binding-drafts';
 import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '../lib/design-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import { DesignLoadError, DesignPageNav, DesignUnavailable } from './design-controls';
 
 export function BindingRunSelection({
@@ -30,7 +30,7 @@ export function BindingRunSelection({
     [submitted, setSubmitted] = useState(''),
     [offset, setOffset] = useState(0);
   const query = useUnassignedRuns(submitted, offset, true);
-  const denied = isExperimentAccessError(query.error);
+  const denied = isAccessRefusal(query.error);
   useEffect(() => {
     if (denied) onDenied();
   }, [denied, onDenied]);
@@ -155,7 +155,7 @@ export function BindingUnitSelection({
 }) {
   const [offset, setOffset] = useState(0);
   const query = useDesignUnits(experimentId, offset, false, true);
-  const denied = isExperimentAccessError(query.error);
+  const denied = isAccessRefusal(query.error);
   useEffect(() => {
     if (denied) onDenied();
   }, [denied, onDenied]);
