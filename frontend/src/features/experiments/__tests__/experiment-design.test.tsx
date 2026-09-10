@@ -11,6 +11,8 @@ import {
   type Factor,
 } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import { DesignConditionsPanel } from '../components/design-conditions-panel';
+import * as designDrafts from '../lib/design-drafts';
 import { DesignUnitPaste } from '../components/design-unit-paste';
 import { DesignFactorsPanel } from '../components/design-factors-panel';
 import {
@@ -23,7 +25,7 @@ import {
 } from '../lib/design-drafts';
 
 vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn(), save: vi.fn() },
+  experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn(), save: vi.fn(), units: vi.fn(), conditions: vi.fn() },
 }));
 vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { get: vi.fn() } }));
 vi.mock('@/providers/auth-provider', () => ({
@@ -211,4 +213,37 @@ it('advances the suggested order for repeated paste and preserves an explicitly 
   await user.type(screen.getByLabelText('First order position'), '42');
   view.rerender(<DesignUnitPaste firstPosition={4} disabled={false} onApply={onApply} />);
   expect(screen.getByLabelText('First order position')).toHaveValue(42);
+});
+
+
+it('validates pasted conditions using the selected planned unit identity', async () => {
+  const unitId = 'aaaaaaaa-1111-4222-8333-444444444444';
+  vi.mocked(experimentDesignAPI.units).mockResolvedValue({
+    etag: snapshot.etag,
+    data: {
+      total: 1, limit: 20, offset: 0,
+      units: [{
+        id: unitId, label: 'Selected unit', position: 1, current_run_id: null,
+        sample_role: 'treatment', design_role: 'unspecified', replicate_kind: 'unspecified',
+        block_label: null, replicate_group: null, placement: null, note: null, retired_at: null,
+      }],
+    },
+  });
+  vi.mocked(experimentDesignAPI.conditions).mockResolvedValue({
+    etag: snapshot.etag,
+    data: { assignments: [], total: 0, limit: 2, offset: 0 },
+  });
+  const prepare = vi.spyOn(designDrafts, 'prepareConditions');
+  const user = userEvent.setup();
+  renderWithProviders(<DesignConditionsPanel experimentId={id} active readOnlyReason={null} />);
+  await user.selectOptions(await screen.findByLabelText('Planned unit'), unitId);
+  await user.click(await screen.findByRole('button', { name: 'Edit planned conditions' }));
+  await user.click(screen.getByText('Paste planned conditions for this unit'));
+  await user.type(screen.getByLabelText('Tab-separated planned conditions'), 'Temperature\t25');
+  await user.click(screen.getByRole('button', { name: 'Preview pasted conditions' }));
+  expect(prepare).toHaveBeenLastCalledWith(
+    unitId, 'planned', [expect.objectContaining({ value: '25', factor })]
+  );
+  expect(screen.getByRole('button', { name: 'Apply preview to draft' })).toBeEnabled();
+  prepare.mockRestore();
 });
