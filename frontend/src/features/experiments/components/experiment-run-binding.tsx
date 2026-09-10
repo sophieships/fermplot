@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membership';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import type { ExecutionBindingBatch } from '@/lib/validation/experiment-membership.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { readMembershipReview, type MembershipReview } from '../hooks/use-binding-reads';
@@ -63,7 +64,7 @@ export function ExperimentRunBinding({
       reset();
       setEditingId(null);
       setOffset(0);
-      setEtag(`"experiment:${experiment.id}:${experiment.record_revision}"`);
+      setEtag(experimentEtag({ id: experiment.id, record_revision: experiment.record_revision }));
     }
   }, [
     openRequest,
@@ -83,7 +84,7 @@ export function ExperimentRunBinding({
       setDrafts([]);
       setEditingId(null);
       setOffset(0);
-      setEtag(`"experiment:${experiment.id}:${experiment.record_revision}"`);
+      setEtag(experimentEtag({ id: experiment.id, record_revision: experiment.record_revision }));
     }
     setOpen(true);
   }

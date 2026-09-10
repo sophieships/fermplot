@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { screeningImportsAPI } from '@/lib/api/endpoints/screening-imports';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type { ScreeningBatch, ScreeningPreview } from '@/lib/validation/screening.schema';
 import { useScreeningResult } from './use-screening-batch';
 import {
   classifyScreeningFailure,
   commitBody,
   commitBlock,
-  newIdempotencyKey,
   previewFormData,
   type ScreeningFailure,
   type ScreeningPreviewRequest,

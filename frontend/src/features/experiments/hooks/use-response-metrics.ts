@@ -3,10 +3,9 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
+import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 
-const retry = (attempt: number, error: unknown) => !isExperimentAccessError(error) && attempt < 1;
 export function useSelectedResponseMetrics(ids: readonly string[], enabled = true) {
   const { scopeKey } = useCurrentUser();
   const unique = [...new Set(ids.filter(Boolean))].sort();
@@ -18,7 +17,7 @@ export function useSelectedResponseMetrics(ids: readonly string[], enabled = tru
       queryKey: ['response-selected-metrics', scopeKey, group],
       queryFn: ({ signal }: { signal: AbortSignal }) => responseInputAPI.metrics(group, { signal }),
       enabled,
-      retry,
+      retry: retryUnlessRefused,
       staleTime: 0,
       gcTime: 0,
     })),
@@ -44,7 +43,7 @@ export function useResponseMetricPage(search: string, offset: number, enabled: b
     queryKey: ['response-metric-page', scopeKey, params],
     queryFn: ({ signal }) => metricsAPI.list(params, { signal, cache: 'no-store' }),
     enabled,
-    retry,
+    retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,
   });

@@ -1,18 +1,19 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import { experimentDesignAPI, type VersionedDesign } from '@/lib/api/endpoints/experiment-design';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { RunStatus } from '@/features/runs/types';
 import { APIError, ValidationError } from '@/lib/api/errors';
+import { retryUnlessRefused } from '@/lib/query-client';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { BindingDraft } from '../lib/binding-drafts';
 import { DESIGN_PAGE_SIZE } from '../lib/design-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 
 const REVIEW_CHUNK_SIZE = 150;
 
@@ -30,7 +31,7 @@ export function useUnassignedRuns(search: string, offset: number, enabled: boole
     queryKey: ['binding-runs', scopeKey, params],
     queryFn: ({ signal }) => runsAPI.list(params, { signal }),
     enabled,
-    retry: (attempt, error) => !isExperimentAccessError(error) && attempt < 1,
+    retry: retryUnlessRefused,
   });
 }
 export type MembershipReview = {
@@ -43,7 +44,7 @@ export async function readMembershipReview(
   signal: AbortSignal
 ): Promise<VersionedDesign<MembershipReview>> {
   const experiment = await experimentsAPI.get(id, { signal });
-  const etag = `"experiment:${id}:${experiment.record_revision}"`;
+  const etag = experimentEtag({ id, record_revision: experiment.record_revision });
   const selected = new Map<string, RunSummary>(),
     selectedUnits = new Map<string, PlannedUnit>();
   const chunks: Pick<BindingDraft, 'run' | 'unit'>[][] = [];

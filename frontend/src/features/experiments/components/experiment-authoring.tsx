@@ -16,7 +16,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { isAPIError } from '@/lib/api/errors';
+import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import {
   ExperimentCreateSchema,
   ExperimentTypeSchema,
@@ -173,7 +174,7 @@ function MetadataForm({
       const body = parsed.data;
       command = {
         body,
-        key: `ui-${crypto.randomUUID()}`,
+        key: newIdempotencyKey(),
         revision: baseline?.record_revision,
       };
       setPending(command);
@@ -214,7 +215,7 @@ function MetadataForm({
     } catch (failure) {
       if (!alive.current || request.signal.aborted) return;
       const code = commandCode(failure);
-      if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) {
+      if (isAccessRefusal(failure)) {
         onClose();
         void queryClient.resetQueries({ queryKey: ['experiment', scopeKey] });
         void queryClient.resetQueries({ queryKey: ['experiments', scopeKey] });
@@ -257,7 +258,7 @@ function MetadataForm({
       if (alive.current && !request.signal.aborted) setLatest(current);
     } catch (failure) {
       if (!alive.current || request.signal.aborted) return;
-      if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) {
+      if (isAccessRefusal(failure)) {
         onClose();
         void queryClient.resetQueries({ queryKey: ['experiment', scopeKey] });
         void queryClient.resetQueries({ queryKey: ['experiments', scopeKey] });

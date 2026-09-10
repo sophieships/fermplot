@@ -11,10 +11,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { isAccessRefusal } from '@/lib/api/errors';
 import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actions.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { formatRunTimestamp } from '@/features/runs/lib/run-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import { CompletionResponseEvidence } from './completion-evidence';
 import { ExperimentDesignExport } from './experiment-design-export';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
@@ -229,7 +229,7 @@ function SnapshotDialog({
             Immutable evidence retained when this study was completed.
           </DialogDescription>
         </DialogHeader>
-        {isExperimentAccessError(query.error) ? (
+        {isAccessRefusal(query.error) ? (
           <DesignUnavailable />
         ) : query.error ? (
           <div role="alert" className="space-y-2 text-sm">
@@ -263,7 +263,7 @@ function CompletionSession({ experimentId }: { experimentId: string }) {
     queryFn: ({ signal }) => experimentActionsAPI.snapshots(experimentId, offset, { signal }),
     retry: false,
   });
-  if (isExperimentAccessError(query.error)) return <DesignUnavailable />;
+  if (isAccessRefusal(query.error)) return <DesignUnavailable />;
   return (
     <section aria-label="Completion milestones" className="space-y-3 border-t pt-5">
       <h2 className="text-sm font-medium">Completion milestones</h2>

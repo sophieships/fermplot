@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type { ReportPublicationReceipt } from '@/lib/validation/reports.schema';
 import type { ReportExportReceipt } from '@/lib/validation/report-exports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -40,7 +41,7 @@ export function useReportCommand() {
     const key =
       retained.current?.signature === signature
         ? retained.current.key
-        : `ui-${crypto.randomUUID()}`;
+        : newIdempotencyKey();
     retained.current = { signature, key };
     setState({ ...IDLE, busy: true });
     try {

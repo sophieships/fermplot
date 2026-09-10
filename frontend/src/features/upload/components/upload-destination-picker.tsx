@@ -1,5 +1,6 @@
 'use client';
 
+import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import { IconSearch } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
@@ -19,7 +20,6 @@ import {
 } from '@/features/experiments/lib/design-utils';
 import {
   experimentDisplayName,
-  isExperimentAccessError,
 } from '@/features/experiments/lib/experiment-utils';
 import { experimentAcceptsUploads, unitEligibility } from '../lib/upload-destination';
 
@@ -51,7 +51,7 @@ function ExperimentChoices({
     offset,
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
   });
-  const denied = isExperimentAccessError(query.error);
+  const denied = isAccessRefusal(query.error);
   useEffect(() => {
     if (denied) onDenied();
   }, [denied, onDenied]);
@@ -163,7 +163,7 @@ function UnitChoices({
 }) {
   const [offset, setOffset] = useState(0);
   const query = useDesignUnits(experimentId, offset, false, true);
-  const denied = isExperimentAccessError(query.error);
+  const denied = isAccessRefusal(query.error);
   useEffect(() => {
     if (denied) onDenied();
   }, [denied, onDenied]);

@@ -1,5 +1,4 @@
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
-import { isAPIError } from '@/lib/api/errors';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 
 /** The name, or a prefix of the id when the stored name is blank. */
@@ -24,8 +23,4 @@ export function compareHref(runIds: readonly string[]): string {
   const params = new URLSearchParams();
   params.set('runs', runIds.join(','));
   return `/analytics/compare?${params.toString()}`;
-}
-
-export function isExperimentAccessError(error: unknown): boolean {
-  return isAPIError(error) && [401, 403, 404].includes(error.status);
 }

@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
+import { isAccessRefusal } from '@/lib/api/errors';
 
 export function makeQueryClient() {
   return new QueryClient({
@@ -23,4 +24,8 @@ export function getQueryClient() {
     browserQueryClient = makeQueryClient();
   }
   return browserQueryClient;
+}
+
+export function retryUnlessRefused(attempt: number, error: unknown): boolean {
+  return !isAccessRefusal(error) && attempt < 1;
 }

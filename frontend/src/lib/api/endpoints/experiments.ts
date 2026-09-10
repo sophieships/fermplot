@@ -1,3 +1,4 @@
+import { experimentEtag } from '@/lib/api/entity-tag';
 import {
   type ExperimentListResponse,
   ExperimentListResponseSchema,
@@ -59,7 +60,7 @@ export const experimentsAPI = {
         ...config,
         headers: {
           'Idempotency-Key': key,
-          'If-Match': `"experiment:${id}:${revision}"`,
+          'If-Match': experimentEtag({ id, record_revision: revision }),
         },
         schema: ExperimentReceiptSchema,
       })

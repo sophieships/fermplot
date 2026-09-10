@@ -69,3 +69,7 @@ export function isNetworkError(error: unknown): error is NetworkError {
 export function isTimeoutError(error: unknown): error is TimeoutError {
   return error instanceof TimeoutError;
 }
+
+export function isAccessRefusal(error: unknown): boolean {
+  return isAPIError(error) && [401, 403, 404].includes(error.status);
+}

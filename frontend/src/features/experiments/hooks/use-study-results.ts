@@ -7,12 +7,12 @@ import {
   studyResultsAPI,
 } from '@/lib/api/endpoints/study-results';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { retryUnlessRefused } from '@/lib/query-client';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import type { PreparedStudy, SortDirection } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { isJobActive, useActivePollInterval } from './use-response-jobs';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 
 export type MatrixSelection = {
   responseIds: readonly string[];
@@ -72,8 +72,6 @@ export function summaryParams(
   };
 }
 
-const retry = (attempt: number, error: unknown) => !isExperimentAccessError(error) && attempt < 1;
-
 function revisionKey(experiment: Experiment) {
   return `${experiment.record_revision}:${experiment.context_revision}`;
 }
@@ -99,7 +97,7 @@ export function useStudyMatrix(
     queryKey: ['experiment', scopeKey, experiment.id, 'matrix', revisionKey(experiment), params],
     queryFn: ({ signal }) => studyResultsAPI.matrix(experiment.id, params, { signal }),
     enabled,
-    retry,
+    retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,
     // A queued cell keeps its old value until its job finishes, and nothing else tells the
@@ -120,7 +118,7 @@ export function useStudySummary(
     queryKey: ['experiment', scopeKey, experiment.id, 'summary', revisionKey(experiment), params],
     queryFn: ({ signal }) => studyResultsAPI.summary(experiment.id, params, { signal }),
     enabled,
-    retry,
+    retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,
   });
@@ -132,7 +130,7 @@ export function useStudyReferences(experimentId: string, enabled: boolean) {
     queryKey: ['experiment', scopeKey, experimentId, 'results-references'],
     queryFn: ({ signal }) => experimentActionsAPI.references(experimentId, 0, false, { signal }),
     enabled,
-    retry,
+    retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,
   });

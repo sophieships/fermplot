@@ -2,14 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { responsePreviewAPI } from '@/lib/api/endpoints/response-preview';
-import { isAPIError } from '@/lib/api/errors';
+import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import type { ScientificSpecV1 } from '@/lib/validation/experiment-responses.schema';
 import {
   PREVIEW_TOTAL_SECONDS,
   PreviewRefusalSchema,
   type ResponsePreview,
 } from '@/lib/validation/response-preview.schema';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import { PREVIEW_CANCELLED, previewRefusal, type PreviewRefusal } from '../lib/preview-display';
 
 const PREVIEW_TICK_MS = 100;
@@ -94,7 +93,7 @@ export function useResponsePreview({
         setPreview(result);
       } catch (failure) {
         if (!mounted.current || attempt.signal.aborted) return;
-        if (isExperimentAccessError(failure)) {
+        if (isAccessRefusal(failure)) {
           discard();
           onDenied();
           return;

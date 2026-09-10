@@ -3,9 +3,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import type { VersionedDesign } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { isAPIError } from '@/lib/api/errors';
+import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designFieldLabels } from '../lib/design-utils';
@@ -133,7 +135,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     }
     let command = pendingRef.current ?? {
       body,
-      key: `ui-${crypto.randomUUID()}`,
+      key: newIdempotencyKey(),
       etag: reviewedEtag ?? etag,
       labels,
       committed: false,
@@ -154,7 +156,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
       }
       const current = await experimentsAPI.get(experimentId, { signal: request.signal });
       const fresh = await readLatest(request.signal);
-      if (fresh.etag !== `"experiment:${experimentId}:${current.record_revision}"`)
+      if (fresh.etag !== experimentEtag({ id: experimentId, record_revision: current.record_revision }))
         throw new Error('Study changed while loading.');
       if (!mounted.current || request.signal.aborted) return null;
       client.setQueryData(['experiment', scopeKey, experimentId], current);
@@ -185,7 +187,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
       return fresh;
     } catch (failure) {
       if (!mounted.current || request.signal.aborted) return null;
-      if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) {
+      if (isAccessRefusal(failure)) {
         deny();
         return null;
       }
@@ -246,7 +248,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     try {
       const current = await experimentsAPI.get(experimentId, { signal: request.signal });
       const fresh = await readLatest(request.signal);
-      if (fresh.etag !== `"experiment:${experimentId}:${current.record_revision}"`)
+      if (fresh.etag !== experimentEtag({ id: experimentId, record_revision: current.record_revision }))
         throw new Error('Study changed while loading.');
       if (mounted.current && !request.signal.aborted) {
         client.setQueryData(['experiment', scopeKey, experimentId], current);
@@ -257,7 +259,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
       }
     } catch (failure) {
       if (!mounted.current || request.signal.aborted) return;
-      if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) deny();
+      if (isAccessRefusal(failure)) deny();
       else setError(`Could not load the latest ${subject}. Your draft is preserved.`);
     } finally {
       if (controller.current === request) {

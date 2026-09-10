@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef } from 'react';
 import { screeningImportsAPI } from '@/lib/api/endpoints/screening-imports';
-import { isAPIError } from '@/lib/api/errors';
+import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { experimentKeys } from '@/features/experiments/lib/query-keys';
 import { runDataRunKey } from '@/features/runs/lib/run-data-query';
@@ -12,9 +12,6 @@ import { isTerminal } from '../lib/screening-import';
 export const FAST_POLL_MS = 2_000;
 export const SLOW_POLL_MS = 10_000;
 export const SLOW_POLL_AFTER_MS = 30_000;
-
-const retry = (attempt: number, error: unknown) =>
-  !(isAPIError(error) && [401, 403, 404].includes(error.status)) && attempt < 1;
 
 function usePublicationPollInterval() {
   const activeSince = useRef<number | null>(null);
@@ -39,7 +36,7 @@ export function useScreeningBatch(batchId: string | null) {
     queryKey: ['screening-import', scopeKey, batchId],
     queryFn: ({ signal }) => screeningImportsAPI.batch(batchId as string, { signal }),
     enabled: batchId !== null,
-    retry,
+    retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: true,
@@ -56,7 +53,7 @@ export function useScreeningResult(batchId: string | null, published: boolean) {
     queryKey: ['screening-import-result', scopeKey, batchId],
     queryFn: ({ signal }) => screeningImportsAPI.result(batchId as string, { signal }),
     enabled: published && batchId !== null,
-    retry,
+    retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,
   });

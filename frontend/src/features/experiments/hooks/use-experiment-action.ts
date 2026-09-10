@@ -4,7 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { isAPIError } from '@/lib/api/errors';
+import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type { ExperimentActionReceipt } from '@/lib/validation/experiment-actions.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -101,7 +102,7 @@ export function useExperimentAction<TBody extends object>({
       if (active(controller)) setLatest(rows);
     } catch (failure) {
       if (!active(controller)) return;
-      if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) denied(ids);
+      if (isAccessRefusal(failure)) denied(ids);
       else setError('Could not load the latest studies. Your draft is preserved.');
     } finally {
       if (active(controller)) setBusy(false);
@@ -112,7 +113,7 @@ export function useExperimentAction<TBody extends object>({
     let command = pending ?? {
       body,
       revisions: reviewed ?? revisions,
-      key: `ui-${crypto.randomUUID()}`,
+      key: newIdempotencyKey(),
       receipt: null,
     };
     if (new TextEncoder().encode(JSON.stringify(command.body)).byteLength > 4 * 1024 * 1024) {
@@ -161,7 +162,7 @@ export function useExperimentAction<TBody extends object>({
       return receipt;
     } catch (failure) {
       if (!active(controller)) return null;
-      if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) {
+      if (isAccessRefusal(failure)) {
         denied(Object.keys(command.revisions));
         return null;
       }

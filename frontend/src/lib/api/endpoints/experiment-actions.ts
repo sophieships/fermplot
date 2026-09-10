@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 import { ValidationError } from '../errors';
@@ -58,7 +59,7 @@ function command(
     ...config,
     cache: 'no-store',
     schema: ExperimentReceiptSchema,
-    headers: { 'Idempotency-Key': key, 'If-Match': `"experiment:${id}:${revision}"` },
+    headers: { 'Idempotency-Key': key, 'If-Match': experimentEtag({ id, record_revision: revision }) },
   });
 }
 export const experimentActionsAPI = {

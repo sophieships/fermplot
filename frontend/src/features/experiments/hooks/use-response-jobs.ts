@@ -3,8 +3,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
+import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
-import { isAPIError } from '@/lib/api/errors';
+import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { retryUnlessRefused } from '@/lib/query-client';
 import {
   JOB_PAGE_SIZE,
   type RecomputeRequest,
@@ -12,7 +14,6 @@ import {
   TERMINAL_JOB_STATES,
 } from '@/lib/validation/experiment-responses.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 
 export const FAST_POLL_MS = 2_000;
 export const SLOW_POLL_MS = 10_000;
@@ -21,8 +22,6 @@ export const SLOW_POLL_AFTER_MS = 30_000;
 export function isJobActive(job: { state: ResponseJobState }): boolean {
   return !TERMINAL_JOB_STATES.includes(job.state);
 }
-
-const retry = (attempt: number, error: unknown) => !isExperimentAccessError(error) && attempt < 1;
 
 /** Polls only while a job can still change, and only in a visible tab. */
 export function useActivePollInterval() {
@@ -50,7 +49,7 @@ export function useResponseJobs(
     queryKey: ['experiment', scopeKey, experimentId, 'response-jobs', params],
     queryFn: ({ signal }) => experimentResponsesAPI.jobs(experimentId, params, { signal }),
     enabled,
-    retry,
+    retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: true,
@@ -66,7 +65,7 @@ export function useResponseJob(jobId: string | null, enabled: boolean) {
     queryKey: ['response-job', scopeKey, jobId],
     queryFn: ({ signal }) => experimentResponsesAPI.job(jobId!, { signal }),
     enabled: enabled && jobId !== null,
-    retry,
+    retry: retryUnlessRefused,
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: true,
@@ -152,7 +151,7 @@ export function useResponseJobCommand({
 
   async function run(command: JobCommand): Promise<boolean> {
     if (controller.current) return false;
-    const key = pending.current?.key ?? `ui-${crypto.randomUUID()}`;
+    const key = pending.current?.key ?? newIdempotencyKey();
     setPending({ command, key });
     setBusy(true);
     reset();
@@ -185,7 +184,7 @@ export function useResponseJobCommand({
       return true;
     } catch (failure) {
       if (!mounted.current || request.signal.aborted) return false;
-      if (isAPIError(failure) && [401, 403, 404].includes(failure.status)) {
+      if (isAccessRefusal(failure)) {
         setPending(null);
         onDenied();
         void client.resetQueries({ queryKey: ['experiment', scopeKey, experimentId] });

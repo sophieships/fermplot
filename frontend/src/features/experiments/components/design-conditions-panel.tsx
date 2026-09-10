@@ -1,5 +1,6 @@
 'use client';
 
+import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -29,7 +30,6 @@ import {
   factorUnitLabel,
   plannedUnitLabel,
 } from '../lib/design-utils';
-import { isExperimentAccessError } from '../lib/experiment-utils';
 import {
   DesignCommandFeedback,
   DesignLoadError,
@@ -283,7 +283,7 @@ export function DesignConditionsPanel({
     onDenied,
   });
   const denied = [units.error, factors.error, matrix.error, catalog.error].some(
-      isExperimentAccessError
+      isAccessRefusal
     ),
     reset = command.reset;
   useEffect(() => {

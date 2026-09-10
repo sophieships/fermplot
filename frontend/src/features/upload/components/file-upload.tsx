@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { apiClient } from '@/lib/api';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { isAccessRefusal } from '@/lib/api/errors';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import {
   type FileKind,
@@ -25,7 +26,7 @@ import { experimentDisplayName } from '@/features/experiments/lib/experiment-uti
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useDestinationContext } from '../hooks/use-destination-context';
 import { useDestinationUpload } from '../hooks/use-destination-upload';
-import { pollingFailureDelay, pollingMustPause, TERMINAL_JOB_STATUSES } from '../ingestion-polling';
+import { pollingFailureDelay, TERMINAL_JOB_STATUSES } from '../ingestion-polling';
 import { DestinationBoundAlert, DestinationUploadFailureAlert } from './destination-outcome';
 import { StatusUnavailable } from './status-unavailable';
 import { type DestinationSelection, UploadDestinationPicker } from './upload-destination-picker';
@@ -287,7 +288,7 @@ export default function FileUpload({
       } catch (error: unknown) {
         if (controller.signal.aborted) return;
         setPollError(error);
-        paused = pollingMustPause(error);
+        paused = isAccessRefusal(error);
         delay = pollingFailureDelay(++failures);
       } finally {
         requestInFlight = false;

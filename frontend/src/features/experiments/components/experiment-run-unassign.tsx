@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membership';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import {
   ExecutionUnassignSchema,
   type ExecutionUnassign,
@@ -44,7 +45,7 @@ export function ExperimentRunUnassign({
   const recoveryFocus = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(true),
     [reason, setReason] = useState('');
-  const [etag] = useState(`"experiment:${experiment.id}:${experiment.record_revision}"`);
+  const [etag] = useState(experimentEtag(experiment));
   const onDenied = useCallback(() => {
     setOpen(false);
     setReason('');
