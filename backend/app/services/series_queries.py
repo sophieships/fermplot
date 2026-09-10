@@ -218,7 +218,7 @@ def _aligned_time_hours(row: RetainedMeasurementRow, anchor_ts: datetime | None)
     if anchor_ts is None:
         return row.time_hours
     # No None guard: an anchored series holding a point without ts_utc is excluded before
-    # it reaches here, and a fallback to run-relative hours would mix two frames (#638).
+    # it reaches here, and a fallback to run-relative hours would mix two frames.
     return (row.ts_utc - anchor_ts).total_seconds() / 3600
 
 
@@ -683,7 +683,7 @@ def prepare_series(
         ) and first_row.missing_absolute_count:
             # Every anchored point comes from a persisted ts_utc. Deriving one here from a
             # run origin would place exactly the rows the ingestion pipeline refused to
-            # place, against a relation nothing enforces (#638).
+            # place, against a relation nothing enforces.
             excluded_series[key] = "missing_absolute_timestamps"
             diagnostics.append(
                 _diagnostic(

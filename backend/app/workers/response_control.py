@@ -329,23 +329,6 @@ def finish_attempt(
     )
 
 
-def release_attempt(db: Session, attempt_id: UUID, *, now: datetime | None = None) -> bool:
-    """Release a finished attempt after verified child exit and cleared backend recovery."""
-    moment = now or _now()
-    result = db.execute(
-        update(ResponseJobAttempt)
-        .where(
-            ResponseJobAttempt.id == attempt_id,
-            ResponseJobAttempt.finished_at.is_not(None),
-            ResponseJobAttempt.released_at.is_(None),
-            ResponseJobAttempt.backend_pid.is_(None),
-        )
-        .values(exit_confirmed_at=moment, released_at=moment)
-        .execution_options(synchronize_session=False)
-    )
-    return result.rowcount == 1
-
-
 def stop_registered_backend(db: Session, attempt: RegisteredBackend, *, terminate: bool) -> bool:
     """Request cancellation or bounded termination; return true only for confirmed absence."""
     if attempt.backend_pid is None:

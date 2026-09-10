@@ -786,7 +786,6 @@ class DelegatedScope(StrEnum):
     TEMPLATES_READ = "templates:read"
 
 
-DELEGATED_ROLE_CEILINGS: frozenset[str] = frozenset({"viewer", "technician", "scientist"})
 DELEGATED_FIXED_RUN_MIN = 1
 DELEGATED_FIXED_RUN_MAX = 12
 
@@ -4132,7 +4131,7 @@ class ProcessPhase(Base):
 
 
 class DataSourceKind(StrEnum):
-    """Which pipeline owns a data source's rows; set at creation and never changed (#644)."""
+    """Which pipeline owns a data source's rows; set at creation and never changed."""
 
     TIMESERIES = "timeseries"
     ASSAY = "assay"
@@ -6885,9 +6884,6 @@ class ScreeningImportState(StrEnum):
     FAILED = "failed"
 
 
-SCREENING_IMPORT_TERMINAL_STATES = frozenset(
-    {ScreeningImportState.PUBLISHED, ScreeningImportState.FAILED}
-)
 SCREENING_WELL_PATTERN = "^[A-P](0[1-9]|1[0-9]|2[0-4])$"
 
 

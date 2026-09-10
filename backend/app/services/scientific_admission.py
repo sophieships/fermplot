@@ -28,7 +28,6 @@ from app.services.command_receipts import advisory_lock_key
 
 QUEUE_LIMIT_PER_WORKSPACE = 500
 ACTIVE_LIMIT_PER_WORKSPACE = 2
-ACTIVE_LIMIT_PER_PROCESS = 1
 PAIR_LIMIT_PER_COMMAND = 6144
 PREPARATION_MINUTE_LIMITS = {"principal": 60, "workspace": 300}
 PREPARATION_CONCURRENT_LIMITS = {"principal": 2, "workspace": 8}

@@ -30,7 +30,7 @@ from app.workers.process_identity import (
     process_start_ticks,
     require_linux_pidfd,
 )
-from app.workers.response_control import claim_next_attempt, finish_attempt, release_attempt
+from app.workers.response_control import claim_next_attempt, finalize_attempt
 from app.workers.response_supervisor import CHILD_ADDRESS_SPACE_BYTES
 from app.workers.response_watchdog import ResponseWatchdog
 from tests.test_response_jobs_api import _queued_jobs, responses  # noqa: F401
@@ -263,9 +263,18 @@ def test_foreign_host_attempts_are_left_alone(contained):
     assert ResponseWatchdog(engine, host=host).run_once() == 0
     assert _attempt(engine, experiment_id).released_at is None
     with Session(engine) as db:
-        assert finish_attempt(db, claimed.attempt_id, claimed.token, reason="lease_expired")
-        assert release_attempt(db, claimed.attempt_id)
+        assert finalize_attempt(
+            db,
+            job_id=claimed.job_id,
+            attempt_id=claimed.attempt_id,
+            token=claimed.token,
+            code="lease_expired",
+            exit_confirmed=True,
+            backend_confirmed=True,
+            actor_name="containment-test",
+        ) == "queued"
         db.commit()
+    assert _attempt(engine, experiment_id).released_at is not None
 
 
 def test_long_sql_backend_is_cancelled_then_terminated_by_identity(contained):
