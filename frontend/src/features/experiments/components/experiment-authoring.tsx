@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import {
   ExperimentCreateSchema,
@@ -50,20 +51,8 @@ function draftFrom(experiment?: ExperimentDetail): Draft {
     predecessor_id: experiment?.predecessor_id ?? null,
   };
 }
-function commandCode(error: unknown): string | null {
-  if (
-    !isAPIError(error) ||
-    !error.body ||
-    typeof error.body !== 'object' ||
-    !('detail' in error.body)
-  )
-    return null;
-  const detail = error.body.detail;
-  return detail && typeof detail === 'object' && 'code' in detail && typeof detail.code === 'string'
-    ? detail.code
-    : null;
-}
 const errorMessages: Record<string, string> = {
+  ...SHARED_REFUSALS,
   owner_membership_unavailable:
     'This owner is no longer an active workspace member. Choose another owner or clear the owner.',
   predecessor_cycle: 'This predecessor would create a cycle. Choose another experiment.',
@@ -72,8 +61,6 @@ const errorMessages: Record<string, string> = {
     'This experiment is now completed or archived. Metadata cannot be edited.',
   experiment_legacy_unclassified:
     'An administrator must classify this legacy experiment before editing.',
-  idempotency_key_mismatch:
-    'The saved request could not be matched. Reload the experiment before making another change.',
 };
 
 type EditorRecovery = {
@@ -214,7 +201,7 @@ function MetadataForm({
       if (!experiment) router.push(`/experiments/${current.id}`);
     } catch (failure) {
       if (!alive.current || request.signal.aborted) return;
-      const code = commandCode(failure);
+      const code = isAPIError(failure) ? problemCode(failure.body) : null;
       if (isAccessRefusal(failure)) {
         onClose();
         void queryClient.resetQueries({ queryKey: ['experiment', scopeKey] });
@@ -239,7 +226,9 @@ function MetadataForm({
         );
       } else {
         setError(
-          'The result could not be confirmed. Retry the same saved request to safely recover its result.'
+          code === 'command_busy'
+            ? SHARED_REFUSALS.command_busy
+            : 'The result could not be confirmed. Retry the same saved request to safely recover its result.'
         );
       }
     } finally {

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { apiTokensAPI } from '@/lib/api/endpoints/api-tokens';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
+import { SHARED_REFUSALS } from '@/lib/api/problem';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type {
   DelegatedCredentialCreate,
@@ -16,6 +17,7 @@ export const MANAGEMENT_ROLE_REQUIRED =
   'Only a scientist or admin of this workspace can mint, list or revoke agent credentials (workspace_permission_denied).';
 
 const CREATE_MESSAGES: Record<string, string> = {
+  ...SHARED_REFUSALS,
   delegated_credential_limit_reached:
     'This workspace already holds the maximum of 20 active credentials for you. Revoke one first.',
   human_session_required: 'Only a signed-in person can mint, list or revoke a credential.',

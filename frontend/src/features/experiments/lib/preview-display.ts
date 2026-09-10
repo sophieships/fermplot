@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { SHARED_REFUSALS } from '@/lib/api/problem';
 import type { RetainedWindow } from '@/lib/validation/prepared-study.schema';
 import {
   PREVIEW_REQUEST_BYTES,
@@ -13,6 +14,7 @@ export type PreviewRefusalDetail = z.infer<typeof PreviewRefusalSchema>['detail'
 export const PREVIEW_CANCELLED = 'The preview was cancelled. Nothing was computed.';
 
 const REFUSAL_TEXT: Record<string, string> = {
+  ...SHARED_REFUSALS,
   preview_deadline_exceeded: `The preview did not finish inside its ${PREVIEW_TOTAL_SECONDS} seconds. Narrow the window or bind one acquisition, then preview again.`,
   preview_runtime_unavailable:
     'The preview runtime did not answer. Nothing was computed; preview again.',

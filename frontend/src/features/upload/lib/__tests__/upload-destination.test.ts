@@ -101,6 +101,24 @@ describe('destination upload failure classification', () => {
     ).toEqual({ kind: 'precondition', currentRevision: '5' });
   });
 
+  it('rejects malformed optional metadata before classifying the code or revision', () => {
+    for (const status of [409, 412]) {
+      const failure = classifyDestinationUploadFailure(
+        new APIError(status, 'Refused', {
+          detail: { code: 'command_busy', current_record_revision: '5', etag: 42 },
+        })
+      );
+      expect(failure).toEqual(
+        status === 412
+          ? { kind: 'precondition', currentRevision: null }
+          : {
+              kind: 'rejected',
+              message: 'The upload was not accepted. Review the file and destination.',
+            }
+      );
+    }
+  });
+
   it('hides nothing behind a generic 404 and explains decided rejections', () => {
     expect(classifyDestinationUploadFailure(new APIError(404, 'Not Found'))).toEqual({
       kind: 'denied',
@@ -120,7 +138,7 @@ describe('destination upload failure classification', () => {
       classifyDestinationUploadFailure(
         new APIError(409, 'Conflict', { detail: { code: 'idempotency_key_mismatch' } })
       )
-    ).toMatchObject({ kind: 'rejected', message: expect.stringContaining('fresh upload') });
+    ).toMatchObject({ kind: 'rejected', message: expect.stringContaining('new command') });
     expect(
       classifyDestinationUploadFailure(
         new APIError(400, 'Bad Request', { detail: 'Only CSV files' })

@@ -91,6 +91,24 @@ describe('classifyScreeningFailure', () => {
     ).toEqual({ kind: 'stale', currentRevision: '9' });
   });
 
+  it('reads a stale revision independently of the refusal code and other metadata', () => {
+    for (const detail of [
+      { current_record_revision: '9' },
+      { current_record_revision: '9', code: 42, etag: false },
+    ]) {
+      expect(
+        classifyScreeningFailure(new APIError(412, 'Precondition Failed', { detail }))
+      ).toEqual({ kind: 'stale', currentRevision: '9' });
+    }
+    expect(
+      classifyScreeningFailure(
+        new APIError(409, 'Conflict', {
+          detail: { code: 'command_busy', current_record_revision: 9, etag: false },
+        })
+      )
+    ).toEqual({ kind: 'busy' });
+  });
+
   it('turns a known refusal code into its own sentence', () => {
     const failure = classifyScreeningFailure(
       new APIError(409, 'Conflict', { detail: { code: 'screening_preview_expired' } })
@@ -102,7 +120,9 @@ describe('classifyScreeningFailure', () => {
   });
 
   it('reads a lost session as denied', () => {
-    expect(classifyScreeningFailure(new APIError(403, 'Forbidden', {}))).toEqual({ kind: 'denied' });
+    expect(classifyScreeningFailure(new APIError(403, 'Forbidden', {}))).toEqual({
+      kind: 'denied',
+    });
   });
 
   it('leaves a transport failure and an undecodable response uncertain', () => {

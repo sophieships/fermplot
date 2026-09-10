@@ -5,15 +5,15 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type { ExperimentActionReceipt } from '@/lib/validation/experiment-actions.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-const FailureSchema = z.object({
-  detail: z.object({ code: z.string(), reasons: z.array(z.string()).optional() }),
-});
+const FailureDetailSchema = z.object({ code: z.string(), reasons: z.array(z.string()).optional() });
 const messages: Record<string, string> = {
+  ...SHARED_REFUSALS,
   experiment_transition_conflict: 'This action is not available in the study’s current state.',
   completion_requires_home_execution:
     'A study needs at least one non-archived home run before it can be completed.',
@@ -172,8 +172,7 @@ export function useExperimentAction<TBody extends object>({
         );
         return null;
       }
-      const parsed = isAPIError(failure) ? FailureSchema.safeParse(failure.body) : null;
-      const refusal = parsed?.success ? parsed.data.detail : null;
+      const refusal = isAPIError(failure) ? problemDetail(failure.body, FailureDetailSchema) : null;
       const code = refusal?.code ?? null;
       if (isAPIError(failure) && failure.status === 412) {
         setPending(null);
@@ -194,7 +193,12 @@ export function useExperimentAction<TBody extends object>({
           (code && messages[code]) || 'No changes were saved. Review your selection and try again.'
         );
         if (refusal) onRefused?.({ code: refusal.code, reasons: refusal.reasons ?? [] });
-      } else setError('The result could not be confirmed. Retry the saved request safely.');
+      } else
+        setError(
+          code === 'command_busy'
+            ? SHARED_REFUSALS.command_busy
+            : 'The result could not be confirmed. Retry the saved request safely.'
+        );
       return null;
     } finally {
       if (active(controller)) setBusy(false);

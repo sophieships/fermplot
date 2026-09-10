@@ -493,7 +493,7 @@ it.each([
   ['server', new APIError(500, 'Server Error'), 'The preview could not be verified.'],
   ['decoding', new ValidationError('invalid', []), 'The preview could not be verified.'],
   ['stale', new APIError(412, 'Stale'), 'The study changed while previewing.'],
-  ['busy', new APIError(409, 'Busy', { detail: { code: 'command_busy' } }), 'Another command is running'],
+  ['busy', new APIError(409, 'Busy', { detail: { code: 'command_busy' } }), 'Another command is still running'],
   ['denied', new APIError(403, 'Forbidden'), 'Preview access is unavailable.'],
 ])('explains a %s preview failure with preview-specific retry text', async (_kind, error, message) => {
   vi.mocked(screeningImportsAPI.preview).mockRejectedValue(error);

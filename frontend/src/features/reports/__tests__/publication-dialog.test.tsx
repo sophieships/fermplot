@@ -244,7 +244,7 @@ describe('publication review', () => {
     await user.click(screen.getByRole('button', { name: 'Publish edition' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Retry to recover the same command');
     await user.click(screen.getByRole('button', { name: 'Publish edition' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('This command is still running');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Another command is still running');
     await user.click(screen.getByRole('button', { name: 'Publish edition' }));
     await screen.findByRole('link', { name: 'Open frozen edition' });
     const calls = vi.mocked(reportsAPI.publish).mock.calls;

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { retryUnlessRefused } from '@/lib/query-client';
 import {
   JOB_PAGE_SIZE,
@@ -76,15 +77,13 @@ export function useResponseJob(jobId: string | null, enabled: boolean) {
 }
 
 const ErrorDetailSchema = z.object({
-  detail: z.object({
-    code: z.string(),
-    errors: z
-      .array(z.object({ pointer: z.string(), code: z.string() }))
-      .max(100)
-      .optional(),
-    available: z.number().int().nonnegative().optional(),
-    requested: z.number().int().nonnegative().optional(),
-  }),
+  code: z.string(),
+  errors: z
+    .array(z.object({ pointer: z.string(), code: z.string() }))
+    .max(100)
+    .optional(),
+  available: z.number().int().nonnegative().optional(),
+  requested: z.number().int().nonnegative().optional(),
 });
 
 const jobDiagnostics: Record<string, string> = {
@@ -96,6 +95,7 @@ const jobDiagnostics: Record<string, string> = {
   output_conversion_not_approved: 'This output unit is not covered by the approved plan.',
 };
 const jobFailures: Record<string, string> = {
+  ...SHARED_REFUSALS,
   pilot_plan_inactive: 'No approved plan is active, so nothing can be computed.',
   pilot_plan_stale: 'The approved plan predates the current unit catalogue.',
   pilot_plan_changed: 'The approved plan changed while the request was admitted. Try again.',
@@ -190,8 +190,7 @@ export function useResponseJobCommand({
         void client.resetQueries({ queryKey: ['experiment', scopeKey, experimentId] });
         return false;
       }
-      const parsed = isAPIError(failure) ? ErrorDetailSchema.safeParse(failure.body) : null;
-      const detail = parsed?.success ? parsed.data.detail : null;
+      const detail = isAPIError(failure) ? problemDetail(failure.body, ErrorDetailSchema) : null;
       if (isAPIError(failure) && failure.status === 412) {
         setPending(null);
         setConflict(true);

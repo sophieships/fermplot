@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isAPIError } from '@/lib/api/errors';
+import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { refusalMessage as artifactRefusalMessage } from '@/features/artifacts/lib/artifact-refusals';
 import type { StatusMeta } from '@/lib/status';
 import type { ArtifactAttribution } from '@/lib/validation/artifacts.schema';
@@ -92,6 +93,7 @@ export function bindingMeta(binding: BoardItemBinding): StatusMeta {
 }
 
 const BOARD_REFUSALS: Record<string, string> = {
+  ...SHARED_REFUSALS,
   board_archived: 'This board is archived. Its items stay readable, but it takes no edits.',
   board_already_archived: 'This board is already archived.',
   board_item_evidence_missing:
@@ -113,8 +115,6 @@ const BOARD_REFUSALS: Record<string, string> = {
   invalid_template_request: 'These bindings are not ones the server accepts.',
   template_deadline_exceeded:
     'The whole template spent the time one interactive read is allowed. Nothing was prepared and nothing was saved.',
-  command_busy: 'Another command on this board is still running. Try again in a moment.',
-  not_found: 'This board is no longer visible in this workspace.',
 };
 
 const BUDGET_LIMIT_LABELS: Record<string, string> = {
@@ -123,19 +123,17 @@ const BUDGET_LIMIT_LABELS: Record<string, string> = {
   payload_bytes: 'payload bytes',
 };
 
-const RefusalSchema = z.object({
-  detail: z.object({
-    code: z.string(),
-    slots: z.array(z.string()).optional(),
-    slot: z.string().optional(),
-    allowed: z.union([z.number(), z.string()]).optional(),
-    limit: z.string().optional(),
-    requested: z.number().optional(),
-    item_key: z.string().optional(),
-  }),
+const RefusalDetailSchema = z.object({
+  code: z.string(),
+  slots: z.array(z.string()).optional(),
+  slot: z.string().optional(),
+  allowed: z.union([z.number(), z.string()]).optional(),
+  limit: z.string().optional(),
+  requested: z.number().optional(),
+  item_key: z.string().optional(),
 });
 
-type Refusal = z.infer<typeof RefusalSchema>['detail'];
+type Refusal = z.infer<typeof RefusalDetailSchema>;
 
 function templateMessage(detail: Refusal): string | null {
   if (detail.code === 'template_budget_exceeded') {
@@ -170,11 +168,11 @@ function templateMessage(detail: Refusal): string | null {
 export function refusalMessage(failure: unknown, fallback: string, notFound?: string): string {
   if (!isAPIError(failure)) return fallback;
   if (failure.status === 404) return notFound ?? BOARD_REFUSALS.not_found;
-  const parsed = RefusalSchema.safeParse(failure.body);
-  if (!parsed.success) return fallback;
+  const detail = problemDetail(failure.body, RefusalDetailSchema);
+  if (detail === null) return fallback;
   return (
-    templateMessage(parsed.data.detail) ??
-    BOARD_REFUSALS[parsed.data.detail.code] ??
+    templateMessage(detail) ??
+    BOARD_REFUSALS[detail.code] ??
     artifactRefusalMessage(failure, fallback) ??
     fallback
   );
