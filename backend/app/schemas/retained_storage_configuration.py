@@ -10,22 +10,17 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import Field, StringConstraints
 
-from app.schemas.catalogue_readiness import Digest
+from app.schemas.common import ClosedStrict, Digest
+
 
 Bytes = Annotated[int, Field(ge=0)]
 PositiveBytes = Annotated[int, Field(gt=0)]
 Rationale = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
-class _Document(BaseModel):
-    """Base for operator documents: closed, strictly typed and immutable."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-
-
-class VolumeMeasurement(_Document):
+class VolumeMeasurement(ClosedStrict):
     """What ``statvfs`` and ``stat`` reported for the canonical retained root."""
 
     platform: str
@@ -38,7 +33,7 @@ class VolumeMeasurement(_Document):
     duration_ms: Bytes
 
 
-class DatabaseIdentity(_Document):
+class DatabaseIdentity(ClosedStrict):
     """The database the measurement read, without credentials or host routing."""
 
     database: str
@@ -47,7 +42,7 @@ class DatabaseIdentity(_Document):
     schema_revision: str
 
 
-class CapacityRecord(_Document):
+class CapacityRecord(ClosedStrict):
     """The singleton ``retained_storage_capacity`` row as observed or expected."""
 
     volume_device: int
@@ -56,7 +51,7 @@ class CapacityRecord(_Document):
     measurement_digest: Digest
 
 
-class BudgetRecord(_Document):
+class BudgetRecord(ClosedStrict):
     """One workspace's ``scientific_storage_budgets`` row as observed or expected."""
 
     retained_limit_bytes: PositiveBytes
@@ -65,7 +60,7 @@ class BudgetRecord(_Document):
     measurement_digest: Digest
 
 
-class OtherBudget(_Document):
+class OtherBudget(ClosedStrict):
     """Another workspace's allowance, reported so the operator can review allocation."""
 
     workspace_id: UUID
@@ -74,7 +69,7 @@ class OtherBudget(_Document):
     reserved_bytes: Bytes
 
 
-class ReservationTotals(_Document):
+class ReservationTotals(ClosedStrict):
     """Reservation ledger sums.
 
     ``remaining_bytes`` sums every state, which is the sum the frozen accounting triggers
@@ -92,7 +87,7 @@ class ReservationTotals(_Document):
     abandoned_count: Bytes
 
 
-class LedgerTotals(_Document):
+class LedgerTotals(ClosedStrict):
     """Immutable evidence counts; blobs are counted once whatever pins them.
 
     ``artifact_payload_*`` report the JSONB artifact evidence this scope holds. Nothing
@@ -112,7 +107,7 @@ class LedgerTotals(_Document):
     artifact_payload_bytes: Bytes = 0
 
 
-class RetainedStorageMeasurement(_Document):
+class RetainedStorageMeasurement(ClosedStrict):
     """One read-only observation of volume, database and accounting state."""
 
     schema_version: Literal[1]
@@ -130,7 +125,7 @@ class RetainedStorageMeasurement(_Document):
     unledgered_chunk_bytes: Bytes
 
 
-class RetainedStoragePlan(_Document):
+class RetainedStoragePlan(ClosedStrict):
     """The operator's reviewed floor and allowance, pinned to the state they reviewed.
 
     ``expected_*`` fields restate the accounting the operator saw; apply refuses when the
@@ -154,7 +149,7 @@ class RetainedStoragePlan(_Document):
     rationale: Rationale
 
 
-class PlanArithmetic(_Document):
+class PlanArithmetic(ClosedStrict):
     """The headroom arithmetic a plan was checked against, in exact bytes."""
 
     available_bytes: Bytes
@@ -164,7 +159,7 @@ class PlanArithmetic(_Document):
     additional_allowance_bytes: Bytes
 
 
-class RetainedStorageApplyResult(_Document):
+class RetainedStorageApplyResult(ClosedStrict):
     """What one apply left in the database."""
 
     schema_version: Literal[1]
@@ -176,7 +171,7 @@ class RetainedStorageApplyResult(_Document):
     arithmetic: PlanArithmetic
 
 
-class DestinationMeasurement(_Document):
+class DestinationMeasurement(ClosedStrict):
     """What a fresh restore destination looked like before its first capacity binding."""
 
     schema_version: Literal[1]
@@ -191,7 +186,7 @@ class DestinationMeasurement(_Document):
     required_reserve_bytes: Bytes
 
 
-class RestoreBindingPlan(_Document):
+class RestoreBindingPlan(ClosedStrict):
     """The operator's reviewed floor for a restored volume, pinned to its own measurement.
 
     Its digest becomes the destination capacity row's ``measurement_digest``, so the row

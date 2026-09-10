@@ -4,12 +4,11 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
+from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.experiment_lifecycle import CompletionIncompleteReason
-from app.schemas.experiments import Revision
 from app.schemas.prepared_study import PreparedStudy
-from app.schemas.retained_inputs import Digest
 
 
 class ExperimentExportSource(BaseModel):
@@ -47,10 +46,8 @@ class ExperimentExportManifest(BaseModel):
     completion: dict[str, Any] | None = None
 
 
-class MatrixCompletionSource(BaseModel):
+class MatrixCompletionSource(ClosedStrict):
     """Immutable completion identity and the acknowledgment its milestone was frozen under."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     id: UUID
     conclusion: str
@@ -62,10 +59,8 @@ class MatrixCompletionSource(BaseModel):
     incomplete_reasons: list[CompletionIncompleteReason]
 
 
-class ExperimentMatrixExport(BaseModel):
+class ExperimentMatrixExport(ClosedStrict):
     """The exact selected matrix and its current or frozen completion identity."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     schema_version: Literal[1] = 1
     representation: Literal["experiment_matrix"] = "experiment_matrix"

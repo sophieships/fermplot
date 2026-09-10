@@ -3,10 +3,10 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
+from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.experiment_design import ConditionKindInput, ReplicateKindInput
-from app.schemas.experiments import Revision
 from app.schemas.prepared_study import (
     PreparedResponse,
     PreparedSelection,
@@ -14,7 +14,7 @@ from app.schemas.prepared_study import (
     PreparedTotals,
     SampleRole,
 )
-from app.schemas.retained_inputs import Digest, RetainedUnit
+from app.schemas.retained_inputs import RetainedUnit
 
 ExclusionReason = Literal[
     "reference",
@@ -31,11 +31,7 @@ ExclusionReason = Literal[
 ]
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-
-class SummaryOptions(_Closed):
+class SummaryOptions(ClosedStrict):
     """Select an exact factor and its authored condition source together."""
 
     factor_id: UUID | None = None
@@ -49,7 +45,7 @@ class SummaryOptions(_Closed):
         return self
 
 
-class RunStatistics(_Closed):
+class RunStatistics(ClosedStrict):
     """Finite descriptive values, with one retained scalar per eligible run."""
 
     run_count: int = Field(ge=0)
@@ -59,14 +55,14 @@ class RunStatistics(_Closed):
     mean: float | None = Field(allow_inf_nan=False)
 
 
-class RoleStatistics(_Closed):
+class RoleStatistics(ClosedStrict):
     """Descriptive statistics for one declared role inside one block."""
 
     sample_role: Literal["treatment", "control"]
     statistics: RunStatistics
 
 
-class RangeCounts(_Closed):
+class RangeCounts(ClosedStrict):
     """Inclusive range accounting over eligible current values."""
 
     below: int = Field(ge=0)
@@ -74,7 +70,7 @@ class RangeCounts(_Closed):
     above: int = Field(ge=0)
 
 
-class BlockSummary(_Closed):
+class BlockSummary(ClosedStrict):
     """A declared block or the separate unblocked cohort, without normalization."""
 
     block_label: str | None
@@ -85,7 +81,7 @@ class BlockSummary(_Closed):
     range_counts: RangeCounts | None
 
 
-class FactorValueSummary(_Closed):
+class FactorValueSummary(ClosedStrict):
     """One exact authored factor value and version within a declared block."""
 
     block_label: str | None
@@ -99,7 +95,7 @@ class FactorValueSummary(_Closed):
     roles: list[RoleStatistics]
 
 
-class FactorSummary(_Closed):
+class FactorSummary(ClosedStrict):
     """Exact condition groups and an explicit count of absent authored values."""
 
     factor_id: UUID
@@ -108,7 +104,7 @@ class FactorSummary(_Closed):
     groups: list[FactorValueSummary]
 
 
-class SummaryMember(_Closed):
+class SummaryMember(ClosedStrict):
     """One eligible retained value, with optional dense objective rank."""
 
     run_id: UUID
@@ -120,7 +116,7 @@ class SummaryMember(_Closed):
     score: str | None
 
 
-class ResponseSummary(_Closed):
+class ResponseSummary(ClosedStrict):
     """Complete denominators and block summaries with a paged eligible run display."""
 
     response: PreparedResponse
@@ -133,7 +129,7 @@ class ResponseSummary(_Closed):
     members: list[SummaryMember]
 
 
-class SummaryRunContext(_Closed):
+class SummaryRunContext(ClosedStrict):
     """Declared cohort identity and replicate context, without an independence claim."""
 
     id: UUID
@@ -149,7 +145,7 @@ class SummaryRunContext(_Closed):
     replicate_kind: ReplicateKindInput | None
 
 
-class PreparedSummary(_Closed):
+class PreparedSummary(ClosedStrict):
     """Descriptive response summaries from one complete coherent prepared study."""
 
     schema_version: Literal[1] = 1

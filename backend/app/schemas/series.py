@@ -8,40 +8,38 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.common import Closed, Digest
+
 SERIES_REPRESENTATION = "acquisition-v1"
 SeriesRepresentation = Literal["acquisition-v1"]
 SeriesFrame = Literal["anchor_relative", "run_relative", "absolute"]
 
 
-class AbsoluteOrigin(BaseModel):
+class AbsoluteOrigin(Closed):
     """An acquisition whose source supplied absolute instants."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     schema_version: Literal[1]
     kind: Literal["absolute_utc"]
 
 
-class RelativeOrigin(BaseModel):
+class RelativeOrigin(Closed):
     """Relative coordinates belonging to the acquisition's originating source."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     schema_version: Literal[1]
     kind: Literal["source_relative"]
     data_source_id: UUID
 
 
-class CollectionOrigin(BaseModel):
+class CollectionOrigin(Closed):
     """Assay observations located by their physical samples."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     schema_version: Literal[1]
     kind: Literal["sample_collection"]
 
 
-class ManualOrigin(BaseModel):
+class ManualOrigin(Closed):
     """One manual assay entry without a fabricated source file."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     schema_version: Literal[1]
     kind: Literal["manual_entry"]
     entry_id: UUID
@@ -53,30 +51,27 @@ NativeOrigin = Annotated[
 ]
 
 
-class SourceCellOrigin(BaseModel):
+class SourceCellOrigin(Closed):
     """A parser row and channel within one retained source."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     kind: Literal["source_cell"]
     data_source_id: UUID
     row_index: int = Field(ge=0)
     column_name: str = Field(min_length=1)
 
 
-class AssayObservationOrigin(BaseModel):
+class AssayObservationOrigin(Closed):
     """The source/sample/metric tuple proved by a historical or long-assay import."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     kind: Literal["assay_result"]
     data_source_id: UUID
     sample_id: UUID
     measurement_type_id: UUID
 
 
-class ManualObservationOrigin(BaseModel):
+class ManualObservationOrigin(Closed):
     """A stable manual entry independent of generated measurement IDs."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     kind: Literal["manual_entry"]
     entry_id: UUID
 
@@ -101,10 +96,9 @@ class AcquisitionRead(BaseModel):
     technical_replicate_label: str | None = None
 
 
-class SeriesView(BaseModel):
+class SeriesView(Closed):
     """The exact coordinate transform consumed by a returned series."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     frame: SeriesFrame
     run_origin_ts_utc: datetime | None = None
     run_origin_kind: str | None = None
@@ -123,10 +117,9 @@ class SeriesView(BaseModel):
         return self
 
 
-class SeriesDescriptor(BaseModel):
+class SeriesDescriptor(Closed):
     """Snapshot identity for one acquisition, metric meaning, unit and coordinate view."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     acquisition: AcquisitionRead
     metric_id: UUID
     metric_version: int | None
@@ -134,7 +127,7 @@ class SeriesDescriptor(BaseModel):
     unit_symbol: str | None
     method: str | None
     basis: str | None
-    catalog_fingerprint: str = Field(pattern="^[0-9a-f]{64}$")
+    catalog_fingerprint: Digest
     view: SeriesView
 
     def series_id(self) -> str:

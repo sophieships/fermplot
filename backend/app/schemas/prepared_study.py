@@ -4,13 +4,12 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from app.models.domain import ResponseObjective
+from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, ReplicateKindInput
-from app.schemas.experiments import Revision
 from app.schemas.retained_inputs import (
-    Digest,
     ResolverReason,
     RetainedScalarResult,
     RetainedUnit,
@@ -24,11 +23,7 @@ FreshnessReason = Literal[
 ]
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-
-class PreparedSelection(_Closed):
+class PreparedSelection(ClosedStrict):
     """Resolve a complete cohort before paging, with explicit reference opt-in."""
 
     run_ids: list[UUID] | None = Field(None, min_length=1, max_length=512)
@@ -48,7 +43,7 @@ class PreparedSelection(_Closed):
         return self
 
 
-class PreparedSpec(_Closed):
+class PreparedSpec(ClosedStrict):
     """One immutable numerical definition, shared by columns and retained cells."""
 
     id: UUID
@@ -58,7 +53,7 @@ class PreparedSpec(_Closed):
     spec: ScientificSpecV1
 
 
-class PreparedResponse(_Closed):
+class PreparedResponse(ClosedStrict):
     """Current response presentation and the exact active numerical version."""
 
     id: UUID
@@ -72,7 +67,7 @@ class PreparedResponse(_Closed):
     spec_version_id: UUID
 
 
-class PreparedCondition(_Closed):
+class PreparedCondition(ClosedStrict):
     """A planned or recorded assignment with its consumed immutable factor label."""
 
     id: UUID
@@ -88,7 +83,7 @@ class PreparedCondition(_Closed):
     reason: str | None
 
 
-class PreparedUnit(_Closed):
+class PreparedUnit(ClosedStrict):
     """Current planned-unit declarations; absent units remain unplanned runs."""
 
     id: UUID
@@ -103,7 +98,7 @@ class PreparedUnit(_Closed):
     conditions: list[PreparedCondition] = Field(default_factory=list)
 
 
-class PreparedJob(_Closed):
+class PreparedJob(ClosedStrict):
     """Latest operational attempt request, independently of retained science."""
 
     id: UUID
@@ -114,7 +109,7 @@ class PreparedJob(_Closed):
     created_at: datetime
 
 
-class PreparedAcquisition(_Closed):
+class PreparedAcquisition(ClosedStrict):
     """Frozen labels of the acquisition actually consumed by the scalar."""
 
     id: UUID
@@ -124,7 +119,7 @@ class PreparedAcquisition(_Closed):
     technical_replicate_label: str | None
 
 
-class PreparedEvidence(_Closed):
+class PreparedEvidence(ClosedStrict):
     """Small consumed output and provenance facts; no retained files are inspected."""
 
     output: SpecOutput
@@ -137,7 +132,7 @@ class PreparedEvidence(_Closed):
     resolver_exclusions: dict[ResolverReason, Annotated[int, Field(ge=0)]]
 
 
-class PreparedCell(_Closed):
+class PreparedCell(ClosedStrict):
     """Retained outcome and independent numerical freshness and job state."""
 
     response_id: UUID
@@ -159,7 +154,7 @@ class PreparedCell(_Closed):
     latest_job: PreparedJob | None = None
 
 
-class PreparedRun(_Closed):
+class PreparedRun(ClosedStrict):
     """One actual run with current home context or explicitly labeled reference state."""
 
     id: UUID
@@ -173,7 +168,7 @@ class PreparedRun(_Closed):
     cells: list[PreparedCell]
 
 
-class PreparedGroupCount(_Closed):
+class PreparedGroupCount(ClosedStrict):
     """Disjoint complete scoped cohort counts, including unblocked and unplanned runs."""
 
     membership: Literal["home", "reference"]
@@ -183,7 +178,7 @@ class PreparedGroupCount(_Closed):
     count: int = Field(ge=0)
 
 
-class PreparedTotals(_Closed):
+class PreparedTotals(ClosedStrict):
     """Complete scoped totals, distinct from the number of rows in a page."""
 
     home_runs: int = Field(ge=0)
@@ -194,7 +189,7 @@ class PreparedTotals(_Closed):
     groups: list[PreparedGroupCount]
 
 
-class PreparedStudy(_Closed):
+class PreparedStudy(ClosedStrict):
     """Detached coherent response cohort reusable by summary, completion and exports."""
 
     schema_version: Literal[1] = 1

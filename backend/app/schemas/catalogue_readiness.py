@@ -15,8 +15,9 @@ from pydantic import (
     model_validator,
 )
 
+from app.schemas.common import Digest
+
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
 class ConversionExpectation(BaseModel):

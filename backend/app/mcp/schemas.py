@@ -12,7 +12,9 @@ import math
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
+
+from app.schemas.common import Closed
 
 MeasurementQuality = Literal["good", "suspect", "bad"]
 SeriesRepresentation = Literal["acquisition-v1"]
@@ -37,11 +39,7 @@ TEMPLATE_KEY_PATTERN = r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$"
 TEMPLATE_KEY_MAX = 64
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class SeriesQuery(_Closed):
+class SeriesQuery(Closed):
     """Explicit ordered runs, metric UUIDs and optional acquisition bindings."""
 
     kind: Literal["series"]
@@ -72,7 +70,7 @@ class SeriesQuery(_Closed):
         return self
 
 
-class PreparedQuery(_Closed):
+class PreparedQuery(Closed):
     """Explicit study, response and run selection shared by response and table reads."""
 
     experiment_id: UUID
@@ -107,7 +105,7 @@ ScientificQuery = Annotated[
 ]
 
 
-class TemplateBindings(_Closed):
+class TemplateBindings(Closed):
     """Complete typed bindings for one template; ids and bounded text, never a spec.
 
     Every slot a template can declare is a field here, so a binding carries no free-form
@@ -125,7 +123,7 @@ class TemplateBindings(_Closed):
     narrative: str | None = Field(default=None, min_length=1, max_length=NARRATIVE_TEXT_MAX)
 
 
-class ExperimentSearch(_Closed):
+class ExperimentSearch(Closed):
     """Bounded study discovery: the same filters the workspace experiment list takes."""
 
     search: str | None = Field(default=None, min_length=1, max_length=255)
@@ -134,7 +132,7 @@ class ExperimentSearch(_Closed):
     offset: int = Field(default=0, ge=0)
 
 
-class RunSearch(_Closed):
+class RunSearch(Closed):
     """Bounded run discovery: explicit ids, a study, a text search or a status set."""
 
     run_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=RUN_ID_FILTER_MAX)

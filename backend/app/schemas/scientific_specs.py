@@ -5,15 +5,9 @@ from __future__ import annotations
 from typing import Annotated, Literal, get_args
 from uuid import UUID
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    StrictBool,
-    StringConstraints,
-    field_validator,
-    model_validator,
-)
+from pydantic import Field, StrictBool, StringConstraints, field_validator, model_validator
+
+from app.schemas.common import Closed
 
 MethodName = Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1"]
 SourceKind = Literal["measurements", "assay_results"]
@@ -29,12 +23,6 @@ Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 _QUALITY_RANK = {quality: rank for rank, quality in enumerate(get_args(SelectableQuality))}
 
 
-class _ClosedModel(BaseModel):
-    """Base for every spec model: unknown fields fail and instances are immutable."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
 def _unique_run_ids(cls: type, bindings: tuple[_RunBinding, ...]) -> tuple[_RunBinding, ...]:
     seen: set[UUID] = set()
     for binding in bindings:
@@ -44,7 +32,7 @@ def _unique_run_ids(cls: type, bindings: tuple[_RunBinding, ...]) -> tuple[_RunB
     return bindings
 
 
-class _RunBinding(_ClosedModel):
+class _RunBinding(Closed):
     """One run's explicitly chosen instance; subclasses name the instance field."""
 
     run_id: UUID
@@ -68,13 +56,13 @@ class RunEventBinding(_RunBinding):
     event_id: UUID
 
 
-class UniqueEligibleAcquisition(_ClosedModel):
+class UniqueEligibleAcquisition(Closed):
     """Take the single eligible acquisition per run; more than one is ambiguous."""
 
     policy: Literal["unique_eligible_acquisition:v1"] = "unique_eligible_acquisition:v1"
 
 
-class ExplicitAcquisitions(_ClosedModel):
+class ExplicitAcquisitions(Closed):
     """Take the acquisition bound to each run; an unbound run has no result."""
 
     policy: Literal["explicit_per_run:v1"]
@@ -88,14 +76,14 @@ AcquisitionSelection = Annotated[
 ]
 
 
-class UniquePhaseType(_ClosedModel):
+class UniquePhaseType(Closed):
     """Take the single phase of this type per run; none or several is not a window."""
 
     policy: Literal["unique_phase_type:v1"]
     phase_type: Label
 
 
-class ExplicitPhases(_ClosedModel):
+class ExplicitPhases(Closed):
     """Take the phase bound to each run."""
 
     policy: Literal["explicit_per_run:v1"]
@@ -107,14 +95,14 @@ class ExplicitPhases(_ClosedModel):
 PhaseSelector = Annotated[UniquePhaseType | ExplicitPhases, Field(discriminator="policy")]
 
 
-class UniqueEventType(_ClosedModel):
+class UniqueEventType(Closed):
     """Take the single event of this type per run; none or several is not an instant."""
 
     policy: Literal["unique_event_type:v1"]
     event_type: Label
 
 
-class ExplicitEvents(_ClosedModel):
+class ExplicitEvents(Closed):
     """Take the event bound to each run."""
 
     policy: Literal["explicit_per_run:v1"]
@@ -126,13 +114,13 @@ class ExplicitEvents(_ClosedModel):
 EventSelector = Annotated[UniqueEventType | ExplicitEvents, Field(discriminator="policy")]
 
 
-class AllWindow(_ClosedModel):
+class AllWindow(Closed):
     """Every selected observation, timed or not."""
 
     kind: Literal["all"] = "all"
 
 
-class IntervalWindow(_ClosedModel):
+class IntervalWindow(Closed):
     """Observations whose native time lies in the closed interval, in source-relative hours."""
 
     kind: Literal["interval"]
@@ -146,14 +134,14 @@ class IntervalWindow(_ClosedModel):
         return self
 
 
-class PhaseWindow(_ClosedModel):
+class PhaseWindow(Closed):
     """Observations inside one closed process phase, resolved per run."""
 
     kind: Literal["phase"]
     phase: PhaseSelector
 
 
-class EventWindow(_ClosedModel):
+class EventWindow(Closed):
     """The event instant an ``event_value`` is matched against, resolved per run."""
 
     kind: Literal["event"]
@@ -165,7 +153,7 @@ Window = Annotated[
 ]
 
 
-class SpecInput(_ClosedModel):
+class SpecInput(Closed):
     """Which observations are candidates: metric, source kind, acquisition, assay method."""
 
     metric_id: UUID
@@ -180,7 +168,7 @@ class SpecInput(_ClosedModel):
         return self
 
 
-class SpecSelection(_ClosedModel):
+class SpecSelection(Closed):
     """Window and quality that admit candidates, and what a run with none reports."""
 
     window: Window = Field(default_factory=AllWindow)
@@ -201,11 +189,11 @@ class SpecSelection(_ClosedModel):
         return tuple(sorted(quality, key=_QUALITY_RANK.__getitem__))
 
 
-class EmptyParameters(_ClosedModel):
+class EmptyParameters(Closed):
     """The parameter set of a method that takes none."""
 
 
-class EventValueParameters(_ClosedModel):
+class EventValueParameters(Closed):
     """How ``event_value:v1`` matches an observation to the event instant.
 
     ``exact`` has tolerance 0 and the other selections need a finite positive tolerance;
@@ -232,14 +220,14 @@ class EventValueParameters(_ClosedModel):
         return self
 
 
-class ParameterlessCalculation(_ClosedModel):
+class ParameterlessCalculation(Closed):
     """One of the four methods that take no parameters."""
 
     method: Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1"]
     parameters: EmptyParameters = Field(default_factory=EmptyParameters)
 
 
-class EventValueCalculation(_ClosedModel):
+class EventValueCalculation(Closed):
     """``event_value:v1`` with its matching parameters."""
 
     method: Literal["event_value:v1"]
@@ -251,7 +239,7 @@ Calculation = Annotated[
 ]
 
 
-class SpecOutput(_ClosedModel):
+class SpecOutput(Closed):
     """The requested unit or explicit dimensionless identity of every reduced value."""
 
     unit_id: UUID | None
@@ -264,7 +252,7 @@ class SpecOutput(_ClosedModel):
         return self
 
 
-class ScientificSpecV1(_ClosedModel):
+class ScientificSpecV1(Closed):
     """The complete effective specification of one scalar response."""
 
     schema_version: Literal[1] = 1

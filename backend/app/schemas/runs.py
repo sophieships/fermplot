@@ -15,6 +15,7 @@ from pydantic import (
 
 from app.core.auth import workspace_enforcement_enabled
 from app.core.timezone import validate_iana_timezone
+from app.schemas.common import Digest
 from app.schemas.metrics import MeasurementCategoryType
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.services.run_data_revisions import DataRevision, RunDataRevision, parse_data_revision_wire
@@ -312,7 +313,7 @@ class RunComparisonRequest(BaseModel):
     series_representation: SeriesRepresentation
     run_ids: list[str] = Field(..., min_length=1, max_length=12)
     expected_revisions: Optional[list[ExpectedRunRevision]] = None
-    expected_catalog_fingerprint: Optional[str] = Field(default=None, pattern="^[0-9a-f]{64}$")
+    expected_catalog_fingerprint: Optional[Digest] = None
     metrics: Optional[list[str]] = None
     alignment: RunComparisonAlignmentMode = "relative"
     max_points_per_series: int = Field(default=1000, ge=10, le=10000)

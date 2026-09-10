@@ -5,7 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.schemas.catalogue_readiness import Digest
+from app.schemas.common import Digest, Revision
+
 
 
 class ObservationReadiness(BaseModel):
@@ -33,7 +34,7 @@ class ReadinessBatch(BaseModel):
     schema_version: Literal[1]
     workspace_id: UUID
     run_id: UUID | None
-    expected_data_revision: str | None = Field(pattern=r"^(0|[1-9][0-9]*)$")
+    expected_data_revision: Revision | None
     catalogue_fingerprint: Digest
     plan_digest: Digest
     observations: list[ObservationReadiness] = Field(min_length=1, max_length=1000)

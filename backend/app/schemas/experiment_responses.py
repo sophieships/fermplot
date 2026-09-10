@@ -17,8 +17,8 @@ from pydantic import (
 )
 
 from app.models.domain import ResponseJobState, ResponseObjective
+from app.schemas.common import CommandReceiptRead, Revision
 from app.schemas.experiment_design import RetireDesignItem
-from app.schemas.experiments import Revision
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
 
 _DECIMAL = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
@@ -182,12 +182,5 @@ class JobCommandResultRead(BaseModel):
     control_revision: Revision | None = None
 
 
-class JobCommandReceiptRead(BaseModel):
+class JobCommandReceiptRead(CommandReceiptRead[JobCommandResultRead]):
     """Uniform reference-only receipt for recompute admission and cancellation."""
-
-    receipt_id: UUID
-    operation: str
-    idempotency_key: str
-    status_code: int
-    committed_at: datetime
-    result: JobCommandResultRead

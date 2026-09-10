@@ -6,12 +6,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import Closed, Digest, Revision
 from app.services.screening_csv import MAX_MAPPED_METRIC_COLUMNS
 
 ScreeningModeName = Literal["culture_endpoint:v1", "sample_assay:v1"]
 PlateFormatName = Literal["96", "384"]
-Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-Revision = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,18})$")]
+ScreeningRevision = Annotated[Revision, Field(pattern=r"^(0|[1-9][0-9]{0,18})$")]
 
 
 class ScreeningColumnInput(BaseModel):
@@ -59,14 +59,13 @@ class ScreeningCommitRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     mode: ScreeningModeName
     manifest_digest: Digest
-    expected_record_revision: Revision
-    expected_context_revision: Revision
+    expected_record_revision: ScreeningRevision
+    expected_context_revision: ScreeningRevision
 
 
-class ScreeningProblemRead(BaseModel):
+class ScreeningProblemRead(Closed):
     """One reason the file cannot be committed."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     code: str
     message: str
     row: int | None = None
@@ -74,10 +73,9 @@ class ScreeningProblemRead(BaseModel):
     value: str | None = None
 
 
-class PlateCellRead(BaseModel):
+class PlateCellRead(Closed):
     """One named culture position and what the study currently holds there."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     plate_key: str
     well: str
     state: Literal[
@@ -87,14 +85,13 @@ class PlateCellRead(BaseModel):
     run_id: UUID | None = None
 
 
-class ScreeningPreviewRead(BaseModel):
+class ScreeningPreviewRead(Closed):
     """What one preview found, and the identities a commit must name.
 
     ``batch_id`` is absent when the file yielded no importable row, so there is nothing
     a commit could admit.
     """
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     batch_id: UUID | None
     experiment_id: UUID
     mode: ScreeningModeName
@@ -110,16 +107,15 @@ class ScreeningPreviewRead(BaseModel):
     problem_total: int
     problems: list[ScreeningProblemRead]
     plate: list[PlateCellRead]
-    expected_record_revision: Revision
-    expected_context_revision: Revision
+    expected_record_revision: ScreeningRevision
+    expected_context_revision: ScreeningRevision
     expires_at: datetime | None
     etag: str | None
 
 
-class ScreeningBatchRead(BaseModel):
+class ScreeningBatchRead(Closed):
     """Durable state of one import batch, without its file or its rows."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     id: UUID
     experiment_id: UUID
     mode: ScreeningModeName
@@ -136,7 +132,7 @@ class ScreeningBatchRead(BaseModel):
     problem_count: int
     failure_code: str | None
     failure_detail: dict | None
-    control_revision: Revision
+    control_revision: ScreeningRevision
     etag: str
     expires_at: datetime
     created_at: datetime
@@ -144,10 +140,9 @@ class ScreeningBatchRead(BaseModel):
     published_at: datetime | None
 
 
-class ScreeningResultRead(BaseModel):
+class ScreeningResultRead(Closed):
     """The immutable manifest one published batch produced."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     batch_id: UUID
     result_digest: Digest
     published_at: datetime
