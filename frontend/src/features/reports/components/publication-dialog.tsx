@@ -18,6 +18,7 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import {
   ACKNOWLEDGEMENT_SUBJECTS,
+  PUBLICATION_RENDER_OPTIONS,
   type AcknowledgementSubject,
 } from '@/lib/validation/reports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -30,13 +31,6 @@ const LABELS: Record<AcknowledgementSubject, string> = {
   sources_and_quality: 'I have reviewed the sources, quality policies and missing results.',
   warnings: 'I have reviewed every warning shown for this edition.',
   pins: 'I have reviewed the exact versions, evidence pins, captions and edition layout to freeze.',
-};
-const RENDER = {
-  width: 1024,
-  height: 320,
-  locale: 'en-US',
-  timeZone: 'UTC',
-  profile: 'publication-v1',
 };
 
 function PublicationReview({
@@ -193,7 +187,7 @@ function PublicationReview({
                   <BoardItemEvidence
                     result={{ data: materialization, isPending: false, error: null }}
                     title={item.title}
-                    render={RENDER}
+                    render={PUBLICATION_RENDER_OPTIONS}
                   />
                 </details>
               </section>

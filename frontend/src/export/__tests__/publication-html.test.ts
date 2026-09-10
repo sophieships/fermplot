@@ -8,10 +8,10 @@ import {
   PUBLICATION_PROFILE,
   renderPublicationHtml,
 } from '../publication-html';
-import {
-  type PublicationManifest,
-  PublicationManifestSchema,
-} from '../publication-manifest.schema';
+import { z } from 'zod';
+import { PublicationManifestSchema as UiPublicationManifestSchema } from '@/lib/validation/reports.schema';
+import { ExportPublicationManifestSchema as PublicationManifestSchema } from '../publication-html';
+type PublicationManifest = z.infer<typeof PublicationManifestSchema>;
 
 const FIXTURES = path.resolve(__dirname, '../../../../docs/contracts/fixtures/report-publications');
 const HASH = 'a'.repeat(64);
@@ -35,6 +35,35 @@ describe('publication manifest mirror', () => {
     expect(manifestFixture('twenty-four-items').items).toHaveLength(24);
     const loose = { ...manifestFixture('four-kinds'), current_head: true };
     expect(PublicationManifestSchema.safeParse(loose).success).toBe(false);
+  });
+
+  it('keeps unsupported payload provenance readable only in the UI', () => {
+    const manifest = manifestFixture('four-kinds');
+    const item = manifest.items[0];
+    const document = { ...manifest, items: [{ ...item, payload: { kind: item.kind } }] };
+    expect(UiPublicationManifestSchema.parse(document).items[0].materialization_id).toBe(
+      item.materialization_id
+    );
+    expect(PublicationManifestSchema.safeParse(document).success).toBe(false);
+  });
+
+  it('requires matching payload kinds and contiguous export ordering', () => {
+    const manifest = manifestFixture('four-kinds');
+    for (const patch of [{ kind: 'markdown:v1' }, { position: 1 }]) {
+      const document = {
+        ...manifest,
+        items: [{ ...manifest.items[0], ...patch }, ...manifest.items.slice(1)],
+      };
+      expect(UiPublicationManifestSchema.safeParse(document).success).toBe(true);
+      expect(PublicationManifestSchema.safeParse(document).success).toBe(false);
+    }
+  });
+
+  it('uses the shared revision validation for export evidence', () => {
+    const manifest = manifestFixture('four-kinds');
+    const document = { ...manifest, evidence: { ...manifest.evidence, catalogue_epoch: 'bad' } };
+    expect(UiPublicationManifestSchema.safeParse(document).success).toBe(false);
+    expect(PublicationManifestSchema.safeParse(document).success).toBe(false);
   });
 
   it.each([

@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import {
   BOARD_PAGE_DEFAULT,
   type BoardDetail,
@@ -21,8 +20,9 @@ import {
   type TemplatesRead,
   TemplatesReadSchema,
 } from '@/lib/validation/artifact-templates.schema';
+import { checked } from '../checked';
 import { apiClient } from '../client';
-import { UnsentRequestError, ValidationError } from '../errors';
+import { ValidationError } from '../errors';
 import type { RequestConfig } from '../types';
 
 export type BoardListParams = { limit?: number; cursor?: string; state?: BoardState };
@@ -31,15 +31,6 @@ export type BoardListParams = { limit?: number; cursor?: string; state?: BoardSt
 export type VersionedBoard = { data: BoardDetail; etag: string };
 
 const ETAG = /^"board:[0-9a-f-]{36}:(0|[1-9][0-9]*)"$/;
-
-/** Refuse a body the server would refuse, before any request carries the command key. */
-function checked<S extends z.ZodTypeAny>(schema: S, value: z.input<S>): z.output<S> {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) {
-    throw new UnsentRequestError('This body is not one the server accepts.', parsed.error.issues);
-  }
-  return parsed.data;
-}
 
 function command(key: string, etag?: string): RequestConfig {
   return {

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { reportExportsAPI } from '@/lib/api/endpoints/reports';
+import { PUBLICATION_RENDER_OPTIONS } from '@/lib/validation/reports.schema';
 import type { ReportExportCreate } from '@/lib/validation/report-exports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { humanizeCode } from '@/lib/status';
@@ -75,7 +76,7 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
           variant="outline"
           disabled={!permitted || command.busy || waiting}
           onClick={async () => {
-            const body = { format, renderer_profile: 'publication-v1' as const };
+            const body = { format, renderer_profile: PUBLICATION_RENDER_OPTIONS.profile };
             const receipt = await command.run(['export', publicationId, etag, body], (key) =>
               reportExportsAPI.create(publicationId, body, key, etag)
             );

@@ -3,8 +3,7 @@ import { connect } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import { existsSync, mkdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { PublicationManifestSchema } from './publication-manifest.schema';
-import { PUBLICATION_PROFILE, renderPublicationHtml } from './publication-html';
+import { ExportPublicationManifestSchema, PUBLICATION_PROFILE, renderPublicationHtml } from './publication-html';
 
 /**
  * The render child of the export worker. It waits for `GO` on stdin so the coordinator
@@ -197,7 +196,7 @@ async function probe(work: string): Promise<number> {
 
 async function render(args: Args): Promise<number> {
   if (readLine() !== 'GO') return EXIT_BEFORE_GO;
-  const parsed = PublicationManifestSchema.safeParse(
+  const parsed = ExportPublicationManifestSchema.safeParse(
     JSON.parse(readFileSync(args.manifest, 'utf8'))
   );
   if (!parsed.success) {
