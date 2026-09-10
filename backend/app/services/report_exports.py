@@ -24,7 +24,6 @@ from app.models.domain import (
     ReportExportWorker,
     TargetType,
 )
-from app.schemas.artifacts import ArtifactAttribution
 from app.schemas.auth import Principal
 from app.schemas.report_exports import (
     ReportExportCreate,
@@ -32,6 +31,7 @@ from app.schemas.report_exports import (
     ReportExportRead,
 )
 from app.schemas.report_publication import PublicationManifest, manifest_digest
+from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
@@ -201,12 +201,7 @@ def read_export(db: Session, actor: Principal, export_id: UUID) -> ReportExportR
         failure_code=row.failure_code,
         attempt_count=row.attempt_count,
         control_revision=row.control_revision,
-        requester=ArtifactAttribution(
-            principal_id=row.principal_id,
-            principal_type=row.principal_type,
-            actor_name=row.actor_name,
-            credential_kind=row.credential_kind,
-        ),
+        requester=artifact_attribution(row),
         output=output,
         created_at=row.created_at,
         finished_at=row.finished_at,

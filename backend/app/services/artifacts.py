@@ -37,7 +37,6 @@ from app.models.domain import (
     TargetType,
 )
 from app.schemas.artifacts import (
-    ArtifactAttribution,
     ArtifactDependencyRead,
     ArtifactDetail,
     ArtifactFreshness,
@@ -56,6 +55,7 @@ from app.schemas.artifacts import (
 from app.schemas.auth import Principal
 from app.services.artifact_canonical import CanonicalizationError, canonical_bytes, dedup_key
 from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
+from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
@@ -100,15 +100,6 @@ def decode_cursor(scope: str, cursor: str) -> tuple[datetime, UUID]:
         raise
     except (ValueError, UnicodeDecodeError) as exc:
         raise CursorInvalid() from exc
-
-
-def _attribution(row) -> ArtifactAttribution:
-    return ArtifactAttribution(
-        principal_id=row.principal_id,
-        principal_type=row.principal_type,
-        actor_name=row.actor_name,
-        credential_kind=row.credential_kind,
-    )
 
 
 def visible_artifact(
@@ -402,7 +393,7 @@ def _artifact_read(
         version_count=artifact.version_count,
         head_version_id=artifact.head_version_id,
         head_materialization_id=artifact.head_materialization_id,
-        creator=_attribution(artifact),
+        creator=artifact_attribution(artifact),
         created_at=artifact.created_at,
         archived_at=artifact.archived_at,
         freshness=freshness_of,
@@ -480,7 +471,7 @@ def _version_read(version: ArtifactVersion) -> ArtifactVersionRead:
         title=version.title,
         definition_hash=version.definition_hash,
         spec=version.spec,
-        author=_attribution(version),
+        author=artifact_attribution(version),
         created_at=version.created_at,
     )
 

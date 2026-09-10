@@ -7,13 +7,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import no_store_route, preparation_errors
+from app.api.command_routes import no_store_route, planning_command_errors, preparation_errors
 from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import active_workspace, require_workspace_scientist
 from app.core.capabilities import require_capability_enabled
 from app.core.commands import (
-    RECEIPT_ID_HEADER,
-    REPLAYED_HEADER,
+    apply_receipt_headers,
     require_idempotency_key,
 )
 from app.core.delegated_policy import DELEGATED_UNAVAILABLE_DETAIL
@@ -37,7 +36,6 @@ from app.services.delegated_credentials import (
     revoke_credential,
     summarize,
 )
-from app.api.endpoints.experiments import command_http_errors
 
 router = APIRouter(
     route_class=no_store_route("invalid_credential_request", refusals=preparation_errors)
@@ -151,7 +149,7 @@ def post_api_token(
         )
 
     try:
-        with command_http_errors():
+        with planning_command_errors():
             outcome = execute_command(
                 db,
                 actor=actor,
@@ -173,12 +171,10 @@ def post_api_token(
         ) from exc
 
     credential = db.get(DelegatedCredential, outcome.receipt.result_id)
-    response.status_code = outcome.receipt.status_code
-    response.headers.update(NO_STORE)
-    response.headers[RECEIPT_ID_HEADER] = str(outcome.receipt.id)
-    response.headers["Location"] = f"/api/api-tokens/{credential.id}"
-    if outcome.replayed:
-        response.headers[REPLAYED_HEADER] = "true"
+    apply_receipt_headers(
+        response, outcome.receipt, replayed=outcome.replayed,
+        location=f"/api/api-tokens/{credential.id}",
+    )
     return DelegatedCredentialCreated(
         credential=summarize(db, credential),
         secret=None if outcome.replayed else minted["secret"],

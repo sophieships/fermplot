@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import batch_validation_route
-from app.api.endpoints.experiments import _command_response
+from app.api.experiment_commands import experiment_command_response
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -69,7 +69,7 @@ def post_bindings(
 ):
     """Bind existing runs to explicit planned slots and return one retained receipt."""
     values = body.model_dump(mode="json")
-    return _command_response(
+    return experiment_command_response(
         request,
         response,
         db,
@@ -108,7 +108,7 @@ def post_unassign(
     db: Session = Depends(get_db),
 ):
     """Unassign a stopped execution without deleting its plan or scientific data."""
-    return _command_response(
+    return experiment_command_response(
         request,
         response,
         db,

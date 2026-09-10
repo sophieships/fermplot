@@ -7,17 +7,31 @@ from dataclasses import dataclass
 from fastapi import HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
+from app.core.commands import apply_receipt_headers, versioned_etag
 from app.core.http import NO_STORE
 from app.db.database import ScientificReadUnavailable
+from app.models.domain import CommandReceipt
+from app.schemas.auth import Principal
+from app.schemas.capabilities import CapabilityName
+from app.schemas.common import CommandReceiptRead
+from app.services.audit_context import AuditContext
 from app.services.artifacts import InputsChanged
 from app.services.command_receipts import (
     CommandBusyError,
+    CommandContext,
+    CommandOutcome,
+    CommandRequest,
+    CommandResult,
+    execute_command,
     IdempotencyKeyMismatchError,
     PreconditionFailedError,
     PreconditionRequiredError,
 )
 from app.services.scientific_queries import QueryRefused
+from app.services.scientific_catalog import CatalogueEpochChanged
 
 RouteHandler = Callable[[Request], Awaitable[Response]]
 ErrorPolicy = Callable[[], AbstractContextManager[None]]
@@ -169,34 +183,134 @@ def batch_validation_route(
     return _route_class(wrap)
 
 
+def _command_http_error(
+    exc: CommandBusyError | IdempotencyKeyMismatchError | PreconditionRequiredError
+    | PreconditionFailedError,
+) -> HTTPException:
+    if isinstance(exc, CommandBusyError):
+        return HTTPException(
+            409, detail={"code": "command_busy"}, headers={"Retry-After": "1"}
+        )
+    if isinstance(exc, IdempotencyKeyMismatchError):
+        return HTTPException(409, detail={"code": "idempotency_key_mismatch"})
+    if isinstance(exc, PreconditionRequiredError):
+        return HTTPException(428, detail={"code": "precondition_required"})
+    return HTTPException(
+        412,
+        detail={
+            "code": "precondition_failed",
+            "current_record_revision": str(exc.current_record_revision),
+            "etag": exc.etag,
+        },
+    )
+
+
 @contextmanager
 def command_errors() -> Iterator[None]:
-    """Translate typed command outcomes into their stable HTTP responses.
-
-    Raises:
-        HTTPException: 409 for a changed input vector, a busy command or a reused
-            idempotency key, 428 for a missing precondition and 412 for a stale one.
-    """
+    """Translate command contention, idempotency and revision refusals to HTTP errors."""
     try:
         yield
-    except InputsChanged as exc:
-        raise HTTPException(
-            409, detail={"code": "inputs_changed"}, headers={"Retry-After": "1"}
-        ) from exc
-    except CommandBusyError as exc:
-        raise HTTPException(
-            409, detail={"code": "command_busy"}, headers={"Retry-After": "1"}
-        ) from exc
-    except IdempotencyKeyMismatchError as exc:
-        raise HTTPException(409, detail={"code": "idempotency_key_mismatch"}) from exc
-    except PreconditionRequiredError as exc:
-        raise HTTPException(428, detail={"code": "precondition_required"}) from exc
-    except PreconditionFailedError as exc:
-        raise HTTPException(
-            412,
-            detail={
-                "code": "precondition_failed",
-                "current_record_revision": str(exc.current_record_revision),
-                "etag": exc.etag,
-            },
-        ) from exc
+    except (
+        CommandBusyError, IdempotencyKeyMismatchError,
+        PreconditionRequiredError, PreconditionFailedError,
+    ) as exc:
+        raise _command_http_error(exc) from exc
+
+
+@contextmanager
+def planning_command_errors() -> Iterator[None]:
+    """Translate catalogue changes as well as the common command refusals."""
+    with command_errors():
+        try:
+            yield
+        except CatalogueEpochChanged as exc:
+            raise HTTPException(
+                409, detail={"code": "scientific_catalogue_changed"},
+                headers={"Retry-After": "1"},
+            ) from exc
+
+
+@contextmanager
+def artifact_command_errors() -> Iterator[None]:
+    """Translate changed artifact inputs as well as the common command refusals."""
+    with command_errors():
+        try:
+            yield
+        except InputsChanged as exc:
+            raise HTTPException(
+                409, detail={"code": "inputs_changed"}, headers={"Retry-After": "1"}
+            ) from exc
+
+
+@contextmanager
+def move_command_errors() -> Iterator[None]:
+    """Translate move contention, idempotency and missing-revision refusals."""
+    try:
+        yield
+    except (CommandBusyError, IdempotencyKeyMismatchError, PreconditionRequiredError) as exc:
+        raise _command_http_error(exc) from exc
+
+
+def run_scoped_command(
+    request: Request,
+    db: Session,
+    actor: Principal,
+    command: CommandRequest,
+    *,
+    handler: Callable[[CommandContext], CommandResult],
+    check_visibility: Callable[[], None],
+    minimum_role: str,
+    capability: CapabilityName,
+    errors: ErrorPolicy,
+) -> CommandOutcome:
+    """Forward a command and request attribution under its domain's HTTP error policy."""
+    with errors():
+        return execute_command(
+            db,
+            capability=capability,
+            actor=actor,
+            audit=AuditContext.from_request(request, actor),
+            minimum_role=minimum_role,
+            request=command,
+            check_visibility=check_visibility,
+            handler=handler,
+        )
+
+
+def command_receipt[ReceiptT: CommandReceiptRead](
+    receipt: CommandReceipt, model: type[ReceiptT], *, result: BaseModel
+) -> ReceiptT:
+    """Build the named wire receipt around the lane's typed result projection."""
+    return model(
+        receipt_id=receipt.id,
+        operation=receipt.operation,
+        idempotency_key=receipt.idempotency_key,
+        status_code=receipt.status_code,
+        committed_at=receipt.committed_at,
+        result=result,
+    )
+
+
+def versioned_command_response[ReceiptT: CommandReceiptRead, ResultT: BaseModel](
+    response: Response,
+    outcome: CommandOutcome,
+    model: type[ReceiptT],
+    result_model: type[ResultT],
+    *,
+    location: str | None = None,
+) -> ReceiptT:
+    """Return a versioned reference receipt with its retained result ETag and replay marker."""
+    receipt = outcome.receipt
+    apply_receipt_headers(
+        response, receipt, replayed=outcome.replayed,
+        etag=versioned_etag(receipt.result_kind, receipt.result_id, receipt.result_record_revision),
+        location=location,
+    )
+    return command_receipt(
+        receipt, model,
+        result=result_model(
+            kind=receipt.result_kind,
+            id=receipt.result_id,
+            record_revision=str(receipt.result_record_revision),
+        ),
+    )

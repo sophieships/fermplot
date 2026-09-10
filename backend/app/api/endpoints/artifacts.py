@@ -1,13 +1,18 @@
 """Immutable artifact discovery, reads, previews and versioned commands."""
 
-from collections.abc import Callable
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import command_errors, no_store_route, preparation_errors
+from app.api.command_routes import (
+    artifact_command_errors,
+    no_store_route,
+    preparation_errors,
+    run_scoped_command,
+    versioned_command_response,
+)
 from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
@@ -16,7 +21,6 @@ from app.core.authorization import (
 )
 from app.api.admission import PreparationSlot, admitted_preparation
 from app.core.commands import (
-    apply_receipt_headers,
     assert_record_revision,
     require_idempotency_key,
     versioned_etag,
@@ -56,12 +60,10 @@ from app.services.artifact_requests import (
     read_request,
     read_requests,
 )
-from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
     CommandContext,
+    CommandOutcome,
     CommandRequest,
-    CommandResult,
-    execute_command,
 )
 
 _SPECS = TypeAdapter(ArtifactSpec)
@@ -70,6 +72,14 @@ _SPECS = TypeAdapter(ArtifactSpec)
 router = APIRouter(
     route_class=no_store_route("invalid_artifact_request", refusals=preparation_errors)
 )
+
+
+def _receipt(
+    response: Response, outcome: CommandOutcome, *, location: str | None = None
+) -> ArtifactReceiptRead:
+    return versioned_command_response(
+        response, outcome, ArtifactReceiptRead, ArtifactResultRead, location=location
+    )
 
 
 def _assert_preparation_admitted(
@@ -86,47 +96,6 @@ def _assert_preparation_admitted(
             409, detail={"code": "artifact_async_preparation_unsupported"}, headers=NO_STORE
         )
     assert_inline_preparation(actor, preparation)
-
-
-def _receipt(
-    response: Response, outcome, *, location: str | None = None
-) -> ArtifactReceiptRead:
-    apply_receipt_headers(response, outcome, location=location)
-    receipt = outcome.receipt
-    return ArtifactReceiptRead(
-        receipt_id=receipt.id,
-        operation=receipt.operation,
-        idempotency_key=receipt.idempotency_key,
-        status_code=receipt.status_code,
-        committed_at=receipt.committed_at,
-        result=ArtifactResultRead(
-            kind=receipt.result_kind,
-            id=receipt.result_id,
-            record_revision=str(receipt.result_record_revision),
-        ),
-    )
-
-
-def _run_command(
-    request: Request,
-    db: Session,
-    actor: Principal,
-    command: CommandRequest,
-    *,
-    handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
-):
-    with command_errors():
-        return execute_command(
-            db,
-            capability="artifacts",
-            actor=actor,
-            audit=AuditContext.from_request(request, actor),
-            minimum_role="technician",
-            request=command,
-            check_visibility=check_visibility,
-            handler=handler,
-        )
 
 
 @router.get(
@@ -231,24 +200,30 @@ def post_artifact(
     )
     if body.preparation == "async":
         slot.release()
-        outcome = _run_command(
+        outcome = run_scoped_command(
             request,
             db,
             actor,
             command,
             handler=lambda context: enqueue_request(db, context, spec=body.spec, artifact=None),
             check_visibility=lambda: None,
+            capability="artifacts",
+            minimum_role="technician",
+            errors=artifact_command_errors,
         )
         return _receipt(response, outcome)
     prepared = service.prepare(actor, body.spec)
     slot.release()
-    outcome = _run_command(
+    outcome = run_scoped_command(
         request,
         db,
         actor,
         command,
         handler=lambda context: service.create_artifact(db, context, body.spec, prepared),
         check_visibility=lambda: None,
+        capability="artifacts",
+        minimum_role="technician",
+        errors=artifact_command_errors,
     )
     return _receipt(
         response, outcome, location=f"/api/artifacts/{outcome.receipt.result_id}"
@@ -377,7 +352,7 @@ def post_artifact_version(
 
     if body.preparation == "async":
         slot.release()
-        outcome = _run_command(
+        outcome = run_scoped_command(
             request,
             db,
             actor,
@@ -389,12 +364,15 @@ def post_artifact_version(
                 artifact=_commanded(db, context, artifact_id, if_match),
             ),
             check_visibility=check_visibility,
+            capability="artifacts",
+            minimum_role="technician",
+            errors=artifact_command_errors,
         )
         return _receipt(response, outcome)
     db.rollback()
     prepared = service.prepare(actor, body.spec)
     slot.release()
-    outcome = _run_command(
+    outcome = run_scoped_command(
         request,
         db,
         actor,
@@ -403,6 +381,9 @@ def post_artifact_version(
             db, context, _commanded(db, context, artifact_id, if_match), body.spec, prepared
         ),
         check_visibility=check_visibility,
+        capability="artifacts",
+        minimum_role="technician",
+        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)
 
@@ -445,7 +426,7 @@ def post_artifact_refresh(
 
     if body.preparation == "async":
         slot.release()
-        outcome = _run_command(
+        outcome = run_scoped_command(
             request,
             db,
             actor,
@@ -458,12 +439,15 @@ def post_artifact_refresh(
                 version=version,
             ),
             check_visibility=check_visibility,
+            capability="artifacts",
+            minimum_role="technician",
+            errors=artifact_command_errors,
         )
         return _receipt(response, outcome)
     db.rollback()
     prepared = service.prepare(actor, spec)
     slot.release()
-    outcome = _run_command(
+    outcome = run_scoped_command(
         request,
         db,
         actor,
@@ -476,6 +460,9 @@ def post_artifact_refresh(
             prepared,
         ),
         check_visibility=check_visibility,
+        capability="artifacts",
+        minimum_role="technician",
+        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)
 
@@ -513,7 +500,7 @@ def post_artifact_archive(
     def check_visibility() -> None:
         service.visible_artifact(db, active_workspace(actor).id, artifact_id)
 
-    outcome = _run_command(
+    outcome = run_scoped_command(
         request,
         db,
         actor,
@@ -522,6 +509,9 @@ def post_artifact_archive(
             db, context, _commanded(db, context, artifact_id, if_match, require_active=False)
         ),
         check_visibility=check_visibility,
+        capability="artifacts",
+        minimum_role="technician",
+        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)
 
@@ -604,12 +594,15 @@ def post_artifact_request_cancel(
         path={"request_id": str(request_id)},
         body={},
     )
-    outcome = _run_command(
+    outcome = run_scoped_command(
         request,
         db,
         actor,
         command,
         handler=lambda context: cancel_request(db, context, request_id),
         check_visibility=lambda: read_request(db, actor, request_id),
+        capability="artifacts",
+        minimum_role="technician",
+        errors=artifact_command_errors,
     )
     return _receipt(response, outcome)
