@@ -1,3 +1,4 @@
+import { humanizeCode } from '@/lib/status';
 import type {
   DesignCatalogUnit,
   FactorVersion,
@@ -31,9 +32,6 @@ export const designFieldLabels: Record<string, string> = {
   provenance: 'Provenance',
   reason: 'Reason',
 };
-export function designLabel(value: string): string {
-  return value.replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase());
-}
 export function plannedUnitLabel(unit: Pick<PlannedUnit, 'label' | 'position'>): string {
   return unit.label || `Unit at position ${unit.position}`;
 }
@@ -50,7 +48,7 @@ export function designReadOnlyReason(status: string, role?: string): string | nu
   if (status === 'legacy')
     return 'An administrator must classify this legacy experiment before its design can be edited.';
   if (status === 'completed' || status === 'archived')
-    return `${designLabel(status)} study designs are read-only.`;
+    return `${humanizeCode(status)} study designs are read-only.`;
   return role === 'scientist' || role === 'admin'
     ? null
     : 'Only workspace scientists and administrators can edit the study design.';

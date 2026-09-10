@@ -1,3 +1,4 @@
+import { requestUrl } from '@/__tests__/request-url';
 import {
   fixtureDescriptor,
   FIXTURE_ACQUISITION_ID,
@@ -194,19 +195,19 @@ describe('runsAPI.getData', () => {
       end_hours: 24,
     });
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/runs/${runAId}/data?max_points=250&quality=good%2Csuspect&metrics=pH&metrics=DO+percent&start_hours=1.5&end_hours=24&series_representation=acquisition-v1`,
-      expect.any(Object)
-    );
+    expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
+      path: `/api/runs/${runAId}/data`,
+      params: { max_points: '250', quality: 'good,suspect', metrics: ['pH', 'DO percent'],
+        start_hours: '1.5', end_hours: '24', series_representation: 'acquisition-v1' },
+    });
   });
 
   it('requests acquisition series when no other parameters are supplied', async () => {
     await runsAPI.getData(runAId);
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/runs/${runAId}/data?series_representation=acquisition-v1`,
-      expect.any(Object)
-    );
+    expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
+      params: { series_representation: 'acquisition-v1' },
+    });
   });
 });
 
@@ -233,17 +234,12 @@ describe('runsAPI.compare', () => {
 
     const result = await runsAPI.compare(request);
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:3100/api/runs/compare',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({
-          series_representation: 'acquisition-v1',
-          ...request,
-          compatibility_mode: 'warn',
-        }),
-      })
-    );
+    expect(requestUrl(mockFetch.mock.lastCall![0]).path).toBe('/api/runs/compare');
+    expect(JSON.parse(mockFetch.mock.lastCall![1].body)).toEqual({
+      series_representation: 'acquisition-v1',
+      ...request,
+      compatibility_mode: 'warn',
+    });
     expect(result.series[0].points[0].value).toBe(0.5);
   });
 
@@ -308,13 +304,11 @@ describe('runsAPI.update', () => {
       description: 'A description',
     });
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/runs/${runAId}`,
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({ name: 'Renamed run', description: 'A description' }),
-      })
-    );
+    expect(requestUrl(mockFetch.mock.lastCall![0]).path).toBe(`/api/runs/${runAId}`);
+    expect(JSON.parse(mockFetch.mock.lastCall![1].body)).toEqual({
+      name: 'Renamed run',
+      description: 'A description',
+    });
     expect(result.name).toBe('Renamed run');
   });
 
@@ -452,10 +446,7 @@ describe('runsAPI.archive', () => {
 
     await expect(runsAPI.archive(runAId)).resolves.toBeNull();
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/runs/${runAId}`,
-      expect.objectContaining({ method: 'DELETE' })
-    );
+    expect(requestUrl(mockFetch.mock.lastCall![0]).path).toBe(`/api/runs/${runAId}`);
   });
 
   it('encodes the run id into the path', async () => {

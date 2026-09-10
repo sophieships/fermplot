@@ -232,12 +232,13 @@ it('completes on a conclusion alone while the server raises no incomplete eviden
   expect(screen.queryByLabelText(/Reason for completing/)).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Complete study' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1));
-  expect(vi.mocked(experimentActionsAPI.transition).mock.calls[0].slice(0, 4)).toEqual([
+  expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(
     id,
     { action: 'complete', conclusion: 'Recorded conclusions' },
     expect.any(String),
     '1',
-  ]);
+    expect.objectContaining({ signal: expect.any(AbortSignal) })
+  );
   expect(transitionAvailable({ ...experiment, run_count: 0 }, 'complete')).toBe(false);
   expect(transitionAvailable({ ...experiment, status: 'completed' }, 'reopen')).toBe(true);
 });
@@ -247,7 +248,6 @@ it('names every refused reason and resubmits only after an explicit acknowledgem
       detail: {
         code: 'completion_acknowledgment_required',
         reasons: ['unexecuted_units', 'stale_response'],
-        reason: 'unexecuted_units',
       },
     })
   );
@@ -269,15 +269,13 @@ it('names every refused reason and resubmits only after an explicit acknowledgem
   await user.click(screen.getByRole('checkbox'));
   await user.click(screen.getByRole('button', { name: 'Complete study' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
-  const [first, second] = vi.mocked(experimentActionsAPI.transition).mock.calls;
-  expect(second[1]).toEqual({
+  const [, , firstKey] = vi.mocked(experimentActionsAPI.transition).mock.calls[0];
+  expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(id, {
     action: 'complete',
     conclusion: 'Recorded conclusions',
     acknowledge_incomplete: true,
     reason: 'The campaign slot closes today',
-  });
-  expect(second[2]).not.toBe(first[2]);
-  expect(second[3]).toBe('1');
+  }, expect.not.stringMatching(firstKey), '1', expect.any(Object));
 });
 it('replays an uncertain lifecycle command exactly and preserves the draft during unavailable discovery', async () => {
   vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
@@ -288,6 +286,7 @@ it('replays an uncertain lifecycle command exactly and preserves the draft durin
   await user.type(screen.getByLabelText('Reason'), 'Retain completed development work');
   await user.click(screen.getByRole('button', { name: 'Archive study' }));
   await screen.findByRole('button', { name: 'Retry saved request' });
+  const [target, body, key, revision] = vi.mocked(experimentActionsAPI.transition).mock.lastCall!;
   auth.unavailable = true;
   view.rerender(<ExperimentLifecycle experiment={experiment} />);
   expect(screen.getByLabelText('Reason')).toHaveValue('Retain completed development work');
@@ -296,8 +295,9 @@ it('replays an uncertain lifecycle command exactly and preserves the draft durin
   view.rerender(<ExperimentLifecycle experiment={experiment} />);
   await user.click(screen.getByRole('button', { name: 'Retry saved request' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
-  const [first, retry] = vi.mocked(experimentActionsAPI.transition).mock.calls;
-  expect(retry.slice(0, 4)).toEqual(first.slice(0, 4));
+  expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(
+    target, body, key, revision, expect.any(Object)
+  );
 });
 it('requires deliberate revision review after a conflict and clears scope-private action drafts', async () => {
   vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(new APIError(412, 'Changed'));
@@ -317,7 +317,10 @@ it('requires deliberate revision review after a conflict and clears scope-privat
   await user.click(screen.getByRole('button', { name: 'Use reviewed revisions for my changes' }));
   await user.click(screen.getByRole('button', { name: 'Archive study' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(experimentActionsAPI.transition).mock.calls[1][3]).toBe('2');
+  expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(
+    id, expect.objectContaining({ reason: 'My retained reason' }), expect.any(String), '2',
+    expect.any(Object)
+  );
   await waitFor(() => expect(screen.queryByLabelText('Reason')).not.toBeInTheDocument());
   await chooseLifecycle('Archive study');
   await user.type(screen.getByLabelText('Reason'), 'Private draft');
@@ -334,11 +337,11 @@ it('adds separately labeled references with an explicit display order', async ()
   await user.type(screen.getByLabelText('Order'), '2');
   await user.click(screen.getByRole('button', { name: 'Add reference' }));
   await waitFor(() => expect(experimentActionsAPI.addReference).toHaveBeenCalledTimes(1));
-  expect(vi.mocked(experimentActionsAPI.addReference).mock.calls[0][1]).toEqual({
+  expect(experimentActionsAPI.addReference).toHaveBeenLastCalledWith(id, {
     run_id: runId,
     label: 'Historical control evidence',
     position: 2,
-  });
+  }, expect.any(String), '1', expect.any(Object));
 });
 it('names what a follow-up copies and what stays with the source', async () => {
   renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
@@ -360,14 +363,14 @@ it('duplicates planned units only after explicit legacy role classification and 
   await user.selectOptions(await screen.findByLabelText('Feed slot'), 'control');
   await user.click(screen.getByRole('button', { name: 'Create planned follow-up' }));
   await waitFor(() => expect(experimentActionsAPI.duplicate).toHaveBeenCalledTimes(1));
-  expect(vi.mocked(experimentActionsAPI.duplicate).mock.calls[0][1]).toEqual({
+  expect(experimentActionsAPI.duplicate).toHaveBeenLastCalledWith(id, {
     name: 'Next feed study',
     experiment_type: 'optimization',
     unit_ids: null,
     sample_role_overrides: { [id]: 'control' },
     copy_references: false,
     owner_membership_id: null,
-  });
+  }, expect.any(String), '1', expect.any(Object));
   await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/experiments/${otherId}`));
 });
 it('requires the complete parent map and explicit reference removal for atomic moves', () => {
@@ -471,12 +474,12 @@ it('exports an explicit historical source and exposes bounded selection metadata
   expect(screen.getByText(/Downloads up to 50 units/)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Download JSON' }));
   await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
-  expect(vi.mocked(experimentActionsAPI.export).mock.calls[0][1]).toEqual({
+  expect(experimentActionsAPI.export).toHaveBeenLastCalledWith(id, {
     completion_snapshot_id: id,
     include_retired: false,
     limit: 50,
     offset: 0,
-  });
+  }, expect.any(Object));
   expect(await screen.findByText(/Downloaded 50 of 205 units/)).toHaveTextContent(
     'More units remain outside this selection'
   );

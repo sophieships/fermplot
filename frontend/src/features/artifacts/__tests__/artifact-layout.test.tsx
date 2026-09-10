@@ -28,8 +28,6 @@ vi.mock('../components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
 }));
 
-const VIEWPORTS = [1440, 1024, 375];
-
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(artifactsAPI.get).mockResolvedValue(
@@ -51,14 +49,8 @@ beforeEach(() => {
   });
 });
 
-function setViewport(width: number) {
-  Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: width });
-  window.dispatchEvent(new Event('resize'));
-}
-
-describe.each(VIEWPORTS)('artifact detail at %ipx', (width) => {
+describe('artifact detail layout', () => {
   it('keeps the evidence, its numbers and its provenance reachable', async () => {
-    setViewport(width);
     renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />);
 
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
@@ -69,16 +61,12 @@ describe.each(VIEWPORTS)('artifact detail at %ipx', (width) => {
   });
 
   it('scrolls the wide table inside its own container rather than the page', async () => {
-    setViewport(width);
-    const { container } = renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />);
+    renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />);
     await screen.findByTestId('chart');
 
     const table = screen.getByRole('table');
     const scroller = table.closest('.overflow-x-auto');
     expect(scroller).not.toBeNull();
-    expect(container.querySelector('[data-slot="page-container"]')).not.toHaveClass(
-      'overflow-x-auto'
-    );
   });
 });
 

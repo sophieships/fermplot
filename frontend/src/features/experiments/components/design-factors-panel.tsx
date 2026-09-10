@@ -1,5 +1,6 @@
 'use client';
 
+import { humanizeCode } from '@/lib/status';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,7 +17,6 @@ import { factorDraft, prepareFactors, type FactorDraft } from '../lib/design-dra
 import {
   DESIGN_PAGE_SIZE,
   FACTOR_CAPACITY,
-  designLabel,
   designSelectClass,
   designTextareaClass,
   factorUnitLabel,
@@ -66,7 +66,7 @@ function FactorTable({
               <th scope="row" className="max-w-64 px-3 py-3 font-medium break-words">
                 {factor.name}
               </th>
-              <td className="px-3 py-3">{designLabel(factor.kind)}</td>
+              <td className="px-3 py-3">{humanizeCode(factor.kind)}</td>
               <td className="max-w-72 px-3 py-3 break-words">
                 {factor.kind === 'categorical'
                   ? factor.active_version.levels?.join(', ')

@@ -14,7 +14,6 @@ type ArtifactCommandState = {
   receipt: ArtifactReceipt | null;
 };
 
-/** The command one retained idempotency key belongs to: its route, its target and its body. */
 type Retained = { signature: string; key: string };
 
 function signatureOf(operation: string, body: unknown): string {
@@ -22,11 +21,8 @@ function signatureOf(operation: string, body: unknown): string {
 }
 
 /**
- * One artifact command with the shared receipt conventions: a fresh idempotency key per
- * attempt, `If-Match` on the artifact revision, and a retry after a lost response that
- * replays the same key instead of issuing a second change. The retained key belongs to
- * that one command's route, target and body, so a different command never consumes it and
- * an edited body never reuses it.
+ * Runs a artifact command with its revision precondition. A lost-response retry reuses
+ * the key only for the same route, target, revision and body; a refusal clears that key.
  */
 export function useArtifactCommand(artifactId: string | null) {
   const { scopeKey } = useCurrentUser();
@@ -83,8 +79,6 @@ export function useArtifactCommand(artifactId: string | null) {
           await invalidate();
           return null;
         }
-        // The request may have committed, so this exact command replays its own key
-        // rather than issuing a second change; another command never consumes it.
         retained.current = { signature, key };
         setState({
           busy: false,

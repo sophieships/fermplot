@@ -1,5 +1,6 @@
 'use client';
 
+import { humanizeCode } from '@/lib/status';
 import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -23,7 +24,7 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useStudyUnitSelection } from '../hooks/use-study-unit-selection';
-import { designSelectClass, designLabel, plannedUnitLabel } from '../lib/design-utils';
+import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
 import { isExperimentAccessError } from '../lib/experiment-utils';
 import {
   ExperimentActionFeedback,
@@ -189,7 +190,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                   </option>
                   {ExperimentTypeSchema.options.map((value) => (
                     <option key={value} value={value}>
-                      {designLabel(value)}
+                      {humanizeCode(value)}
                     </option>
                   ))}
                 </select>
@@ -275,7 +276,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                         </option>
                         {SampleRoleSchema.options.map((role) => (
                           <option key={role} value={role}>
-                            {designLabel(role)}
+                            {humanizeCode(role)}
                           </option>
                         ))}
                       </select>

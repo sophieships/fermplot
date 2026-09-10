@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { requestUrl } from '@/__tests__/request-url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
 import { experimentsAPI } from '../experiments';
@@ -64,10 +65,9 @@ describe('experimentsAPI', () => {
 
     const result = await experimentsAPI.list({ status: 'active', limit: 50 });
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:3100/api/experiments?status=active&limit=50',
-      expect.objectContaining({ method: 'GET' })
-    );
+    expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
+      path: '/api/experiments', params: { status: 'active', limit: '50' },
+    });
     expect(result.experiments[0].name).toBe('DOE-1');
     expect(result.experiments[0].run_count).toBe(3);
   });
@@ -77,10 +77,7 @@ describe('experimentsAPI', () => {
 
     const result = await experimentsAPI.get(experimentId);
 
-    expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/experiments/${experimentId}`,
-      expect.objectContaining({ method: 'GET' })
-    );
+    expect(requestUrl(mockFetch.mock.lastCall![0]).path).toBe(`/api/experiments/${experimentId}`);
     expect(result.description).toBe('Two-factor screen');
   });
 

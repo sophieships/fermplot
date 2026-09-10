@@ -1,5 +1,6 @@
 'use client';
 
+import { humanizeCode } from '@/lib/status';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -47,7 +48,7 @@ function readableValue(field: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return 'Not set';
   if (typeof value === 'string')
     return field === 'experiment_type' || field === 'status'
-      ? value.replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase())
+      ? humanizeCode(value)
       : value;
   return typeof value === 'number' || typeof value === 'boolean' ? String(value) : 'Value recorded';
 }

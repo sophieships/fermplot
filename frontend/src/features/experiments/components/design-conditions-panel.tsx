@@ -1,5 +1,6 @@
 'use client';
 
+import { humanizeCode } from '@/lib/status';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,7 +24,6 @@ import {
 import { conditionDraft, prepareConditions, type ConditionDraft } from '../lib/design-drafts';
 import {
   DESIGN_PAGE_SIZE,
-  designLabel,
   designSelectClass,
   designTextareaClass,
   factorUnitLabel,
@@ -480,7 +480,7 @@ export function DesignConditionsPanel({
                   }}
                 >
                   <h4 className="text-sm font-medium">
-                    {designLabel(kind)} conditions ·{' '}
+                    {humanizeCode(kind)} conditions ·{' '}
                     {unit ? plannedUnitLabel(unit) : 'Selected unit'}
                   </h4>
                   <fieldset
@@ -502,7 +502,7 @@ export function DesignConditionsPanel({
                         )}
                         <div className="space-y-1">
                           <Label htmlFor={`condition-value-${draft.factor.id}`}>
-                            {designLabel(kind)} value ·{' '}
+                            {humanizeCode(kind)} value ·{' '}
                             {factorUnitLabel(draft.factor.active_version, catalog.data ?? [])}
                           </Label>
                           {draft.factor.kind === 'numeric' ? (

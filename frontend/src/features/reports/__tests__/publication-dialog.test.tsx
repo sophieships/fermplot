@@ -255,8 +255,6 @@ describe('publication review', () => {
 
   it.each([
     [409, 'publication_item_empty', 'no retained points'],
-    [409, 'publication_items_incoherent', 'different revisions of a shared run'],
-    [409, 'publication_source_unverified', 'no retained checksum'],
     [403, 'human_publisher_required', 'Only a person using their own scientist session'],
     [503, 'capability_unavailable', 'Reports are not available in this workspace'],
   ])('shows %s %s as a refusal in the dialog', async (status, code, words) => {

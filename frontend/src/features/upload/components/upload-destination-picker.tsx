@@ -1,5 +1,6 @@
 'use client';
 
+import { humanizeCode } from '@/lib/status';
 import { IconSearch } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useDebounce } from 'use-debounce';
@@ -14,7 +15,6 @@ import { useDesignUnits } from '@/features/experiments/hooks/use-design-pages';
 import { useExperimentList } from '@/features/experiments/hooks/use-experiment-list';
 import {
   DESIGN_PAGE_SIZE,
-  designLabel,
   plannedUnitLabel,
 } from '@/features/experiments/lib/design-utils';
 import {
@@ -207,7 +207,7 @@ function UnitChoices({
                   <span className="min-w-0">
                     <span className="block break-words font-medium">{plannedUnitLabel(unit)}</span>
                     <span className="text-muted-foreground text-xs">
-                      Order {unit.position} · {designLabel(unit.sample_role)}
+                      Order {unit.position} · {humanizeCode(unit.sample_role)}
                       {unit.placement ? ` · ${unit.placement}` : ''}
                       {eligibility === 'has_execution' ? ' · Has execution' : ''}
                     </span>

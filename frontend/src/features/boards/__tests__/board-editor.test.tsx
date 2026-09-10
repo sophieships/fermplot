@@ -315,9 +315,10 @@ describe('board commands', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
 
     await waitFor(() => expect(update).toHaveBeenCalled());
-    expect(update.mock.calls[0][0]).toBe(boardIds.board);
-    expect(update.mock.calls[0][2]).toMatch(/^ui-/);
-    expect(update.mock.calls[0][3]).toBe(`"board:${boardIds.board}:4"`);
+    expect(update).toHaveBeenLastCalledWith(
+      boardIds.board, expect.objectContaining({ items: expect.any(Array) }),
+      expect.stringMatching(/^ui-/), `"board:${boardIds.board}:4"`
+    );
   });
 
   it('reviews a version conflict instead of retrying it', async () => {
@@ -344,10 +345,11 @@ describe('board commands', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
+    const [boardId, body, key, etag] = update.mock.lastCall!;
 
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
-    expect(update.mock.calls[0][2]).toBe(update.mock.calls[1][2]);
+    expect(update).toHaveBeenLastCalledWith(boardId, body, key, etag);
   });
 
   it('refuses a second save against a revision the draft never saw', async () => {
@@ -381,11 +383,14 @@ describe('board commands', () => {
     await userEvent.click(within(chart).getByRole('button', { name: 'Move down' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
+    const [boardId, , key, etag] = update.mock.lastCall!;
 
     await userEvent.type(screen.getByLabelText('Title'), ' revised');
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
-    expect(update.mock.calls[1][2]).not.toBe(update.mock.calls[0][2]);
+    expect(update).toHaveBeenLastCalledWith(
+      boardId, expect.any(Object), expect.not.stringMatching(key), etag
+    );
   });
 
   it('releases the retained key when the draft is cancelled', async () => {
@@ -397,6 +402,7 @@ describe('board commands', () => {
     await userEvent.click(within(chart).getByRole('button', { name: 'Move down' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
+    const [boardId, , key, etag] = update.mock.lastCall!;
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await userEvent.click(
@@ -404,7 +410,9 @@ describe('board commands', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
-    expect(update.mock.calls[1][2]).not.toBe(update.mock.calls[0][2]);
+    expect(update).toHaveBeenLastCalledWith(
+      boardId, expect.any(Object), expect.not.stringMatching(key), etag
+    );
   });
 
   it('holds an unsaved draft rather than archiving what is on the screen', async () => {
@@ -467,7 +475,9 @@ describe('board commands', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
     await waitFor(() => expect(boardsAPI.archive).toHaveBeenCalled());
-    expect(vi.mocked(boardsAPI.archive).mock.calls[0][2]).toBe(`"board:${boardIds.board}:4"`);
+    expect(boardsAPI.archive).toHaveBeenLastCalledWith(
+      boardIds.board, expect.any(String), `"board:${boardIds.board}:4"`
+    );
   });
 });
 

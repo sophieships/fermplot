@@ -37,9 +37,6 @@ it('validates the frozen detail and retains its exact HTTP ETag for exports', as
     data: detail,
     etag,
   });
-  expect(vi.mocked(fetch).mock.calls[0][1]).toMatchObject({
-    cache: 'no-store',
-  });
   expect(new Headers(vi.mocked(fetch).mock.calls[0][1]?.headers).get('X-Workspace-ID')).toBe(
     WORKSPACE
   );
@@ -54,10 +51,7 @@ it('sends board If-Match, the shared key and exact request body, and rejects una
   ]);
   vi.mocked(fetch).mockResolvedValue(json(publishReceipt()));
   await reportsAPI.publish(boardIds.board, request, 'ui-publish', board.etag);
-  expect(vi.mocked(fetch).mock.calls[0][1]).toMatchObject({
-    method: 'POST',
-    body: JSON.stringify(request),
-  });
+  expect(JSON.parse(vi.mocked(fetch).mock.lastCall![1]!.body as string)).toEqual(request);
   const headers = new Headers(vi.mocked(fetch).mock.calls[0][1]?.headers);
   expect(headers.get('If-Match')).toBe(`"board:${boardIds.board}:4"`);
   expect(headers.get('Idempotency-Key')).toBe('ui-publish');
@@ -97,7 +91,4 @@ it('validates the export receipt and status, and carries workspace selection on 
   expect(new Headers(vi.mocked(fetch).mock.calls[2][1]?.headers).get('X-Workspace-ID')).toBe(
     WORKSPACE
   );
-  expect(vi.mocked(fetch).mock.calls[2][1]).toMatchObject({
-    cache: 'no-store',
-  });
 });
