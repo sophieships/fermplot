@@ -202,11 +202,11 @@ after removal; an already-absent container is success, a daemon/inspection failu
 unresolved. Per-invocation `*.cleanup.json` records those results. A failed backup has no
 completed bundle marker, and failed invocation logs remain private for diagnosis.
 
-`make ci-retained-restore` is an explicitly scheduled P20 release lane, separate from the
+`make ci-retained-restore` is an explicitly scheduled retained-evidence release gate, separate from the
 ordinary CI lanes. It does real database restore and retained scalar replay, not a copied-file
 simulation. It requires the final response schema followed by the reserved retained-storage
 audit migration, **both caller-supplied test DSNs**, Docker, and a current **development**
-backend image. The rehearsal imports pytest and a neighboring P12 fixture guard; the
+backend image. The rehearsal imports pytest and a neighboring response fixture guard; the
 production `runner` image intentionally lacks those test dependencies. Build a uniquely
 named development image from the accepted source only when the database/container slot is
 available:
@@ -224,7 +224,7 @@ runner derives unique `<base>_<nonce>_source` and `<base>_<nonce>_restore` sibli
    authored two-row CSV through the real worker, and creates a real user session. It measures
    and applies an explicitly synthetic capacity plan through the operator CLI, testing absent
    capacity and exhausted allowance refusal before retained writes.
-2. Prepares and publishes a P12 scalar, then reprocesses the original source through the
+2. Prepares and publishes a retained response scalar, then reprocesses the original source through the
    worker and verifies the original canonical measurement identities have been replaced.
    It retains an active unknown upload charge, a published scalar reservation and an
    abandoned upload reservation. The subsequent bundle contains the later canonical
@@ -241,10 +241,10 @@ runner derives unique `<base>_<nonce>_source` and `<base>_<nonce>_restore` sibli
    that direct mutation of the established device is still rejected. Damaged required files
    or archive bytes refuse; an interrupted real snapshot backup cannot publish a marker.
 
-The source process enables the P12 capability only inside this synthetic test process, as
-neighboring P12 tests do; no product default or deployment capability changes. Normal
+The source process enables the responses capability only inside this synthetic test process, as
+neighboring response tests do; no product default or deployment capability changes. Normal
 operators keep responses disabled. Human catalogue/capacity approval, a real Linux API
-upload and response-worker admission, and P20b/deployed durable disaster recovery remain
+upload and response-worker admission, and deployed durable disaster recovery remain
 separate evidence.
 
 A successful rehearsal writes `linux-rehearsal.json`, `restore-proof.json`, the verified
@@ -254,16 +254,3 @@ siblings and evidence and writes `failed-resources.json`, including the source c
 restriction state. The destination tmpfs ends with its container and is not retained. Review
 that file before any manual cleanup; never run a blanket database prune or reset the base
 as recovery for this lane. The source may deliberately still have `ALLOW_CONNECTIONS false`.
-
-The lane first ran end to end on 2026-09-06 at commit `261532d6`, against
-`postgres:16-alpine` (server 160014) and a development image built from that commit.
-`linux-rehearsal.json` records `result: PASS` with
-`source_connections_disabled_before_restore: true` and identical source and restore app and
-PostgreSQL image IDs; `restore-proof.json` records `live_scientific_queries: 0`,
-`devices_differ: true`, `same_mount_path: true`, `first_binding_of_restored_copy: true`,
-`device_update_rejected: true`, nonmember and revoked-membership `404`, revoked-session
-`401`, restored schema revision `storage_ops_20260905_01`, and 3 restored files over 6212
-bytes. Every owned container reported `absence_confirmed`, and the run dropped its own
-source and restore siblings and its source volume. That is synthetic local Linux/tmpfs
-evidence: it does not stand in for a deployed-server disaster recovery drill, which remains
-P20b.

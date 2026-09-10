@@ -53,7 +53,7 @@ committed copies are stale.
 | `get_operation` | the same two routes | Durable outcome of a draft command by `draft_key`; a lost response is recovered by replaying the same key |
 
 The complete set of operations the adapter can ever issue is the `ROUTES` table in
-`app/mcp/client.py`; a unit test holds it equal to packet 05's delegated allowances. No
+`app/mcp/client.py`; a unit test holds it equal to the delegated route policy. No
 tool publishes, exports, mutates science, edits boards or manages credentials.
 
 Tool inputs are closed transport models in `app/mcp/schemas.py` that mirror
@@ -89,49 +89,30 @@ A refused command releases its key so the agent can repair the bindings and resu
 
 After a process restart the journal is empty: `get_operation` answers
 `unknown_operation` and the agent repeats `create_draft_evidence` with the same key, which
-the API replays. There is no `GET /api/operations/{id}` in this build; when one exists the
-recovery is a one-line change in `app/mcp/client.py`.
+the API replays. There is no `GET /api/operations/{id}` in this build.
 
-## Integration requirements recorded at lock
+## Delegated draft authority (2026-09-07)
 
-The adapter is built against the delegated-credential and template contracts while both
-were in progress. Two things must hold for the draft path to work end to end, and neither
-is the adapter's to change:
+`backend/app/core/delegated_policy.py` classifies the artifact, template and board
+operations. The adapter needs `GET /api/templates`, `GET /api/templates/{key}`
+(`templates:read`, either resource mode), `POST /api/templates/{key}/preview`
+(`templates:read`, workspace mode), `POST /api/templates/{key}/instantiate`
+(`templates:read` and `artifacts:draft`, workspace mode) and
+`GET /api/boards/{board_id}` (`artifacts:read`, workspace mode).
+The API also allows artifact drafting and board creation/editing with
+`artifacts:draft`; the adapter does not call those commands. See
+[delegated credentials](delegated-credentials.md#draft-evidence).
 
-1. The delegated policy inventory (`backend/app/core/delegated_policy.py`) must classify
-   the artifact, template and board operations. The adapter needs
-   `GET /api/templates`, `GET /api/templates/{key}` (`templates:read`, either resource
-   mode), `POST /api/templates/{key}/preview` (`templates:read`, workspace mode),
-   `POST /api/templates/{key}/instantiate` (`templates:read` and `artifacts:draft`,
-   workspace mode) and `GET /api/boards/{board_id}` (`artifacts:read`, workspace mode);
-   every other artifact, board and template operation stays denied to delegated
-   credentials in this release.
-2. The authority CHECK constraints on `artifacts`, `artifact_versions`,
-   `artifact_materialization_requests` and `boards` admit `credential_kind` of `session`,
-   `api_key` or `development` only, while a delegated principal records `delegated`. Until
-   a revision admits `credential_kind = 'delegated' AND principal_type = 'user' AND
-   session_id IS NULL AND credential_expires_at IS NOT NULL`, and board attribution
-   reports `agent` for that kind, a delegated instantiate cannot commit and the board
-   read would report the draft as human-authored.
-
-## Candidate integration (2026-09-07)
-
-Both requirements above hold on the integration candidate, the second with a different
-attribution decision than the one recorded at lock:
-
-1. `delegated_policy.py` classifies every artifact, template and board operation
-   (`delegated-credentials.md`, "Draft evidence"). The adapter's nine routes are all
-   allowed with the scopes and resource modes this contract names; the candidate also
-   opens artifact drafting and board creation and editing to a credential holding
-   `artifacts:draft`, which the adapter does not call. The `ROUTES` table is unchanged.
-2. Revision 0031 admits `credential_kind = 'delegated' AND principal_type = 'user' AND
-   session_id IS NULL AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS
-   NULL` in the five authority checks. A delegated draft is attributed to the human who
-   minted the credential: `creator` and `author` carry that human's `principal_id`,
-   `principal_type: "user"` and `credential_kind: "delegated"`, and `authorship` reads
-   `human`, because `boards.md` derives authorship from `principal_type` alone. The
-   adapter returns the board unchanged, so an agent's draft is distinguished from the
-   scientist's own by `credential_kind`, not by `authorship`.
+The artifact and board authority checks admit `credential_kind = 'delegated' AND
+principal_type = 'user' AND session_id IS NULL AND credential_expires_at IS NOT NULL
+AND api_key_fingerprint IS NULL`. Those branches are defined in
+`0029_artifact_graph.py` and `0030_editable_boards.py`; `0031_delegated_credentials.py`
+creates credential storage, not those authority branches.
+A draft is attributed to the human who minted the credential: `creator` and `author`
+carry that human's `principal_id`, `principal_type: "user"` and
+`credential_kind: "delegated"`. Under [boards](boards.md), `authorship` is `human`
+because it derives from `principal_type` alone. The adapter returns the board
+unchanged; `credential_kind` distinguishes delegated work from the human's own session.
 
 `tests/test_mcp_workflow.py` runs the whole draft workflow under a credential a
 signed-in scientist minted, including an in-flight read withheld by a concurrent
@@ -140,8 +121,7 @@ idempotency_key_mismatch` on a reused key, and recovery through `get_operation`.
 
 ## Review amendments (2026-09-07)
 
-Fixes from the P22 reviews (`handoffs/p22-mcp-review-{fable,codex}-20260906.md`). The nine
-routes and eight tools are unchanged.
+The following rules apply to the nine routes and eight tools.
 
 - **Template keys are bounded.** `template_key` is `TemplateKey` in `app/mcp/schemas.py`:
   one catalogue key of the shape `StarterTemplate.key` uses in
@@ -179,11 +159,10 @@ routes and eight tools are unchanged.
   `get_capabilities` reports `sdk_protocol_version` (the SDK's newest, `2026-07-28`) and
   `protocol_version` (the one this session negotiated). `get_operation` describes itself
   as replaying the retained receipt for a draft this process issued; after a restart it
-  answers `unknown_operation`. The note above that a future `GET /api/operations/{id}` is
-  "a one-line change in `app/mcp/client.py`" is withdrawn: `tools.py` changes too.
+  answers `unknown_operation`.
 - **Draft keys.** Receipts are keyed per minting human, so the guide tells the agent to
   use a fresh UUID and never to share a key prefix between two agent processes acting for
   the same human.
-- **Not changed.** A delegated draft stays `authorship: "human"` with
-  `credential_kind: "delegated"`, per the candidate's board contract; cross-field
+- **Attribution and validation.** A delegated draft stays `authorship: "human"` with
+  `credential_kind: "delegated"`, per the board contract; cross-field
   validators stay on the API and their refusals are forwarded.

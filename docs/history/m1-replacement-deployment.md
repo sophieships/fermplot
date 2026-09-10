@@ -1,5 +1,10 @@
 # M1 replacement deployment and rollback plan
 
+> Historical planning record from September 2026, preserved for its measurements and
+> decisions at the time. Status, image pins and host observations below are not current
+> deployment instructions or release approval. Use [production deployment](../ops/deploy-production.md)
+> and [workbench rollout](../ops/scientific-workbench-rollout.md) for current procedures.
+
 This plan moves beta from the images published at `7b170d3` and the frozen schema
 baseline `pre_user_20260827_01` (revision 0001) to the M1 candidate
 (`feat/scientific-workbench` at `b2efb601`, the verified M1 commit; schema head `job_failure_detail_20260906_01`,
@@ -14,7 +19,7 @@ storage mount rules, the capability flags, the capacity bounds — is in
 [the R2 rollout plan](scientific-workbench-rollout.md) and is not repeated except where a
 step depends on it. The one-off command shapes (compose `run --rm --no-deps` with the
 owner connection string and `PGOPTIONS` timeouts) are in
-[the canonical-unit procedure](scientific-data-rollout-20260905.md), "One-off production
+[the canonical-unit procedure](../ops/scientific-data-rollout-20260905.md), "One-off production
 commands".
 
 ## What is on beta today
@@ -55,7 +60,7 @@ checked and does not change the space arithmetic.
 ### What the data is
 
 Every one of the 1,010 runs belongs to workspace "Demo Lab" and comes from the synthetic
-1,000-run company-history corpus of [deployment](deploy-production.md) section (o) plus
+1,000-run company-history corpus of [deployment](../ops/deploy-production.md) section (o) plus
 the ten-run QA seed that preceded it (the canonical-unit rehearsal's data checks show
 1,000 declared run origins and 10 absent ones; confirm with the query in "Proving a copy
 matches"). There are 3 user accounts and 5 workspaces. No real pilot data exists on
@@ -202,7 +207,7 @@ Every command runs in `/srv/fermplot/deploy` with
    `sudo chmod -R a-w` on the copy. This is the fast rollback path and is why the volume
    is grown first: 14 GB will not fit in 4.8 GB. Copying 14 GB on gp3 at its 125 MB/s
    baseline is on the order of four minutes for the read alone; unmeasured.
-6. **Sync the new deploy directory** per [deployment](deploy-production.md) (d)(2) and
+6. **Sync the new deploy directory** per [deployment](../ops/deploy-production.md) (d)(2) and
    set `.env.prod`: `IMAGE_TAG=sha-b2efb601`, `UPLOAD_STORAGE_DIR=/app/storage/uploads`,
    every `FEATURE_*_ENABLED` absent or `false`, `WORKSPACE_ENFORCEMENT_ENABLED=true`.
    `dcp config --images` must list the pinned tags.
@@ -261,7 +266,7 @@ refuses it and `0017` raises on downgrade by design.
    set `IMAGE_TAG=rollback-7b170d3` in `.env.prod` (the local tags from "Before the
    window"), `dcp up -d` without `pull`. About a minute for the containers to become
    healthy.
-6. Health checks from [deployment](deploy-production.md) (d)(5), `alembic_version` =
+6. Health checks from [deployment](../ops/deploy-production.md) (d)(5), `alembic_version` =
    `pre_user_20260827_01`, the row counts in "Proving a copy matches". Reopen traffic
    only after they pass.
 
@@ -283,7 +288,7 @@ lives only in the archive. The loader recreates data, never accounts.
 | Archived `pgdata` (database 13.97 GB plus 705 MB WAL) | 14.0 GB, unchanged |
 | Archived uploads | 73 MB, unchanged |
 | Corpus staging (already present) | 70 MB |
-| New database after the reload: about 11 MB per run at the old schema per [deployment](deploy-production.md) (o), plus the `0017` columns and indexes | 12–13 GB, estimate |
+| New database after the reload: about 11 MB per run at the old schema per [deployment](../ops/deploy-production.md) (o), plus the `0017` columns and indexes | 12–13 GB, estimate |
 | New database WAL | up to 1 GB |
 | New upload copies written by the loader | about 70 MB |
 | Final dump kept on the volume | 1.0 GB |
@@ -345,7 +350,7 @@ checksum and S3 copy, upload checksums and state record) apply unchanged. Then:
 7. **Create the new directories.** `sudo mkdir -p /srv/fermplot/pgdata /srv/fermplot/storage/uploads`,
    `sudo chown 70:70 /srv/fermplot/pgdata && sudo chmod 700 /srv/fermplot/pgdata`,
    `sudo chown 999:999 /srv/fermplot/storage /srv/fermplot/storage/uploads`. The
-   ownership rules are [deployment](deploy-production.md) (b), "Data directory
+   ownership rules are [deployment](../ops/deploy-production.md) (b), "Data directory
    ownership".
 8. **Sync the deploy directory and `.env.prod`** as in strategy A step 6. Keep
    `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL` and
@@ -370,7 +375,7 @@ checksum and S3 copy, upload checksums and state record) apply unchanged. Then:
     no pilot plan can be registered and no response can be computed until this runs.
     Run all three parts, in this order, with the reviewed plan mounted read-only and the
     one-off command shape of
-    [the canonical-unit procedure](scientific-data-rollout-20260905.md):
+    [the canonical-unit procedure](../ops/scientific-data-rollout-20260905.md):
 
     1. Preview: the `run --rm --no-deps` invocation of
        `python -m app.db.adopt_canonical_units --plan /run/canonical-unit-plan.json
@@ -394,7 +399,7 @@ checksum and S3 copy, upload checksums and state record) apply unchanged. Then:
 12. **First administrator.** `dcp exec backend python -m app.db.bootstrap_admin` over
     `ssh -t`, run by Sophie, with the project address (`sophie@fermplot.com`); then
     `python -m app.db.ensure_demo_workspace` for `demo-lab`, per
-    [deployment](deploy-production.md) (e) and (o). Interactive; a few minutes.
+    [deployment](../ops/deploy-production.md) (e) and (o). Interactive; a few minutes.
 13. **Start the rest.** `dcp up -d worker response-runtime frontend nginx`; health
     checks; reopen traffic. The site is up with an empty Demo Lab.
 
@@ -505,7 +510,7 @@ counts are.
 The retained-storage capacity row records the device number (`st_dev`) of the upload
 root as the process that applied the plan saw it, and every later writer is refused
 with `retained_capacity_volume_mismatch` if its root reports a different device
-([retained storage](retained-storage.md), "Apply"). Consequences for this deployment:
+([retained storage](../ops/retained-storage.md), "Apply"). Consequences for this deployment:
 
 - The `uploads` move is a rename inside one filesystem and keeps the device number. A
   copy to a different filesystem would not. Confirm before and after with

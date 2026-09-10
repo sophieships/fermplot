@@ -4,9 +4,14 @@ The API and workers read six server flags: `FEATURE_PLANNING_ENABLED`,
 `FEATURE_RESPONSES_ENABLED`, `FEATURE_ARTIFACTS_ENABLED`, `FEATURE_REPORTS_ENABLED`,
 `FEATURE_AGENT_ACCESS_ENABLED` and `FEATURE_SCREENING_ENABLED`. Each defaults to
 `false` and accepts only `true` or `false` (case insensitive). Compose passes the
-same values to both backend services. Restart both after changing deployment flags.
+same six values to `backend`, `worker` and `response-runtime`. The optional
+`export-worker` receives the reports flag. Restart every affected service after
+changing deployment flags.
 
-This build implements the planning gate. Enabling an unimplemented capability or
+This build implements the planning and responses gates. Artifacts, reports,
+agent access and screening remain outside `IMPLEMENTED_CAPABILITIES`; their flags
+are wired through Compose but setting any of them to `true` refuses startup.
+Enabling an unimplemented capability or
 any capability without workspace enforcement refuses API startup and discovery.
 Flags permit new work; they do not grant a workspace role or bypass object visibility.
 Planning commands recheck the flag after live authority and visibility checks,

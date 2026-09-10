@@ -91,7 +91,7 @@ python -m scripts.synth_data.select_demo_corpus \
 Load that manifest with the existing `app.db.load_demo_corpus` command, first using `--dry-run`.
 The study adapter then works through authenticated HTTP commands in the existing owning workspace.
 It groups seven unhomed v2 fixtures into two studies and the subset into twelve program studies.
-It preserves run IDs, measurements, existing homes and the M1 study's definitions. New design units
+It preserves run IDs, measurements, existing homes and the `M1 prototype glucose study` definitions. New design units
 are explicitly retrospective synthetic process executions; replication remains unspecified and
 source metadata becomes recorded conditions, not invented planned operating conditions.
 
@@ -126,7 +126,7 @@ Sequential fast previews can hit the preparation concurrency limit while release
 the 10-second admission TTL ([#745](https://github.com/sophieships/fermplot-redesign/issues/745)). If confirmed,
 wait for expiry and resume with the exact same journal; do not alter admission limits or state.
 
-After the new studies, it recomputes the existing four M1 runs against their three retained response
+After the new studies, it recomputes the four existing runs in `M1 prototype glucose study` against their three retained response
 definitions so an expanded pilot plan does not leave their cells stale. Run adaptation after the
 final deployment/migrations, then inspect matrix freshness and result reasons. Keep credentials,
 generated files, plans, preview evidence and journals out of commits.

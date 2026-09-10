@@ -21,62 +21,67 @@ source is right; `bash scripts/discover.sh` prints the current state.
 Locked decisions. Amend by appending a dated section; never edit an original decision
 (`../AGENTS.md`, "Contracts are locked").
 
-- `scientific-workbench.md` — accepted experiment, scientific evidence, publication and delegation boundaries.
-- `metric-identity.md` — metric codes, qualifiers, versioning, unit normalisation.
-- `measurement-rw.md` — measurement read/write, quality, curation, comparison reads.
-- `run-data.md` — `GET /api/runs/{run_id}/data` sparse per-variable series.
-- `run-comparison.md` — `POST /api/runs/compare` request/response; fixtures in `fixtures/`.
-- `source-interpretation.md` — source timestamp interpretation and run time origin.
-- `scientific-specifications.md` — pure scalar specs, methods and input-resolution boundary;
+- [scientific-workbench.md](contracts/scientific-workbench.md) — accepted product boundaries and cross-cutting decisions;
+  per-area contracts below define each workflow.
+- [study-planning.md](contracts/study-planning.md) — study design, lifecycle, execution bindings and retained history.
+- [metric-identity.md](contracts/metric-identity.md) — metric codes, qualifiers, versioning, unit normalisation.
+- [measurement-rw.md](contracts/measurement-rw.md) — measurement read/write, quality, curation, comparison reads.
+- [run-data.md](contracts/run-data.md) — `GET /api/runs/{run_id}/data` sparse per-variable series.
+- [run-comparison.md](contracts/run-comparison.md) — `POST /api/runs/compare` request/response; fixtures in `fixtures/`.
+- [source-interpretation.md](contracts/source-interpretation.md) — source timestamp interpretation and run time origin.
+- [scientific-specifications.md](contracts/scientific-specifications.md) — pure scalar specs, methods and input-resolution boundary;
   preliminary scientist review remains pending.
-- `scientific-unit-evidence.md` — generation-pinned source units and shared exclusion decisions.
-- `scientific-response-jobs.md` — trusted pilot plans, response versions, recompute admission,
+- [scientific-unit-evidence.md](contracts/scientific-unit-evidence.md) — generation-pinned source units and shared exclusion decisions.
+- [retained-scientific-inputs.md](contracts/retained-scientific-inputs.md) — immutable checksummed input manifests, reservations and replay.
+- [scientific-response-jobs.md](contracts/scientific-response-jobs.md) — trusted pilot plans, response versions, recompute admission,
   contained attempts and the conditional current-result pointer.
-- `scientific-queries.md` — the shared series preparation service and the typed
+- [scientific-queries.md](contracts/scientific-queries.md) — the shared series preparation service and the typed
   `POST /api/scientific-queries[/estimate]` budgets and refusals.
-- `artifacts.md` — the immutable artifact graph, its four kinds, the canonical JSON
+- [artifacts.md](contracts/artifacts.md) — the immutable artifact graph, its four kinds, the canonical JSON
   profile, three-axis freshness and the materialization commands; shared payload
   fixtures in `fixtures/artifact-payloads/`.
-- `boards.md` — the editable board graph, `current`/`pinned` item bindings and the
+- [boards.md](contracts/boards.md) — the editable board graph, `current`/`pinned` item bindings and the
   narrative citation pins that only an explicit rebind moves.
-- `screening-import.md` — the two declared screening modes, the plate CSV, preview retention,
+- [screening-import.md](contracts/screening-import.md) — the two declared screening modes, the plate CSV, preview retention,
   all-or-nothing commit and the fenced publication.
-- `report-publication.md` — immutable document-board editions, the shared frozen
+- [report-publication.md](contracts/report-publication.md) — immutable document-board editions, the shared frozen
   publication manifest, the human publish command and the Reports reads.
-- `ingestion-worker.md` — ingestion lease, retry, replay, asynchronous upload.
-- `workspace-ownership.md` — workspace ownership and authorisation boundary.
-- `workspace-writer-inventory.md` — per-writer workspace duties for every database writer.
+- [report-export.md](contracts/report-export.md) — immutable HTML/PDF output, publication preconditions and contained workers.
+- [delegated-credentials.md](contracts/delegated-credentials.md) — human-issued expiring credentials, scope ceilings and revocation.
+- [ingestion-worker.md](contracts/ingestion-worker.md) — ingestion lease, retry, replay, asynchronous upload.
+- [workspace-ownership.md](contracts/workspace-ownership.md) — workspace ownership and authorisation boundary.
+- [workspace-writer-inventory.md](contracts/workspace-writer-inventory.md) — per-writer workspace duties for every database writer.
 - `workspace-route-permissions.json`, `workspace-read-scopes.json` — the route
   classification a contract test checks against the OpenAPI schema.
-- `local-mcp.md` — the local stdio MCP adapter: pinned SDK and protocol, the eight
+- [local-mcp.md](contracts/local-mcp.md) — the local stdio MCP adapter: pinned SDK and protocol, the eight
   tools, refusal shape and lost-response recovery; `mcp/` holds its generated
   `tools.json` and `agent-guide.md` (`make mcp-guide`).
 
 ## `ops/`
 
-- `workbench-capabilities.md` — default-off feature gates and live session discovery.
+- [audit-partitions.md](ops/audit-partitions.md) — audit-log partition maintenance.
+- [deploy-production.md](ops/deploy-production.md) — topology, host prep, image publishing,
+  deploys, TLS, rollback, backups, cost checks and corpus loading.
+- [ingestion-worker-liveness.md](ops/ingestion-worker-liveness.md) — read-only worker
+  diagnostics, cancellation design and the audit-contention experiment.
+- [pilot-catalogue.md](ops/pilot-catalogue.md) — explicit catalogue snapshots and reviewed pilot units.
+- [response-runtime.md](ops/response-runtime.md) — Linux response supervision and containment.
+- [retained-storage.md](ops/retained-storage.md) — measured volume capacity, reviewed
+  workspace allowances and coherent backup/restore.
+- [scientific-data-rollout-20260905.md](ops/scientific-data-rollout-20260905.md) — dated
+  canonical-unit rehearsal and adoption procedure for upgrades crossing that boundary.
+- [scientific-readiness.md](ops/scientific-readiness.md) — historical inventory,
+  reviewed containment/admission and queued repair.
+- [scientific-workbench-rollout.md](ops/scientific-workbench-rollout.md) — current storage
+  topology, drained maintenance, activation evidence and recovery requirements.
+- [workbench-capabilities.md](ops/workbench-capabilities.md) — implemented default-off
+  gates and live session discovery; unsupported flags refuse startup.
 
-- `pilot-catalogue.md` — explicit catalogue snapshots and validation of reviewed pilot units.
-- `scientific-readiness.md` — historical inventory, reviewed containment/admission and queued repair.
-- `response-runtime.md` — the Linux response supervisor/watchdog service, recovery and the
-  containment lane.
-- `retained-storage.md` — measured retained-volume capacity and reviewed workspace allowances.
+## `history/`
 
-- `deploy-production.md` — `beta.fermplot.com`: topology, host prep, image publishing,
-  first and routine deploys, TLS, rollback, backups, cost checklist, corpus load.
-- `audit-partitions.md` — audit-log partition maintenance.
-- `ingestion-worker-liveness.md` — read-only worker diagnostics, bounded cancellation design,
-  and the reproducible audit-contention experiment.
-- `scientific-data-rollout-20260905.md` — full-chain rehearsal, reviewed canonical-unit
-  plan, historical assay repair, maintenance and recovery.
-- `scientific-workbench-rollout.md` — the R2 workbench release: pinned versions, the
-  `response-runtime` topology change, the drained-window operator sequence, capacity
-  bounds and what remains open before certification. Reconciled 2026-09-06 with beta's
-  real state (still at the frozen baseline, 27 revisions behind).
-- `m1-replacement-deployment.md` — moving beta from `7b170d3`/revision 0001 to the M1
-  candidate: measured destination, disk arithmetic for the `0017` rewrite, the in-place
-  and replacement strategies with rollback, consistency rules and the readiness
-  checklist.
+[Historical operations journal](history/README.md) — dated workbench release and
+replacement plans, measurements and status ledgers. These are not current deployment
+instructions or evidence that a later release passed its gates.
 
 ## `performance/`
 

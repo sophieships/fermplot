@@ -41,10 +41,10 @@ Pins are relational, not advisory.
 - The four acknowledgements are columns each checked `= true`; an unacknowledged review
   is unrepresentable.
 
-The board foreign key and the live comparison of `If-Match` against
-`boards.record_revision` are deferred to the boards revision (`boards_20260906_01`,
-branch `feat/templates-and-boards`). Until then the edition records the board identity
-and the asserted revision, and one advisory lock per board serialises its editions.
+The edition has a same-workspace board foreign key, and publication compares
+`If-Match` with the live `boards.record_revision`. The locked board supplies the
+reviewed source; a board share lock and edition advisory lock serialize publication
+as specified in the live board integration amendment below.
 
 ## The frozen manifest (2026-09-06)
 
@@ -86,7 +86,7 @@ Order inside `execute_command`, after the scoped advisory lock, live authority, 
 capability gate and receipt replay:
 
 1. Refuse a publisher that is not a human's own session (`403 human_publisher_required`)
-   even when its membership is scientist. Delegated credentials arriving with P21 are
+   even when its membership is scientist. Delegated credentials are
    denied by the same rule.
 2. Take the board's advisory lock and read its next edition ordinal.
 3. Share-lock the pinned artifacts in identity order and load each chain. A hidden or
@@ -174,18 +174,18 @@ a share lock alone allows simultaneous publishers to choose the same ordinal.
 
 The immutable detail read and publication receipt both expose the HTTP `ETag` header
 with exactly `"report_publication:<publication UUID>:1"`, including quotes. Source-status
-changes do not advance this immutable edition identity. The export enqueue lane can
-use that exact value as its publication `If-Match` precondition.
+changes do not advance this immutable edition identity. Export enqueue uses
+that exact value as its publication `If-Match` precondition.
 
-Layout reconciliation remains stopped: `PublicationLayout` holds `width` and
+Layout reconciliation remains unresolved: `PublicationLayout` holds `width` and
 `page_break_before`, while `BoardItemLayout` holds `column_span` and `row_span`.
 No conversion is defined here. Publication layout still comes from the reviewed
 request under the existing manifest contract; board layout is not yet frozen. The
 smallest recommended reconciliation is to add document-layout fields to document
 board items using the shared publication shape, then freeze those fields directly.
-That schema/authoring decision is not implemented in this checkpoint.
+That schema/authoring decision is not implemented.
 
-Source digest reconciliation also remains stopped: `SourcePin.source_sha256` is
+Source digest reconciliation also remains unresolved: `SourcePin.source_sha256` is
 required, while an artifact dependency can have a null source digest. Publication
 continues to refuse that evidence with `409 publication_source_unverified`. The
 smallest recommended reconciliation is to allow an explicit null digest in the shared
