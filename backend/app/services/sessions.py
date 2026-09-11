@@ -9,12 +9,13 @@ commit; callers hold row locks until committing the rotation or revocation.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
+from app.core.clock import utc_now
 from app.core.rate_limit import _get_client_ip
 from app.core.tokens import (
     InvalidToken,
@@ -55,10 +56,6 @@ class SessionReuseError(SessionError):
     """The token was rotated away already; presenting it revoked the family just now."""
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 def _truncate(value: str | None, limit: int) -> str | None:
     if value is None:
         return None
@@ -70,8 +67,8 @@ def start_session(db: Session, user: User, *, request: Request | None) -> tuple[
     session = UserSession(
         id=uuid4(),
         user_id=user.id,
-        created_at=_now(),
-        last_rotated_at=_now(),
+        created_at=utc_now(),
+        last_rotated_at=utc_now(),
         user_agent=_truncate(
             request.headers.get("user-agent") if request is not None else None,
             MAX_USER_AGENT_LENGTH,
@@ -133,7 +130,7 @@ def rotate_session(db: Session, claims: TokenClaims) -> str:
     if (
         claims.token_id != session.current_token_id
         and claims.token_id == session.previous_token_id
-        and _now() - session.last_rotated_at <= ROTATION_GRACE
+        and utc_now() - session.last_rotated_at <= ROTATION_GRACE
     ):
         logger.info(
             "Refresh within the rotation grace for session %s; answering with the current token",
@@ -141,7 +138,7 @@ def rotate_session(db: Session, claims: TokenClaims) -> str:
         )
         return _sign_current(session)
     if session.current_token_id != claims.token_id:
-        session.revoked_at = _now()
+        session.revoked_at = utc_now()
         session.revoked_reason = REASON_REUSE
         db.flush()
         logger.warning(
@@ -152,7 +149,7 @@ def rotate_session(db: Session, claims: TokenClaims) -> str:
         raise SessionReuseError(f"Session {session.id} saw a rotated-away token; revoked")
 
     token = _mint_for(session)
-    session.last_rotated_at = _now()
+    session.last_rotated_at = utc_now()
     db.flush()
     return token
 
@@ -162,7 +159,7 @@ def revoke_session(db: Session, session_id: UUID, *, user_id: UUID, reason: str)
     session = _load_session(db, session_id)
     if session is None or session.user_id != user_id or session.revoked_at is not None:
         return False
-    session.revoked_at = _now()
+    session.revoked_at = utc_now()
     session.revoked_reason = reason
     db.flush()
     return True
@@ -171,7 +168,7 @@ def revoke_session(db: Session, session_id: UUID, *, user_id: UUID, reason: str)
 def revoke_all_sessions_for_user(db: Session, user_id: UUID, *, reason: str) -> int:
     """Revoke every live family an account holds and return how many were revoked."""
     revoked = 0
-    now = _now()
+    now = utc_now()
     for session in db.query(UserSession).filter(UserSession.user_id == user_id).all():
         if session.revoked_at is not None:
             continue

@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from time import monotonic
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -18,6 +18,7 @@ from sqlalchemy import Connection, Engine, create_engine, func, select, text, up
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
+from app.core.clock import utc_now
 from app.core.authorization import assert_command_credential_current
 from app.core.capabilities import require_capability_enabled
 from app.models.domain import (
@@ -129,10 +130,6 @@ class ClaimedAttempt:
         )
 
 
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
 def control_engine(database_url: str, application_name: str) -> Engine:
     """Create an unpooled engine for short fenced control writes under one visible name."""
     return create_engine(
@@ -190,7 +187,7 @@ def claim_next_attempt(
         if job is None:
             db.rollback()
             continue
-        now = _now()
+        now = utc_now()
         attempt = ResponseJobAttempt(
             id=uuid4(),
             workspace_id=workspace_id,
@@ -323,7 +320,7 @@ def finish_attempt(
         attempt_id,
         token,
         {
-            "finished_at": now or _now(),
+            "finished_at": now or utc_now(),
             "terminal_reason": reason,
         },
     )
@@ -418,7 +415,7 @@ def finalize_attempt(
     replacement attempt. Recovery identities and occupancy remain until child exit
     and matching backend absence are both confirmed.
     """
-    moment = now or _now()
+    moment = now or utc_now()
     bound_control_session(db)
     job = db.execute(
         select(ResponseJob).where(ResponseJob.id == job_id).with_for_update()
@@ -641,7 +638,7 @@ def publish_job_outcome(
     in the same transaction; it takes no new row locks. The attempt is finished without
     exit evidence; the supervisor or watchdog releases it after the child's exit is proven.
     """
-    moment = now or _now()
+    moment = now or utc_now()
     job, attempt = guard.job, guard.attempt
     if job is None or attempt is None:
         raise AttemptRefused("fence_missing")

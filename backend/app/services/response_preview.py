@@ -1,13 +1,14 @@
 """Admission, nested visibility and fenced release of contained response previews."""
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.authorization import (
     active_workspace,
     assert_live_workspace_authority,
@@ -35,10 +36,6 @@ from app.services.experiments import visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
 from app.services.scientific_admission import admit_preparation
-
-
-def _now(now: datetime | None) -> datetime:
-    return now or datetime.now(timezone.utc)
 
 
 def _conflict(code: str) -> HTTPException:
@@ -128,7 +125,7 @@ def admit_preview(
     require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     assert_live_workspace_authority(db, actor, "scientist")
-    moment = _now(now)
+    moment = now or utc_now()
     admission = admit_preparation(
         db,
         workspace_id=workspace_id,
@@ -181,7 +178,7 @@ def cancel_preview(db: Session, preview_id: UUID, token: UUID, *, now: datetime 
             ScientificPreviewAttempt.cancel_requested_at.is_(None),
             ScientificPreviewAttempt.released_at.is_(None),
         )
-        .values(cancel_requested_at=_now(now))
+        .values(cancel_requested_at=now or utc_now())
         .execution_options(synchronize_session=False)
     )
 

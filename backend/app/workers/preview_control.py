@@ -8,13 +8,13 @@ registered scientific backend are both proven, which can outlast the logical dea
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timezone
 from time import monotonic
 from uuid import UUID
 
 from sqlalchemy import Connection, Engine, func, select, text, update
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.models.domain import ScientificPreviewAttempt
 from app.schemas.response_preview import PreviewClaim, ResponsePreview
 from app.services.retained_storage import RetainedStorageError
@@ -26,10 +26,6 @@ from app.workers.response_control import (
 )
 
 PREVIEW_APPLICATION_PREFIX = "fermplot-response-preview"
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _fenced_preview_update(
@@ -75,7 +71,7 @@ def claim_next_preview(
     if preview is None:
         db.rollback()
         return None
-    preview.claimed_at = _now()
+    preview.claimed_at = utc_now()
     preview.service_instance_id = host.service_instance_id
     preview.host_boot_id = host.boot_id
     preview.pid_namespace_inode = host.pid_namespace_inode
@@ -152,7 +148,7 @@ def finalize_preview(
     nothing. Occupancy, the recorded child identity and the registered backend triple all
     survive until ``exit_confirmed`` and ``backend_confirmed`` are both true.
     """
-    moment = _now()
+    moment = utc_now()
     bound_control_session(db)
     preview = db.execute(
         select(ScientificPreviewAttempt)

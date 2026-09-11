@@ -13,6 +13,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.tokens import (
     TokenClaims,
     TokenType,
@@ -78,10 +79,6 @@ class ApprovalResult:
     demo_workspace: Workspace | None
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 def _pending_request_for(db: Session, email: str) -> AccessRequest | None:
     return (
         db.query(AccessRequest)
@@ -122,7 +119,7 @@ def submit_access_request(
         organization=organization,
         reason=reason,
         status=PENDING,
-        created_at=_now(),
+        created_at=utc_now(),
     )
     db.add(request)
     db.flush()
@@ -185,7 +182,7 @@ def _claim_pending(db: Session, request: AccessRequest, *, status: str, decided_
     """
     if request.status != PENDING:
         raise AccessRequestNotPendingError(f"Access request {request.id} is {request.status}")
-    decided_at = _now()
+    decided_at = utc_now()
     claimed = (
         db.query(AccessRequest)
         .filter(AccessRequest.id == request.id, AccessRequest.status == PENDING)
@@ -296,7 +293,7 @@ def issue_invite(user: User) -> IssuedInvite:
         password_fingerprint=password_fingerprint(user.password_hash),
         ttl=ttl,
     )
-    return IssuedInvite(token=token, expires_at=_now() + ttl)
+    return IssuedInvite(token=token, expires_at=utc_now() + ttl)
 
 
 def _decode_invite(token: str) -> TokenClaims:
