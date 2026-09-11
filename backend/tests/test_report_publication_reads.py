@@ -1,0 +1,68 @@
+"""Report publication reads preserve private scope and stable pagination."""
+
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import pytest
+
+from tests.artifact_fixtures import _timeseries_spec
+from tests.report_publication_fixtures import (
+    _artifact,
+    _document,
+    _pin,
+    _place,
+    _published,
+    study as study,
+)
+
+pytestmark = pytest.mark.integration
+
+
+def test_reads_are_private_paged_scoped_and_generic(study):
+    items = _document(study)
+    _place(study, items)
+    published = [_published(study, items).json()["result"]["id"] for _ in range(3)]
+    listed = study.client.get("/api/report-publications", params={"limit": 2})
+    assert listed.status_code == 200, listed.text
+    assert listed.headers["Cache-Control"] == "private, no-store"
+    page = listed.json()
+    assert [entry["id"] for entry in page["items"]] == published[::-1][:2]
+    assert [entry["edition_number"] for entry in page["items"]] == [3, 2]
+    rest = study.client.get(
+        "/api/report-publications", params={"limit": 2, "cursor": page["next_cursor"]}
+    )
+    assert [entry["id"] for entry in rest.json()["items"]] == [published[0]]
+    foreign = study.client.get(
+        "/api/report-publications",
+        params={"limit": 2, "cursor": page["next_cursor"], "board_id": str(uuid4())},
+    )
+    assert foreign.status_code == 422
+    assert foreign.json()["detail"]["code"] == "invalid_cursor"
+
+    unknown = uuid4()
+    hidden = study.client.get(f"/api/report-publications/{unknown}")
+    assert hidden.status_code == 404
+    assert hidden.json()["detail"] == {"code": "not_found"}
+    assert str(unknown) not in hidden.text
+    assert hidden.headers["Cache-Control"] == "private, no-store"
+    detail = study.client.get(f"/api/report-publications/{published[0]}")
+    assert detail.headers["ETag"] == f'"report_publication:{published[0]}:1"'
+
+
+def test_publication_cursor_keeps_equal_timestamps(study, monkeypatch):
+    from sqlalchemy import literal
+
+    from app.services import report_publication as service
+
+    moment = datetime(2026, 9, 7, tzinfo=timezone.utc)
+    monkeypatch.setattr(service.func, "now", lambda: literal(moment))
+    artifact, head = _artifact(study, _timeseries_spec(study))
+    items = [_pin("chart", artifact, head)]
+    _place(study, items)
+    ids = {_published(study, items).json()["result"]["id"] for _ in range(2)}
+    first = study.client.get("/api/report-publications", params={"limit": 1}).json()
+    second = study.client.get("/api/report-publications", params={
+        "limit": 1, "cursor": first["next_cursor"],
+    }).json()
+    assert {entry["id"] for page in (first, second) for entry in page["items"]} == ids
+    assert second["next_cursor"] is None
