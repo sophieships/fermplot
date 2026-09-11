@@ -55,9 +55,18 @@ def child_pipe():
             os.close(descriptor)
 
 
-@pytest.mark.parametrize("frame", [b"{", b"[]", b'{"outcome":"failed"}',
-    b'{"outcome":"failed","code":3}', b'{"outcome":"other","code":"internal_error"}',
-    b'{"outcome":"failed","code":"published"}', b'{"outcome":"published"}', b'{"outcome":"failed","code":"x","detail":NaN}'])
+@pytest.mark.parametrize("frame", [
+    b"{",
+    b"[]",
+    b'{"outcome":"failed"}',
+    b'{"outcome":"failed","code":3}',
+    b'{"outcome":"other","code":"internal_error"}',
+    b'{"outcome":"failed","code":"published"}',
+    b'{"outcome":"published"}',
+    b'{"outcome":"failed","code":"bad\\u0000code"}',
+    b'{"outcome":"failed","code":"bad\\ud800code"}',
+    b'{"outcome":"failed","code":"x","detail":NaN}',
+])
 def test_malformed_reports_still_finalize_after_containment(worker, child_pipe, monkeypatch, frame):
     module, supervisor, claim = worker
     process, handle, output_write = child_pipe
@@ -173,3 +182,28 @@ def test_artifact_cancel_read_has_a_new_transaction_bound(monkeypatch):
     monkeypatch.setattr(module, "attempt_refused", lambda *_: calls.append("refusal") or "cancelled")
     assert supervisor._control_poll(claim, monotonic() + 1)() == "cancelled"
     assert calls == ["heartbeat", "bound", "refusal"]
+
+
+@pytest.mark.parametrize("detail", [{"null\x00key": 1}, {"nested": ["null\x00value"]}, {"nested": ["\ud800"]}])
+def test_response_details_refuse_unstorable_wire_text(child_pipe, monkeypatch, detail):
+    supervisor = object.__new__(response_supervisor.ResponseSupervisor)
+    supervisor._heartbeat_seconds = 0.1
+    process, handle, output_write = child_pipe
+    report = {"outcome": "failed", "code": "preparation_refused", "detail": detail}
+    os.write(output_write, json.dumps(report).encode() + b"\n")
+    assert supervisor._monitor(
+        FramedReader(process.stdout.fileno()), handle, deadline=monotonic() + 1,
+        poll=lambda: None,
+    ) == (None, "internal_error")
+
+
+def test_response_details_preserve_unicode_and_literal_escape_text(child_pipe):
+    supervisor = object.__new__(response_supervisor.ResponseSupervisor)
+    supervisor._heartbeat_seconds = 0.1
+    process, handle, output_write = child_pipe
+    report = {"outcome": "failed", "code": "preparation_refused", "detail": {"unit": "µg", "text": r"\u0000"}}
+    os.write(output_write, json.dumps(report).encode() + b"\n")
+    assert supervisor._monitor(
+        FramedReader(process.stdout.fileno()), handle, deadline=monotonic() + 1,
+        poll=lambda: None,
+    ) == (report, None)

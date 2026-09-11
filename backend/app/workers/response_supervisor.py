@@ -54,6 +54,16 @@ SUPERVISOR_ACTOR = "response-supervisor"
 CHILD_ADDRESS_SPACE_BYTES = 512 * 1024**2
 
 
+def _has_null_text(value: object) -> bool:
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_has_null_text(key) or _has_null_text(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(_has_null_text(item) for item in value)
+    return False
+
+
 class ResponseSupervisor:
     """One attempt at a time, each in a child whose identity is persisted before GO."""
 
@@ -213,7 +223,9 @@ class ResponseSupervisor:
             return None, refusal
         try:
             report = json.loads(line)
-            json.dumps(report, allow_nan=False)
+            json.dumps(report, allow_nan=False, ensure_ascii=False).encode("utf-8")
+            if isinstance(report, dict) and _has_null_text(report.get("detail")):
+                return None, "internal_error"
         except (ValueError, UnicodeError, RecursionError):
             return None, "internal_error"
         if not isinstance(report, dict):
@@ -226,7 +238,7 @@ class ResponseSupervisor:
         if (
             report.get("outcome") != "failed"
             or not isinstance(code, str) or not 1 <= len(code) <= 40
-            or code == PUBLISHED
+            or code == PUBLISHED or "\x00" in code
         ):
             return None, "internal_error"
         if report.get("detail") is not None and not isinstance(report["detail"], dict):

@@ -17,7 +17,9 @@ def main() -> int:
     stage = os.environ["FRAMING_STAGE"]
     mode = os.environ["FRAMING_MODE"]
     if stage == "final":
-        print(json.dumps({"pid": os.getpid(), "start_ticks": process_start_ticks(os.getpid())}), flush=True)
+        identity = json.dumps({"pid": os.getpid(), "start_ticks": process_start_ticks(os.getpid())}).encode()
+        padding = 512 - len(identity) if mode == "valid" else 0
+        os.write(sys.stdout.fileno(), identity + b" " * padding + b"\n")
         if sys.stdin.readline().strip() != "GO":
             return 1
     Path(os.environ["FRAMING_MARKER"]).write_text(str(os.getpid()))
@@ -32,6 +34,9 @@ def main() -> int:
         limit = 512 if stage == "startup" else 16 * 1024
         os.write(sys.stdout.fileno(), b"x" * (limit + 1) + b"\n")
         signal.pause()
+    elif mode == "valid":
+        report = b'{"outcome":"failed","code":"preparation_refused"}'
+        os.write(sys.stdout.fileno(), report + b" " * (16 * 1024 - len(report)) + b"\n")
     elif mode == "exit":
         os.write(sys.stdout.fileno(), b"{")
     else:

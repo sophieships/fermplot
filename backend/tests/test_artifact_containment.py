@@ -143,8 +143,10 @@ def test_the_child_registers_its_science_backend_and_leaves_none_behind(study, s
         assert db.query(ArtifactMaterializationRequest).one().materialization_id is None
 
 
-@pytest.mark.parametrize("stage", ["startup", "final"])
-@pytest.mark.parametrize("mode", ["partial", "steady", "oversize", "exit"])
+@pytest.mark.parametrize("stage,mode", [
+    (stage, mode) for stage in ["startup", "final"]
+    for mode in ["partial", "steady", "oversize", "exit"]
+] + [("final", "valid")])
 def test_incomplete_artifact_frames_preserve_control_and_release_proofs(
     study, supervisor, monkeypatch, tmp_path, stage, mode
 ):
@@ -183,11 +185,13 @@ def test_incomplete_artifact_frames_preserve_control_and_release_proofs(
             assert cancelled.status_code == 200, cancelled.text
         running.result(timeout=10)
     final = attempt()
-    expected = "deadline_exceeded" if mode == "partial" else (
-        "cancelled" if mode == "steady" else (
-            "child_start_failed" if stage == "startup" else "internal_error"
-        )
-    )
+    expected = {
+        "partial": "deadline_exceeded",
+        "steady": "cancelled",
+        "valid": "preparation_refused",
+        "oversize": "child_start_failed" if stage == "startup" else "internal_error",
+        "exit": "child_start_failed" if stage == "startup" else "internal_error",
+    }[mode]
     assert final.terminal_reason == expected
     assert final.exit_confirmed_at is not None and final.released_at is not None
     assert final.backend_pid is None

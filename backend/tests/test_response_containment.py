@@ -348,8 +348,10 @@ def test_a_child_beyond_its_address_space_cap_fails_closed_and_frees_its_slot(co
     assert _job(engine, experiment_id).state == "failed"
 
 
-@pytest.mark.parametrize("stage", ["startup", "final"])
-@pytest.mark.parametrize("mode", ["partial", "steady", "oversize", "exit"])
+@pytest.mark.parametrize("stage,mode", [
+    (stage, mode) for stage in ["startup", "final"]
+    for mode in ["partial", "steady", "oversize", "exit"]
+] + [("final", "valid")])
 def test_incomplete_worker_frames_preserve_control_and_release_proofs(
     contained, monkeypatch, tmp_path, stage, mode
 ):
@@ -385,11 +387,13 @@ def test_incomplete_worker_frames_preserve_control_and_release_proofs(
         assert supervisor.returncode == 0
         assert output.strip() == "done"
         attempt = _attempt(engine, experiment_id)
-        expected = "deadline_exceeded" if mode == "partial" else (
-            "cancelled" if mode == "steady" else (
-                "child_start_failed" if stage == "startup" else "internal_error"
-            )
-        )
+        expected = {
+            "partial": "deadline_exceeded",
+            "steady": "cancelled",
+            "valid": "preparation_refused",
+            "oversize": "child_start_failed" if stage == "startup" else "internal_error",
+            "exit": "child_start_failed" if stage == "startup" else "internal_error",
+        }[mode]
         assert attempt.terminal_reason == expected
         assert attempt.exit_confirmed_at is not None and attempt.released_at is not None
         assert attempt.backend_pid is None

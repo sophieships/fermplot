@@ -222,6 +222,7 @@ class PreviewSupervisor:
 
             def poll() -> str | None:
                 with Session(self._engine) as db:
+                    bound_control_session(db)
                     return preview_refused(db, claim)
 
         line, refusal = reader.read(

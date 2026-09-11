@@ -204,7 +204,7 @@ class ArtifactSupervisor:
             return None, refusal
         try:
             report = json.loads(line)
-            json.dumps(report, allow_nan=False)
+            json.dumps(report, allow_nan=False, ensure_ascii=False).encode("utf-8")
         except (ValueError, UnicodeError, RecursionError):
             return None, "internal_error"
         if not isinstance(report, dict):
@@ -221,7 +221,7 @@ class ArtifactSupervisor:
         if (
             report.get("outcome") != "failed"
             or not isinstance(code, str) or not 1 <= len(code) <= 40
-            or code == PUBLISHED
+            or code == PUBLISHED or "\x00" in code
         ):
             return None, "internal_error"
         return report, None
