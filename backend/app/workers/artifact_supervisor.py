@@ -11,12 +11,13 @@ from __future__ import annotations
 import json
 import logging
 import os
-import select
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from datetime import datetime, timezone
 from time import monotonic
+from uuid import UUID
 
 from sqlalchemy import Engine
 from sqlalchemy.exc import DBAPIError
@@ -37,12 +38,16 @@ from app.workers.artifact_control import (
     record_child_identity,
     stop_artifact_backend,
 )
-from app.workers.child_process import ensure_child_exit, read_child_line
+from app.workers.child_process import FramedReader, ensure_child_exit
 from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
+from app.workers.response_control import bound_control_session
 
 logger = logging.getLogger(__name__)
 CHILD_MODULE = "app.workers.artifact_child"
 HANDSHAKE_TIMEOUT_SECONDS = 30.0
+IDENTITY_LINE_BYTES = 512
+REPORT_LINE_BYTES = 16 * 1024
+CONTROL_POLL_SECONDS = 0.2
 TERMINATE_GRACE_SECONDS = 5.0
 KILL_WAIT_SECONDS = 10.0
 
@@ -105,8 +110,7 @@ class ArtifactSupervisor:
             [self._python, "-m", self._child_module],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            text=True,
-            bufsize=1,
+            bufsize=0,
             env=os.environ.copy(),
         )
         report: dict | None = None
@@ -118,6 +122,8 @@ class ArtifactSupervisor:
                 refusal = "child_start_failed"
             else:
                 report, refusal = self._gate_and_monitor(process, handle, claim)
+        except BrokenPipeError:
+            refusal = "child_start_failed"
         finally:
             try:
                 self._stop_backend(claim, terminate=False)
@@ -138,13 +144,33 @@ class ArtifactSupervisor:
             "claim": encode_claim(claim),
             "address_space_bytes": self._address_space_bytes,
         }
-        process.stdin.write(json.dumps(descriptor) + "\n")
+        now = datetime.now(timezone.utc)
+        deadline = monotonic() + max((claim.wall_deadline_at - now).total_seconds(), 0)
+        poll = self._control_poll(claim, deadline)
+        reader = FramedReader(process.stdout.fileno())
+        process.stdin.write(json.dumps(descriptor).encode() + b"\n")
         process.stdin.flush()
-        line = read_child_line(process, handle, HANDSHAKE_TIMEOUT_SECONDS)
+        line, refusal = reader.read(
+            deadline=min(deadline, monotonic() + HANDSHAKE_TIMEOUT_SECONDS),
+            limit=IDENTITY_LINE_BYTES, exit_fd=handle.fd, poll=poll,
+            poll_interval=min(CONTROL_POLL_SECONDS, self._heartbeat_seconds),
+        )
         if line is None:
+            if refusal is not None and not refusal.startswith("frame_"):
+                return None, refusal
+            return None, "deadline_exceeded" if monotonic() >= deadline else "child_start_failed"
+        try:
+            identity = json.loads(line)
+        except (ValueError, UnicodeError, RecursionError):
             return None, "child_start_failed"
-        identity = json.loads(line)
-        if identity.get("pid") != handle.pid or identity.get("start_ticks") != handle.start_ticks:
+        if not isinstance(identity, dict):
+            return None, "child_start_failed"
+        if (
+            type(identity.get("pid")) is not int
+            or type(identity.get("start_ticks")) is not int
+            or identity["pid"] != handle.pid
+            or identity["start_ticks"] != handle.start_ticks
+        ):
             return None, "child_identity_mismatch"
         with Session(self._engine) as db:
             recorded = record_child_identity(
@@ -152,51 +178,88 @@ class ArtifactSupervisor:
             )
         if not recorded:
             return None, "lease_lost"
-        process.stdin.write("GO\n")
+        refusal = poll()
+        if refusal is not None:
+            return None, refusal
+        if monotonic() >= deadline:
+            return None, "deadline_exceeded"
+        process.stdin.write(b"GO\n")
         process.stdin.flush()
-        return self._monitor(process, handle, claim)
+        return self._monitor(reader, handle, deadline=deadline, poll=poll)
 
     def _monitor(
-        self, process: subprocess.Popen, handle: ChildHandle, claim: ArtifactClaim
+        self, reader: FramedReader, handle: ChildHandle,
+        *, deadline: float, poll: Callable[[], str | None],
     ) -> tuple[dict | None, str | None]:
+        # Only the first final frame is a report; trailing output cannot replace it.
+        line, refusal = reader.read(
+            deadline=deadline, limit=REPORT_LINE_BYTES, exit_fd=handle.fd, poll=poll,
+            poll_interval=min(CONTROL_POLL_SECONDS, self._heartbeat_seconds),
+        )
+        if line is None:
+            if refusal == "frame_deadline_exceeded":
+                return None, "deadline_exceeded"
+            if refusal in {"frame_too_large", "frame_incomplete"}:
+                return None, "internal_error"
+            return None, refusal
+        try:
+            report = json.loads(line)
+            json.dumps(report, allow_nan=False)
+        except (ValueError, UnicodeError, RecursionError):
+            return None, "internal_error"
+        if not isinstance(report, dict):
+            return None, "internal_error"
+        if report.get("outcome") == PUBLISHED:
+            if not isinstance(report.get("materialization_id"), str):
+                return None, "internal_error"
+            try:
+                UUID(report["materialization_id"])
+            except ValueError:
+                return None, "internal_error"
+            return report, None
+        code = report.get("code")
+        if (
+            report.get("outcome") != "failed"
+            or not isinstance(code, str) or not 1 <= len(code) <= 40
+            or code == PUBLISHED
+        ):
+            return None, "internal_error"
+        return report, None
+
+    def _control_poll(
+        self, claim: ArtifactClaim, deadline: float
+    ) -> Callable[[], str | None]:
         now = datetime.now(timezone.utc)
-        deadline = monotonic() + max((claim.wall_deadline_at - now).total_seconds(), 0)
         sql_deadline = monotonic() + (claim.sql_deadline_at - now).total_seconds()
-        next_heartbeat = monotonic() + self._heartbeat_seconds
+        next_heartbeat = monotonic()
         backend_cancelled = backend_settled = False
-        while True:
-            checkpoints = [deadline, next_heartbeat]
-            if not backend_settled:
-                checkpoints.append(sql_deadline)
-            timeout = max(0.0, min(checkpoints) - monotonic())
-            readable, _, _ = select.select([process.stdout, handle.fd], [], [], timeout)
-            if process.stdout in readable:
-                line = process.stdout.readline()
-                return (json.loads(line) if line else None), None
-            if handle.fd in readable:
-                return None, None
+
+        def poll() -> str | None:
+            nonlocal sql_deadline, next_heartbeat, backend_cancelled, backend_settled
             moment = monotonic()
             if moment >= deadline:
-                return None, "deadline_exceeded"
+                return "deadline_exceeded"
             if not backend_settled and moment >= sql_deadline:
-                # The original preparation deadline: cancel the registered science backend,
-                # then terminate it after the grace period if it is still there.
+                # The original preparation deadline remains active throughout both frames.
                 backend_settled = self._stop_backend(claim, terminate=backend_cancelled)
                 backend_cancelled = True
-                sql_deadline = moment + TERMINATE_GRACE_SECONDS
+                sql_deadline = monotonic() + TERMINATE_GRACE_SECONDS
             if moment >= next_heartbeat:
                 with Session(self._engine) as db:
-                    renewed = heartbeat_attempt(
-                        db, claim, lease_seconds=self._lease_seconds
-                    )
-                    reason = None if renewed else attempt_refused(db, claim)
-                if not renewed and reason is not None:
-                    return None, reason
-                next_heartbeat = moment + self._heartbeat_seconds
+                    heartbeat_attempt(db, claim, lease_seconds=self._lease_seconds)
+                    bound_control_session(db)
+                    reason = attempt_refused(db, claim)
+                if reason is not None:
+                    return reason
+                next_heartbeat = monotonic() + self._heartbeat_seconds
+            return None
+
+        return poll
 
     def _stop_backend(self, claim: ArtifactClaim, *, terminate: bool) -> bool:
         try:
             with Session(self._engine) as db:
+                bound_control_session(db)
                 confirmed = stop_artifact_backend(
                     db, claim.attempt_id, claim.token, terminate=terminate
                 )

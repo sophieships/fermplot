@@ -72,17 +72,6 @@ class FramedReader:
                 return None, "frame_incomplete" if self._buffer else None
 
 
-def read_child_line(
-    process: subprocess.Popen, handle: ChildHandle, timeout: float
-) -> str | None:
-    """Read a text handshake when output arrives before the child exits or time expires."""
-    readable, _, _ = select.select([process.stdout, handle.fd], [], [], timeout)
-    if process.stdout in readable:
-        line = process.stdout.readline()
-        return line if line else None
-    return None
-
-
 def ensure_child_exit(
     process: subprocess.Popen,
     handle: ChildHandle | None,

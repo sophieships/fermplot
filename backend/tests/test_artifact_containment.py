@@ -5,6 +5,7 @@ cap, its pidfd and the token fence. A skipped native run is not containment evid
 """
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from threading import Thread
 from time import monotonic, sleep
 from uuid import UUID, uuid4
@@ -26,6 +27,7 @@ from app.workers.artifact_control import (
 from app.workers.artifact_supervisor import ArtifactSupervisor
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
 from app.workers.response_control import control_engine
+from tests.containment_fixtures import _wait
 from tests.artifact_fixtures import (
     _async_refresh,
     _database_url,
@@ -139,3 +141,62 @@ def test_the_child_registers_its_science_backend_and_leaves_none_behind(study, s
     with Session(study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
         assert db.query(ArtifactMaterializationRequest).one().materialization_id is None
+
+
+@pytest.mark.parametrize("stage", ["startup", "final"])
+@pytest.mark.parametrize("mode", ["partial", "steady", "oversize", "exit"])
+def test_incomplete_artifact_frames_preserve_control_and_release_proofs(
+    study, supervisor, monkeypatch, tmp_path, stage, mode
+):
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    head = _detail(study, artifact_id)["head_materialization"]["id"]
+    accepted = _async_refresh(study, artifact_id)
+    request_id = UUID(accepted.json()["result"]["id"])
+    marker = tmp_path / "framing-ready"
+    monkeypatch.setenv("FRAMING_STAGE", stage)
+    monkeypatch.setenv("FRAMING_MODE", mode)
+    monkeypatch.setenv("FRAMING_MARKER", str(marker))
+    supervisor._child_module = "tests.framing_child"
+    supervisor._heartbeat_seconds = 0.2
+    with Session(study.engine) as db:
+        claim = claim_next_request(
+            db, host=HOST, supervisor_pid=os.getpid(), supervisor_start_ticks=1,
+            wall_deadline_seconds=3, sql_deadline_seconds=1,
+        )
+
+    def attempt():
+        with Session(study.engine) as db:
+            return db.get(ArtifactMaterializationAttempt, claim.attempt_id)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        running = executor.submit(supervisor.run_attempt, claim)
+        _wait(marker.exists, timeout=5)
+        if mode == "steady":
+            held = attempt()
+            assert held.released_at is None and held.exit_confirmed_at is None
+            initial = held.heartbeat_at
+            _wait(lambda: attempt().heartbeat_at > initial, timeout=2)
+            cancelled = study.client.post(
+                f"/api/artifact-materialization-requests/{request_id}/cancel",
+                headers={"Idempotency-Key": str(uuid4())},
+            )
+            assert cancelled.status_code == 200, cancelled.text
+        running.result(timeout=10)
+    final = attempt()
+    expected = "deadline_exceeded" if mode == "partial" else (
+        "cancelled" if mode == "steady" else (
+            "child_start_failed" if stage == "startup" else "internal_error"
+        )
+    )
+    assert final.terminal_reason == expected
+    assert final.exit_confirmed_at is not None and final.released_at is not None
+    assert final.backend_pid is None
+    assert (final.child_pid is not None) == (stage == "final")
+    assert _detail(study, artifact_id)["head_materialization"]["id"] == head
+    with Session(study.engine) as db:
+        assert db.query(ArtifactMaterialization).count() == 1
+        request = db.get(ArtifactMaterializationRequest, request_id)
+        assert request.materialization_id is None
+        if mode == "steady":
+            assert final.cancel_requested_at is not None
+            assert request.state == "cancelled" and request.cancel_requested_at is not None
