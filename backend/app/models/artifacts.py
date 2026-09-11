@@ -17,6 +17,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.sql import text
 
+from app.core.payload_limits import ARTIFACT_SPEC_BYTES
+from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as ARTIFACT_PAYLOAD_BYTES
 from app.models.base import Base
 from app.models.core import vocabulary_check
 
@@ -59,13 +61,11 @@ class ArtifactRequestState(StrEnum):
     CANCELLED = "cancelled"
 
 
-ARTIFACT_PAYLOAD_BYTES = 5 * 1024 * 1024
 # ``payload_bytes`` is the canonical encoding preparation measured and refuses above.
 # PostgreSQL renders jsonb back with a space after every ``:`` and ``,``, which is fewer
 # than one extra byte per canonical byte, so twice the canonical ceiling is a backstop a
 # payload preparation accepted can never reach and the 413 stays the binding refusal.
 ARTIFACT_PAYLOAD_TEXT_BYTES = 2 * ARTIFACT_PAYLOAD_BYTES
-ARTIFACT_SPEC_BYTES = 256 * 1024
 # Each edge kind names exactly the identity columns it is defined by; every other
 # identity column is required to stay null, so one composite foreign key per kind is the
 # only chain that can be satisfied and a dependency read can never return an identity

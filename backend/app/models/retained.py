@@ -16,6 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.sql import text
 
+from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
 from app.models.base import Base
 
 
@@ -326,7 +327,8 @@ class ScientificInputManifest(Base):
             name="chk_scientific_manifest_limits",
         ),
         CheckConstraint(
-            "jsonb_typeof(context) = 'object' AND octet_length(context::text) <= 5242880",
+            "jsonb_typeof(context) = 'object' "
+            f"AND octet_length(context::text) <= {SCIENTIFIC_PAYLOAD_BYTES}",
             name="chk_scientific_manifest_context",
         ),
         ForeignKeyConstraint(

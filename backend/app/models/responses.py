@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import (
 )
 from sqlalchemy.sql import text
 
+from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
 from app.models.base import Base
 from app.models.core import vocabulary_check
 
@@ -519,8 +520,8 @@ class ScientificPreviewAttempt(Base):
         CheckConstraint(
             "(payload IS NULL) = (payload_bytes IS NULL) "
             "AND (payload IS NULL OR (jsonb_typeof(payload) = 'object' "
-            "AND payload_bytes > 0 AND payload_bytes <= 5242880 "
-            "AND octet_length(payload::text) <= 5242880)) "
+            f"AND payload_bytes > 0 AND payload_bytes <= {SCIENTIFIC_PAYLOAD_BYTES} "
+            f"AND octet_length(payload::text) <= {SCIENTIFIC_PAYLOAD_BYTES})) "
             "AND (payload IS NULL OR finished_at IS NOT NULL)",
             name="chk_scientific_preview_attempts_payload",
         ),

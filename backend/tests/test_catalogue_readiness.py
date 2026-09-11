@@ -1,15 +1,18 @@
 """Independent pilot conversion checks and refusal of ambiguous catalogue meanings."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from fractions import Fraction
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
 
 from app.models.domain import MeasurementType, Unit, UnitAlias
 from app.schemas.catalogue_readiness import ConversionExpectation, PilotCataloguePlan
+from app.services.catalogue_json import catalogue_digest
 from app.services.catalogue_readiness import catalogue_snapshot, validate_pilot_catalogue
+from app.services.pilot_catalogue_plans import canonical_plan
 
 
 def _unit(symbol, *, parent=None, factor=None, offset=None):
@@ -219,3 +222,24 @@ def test_snapshot_is_order_independent_and_plan_versions_are_strict():
     payload["schema_version"] = True
     with pytest.raises(ValidationError):
         PilotCataloguePlan.model_validate(payload)
+
+
+def test_catalogue_and_plan_digest_encoding_stays_pinned():
+    value = {
+        "unicode": "μg/L", "zero": -0.0, "one": 1e20, "decimal": Decimal("1.20"),
+        "id": UUID(int=1), "when": datetime(2026, 9, 11, tzinfo=timezone.utc),
+        "nested": [None, True, {"b": 2, "a": 1}],
+    }
+    assert catalogue_digest(value) == "fc742c0a493790b1e59eeff145290bb1c30d6ca35b8efe1085ce9095bb7e9036"
+    plan = PilotCataloguePlan(
+        schema_version=1, expected_catalogue_digest="0" * 64, reviewer="Fixture μ",
+        reviewed_at=datetime(2026, 9, 11, tzinfo=timezone.utc),
+        metrics=[dict(metric_id=UUID(int=1), canonical_unit_id=None, dimensionless=True,
+                      source_unit_ids=[], rationale="Fixture")],
+    )
+    payload, digest = canonical_plan(plan)
+    assert payload == plan.model_dump(mode="json")
+    assert digest == "dd158e950205bbbf33aeede3501280c15e4981f345a1e859c1189f1a9016c9cb"
+    assert catalogue_digest(payload) == digest
+    with pytest.raises(ValueError, match="Out of range float values"):
+        catalogue_digest({"value": float("nan")})
