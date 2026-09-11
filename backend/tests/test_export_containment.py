@@ -30,8 +30,16 @@ from app.workers.export_runtime import build_digests
 from app.workers.process_identity import ChildHandle, HostIdentity, require_linux_pidfd
 from app.workers.response_control import control_engine
 from tests.report_fixtures import build_manifest, fixture_payload, four_kind_items
-from tests.test_report_exports_api import exports, register_worker  # noqa: F401
-from tests.test_report_publication_api import _document, _place, _published, study  # noqa: F401
+from tests.report_export_fixtures import (
+    exports as exports,
+    register_worker,
+)
+from tests.report_publication_fixtures import (
+    _document,
+    _place,
+    _published,
+    study as study,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.export_containment]
 RENDER_ROOT = Path(os.environ.get("EXPORT_RENDER_ROOT", "/opt/fermplot-export"))

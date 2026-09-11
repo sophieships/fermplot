@@ -5,10 +5,19 @@ from datetime import datetime, timedelta, timezone
 from threading import Event
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.core import capabilities
+from app.core.auth import require_auth
+from app.db.seeds.runner import seed_development
+from app.db.seeds.workspaces import (
+    DEVELOPER_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
+)
+from app.main import app
 from app.models.domain import (
     DataSource,
     Measurement,
@@ -16,14 +25,16 @@ from app.models.domain import (
     RetainedStorageCapacity,
     Run,
     ScientificStorageBudget,
+    Unit,
     UploadedFile,
 )
+from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from app.workers.response_child import run_attempt
 from app.workers.process_identity import HostIdentity
+from app.workers.response_child import run_attempt
 from app.workers.response_control import claim_next_attempt
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
 from tests.response_fixtures import _plan, _spec
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
 ORIGIN = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -236,3 +247,147 @@ def run_all_attempts(engine, tmp_path) -> int:
         )
         assert outcome["outcome"] == "published", outcome
         published += 1
+
+
+@pytest.fixture
+def study(guarded_database, monkeypatch, tmp_path):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
+    monkeypatch.setattr(
+        capabilities,
+        "IMPLEMENTED_CAPABILITIES",
+        frozenset({"planning", "responses", "artifacts"}),
+    )
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        seed_development(db)
+        unit = Unit(
+            id=uuid4(), symbol="g/L-artifact", name="synthetic g/L", unit_type="concentration"
+        )
+        db.add(unit)
+        db.flush()
+        metric = MeasurementType(
+            id=uuid4(),
+            code="synthetic_artifact_titer",
+            name="Synthetic artifact titer",
+            data_type="numeric",
+            default_unit_id=unit.id,
+            is_active=True,
+            is_reviewed=True,
+            current_version=1,
+        )
+        db.add(metric)
+        db.commit()
+        catalogue = dict(unit_id=unit.id, metric_id=metric.id)
+    actor = Principal(
+        id=DEVELOPER_USER_ID,
+        display_name="Developer",
+        principal_type="user",
+        roles=["scientist"],
+        active_workspace=WorkspaceAccess(
+            id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
+        ),
+    )
+    app.dependency_overrides[require_auth] = lambda: actor
+    try:
+        with TestClient(app) as client:
+            yield build_study(client, engine, actor, catalogue, tmp_path)
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
+
+
+def _timeseries_spec(study, **overrides):
+    return {
+        "kind": "timeseries:v1",
+        "title": "Titer over time",
+        "query": {
+            "kind": "series",
+            "series_representation": "acquisition-v1",
+            "run_ids": [str(run_id) for run_id in study.run_ids],
+            "metric_ids": [str(study.catalogue["metric_id"])],
+            **overrides,
+        },
+    }
+
+
+def _table_query(study, **overrides):
+    return {
+        "kind": "table",
+        "experiment_id": str(study.experiment_id),
+        "run_ids": [str(run_id) for run_id in study.run_ids],
+        **overrides,
+    }
+
+
+def _table_spec(study, **overrides):
+    return {"kind": "response_table:v1", "title": "Response table", "query": _table_query(study)}
+
+
+def _kpi_spec(study, **overrides):
+    return {
+        "kind": "kpi:v1",
+        "title": "Mean of the treatment block",
+        "query": _table_query(study),
+        "response_id": str(study.response_id),
+        "statistic": "mean",
+        **overrides,
+    }
+
+
+def _markdown_spec(materialization_id=None):
+    citation = (
+        [{"type": "citation", "materialization_id": str(materialization_id), "label": "Fig 1"}]
+        if materialization_id
+        else []
+    )
+    return {
+        "kind": "markdown:v1",
+        "title": "Interpretation",
+        "blocks": [
+            {"type": "heading", "level": 2, "content": [{"type": "text", "value": "Findings"}]},
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "value": "The treatment block ran higher."},
+                    *citation,
+                ],
+            },
+        ],
+    }
+
+
+def _create(study, spec, *, key=None):
+    return study.client.post(
+        "/api/artifacts",
+        headers={"Idempotency-Key": key or str(uuid4())},
+        json={"spec": spec},
+    )
+
+
+def _created_artifact(study, spec, *, key=None):
+    created = _create(study, spec, key=key)
+    assert created.status_code == 201, created.text
+    return UUID(created.json()["result"]["id"])
+
+
+def _detail(study, artifact_id):
+    read = study.client.get(f"/api/artifacts/{artifact_id}")
+    assert read.status_code == 200, read.text
+    return read.json()
+
+
+def _database_url(engine):
+    return engine.url.render_as_string(hide_password=False)
+
+
+def _async_refresh(study, artifact_id, *, key=None):
+    return study.client.post(
+        f"/api/artifacts/{artifact_id}/refresh",
+        headers={"Idempotency-Key": key or str(uuid4()), "If-Match": study.etag(artifact_id)},
+        json={"preparation": "async"},
+    )

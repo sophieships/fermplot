@@ -1,7 +1,5 @@
 """Claim, lease, attachment and terminal fences of report export attempts on PostgreSQL."""
 
-import hashlib
-import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Event
@@ -12,57 +10,40 @@ import pytest
 from sqlalchemy import event, inspect, select, text
 from sqlalchemy.orm import Session
 
-from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest, UserSession
+from app.models.domain import (
+    ReportExportAttempt,
+    ReportExportFile,
+    ReportExportRequest,
+    UserSession,
+)
 from app.services.report_exports import read_content, read_export
 from app.workers import export_control
 from app.workers.export_control import (
-    ExportClaim,
-    attach_output,
     attempt_refused,
-    claim_next_request,
     expire_lost_attempts,
     finalize_attempt,
     heartbeat_attempt,
     load_manifest,
     record_child_identity,
 )
-from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused
-from tests.test_report_exports_api import exports, register_worker  # noqa: F401
+from tests.export_control_fixtures import (
+    _attach,
+    _claim,
+)
+from tests.report_export_fixtures import (
+    exports as exports,
+)
+from tests.report_export_fixtures import (
+    register_worker,
+)
 
 pytestmark = pytest.mark.integration
-HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
-BUILD = "d" * 64
-PROFILE = "publication-v1"
-
-
-def _claim(db, **overrides) -> ExportClaim | None:
-    return claim_next_request(
-        db,
-        host=HOST,
-        service_instance_id=HOST.service_instance_id,
-        supervisor_pid=os.getpid(),
-        supervisor_start_ticks=1,
-        renderer_profile=PROFILE,
-        renderer_build=BUILD,
-        **overrides,
-    )
 
 
 def _queued(exports, export_format="pdf") -> UUID:  # noqa: F811
     register_worker(exports.engine)
     return UUID(exports.request(body={"format": export_format}).json()["result"]["id"])
-
-
-def _attach(db, claim, manifest, content=b"%PDF-1.7 bytes") -> UUID:
-    return attach_output(
-        db,
-        claim,
-        manifest=manifest,
-        content=content,
-        sha256=hashlib.sha256(content).hexdigest(),
-        digests={"profile": PROFILE},
-    )
 
 
 def test_claims_take_the_oldest_queued_request_of_the_worker_profile(exports):  # noqa: F811

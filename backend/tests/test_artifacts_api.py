@@ -7,16 +7,13 @@ from time import sleep
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import cast, create_engine, delete, event, select, text
+from sqlalchemy import cast, delete, event, select, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from app.core import capabilities
 from app.core.auth import require_auth
 from app.core.delegated_credentials import fingerprint_of
-from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPER_USER_ID,
@@ -31,15 +28,24 @@ from app.models.domain import (
     ArtifactVersion,
     DelegatedCredential,
     ExperimentResponseResult,
-    MeasurementType,
     Run,
     ScientificPreparationAdmission,
-    Unit,
 )
 from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from app.services.artifact_canonical import canonical_bytes, canonical_object, payload_digest
 from app.services.run_data_revisions import bump_run_data_revisions
-from tests.artifact_fixtures import build_study
+from tests.artifact_fixtures import (
+    _create,
+    _created_artifact,
+    _detail,
+    _kpi_spec,
+    _markdown_spec,
+    _table_spec,
+    _timeseries_spec,
+)
+from tests.artifact_fixtures import (
+    study as study,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -49,138 +55,6 @@ OBSERVATION_TABLES = (
     "measurements_normalized",
     "assay_results",
 )
-
-
-@pytest.fixture
-def study(guarded_database, monkeypatch, tmp_path):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
-    monkeypatch.setattr(
-        capabilities,
-        "IMPLEMENTED_CAPABILITIES",
-        frozenset({"planning", "responses", "artifacts"}),
-    )
-    engine = create_engine(guarded_database.database_url)
-    with Session(engine) as db:
-        seed_development(db)
-        unit = Unit(
-            id=uuid4(), symbol="g/L-artifact", name="synthetic g/L", unit_type="concentration"
-        )
-        db.add(unit)
-        db.flush()
-        metric = MeasurementType(
-            id=uuid4(),
-            code="synthetic_artifact_titer",
-            name="Synthetic artifact titer",
-            data_type="numeric",
-            default_unit_id=unit.id,
-            is_active=True,
-            is_reviewed=True,
-            current_version=1,
-        )
-        db.add(metric)
-        db.commit()
-        catalogue = dict(unit_id=unit.id, metric_id=metric.id)
-    actor = Principal(
-        id=DEVELOPER_USER_ID,
-        display_name="Developer",
-        principal_type="user",
-        roles=["scientist"],
-        active_workspace=WorkspaceAccess(
-            id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
-        ),
-    )
-    app.dependency_overrides[require_auth] = lambda: actor
-    try:
-        with TestClient(app) as client:
-            yield build_study(client, engine, actor, catalogue, tmp_path)
-    finally:
-        app.dependency_overrides.clear()
-        engine.dispose()
-
-
-def _timeseries_spec(study, **overrides):
-    return {
-        "kind": "timeseries:v1",
-        "title": "Titer over time",
-        "query": {
-            "kind": "series",
-            "series_representation": "acquisition-v1",
-            "run_ids": [str(run_id) for run_id in study.run_ids],
-            "metric_ids": [str(study.catalogue["metric_id"])],
-            **overrides,
-        },
-    }
-
-
-def _table_query(study, **overrides):
-    return {
-        "kind": "table",
-        "experiment_id": str(study.experiment_id),
-        "run_ids": [str(run_id) for run_id in study.run_ids],
-        **overrides,
-    }
-
-
-def _table_spec(study, **overrides):
-    return {"kind": "response_table:v1", "title": "Response table", "query": _table_query(study)}
-
-
-def _kpi_spec(study, **overrides):
-    return {
-        "kind": "kpi:v1",
-        "title": "Mean of the treatment block",
-        "query": _table_query(study),
-        "response_id": str(study.response_id),
-        "statistic": "mean",
-        **overrides,
-    }
-
-
-def _markdown_spec(materialization_id=None):
-    citation = (
-        [{"type": "citation", "materialization_id": str(materialization_id), "label": "Fig 1"}]
-        if materialization_id
-        else []
-    )
-    return {
-        "kind": "markdown:v1",
-        "title": "Interpretation",
-        "blocks": [
-            {"type": "heading", "level": 2, "content": [{"type": "text", "value": "Findings"}]},
-            {
-                "type": "paragraph",
-                "content": [
-                    {"type": "text", "value": "The treatment block ran higher."},
-                    *citation,
-                ],
-            },
-        ],
-    }
-
-
-def _create(study, spec, *, key=None):
-    return study.client.post(
-        "/api/artifacts",
-        headers={"Idempotency-Key": key or str(uuid4())},
-        json={"spec": spec},
-    )
-
-
-def _created_artifact(study, spec, *, key=None):
-    created = _create(study, spec, key=key)
-    assert created.status_code == 201, created.text
-    return UUID(created.json()["result"]["id"])
-
-
-def _detail(study, artifact_id):
-    read = study.client.get(f"/api/artifacts/{artifact_id}")
-    assert read.status_code == 200, read.text
-    return read.json()
 
 
 def test_every_kind_survives_create_version_refresh_and_archive_unchanged(study):

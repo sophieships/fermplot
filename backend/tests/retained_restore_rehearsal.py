@@ -140,10 +140,23 @@ def lock_identity(root: Path) -> dict:
 def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
     # HTTP route imports create the upload root; the initializer must first prove it empty.
     from app.main import app
-    from tests.test_artifacts_api import _timeseries_spec
-    from tests.test_report_publication_api import BOARD, _artifact, _pin, _place, _published
-    from tests.test_report_exports_api import register_worker
-    from tests.test_export_control import _claim, _attach
+    from tests.artifact_fixtures import (
+        _timeseries_spec,
+    )
+    from tests.report_publication_fixtures import (
+        BOARD,
+        _artifact,
+        _pin,
+        _place,
+        _published,
+    )
+    from tests.report_export_fixtures import (
+        register_worker,
+    )
+    from tests.export_control_fixtures import (
+        _claim,
+        _attach,
+    )
     from tests.test_screening_imports_api import (
         _study, _mapping, _preview, _commit, _culture_csv, _assay_csv,
         _counts as screening_counts, _publish as publish_screening,

@@ -26,12 +26,15 @@ from app.workers.artifact_control import (
 from app.workers.artifact_supervisor import ArtifactSupervisor
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
 from app.workers.response_control import control_engine
-from tests.test_artifact_materialization import _async_refresh, _database_url
-from tests.test_artifacts_api import (  # noqa: F401
+from tests.artifact_fixtures import (
+    _async_refresh,
+    _database_url,
+)
+from tests.artifact_fixtures import (
     _created_artifact,
     _detail,
     _timeseries_spec,
-    study,
+    study as study,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.containment]

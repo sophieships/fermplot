@@ -36,21 +36,21 @@ from app.workers.process_identity import HostIdentity
 from app.workers.response_control import control_engine
 from app.workers.response_watchdog import ResponseWatchdog
 from tests.database_synchronization import wait_for_blocked_session
-from tests.preview_fixtures import _dead_pid
-from tests.test_artifacts_api import (  # noqa: F401
+from tests.artifact_fixtures import (
+    _async_refresh,
     _created_artifact,
+    _database_url,
     _detail,
     _timeseries_spec,
-    study,
 )
+from tests.artifact_fixtures import (
+    study as study,
+)
+from tests.preview_fixtures import _dead_pid
 
 pytestmark = pytest.mark.integration
 
 HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
-
-
-def _database_url(engine):
-    return engine.url.render_as_string(hide_password=False)
 
 
 def _claim(engine, **overrides):
@@ -58,14 +58,6 @@ def _claim(engine, **overrides):
         return claim_next_request(
             db, host=HOST, supervisor_pid=4243, supervisor_start_ticks=7, **overrides
         )
-
-
-def _async_refresh(study, artifact_id, *, key=None):
-    return study.client.post(
-        f"/api/artifacts/{artifact_id}/refresh",
-        headers={"Idempotency-Key": key or str(uuid4()), "If-Match": study.etag(artifact_id)},
-        json={"preparation": "async"},
-    )
 
 
 def _async_version(study, artifact_id, spec, *, key=None):
