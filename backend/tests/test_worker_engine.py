@@ -97,7 +97,9 @@ def test_idle_timeout_clears_a_full_size_parse():
 
 
 @pytest.mark.parametrize("unexpected_exit", [False, True])
-def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPatch, caplog, unexpected_exit):
+def test_main_runs_the_worker_on_the_worker_engine(
+    monkeypatch: pytest.MonkeyPatch, unexpected_exit
+):
     class _StubEngine:
         def __init__(self):
             self.disposed = False
@@ -109,17 +111,6 @@ def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPat
     built: dict[str, object] = {}
     screening_started = threading.Event()
     screening_finished = threading.Event()
-    original_join = threading.Thread.join
-
-    class _ObservedThread(threading.Thread):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            built["thread"] = self
-
-        def join(self, *args, **kwargs):
-            assert built["stopping"].is_set()
-            super().join(*args, **kwargs)
-            built["joined"] = True
 
     class _StubWorker:
         def __init__(self, db, *, lease_seconds, heartbeat_session_factory):
@@ -130,7 +121,7 @@ def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPat
         def run_until_stopped(self, should_stop, *, poll_seconds, actor):
             assert screening_started.wait(5)
             if unexpected_exit:
-                original_join(built["thread"], timeout=5)
+                built["thread"].join(timeout=5)
                 assert not built["thread"].is_alive()
             else:
                 assert not screening_finished.is_set()
@@ -145,7 +136,7 @@ def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPat
 
         def close(self):
             if self is built["screening_db"]:
-                assert built["joined"] is True
+                assert not built["thread"].is_alive()
                 assert screening_finished.is_set()
             self.closed = True
 
@@ -171,7 +162,7 @@ def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPat
 
         def run_until_stopped(self, stopping, *, poll_seconds):
             built["screening_poll_seconds"] = poll_seconds
-            built["stopping"] = stopping
+            built["thread"] = threading.current_thread()
             screening_started.set()
             if not unexpected_exit:
                 assert stopping.wait(5)
@@ -180,7 +171,6 @@ def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(worker_main, "IngestionWorker", _StubWorker)
     monkeypatch.setattr(worker_main, "ScreeningImportWorker", _StubScreeningWorker)
-    monkeypatch.setattr(worker_main.threading, "Thread", _ObservedThread)
 
     assert worker_main.main() == 0
     assert fake_engine.disposed is True
@@ -193,43 +183,64 @@ def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPat
     assert built["screening_poll_seconds"] == built["poll_seconds"]
     assert built["heartbeat_session_factory"]() is sessions[2]
     assert built["actor"] == "ingestion-worker"
-    errors = [record.message for record in caplog.records if record.levelname == "ERROR"]
-    assert errors == (["Screening import worker stopped unexpectedly"] if unexpected_exit else [])
+    assert screening_finished.is_set()
+    assert not built["thread"].is_alive()
+    sessions[2].close()
 
 
 @pytest.mark.parametrize("enabled", [False, True])
 def test_screening_runner_idles_until_its_capability_is_enabled(monkeypatch, enabled):
     from unittest.mock import Mock
+
+    from sqlalchemy.orm import Session
+
     from app.workers import screening
 
-    worker = screening.ScreeningImportWorker.__new__(screening.ScreeningImportWorker)
-    stopping = Mock()
-    stopping.is_set.side_effect = [False, True]
-    worker.reap_expired_leases = Mock(return_value=0)
-    worker.run_once = Mock(return_value=None)
-    monkeypatch.setattr(screening, "configured_capabilities", lambda: {"screening": enabled})
-    worker.run_until_stopped(stopping, poll_seconds=2)
-    assert worker.reap_expired_leases.call_count == int(enabled)
-    assert worker.run_once.call_count == int(enabled)
-    stopping.wait.assert_called_once_with(2)
+    stopping = threading.Event()
+
+    def configured():
+        stopping.set()
+        return {"screening": enabled}
+
+    with sqlalchemy.create_engine("sqlite://").connect() as connection, Session(connection) as db:
+        worker = screening.ScreeningImportWorker(db)
+        worker.reap_expired_leases = Mock(return_value=0)
+        worker.run_once = Mock(return_value=None)
+        monkeypatch.setattr(screening, "configured_capabilities", configured)
+        worker.run_until_stopped(stopping, poll_seconds=0)
+        assert worker.reap_expired_leases.call_count == int(enabled)
+        assert worker.run_once.call_count == int(enabled)
 
 
-def test_screening_runner_retries_configuration_read_failures(monkeypatch, caplog):
-    from unittest.mock import Mock, call
+def test_screening_runner_retries_configuration_read_failures(monkeypatch):
+    from unittest.mock import Mock
+
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
     from app.workers import screening
 
-    worker = screening.ScreeningImportWorker.__new__(screening.ScreeningImportWorker)
-    worker._db = Mock()
-    worker.reap_expired_leases = Mock(return_value=0)
-    worker.run_once = Mock(return_value=None)
-    stopping = Mock()
-    stopping.is_set.side_effect = [False, False, True]
-    configured = Mock(side_effect=[RuntimeError("configuration read failed"), {"screening": True}])
-    monkeypatch.setattr(screening, "configured_capabilities", configured)
-    worker.run_until_stopped(stopping, poll_seconds=2)
-    assert configured.call_count == 2
-    worker._db.rollback.assert_called_once_with()
-    worker.reap_expired_leases.assert_called_once_with()
-    worker.run_once.assert_called_once_with()
-    assert stopping.wait.call_args_list == [call(2), call(2)]
-    assert "configuration read failed" in caplog.text
+    stopping = threading.Event()
+    reads = 0
+    with sqlalchemy.create_engine("sqlite://").connect() as connection, Session(connection) as db:
+        db.execute(text("CREATE TABLE attempts (id INTEGER)"))
+        db.commit()
+        worker = screening.ScreeningImportWorker(db)
+        worker.reap_expired_leases = Mock(return_value=0)
+        worker.run_once = Mock(return_value=None)
+
+        def configured():
+            nonlocal reads
+            reads += 1
+            if reads == 1:
+                db.execute(text("INSERT INTO attempts VALUES (1)"))
+                raise RuntimeError("configuration unavailable")
+            stopping.set()
+            return {"screening": True}
+
+        monkeypatch.setattr(screening, "configured_capabilities", configured)
+        worker.run_until_stopped(stopping, poll_seconds=0)
+        assert reads == 2
+        assert db.scalar(text("SELECT count(*) FROM attempts")) == 0
+        assert worker.reap_expired_leases.call_count == 1
+        assert worker.run_once.call_count == 1

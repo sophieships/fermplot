@@ -9,7 +9,7 @@ from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import event, select, text
+from sqlalchemy import event, inspect, select, text
 from sqlalchemy.orm import Session
 
 from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest, UserSession
@@ -360,22 +360,20 @@ def test_export_status_selects_metadata_without_content(exports):
     with Session(exports.engine) as db:
         claim = _claim(db)
         file_id = _attach(db, claim, exports.manifest)
-    statements = []
+    loaded_files = []
 
-    def capture(conn, cursor, statement, parameters, context, executemany):
-        if statement.startswith("SELECT") and "report_export_files" in statement:
-            statements.append(statement)
+    def capture_file(db, row):
+        if isinstance(row, ReportExportFile):
+            loaded_files.append(row)
 
-    event.listen(exports.engine, "before_cursor_execute", capture)
-    try:
-        with Session(exports.engine) as db:
-            status = read_export(db, exports.viewer, request_id)
-            assert status.output.file_id == file_id
-            assert status.output.byte_length == len(b"%PDF-1.7 bytes")
-        assert len(statements) == 1
-        assert "report_export_files.content" not in statements[0].split("FROM")[0]
-        with Session(exports.engine) as db:
-            assert bytes(read_content(db, exports.viewer, request_id).content) == b"%PDF-1.7 bytes"
-        assert "report_export_files.content" in statements[-1].split("FROM")[0]
-    finally:
-        event.remove(exports.engine, "before_cursor_execute", capture)
+    with Session(exports.engine) as db:
+        event.listen(db, "loaded_as_persistent", capture_file)
+        status = read_export(db, exports.viewer, request_id)
+        assert status.output.file_id == file_id
+        assert status.output.byte_length == len(b"%PDF-1.7 bytes")
+        assert {row.id for row in loaded_files} == {file_id}
+        assert all("content" in inspect(row).unloaded for row in loaded_files)
+    with Session(exports.engine) as db:
+        stored = read_content(db, exports.viewer, request_id)
+        assert "content" not in inspect(stored).unloaded
+        assert bytes(stored.content) == b"%PDF-1.7 bytes"
