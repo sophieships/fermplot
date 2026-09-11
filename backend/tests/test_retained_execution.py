@@ -1,35 +1,49 @@
 """Exact retained encoding, bounded extraction and atomic scalar publication contracts."""
 
+import csv
+import io
 import json
 import math
 import shutil
 from datetime import datetime, timedelta, timezone
+from fractions import Fraction
+from itertools import count
 from pathlib import Path
 from time import monotonic
 from types import SimpleNamespace
-from uuid import uuid4
-
-from tests.planning_fixtures import _transition
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import delete, event, select, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.core.auth import require_auth
+from app.db import transaction_budget as budget_module
+from app.db.database import scientific_read_session
+from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
+from app.main import app
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
     AssayResult,
+    AuditLog,
+    Experiment,
+    ExperimentCompletionScalarPin,
+    ExperimentCompletionSnapshot,
+    ExperimentDesignUnit,
+    ExperimentResponseResult,
+    Measurement,
     MeasurementNormalized,
+    MeasurementType,
     ProcessPhase,
+    ResponseJob,
+    Run,
     RunEvent,
     Sample,
-    AuditLog,
-    Measurement,
-    MeasurementType,
-    Run,
     ScientificBlob,
     ScientificInputManifest,
     ScientificManifestChunk,
@@ -42,23 +56,38 @@ from app.models.domain import (
 )
 from app.schemas import common
 from app.schemas.analysis_results import AnalysisResultRead
+from app.schemas.prepared_study import PreparedSelection
 from app.schemas.retained_inputs import RetainedNumber, RetainedProvenance, canonical_retained_bytes
 from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.study_summary import SummaryOptions
+from app.services import completion_responses, prepared_study
 from app.services import retained_execution as execution
 from app.services.acquisitions import create_manual_acquisition
+from app.services.audit_context import AuditContext
+from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.services.retained_storage import (
+    RetainedStorageError,
+    retained_file_exclusion,
+    storage_transaction,
+)
+from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_temporal_boundaries import declare_run_origin
+from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import scientific_catalog_fingerprint
 from app.services.scientific_eligibility import record_assay_unit_evidence
-from app.services.catalogue_readiness import catalogue_snapshot
-from app.services.retained_storage import RetainedStorageError, retained_file_exclusion
-from tests.retained_replay import _chunk_records, replay_retained_scalar
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from app.services.study_summary import read_study_summary
+from app.services.unit_resolution import load_unit_resolver
+from tests.planning_fixtures import _transition
+from tests.response_fixtures import _etag, _put_responses, _recompute, _versions
 from tests.retained_execution_fixtures import (
     SyntheticAttemptGuard,
     prepare,
     publish,
     scalar_fixture,
 )
-
+from tests.retained_replay import _chunk_records, replay_retained_scalar
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 def test_resolver_identity_tracks_shared_schema_policy(monkeypatch):
     before = execution._resolver_digest()
@@ -485,9 +514,6 @@ def test_retained_limits_reject_complete_inputs_without_truncation(scalar_fixtur
 
 @pytest.mark.integration
 def test_storage_accounting_commit_remains_inside_wall_clock_budget(scalar_fixture, monkeypatch):
-    from app.db import transaction_budget as budget_module
-    from app.services.retained_storage import storage_transaction
-
     clock = [0.0]
     monkeypatch.setattr(budget_module, "monotonic", lambda: clock[0])
     with pytest.raises(budget_module.TransactionBudgetExceeded):
@@ -499,8 +525,6 @@ def test_storage_accounting_commit_remains_inside_wall_clock_budget(scalar_fixtu
 @pytest.mark.integration
 @pytest.mark.parametrize("overflow", [False, True])
 def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overflow):
-    from fractions import Fraction
-
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
         unit = Unit(
@@ -557,25 +581,10 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
         assert first.normalized_value.decode() == 1
 
 
-@pytest.mark.integration
-def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_observations(
-    scalar_fixture, monkeypatch,
-):
-    import csv
-    import io
-    from uuid import UUID
-    from fastapi.testclient import TestClient
-    from app.core.auth import require_auth
-    from app.db.database import scientific_read_session
-    from app.main import app
-    from app.models.domain import Experiment, ExperimentDesignUnit, ExperimentResponseResult, ResponseJob
-    from app.schemas.study_summary import SummaryOptions
-    from app.services.study_summary import read_study_summary
-    from app.schemas.prepared_study import PreparedSelection
-    from app.services import prepared_study
-    from app.services.pilot_catalogue_plans import register_pilot_plan
-    from tests.response_fixtures import _etag, _put_responses, _recompute, _versions
 
+
+@pytest.fixture
+def retained_matrix(scalar_fixture, monkeypatch):
     fixture = scalar_fixture
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     with Session(fixture.engine) as db:
@@ -678,16 +687,91 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
         finally:
             event.remove(fixture.engine, "before_cursor_execute", reject_observations)
 
+    return SimpleNamespace(
+        fixture=fixture,
+        experiment_id=experiment_id,
+        published=published,
+        alternate=alternate,
+        contested=contested,
+        contested_guard=contested_guard,
+        alternate_response_id=alternate_response_id,
+        alternate_spec_version_id=alternate_spec_version_id,
+        queries=queries,
+        reject_observations=reject_observations,
+        no_evaluation=no_evaluation,
+        authenticate_files=authenticate_files,
+        read=read,
+    )
+
+
+@pytest.fixture
+def completed_retained_matrix(retained_matrix):
+    fixture = retained_matrix.fixture
+    experiment_id = retained_matrix.experiment_id
+    with Session(fixture.engine) as db:
+        study = db.get(Experiment, experiment_id)
+        study.name = "Renamed context"
+        study.record_revision += 1
+        study.context_revision += 1
+        db.commit()
+    with Session(fixture.engine) as db:
+        unit = db.scalar(select(ExperimentDesignUnit).where(
+            ExperimentDesignUnit.current_run_id == fixture.run_id,
+            ExperimentDesignUnit.experiment_id == experiment_id,
+        ))
+        unit.sample_role = "blank"
+        study = db.get(Experiment, experiment_id)
+        study.record_revision += 1
+        study.context_revision += 1
+        db.commit()
+    app.dependency_overrides[require_auth] = lambda: fixture.actor
+    try:
+        with TestClient(app) as client:
+            body = {"action": "complete", "conclusion": "All retained values are current."}
+            completed = _transition(client, experiment_id, body)
+            assert completed.status_code == 200, completed.text
+            snapshot_id = client.get(f"/api/experiments/{experiment_id}/completion-snapshots").json()["snapshots"][0]["id"]
+            snapshot_path = f"/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}"
+            frozen = client.get(snapshot_path).json()
+            export_path = f"/api/experiments/{experiment_id}/export"
+            matrix_params = {"representation": "matrix"}
+            history_params = {**matrix_params, "completion_snapshot_id": snapshot_id}
+            current_export = client.get(export_path, params=matrix_params)
+            original_history = client.get(export_path, params=history_params)
+            history_matrix = original_history.json()["matrix"]
+            original_history_csv = client.get(export_path, params={**history_params, "format": "csv"})
+            yield SimpleNamespace(
+                client=client, body=body, snapshot_id=snapshot_id, snapshot_path=snapshot_path,
+                frozen=frozen, export_path=export_path, matrix_params=matrix_params,
+                history_params=history_params, current_export=current_export,
+                original_history=original_history, history_matrix=history_matrix,
+                original_history_csv=original_history_csv,
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.integration
+def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_observations(retained_matrix):
+    read = retained_matrix.read
+    published = retained_matrix.published
     first = read()
-    baseline_queries = len(queries)
     cell = first.rows[0].cells[0]
     assert cell.freshness == "current" and cell.scalar.value == 2.0
     assert cell.latest_job.state == "queued"
     assert cell.analysis_run_id == published.execution_id
-    frozen_symbol = cell.evidence.output_unit.symbol
     summary = read(summary=True).responses[0]
     assert summary.eligible_count == 1 and summary.blocks[0].statistics.mean == 2.0
     assert summary.members[0].analysis_run_id == published.execution_id
+
+
+@pytest.mark.integration
+def test_prepared_context_changes_preserve_scalar_and_update_summary_eligibility(retained_matrix):
+    fixture = retained_matrix.fixture
+    experiment_id = retained_matrix.experiment_id
+    read = retained_matrix.read
+    first = read()
+    cell = first.rows[0].cells[0]
     with Session(fixture.engine) as db:
         study = db.get(Experiment, experiment_id)
         study.name = "Renamed context"
@@ -711,12 +795,16 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     after_role = read(summary=True).responses[0]
     assert after_role.eligible_count == 0 and after_role.exclusions == {"blank": 1}
     assert read().rows[0].cells[0] == cell
-    from itertools import count
-    from sqlalchemy.exc import DBAPIError, IntegrityError
-    from app.db.seeds.workspaces import COMPANY_HISTORY_ID
-    from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
-    from app.services import completion_responses
 
+
+@pytest.mark.integration
+def test_completion_fences_retained_publication_and_replays_pinned_snapshot(retained_matrix, monkeypatch):
+    fixture = retained_matrix.fixture
+    experiment_id = retained_matrix.experiment_id
+    contested = retained_matrix.contested
+    contested_guard = retained_matrix.contested_guard
+    published = retained_matrix.published
+    reject_observations = retained_matrix.reject_observations
     contested_files = tuple(fixture.root / item.storage_key for item in contested.file_proofs)
     frozen_prepare = completion_responses.prepare_study
     refusals = []
@@ -760,135 +848,181 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
             assert frozen["scalar_pins"]["pins"][0]["input_manifest_id"] == str(published.manifest_id)
             page = client.get(snapshot_path, params={"pin_offset": 1, "pin_limit": 1}).json()
             assert page["scalar_pins"] == {"pins": [], "total": 1, "limit": 1, "offset": 1}
-            export_path = f"/api/experiments/{experiment_id}/export"
-            matrix_params = {"representation": "matrix"}
-            history_params = {**matrix_params, "completion_snapshot_id": snapshot_id}
-
-            def json_cells(payload):
-                return [(run["id"], cell["response_id"], cell["freshness"],
-                         None if cell["scalar"] is None else cell["scalar"]["value"],
-                         cell["analysis_result_id"])
-                        for run in payload["rows"] for cell in run["cells"]]
-
-            def csv_cells(body_text):
-                return [(row["run_id"], row["response_id"], row["freshness"],
-                         None if row["value"] == "" else float(row["value"]),
-                         row["analysis_result_id"] or None)
-                        for row in csv.DictReader(io.StringIO(body_text))
-                        if row["row_kind"] == "cell"]
-
-            live = client.get(f"/api/experiments/{experiment_id}/matrix")
-            assert live.status_code == 200, live.text
-            current_export = client.get(export_path, params=matrix_params)
-            assert current_export.status_code == 200, current_export.text
-            assert current_export.json()["matrix"] == live.json()
-            assert current_export.json()["completion"] is None
-            assert current_export.headers["Cache-Control"] == "private, no-store"
-            current_csv = client.get(export_path, params={**matrix_params, "format": "csv"})
-            assert current_csv.status_code == 200, current_csv.text
-            assert csv_cells(current_csv.text) == json_cells(live.json())
-            original_history = client.get(export_path, params=history_params)
-            assert original_history.status_code == 200, original_history.text
-            history_matrix = original_history.json()["matrix"]
-            assert original_history.json()["completion"] == {
-                "id": snapshot_id, "conclusion": body["conclusion"], "digest": frozen["digest"],
-                "created_at": frozen["created_at"], "change_id": frozen["change_id"],
-                "receipt_id": frozen["receipt_id"], "acknowledge_incomplete": False,
-                "incomplete_reasons": [],
-            }
-            revisions = ("record_revision", "context_revision")
-            assert {key: value for key, value in history_matrix.items() if key not in revisions} == {
-                key: value for key, value in live.json().items() if key not in revisions
-            }
-            original_history_csv = client.get(export_path,
-                                              params={**history_params, "format": "csv"})
-            assert original_history_csv.status_code == 200, original_history_csv.text
-            assert csv_cells(original_history_csv.text) == json_cells(history_matrix)
-            with Session(fixture.engine) as db:
-                pin = db.query(ExperimentCompletionScalarPin).one()
-                pin_values = {column.name: getattr(pin, column.name)
-                              for column in ExperimentCompletionScalarPin.__table__.columns}
-                for statement in (
-                    "UPDATE experiment_completion_scalar_pins SET analysis_run_id=:id",
-                    "DELETE FROM experiment_completion_scalar_pins",
-                ):
-                    with pytest.raises(IntegrityError):
-                        db.execute(text(statement), {"id": uuid4()})
-                        db.commit()
-                    db.rollback()
-                with pytest.raises(IntegrityError, match="publication transaction"):
-                    db.add(ExperimentCompletionScalarPin(**pin_values))
-                    db.commit()
-                db.rollback()
-                saved = db.get(ExperimentCompletionSnapshot, UUID(snapshot_id))
-                snapshot_values = {column.name: getattr(saved, column.name)
-                                   for column in ExperimentCompletionSnapshot.__table__.columns}
-                revisions = count(saved.record_revision + 100)
-
-                def publishing_snapshot():
-                    revision = next(revisions)
-                    values = {**snapshot_values, "id": uuid4(), "record_revision": revision}
-                    values["response_manifest"] = json.loads(json.dumps(saved.response_manifest))
-                    values["response_manifest"]["matrix"]["record_revision"] = str(revision)
-                    db.add(ExperimentCompletionSnapshot(**values))
-                    db.flush()
-                    return values["id"]
-
-                for substitution, constraint in (
-                    ({"response_id": alternate_response_id}, "completion_scalar_pin_spec_fkey"),
-                    ({"spec_version_id": alternate_spec_version_id},
-                     "completion_scalar_pin_spec_fkey"),
-                    ({"analysis_result_id": alternate.result_id},
-                     "completion_scalar_pin_result_fkey"),
-                    ({"input_manifest_id": alternate.manifest_id},
-                     "completion_scalar_pin_manifest_fkey"),
-                ):
-                    with pytest.raises(IntegrityError) as caught:
-                        db.add(ExperimentCompletionScalarPin(**{
-                            **pin_values, "snapshot_id": publishing_snapshot(), **substitution
-                        }))
-                        db.commit()
-                    assert caught.value.orig.sqlstate == "23503"
-                    assert caught.value.orig.diag.constraint_name == constraint
-                    db.rollback()
-                for substitution, refusal in (
-                    ({"workspace_id": COMPANY_HISTORY_ID}, "publication transaction"),
-                    ({"analysis_run_id": alternate.execution_id,
-                      "analysis_result_id": alternate.result_id,
-                      "input_manifest_id": alternate.manifest_id},
-                     "do not match retained manifest"),
-                ):
-                    with pytest.raises(IntegrityError, match=refusal) as caught:
-                        db.add(ExperimentCompletionScalarPin(**{
-                            **pin_values, "snapshot_id": publishing_snapshot(), **substitution
-                        }))
-                        db.commit()
-                    assert caught.value.orig.sqlstate == "23514"
-                    db.rollback()
-                assert db.query(ExperimentCompletionSnapshot).count() == 1
-                assert db.query(ExperimentCompletionScalarPin).count() == 1
-            reopened = _transition(client, experiment_id, {"action": "reopen", "reason": "Continue"})
-            assert reopened.status_code == 200, reopened.text
-            monkeypatch.setattr(execution, "assert_retained_file_unchanged", authenticate_files)
-            try:
-                republished = publish(fixture, contested, contested_guard)
-            finally:
-                monkeypatch.setattr(execution, "assert_retained_file_unchanged", no_evaluation)
-            with Session(fixture.engine) as db:
-                pointer = db.query(ExperimentResponseResult).filter_by(
-                    experiment_id=experiment_id).one()
-                pointer.analysis_run_id = republished.execution_id
-                pointer.analysis_result_id = republished.result_id
-                pointer.input_manifest_id = republished.manifest_id
-                db.commit()
-            moved = read().rows[0].cells[0]
-            assert moved.freshness == "current" and moved.scalar == cell.scalar
-            assert moved.analysis_run_id == republished.execution_id != published.execution_id
-            assert client.get(snapshot_path).json() == frozen
-            assert frozen["scalar_pins"]["pins"][0]["analysis_run_id"] == str(published.execution_id)
-            cell = moved
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.integration
+def test_retained_matrix_exports_match_live_and_completion_representations(completed_retained_matrix, retained_matrix):
+    experiment_id = retained_matrix.experiment_id
+    client = completed_retained_matrix.client
+    body = completed_retained_matrix.body
+    snapshot_id = completed_retained_matrix.snapshot_id
+    frozen = completed_retained_matrix.frozen
+    export_path = completed_retained_matrix.export_path
+    matrix_params = completed_retained_matrix.matrix_params
+    history_params = completed_retained_matrix.history_params
+
+    def json_cells(payload):
+        return [(run["id"], cell["response_id"], cell["freshness"],
+                 None if cell["scalar"] is None else cell["scalar"]["value"],
+                 cell["analysis_result_id"])
+                for run in payload["rows"] for cell in run["cells"]]
+
+    def csv_cells(body_text):
+        return [(row["run_id"], row["response_id"], row["freshness"],
+                 None if row["value"] == "" else float(row["value"]),
+                 row["analysis_result_id"] or None)
+                for row in csv.DictReader(io.StringIO(body_text))
+                if row["row_kind"] == "cell"]
+
+    live = client.get(f"/api/experiments/{experiment_id}/matrix")
+    assert live.status_code == 200, live.text
+    current_export = client.get(export_path, params=matrix_params)
+    assert current_export.status_code == 200, current_export.text
+    assert current_export.json()["matrix"] == live.json()
+    assert current_export.json()["completion"] is None
+    assert current_export.headers["Cache-Control"] == "private, no-store"
+    current_csv = client.get(export_path, params={**matrix_params, "format": "csv"})
+    assert current_csv.status_code == 200, current_csv.text
+    assert csv_cells(current_csv.text) == json_cells(live.json())
+    original_history = client.get(export_path, params=history_params)
+    assert original_history.status_code == 200, original_history.text
+    history_matrix = original_history.json()["matrix"]
+    assert original_history.json()["completion"] == {
+        "id": snapshot_id, "conclusion": body["conclusion"], "digest": frozen["digest"],
+        "created_at": frozen["created_at"], "change_id": frozen["change_id"],
+        "receipt_id": frozen["receipt_id"], "acknowledge_incomplete": False,
+        "incomplete_reasons": [],
+    }
+    revisions = ("record_revision", "context_revision")
+    assert {key: value for key, value in history_matrix.items() if key not in revisions} == {
+        key: value for key, value in live.json().items() if key not in revisions
+    }
+    original_history_csv = client.get(export_path,
+                                      params={**history_params, "format": "csv"})
+    assert original_history_csv.status_code == 200, original_history_csv.text
+    assert csv_cells(original_history_csv.text) == json_cells(history_matrix)
+
+
+@pytest.mark.integration
+def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(completed_retained_matrix, retained_matrix):
+    fixture = retained_matrix.fixture
+    alternate = retained_matrix.alternate
+    alternate_response_id = retained_matrix.alternate_response_id
+    alternate_spec_version_id = retained_matrix.alternate_spec_version_id
+    snapshot_id = completed_retained_matrix.snapshot_id
+    with Session(fixture.engine) as db:
+        pin = db.query(ExperimentCompletionScalarPin).one()
+        pin_values = {column.name: getattr(pin, column.name)
+                      for column in ExperimentCompletionScalarPin.__table__.columns}
+        for statement in (
+            "UPDATE experiment_completion_scalar_pins SET analysis_run_id=:id",
+            "DELETE FROM experiment_completion_scalar_pins",
+        ):
+            with pytest.raises(IntegrityError):
+                db.execute(text(statement), {"id": uuid4()})
+                db.commit()
+            db.rollback()
+        with pytest.raises(IntegrityError, match="publication transaction"):
+            db.add(ExperimentCompletionScalarPin(**pin_values))
+            db.commit()
+        db.rollback()
+        saved = db.get(ExperimentCompletionSnapshot, UUID(snapshot_id))
+        snapshot_values = {column.name: getattr(saved, column.name)
+                           for column in ExperimentCompletionSnapshot.__table__.columns}
+        revisions = count(saved.record_revision + 100)
+
+        def publishing_snapshot():
+            revision = next(revisions)
+            values = {**snapshot_values, "id": uuid4(), "record_revision": revision}
+            values["response_manifest"] = json.loads(json.dumps(saved.response_manifest))
+            values["response_manifest"]["matrix"]["record_revision"] = str(revision)
+            db.add(ExperimentCompletionSnapshot(**values))
+            db.flush()
+            return values["id"]
+
+        for substitution, constraint in (
+            ({"response_id": alternate_response_id}, "completion_scalar_pin_spec_fkey"),
+            ({"spec_version_id": alternate_spec_version_id},
+             "completion_scalar_pin_spec_fkey"),
+            ({"analysis_result_id": alternate.result_id},
+             "completion_scalar_pin_result_fkey"),
+            ({"input_manifest_id": alternate.manifest_id},
+             "completion_scalar_pin_manifest_fkey"),
+        ):
+            with pytest.raises(IntegrityError) as caught:
+                db.add(ExperimentCompletionScalarPin(**{
+                    **pin_values, "snapshot_id": publishing_snapshot(), **substitution
+                }))
+                db.commit()
+            assert caught.value.orig.sqlstate == "23503"
+            assert caught.value.orig.diag.constraint_name == constraint
+            db.rollback()
+        for substitution, refusal in (
+            ({"workspace_id": COMPANY_HISTORY_ID}, "publication transaction"),
+            ({"analysis_run_id": alternate.execution_id,
+              "analysis_result_id": alternate.result_id,
+              "input_manifest_id": alternate.manifest_id},
+             "do not match retained manifest"),
+        ):
+            with pytest.raises(IntegrityError, match=refusal) as caught:
+                db.add(ExperimentCompletionScalarPin(**{
+                    **pin_values, "snapshot_id": publishing_snapshot(), **substitution
+                }))
+                db.commit()
+            assert caught.value.orig.sqlstate == "23514"
+            db.rollback()
+        assert db.query(ExperimentCompletionSnapshot).count() == 1
+        assert db.query(ExperimentCompletionScalarPin).count() == 1
+
+
+@pytest.mark.integration
+def test_republished_and_stale_values_preserve_completion_history(completed_retained_matrix, retained_matrix, monkeypatch):
+    fixture = retained_matrix.fixture
+    experiment_id = retained_matrix.experiment_id
+    published = retained_matrix.published
+    contested = retained_matrix.contested
+    contested_guard = retained_matrix.contested_guard
+    authenticate_files = retained_matrix.authenticate_files
+    no_evaluation = retained_matrix.no_evaluation
+    queries = retained_matrix.queries
+    read = retained_matrix.read
+    client = completed_retained_matrix.client
+    body = completed_retained_matrix.body
+    snapshot_path = completed_retained_matrix.snapshot_path
+    frozen = completed_retained_matrix.frozen
+    export_path = completed_retained_matrix.export_path
+    matrix_params = completed_retained_matrix.matrix_params
+    history_params = completed_retained_matrix.history_params
+    current_export = completed_retained_matrix.current_export
+    original_history = completed_retained_matrix.original_history
+    history_matrix = completed_retained_matrix.history_matrix
+    original_history_csv = completed_retained_matrix.original_history_csv
+    queries.clear()
+    cell = read().rows[0].cells[0]
+    baseline_queries = len(queries)
+    frozen_symbol = cell.evidence.output_unit.symbol
+    reopened = _transition(client, experiment_id, {"action": "reopen", "reason": "Continue"})
+    assert reopened.status_code == 200, reopened.text
+    monkeypatch.setattr(execution, "assert_retained_file_unchanged", authenticate_files)
+    try:
+        republished = publish(fixture, contested, contested_guard)
+    finally:
+        monkeypatch.setattr(execution, "assert_retained_file_unchanged", no_evaluation)
+    with Session(fixture.engine) as db:
+        pointer = db.query(ExperimentResponseResult).filter_by(
+            experiment_id=experiment_id).one()
+        pointer.analysis_run_id = republished.execution_id
+        pointer.analysis_result_id = republished.result_id
+        pointer.input_manifest_id = republished.manifest_id
+        db.commit()
+    moved = read().rows[0].cells[0]
+    assert moved.freshness == "current" and moved.scalar == cell.scalar
+    assert moved.analysis_run_id == republished.execution_id != published.execution_id
+    assert client.get(snapshot_path).json() == frozen
+    assert frozen["scalar_pins"]["pins"][0]["analysis_run_id"] == str(published.execution_id)
+    cell = moved
     with Session(fixture.engine) as db:
         for index in range(100):
             db.add(Measurement(
@@ -914,34 +1048,29 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     assert "catalogue_changed" in stale.freshness_reasons
     assert stale.scalar == cell.scalar and stale.analysis_run_id == cell.analysis_run_id
     assert stale.evidence.output_unit.symbol == frozen_symbol
-    app.dependency_overrides[require_auth] = lambda: fixture.actor
-    try:
-        with TestClient(app) as client:
-            assert client.get(snapshot_path).json() == frozen
-            refused = _transition(client, experiment_id, body)
-            assert refused.status_code == 409 and refused.json()["detail"]["reasons"] == ["stale_response"]
-            acknowledged = _transition(client, experiment_id, {**body, "acknowledge_incomplete": True,
-                                                              "reason": "Retain prior measurement generation."})
-            assert acknowledged.status_code == 200, acknowledged.text
-            assert client.get(snapshot_path).json() == frozen
-            assert client.get(export_path, params=history_params).content == original_history.content
-            assert client.get(export_path, params={**history_params, "format": "csv"}).content == \
-                original_history_csv.content
-            assert history_matrix["experiment_name"] == "Renamed context"
-            assert history_matrix["rows"][0]["name"] == "Synthetic retained fixture"
-            assert history_matrix["rows"][0]["unit"]["block_label"] == "A"
-            assert history_matrix["rows"][0]["cells"][0]["analysis_run_id"] == str(published.execution_id)
-            assert history_matrix["rows"][0]["cells"][0]["evidence"]["output_unit"]["symbol"] == frozen_symbol
-            changed = client.get(export_path, params=matrix_params)
-            assert changed.status_code == 200, changed.text
-            assert changed.content != current_export.content
-            assert changed.json()["matrix"]["experiment_name"] == "Renamed after completion"
-            assert changed.json()["matrix"]["rows"][0]["name"] == "Renamed execution"
-            assert changed.json()["matrix"]["rows"][0]["unit"]["block_label"] == "Z"
-            assert changed.json()["matrix"]["rows"][0]["cells"][0]["freshness"] == "stale"
-            assert changed.json()["matrix"]["rows"][0]["cells"][0]["analysis_run_id"] == str(republished.execution_id)
-    finally:
-        app.dependency_overrides.clear()
+    assert client.get(snapshot_path).json() == frozen
+    refused = _transition(client, experiment_id, body)
+    assert refused.status_code == 409 and refused.json()["detail"]["reasons"] == ["stale_response"]
+    acknowledged = _transition(client, experiment_id, {**body, "acknowledge_incomplete": True,
+                                                      "reason": "Retain prior measurement generation."})
+    assert acknowledged.status_code == 200, acknowledged.text
+    assert client.get(snapshot_path).json() == frozen
+    assert client.get(export_path, params=history_params).content == original_history.content
+    assert client.get(export_path, params={**history_params, "format": "csv"}).content == \
+        original_history_csv.content
+    assert history_matrix["experiment_name"] == "Renamed context"
+    assert history_matrix["rows"][0]["name"] == "Synthetic retained fixture"
+    assert history_matrix["rows"][0]["unit"]["block_label"] == "A"
+    assert history_matrix["rows"][0]["cells"][0]["analysis_run_id"] == str(published.execution_id)
+    assert history_matrix["rows"][0]["cells"][0]["evidence"]["output_unit"]["symbol"] == frozen_symbol
+    changed = client.get(export_path, params=matrix_params)
+    assert changed.status_code == 200, changed.text
+    assert changed.content != current_export.content
+    assert changed.json()["matrix"]["experiment_name"] == "Renamed after completion"
+    assert changed.json()["matrix"]["rows"][0]["name"] == "Renamed execution"
+    assert changed.json()["matrix"]["rows"][0]["unit"]["block_label"] == "Z"
+    assert changed.json()["matrix"]["rows"][0]["cells"][0]["freshness"] == "stale"
+    assert changed.json()["matrix"]["rows"][0]["cells"][0]["analysis_run_id"] == str(republished.execution_id)
 
 
 class SyntheticPreparationGuard:
@@ -1220,12 +1349,6 @@ def _refuse_after_one_chunk():
 
 @pytest.mark.integration
 def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fixture):
-    from app.services.audit_context import AuditContext
-    from app.services.run_data_revisions import bump_run_data_revisions
-    from app.services.run_temporal_boundaries import declare_run_origin
-    from app.services.sample_writes import create_assay_result, create_sample
-    from app.services.unit_resolution import load_unit_resolver
-
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
         run = db.get(Run, fixture.run_id)

@@ -2,15 +2,28 @@
 
 from datetime import datetime, timezone
 from uuid import uuid4
-import pytest
+import json
+
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+import pytest
+
+from app.api.endpoints import upload
 from app.core.auth import require_auth
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
 from app.main import app
-from app.models.domain import AuditLog, CommandReceipt, Experiment, ExperimentChange, Role, WorkspaceMembership
+from app.models.domain import (
+    AuditLog,
+    CommandReceipt,
+    Experiment,
+    ExperimentChange,
+    Role,
+    WorkspaceMembership,
+    Run,
+    RunEvent,
+)
 from app.schemas.auth import Principal, WorkspaceAccess
 
 
@@ -112,7 +125,6 @@ def _design_seed(client):
 
 
 def _execution_rows(engine, *, statuses=("completed",), experiment_id=None):
-    from app.models.domain import Run, RunEvent
 
     identifiers = [uuid4() for _ in statuses]
     with Session(engine) as db:
@@ -207,7 +219,6 @@ def _duplicate_command(client, source, body, *, key=None, etag=None):
 
 
 def _destination_upload(client, experiment_id, unit_id, *, key=None, etag=None, content=None, **data):
-    import json
 
     if etag is None:
         etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
@@ -221,7 +232,6 @@ def _destination_upload(client, experiment_id, unit_id, *, key=None, etag=None, 
 
 
 def _destination_fixture(planning, monkeypatch, tmp_path):
-    from app.api.endpoints import upload
 
     client, engine, actor = planning
     monkeypatch.setattr(upload, "UPLOAD_STORAGE_DIR", tmp_path)

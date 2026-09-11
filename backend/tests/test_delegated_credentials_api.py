@@ -16,15 +16,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
+from app.core import capabilities, delegated_credentials as core_credentials
 from app.core.auth import require_auth
 from app.core.authorization import assert_live_workspace_authority
 from app.core.delegated_credentials import (
     CREDENTIAL_LIST_LIMIT,
     DEFAULT_TTL_DAYS,
-    fingerprint_of,
+    InvalidDelegatedCredential,
     LOCK_TIMEOUT_MS,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
-    InvalidDelegatedCredential,
+    fingerprint_of,
     load_live_credential,
     secret_digest,
 )
@@ -37,20 +38,19 @@ from app.core.rate_limit import _request_budget_key, budget_identity, limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
-    DEVELOPMENT_SANDBOX_ID,
     DEVELOPER_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
     WORKSPACE_ADMIN_USER_ID,
 )
 from app.main import app
-from app.core import capabilities
 from app.models.domain import (
     AuditLog,
     Board,
+    CommandReceipt,
     DelegatedCredential,
     DelegatedCredentialRun,
     DelegatedCredentialScope,
     DelegatedCredentialUsage,
-    CommandReceipt,
     Experiment,
     MeasurementType,
     Role,
@@ -59,15 +59,15 @@ from app.models.domain import (
     User,
     WorkspaceMembership,
 )
-from app.services.audit_context import AuditContext
-from app.core import delegated_credentials as core_credentials
+from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from app.services import delegated_credentials as credential_service
+from app.services.audit_context import AuditContext
 from app.services.delegated_credentials import revoke_credential
 from app.services.initiating_authority import restore_initiating_authority
-from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
-from tests.password_fixtures import suite_password_hash
 
 from tests.database_synchronization import wait_for_blocked_session
+from tests.password_fixtures import suite_password_hash
+
 
 pytestmark = pytest.mark.integration
 
@@ -197,6 +197,148 @@ def _mint(client, **overrides) -> tuple[str, dict]:
 
 def _bearer(secret: str, workspace: str = SANDBOX) -> dict:
     return {"Authorization": f"Bearer {secret}", "X-Workspace-ID": workspace}
+
+
+def _series_query() -> dict:
+    return {
+        "kind": "series",
+        "series_representation": "acquisition-v1",
+        "run_ids": [str(FIRST_RUN)],
+        "metric_ids": [str(METRIC)],
+    }
+
+
+def _markdown_spec() -> dict:
+    return {
+        "kind": "markdown:v1",
+        "title": "Interpretation",
+        "blocks": [
+            {"type": "paragraph", "content": [{"type": "text", "value": "Higher titre."}]}
+        ],
+    }
+
+
+def _timeseries_spec() -> dict:
+    return {"kind": "timeseries:v1", "title": "Titre over time", "query": _series_query()}
+
+
+def _artifact_body() -> dict:
+    return {"spec": _markdown_spec()}
+
+
+def _template_body() -> dict:
+    return {
+        "bindings": {
+            "run_ids": [str(FIRST_RUN), str(SECOND_RUN)],
+            "metric_id": str(METRIC),
+            "title": "Titre review",
+            "narrative": "The treatment block ran higher.",
+        }
+    }
+
+
+def _board_body() -> dict:
+    return {"title": "Draft", "mode": "document", "items": []}
+
+
+ABSENT = UUID("00000000-0000-0000-0000-00000000dead")
+TEMPLATE = "run-comparison:v1"
+DRAFT_SCOPES = [
+    "data:read",
+    "experiments:read",
+    "artifacts:read",
+    "artifacts:draft",
+    "templates:read",
+]
+
+
+@dataclass(frozen=True)
+class Probe:
+    """One request that proves the guard admits an allowed operation to the endpoint."""
+
+    method: str
+    path: str
+    status: int
+    body: Callable[[], dict] | None = None
+    keyed: bool = False
+
+
+ALLOWED_REQUESTS = {
+    "GET /api/capabilities": Probe("get", "/api/capabilities", 200),
+    "GET /api/metrics": Probe("get", "/api/metrics", 200),
+    "GET /api/metrics/{code}": Probe("get", f"/api/metrics/{METRIC_CODE}", 200),
+    "GET /api/runs": Probe("get", "/api/runs", 200),
+    "GET /api/runs/{run_id}": Probe("get", f"/api/runs/{FIRST_RUN}", 200),
+    "POST /api/scientific-queries": Probe("post", "/api/scientific-queries", 200, _series_query),
+    "POST /api/scientific-queries/estimate": Probe(
+        "post", "/api/scientific-queries/estimate", 200, _series_query
+    ),
+    "GET /api/experiments": Probe("get", "/api/experiments", 200),
+    "GET /api/experiments/{experiment_id}": Probe("get", f"/api/experiments/{STUDY}", 200),
+    "GET /api/experiments/{experiment_id}/matrix": Probe(
+        "get", f"/api/experiments/{STUDY}/matrix", 200
+    ),
+    "GET /api/experiments/{experiment_id}/summary": Probe(
+        "get", f"/api/experiments/{STUDY}/summary", 200
+    ),
+    "GET /api/artifact-kinds": Probe("get", "/api/artifact-kinds", 200),
+    "GET /api/artifacts": Probe("get", "/api/artifacts", 200),
+    "GET /api/artifacts/{artifact_id}": Probe("get", f"/api/artifacts/{ABSENT}", 404),
+    "GET /api/artifacts/{artifact_id}/versions": Probe(
+        "get", f"/api/artifacts/{ABSENT}/versions", 404
+    ),
+    "GET /api/artifact-materializations/{materialization_id}": Probe(
+        "get", f"/api/artifact-materializations/{ABSENT}", 404
+    ),
+    "POST /api/artifacts/preview": Probe("post", "/api/artifacts/preview", 200, _artifact_body),
+    "POST /api/artifacts": Probe("post", "/api/artifacts", 404, _artifact_body, keyed=True),
+    "POST /api/artifacts/{artifact_id}/versions": Probe(
+        "post", f"/api/artifacts/{ABSENT}/versions", 404, _artifact_body, keyed=True
+    ),
+    "POST /api/artifacts/{artifact_id}/refresh": Probe(
+        "post", f"/api/artifacts/{ABSENT}/refresh", 404, dict, keyed=True
+    ),
+    "GET /api/boards": Probe("get", "/api/boards", 200),
+    "GET /api/boards/{board_id}": Probe("get", f"/api/boards/{ABSENT}", 404),
+    "POST /api/boards": Probe("post", "/api/boards", 404, _board_body, keyed=True),
+    "PUT /api/boards/{board_id}": Probe(
+        "put", f"/api/boards/{ABSENT}", 404, _board_body, keyed=True
+    ),
+    "GET /api/templates": Probe("get", "/api/templates", 200),
+    "GET /api/templates/{key}": Probe("get", f"/api/templates/{TEMPLATE}", 200),
+    "POST /api/templates/{key}/preview": Probe(
+        "post", f"/api/templates/{TEMPLATE}/preview", 200, _template_body
+    ),
+    "POST /api/templates/{key}/instantiate": Probe(
+        "post", f"/api/templates/{TEMPLATE}/instantiate", 404, _template_body, keyed=True
+    ),
+}
+
+# Workspace authority is resolved before dispatch; the full route-wiring sweep remains separate.
+WORKSPACE_GUARD_OPERATIONS = [
+    "GET /api/runs",
+    "POST /api/artifacts",
+    "GET /api/artifacts/{artifact_id}",
+]
+
+DELEGATED_REFUSALS = {
+    "invalid_token",
+    "delegated_route_denied",
+    "delegated_scope_denied",
+    "delegated_resource_denied",
+    "delegated_deferred_preparation_denied",
+}
+
+
+def _detail_code(answered) -> str | None:
+    if answered.status_code >= 400 and answered.headers.get("content-type", "").startswith(
+        "application/json"
+    ):
+        detail = answered.json().get("detail")
+        if isinstance(detail, dict):
+            return detail.get("code")
+    return None
+
 
 
 def test_creation_shows_the_secret_once_and_a_replay_shows_none(delegated):
@@ -664,145 +806,6 @@ def test_a_malformed_or_expired_credential_shares_one_refusal(delegated):
     assert payload["credential"]["status"] == "active"
 
 
-def _series_query() -> dict:
-    return {
-        "kind": "series",
-        "series_representation": "acquisition-v1",
-        "run_ids": [str(FIRST_RUN)],
-        "metric_ids": [str(METRIC)],
-    }
-
-
-def _markdown_spec() -> dict:
-    return {
-        "kind": "markdown:v1",
-        "title": "Interpretation",
-        "blocks": [
-            {"type": "paragraph", "content": [{"type": "text", "value": "Higher titre."}]}
-        ],
-    }
-
-
-def _timeseries_spec() -> dict:
-    return {"kind": "timeseries:v1", "title": "Titre over time", "query": _series_query()}
-
-
-def _artifact_body() -> dict:
-    return {"spec": _markdown_spec()}
-
-
-def _template_body() -> dict:
-    return {
-        "bindings": {
-            "run_ids": [str(FIRST_RUN), str(SECOND_RUN)],
-            "metric_id": str(METRIC),
-            "title": "Titre review",
-            "narrative": "The treatment block ran higher.",
-        }
-    }
-
-
-def _board_body() -> dict:
-    return {"title": "Draft", "mode": "document", "items": []}
-
-
-ABSENT = UUID("00000000-0000-0000-0000-00000000dead")
-TEMPLATE = "run-comparison:v1"
-DRAFT_SCOPES = [
-    "data:read",
-    "experiments:read",
-    "artifacts:read",
-    "artifacts:draft",
-    "templates:read",
-]
-
-
-@dataclass(frozen=True)
-class Probe:
-    """One request that proves the guard admits an allowed operation to the endpoint."""
-
-    method: str
-    path: str
-    status: int
-    body: Callable[[], dict] | None = None
-    keyed: bool = False
-
-
-ALLOWED_REQUESTS = {
-    "GET /api/capabilities": Probe("get", "/api/capabilities", 200),
-    "GET /api/metrics": Probe("get", "/api/metrics", 200),
-    "GET /api/metrics/{code}": Probe("get", f"/api/metrics/{METRIC_CODE}", 200),
-    "GET /api/runs": Probe("get", "/api/runs", 200),
-    "GET /api/runs/{run_id}": Probe("get", f"/api/runs/{FIRST_RUN}", 200),
-    "POST /api/scientific-queries": Probe("post", "/api/scientific-queries", 200, _series_query),
-    "POST /api/scientific-queries/estimate": Probe(
-        "post", "/api/scientific-queries/estimate", 200, _series_query
-    ),
-    "GET /api/experiments": Probe("get", "/api/experiments", 200),
-    "GET /api/experiments/{experiment_id}": Probe("get", f"/api/experiments/{STUDY}", 200),
-    "GET /api/experiments/{experiment_id}/matrix": Probe(
-        "get", f"/api/experiments/{STUDY}/matrix", 200
-    ),
-    "GET /api/experiments/{experiment_id}/summary": Probe(
-        "get", f"/api/experiments/{STUDY}/summary", 200
-    ),
-    "GET /api/artifact-kinds": Probe("get", "/api/artifact-kinds", 200),
-    "GET /api/artifacts": Probe("get", "/api/artifacts", 200),
-    "GET /api/artifacts/{artifact_id}": Probe("get", f"/api/artifacts/{ABSENT}", 404),
-    "GET /api/artifacts/{artifact_id}/versions": Probe(
-        "get", f"/api/artifacts/{ABSENT}/versions", 404
-    ),
-    "GET /api/artifact-materializations/{materialization_id}": Probe(
-        "get", f"/api/artifact-materializations/{ABSENT}", 404
-    ),
-    "POST /api/artifacts/preview": Probe("post", "/api/artifacts/preview", 200, _artifact_body),
-    "POST /api/artifacts": Probe("post", "/api/artifacts", 404, _artifact_body, keyed=True),
-    "POST /api/artifacts/{artifact_id}/versions": Probe(
-        "post", f"/api/artifacts/{ABSENT}/versions", 404, _artifact_body, keyed=True
-    ),
-    "POST /api/artifacts/{artifact_id}/refresh": Probe(
-        "post", f"/api/artifacts/{ABSENT}/refresh", 404, dict, keyed=True
-    ),
-    "GET /api/boards": Probe("get", "/api/boards", 200),
-    "GET /api/boards/{board_id}": Probe("get", f"/api/boards/{ABSENT}", 404),
-    "POST /api/boards": Probe("post", "/api/boards", 404, _board_body, keyed=True),
-    "PUT /api/boards/{board_id}": Probe(
-        "put", f"/api/boards/{ABSENT}", 404, _board_body, keyed=True
-    ),
-    "GET /api/templates": Probe("get", "/api/templates", 200),
-    "GET /api/templates/{key}": Probe("get", f"/api/templates/{TEMPLATE}", 200),
-    "POST /api/templates/{key}/preview": Probe(
-        "post", f"/api/templates/{TEMPLATE}/preview", 200, _template_body
-    ),
-    "POST /api/templates/{key}/instantiate": Probe(
-        "post", f"/api/templates/{TEMPLATE}/instantiate", 404, _template_body, keyed=True
-    ),
-}
-
-# Workspace authority is resolved before dispatch; the full route-wiring sweep remains separate.
-WORKSPACE_GUARD_OPERATIONS = [
-    "GET /api/runs",
-    "POST /api/artifacts",
-    "GET /api/artifacts/{artifact_id}",
-]
-
-DELEGATED_REFUSALS = {
-    "invalid_token",
-    "delegated_route_denied",
-    "delegated_scope_denied",
-    "delegated_resource_denied",
-    "delegated_deferred_preparation_denied",
-}
-
-
-def _detail_code(answered) -> str | None:
-    if answered.status_code >= 400 and answered.headers.get("content-type", "").startswith(
-        "application/json"
-    ):
-        detail = answered.json().get("detail")
-        if isinstance(detail, dict):
-            return detail.get("code")
-    return None
 
 
 def test_every_allowed_operation_has_a_probe():
@@ -1589,7 +1592,6 @@ def test_a_credential_is_unusable_while_the_workspace_boundary_is_inactive(
     assert unmanageable.status_code == 503
     assert unmanageable.json()["detail"] == {"code": "delegated_access_unavailable"}
     assert unmanageable.headers["Cache-Control"] == "private, no-store"
-
 
 
 def test_a_real_delegated_token_cannot_publish_a_report(delegated, monkeypatch):

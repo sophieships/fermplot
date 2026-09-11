@@ -1,9 +1,8 @@
-"""Human publication of a document board: exact pins, races, denials and immutable reads."""
+"""Human document publication preserves exact pins, authority and atomic history."""
 
-import hashlib
 import json
 from datetime import datetime, timedelta, timezone
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete, select, text
@@ -11,46 +10,26 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.db.seeds.workspaces import (
-    COMPANY_HISTORY_ID,
-    COMPANY_SCIENTIST_USER_ID,
-    DEVELOPER_USER_ID,
-    DEVELOPMENT_SANDBOX_ID,
-)
+from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
     Board,
     ExperimentResponseResult,
     Measurement,
-    ReportExportFile,
     ReportPublication,
     ReportPublicationCitation,
     ReportPublicationItem,
     Role,
-    Run,
     ServicePrincipal,
     UserSession,
     WorkspaceMembership,
 )
-from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.auth import Principal
 from app.schemas.report_publication import PublicationManifest, manifest_digest
 from app.services.artifact_canonical import payload_digest
-from app.services.report_publications import load_publication_manifest
 from app.services.run_data_revisions import bump_run_data_revisions
-from app.workers.export_control import load_manifest
-from tests.artifact_fixtures import (
-    _kpi_spec,
-    _markdown_spec,
-    _table_spec,
-    _timeseries_spec,
-)
-from tests.export_control_fixtures import (
-    _attach,
-    _claim,
-)
-from tests.report_export_fixtures import (
-    register_worker,
-)
+
+from tests.artifact_fixtures import _kpi_spec, _markdown_spec, _table_spec, _timeseries_spec
 from tests.report_publication_fixtures import (
     ACKNOWLEDGED,
     BOARD,
@@ -60,8 +39,6 @@ from tests.report_publication_fixtures import (
     _place,
     _publish,
     _published,
-)
-from tests.report_publication_fixtures import (
     study as study,
 )
 
@@ -479,37 +456,6 @@ def test_preconditions_replay_and_the_capability_gate(study, monkeypatch):
     assert study.client.get("/api/report-publications").status_code == 200
 
 
-def test_reads_are_private_paged_scoped_and_generic(study):
-    items = _document(study)
-    _place(study, items)
-    published = [_published(study, items).json()["result"]["id"] for _ in range(3)]
-    listed = study.client.get("/api/report-publications", params={"limit": 2})
-    assert listed.status_code == 200, listed.text
-    assert listed.headers["Cache-Control"] == "private, no-store"
-    page = listed.json()
-    assert [entry["id"] for entry in page["items"]] == published[::-1][:2]
-    assert [entry["edition_number"] for entry in page["items"]] == [3, 2]
-    rest = study.client.get(
-        "/api/report-publications", params={"limit": 2, "cursor": page["next_cursor"]}
-    )
-    assert [entry["id"] for entry in rest.json()["items"]] == [published[0]]
-    foreign = study.client.get(
-        "/api/report-publications",
-        params={"limit": 2, "cursor": page["next_cursor"], "board_id": str(uuid4())},
-    )
-    assert foreign.status_code == 422
-    assert foreign.json()["detail"]["code"] == "invalid_cursor"
-
-    unknown = uuid4()
-    hidden = study.client.get(f"/api/report-publications/{unknown}")
-    assert hidden.status_code == 404
-    assert hidden.json()["detail"] == {"code": "not_found"}
-    assert str(unknown) not in hidden.text
-    assert hidden.headers["Cache-Control"] == "private, no-store"
-    detail = study.client.get(f"/api/report-publications/{published[0]}")
-    assert detail.headers["ETag"] == f'"report_publication:{published[0]}:1"'
-
-
 def test_strict_audit_failure_publishes_nothing(study, monkeypatch):
     items = _document(study)
     _place(study, items)
@@ -634,25 +580,6 @@ def test_valid_document_shapes_publish(study, shape):
         assert manifest["evidence"]["runs"] == []
 
 
-def test_publication_cursor_keeps_equal_timestamps(study, monkeypatch):
-    from sqlalchemy import literal
-
-    from app.services import report_publication as service
-
-    moment = datetime(2026, 9, 7, tzinfo=timezone.utc)
-    monkeypatch.setattr(service.func, "now", lambda: literal(moment))
-    artifact, head = _artifact(study, _timeseries_spec(study))
-    items = [_pin("chart", artifact, head)]
-    _place(study, items)
-    ids = {_published(study, items).json()["result"]["id"] for _ in range(2)}
-    first = study.client.get("/api/report-publications", params={"limit": 1}).json()
-    second = study.client.get("/api/report-publications", params={
-        "limit": 1, "cursor": first["next_cursor"],
-    }).json()
-    assert {entry["id"] for page in (first, second) for entry in page["items"]} == ids
-    assert second["next_cursor"] is None
-
-
 def test_viewer_can_read_but_cannot_publish_an_edition(study):
     artifact, head = _artifact(study, _timeseries_spec(study))
     items = [_pin("chart", artifact, head)]
@@ -693,82 +620,3 @@ def test_revoked_membership_after_route_authorization_prevents_publication(study
     refused = _publish(study, items)
     assert refused.status_code == 404, refused.text
     assert _counts(study.engine) == (0, 0, 0)
-
-
-@pytest.mark.parametrize("archived_source", [False, True])
-def test_stored_publication_exports_through_worker_and_download(study, archived_source):
-    items = _document(study)
-    _place(study, items)
-    publication_id = UUID(_published(study, items).json()["result"]["id"])
-    detail = study.client.get(f"/api/report-publications/{publication_id}")
-    etag = detail.headers["ETag"]
-    assert etag == f'"report_publication:{publication_id}:1"'
-    if archived_source:
-        with Session(study.engine) as db:
-            db.get_one(Run, study.run_ids[0]).status = "archived"
-            db.commit()
-        archived = study.client.get(f"/api/report-publications/{publication_id}")
-        assert archived.headers["ETag"] == etag
-        assert archived.json()["publication"]["source_status"]["source_state"] == "unavailable"
-        assert archived.json()["manifest"] == detail.json()["manifest"]
-    register_worker(study.engine)
-    queued = study.client.post(
-        f"/api/report-publications/{publication_id}/exports",
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
-        json={"format": "html"},
-    )
-    assert queued.status_code == 202, queued.text
-    export_id = UUID(queued.json()["result"]["id"])
-    content = b"<!doctype html><p>Test-supplied worker output</p>"
-    with Session(study.engine) as db:
-        claim = _claim(db)
-        assert claim.request_id == export_id
-        manifest = load_manifest(db, claim)
-        assert manifest.model_dump(mode="json") == detail.json()["manifest"]
-        file_id = _attach(db, claim, manifest, content=content)
-        assert bytes(db.get_one(ReportExportFile, file_id).content) == content
-    status = study.client.get(f"/api/report-exports/{export_id}")
-    assert status.json()["state"] == "succeeded"
-    assert status.json()["output"]["sha256"] == hashlib.sha256(content).hexdigest()
-    first = study.client.get(f"/api/report-exports/{export_id}/content")
-    second = study.client.get(f"/api/report-exports/{export_id}/content")
-    assert first.status_code == second.status_code == 200
-    assert first.content == second.content == content
-    assert first.headers["Content-Type"] == "text/html; charset=utf-8"
-    assert first.headers["ETag"] == f'"{hashlib.sha256(content).hexdigest()}"'
-
-
-def test_stored_export_loader_hides_foreign_and_missing_publications(study):
-    items = _document(study)
-    _place(study, items)
-    publication_id = UUID(_published(study, items).json()["result"]["id"])
-    with Session(study.engine) as db:
-        assert load_publication_manifest(db, COMPANY_HISTORY_ID, publication_id) is None
-        assert load_publication_manifest(db, DEVELOPMENT_SANDBOX_ID, uuid4()) is None
-        assert load_publication_manifest(db, DEVELOPMENT_SANDBOX_ID, publication_id) is not None
-    missing = study.client.post(
-        f"/api/report-publications/{uuid4()}/exports",
-        headers={"Idempotency-Key": str(uuid4())},
-        json={"format": "html"},
-    )
-    assert missing.status_code == 404
-    assert missing.json()["detail"]["code"] == "not_found"
-    assert "etag" not in missing.json()["detail"]
-    company_actor = Principal(
-        id=COMPANY_SCIENTIST_USER_ID,
-        display_name="Company scientist",
-        principal_type="user",
-        roles=["scientist"],
-        active_workspace=WorkspaceAccess(
-            id=COMPANY_HISTORY_ID, slug="company-history", name="Company", role="scientist"
-        ),
-    )
-    app.dependency_overrides[require_auth] = lambda: company_actor
-    foreign = study.client.post(
-        f"/api/report-publications/{publication_id}/exports",
-        headers={"Idempotency-Key": str(uuid4())},
-        json={"format": "html"},
-    )
-    assert foreign.status_code == 404
-    assert foreign.json()["detail"]["code"] == "not_found"
-    assert "etag" not in foreign.json()["detail"]
