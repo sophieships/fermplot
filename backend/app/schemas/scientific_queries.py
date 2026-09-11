@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, computed_field, model_validator
 
+from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as PAYLOAD_BYTES
 from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.common import Closed, Digest
 from app.schemas.prepared_study import (
@@ -33,7 +34,6 @@ from app.schemas.series import (
 QueryKind = Literal["series", "responses", "table"]
 
 REQUEST_BYTES = 64 * 1024
-PAYLOAD_BYTES = 5 * 1024**2
 ELIGIBLE_OBSERVATION_CEILING = 1_000_000
 # The 10 s scientific transaction budget plus serialization headroom; a caller that
 # never releases its slot frees it at this expiry rather than holding it forever.

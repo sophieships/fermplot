@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from app.core.auth import workspace_enforcement_enabled
 from app.core.authorization import WORKSPACE_ROLE_LEVEL
 from app.core.delegated_policy import granted_operations
+from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES
 from app.core.screening_limits import (
     MAX_FILE_BYTES,
     MAX_MAPPED_METRIC_COLUMNS,
@@ -63,10 +64,10 @@ RESPONSE_OPERATIONS = {
     "response_jobs.cancel": "scientist",
 }
 ARTIFACT_LIMITS = {
-    "payload_bytes": 5 * 1024 * 1024,
+    "payload_bytes": SCIENTIFIC_PAYLOAD_BYTES,
     "narrative_bytes": 16 * 1024,
     "list_page": 100,
-    "spec_bytes": 256 * 1024,
+    "spec_bytes": ARTIFACT_SPEC_BYTES,
 }
 ARTIFACT_OPERATIONS = {
     "artifacts.create": "technician",

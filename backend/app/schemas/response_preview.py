@@ -6,13 +6,14 @@ from uuid import UUID
 
 from pydantic import Field
 
+from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
 from app.schemas.common import Closed, ClosedStrict, Digest
 from app.schemas.response_input_discovery import ResponseInputStudy
 from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvidence
 from app.schemas.scientific_specs import ScientificSpecV1
 
 PREVIEW_REQUEST_BYTES = 64 * 1024
-PREVIEW_PAYLOAD_BYTES = 5 * 1024**2
+PREVIEW_PAYLOAD_BYTES = SCIENTIFIC_PAYLOAD_BYTES
 PREVIEW_TOTAL_SECONDS = 10
 
 PreviewFailureCode = Literal[
