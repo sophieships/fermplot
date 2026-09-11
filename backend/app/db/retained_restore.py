@@ -13,6 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
+from app.db._files import read_bounded_text, write_private_text
 from app.db.retained_client import request_client
 from app.db.retained_backup import (
     MAX_WINDOW_SECONDS,
@@ -61,16 +62,9 @@ def database_address(url: URL) -> str:
 
 
 def _read(path: Path) -> str:
-    with path.open("rb") as handle:
-        payload = handle.read(DOCUMENT_BYTE_LIMIT + 1)
-    if len(payload) > DOCUMENT_BYTE_LIMIT:
-        raise ValueError("Binding plan exceeds 1 MiB")
-    return payload.decode("utf-8")
-
-
-def _write(path: Path, payload: str) -> None:
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
-        handle.write(payload)
+    return read_bounded_text(
+        path, byte_limit=DOCUMENT_BYTE_LIMIT, size_error="Binding plan exceeds 1 MiB"
+    )
 
 
 def fresh_destination_root(path: Path) -> Path:
@@ -102,11 +96,11 @@ def write_destination_measurement(
         raise RetainedRestoreError("the bundle's source had no capacity row; nothing to bind")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".retained-restore-", dir=output.parent) as staging:
-        _write(
+        write_private_text(
             Path(staging) / "destination-measurement.json",
             measurement.model_dump_json(indent=2),
         )
-        _write(
+        write_private_text(
             Path(staging) / "binding-template.json",
             json.dumps(binding_template(measurement), indent=2, sort_keys=True),
         )
@@ -349,7 +343,7 @@ def main() -> int:
     )
     payload = json.dumps(report, indent=2, sort_keys=True)
     if args.report is not None:
-        _write(args.report, payload)
+        write_private_text(args.report, payload)
     print(payload)
     return 0
 

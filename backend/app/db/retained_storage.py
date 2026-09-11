@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app.db._files import read_bounded_text, write_private_text
 from app.db.transaction_budget import transaction_budget
 from app.schemas.retained_storage_configuration import RetainedStoragePlan
 from app.services.retained_storage import retained_file_exclusion
@@ -27,16 +28,9 @@ MEASUREMENT_SECONDS = 60
 
 
 def _read(path: Path) -> str:
-    with path.open("rb") as handle:
-        payload = handle.read(DOCUMENT_BYTE_LIMIT + 1)
-    if len(payload) > DOCUMENT_BYTE_LIMIT:
-        raise ValueError("Plan document exceeds 1 MiB")
-    return payload.decode("utf-8")
-
-
-def _write(path: Path, payload: str) -> None:
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
-        handle.write(payload)
+    return read_bounded_text(
+        path, byte_limit=DOCUMENT_BYTE_LIMIT, size_error="Plan document exceeds 1 MiB"
+    )
 
 
 def write_measurement(
@@ -51,8 +45,10 @@ def write_measurement(
     )
     digest = document_digest(measurement)
     with tempfile.TemporaryDirectory(prefix=".retained-storage-", dir=output.parent) as staging:
-        _write(Path(staging) / "measurement.json", measurement.model_dump_json(indent=2))
-        _write(
+        write_private_text(
+            Path(staging) / "measurement.json", measurement.model_dump_json(indent=2)
+        )
+        write_private_text(
             Path(staging) / "plan-template.json",
             json.dumps(plan_template(measurement), indent=2, sort_keys=True),
         )
