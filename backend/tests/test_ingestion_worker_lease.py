@@ -225,16 +225,21 @@ def _expire_lease(engine, job_id: UUID) -> None:
 
 
 def _end_attempt_connections(engine, application_name: str) -> None:
-    """Close every connection one attempt holds, as the loss of its process would."""
+    """Wait for every backend held by an attempt to terminate."""
     with Session(engine) as db:
-        db.execute(
+        # Without a timeout PostgreSQL only confirms the signal, leaving locks
+        # held until the backend exits and racing the reaper assertion (#796).
+        results = db.execute(
             text(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+                "SELECT pid, pg_terminate_backend(pid, :timeout_ms) FROM pg_stat_activity"
                 " WHERE application_name = :name AND pid <> pg_backend_pid()"
             ),
-            {"name": application_name},
-        )
+            {"name": application_name, "timeout_ms": int(_DEADLINE_SECONDS * 1000)},
+        ).all()
         db.commit()
+    assert results, f"no backends found for attempt {application_name}"
+    for pid, terminated in results:
+        assert terminated, f"attempt backend {pid} did not terminate within the deadline"
 
 
 def _job_row(engine, job_id: UUID) -> IngestionJob:

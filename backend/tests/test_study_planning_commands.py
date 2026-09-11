@@ -276,7 +276,11 @@ def test_audit_failure_rolls_back_even_in_non_strict_environment(
     assert retry.status_code == 201, retry.text
 
 
-def test_ingestion_audit_lock_returns_bounded_busy_and_same_key_retry(planning, guarded_database):
+def test_ingestion_audit_lock_returns_bounded_busy_and_same_key_retry(
+    planning, guarded_database, monkeypatch
+):
+    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "150")
+    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "1000")
     client, engine, _ = planning
     owner = create_engine(guarded_database.migration_database_url)
     try:

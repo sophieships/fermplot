@@ -256,15 +256,20 @@ def test_the_watchdog_terminates_an_orphaned_child_through_its_pidfd(contained_p
         assert recovered.payload is None
 
 
-def test_a_child_the_watchdog_cannot_prove_dead_keeps_its_slot(contained_preview, monkeypatch):
+def test_a_child_the_watchdog_cannot_prove_dead_keeps_its_slot(
+    contained_preview, monkeypatch, tmp_path
+):
     """Unproven termination must retain occupancy, not release it on a signal alone.
 
     The preview is cancelled rather than left to expire: waiting for the deadline would
     race the child's own wall timer, and this case needs the child still running.
     """
-    supervisor = _supervisor("spin_cooperative")
+    running = tmp_path / "preview-running"
+    supervisor = _supervisor("spin_cooperative", PREVIEW_RUNNING_MARKER=str(running))
     preview = _queue_preview(contained_preview)
     try:
+        # Child identity precedes registration; cancellation before this marker can end it.
+        _wait(running.exists)
         child = _wait(lambda: _preview(contained_preview.engine).child_pid)
         ticks = _preview(contained_preview.engine).child_start_ticks
     finally:
