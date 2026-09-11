@@ -20,9 +20,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 
+from app.workers.child_process import FramedReader
 from app.workers.process_identity import ChildHandle
 
 CLEANUP_SECONDS = 15.0
+REPLY_SECONDS = 5.0
+DIRECTORY_REPLY_BYTES = 4096
+REGISTRATION_REPLY = b"registered"
 
 
 def session_members(session_id: int) -> list[tuple[int, int]]:
@@ -63,17 +67,27 @@ class GuardedDirectory:
 
     path: Path
     process: subprocess.Popen
+    reader: FramedReader
+    deadline: float
 
     def register(self, handle: ChildHandle) -> None:
         """Wait until the guardian owns the render session before permitting GO."""
-        self.process.stdin.write(f"{handle.pid} {handle.start_ticks}\n")
+        self.process.stdin.write(f"{handle.pid} {handle.start_ticks}\n".encode("ascii"))
         self.process.stdin.flush()
-        if self.process.stdout.readline() != "registered\n":
-            raise RuntimeError("Export guardian did not register the render session")
+        reply, reason = self.reader.read(
+            deadline=min(self.deadline, monotonic() + REPLY_SECONDS),
+            limit=len(REGISTRATION_REPLY),
+        )
+        if reason is not None or reply != REGISTRATION_REPLY:
+            raise RuntimeError(
+                f"Export guardian did not register the render session: {reason or 'invalid_reply'}"
+            )
 
 
 @contextmanager
-def guard_attempt(temp_root: Path, *, prefix: str) -> Iterator[GuardedDirectory]:
+def guard_attempt(
+    temp_root: Path, *, prefix: str, deadline: float
+) -> Iterator[GuardedDirectory]:
     """Keep an independent guardian alive through render, attachment and directory cleanup."""
     parent_fd = os.pidfd_open(os.getpid())
     try:
@@ -82,8 +96,7 @@ def guard_attempt(temp_root: Path, *, prefix: str) -> Iterator[GuardedDirectory]
              str(parent_fd), str(temp_root), prefix],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            text=True,
-            bufsize=1,
+            bufsize=0,
             pass_fds=(parent_fd,),
             start_new_session=True,
             cwd=Path(__file__).resolve().parents[2],
@@ -92,14 +105,22 @@ def guard_attempt(temp_root: Path, *, prefix: str) -> Iterator[GuardedDirectory]
     finally:
         os.close(parent_fd)
     try:
-        directory = process.stdout.readline().strip()
-        if not directory:
-            raise RuntimeError("Export guardian did not create its private directory")
-        yield GuardedDirectory(Path(directory), process)
+        reader = FramedReader(process.stdout.fileno())
+        directory, reason = reader.read(
+            deadline=min(deadline, monotonic() + REPLY_SECONDS), limit=DIRECTORY_REPLY_BYTES
+        )
+        directory = (directory or b"").strip()
+        if reason is not None or not directory:
+            raise RuntimeError(
+                f"Export guardian did not create its private directory: {reason or 'invalid_reply'}"
+            )
+        yield GuardedDirectory(Path(os.fsdecode(directory)), process, reader, deadline)
     finally:
         process.stdin.close()
-        returncode = process.wait(timeout=CLEANUP_SECONDS + 5)
+        # A refused oversized reply can block the guardian's writer; closing the
+        # read end lets its existing finally clean the session and directory.
         process.stdout.close()
+        returncode = process.wait(timeout=CLEANUP_SECONDS + 5)
         if returncode != 0:
             raise RuntimeError(f"Export guardian cleanup failed with exit {returncode}")
 

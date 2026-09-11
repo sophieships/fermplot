@@ -17,7 +17,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from app.models.domain import ResponseJob, ResponseJobAttempt
+from app.models.domain import ExperimentResponseResult, ResponseJob, ResponseJobAttempt
 from app.services import scientific_admission
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandRequest
@@ -66,7 +66,7 @@ supervisor = ResponseSupervisor(
     address_space_bytes=int(os.environ["RESPONSE_ADDRESS_SPACE_BYTES"]),
     lease_seconds=int(os.environ["RESPONSE_ATTEMPT_LEASE_SECONDS"]),
     heartbeat_seconds=float(os.environ["RESPONSE_HEARTBEAT_SECONDS"]),
-    child_module="tests.containment_child",
+    child_module=os.environ.get("RESPONSE_CHILD_MODULE", "tests.containment_child"),
     sql_deadline_seconds=int(os.environ["RESPONSE_SQL_DEADLINE_SECONDS"]),
     wall_deadline_seconds=int(os.environ["RESPONSE_WALL_DEADLINE_SECONDS"]),
 )
@@ -346,3 +346,63 @@ def test_a_child_beyond_its_address_space_cap_fails_closed_and_frees_its_slot(co
     assert attempt.exit_confirmed_at is not None
     assert attempt.released_at is not None and attempt.backend_pid is None
     assert _job(engine, experiment_id).state == "failed"
+
+
+@pytest.mark.parametrize("stage,mode", [
+    (stage, mode) for stage in ["startup", "final"]
+    for mode in ["partial", "steady", "oversize", "exit"]
+] + [("final", "valid")])
+def test_incomplete_worker_frames_preserve_control_and_release_proofs(
+    contained, monkeypatch, tmp_path, stage, mode
+):
+    client, engine, actor, experiment_id, host = contained
+    marker = tmp_path / "framing-ready"
+    supervisor = _supervisor(
+        "unused", RESPONSE_CHILD_MODULE="tests.framing_child", FRAMING_STAGE=stage,
+        FRAMING_MODE=mode, FRAMING_MARKER=str(marker),
+        RESPONSE_WALL_DEADLINE_SECONDS="3", RESPONSE_SQL_DEADLINE_SECONDS="1",
+    )
+    try:
+        assert supervisor.stdout.readline().strip() == "ready"
+        _wait(marker.exists, timeout=5)
+        if mode == "steady":
+            held = _attempt(engine, experiment_id)
+            assert held.released_at is None and held.exit_confirmed_at is None
+            initial = held.heartbeat_at
+            _wait(lambda: _attempt(engine, experiment_id).heartbeat_at > initial, timeout=2)
+            with Session(engine) as db:
+                job = db.get(ResponseJob, _job(engine, experiment_id).id)
+                context = CommandContext(
+                    receipt_id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    actor=actor, audit=AuditContext.test("tester"),
+                    request=CommandRequest(
+                        operation="response_job.cancel", idempotency_key="cancel-frame",
+                        path={}, body={},
+                        precondition=f'"response_job:{job.id}:{job.control_revision}"',
+                    ),
+                )
+                cancel_job(db, context, job.id)
+                db.commit()
+        output, _ = supervisor.communicate(timeout=10)
+        assert supervisor.returncode == 0
+        assert output.strip() == "done"
+        attempt = _attempt(engine, experiment_id)
+        expected = {
+            "partial": "deadline_exceeded",
+            "steady": "cancelled",
+            "valid": "preparation_refused",
+            "oversize": "child_start_failed" if stage == "startup" else "internal_error",
+            "exit": "child_start_failed" if stage == "startup" else "internal_error",
+        }[mode]
+        assert attempt.terminal_reason == expected
+        assert attempt.exit_confirmed_at is not None and attempt.released_at is not None
+        assert attempt.backend_pid is None
+        assert (attempt.child_pid is not None) == (stage == "final")
+        if mode == "steady":
+            assert attempt.cancel_requested_at is not None
+            assert _job(engine, experiment_id).state == "cancelled"
+        with Session(engine) as db:
+            assert db.query(ExperimentResponseResult).count() == 0
+    finally:
+        if supervisor.poll() is None:
+            _kill(supervisor)

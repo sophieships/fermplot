@@ -56,6 +56,7 @@ from app.workers.preview_control import (
     storage_refusal_code,
 )
 from app.workers.preview_supervisor import read_framed_report
+from app.workers import child_process
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused
 from app.workers.response_watchdog import ResponseWatchdog
@@ -263,6 +264,23 @@ def test_a_report_is_framed_on_its_newline_and_trailing_bytes_are_not_consumed()
     assert (line, refusal) == (b'{"outcome":"refused"}', None)
 
 
+@pytest.mark.parametrize("size", [7, 8, 9])
+@pytest.mark.parametrize("chunk_bytes", [3, 64 * 1024])
+def test_a_terminated_report_obeys_the_payload_ceiling(monkeypatch, size, chunk_bytes):
+    monkeypatch.setattr(preview_supervisor, "READ_CHUNK_BYTES", chunk_bytes)
+    descriptors = _pipes()
+    output_read, output_write, exit_read, _exit_write = descriptors
+    try:
+        payload = b"x" * size
+        os.write(output_write, payload + b"\n")
+        result = read_framed_report(output_read, exit_read, timeout=1.0, limit=8)
+        expected = (payload, None) if size <= 8 else (None, "preview_payload_too_large")
+        assert result == expected
+    finally:
+        for descriptor in descriptors:
+            os.close(descriptor)
+
+
 def test_a_child_that_never_frames_its_report_is_refused_at_the_payload_ceiling():
     output_read, output_write, exit_read, _exit_write = _pipes()
     os.set_blocking(output_write, False)
@@ -340,7 +358,7 @@ def test_a_read_without_a_poll_callback_never_spins_on_a_zero_timeout(monkeypatc
     """The handshake read has no poll, so its interval must still advance between waits."""
 
     waits = []
-    real_select = preview_supervisor.select.select
+    real_select = child_process.select.select
 
     def record(readable, writable, exceptional, timeout):
         waits.append(timeout)
@@ -348,7 +366,7 @@ def test_a_read_without_a_poll_callback_never_spins_on_a_zero_timeout(monkeypatc
             return ([readable[1]], [], [])
         return real_select(readable, writable, exceptional, min(timeout, 0.05))
 
-    monkeypatch.setattr(preview_supervisor.select, "select", record)
+    monkeypatch.setattr(child_process.select, "select", record)
     monkeypatch.setattr(preview_supervisor, "REFUSAL_POLL_SECONDS", 0.01)
     output_read, _output_write, exit_read, _exit_write = _pipes()
     assert read_framed_report(output_read, exit_read, timeout=30.0, limit=1024) == (None, None)
@@ -805,11 +823,11 @@ def test_the_handshake_wait_is_taken_from_the_original_deadline(
 
     waits = []
 
-    def record(_output, _exit, *, timeout, limit, poll=None):
-        waits.append(timeout)
-        return None, "preview_deadline_exceeded"
+    def record(_reader, *, deadline, **kwargs):
+        waits.append(deadline - monotonic())
+        return None, "frame_deadline_exceeded"
 
-    monkeypatch.setattr(preview_supervisor, "read_framed_report", record)
+    monkeypatch.setattr(child_process.FramedReader, "read", record)
     supervisor = object.__new__(preview_supervisor.PreviewSupervisor)
     supervisor._handshake_seconds = 5.0
     supervisor._storage_root = "/srv"

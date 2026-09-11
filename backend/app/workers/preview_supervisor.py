@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import logging
 import os
-import select
 import subprocess
 import sys
 import threading
@@ -40,7 +39,7 @@ from app.workers.preview_control import (
     record_preview_child,
     stop_preview_backend,
 )
-from app.workers.child_process import ensure_child_exit
+from app.workers.child_process import FramedReader, ensure_child_exit
 from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
 
 logger = logging.getLogger(__name__)
@@ -73,37 +72,19 @@ def read_framed_report(
     are chunked and capped so a child that never writes a newline cannot exhaust memory,
     which a blocking readline over a 5 MiB payload would allow.
     """
-    deadline = monotonic() + timeout
-    next_poll = monotonic() + REFUSAL_POLL_SECONDS
-    buffer = bytearray()
-    while True:
-        wait = max(0.0, min(deadline, next_poll) - monotonic())
-        readable, _, _ = select.select([output_fd, exit_fd], [], [], wait)
-        if output_fd in readable:
-            chunk = os.read(output_fd, READ_CHUNK_BYTES)
-            if not chunk:
-                return None, None
-            buffer.extend(chunk)
-            index = buffer.find(b"\n")
-            if index >= 0:
-                return bytes(buffer[:index]), None
-            if len(buffer) > limit:
-                return None, "preview_payload_too_large"
-        elif exit_fd in readable:
-            return None, None
-        # A child writing steadily keeps the pipe readable, so the deadline and the
-        # cancellation poll are checked on every pass, not only when the read blocks.
-        moment = monotonic()
-        if moment >= deadline:
-            return None, "preview_deadline_exceeded"
-        if moment >= next_poll:
-            # The interval advances whether or not anything polls, so a read with no poll
-            # callback keeps a positive select timeout instead of spinning on zero.
-            next_poll = moment + REFUSAL_POLL_SECONDS
-            if poll is not None:
-                reason = poll()
-                if reason is not None:
-                    return None, reason
+    line, refusal = FramedReader(output_fd, chunk_bytes=READ_CHUNK_BYTES).read(
+        deadline=monotonic() + timeout, limit=limit, exit_fd=exit_fd, poll=poll,
+        poll_interval=REFUSAL_POLL_SECONDS,
+    )
+    return line, _framing_refusal(refusal)
+
+
+def _framing_refusal(reason: str | None) -> str | None:
+    return {
+        "frame_too_large": "preview_payload_too_large",
+        "frame_deadline_exceeded": "preview_deadline_exceeded",
+        "frame_incomplete": "preview_internal_error",
+    }.get(reason, reason)
 
 
 class PreviewSupervisor:
@@ -198,14 +179,16 @@ class PreviewSupervisor:
             storage_root=str(self._storage_root),
             address_space_bytes=self._address_space_bytes,
         )
+        reader = FramedReader(process.stdout.fileno(), chunk_bytes=READ_CHUNK_BYTES)
         process.stdin.write(descriptor.model_dump_json().encode() + b"\n")
         process.stdin.flush()
         remaining = (claim.deadline_at - datetime.now(timezone.utc)).total_seconds()
         line, refusal = self._read_line(
-            process,
+            reader,
             handle,
             max(min(self._handshake_seconds, remaining), 0.0),
             IDENTITY_LINE_BYTES,
+            claim=claim,
         )
         if line is None:
             return None, refusal or "preview_internal_error"
@@ -223,11 +206,11 @@ class PreviewSupervisor:
             return None, "preview_cancelled"
         process.stdin.write(b"GO\n")
         process.stdin.flush()
-        return self._monitor(process, handle, claim)
+        return self._monitor(reader, handle, claim)
 
     def _read_line(
         self,
-        process: subprocess.Popen,
+        reader: FramedReader,
         handle: ChildHandle,
         timeout: float,
         limit: int,
@@ -239,18 +222,21 @@ class PreviewSupervisor:
 
             def poll() -> str | None:
                 with Session(self._engine) as db:
+                    bound_control_session(db)
                     return preview_refused(db, claim)
 
-        return read_framed_report(
-            process.stdout.fileno(), handle.fd, timeout=timeout, limit=limit, poll=poll
+        line, refusal = reader.read(
+            deadline=monotonic() + timeout, limit=limit, exit_fd=handle.fd, poll=poll,
+            poll_interval=REFUSAL_POLL_SECONDS,
         )
+        return line, _framing_refusal(refusal)
 
     def _monitor(
-        self, process: subprocess.Popen, handle: ChildHandle, claim: PreviewClaim
+        self, reader: FramedReader, handle: ChildHandle, claim: PreviewClaim
     ) -> tuple[PreviewChildSuccess | None, str | None]:
         remaining = (claim.deadline_at - datetime.now(timezone.utc)).total_seconds()
         line, refusal = self._read_line(
-            process,
+            reader,
             handle,
             max(remaining, 0.0),
             PREVIEW_PAYLOAD_BYTES,
