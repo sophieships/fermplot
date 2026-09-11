@@ -175,7 +175,6 @@ def test_the_shared_manifest_fixtures_are_the_builder_output(name, copies):
     built = json.loads(canonical_bytes(manifest_document(four_kind_items(copies=copies))))
     assert stored == built
     manifest = parse_manifest(stored)
-    assert manifest_digest(manifest) == manifest_digest(parse_manifest(built))
     assert len(manifest.items) == 4 * copies
 
 

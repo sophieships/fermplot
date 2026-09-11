@@ -35,6 +35,7 @@ from app.workers.artifact_control import (
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import control_engine
 from app.workers.response_watchdog import ResponseWatchdog
+from tests.database_synchronization import wait_for_blocked_session
 from tests.preview_fixtures import _dead_pid
 from tests.test_artifacts_api import (  # noqa: F401
     _created_artifact,
@@ -709,7 +710,7 @@ def test_a_second_request_for_one_version_is_refused_not_a_server_error(study):
         blocker.flush()
         thread = Thread(target=contend)
         thread.start()
-        sleep(0.3)
+        wait_for_blocked_session(blocker)
         assert not contended, "the second enqueue did not wait for the first"
         blocker.commit()
         thread.join(20)

@@ -10,6 +10,9 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import DBAPIError
 
+from app.services.curation_errors import CurationValidationError
+from app.services.upload_destination import UploadDestinationError
+
 from app.core.auth import require_auth
 from app.core.authorization import get_authorization_context
 from app.db.seeds.runner import seed_development
@@ -2000,8 +2003,22 @@ def test_destination_upload_publishes_binding_with_science(planning, monkeypatch
     assert not list(tmp_path.glob("*.tmp"))
 
 
-@pytest.mark.parametrize("failure", ["stale", "retired", "revoked", "demoted", "archived", "capacity", "flag", "flag_at_commit", "empty", "audit", "lease"])
-def test_destination_upload_failures_leave_no_binding(planning, monkeypatch, tmp_path, failure):
+@pytest.mark.parametrize("failure,exception_type", [
+    ("stale", UploadDestinationError),
+    ("retired", UploadDestinationError),
+    ("revoked", UploadDestinationError),
+    ("demoted", UploadDestinationError),
+    ("archived", UploadDestinationError),
+    ("capacity", UploadDestinationError),
+    ("flag", UploadDestinationError),
+    ("flag_at_commit", UploadDestinationError),
+    ("empty", CurationValidationError),
+    ("audit", RuntimeError),
+    ("lease", RuntimeError),
+])
+def test_destination_upload_failures_leave_no_binding(
+    planning, monkeypatch, tmp_path, failure, exception_type
+):
     from app.models.domain import ExperimentDesignUnit, ExperimentUnitBinding, IngestionJob, IngestionUploadDestination, Measurement, Run
     from app.services.ingestion_pipeline import IngestionPipeline
     from app.workers.ingestion import IngestionWorker
@@ -2011,6 +2028,7 @@ def test_destination_upload_failures_leave_no_binding(planning, monkeypatch, tmp
     queued = _destination_upload(client, experiment_id, unit_id, content=content)
     assert queued.status_code == 202, queued.text
     job_id = queued.json()["job_id"]
+    injected_error = RuntimeError(f"{failure} unavailable")
     if failure == "stale":
         assert client.patch(f"/api/experiments/{experiment_id}",
             headers={"Idempotency-Key": str(uuid4()), "If-Match": client.get(f"/api/experiments/{experiment_id}").headers["ETag"]},
@@ -2046,14 +2064,18 @@ def test_destination_upload_failures_leave_no_binding(planning, monkeypatch, tmp
         monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "false")
     elif failure == "audit":
         from app.services import experiments
-        monkeypatch.setattr(experiments, "log_event", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("audit unavailable")))
+        monkeypatch.setattr(experiments, "log_event", lambda *args, **kwargs: (_ for _ in ()).throw(injected_error))
     elif failure == "lease":
-        monkeypatch.setattr(IngestionWorker, "_write_attempt_state", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("lease lost")))
+        monkeypatch.setattr(IngestionWorker, "_write_attempt_state", lambda *args, **kwargs: (_ for _ in ()).throw(injected_error))
     before = _counts(engine)
     with Session(engine) as db:
         run_id = db.query(IngestionUploadDestination.run_id).filter_by(job_id=job_id).scalar()
-        with pytest.raises(Exception):
+        with pytest.raises(exception_type) as refused:
             IngestionWorker(db, pipeline_cls=IngestionPipeline, heartbeat_session_factory=None).run_once()
+    if failure in {"audit", "lease"}:
+        assert refused.value is injected_error
+    elif isinstance(refused.value, UploadDestinationError):
+        assert refused.value.code == "upload_destination_unavailable"
     with Session(engine) as db:
         assert db.get(ExperimentDesignUnit, unit_id).current_run_id is None
         assert db.get(Run, run_id).experiment_id is None

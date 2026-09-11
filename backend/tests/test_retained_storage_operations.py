@@ -4,13 +4,23 @@ import json
 import os
 import stat
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from time import monotonic
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+
+from app.models.domain import (
+    RetainedStorageCapacity, ScientificStorageReservation, UploadedFile, Workspace,
+)
+from app.services import retained_storage as storage
+from tests.test_retained_input_graph import retained_graph  # noqa: F401
 
 from app.db import retained_storage as cli
 from app.schemas.retained_storage_configuration import (
@@ -336,12 +346,18 @@ def _chunk_tree(tmp_path):
     return db
 
 
-def test_unledgered_chunk_bytes_counts_only_files_no_blob_claims_in_bounded_batches(tmp_path):
-    db = _chunk_tree(tmp_path)
+@pytest.mark.integration
+def test_unledgered_chunk_bytes_counts_only_files_no_blob_claims_in_bounded_batches(retained_graph):
+    db, rows = retained_graph
+    root = rows["root"]
+    tree = root / ".scientific-inputs" / str(rows["workspace"].id)
+    for index in range(operations.MEMBERSHIP_BATCH):
+        (tree / f".pending-{index}").write_bytes(b"orphan")
+    (tree / "link").symlink_to(tree / ".pending-0")
 
-    assert unledgered_chunk_bytes(db, tmp_path, deadline=FAR) == len(b"pending bytes")
-    statement = db.execute.call_args.args[0]
-    assert "IN (" in str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert unledgered_chunk_bytes(db, root, deadline=FAR) == (
+        operations.MEMBERSHIP_BATCH * len(b"orphan")
+    )
 
 
 def test_chunk_tree_walk_refuses_a_passed_deadline_and_an_oversized_tree(tmp_path, monkeypatch):
@@ -492,3 +508,196 @@ def test_apply_refuses_a_mismatched_digest_before_touching_the_database(tmp_path
         )
     db.execute.assert_not_called()
     assert os.path.isdir(tmp_path)
+
+
+@pytest.fixture
+def upload_capacity(guarded_database, tmp_path, monkeypatch):
+    engine = create_engine(guarded_database.database_url)
+    workspace_id = uuid4()
+    with Session(engine) as db:
+        db.add(Workspace(id=workspace_id, slug=str(workspace_id), name="Upload accounting fixture"))
+        db.add(RetainedStorageCapacity(
+            id=1, volume_device=tmp_path.stat().st_dev, minimum_free_bytes=100,
+            reserved_bytes=0, measurement_digest=DIGEST,
+        ))
+        db.commit()
+    monkeypatch.setattr(storage.os, "statvfs", lambda _: SimpleNamespace(f_bavail=1000, f_frsize=1))
+    try:
+        yield engine, workspace_id, tmp_path
+    finally:
+        engine.dispose()
+
+
+def _reserve_upload(fixture, *, max_bytes=200, request_id=None):
+    engine, workspace_id, root = fixture
+    return storage.reserve_retained_upload(
+        engine, workspace_id=workspace_id, request_id=request_id or uuid4(),
+        max_bytes=max_bytes, storage_root=root,
+    )
+
+
+def _upload_state(fixture, reservation_id):
+    engine, _, _ = fixture
+    with Session(engine) as db:
+        capacity = db.get_one(RetainedStorageCapacity, 1)
+        reservation = db.get_one(ScientificStorageReservation, reservation_id)
+        return capacity.reserved_bytes, reservation.remaining_bytes, reservation.state
+
+
+@pytest.mark.integration
+def test_volume_floor_includes_other_unwritten_reservations(upload_capacity):
+    first = _reserve_upload(upload_capacity, max_bytes=700)
+    with pytest.raises(RetainedStorageError) as refused:
+        _reserve_upload(upload_capacity, max_bytes=201)
+    assert refused.value.code == "retained_capacity_exhausted"
+    assert refused.value.detail == {"requested_bytes": 201, "available_bytes": 200}
+    assert _upload_state(upload_capacity, first) == (700, 700, "active")
+    second = _reserve_upload(upload_capacity, max_bytes=200)
+    assert _upload_state(upload_capacity, second) == (900, 200, "active")
+
+
+@pytest.mark.integration
+def test_duplicate_admission_cannot_share_one_writers_reservation(upload_capacity):
+    request_id = uuid4()
+    reservation = _reserve_upload(upload_capacity, request_id=request_id)
+    with pytest.raises(RetainedStorageError) as refused:
+        _reserve_upload(upload_capacity, request_id=request_id)
+    assert refused.value.code == "retained_reservation_already_used"
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    with Session(upload_capacity[0]) as db:
+        assert db.query(ScientificStorageReservation).count() == 1
+
+
+@pytest.mark.integration
+def test_unconfigured_legacy_upload_only_when_responses_disabled(
+    guarded_database, tmp_path, monkeypatch
+):
+    engine = create_engine(guarded_database.database_url)
+    try:
+        for enabled in (False, True):
+            monkeypatch.setattr(storage, "configured_capabilities", lambda: {"responses": enabled})
+            if enabled:
+                with pytest.raises(RetainedStorageError) as refused:
+                    storage.reserve_retained_upload(
+                        engine, workspace_id=uuid4(), request_id=uuid4(),
+                        max_bytes=200, storage_root=tmp_path,
+                    )
+                assert refused.value.code == "retained_capacity_unconfigured"
+            else:
+                assert storage.reserve_retained_upload(
+                    engine, workspace_id=uuid4(), request_id=uuid4(),
+                    max_bytes=200, storage_root=tmp_path,
+                ) is None
+        with Session(engine) as db:
+            assert db.query(ScientificStorageReservation).count() == 0
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_unknown_or_incomplete_cleanup_keeps_reservation(upload_capacity):
+    engine, _, root = upload_capacity
+    reservation = _reserve_upload(upload_capacity)
+    storage.abandon_retained_upload(engine, reservation, storage_root=root)
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    path = root / "data.csv"
+    path.write_bytes(b"retained")
+    with pytest.raises(RetainedStorageError) as refused:
+        storage.abandon_retained_upload(engine, reservation, cleaned_paths=(path,), storage_root=root)
+    assert refused.value.code == "retained_cleanup_incomplete"
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    path.unlink()
+    storage.abandon_retained_upload(engine, reservation, cleaned_paths=(path,), storage_root=root)
+    assert _upload_state(upload_capacity, reservation) == (0, 0, "abandoned")
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("reference", ["file_path", "synthetic_truth_path"])
+@pytest.mark.parametrize("absolute", [False, True])
+def test_cleanup_checks_absolute_and_relative_persisted_upload_paths(
+    upload_capacity, reference, absolute
+):
+    engine, workspace_id, root = upload_capacity
+    reservation = _reserve_upload(upload_capacity)
+    path = root / "source" / "data.csv"
+    persisted = str(path) if absolute else str(path.relative_to(root))
+    with Session(engine) as db:
+        db.add(UploadedFile(
+            id=uuid4(), workspace_id=workspace_id, filename="data.csv", file_size=1,
+            file_path=persisted if reference == "file_path" else "source/original.csv",
+            upload_metadata={"synthetic_truth_path": persisted} if reference != "file_path" else {},
+        ))
+        db.commit()
+    with pytest.raises(RetainedStorageError) as refused:
+        storage.abandon_retained_upload(engine, reservation, cleaned_paths=(path,), storage_root=root)
+    assert refused.value.code == "retained_cleanup_referenced"
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+
+
+@pytest.mark.integration
+def test_finish_checks_aggregate_artifacts_and_keeps_charge_when_one_is_missing(
+    upload_capacity, monkeypatch
+):
+    engine, _, root = upload_capacity
+    reservation = _reserve_upload(upload_capacity)
+    paths = (root / "data.csv", root / "truth.json", root / ".fermplot-source.json")
+    paths[0].write_bytes(b"x" * 100)
+    paths[1].write_bytes(b"y" * 100)
+    with pytest.raises(FileNotFoundError):
+        storage.finish_retained_upload(engine, reservation, retained_paths=paths, storage_root=root)
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    paths[2].write_bytes(b"marker")
+    with pytest.raises(RetainedStorageError) as refused:
+        storage.finish_retained_upload(engine, reservation, retained_paths=paths, storage_root=root)
+    assert refused.value.code == "retained_reservation_exceeded"
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    paths[0].write_bytes(b"x")
+
+    def failed_sync(_descriptor):
+        raise OSError("durability unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.os, "fsync", failed_sync)
+        with pytest.raises(OSError, match="durability unavailable"):
+            storage.finish_retained_upload(engine, reservation, retained_paths=paths, storage_root=root)
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    storage.finish_retained_upload(engine, reservation, retained_paths=paths, storage_root=root)
+    assert _upload_state(upload_capacity, reservation) == (0, 0, "published")
+    assert [path.read_bytes() for path in paths] == [b"x", b"y" * 100, b"marker"]
+
+
+@pytest.mark.integration
+def test_finish_rejects_symlinked_source_ancestor_before_accounting(upload_capacity):
+    engine, _, root = upload_capacity
+    reservation = _reserve_upload(upload_capacity)
+    original = root / "original"
+    original.mkdir()
+    (original / "data.csv").write_bytes(b"source")
+    (root / "source").symlink_to(original, target_is_directory=True)
+    with pytest.raises(RetainedStorageError) as refused:
+        storage.finish_retained_upload(
+            engine, reservation, retained_paths=(root / "source" / "data.csv",), storage_root=root,
+        )
+    assert refused.value.code == "retained_path_invalid"
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    assert (original / "data.csv").read_bytes() == b"source"
+
+
+@pytest.mark.integration
+def test_cleanup_acquires_file_exclusion_before_accounting(upload_capacity):
+    engine, _, root = upload_capacity
+    reservation = _reserve_upload(upload_capacity)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with storage.retained_file_exclusion(root, whole_volume=True), Session(engine) as blocker:
+            blocker.scalar(select(RetainedStorageCapacity).with_for_update())
+            future = pool.submit(
+                storage.abandon_retained_upload, engine, reservation,
+                cleaned_paths=(), storage_root=root,
+            )
+            with pytest.raises(RetainedStorageError) as refused:
+                future.result(timeout=3)
+            assert refused.value.code == "retained_storage_busy"
+            blocker.rollback()
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    storage.abandon_retained_upload(engine, reservation, cleaned_paths=(), storage_root=root)
+    assert _upload_state(upload_capacity, reservation) == (0, 0, "abandoned")
