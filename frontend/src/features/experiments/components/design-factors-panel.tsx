@@ -4,24 +4,18 @@ import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import type {
   DesignCatalogUnit,
   Factor,
   FactorPage,
 } from '@/lib/validation/experiment-design.schema';
+import { FactorDraftEditor } from './factor-draft-editor';
+import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
 import { factorDraft, prepareFactors, type FactorDraft } from '../lib/design-drafts';
-import {
-  DESIGN_PAGE_SIZE,
-  FACTOR_CAPACITY,
-  designSelectClass,
-  designTextareaClass,
-  factorUnitLabel,
-} from '../lib/design-utils';
+import { DESIGN_PAGE_SIZE, FACTOR_CAPACITY, factorUnitLabel } from '../lib/design-utils';
 import {
   DesignCommandFeedback,
   DesignLoadError,
@@ -112,7 +106,6 @@ export function DesignFactorsPanel({
   const catalog = useDesignCatalog(active);
   const [drafts, setDrafts] = useState<FactorDraft[] | null>(null);
   const [editing, setEditing] = useState(false);
-  const [draftEtag, setDraftEtag] = useState('');
   const onDenied = useCallback(() => {
     setDrafts(null);
     setEditing(false);
@@ -129,10 +122,9 @@ export function DesignFactorsPanel({
       ),
     onDenied,
   });
+  const editor = useDesignBatchEditor(command, setEditing);
   const denied =
-    isAccessRefusal(query.error) ||
-    isAccessRefusal(count.error) ||
-    isAccessRefusal(catalog.error);
+    isAccessRefusal(query.error) || isAccessRefusal(count.error) || isAccessRefusal(catalog.error);
   const reset = command.reset;
   useEffect(() => {
     if (denied) {
@@ -153,10 +145,8 @@ export function DesignFactorsPanel({
   const atCapacity = activeCount === undefined || activeCount >= FACTOR_CAPACITY;
   function begin(rows: FactorDraft[]) {
     if (!snapshot) return;
-    command.reset();
-    setDraftEtag(snapshot.etag);
+    editor.begin(snapshot.etag);
     setDrafts(rows);
-    setEditing(true);
   }
   function update(key: string, field: keyof FactorDraft, value: string | boolean) {
     setDrafts(
@@ -167,31 +157,15 @@ export function DesignFactorsPanel({
   async function save() {
     if (readOnlyReason) return;
     if (!drafts) return;
-    const prepared = prepareFactors(drafts);
-    if (!prepared.ok) {
-      command.localErrors(prepared.errors);
-      return;
-    }
-    if (!prepared.body && !command.pending) {
-      setEditing(false);
-      setDrafts(null);
-      return;
-    }
-    const fresh = await command.submit(
-      command.pending?.body ?? prepared.body!,
-      draftEtag,
-      prepared.labels
-    );
-    if (fresh) {
-      setEditing(false);
-      setDrafts(null);
+    const outcome = await editor.save(prepareFactors(drafts));
+    if (outcome) setDrafts(null);
+    if (outcome === 'saved') {
       void query.refetch();
       void count.refetch();
     }
   }
   function close() {
-    command.close();
-    setEditing(false);
+    editor.close();
     if (!command.pending) setDrafts(null);
   }
   if (denied) return <DesignUnavailable />;
@@ -322,129 +296,18 @@ export function DesignFactorsPanel({
                 className="space-y-4"
               >
                 {drafts.map((draft, index) => (
-                  <fieldset key={draft.key} className="rounded-md border bg-card p-4">
-                    <legend className="px-1 text-sm font-medium">
-                      {draft.original?.name || `New factor ${index + 1}`}
-                      {draft.retire ? ' — will retire' : ''}
-                    </legend>
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      <div className="space-y-1">
-                        <Label htmlFor={`factor-name-${draft.key}`}>Name</Label>
-                        <Input
-                          id={`factor-name-${draft.key}`}
-                          required
-                          maxLength={120}
-                          disabled={draft.retire}
-                          value={draft.name}
-                          onChange={(event) => update(draft.key, 'name', event.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor={`factor-kind-${draft.key}`}>Type</Label>
-                        <select
-                          id={`factor-kind-${draft.key}`}
-                          required
-                          disabled={draft.retire || Boolean(draft.original)}
-                          className={designSelectClass}
-                          value={draft.kind}
-                          onChange={(event) => update(draft.key, 'kind', event.target.value)}
-                        >
-                          <option value="" disabled>
-                            Choose a type
-                          </option>
-                          <option value="numeric">Numeric</option>
-                          <option value="categorical">Categorical</option>
-                        </select>
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor={`factor-order-${draft.key}`}>Order</Label>
-                        <Input
-                          id={`factor-order-${draft.key}`}
-                          type="number"
-                          min={1}
-                          max={2147483647}
-                          step={1}
-                          required
-                          disabled={draft.retire}
-                          value={draft.position}
-                          onChange={(event) => update(draft.key, 'position', event.target.value)}
-                          className="font-mono"
-                        />
-                      </div>
-                      {draft.kind === 'numeric' && (
-                        <div className="space-y-1 sm:col-span-2">
-                          <Label htmlFor={`factor-unit-${draft.key}`}>
-                            Canonical unit or dimensionless
-                          </Label>
-                          <select
-                            id={`factor-unit-${draft.key}`}
-                            required
-                            disabled={draft.retire}
-                            value={draft.unitChoice}
-                            onChange={(event) =>
-                              update(draft.key, 'unitChoice', event.target.value)
-                            }
-                            className={designSelectClass}
-                          >
-                            <option value="" disabled>
-                              Choose explicitly
-                            </option>
-                            <option value="dimensionless">Dimensionless</option>
-                            {units
-                              .filter((unit) => unit.base_unit_id === null)
-                              .map((unit) => (
-                                <option key={unit.id} value={unit.id}>
-                                  {unit.symbol} — {unit.name}
-                                </option>
-                              ))}
-                          </select>
-                        </div>
-                      )}
-                      {draft.kind === 'categorical' && (
-                        <div className="space-y-1 sm:col-span-2">
-                          <Label htmlFor={`factor-levels-${draft.key}`}>
-                            Approved levels, one per line
-                          </Label>
-                          <textarea
-                            id={`factor-levels-${draft.key}`}
-                            className={designTextareaClass}
-                            required
-                            disabled={draft.retire}
-                            value={draft.levels}
-                            onChange={(event) => update(draft.key, 'levels', event.target.value)}
-                          />
-                          <p className="text-muted-foreground text-xs">
-                            Case-sensitive; up to 100 unique levels, 120 characters each.
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {draft.original ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => update(draft.key, 'retire', !draft.retire)}
-                        >
-                          {draft.retire ? 'Undo retirement' : 'Retire factor'}
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            setDrafts(
-                              (current) => current?.filter((row) => row.key !== draft.key) ?? null
-                            )
-                          }
-                        >
-                          Remove new factor
-                        </Button>
-                      )}
-                    </div>
-                  </fieldset>
+                  <FactorDraftEditor
+                    key={draft.key}
+                    draft={draft}
+                    index={index}
+                    units={units}
+                    update={update}
+                    onRemove={() =>
+                      setDrafts(
+                        (current) => current?.filter((row) => row.key !== draft.key) ?? null
+                      )
+                    }
+                  />
                 ))}
                 <Button
                   type="button"
