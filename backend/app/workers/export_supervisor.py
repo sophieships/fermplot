@@ -193,7 +193,12 @@ class ExportSupervisor:
         except AttemptRefused as refused:
             self._finalize(claim, refused.code, exit_confirmed=True)
             return
-        with guard_attempt(self._temp_root, prefix=f"export-{claim.attempt_id}-") as guarded:
+        deadline = monotonic() + max(
+            (claim.wall_deadline_at - datetime.now(timezone.utc)).total_seconds(), 0
+        )
+        with guard_attempt(
+            self._temp_root, prefix=f"export-{claim.attempt_id}-", deadline=deadline
+        ) as guarded:
             code = self._render_and_attach(claim, manifest, guarded)
         logger.info("Attempt %s ended with %s", claim.attempt_id, code)
 

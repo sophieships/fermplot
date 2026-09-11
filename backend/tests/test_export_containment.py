@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ReportExportAttempt, ReportExportFile, ReportExportRequest, Run
 from app.workers.export_control import expire_lost_attempts
+from app.workers import export_guardian
 from app.workers.export_guardian import session_members
 from app.workers.export_supervisor import ExportSupervisor
 from app.workers.export_runtime import build_digests
@@ -310,6 +311,31 @@ def test_the_deadline_ends_the_render_tree_and_publishes_nothing(exports, monkey
     assert attempt.exit_confirmed_at is not None and attempt.released_at is not None
     assert session_members(attempt.child_pid) == []
     assert subprocess.run(["pgrep", "-f", "sleep 3600"], capture_output=True).returncode == 1
+    _no_work_left()
+
+
+@pytest.mark.parametrize("stage", ["directory", "registration"])
+def test_guardian_reply_refusal_cleans_the_attempt_before_go(exports, monkeypatch, stage):
+    export_id = _request(exports)
+    registered_pids = []
+    original_register = export_guardian.GuardedDirectory.register
+
+    def register(guard, handle):
+        registered_pids.append(handle.pid)
+        original_register(guard, handle)
+
+    monkeypatch.setattr(export_guardian.GuardedDirectory, "register", register)
+    if stage == "directory":
+        monkeypatch.setattr(export_guardian, "DIRECTORY_REPLY_BYTES", 1)
+    else:
+        monkeypatch.setattr(export_guardian, "REGISTRATION_REPLY", b"r")
+    with pytest.raises(RuntimeError, match="frame_too_large"):
+        _supervisor(exports, SCRIPTED).run_once()
+    assert len(registered_pids) == (stage == "registration")
+    for pid in registered_pids:
+        assert session_members(pid) == []
+    _, _, files = _rows(exports, export_id)
+    assert files == []
     _no_work_left()
 
 
