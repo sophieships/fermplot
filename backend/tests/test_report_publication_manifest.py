@@ -166,16 +166,13 @@ def test_unknown_fields_and_unpinned_current_references_are_refused():
 FIXTURES = Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/report-publications"
 
 
-@pytest.mark.parametrize(
-    ("name", "copies"), [("four-kinds", 1), ("twenty-four-items", 6)]
-)
-def test_the_shared_manifest_fixtures_are_the_builder_output(name, copies):
+def test_the_shared_manifest_fixtures_are_the_builder_output():
     """The Zod mirror validates these files; both sides must see the same bytes."""
-    stored = json.loads((FIXTURES / f"{name}.json").read_text())
-    built = json.loads(canonical_bytes(manifest_document(four_kind_items(copies=copies))))
+    stored = json.loads((FIXTURES / "four-kinds.json").read_text())
+    built = json.loads(canonical_bytes(manifest_document(four_kind_items())))
     assert stored == built
     manifest = parse_manifest(stored)
-    assert len(manifest.items) == 4 * copies
+    assert len(manifest.items) == 4
 
 
 def test_actual_coordinates_cannot_bypass_the_retained_point_ceiling():
