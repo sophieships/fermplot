@@ -33,8 +33,8 @@ def planning(guarded_database, monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("WORKSPACE_ENFORCEMENT_ENABLED", "true")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
-    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "150")
-    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "1000")
+    monkeypatch.delenv("COMMAND_LOCK_TIMEOUT_MS", raising=False)
+    monkeypatch.delenv("COMMAND_STATEMENT_TIMEOUT_MS", raising=False)
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:
         seed_development(db)
