@@ -3,31 +3,17 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from datetime import datetime, timezone
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
 
 from app.db.test_database import reset_test_database
+from tests.migration_fixtures import _alembic
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "curation_ident_20260903_01"
 ORIGIN_REVISION = "run_origin_20260903_01"
-
-
-def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "alembic", *arguments],
-        cwd=BACKEND_ROOT,
-        env=target.child_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 def _insert_measurement_chain(

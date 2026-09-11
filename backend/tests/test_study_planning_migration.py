@@ -1,10 +1,7 @@
 """Populated planning upgrade and database-enforced retained design lineage."""
 
 import json
-import subprocess
-import sys
 from datetime import datetime, timezone
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -24,20 +21,9 @@ from app.models.domain import (
     Workspace,
 )
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
+from tests.migration_fixtures import _alembic
 
 pytestmark = pytest.mark.integration
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
-
-
-def _alembic(target, *arguments):
-    return subprocess.run(
-        [sys.executable, "-m", "alembic", *arguments],
-        cwd=BACKEND_ROOT,
-        env=target.child_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 def test_populated_planning_upgrade_preserves_identity_and_unknown_science(guarded_database):

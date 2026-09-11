@@ -5,8 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -20,6 +18,7 @@ from app.core.source_interpretation import SourceInterpretation
 from app.db.test_database import reset_test_database
 from app.db.workspace_readiness import REQUIRED_REVISION, assert_workspace_schema_ready
 from app.models.domain import Unit
+from tests.migration_fixtures import _alembic
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 BASELINE_ROOT = BACKEND_ROOT / "alembic" / "baseline"
@@ -106,18 +105,6 @@ def _structural_rows(connection) -> dict[str, set]:
         table: set(connection.execute(text(f"SELECT {column} FROM {table}")).scalars())
         for table, column in STRUCTURAL_ROW_KEYS.items()
     }
-
-
-def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
-    """Run Alembic in a subprocess: env.py reads the *_DATABASE_URL variables before the config."""
-    return subprocess.run(
-        [sys.executable, "-m", "alembic", *arguments],
-        cwd=BACKEND_ROOT,
-        env=target.child_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 @pytest.mark.integration

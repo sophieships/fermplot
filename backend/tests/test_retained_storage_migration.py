@@ -28,7 +28,7 @@ from app.services.retained_storage_operations import (
     measure,
     plan_template,
 )
-from tests.test_schema_baseline import _alembic
+from tests.migration_fixtures import _alembic
 
 pytestmark = pytest.mark.integration
 

@@ -2,30 +2,16 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
-from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.test_database import reset_test_database
+from tests.migration_fixtures import _alembic
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
 PREVIOUS_REVISION = "source_interp_20260830_01"
 RATIO_REVISION = "unit_ratios_20260903_01"
-
-
-def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "alembic", *arguments],
-        cwd=BACKEND_ROOT,
-        env=target.child_environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 def _ratios(connection) -> dict[str, tuple]:

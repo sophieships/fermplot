@@ -8,15 +8,15 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.test_database import reset_test_database
-from tests.test_artifact_graph_migration import (
+from tests.migration_fixtures import (
     DIGEST,
     OTHER_DIGEST,
     Graph,
     _refused,
     _seed_domain,
     _write_graph,
+    _alembic,
 )
-from tests.test_schema_baseline import _alembic
 
 pytestmark = pytest.mark.integration
 

@@ -7,18 +7,19 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.test_database import reset_test_database
-from tests.test_artifact_graph_migration import (
+from tests.migration_fixtures import (
     DIGEST,
     Graph,
     _seed_domain,
     _write_graph,
+    _alembic,
+    OTHER_DIGEST,
+    _refused,
 )
-from tests.test_schema_baseline import _alembic
 
 pytestmark = pytest.mark.integration
 
 PREVIOUS_REVISION = "report_exports_20260906_01"
-OTHER_DIGEST = "b" * 64
 
 _INSERT_RECEIPT = text(
     """
@@ -143,14 +144,6 @@ def _write_edition(connection, graph, *, edition=1, principal_type="user",
         },
     )
     return published
-
-
-def _refused(engine, statement, parameters=None):
-    """Run one statement in its own transaction and return the SQLSTATE it was refused with."""
-    with pytest.raises(IntegrityError) as error:
-        with engine.begin() as connection:
-            connection.execute(text(statement), parameters or {})
-    return error.value.orig.sqlstate, error.value.orig.diag.constraint_name
 
 
 def _refused_write(engine, writer):
@@ -388,7 +381,6 @@ def test_publication_downgrade_preserves_retained_history(upgraded, retained):
         assert "Cannot downgrade retained report publication history" in result.stderr
         with engine.connect() as connection:
             assert connection.execute(text("SELECT to_regclass('public.report_publications')")).scalar()
-
 
 
 def test_export_requests_require_a_same_workspace_publication(upgraded):
